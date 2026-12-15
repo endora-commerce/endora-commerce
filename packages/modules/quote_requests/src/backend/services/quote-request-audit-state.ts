@@ -41,6 +41,10 @@ export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'assignedAdminUserId',
   // Feature 159 — the grouping's shape: one line count per group, in order.
   'groups',
+  // Spec 208 (data-model §1.6) — how many separators and how many described
+  // lines; never a title or a description.
+  'separatorCount',
+  'lineDescriptionCount',
   // What changed among the custom fields, by key; what a carry did, by key and reason code.
   'changedCustomFields',
   'customFieldCarry',
@@ -103,4 +107,20 @@ export function convertToOrderAuditState(seeded: ConversionAuditFacts): Record<s
  */
 export function prepareBasketAuditState(seeded: ConversionAuditFacts & { customerAccountId: string }): Record<string, unknown> {
   return conversionAuditState(seeded);
+}
+
+/**
+ * `specs/208-quote-line-editing/` (data-model §1.6) — what `quote_request.modify`
+ * and `.create_on_behalf` say of the separators and the representative's
+ * descriptions: how many, never a title or a description. The History reads
+ * those from the revision snapshots.
+ */
+export function lineContentAuditCounts(
+  separators: readonly unknown[],
+  lines: readonly { readonly lineDescription?: string | null | undefined }[],
+): { separatorCount: number; lineDescriptionCount: number } {
+  return {
+    separatorCount: separators.length,
+    lineDescriptionCount: lines.filter((line) => (line.lineDescription ?? null) !== null).length,
+  };
 }

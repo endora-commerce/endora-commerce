@@ -97,9 +97,9 @@ czemu wywołanie audytu zajmuje w każdym miejscu zapisu jeden wiersz. Od zgłos
 pokrycia nie uznaje tego za pokrycie: każde takie miejsce jest zgłaszane jako `hand-written-audit`,
 a miejsca sprzed tej reguły są wpisane do rejestru, dopóki ich zapisy nie staną się poleceniami
 (zob. *Kontrola pokrycia* niżej). Nowy zapis wykonuje się jako polecenie. `recordAuditFromContext`
-pozostaje prymitywem dla jednego przypadku: wiersza o **innym** obiekcie, zapisanego w transakcji
-samego polecenia (drugie zadanie, gdy dwa zadania zostają powiązane, każde podzadanie, gdy jego
-zadanie nadrzędne jest usuwane), opisanego komentarzem `command-coverage-ignore`.
+pozostaje prymitywem wyłącznie dla wiersza, który kontrola akceptuje z komentarzem
+`command-coverage-ignore`; jakie to wiersze, opisuje w jednym miejscu nagłówek pliku
+`packages/cli/src/rules/command-coverage.ts`.
 
 ## Co zawiera wpis audytu
 
@@ -546,11 +546,11 @@ więc ten wiersz jest jedynym, co widać. Zapis audytowany ręcznie jest zgłasz
 `hand-written-audit`, a nie dodatkowo jako nieaudytowany; jednostka, która wykonuje polecenie i
 audytuje ręcznie, pozostaje **podwójnym audytem**.
 
-Wiersz o **innym** obiekcie, zapisany w transakcji polecenia, nie jest drugim wpisem dla zapisu
-polecenia. Opisz go komentarzem `command-coverage-ignore: <reason>` w miejscu, gdzie wiersz jest
-zapisywany; jednostka wywołująca tak oznaczoną funkcję pomocniczą nie jest zgłaszana. Drugi
-wiersz o **tym samym** obiekcie co własny wpis polecenia to właśnie duplikat, który ta reguła ma
-znajdować.
+Niektóre ręcznie zapisywane wiersze są uprawnione; ich kategorie opisuje w jednym miejscu nagłówek
+pliku `packages/cli/src/rules/command-coverage.ts`. Opisz taki wiersz komentarzem
+`command-coverage-ignore: <reason>` w miejscu, gdzie jest zapisywany; jednostka wywołująca tak
+oznaczoną funkcję pomocniczą nie jest zgłaszana. Drugi wiersz o **tym samym** obiekcie co własny
+wpis polecenia to właśnie duplikat, który ta reguła ma znajdować.
 
 Miejsca sprzed tej reguły są wpisane, po jednym na jednostkę, do `HAND_WRITTEN_AUDIT_TO_DRAIN`
 (`backend/scripts/lib/command-coverage-ledger.ts`), a każdy wpis wskazuje zgłoszenie, w ramach

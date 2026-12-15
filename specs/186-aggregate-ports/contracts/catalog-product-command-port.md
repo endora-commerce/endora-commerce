@@ -24,7 +24,7 @@ carries the port's `source` and `extensions` into `withCallerOptions` (research 
 | `archive(id, options?)` → record | `product.archive` | `POST …/:id/archive` | C (`archiveProduct`) | `product.archived.v1`, emitted by the service after the Command, inside the event scope it opens | port only |
 | `restore(id, options?)` → record | `product.restore` | `POST …/:id/restore` | C (`restoreProduct`) | none beyond the Command's `product.updated.v1` `['archivedAt']` | port only |
 | `delete(id, options?)` | `product.delete` | `DELETE …/products/:id` | C (`deleteProduct`) | none; `product.deleted.v1` carries the former URL keys | port only |
-| `createVariant(productId, req, options?)` → `CatalogProductVariantRecord` | `product_variant.create` | `POST …/products/:productId/variants` | C (`createVariant`, `#auditedWrite`) | `product.updated.v1` `['variants']`, emitted by the service after the Command | port only |
+| `createVariant(productId, req, options?)` → `CatalogProductVariantRecord` | `product_variant.create` | `POST …/products/:productId/variants` | C (`createVariant`) | none beyond the Command's own `product.updated.v1` `['variants']` (issue #1987, finding 5) | port only |
 | `updateVariant(productId, variantId, req, options?)` → variant record | `product_variant.update` | `PATCH …/variants/:variantId` | C (`updateVariant`) | the same event | port only |
 | `deleteVariant(productId, variantId, options?)` | `product_variant.delete` | `DELETE …/variants/:variantId` | C (`deleteVariant`) | the same event | port only |
 | `setCustomFieldValues(id, merge, options?)` → record | `product.update` | `PATCH …/products/:id` with `attributeValues` only | C — a new mode of the `product.update` factory (`setAttributeValues`) | as `update` | **new service method** over the same factory (finding 3, R-19.2) |
@@ -99,10 +99,13 @@ Every other method, and every attribute method, ignores it. `source` is recorded
    called on the plugin's instance only, so `catalogProductWritePort.updateAttributeByIdOrKey` already
    lacked it. The plugin now hands the same enqueuer to the container's instance
    (`shareSearchReindexEnqueuer`), so the port and the route queue the same operation (FR-013).
-5. **Variant writes announce outside their Command.** `product.updated.v1` `['variants']` is emitted by
-   the service after `#auditedWrite` returns, not as the Command's event. Unchanged — the port calls the
-   same method, so the port call announces it exactly as the route does — and noted for a later
-   clean-up (it could be the Command's own `event`).
+5. **Variant writes announced outside their Command — resolved (issue #1987).** `product.updated.v1`
+   `['variants']` was emitted by the service after `#auditedWrite` returned, outside the Command's
+   event scope, so it was dispatched without being awaited. It is now the Command's own `event` on
+   `product_variant.create`, `.update` and `.delete`: buffered with the write, dispatched once after
+   the commit and awaited before the write answers, and never announced for a write that rolled back.
+   The payload and the audit state are unchanged. The port calls the same method, so the port call
+   announces it exactly as the route does.
 6. **`source` on `applyScopes` is stricter.** The deprecated port requires a module id present in the
    registry (feature 174, R21); the aggregate ports take any code of `aggregateCommandSourceSchema`,
    absent allowed. The deprecated port keeps its rule before delegating; the new method takes the

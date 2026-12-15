@@ -34,6 +34,7 @@ import type { ScopedWriteOp } from './scoped-write-encoding.js';
 import { KnownIconNameSchema } from './admin-actions.js';
 import { blockNameRe } from './cms.js';
 import type { InvoiceKind } from './invoices.js';
+import type { OrganizationStatus } from './organizations.js';
 import type { ShipmentStatus } from './shipping-methods.js';
 import type { AdminFieldBehaviour, AdminFieldContribution, AdminInputControlContribution } from './admin-forms.js';
 
@@ -381,6 +382,26 @@ export const AdminZoneNameSchema = z.enum([
    * `organization.detail.sales` (issue #1452, UX audit DS-20).
    */
   'organization.detail.after',
+  /**
+   * The stack of panels on the organization detail's Overview tab, directly
+   * under the host's moderation panel (issue #2550).
+   *
+   * Mounted **once** per organization, on `organization.detail.after`'s terms:
+   * every contribution is a **section** of the tab's card (the zone's default
+   * `chrome="section"`), and an empty zone renders nothing at all, so the tab is
+   * identical to one without the member. Props:
+   * {@link OrganizationDetailOverviewZoneProps} — the id and the page's save
+   * session, plus the organization's current `status`, so a panel about a
+   * registration under review can render only while it is
+   * `pending_verification`. The status is the page's: after a moderation
+   * decision the host re-reads the organization and the zone renders again
+   * with the new one.
+   *
+   * A panel that calls `useSaveParticipant` with the session joins the page's
+   * one Save, and the host marks the Overview tab while it holds a change.
+   * `organizations` names no contributor and gains no edge.
+   */
+  'organization.detail.overview',
   /**
    * The **body** of the organization detail's Sales tab, after the host's own
    * sales-rep section.
@@ -808,6 +829,29 @@ export const AdminZoneNameSchema = z.enum([
    * contribution of that module, through the renderer's own presence filter.
    */
   'settings.setting.after',
+  /**
+   * The control that edits one **reference setting** on the Settings screen
+   * (`specs/208-quote-line-editing/` Q-11, Q-17): a `string` or `string_list`
+   * setting whose manifest declares `referenceSource`, so its value names
+   * records of another module by their stable key.
+   *
+   * Mounted **once per reference setting row** by `settings`' row editor, in
+   * the place where any other setting has its field. Props:
+   * {@link SettingsSettingInputZoneProps}. The module that owns the source
+   * contributes the picker and narrows itself with
+   * `match: { referenceSource: '<module>.<kind>' }`; `settings` names no
+   * contributor and gains no edge.
+   *
+   * **The contributor reports, the host saves** — the contract of
+   * `product.content.editor`. The control calls `onChange` with the next value
+   * and never writes through an API of its own, so the row's draft, the page's
+   * one Save and the settings write path (its type checks, the owning module's
+   * write validator, the audit) are unchanged. With no contribution rendered —
+   * the source module off, or an admin without the contribution's permission —
+   * the host shows how many keys are stored and why the list is unavailable,
+   * with no editable field.
+   */
+  'settings.setting.input',
   /**
    * The panels other modules add about a Task, last in its sidebar.
    *
@@ -1321,6 +1365,21 @@ export interface OrganizationDetailZoneProps {
 }
 
 /**
+ * A zone mounted once on an organization detail's Overview tab, under the
+ * moderation panel (`organization.detail.overview`, issue #2550).
+ *
+ * {@link OrganizationDetailZoneProps} plus the organization's current status:
+ * the one fact a panel there needs to decide whether it has anything to say —
+ * a contribution about a registration under review renders only while the
+ * status is `pending_verification`. The host passes the status it shows, so
+ * after a moderation decision the panel renders again with the new one.
+ */
+export interface OrganizationDetailOverviewZoneProps extends OrganizationDetailZoneProps {
+  /** The organization's current status, as the page shows it. */
+  readonly status: OrganizationStatus;
+}
+
+/**
  * A zone mounted once as the body of an organization detail's Sales tab.
  *
  * The organization's id and nothing else. Not {@link OrganizationDetailZoneProps}:
@@ -1507,6 +1566,36 @@ export interface SettingsSettingAfterZoneProps {
   readonly dirty: boolean;
 }
 
+/**
+ * The control that edits one reference setting on the Settings screen.
+ *
+ * `settingCode`, `ownerModule` and `referenceSource` are props **because they
+ * are matched on**. `multiple` follows the value type: `true` for a
+ * `string_list` (an ordered list of keys), `false` for a `string` (one key,
+ * `''` = none). Stored keys are data, never markup, and never a label: a key
+ * the source cannot resolve is shown as unavailable, not as the key.
+ */
+export interface SettingsSettingInputZoneProps {
+  /** The row's setting code. Matchable. */
+  readonly settingCode: string;
+  /** The module that declared the setting. Matchable. */
+  readonly ownerModule: string;
+  /** The source the keys name, e.g. `catalog.attribute`. Matchable. */
+  readonly referenceSource: string;
+  /** The manifest's opaque narrowing for a single reference (e.g. `single_select`), or `null`. */
+  readonly referenceFilter: string | null;
+  /** `true` for a `string_list` setting, `false` for a `string` one. */
+  readonly multiple: boolean;
+  /** The draft: a key (`''` = none) when not `multiple`, the ordered keys when `multiple`. */
+  readonly value: string | readonly string[];
+  /** Reports the next value; the host keeps it as the row's draft and saves it. */
+  readonly onChange: (next: string | readonly string[]) => void;
+  /** No `settings:write`, a switched-off owner, or a sales-channel view: show, do not edit. */
+  readonly readOnly: boolean;
+  /** The id of the row's description, for `aria-describedby`, or `undefined`. */
+  readonly describedById: string | undefined;
+}
+
 /** A zone mounted beside one field of the product editor. */
 export interface ProductEditorFieldZoneProps {
   readonly productId: string;
@@ -1572,6 +1661,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'product.editor.tabs': ProductEditorTabZoneProps;
   'sales_channel.editor.after': SalesChannelEditorZoneProps;
   'organization.detail.after': OrganizationDetailZoneProps;
+  'organization.detail.overview': OrganizationDetailOverviewZoneProps;
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
   'organization.detail.tabs': OrganizationDetailZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
@@ -1593,6 +1683,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'category.content.editor': CategoryContentEditorZoneProps;
   'product.content.editor': ProductContentEditorZoneProps;
   'settings.setting.after': SettingsSettingAfterZoneProps;
+  'settings.setting.input': SettingsSettingInputZoneProps;
   'task.detail.after': TaskDetailZoneProps;
   'task.detail.tabs': TaskDetailZoneProps;
   'project.detail.after': ProjectDetailZoneProps;

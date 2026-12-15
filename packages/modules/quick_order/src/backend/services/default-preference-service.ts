@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -12,11 +13,14 @@ import {
   type QuickOrderResolvedDefaults,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { QuickOrderDefaultPreference } from '../entities/quick-order-default-preference.entity.js';
 import type { PreferenceAuditContext } from '@endora-commerce/contracts';
+import {
+  makeQuickOrderDefaultPreferenceUpdateCommand,
+  toPreferenceContract,
+} from '../commands/quick-order-default-preference-update.command.js';
 import { canManagePreference, type PreferenceActor } from './default-preference-authz.js';
-import { preferenceAuditState, preferenceUpdatedAuditState } from './default-preference-audit-state.js';
 import {
   resolvePreferenceFields,
   type PreferenceRow,
@@ -37,18 +41,12 @@ function unrestricted(allowed: string[] | null): allowed is null {
 
 const ADDRESS_FIELDS = ['defaultBillingAddressId', 'defaultShippingAddressId'] as const;
 
-const FIELDS = [
-  'defaultPaymentMethodId',
-  'defaultDeliveryMethodId',
-  'defaultBillingAddressId',
-  'defaultShippingAddressId',
-] as const;
-
 /**
  * DefaultPreferenceService (feature 039, US2). Role-scoped CRUD over
  * `quick_order_default_preferences`, plus the effective-defaults resolver
  * (customer-over-org with use-time eligibility re-check). Every write is
- * audited (FR-021).
+ * audited (FR-021): it runs as the `quick_order.default_preference.update`
+ * Command, whose one entry the Command Bus records (issue #2474).
  */
 export interface DefaultPreferenceCollaborators {
   /** `customer_accounts` — whose defaults these are. */
@@ -70,7 +68,7 @@ export interface DefaultPreferenceCollaborators {
 export class DefaultPreferenceService {
   constructor(
     private readonly emFactory: () => EntityManager,
-    private readonly auditLog: AuditPort,
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     private readonly ports: DefaultPreferenceCollaborators,
   ) {}
 
@@ -81,18 +79,17 @@ export class DefaultPreferenceService {
   ): Promise<QuickOrderPreference | null> {
     const em = this.emFactory();
     const row = await em.findOne(QuickOrderDefaultPreference, { scope, scopeId });
-    return row ? this.toContract(row) : null;
+    return row ? toPreferenceContract(row) : null;
   }
 
   /**
    * Upsert a scope's defaults. Each field: `undefined` = leave unchanged;
    * explicit `null` = clear. Authorization per FR-018.
+   *
+   * The audit entry's actor and request details are the ones the Command Bus
+   * resolves from the request (issue #2474), so the caller passes none.
    */
-  async upsert(
-    actor: PreferenceActor,
-    input: QuickOrderPreferenceUpsert,
-    audit: PreferenceAuditContext,
-  ): Promise<QuickOrderPreference> {
+  async upsert(actor: PreferenceActor, input: QuickOrderPreferenceUpsert): Promise<QuickOrderPreference> {
     const em = this.emFactory();
 
     const targetCustomerOrgId =
@@ -119,37 +116,13 @@ export class DefaultPreferenceService {
       }
     }
 
-    let row = await em.findOne(QuickOrderDefaultPreference, {
+    // The entry is recorded against the row, so its id is known before the
+    // Command runs: the stored row's, or the one a first write creates.
+    const stored = await em.findOne(QuickOrderDefaultPreference, {
       scope: input.scope,
       scopeId: input.scopeId,
     });
-    const before = row ? this.toContract(row) : null;
-    if (!row) {
-      row = em.create(QuickOrderDefaultPreference, { scope: input.scope, scopeId: input.scopeId });
-    }
-
-    for (const field of FIELDS) {
-      if (field in input && input[field] !== undefined) {
-        row[field] = input[field] ?? null;
-      }
-    }
-    await em.persist(row).flush();
-
-    const after = this.toContract(row);
-    await this.auditLog.record({
-      actorAdminUserId: audit.actorAdminUserId ?? null,
-      impersonatedCustomerAccountId: audit.customerAccountId ?? null,
-      action: 'quick_order.default_preference.update',
-      objectType: 'QuickOrderDefaultPreference',
-      objectId: row.id,
-      // Issue #470 (D-288): the scope and the chosen ids, never `scopeId` — the tenant anchor.
-      stateBefore: before ? preferenceAuditState(before) : null,
-      stateAfter: preferenceUpdatedAuditState(before, after),
-      ipAddress: audit.ipAddress ?? null,
-      userAgent: audit.userAgent ?? null,
-      requestId: audit.requestId ?? null,
-    });
-    return after;
+    return this.commandBus.run(makeQuickOrderDefaultPreferenceUpdateCommand(input, stored?.id ?? randomUUID()));
   }
 
   /**
@@ -283,17 +256,6 @@ export class DefaultPreferenceService {
   private rowFields(row: QuickOrderDefaultPreference | null): PreferenceRow | null {
     if (!row) return null;
     return {
-      defaultPaymentMethodId: row.defaultPaymentMethodId ?? null,
-      defaultDeliveryMethodId: row.defaultDeliveryMethodId ?? null,
-      defaultBillingAddressId: row.defaultBillingAddressId ?? null,
-      defaultShippingAddressId: row.defaultShippingAddressId ?? null,
-    };
-  }
-
-  private toContract(row: QuickOrderDefaultPreference): QuickOrderPreference {
-    return {
-      scope: row.scope,
-      scopeId: row.scopeId,
       defaultPaymentMethodId: row.defaultPaymentMethodId ?? null,
       defaultDeliveryMethodId: row.defaultDeliveryMethodId ?? null,
       defaultBillingAddressId: row.defaultBillingAddressId ?? null,

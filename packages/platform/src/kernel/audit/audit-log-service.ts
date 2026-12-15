@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { AuditLogEntry } from './audit-log-entry.entity.js';
 import type { AuditLogFacets, AuditLogFilter, AuditPort, RecordAuditInput } from '../ports/audit.js';
+import { currentRequestMeta } from '../scope.js';
 
 /**
  * Append-only audit log writer. Every sensitive operation (FR-084) calls `record()`
@@ -49,7 +50,16 @@ export class AuditLogService implements AuditPort {
     return entry;
   }
 
+  /**
+   * The request id defaults to the request in flight when the caller names
+   * none (issue #2502): every entry written in a request carries it, which is
+   * what joins an entry to the request log. An explicit value, `null`
+   * included, is kept. The IP address and user agent are never defaulted —
+   * whether an entry records them is the writer's decision
+   * (`specs/conventions/audit-state.md` §7).
+   */
   private build(em: EntityManager, input: RecordAuditInput): AuditLogEntry {
+    const requestId = input.requestId !== undefined ? input.requestId : currentRequestMeta()?.requestId;
     return em.create(AuditLogEntry, {
       action: input.action,
       objectType: input.objectType,
@@ -65,7 +75,7 @@ export class AuditLogService implements AuditPort {
       ...(input.stateAfter !== undefined ? { stateAfter: input.stateAfter } : {}),
       ...(input.ipAddress !== undefined ? { ipAddress: input.ipAddress } : {}),
       ...(input.userAgent !== undefined ? { userAgent: input.userAgent } : {}),
-      ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
+      ...(requestId !== undefined ? { requestId } : {}),
     });
   }
 

@@ -18,7 +18,8 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { Invoice } from '../entities/invoice.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
-import type { InvoiceAuditRecorder, InvoiceDomainEventEmitter } from './invoice-service.js';
+import type { InvoiceCommandRunner, InvoiceDomainEventEmitter } from './invoice-service.js';
+import { makeCorrectInvoiceCommand } from '../commands/invoice-issue.commands.js';
 import {
   shouldHoldForVendorNumber,
   type LedgerNumberingLookup,
@@ -573,8 +574,12 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
    */
   constructor(
     private readonly emFactory: () => EntityManager,
-    private readonly numbers?: () => InvoiceNumberGenerator,
-    private readonly audit?: InvoiceAuditRecorder,
+    private readonly numbers: (() => InvoiceNumberGenerator) | undefined,
+    /**
+     * Runs `invoice.corrected` (issue #2474); the bus, not this provider,
+     * records the entry, naming the operator who settled the return.
+     */
+    private readonly commandBus: InvoiceCommandRunner,
     private readonly events?: InvoiceDomainEventEmitter,
     private readonly ledgerRouting?: LedgerNumberingLookup,
     /**
@@ -853,6 +858,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const holdForVendor = await shouldHoldForVendorNumber(this.ledgerRouting, salesChannelId);
     // Captured out of the transaction: see the same note in `InvoiceService`.
     let drawnNumber: string | null = null;
+    const invoiceId = randomUUID();
     const runCorrection = async (tx: EntityManager): Promise<Invoice> => {
       // Draw from the correction counter (a real numbering series to continue)
       // whenever a generator and a channel are known.
@@ -864,6 +870,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       }
       drawnNumber = number;
       const inv = tx.create(Invoice, {
+        id: invoiceId,
         orderId: input.orderId,
         salesChannelId,
         kind: 'correction',
@@ -948,10 +955,26 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     // number space, so it is refused the same way. `rethrowIfModuleDisabled` is
     // the **first** line: `ModuleDisabledError` is an `HttpError`, so any other
     // test lets it through by accident rather than by decision, and the
-    // callback reaches this module's own gated number generator.
+    // Command reaches this module's own gated number generator.
+    //
+    // Issue #2474 — the `invoice.corrected` Command: the correction, its lines,
+    // its number and its one audit entry commit together, on a transaction of
+    // their own — a settlement calls this before it writes anything, so it is
+    // not the settlement's — and the entry names the operator in scope.
     let invoice: Invoice;
     try {
-      invoice = await em.transactional(runCorrection);
+      invoice = await this.commandBus.run(
+        makeCorrectInvoiceCommand(
+          {
+            invoiceId,
+            orderId: input.orderId,
+            originalInvoiceId: original.id,
+            priceReductionLines: input.lines.filter((l) => l.basis === 'price_reduction').length,
+            chargeKinds: [...new Set(chargeSnapshots.map((c) => c.kind))].sort(),
+          },
+          runCorrection,
+        ),
+      );
     } catch (err) {
       rethrowIfModuleDisabled(err);
       await refuseDuplicateInvoiceNumber({
@@ -961,25 +984,6 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         emFactory: this.emFactory,
       });
       throw err;
-    }
-
-    if (this.audit) {
-      await this.audit
-        .record({
-          action: 'invoice.corrected',
-          objectType: 'invoice',
-          objectId: invoice.id,
-          stateAfter: {
-            number: invoice.number,
-            orderId: input.orderId,
-            originalInvoiceId: original.id,
-            // Counts and kinds, never amounts (#470, D-288): what was credited is
-            // on the corrective invoice itself.
-            priceReductionLines: input.lines.filter((l) => l.basis === 'price_reduction').length,
-            ...(chargeSnapshots.length > 0 ? { chargeKinds: [...new Set(chargeSnapshots.map((c) => c.kind))].sort() } : {}),
-          },
-        })
-        .catch(() => undefined);
     }
 
     // Feature 059 — domain event for downstream consumers (e.g. KSeF submission).

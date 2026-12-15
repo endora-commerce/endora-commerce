@@ -63,6 +63,13 @@ describe('extensions on the projects admin create and read (193 T046)', () => {
     return rows[0]?.id ?? null;
   };
   const entriesFor = (objectId: string) => h.em().fork().find(AuditLogEntry, { objectId }, { orderBy: { actedAt: 'asc' } });
+  const projectValueChangeCount = async (projectId: string): Promise<number> => {
+    const rows = await h
+      .em()
+      .getConnection()
+      .execute(`select count(*)::int as "count" from "project_value_changes" where "project_id" = ?`, [projectId]);
+    return (rows as Array<{ count: number }>)[0]?.count as number;
+  };
   const createdId = (res: { json: () => unknown }): string => {
     const id = ProjectDetailResponseSchema.parse(res.json()).data.id;
     created.push(id);
@@ -250,6 +257,61 @@ describe('extensions on the projects admin create and read (193 T046)', () => {
       expect(res.statusCode, res.body).toBe(200);
       expect(ProjectDetailResponseSchema.parse(res.json()).data.version).toBe(version);
       expect((await entriesFor(id)).length).toBe(before);
+    });
+
+    it('treats an empty extensions envelope as absent on an otherwise unchanged edit', async () => {
+      const current = ProjectDetailResponseSchema.parse((await read(id)).json()).data;
+      const historyBefore = (await read(id, '/history?limit=50')).json().data as unknown[];
+      const entriesBefore = await entriesFor(id);
+      const valueChangesBefore = await projectValueChangeCount(id);
+
+      const res = await withFixture(true, () =>
+        patch(id, {
+          version: current.version,
+          title: current.title,
+          description: current.description,
+          value: current.value,
+          startOn: current.startOn,
+          extensions: {},
+        }),
+      );
+
+      expect(res.statusCode, res.body).toBe(200);
+      expect(ProjectDetailResponseSchema.parse(res.json()).data.version).toBe(current.version);
+      expect(await entriesFor(id)).toHaveLength(entriesBefore.length);
+      expect((await read(id, '/history?limit=50')).json().data).toEqual(historyBefore);
+      expect(await projectValueChangeCount(id)).toBe(valueChangesBefore);
+    });
+
+    it('keeps a non-empty extensions edit when the Project fields themselves are unchanged', async () => {
+      const current = ProjectDetailResponseSchema.parse((await read(id)).json()).data;
+      const entriesBefore = await entriesFor(id);
+
+      const res = await withFixture(true, () =>
+        patch(id, {
+          version: current.version,
+          title: current.title,
+          description: current.description,
+          value: current.value,
+          startOn: current.startOn,
+          // A slot value still counts as an edit when every host field is equal.
+          extensions: { [FIXTURE]: { note: 'kept' } },
+        }),
+      );
+
+      expect(res.statusCode, res.body).toBe(200);
+      expect(ProjectDetailResponseSchema.parse(res.json()).data.version).toBe(current.version + 1);
+      const entriesAfter = await entriesFor(id);
+      expect(entriesAfter.length - entriesBefore.length).toBe(2);
+      const updates = entriesAfter.filter((entry) => entry.action === 'projects.project.update');
+      const previousUpdates = entriesBefore.filter((entry) => entry.action === 'projects.project.update');
+      expect(updates).toHaveLength(previousUpdates.length + 1);
+      expect(updates.at(-1)?.stateAfter).toMatchObject({
+        extensions: { [FIXTURE]: { changedFields: ['x_command_hook_fixture_observed'] } },
+      });
+      const observations = entriesAfter.filter((entry) => entry.action === 'command_hook_fixture.observe');
+      const previousObservations = entriesBefore.filter((entry) => entry.action === 'command_hook_fixture.observe');
+      expect(observations).toHaveLength(previousObservations.length + 1);
     });
   });
 
