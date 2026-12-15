@@ -3413,6 +3413,6 @@ in order: spec → red tests → code → docs.
 - [x] T177 **Docs and release intent** (FR-088, FR-101): `product_feeds.md`,
   `product-visibility-rules.md` (surface table and refusals table), the 0.116.0 note (seven codes on
   eight routes; en + pl, re-pinned); changesets for `product_feeds` and `_i18n`.
-- [ ] T178 **Verification**: the targeted unit, contract and integration suites, the admin tests,
+- [x] T178 **Verification**: the targeted unit, contract and integration suites, the admin tests,
   typecheck and lint of the touched packages, every `check:*`, `check:docs-translations`,
   `check:release-intent`, `composer:check`, DCO.
