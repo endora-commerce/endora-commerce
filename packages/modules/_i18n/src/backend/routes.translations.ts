@@ -12,6 +12,7 @@ import {
   type TranslationRow,
   type TranslationScope,
   type TranslationScopeChannel,
+  type TranslationLanguage,
   type TranslationSurface,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -64,6 +65,11 @@ export interface TranslationEditorDeps {
   readonly isChannelActive: (salesChannelId: string) => Promise<boolean>;
   /** Every sales channel, active or not, as the Scope picker shows it. */
   readonly listScopeChannels: () => Promise<TranslationScopeChannel[]>;
+  /**
+   * A module's name in a language — its bundle's `module.name`, as the module
+   * list gives it — or `null` when it has none (issue #2480).
+   */
+  readonly moduleName: (moduleId: string, language: TranslationLanguage) => Promise<string | null>;
 }
 
 const BASE = '/api/v1/admin/i18n/translations';
@@ -130,17 +136,29 @@ export async function registerTranslationEditorRoutes(app: FastifyInstance, deps
     return { data: entry };
   });
 
+  // Issue #2480 — the summary names the modules it lists, in the reader's
+  // language: the module list (`GET /api/v1/admin/modules`) needs
+  // `platform.modules.read`, which no translation role holds, and a module
+  // filter of ids is what a translations-only role was left with. Only the
+  // platform surface's namespaces are modules, and only a present module has
+  // keys there, so nothing is named that the screen does not list.
   app.get(
     `${BASE}/summary`,
     { preHandler: read },
-    async (): Promise<{ data: { languages: TranslationLanguageSummary[] } }> => ({
-      data: mergeLanguageSummaries(
-        await Promise.all([
-          deps.catalogues.platform.summaryWithCounts(),
-          deps.catalogues.storefront.summaryWithCounts(),
-        ]),
-      ),
-    }),
+    async (request): Promise<{ data: { languages: TranslationLanguageSummary[]; moduleNames: Record<string, string> } }> => {
+      const [platform, storefront] = await Promise.all([
+        deps.catalogues.platform.summaryWithCounts(),
+        deps.catalogues.storefront.summaryWithCounts(),
+      ]);
+      const language = await request.responseLanguage();
+      const ids = new Set(platform.flatMap((summary) => Object.keys(summary.completeness.byModule)));
+      const named = await Promise.all(
+        [...ids].map(async (id): Promise<readonly [string, string | null]> => [id, await deps.moduleName(id, language)]),
+      );
+      const moduleNames: Record<string, string> = {};
+      for (const [id, name] of named) if (name !== null) moduleNames[id] = name;
+      return { data: { ...mergeLanguageSummaries([platform, storefront]), moduleNames } };
+    },
   );
 
   // FR-022 — the Scope picker's channels. Served here, under the editor's own

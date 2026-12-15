@@ -76,6 +76,8 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `quote_requests.default_validity_days` | Default validity of operator quotes (days) | `number` |
 | `quote_requests.enabled` | Quote requests enabled | `boolean` |
 | `quote_requests.expiry_days` | Auto-expire pending after (days) | `number` |
+| `quote_requests.kind_attribute` | Product kind attribute for the quote summary | `string` |
+| `quote_requests.line_attribute_columns` | Attribute columns on quote lines | `string_list` |
 | `quote_requests.show_add_to_quote_on_card` | Show "Add to quote" on product card | `boolean` |
 | `quote_requests.show_add_to_quote_on_pdp` | Show "Add to quote" on product detail | `boolean` |
 

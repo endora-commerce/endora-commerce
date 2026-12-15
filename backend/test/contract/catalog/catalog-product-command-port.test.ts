@@ -51,12 +51,10 @@ describe('catalogProductCommandPort — the admin routes’ Commands (#1825)', (
 
   /**
    * The events announced for one product, in order: what the indexer and the webhooks saw.
-   * Command events are dispatched, awaited, before the write returns. The variant writes'
-   * `['variants']` announcement is an unscoped `emit` (not awaited, inventory finding 5), which
-   * reaches this recorder only after the handlers registered before it — the search indexer
-   * among them — have finished. So a probe that expects one names how many events the product
-   * must have (`atLeast`) and waits for them (no fixed quiet period, which a slow indexer
-   * outlasts); it then settles briefly, so an extra event still fails the parity.
+   * Command events are dispatched, awaited, before the write returns — the variant writes'
+   * `['variants']` announcement included since issue #1987 (inventory finding 5). A probe
+   * still names how many events the product must have (`atLeast`) and waits for them; it then
+   * settles briefly, so an extra event still fails the parity.
    */
   const eventsOf = async (productId: string, atLeast = 0) => {
     const forProduct = () => announced.filter((event) => event.productId === productId);

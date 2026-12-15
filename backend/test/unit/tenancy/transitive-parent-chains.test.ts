@@ -114,6 +114,9 @@ describe('the committed platform’s transitive tenancy chains', () => {
     // `NewsletterSubscriberConsent` -> `NewsletterSubscriber`, the consents a
     // subscriber gave, one hop to a `customer`-scoped parent owned by the same
     // module, so an Organization merge that re-points the subscriber moves them.
+    // **One more since `specs/208-quote-line-editing/`** (data-model §1.2):
+    // `QuoteRequestSeparator` -> `QuoteRequest`, a titled heading row among a
+    // quote's lines, one hop to a parent owned by the same module, as the groups.
     expect(transitive.map((meta) => meta.className).sort()).toEqual(
       [
         ...CRM_OPPORTUNITY_CHILDREN,
@@ -124,10 +127,12 @@ describe('the committed platform’s transitive tenancy chains', () => {
         'OrderItemGroup',
         'QuoteRequestAccountPolicy',
         'QuoteRequestItemGroup',
+        'QuoteRequestSeparator',
       ].sort(),
     );
     for (const [className, parentClassName, fk] of [
       ['QuoteRequestItemGroup', 'QuoteRequest', 'quoteRequestId'],
+      ['QuoteRequestSeparator', 'QuoteRequest', 'quoteRequestId'],
       ['OrderItemGroup', 'Order', 'orderId'],
     ] as const) {
       const group = transitive.find((meta) => meta.className === className);

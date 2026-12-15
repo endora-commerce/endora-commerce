@@ -484,6 +484,62 @@ describe('quote request PDF — admin routes Q1–Q3 (spec 153)', () => {
     });
   });
 
+  /**
+   * `specs/208-quote-line-editing/` T054 (FR-001, FR-023) — a quote with a
+   * representative's description and two separators exports (200, PDF bytes);
+   * the data the renderer received holds both, and the built-in layout prints
+   * the separators as divider rows and the description in the detail row, as
+   * typed (S9).
+   */
+  describe('descriptions and separators on the PDF (208)', () => {
+    type Cell = { text: string; colSpan?: number };
+    type Built = { definition: { content: { stack?: { table?: { body: Cell[][] } }[] }[] } };
+    const typed = '<script>x</script> {{customerName}}';
+
+    it('exports, hands the renderer both, and prints them', async () => {
+      await sql(`delete from document_templates where document_type = ?`, [QUOTE_REQUEST_DOCUMENT_TYPE]);
+      const res = await h.app.inject({
+        method: 'POST',
+        url: QR,
+        cookies: ADMIN,
+        payload: {
+          organizationId: TEST_ORGANIZATION_ID,
+          customerAccountId: TEST_CUSTOMER_ID,
+          items: [
+            { productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10, lineDescription: 'Oak, matt' },
+            { productId: SEED_PRODUCT_101_ID, quantity: 2, agreedUnitPrice: 10 },
+          ],
+          separators: [
+            { title: 'Kitchen', groupKey: null, lineIndex: 0 },
+            { title: typed, groupKey: null, lineIndex: 2 },
+          ],
+        },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const id = (res.json() as { data: { id: string } }).data.id;
+
+      const renderer = h.container.resolve('documentRenderer') as { buildDefinition: (input: unknown) => Promise<Built> };
+      const spy = vi.spyOn(renderer, 'buildDefinition');
+      try {
+        const pdf = await exportPdf(id, '?language=en-US');
+        expect(pdf.statusCode, pdf.body).toBe(200);
+        expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+        const input = spy.mock.calls[0]![0] as { data: QuoteRequestDocumentData };
+        expect(input.data.lines.map((line) => line.lineDescription)).toEqual(['Oak, matt', null]);
+        expect(input.data.separators.map((separator) => [separator.title, separator.lineIndex])).toEqual([
+          ['Kitchen', 0],
+          [typed, 2],
+        ]);
+        const built = await (spy.mock.results[0]!.value as Promise<Built>);
+        const table = built.definition.content.find((node) => node.stack?.[0]?.table);
+        const cells = table!.stack![0]!.table!.body.map((row) => row[0]?.text ?? '');
+        expect(cells.slice(1)).toEqual(['Kitchen', '1', 'Description: Oak, matt', '2', typed]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
   describe('off-state (FR-060, SC-006)', () => {
     it('while document templates are off every quote PDF route answers 503 and the remembered choice is kept', async () => {
       const remembered = (await quoteRow(quoteB)).document_template_id;

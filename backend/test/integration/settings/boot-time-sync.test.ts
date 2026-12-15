@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineModuleSettingsManifest } from '@endora-commerce/contracts';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
@@ -253,6 +253,124 @@ describe('boot-time manifest sync (T019)', () => {
       await expect(reconciler.apply([settingsManifest, manifestWith(true)])).rejects.toThrow(
         /multiline/,
       );
+    } finally {
+      await rollback();
+    }
+  });
+
+  /**
+   * `specs/208-quote-line-editing/` (Q-17, F9) — the source and the filter of a
+   * reference setting are manifest-driven config: the first boot inserts them,
+   * and a later boot follows the manifest.
+   */
+  it('upserts reference_source and reference_filter, and follows a manifest change', async () => {
+    try {
+      const em = db.em();
+      const reconciler = new ManifestReconciler(em);
+
+      const manifestWith = (source: string, filter: string | undefined) =>
+        defineModuleSettingsManifest({
+          moduleCode: 'catalog',
+          groups: [{ code: 'catalog', name: 'Catalog' }],
+          settings: [
+            {
+              code: 'catalog.reference_probe',
+              name: 'Reference probe',
+              groupCode: 'catalog',
+              valueType: 'string',
+              defaultValue: '',
+              referenceSource: source,
+              ...(filter === undefined ? {} : { referenceFilter: filter }),
+            },
+            {
+              code: 'catalog.reference_list_probe',
+              name: 'Reference list probe',
+              groupCode: 'catalog',
+              valueType: 'string_list',
+              defaultValue: [],
+              referenceSource: source,
+            },
+          ],
+        });
+
+      const updatedIn = (result: Awaited<ReturnType<ManifestReconciler['apply']>>): number =>
+        result.perModule.find((m) => m.moduleCode === 'catalog')!.updatedSettings;
+      const columnsOf = async (code: string) => {
+        const rows = await em.execute<
+          Array<{ value_type: string; reference_source: string | null; reference_filter: string | null }>
+        >('select value_type::text as value_type, reference_source, reference_filter from settings where code = ?', [code]);
+        expect(rows).toHaveLength(1);
+        return rows[0]!;
+      };
+
+      // The dry run's create path (`em.create`, never flushed) carries both fields. What it
+      // builds is read off the call, since an unflushed entity need not be tracked anywhere.
+      const create = vi.spyOn(em, 'create');
+      const dry = await reconciler.apply([settingsManifest, manifestWith('catalog.attribute', 'single_select')], {
+        dryRun: true,
+      });
+      const planned = create.mock.results
+        .map((result) => result.value as unknown)
+        .filter((entity): entity is Setting => entity instanceof Setting && entity.code.startsWith('catalog.reference'));
+      create.mockRestore();
+      expect(dry.perModule.find((m) => m.moduleCode === 'catalog')!.addedSettings).toBe(2);
+      expect(
+        planned.map((s) => [s.code, s.referenceSource ?? null, s.referenceFilter ?? null]).sort(),
+      ).toEqual([
+        ['catalog.reference_list_probe', 'catalog.attribute', null],
+        ['catalog.reference_probe', 'catalog.attribute', 'single_select'],
+      ]);
+      em.clear();
+
+      // The raw insert path.
+      await reconciler.apply([settingsManifest, manifestWith('catalog.attribute', 'single_select')]);
+      expect(await columnsOf('catalog.reference_probe')).toEqual({
+        value_type: 'string',
+        reference_source: 'catalog.attribute',
+        reference_filter: 'single_select',
+      });
+      expect(await columnsOf('catalog.reference_list_probe')).toEqual({
+        value_type: 'string_list',
+        reference_source: 'catalog.attribute',
+        reference_filter: null,
+      });
+
+      em.clear();
+      const changed = await reconciler.apply([settingsManifest, manifestWith('catalog.attribute_set', undefined)]);
+      expect(updatedIn(changed)).toBe(2);
+      expect(await columnsOf('catalog.reference_probe')).toMatchObject({
+        reference_source: 'catalog.attribute_set',
+        reference_filter: null,
+      });
+      expect((await columnsOf('catalog.reference_list_probe')).reference_source).toBe('catalog.attribute_set');
+
+      // An unchanged manifest is a no-op.
+      em.clear();
+      const repeat = await reconciler.apply([settingsManifest, manifestWith('catalog.attribute_set', undefined)]);
+      expect(updatedIn(repeat)).toBe(0);
+
+      // A manifest that drops the fields takes them away on the next boot.
+      em.clear();
+      const dropped = await reconciler.apply([
+        settingsManifest,
+        defineModuleSettingsManifest({
+          moduleCode: 'catalog',
+          groups: [{ code: 'catalog', name: 'Catalog' }],
+          settings: [
+            { code: 'catalog.reference_probe', name: 'Reference probe', groupCode: 'catalog', valueType: 'string', defaultValue: '' },
+            {
+              code: 'catalog.reference_list_probe',
+              name: 'Reference list probe',
+              groupCode: 'catalog',
+              valueType: 'string_list',
+              defaultValue: [],
+            },
+          ],
+        }),
+      ]);
+      expect(updatedIn(dropped)).toBe(2);
+      expect(await columnsOf('catalog.reference_probe')).toMatchObject({ reference_source: null, reference_filter: null });
+
     } finally {
       await rollback();
     }

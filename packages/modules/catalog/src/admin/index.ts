@@ -40,7 +40,7 @@
  * **This entry exports data and nothing else** (R2); every component is a
  * dynamic-import factory (R6).
  */
-import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
+import { zoneComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 
 /**
  * The code that opens every screen below except the create form.
@@ -256,5 +256,15 @@ export const contributions: AdminContributions = {
       weight: 500,
       requiredPermission: READ_PERMISSION,
     },
+  ],
+  zones: [
+    // `specs/208-quote-line-editing/` (Q-11, Q-17) — the attribute picker of any
+    // reference setting whose source is this module's attributes. It reads the
+    // attribute registry, so it needs the code that opens it; without it the
+    // Settings row shows its own read-only fallback.
+    zoneComponent('settings.setting.input', () => import('./zones/AttributeReferenceInput.js'), {
+      match: { referenceSource: 'catalog.attribute' },
+      requiredPermission: READ_PERMISSION,
+    }),
   ],
 };

@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import {
   ERROR_CODES,
   quickOrderPreferenceScopeSchema,
@@ -29,7 +29,6 @@ export interface QuickOrderPreferenceAdminRoutesDeps {
    */
   organizations: Pick<OrganizationDetailsPort, 'findById'>;
   requireAdmin: RequireAdminFactory;
-  resolveAdminContext: (req: FastifyRequest) => { adminUserId: string };
 }
 
 /**
@@ -50,7 +49,7 @@ export async function registerQuickOrderPreferenceAdminRoutes(
   app: FastifyInstance,
   deps: QuickOrderPreferenceAdminRoutesDeps,
 ): Promise<void> {
-  const { service, customerAccounts, organizations, requireAdmin, resolveAdminContext } = deps;
+  const { service, customerAccounts, organizations, requireAdmin } = deps;
 
   app.get(
     '/api/v1/admin/quick-order/preferences',
@@ -76,12 +75,11 @@ export async function registerQuickOrderPreferenceAdminRoutes(
     { preHandler: requireAdmin('orders:write'), schema: { body: quickOrderPreferenceUpsertSchema } },
     async (request) => {
       const body = quickOrderPreferenceUpsertSchema.parse(request.body);
-      const ctx = resolveAdminContext(request);
       const actor = adminActor();
       if (actor.kind === 'salesperson' && body.scope === 'organization' && !(await organizations.findById(body.scopeId))) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
       }
-      const result = await service.upsert(actor, body, { actorAdminUserId: ctx.adminUserId });
+      const result = await service.upsert(actor, body);
       return { data: result };
     },
   );

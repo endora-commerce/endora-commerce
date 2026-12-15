@@ -2734,27 +2734,26 @@ WP-E2 (`projects`, T046 and T047) raised two points before writing code. The cod
 
 **Measured.** `ProjectService.updateProject` runs up to four Commands in this order: `update`,
 `custom_fields_update`, `visibility_set` and `viewers_set`. `update` runs when any of `title`,
-`description`, `value` or `startOn` is *present* in the body (`fieldsChange`), changed or not.
-Inside it, `claim` takes the row lock (`lockProject`), checks `version`, and `bumped` advances it
-unconditionally, and `changedFields` may be `[]`. The hook-data doc comment already says "`[]`
-when a save changed none". A PATCH carrying only `extensions` runs no Command, so no hook runs, no
-lock is taken and no version moves. D-300.59 requires an inline host to lock and to advance its
-token on every write.
+`description`, `value` or `startOn` is *present* in the body (`fieldsChange`), changed or not, or
+when `extensions` is supplied. Inside it, `claim` takes the row lock (`lockProject`) and checks
+`version`. Core values are compared in their stored form; `bumped` advances the version only
+when a core value or slot value changed, and `changedFields` may be `[]`. An empty
+`extensions: {}` has no slot values. A no-op skips the Project's audit state and value-change row
+as well as the version bump.
 
 **Decision.** Confirmed. `projects.project.update` runs when `fieldsChange` holds **or**
 `body.extensions` is present.
 - An `extensions`-only PATCH runs it with `changedFields: []`. It takes the lock, checks and
   advances `version`, and the slot hooks write in its transaction. The audit entry names the slot
   fields through `noteAuditChanges`, and `changedFields` stays among the four core names.
-- An empty envelope (`extensions: {}`) also runs it. That matches crm's
-  `update(id, {}, …, { extensions })` and today's PATCH that names an unchanged `title`: it bumps
-  the version and records an entry with no changed field.
+- An empty envelope (`extensions: {}`) also runs it, but carries no slot values. If core values
+  are unchanged, the Command skips the Project's audit state, value-change row and version bump.
 - The `afterCommit` row of `projects.project.update` is written for such a save, with
   `changedFields: []`, as the type already admits. No outbox shape changes.
 - The concurrency token is the body's `version` (`409 PROJECT_CHANGED`), not `If-Match`. D-300.59
   now says "under the host's concurrency token", as FR-016 already words it.
-- This makes `projects.project.update` an inline host under `field-slots.md` §4: it locks before
-  its hooks run and advances `version` on every write.
+- With slot values, this makes `projects.project.update` an inline host under `field-slots.md` §4:
+  it locks before its hooks run and advances `version` for the write.
 
 **Rejected.** *A separate `projects.project.extensions_update` action.* It is a new hookable action
 with an outbox type and its own obligations, and slot modules would have to register on it as

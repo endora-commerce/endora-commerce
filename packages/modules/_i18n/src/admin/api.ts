@@ -11,7 +11,6 @@ import type { z } from 'zod';
 import type {
   ListTranslationScopeChannelsResponse,
   ListTranslationsResponse,
-  ModuleListResponse,
   PutTranslationOverrideBody,
   PutTranslationOverrideResponseSchema,
   TranslationEntry,
@@ -59,6 +58,7 @@ export async function getTranslationEntry(query: TranslationKeyRef & { readonly 
   return res.data;
 }
 
+/** Completeness and status counts, and each listed module's name in the reader's language (issue #2480). */
 export async function getTranslationSummary(): Promise<TranslationSummary> {
   const res = await apiClient.get<{ data: TranslationSummary }>(`${BASE}/translations/summary`);
   return res.data;
@@ -88,16 +88,6 @@ export async function reviewTranslationOverride(body: TranslationOverrideIdentit
 /** `.deleted` — only for an `orphaned` override. */
 export async function deleteTranslationOrphan(body: TranslationOverrideIdentity): Promise<void> {
   await apiClient.delete<void>(`${BASE}/translations/orphan`, jsonBody(body));
-}
-
-/**
- * Module display names by id — `GET /api/v1/admin/modules`, behind
- * `platform.modules.read` (the command-hooks screen's precedent). The caller
- * asks only for a holder of that code and shows ids otherwise.
- */
-export async function listModuleNames(): Promise<Map<string, string>> {
-  const res = await apiClient.get<ModuleListResponse>('/api/v1/admin/modules');
-  return new Map(res.modules.map((module) => [module.id, module.name]));
 }
 
 /**

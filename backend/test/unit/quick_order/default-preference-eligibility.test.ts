@@ -88,7 +88,7 @@ describe('DefaultPreferenceService eligibility, with an owner switched off', () 
         defaultBillingAddressId: null,
         defaultShippingAddressId: 'ship-1',
       }),
-      { record: async () => undefined } as never,
+      { run: async () => undefined } as never,
       collaborators({
         addresses: {
           findById: async (_orgId: string, addressId: string) => ({ id: addressId }),
@@ -117,7 +117,7 @@ describe('DefaultPreferenceService eligibility, with an owner switched off', () 
             defaultBillingAddressId: null,
             defaultShippingAddressId: null,
           }),
-          { record: async () => undefined } as never,
+          { run: async () => undefined } as never,
           collaborators({
             restriction: {
               allowedIdsFor: async () => allowed,
@@ -139,7 +139,7 @@ describe('DefaultPreferenceService eligibility, with an owner switched off', () 
         defaultBillingAddressId: null,
         defaultShippingAddressId: null,
       }),
-      { record: async () => undefined } as never,
+      { run: async () => undefined } as never,
       collaborators({
         restriction: {
           allowedIdsFor: async () => ['pay-2'],
@@ -158,7 +158,7 @@ describe('DefaultPreferenceService eligibility, with an owner switched off', () 
         defaultBillingAddressId: null,
         defaultShippingAddressId: null,
       }),
-      { record: async () => undefined } as never,
+      { run: async () => undefined } as never,
       collaborators({
         paymentMethods: {
           findById: () => gateClosed('payment_methods'),
@@ -177,7 +177,7 @@ describe('DefaultPreferenceService eligibility, with an owner switched off', () 
         defaultBillingAddressId: null,
         defaultShippingAddressId: null,
       }),
-      { record: async () => undefined } as never,
+      { run: async () => undefined } as never,
       collaborators({
         deliveryMethods: {
           findById: () => gateClosed('delivery_methods'),
@@ -196,7 +196,7 @@ describe('DefaultPreferenceService eligibility, with an owner switched off', () 
         defaultBillingAddressId: 'org-1',
         defaultShippingAddressId: null,
       }),
-      { record: async () => undefined } as never,
+      { run: async () => undefined } as never,
       collaborators({
         addresses: {
           findById: () => gateClosed('addresses'),
@@ -215,7 +215,7 @@ describe('DefaultPreferenceService eligibility, with an owner switched off', () 
         defaultBillingAddressId: 'org-1',
         defaultShippingAddressId: 'personal-1',
       }),
-      { record: async () => undefined } as never,
+      { run: async () => undefined } as never,
       collaborators({
         addresses: {
           findById: async (_orgId: string, addressId: string) =>

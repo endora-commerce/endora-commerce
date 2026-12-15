@@ -25,7 +25,6 @@ import {
   listSalesChannelNames,
   listTranslationScopeChannels,
   getTranslationSummary,
-  listModuleNames,
   listTranslationLanguages,
   listTranslations,
   type TranslationKeyRef,
@@ -42,7 +41,6 @@ const MAX_PAGE_SIZE = 100;
 
 const READ_PERMISSION = 'translations:read';
 const WRITE_PERMISSION = 'translations:write';
-const MODULES_READ_PERMISSION = 'platform.modules.read';
 
 /** The statuses that need an operator — the stale-override report (FR-043). */
 const ATTENTION_STATUSES = ['base_changed', 'incompatible', 'orphaned'] as const satisfies readonly TranslationOverrideStatus[];
@@ -186,8 +184,6 @@ export function TranslationsPage(): ReactNode {
   const { hasPermission } = useAuth();
   const canRead = hasPermission(READ_PERMISSION);
   const canWrite = hasPermission(WRITE_PERMISSION);
-  // Module names come from the platform screen's API, behind its own code; without it, ids.
-  const canReadModules = hasPermission(MODULES_READ_PERMISSION);
   const pager = useListPagination({ scope: 'i18n-translations', maxPageSize: MAX_PAGE_SIZE });
   const { resetPage, syncTotal } = pager;
   const { page, pageSize } = pager.query;
@@ -212,7 +208,6 @@ export function TranslationsPage(): ReactNode {
   const searchRef = useRef<HTMLInputElement>(null);
   const languageId = useId();
   const scopeId = useId();
-  const [moduleNames, setModuleNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [channelNames, setChannelNames] = useState<ReadonlyMap<string, string> | null>(null);
 
   const scope = channelId ?? 'instance';
@@ -290,19 +285,6 @@ export function TranslationsPage(): ReactNode {
     };
   }, [canRead, language, surface, namespace, query, scope, filter, page, pageSize, reloadKey, syncTotal, t]);
 
-  useEffect(() => {
-    if (!canRead || !canReadModules) return;
-    let alive = true;
-    listModuleNames()
-      .then((names) => {
-        if (alive) setModuleNames(names);
-      })
-      .catch(() => undefined);
-    return (): void => {
-      alive = false;
-    };
-  }, [canRead, canReadModules]);
-
   // Channel names — for the editor's title and the channel an orphan belongs to — read
   // once, when a channel is first in view.
   const needsChannelNames =
@@ -327,7 +309,8 @@ export function TranslationsPage(): ReactNode {
     [channelNames, t],
   );
 
-  const moduleName = useCallback((id: string): string => moduleNames.get(id) ?? id, [moduleNames]);
+  // The summary names its modules in the reader's language (issue #2480); an id it does not name is shown as is.
+  const moduleName = useCallback((id: string): string => summary?.moduleNames[id] ?? id, [summary]);
   const languageSummary = summary?.languages.find((entry) => entry.language === language);
   const modules = useMemo(() => {
     const ids = new Set<string>();
