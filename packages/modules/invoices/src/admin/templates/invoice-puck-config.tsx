@@ -5,9 +5,14 @@ import { useBlockRenderEnvironment } from '@endora-commerce/page-builder-core/co
 import { createImageAssetField } from '@endora-commerce/page-builder-admin';
 import { fetchAssetDetail } from '@endora-commerce/admin-kit/components';
 import { getBundles, resolve, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import type { Bundle, SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
+import type { Bundle } from '@endora-commerce/admin-kit/i18n';
 import { toAbsoluteAssetUrl } from '@endora-commerce/admin-kit/lib';
-import { supportedLanguageOf, unitPriceFractionDigits } from '@endora-commerce/contracts';
+import {
+  LANGUAGE_FALLBACK,
+  translationLanguageOf,
+  unitPriceFractionDigits,
+  type TranslationLanguage,
+} from '@endora-commerce/contracts';
 
 /**
  * Dedicated Puck config for invoice PDF templates (feature 047, US6). Kept in
@@ -91,14 +96,16 @@ const sampleInvoice = {
  * `str(props, key, labels[…])`; a label the operator typed is drawn as typed.
  *
  * The edited tree's language is the render environment the document-template
- * editor provides around its canvas (`useBlockRenderEnvironment`). When it is
- * the administrator's language the loaded bundle already holds it; otherwise
- * that language's bundle is fetched once per session, and until it arrives the
- * administrator's language stands in.
+ * editor provides around its canvas (`useBlockRenderEnvironment`), read as its
+ * primary subtag (`de-DE` → `de`), so any enabled translation language counts
+ * (issue #2557), as it does for the PDF's own labels. When it is the
+ * administrator's language, or English, the loaded bundles already hold it;
+ * otherwise that language's bundle is fetched once per session. Until it
+ * arrives, when it cannot be read, and for a key it lacks, English stands in.
  */
-const treeBundles = new Map<SupportedAdminLanguage, Promise<Bundle>>();
+const treeBundles = new Map<TranslationLanguage, Promise<Bundle>>();
 
-function treeBundle(language: SupportedAdminLanguage): Promise<Bundle> {
+function treeBundle(language: TranslationLanguage): Promise<Bundle> {
   let pending = treeBundles.get(language);
   if (!pending) {
     pending = getBundles(language).then((response) => response.bundles);
@@ -113,10 +120,11 @@ type TreeLabel = (key: string, params?: Record<string, string | number>) => stri
 
 function useTreeLabels(): TreeLabel {
   const { language: treeLanguage } = useBlockRenderEnvironment();
-  const target = supportedLanguageOf(treeLanguage);
+  const target = translationLanguageOf(treeLanguage) ?? LANGUAGE_FALLBACK;
   const { language: admin, bundle, fallbackBundle, t } = useTranslationContext();
-  const held = target === admin ? bundle : target === 'en' ? fallbackBundle : undefined;
-  const [fetched, setFetched] = useState<{ language: SupportedAdminLanguage; bundle: Bundle } | null>(null);
+  const english = admin === 'en' ? bundle : fallbackBundle;
+  const held = target === admin ? bundle : target === 'en' ? english : undefined;
+  const [fetched, setFetched] = useState<{ language: TranslationLanguage; bundle: Bundle } | null>(null);
   useEffect(() => {
     if (held) return undefined;
     let live = true;
@@ -131,14 +139,19 @@ function useTreeLabels(): TreeLabel {
     };
   }, [held, target]);
   const own = held ?? (fetched?.language === target ? fetched.bundle : undefined);
-  const english = admin === 'en' ? bundle : fallbackBundle;
+  // The tree's bundle, or English while it is loading or could not be read.
+  const reading = own
+    ? { language: target, bundle: own }
+    : english
+      ? { language: LANGUAGE_FALLBACK, bundle: english }
+      : null;
   return (key, params) => {
-    if (own) {
+    if (reading) {
       const result = resolve({
         scope: 'invoices',
         key,
-        language: target,
-        bundle: own,
+        language: reading.language,
+        bundle: reading.bundle,
         ...(english ? { fallbackBundle: english } : {}),
         ...(params ? { params } : {}),
       });

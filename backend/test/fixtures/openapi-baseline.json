@@ -2752,6 +2752,31 @@
         }
       }
     },
+    "/api/v1/admin/crm/quote-requests/{quoteRequestId}/pairing": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/crm/quote-trigger-mappings": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/crm/statuses": {
       "post": {
         "responses": {

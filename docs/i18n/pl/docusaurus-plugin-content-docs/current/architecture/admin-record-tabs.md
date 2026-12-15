@@ -424,6 +424,9 @@ względem `RECORD_TAB_HOSTS` ze zbudowanych kontraktów (najpierw uruchom `pnpm 
 | `computed-tab-id` | odmowa | `tab.id`, które nie jest literałem tekstowym |
 | `record-tab-id-foreign-prefix` | odmowa | id z kropką, którego przedrostek to id innego modułu |
 | `record-tab-scopes-unscoped` | odmowa | `scopes` w strefie, której gospodarz nie deklaruje `scopeLevels`, bez `global`, z poziomem, którego gospodarz nie deklaruje, albo niezapisane jako tablica literałów tekstowych |
+| `record-tab-forward-unreadable` | odmowa | `recordTabForward`, którego `from` nie jest literałem tekstowym |
+| `record-tab-forward-wrong-zone` | odmowa | `recordTabForward` łączący strefę, która nie jest strefą zakładek rekordu, albo strefę z nią samą |
+| `whenSetting-undeclared` | odmowa | `whenSetting` (pozycja menu, akcja palety, wkład) wskazujące ustawienie, którego żaden moduł nie deklaruje jako logicznego z `surfaceFlag: true`, albo którego `code` nie jest literałem tekstowym |
 | `record-tab-id-not-namespaced` | ostrzeżenie; kod wyjścia bez zmian | id dodanej zakładki bez przedrostka `<moduleId>.` |
 
 `pnpm --filter backend run check:admin-forms` dodaje `unknown-anchor-tab`, odmowę: slot z punktem

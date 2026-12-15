@@ -388,6 +388,12 @@ export interface OrdersModuleOptions {
    */
   translate?: OrdersTranslate;
   /**
+   * The `core` bundle, from which the order e-mail takes its totals and
+   * address labels in the channel's language (issue #2457). Absent, the
+   * built-in English or Polish.
+   */
+  translateCore?: OrdersTranslate;
+  /**
    * Feature 027 §R5 — Redis client used by the cart-pricing-recompute
    * cache. When provided alongside `pricingService`, every full-cart
    * read re-resolves unit prices through PricingService with a 30 s
@@ -540,6 +546,7 @@ export function commerceModule(options: OrdersModuleOptions) {
         commandBus: options.commandBus,
         ...(options.log ? { log: options.log } : {}),
         ...(options.translate ? { translate: options.translate } : {}),
+        ...(options.translateCore ? { translateCore: options.translateCore } : {}),
         neighbours: {
           organizationDetails: options.organizationDetails,
           organizationRestriction: options.organizationRestriction,

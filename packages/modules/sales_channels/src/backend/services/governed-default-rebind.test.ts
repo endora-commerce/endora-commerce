@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, type DictionaryValidator, type SalesChannelAttributionRegistryPort } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
-import type { EventBus } from '@endora-commerce/platform/events';
+import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
-import { SalesChannelsService } from './sales-channels.service.js';
+import { refuseRebindOntoGovernedDefault } from '../commands/lifecycle.command.js';
 
 /**
  * A channel delete that would rebind product orphans onto the system default asks the kernel's
@@ -16,24 +14,16 @@ import { SalesChannelsService } from './sales-channels.service.js';
 
 const DEFAULT_ID = '0b8f3c1e-2d4a-4b6c-8e9f-1a2b3c4d5e6f';
 
-function serviceWith(membership?: Pick<SalesChannelMembershipPort, 'isGoverned'>): SalesChannelsService {
-  return new SalesChannelsService(
-    () => ({}) as EntityManager,
-    { emit: () => undefined } as unknown as EventBus,
-    {} as DictionaryValidator,
-    {} as SalesChannelAttributionRegistryPort,
-    { tableFor: () => undefined } as never,
-    {} as CommandBus,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    membership,
-  );
+// The guard runs inside the delete Command (issue #2474 moved the delete there), so it is called
+// directly here, with the membership port the service hands the Command.
+function serviceWith(membership?: Pick<SalesChannelMembershipPort, 'isGoverned'>) {
+  return membership;
 }
 
-const refuse = (service: SalesChannelsService, orphans: Array<{ entityType: string }>): Promise<void> =>
-  service['refuseRebindOntoGovernedDefault']({} as EntityManager, DEFAULT_ID, orphans);
+const refuse = (
+  membership: Pick<SalesChannelMembershipPort, 'isGoverned'> | undefined,
+  orphans: Array<{ entityType: string }>,
+): Promise<void> => refuseRebindOntoGovernedDefault({} as EntityManager, DEFAULT_ID, orphans, membership);
 
 describe('the rebind of product orphans onto a governed default', () => {
   it('fails closed when the membership port is not composed and products would be rebound', async () => {

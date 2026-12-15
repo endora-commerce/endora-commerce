@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { describe, expect, it } from 'vitest';
+import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { ApiKeyService, type ApiKeyBindingPorts } from './api-key-service.js';
 
 /**
@@ -19,10 +20,16 @@ function serviceWithStore(): { service: ApiKeyService; persisted: unknown[] } {
     },
     flush: async () => undefined,
   } as unknown as EntityManager;
+  // Runs a Command straight on the same store; the audit entry is not this file's subject.
+  const commandBus = {
+    run: async <T>(command: Command<T>): Promise<T> =>
+      (await command.run({ em } as unknown as CommandContext)).result,
+  };
   // Spec 202 — an unrestricted issuer: the scope ceiling is what this file measures.
   const service = new ApiKeyService(
     () => em,
     {} as ApiKeyBindingPorts,
+    commandBus,
     { isRestricted: async () => false },
     { warn: () => undefined },
   );

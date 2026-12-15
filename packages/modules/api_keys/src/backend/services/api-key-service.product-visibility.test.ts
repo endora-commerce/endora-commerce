@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiKeyService, type ApiKeyBindingPorts } from './api-key-service.js';
 
@@ -41,13 +41,16 @@ function build(restricted: boolean | Error) {
   });
   const record = vi.fn();
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-  const service = new ApiKeyService(
-    emFactory,
-    bindingPorts,
-    { isRestricted },
-    log,
-    { record, recordWithin: record } as unknown as AuditPort,
-  );
+  // Issue #2474 — the write is a Command; this stand-in bus runs it on the same store and counts
+  // the entry it would record, so a refusal is seen to run no Command and record nothing.
+  const commandBus = {
+    run: async <T>(command: Command<T>): Promise<T> => {
+      const out = await command.run({ em } as unknown as CommandContext);
+      record(out);
+      return out.result;
+    },
+  };
+  const service = new ApiKeyService(emFactory, bindingPorts, commandBus, { isRestricted }, log);
   return { service, persisted, emFactory, lookedUp, isRestricted, record, log };
 }
 
