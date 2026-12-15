@@ -14,8 +14,9 @@ pnpm run dev
 ```
 
 The feature ships **switched off**: first open *Platform → Modules* (`/platform/modules`) as a
-platform admin and switch *Staff announcements* on. Before that, no sidebar row, palette action,
-Settings group or API exists for it.
+platform admin and switch *Staff announcements* on. Before that, no sidebar row, palette action or
+API exists for it, and its Settings group is read-only (served disabled, not editable), per the
+platform settings contract.
 
 Create four administrators (`pnpm --filter backend run cli admin_users create …`):
 `manager@example.test` (role holding `staff_announcements:manage`), `rep1@` and `rep2@` (role
@@ -77,7 +78,8 @@ No way to start an erasure ships in v1 (FR-010). The erasure Command is covered 
 
 1. `/platform/modules`: try to switch *Admin notifications* off while announcements is on: refused,
    naming `staff_announcements`.
-2. Switch *Staff announcements* off. No sidebar rows, no palette actions, no Settings group,
+2. Switch *Staff announcements* off. No sidebar rows, no palette actions, the Settings group
+   read-only (served disabled, not editable),
    announcement entries gone from every bell (and from the unread count),
    `/api/v1/admin/staff-announcements` answers 503 `MODULE_DISABLED`. *Admin notifications* can now
    be switched off; switching announcements on while the bell is off is refused.

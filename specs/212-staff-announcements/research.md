@@ -313,7 +313,10 @@ The owner ruled (2026-12-14, FR-010) that no trigger ships in v1.
   retention worker or an operator command — can be added with the deferred retention decision
   (FR-015b) without redesign. Tests run the Command through the composed bus.
 - Not erased: authorship/publisher/withdrawer ids on the announcement, and the platform audit log
-  (R-8).
+  (R-8). **Audit after erasure (owner ruling H3, analyze)**: the audit log keeps the person's
+  `staff_announcement.recipient.open` / `.acknowledge` entries under the audit log's own retention;
+  the erasure covers this module's recipient table only (`staff_announcement_recipients`) and their
+  announcement bell entries, nothing in the audit log.
 
 **Consequence (decided, FR-015b as ruled 2026-12-14)**: severing the link is what makes the row
 anonymous; a still-employed person whose records were erased no longer sees those announcements:
@@ -359,7 +362,10 @@ visible and editable while announcements is off. The author may hold no `setting
 own route.
 
 **Settled (FR-012 as amended 2026-12-14)**: the setting is part of this feature, managed on the
-Settings screen, and neither shown nor editable while the feature is off.
+Settings screen, and read-only (served disabled, not editable) while the feature is off, per the
+platform settings contract: the settings API serves an off module's group read-only
+(`editable: false`, a write refused with `MODULE_SETTING_READ_ONLY`, the shared off-state harness).
+The owner accepted the platform behaviour (212 review F4) over hiding the group.
 
 **Alternative rejected**: *declare it in `packages/modules/settings/src/manifest.ts`* — violates XVII
 off-state and couples a core module to a feature.
@@ -441,9 +447,9 @@ destinations and the landing route need an action, which these three provide).
 **Decision (owner ruling 2026-12-14, FR-022)**: `activation: { settingCode:
 'staff_announcements.enabled', default: false }` and the setting's `defaultValue: false` (precedent
 `related_payers`). On upgrade no activation value is stored, so the effective state resolves to the
-manifest default — off — and nothing appears in any sidebar, palette, Settings group or bell until
-the operator switches it on in `/platform/modules` (refused while the bell is off, R-2). Off is
-non-destructive (no hooks, no deletes).
+manifest default — off — and nothing appears in any sidebar, palette or bell (the Settings group is
+served read-only, R-12) until the operator switches it on in `/platform/modules` (refused while the
+bell is off, R-2). Off is non-destructive (no hooks, no deletes).
 
 **Alternative rejected**: `default: true` (as `forms`, `tasks`, `crm`) — puts *My announcements* in
 every admin's sidebar on upgrade; ruled out by the owner.

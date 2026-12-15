@@ -17,8 +17,13 @@ export interface EraseRecipientResult {
  * acknowledgement dates and their role at publication are set to null and
  * `erased_at` is set, so the row stays counted — as a former staff member — and
  * names nobody. Their announcement bell entries go in the same transaction.
- * The announcements' authorship, publisher and withdrawer ids are not touched,
- * nor is the platform audit log.
+ * The announcements' authorship, publisher and withdrawer ids are not touched.
+ *
+ * **The audit log is out of scope (owner ruling H3, research R-8, R-10).** The
+ * erasure covers this module's recipient table only. The platform audit log
+ * keeps the person's `staff_announcement.recipient.open` and
+ * `staff_announcement.recipient.acknowledge` entries under the audit log's own
+ * retention; this Command neither deletes nor rewrites them.
  *
  * Filed under the person (`objectType` `admin_user`); the entry holds counts
  * only. Nothing to erase, no entry (`skipAudit`).

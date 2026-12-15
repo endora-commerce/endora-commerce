@@ -377,8 +377,9 @@ report at each step.
 - **FR-012**: Whether an announcement requires acknowledgement MUST be set per announcement by a
   switch on the announcement form. A new announcement's switch MUST be pre-filled from a
   platform-wide "acknowledgement required by default" setting that the operator manages on the
-  Settings screen. The setting is part of this feature: like the rest of it, it is neither shown
-  nor editable while the feature is switched off (FR-022). The default MUST ship switched **off**.
+  Settings screen. The setting is part of this feature: while the feature is switched off it is
+  read-only (served disabled, not editable), per the platform settings contract (FR-022). The
+  default MUST ship switched **off**.
   Changing the default MUST affect only announcements created afterwards; existing drafts keep
   their own switch. The switch MUST be locked once the announcement is published
   (FR-016).
