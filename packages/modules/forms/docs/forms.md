@@ -149,7 +149,8 @@ The *Versions* tab lists every published version with its time and author.
 
 - **Shop notification** — up to 10 addresses that receive an e-mail for every new entry, with
   the visible answers, the form's name and the page it was sent from, in the default language of
-  the entry's sales channel. A sales channel can have **its own list**, which replaces the
+  the entry's sales channel (in English when that language is not enabled on the Languages
+  screen). A sales channel can have **its own list**, which replaces the
   default list on that channel; an empty list sends nothing there. The recipients are saved on
   their own and apply to the next entry at once — no publish needed. They never appear on the
   storefront or in the public form.

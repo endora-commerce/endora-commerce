@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import {
   ERROR_CODES,
-  LANGUAGE_FALLBACK,
-  SUPPORTED_LANGUAGES,
+  pickOperatorText,
   type AdminI18nTranslatePort,
   type ContactFormSubmission,
   type EmailMailerPort,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { composeContactFormMail } from './contact-form-mail.js';
 
 /** The request's resolved sales channel, as far as the contact form reads it. */
@@ -16,7 +16,7 @@ export interface ContactFormChannel {
   id: string;
   /** The channel's name per language. */
   name: Readonly<Record<string, string>>;
-  /** BCP-47, e.g. `pl-PL`; the e-mail is written in its primary subtag when a bundle exists. */
+  /** BCP-47, e.g. `pl-PL`; the e-mail is written in its primary subtag when that language is enabled. */
   defaultLanguage: string;
 }
 
@@ -57,7 +57,7 @@ export class ContactFormService {
     const language = mailLanguage(channel.defaultLanguage);
     const mail = await composeContactFormMail({
       submission,
-      channelName: channelName(channel, language),
+      channelName: channelName(channel),
       // Spec 206 — formatted sentences (FR-039), and instance wording: the message is
       // addressed to the shop's recipients, which FR-008 puts at instance scope, while
       // the storefront request it is sent from would otherwise resolve its channel.
@@ -98,19 +98,24 @@ function uniqueAddresses(values: readonly string[]): string[] {
   return out;
 }
 
-/** The channel's default language as a bundle language: `pl-PL` → `pl`; no bundle → English. */
-export function mailLanguage(defaultLanguage: string): SupportedLanguage {
-  const primary = defaultLanguage.trim().toLowerCase().split(/[-_]/)[0] ?? '';
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(primary) ? (primary as SupportedLanguage) : LANGUAGE_FALLBACK;
+/**
+ * The channel's default language as a translation language: `pl-PL` → `pl`, an
+ * enabled `de-AT` → `de`; a language that is not enabled → English (issue #2457).
+ */
+export function mailLanguage(defaultLanguage: string): TranslationLanguage {
+  return messageLanguageOf(defaultLanguage.trim());
 }
 
-function channelName(channel: ContactFormChannel, language: SupportedLanguage): string {
+/**
+ * The channel's name in the operator-text order (issue #2457): its default
+ * language, a name of the same primary language, then English; a name stored
+ * only in another language is still better than none.
+ */
+function channelName(channel: ContactFormChannel): string {
   const names = channel.name ?? {};
   return (
-    names[channel.defaultLanguage] ??
-    names[language] ??
-    names[LANGUAGE_FALLBACK] ??
-    Object.values(names).find((name) => typeof name === 'string' && name.trim() !== '') ??
+    pickOperatorText(names, channel.defaultLanguage, null) ||
+    Object.values(names).find((name) => typeof name === 'string' && name.trim() !== '') ||
     ''
   );
 }

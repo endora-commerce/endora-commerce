@@ -1,4 +1,4 @@
-import type { SupportedLanguage } from '@endora-commerce/contracts';
+import type { TranslationLanguage } from '@endora-commerce/contracts';
 
 /**
  * The prose this module's backend composes for a reader whose language it
@@ -63,7 +63,7 @@ export type ProseParams = Record<string, string | number>;
  */
 export type InvoicesTranslate = (
   key: string,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   params?: ProseParams,
 ) => Promise<string>;
 
@@ -71,7 +71,7 @@ export type InvoicesTranslate = (
 export async function invoicesProse(
   translate: InvoicesTranslate | undefined,
   key: InvoicesProseKey,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   params?: ProseParams,
 ): Promise<string> {
   if (translate) {
@@ -89,7 +89,7 @@ export async function invoicesProse(
 export async function invoicesProseTable<K extends InvoicesProseKey>(
   translate: InvoicesTranslate | undefined,
   keys: readonly K[],
-  language: SupportedLanguage,
+  language: TranslationLanguage,
 ): Promise<Record<K, string>> {
   // One at a time: every lookup is a read of `_i18n`'s bundle table, and a
   // table of them at once would take that many pool connections together.
