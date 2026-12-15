@@ -1,6 +1,6 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { GlobalEntity } from '@endora-commerce/platform/tenancy';
+import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
 /**
@@ -11,8 +11,15 @@ import { randomUUID } from 'crypto';
  * (`resolutionType = 'credit'`). `settlementState` records whether the money
  * movement succeeded, is pending manual handling (adapter can't auto-refund), or
  * failed. `attemptNo` supports retries (1 = first).
+ *
+ * Classified `@TransitivelyScoped('ReturnCase', 'returnCaseId')` (issue #2537):
+ * a refund has no tenant column and belongs to exactly one `@OrgScoped` case.
+ * The classification attaches no query filter, so every request-driven read
+ * loads the case through its scoped read first (the case detail,
+ * `ReturnRefundReadService.listForOrder`'s scoped load of the order's cases)
+ * and reads refunds by those case ids only.
  */
-@GlobalEntity()
+@TransitivelyScoped('ReturnCase', 'returnCaseId')
 @Entity({ tableName: 'refunds' })
 export class Refund {
   [OptionalProps]?:
