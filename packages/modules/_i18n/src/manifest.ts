@@ -5,7 +5,8 @@ import {
   type ModuleCliCommand,
   type ModuleLifecycleParticipant,
 } from '@endora-commerce/contracts';
-import type { AuditPort, ModuleContext } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { ModuleContext, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { TranslationChangePublisher } from './backend/services/translation-snapshot.js';
 
 /**
@@ -398,12 +399,26 @@ export const manifest = defineModuleManifest({
 export const lifecycleParticipant: ModuleLifecycleParticipant<
   EntityManager,
   TranslationChangePublisher,
-  AuditPort
+  Pick<CommandBus, 'run'>,
+  SalesChannelResolutionPort
 > = {
-  async onModuleInstalled({ moduleId, manifest: installed, modulePath, em, log, redis, auditLog }) {
+  async onModuleInstalled({
+    moduleId,
+    manifest: installed,
+    modulePath,
+    em,
+    log,
+    redis,
+    commandBus,
+    salesChannelResolutionPort,
+    moduleEntries,
+  }) {
     // The declaration belongs to the module being installed, so the decision
     // is this one's to make: a manifest with no `i18n` block ships no bundle.
     if (!installed.i18n) return;
+    if (!commandBus || !salesChannelResolutionPort || !moduleEntries) {
+      throw new Error('i18n lifecycle reconciliation capabilities are unavailable');
+    }
     const { reconcileInstalledModule } = await import('./backend/reconcile.js');
     await reconcileInstalledModule({
       moduleId,
@@ -412,20 +427,34 @@ export const lifecycleParticipant: ModuleLifecycleParticipant<
       em,
       log,
       redis,
-      auditLog,
+      commandBus,
+      salesChannelResolutionPort,
+      moduleEntries,
     });
   },
-  async onModuleHardUninstalled({ moduleId, em, log, redis }) {
+  async onModuleHardUninstalled({
+    moduleId,
+    em,
+    log,
+    redis,
+    salesChannelResolutionPort,
+    moduleEntries,
+  }) {
     // Unconditional, and deliberately not gated on the manifest's `i18n`
     // block: the manifest is `null` for an orphan row whose module this
     // instance no longer has, and that is the one case whose rows nothing
     // else will ever remove.
+    if (!salesChannelResolutionPort || !moduleEntries) {
+      throw new Error('i18n lifecycle reconciliation capabilities are unavailable');
+    }
     const { reconcileRemovedModule } = await import('./backend/reconcile.js');
     await reconcileRemovedModule({
       moduleId,
       em,
       log,
       redis,
+      salesChannelResolutionPort,
+      moduleEntries,
     });
   },
 };

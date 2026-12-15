@@ -4,9 +4,11 @@
 "@endora-commerce/mod-i18n": patch
 ---
 
-`ModuleInstalledEvent` and `ModuleHardUninstalledEvent` now carry optional `redis` and
-`auditLog` handles, which `ModuleLifecycleOrchestrator` supplies so lifecycle participants
-running without a DI container can publish cache invalidations and run audited Commands.
+`ModuleInstalledEvent` and `ModuleHardUninstalledEvent` now carry the optional Redis,
+Command Bus, sales-channel resolution, and post-operation module-location capabilities
+that `ModuleLifecycleOrchestrator` supplies. Lifecycle participants can therefore publish
+cache invalidations, run audited Commands, resolve channel-scoped overrides, and discover
+overlay override files without constructing a second container.
 
 `_i18n`'s `lifecycleParticipant.onModuleInstalled` (called by `module:install`) now runs the
 same post-bundle reconciliation as `i18n:reload`: it applies the module's `renames.json`

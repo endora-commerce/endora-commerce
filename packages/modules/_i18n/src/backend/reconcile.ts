@@ -1,8 +1,9 @@
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { CommandBus } from '@endora-commerce/platform/commands';
-import { EventBus } from '@endora-commerce/platform/events';
-import { enterSystemScope, type AuditPort, type ModuleContext } from '@endora-commerce/platform/kernel';
+import type { ModuleLifecycleRegistryEntry } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { enterSystemScope, type ModuleContext } from '@endora-commerce/platform/kernel';
+import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import {
   collectOverlayOverrides,
   reconcileBundles,
@@ -105,7 +106,9 @@ export interface InstallReconcileInput {
   readonly em: EntityManager;
   readonly log: ReconcileLog;
   readonly redis?: TranslationChangePublisher | null | undefined;
-  readonly auditLog?: AuditPort | undefined;
+  readonly commandBus: Pick<CommandBus, 'run'>;
+  readonly salesChannelResolutionPort: Pick<SalesChannelResolutionPort, 'listAll'>;
+  readonly moduleEntries: readonly ModuleLifecycleRegistryEntry[];
 }
 
 export interface RemoveReconcileInput {
@@ -113,36 +116,38 @@ export interface RemoveReconcileInput {
   readonly em: EntityManager;
   readonly log: ReconcileLog;
   readonly redis?: TranslationChangePublisher | null | undefined;
+  readonly salesChannelResolutionPort: Pick<SalesChannelResolutionPort, 'listAll'>;
+  readonly moduleEntries: readonly ModuleLifecycleRegistryEntry[];
 }
 
 /**
- * Resolve which sales-channel ids still exist when running outside the DI
- * container (e.g. `module:install` where `salesChannelResolutionPort` is not
- * composed). Returns an empty set if `sales_channels` is not yet migrated.
+ * Resolve which sales-channel ids still exist through the kernel capability
+ * supplied by the lifecycle orchestrator. Resolver failures are allowed to
+ * propagate: treating an unavailable channel read as an empty set would mark
+ * valid channel-scoped overrides as orphaned.
  */
-async function existingChannelIds(em: EntityManager, ids: readonly string[]): Promise<ReadonlySet<string>> {
+async function existingChannelIds(
+  resolution: Pick<SalesChannelResolutionPort, 'listAll'>,
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
   if (ids.length === 0) return new Set();
-  try {
-    const placeholders = ids.map(() => '?').join(', ');
-    const rows = (await em.execute(
-      `select "id" from "sales_channels" where "id" in (${placeholders})`,
-      [...ids],
-    )) as Array<{ id: string }>;
-    return new Set(rows.map((row) => row.id));
-  } catch {
-    return new Set();
-  }
+  const channels = await resolution.listAll();
+  const known = new Set(channels.map((channel) => channel.id));
+  return new Set(ids.filter((id) => known.has(id)));
 }
 
 async function deriveInstalledModuleStatuses(
   em: EntityManager,
   moduleId: string,
   log: ReconcileLog,
+  resolution: Pick<SalesChannelResolutionPort, 'listAll'>,
+  snapshotStore: TranslationSnapshotStore,
 ): Promise<void> {
   try {
     const deriver = new OverrideStatusDeriver({
       em: () => em,
-      channelExists: (ids) => existingChannelIds(em, ids),
+      channelExists: (ids) => existingChannelIds(resolution, ids),
+      overlay: (language, namespace) => snapshotStore.overlayFor(language, namespace),
       onOverrideFailed: (override, err) => {
         log.warn(
           `[i18n] override status not derived for ${override.namespace}.${override.key} ` +
@@ -161,12 +166,23 @@ async function deriveInstalledModuleStatuses(
   }
 }
 
-async function publishInstallReset(
+function i18nEntriesOf(entries: readonly ModuleLifecycleRegistryEntry[]): I18nReconcileEntry[] {
+  return entries.map((entry) => ({
+    manifest: entry.manifest,
+    filePath: join(entry.modulePath, 'manifest.ts'),
+    ...(entry.origin === undefined ? {} : { origin: entry.origin }),
+  }));
+}
+
+function snapshotStoreFor(
   em: EntityManager,
   redis: TranslationChangePublisher | null | undefined,
-): Promise<void> {
-  if (!redis) return;
-  await new TranslationSnapshotStore({ em: () => em, publisher: redis }).publishReset();
+  entries: readonly ModuleLifecycleRegistryEntry[],
+  log: ReconcileLog,
+): TranslationSnapshotStore {
+  const snapshotStore = new TranslationSnapshotStore({ em: () => em, publisher: redis });
+  snapshotStore.setOverlaySources(collectOverlayOverrides(i18nEntriesOf(entries), log));
+  return snapshotStore;
 }
 
 /**
@@ -176,16 +192,22 @@ async function publishInstallReset(
  * snapshot reset so running backends drop stale snapshots.
  */
 export async function reconcileInstalledModule(input: InstallReconcileInput): Promise<void> {
-  const { moduleId, modulePath, bundlesDir, em, log, redis, auditLog } = input;
+  const {
+    moduleId,
+    modulePath,
+    bundlesDir,
+    em,
+    log,
+    redis,
+    commandBus,
+    salesChannelResolutionPort,
+    moduleEntries,
+  } = input;
   await new I18nService({ em: () => em }).installBundlesForModule(moduleId, modulePath, bundlesDir, em);
 
   const renamer = new KeyRenamer({
     em: () => em,
     rename: async (move) => {
-      if (!auditLog) {
-        throw new Error('auditLog is required to apply i18n key renames');
-      }
-      const commandBus = new CommandBus({ em: { fork: () => em.fork() } } as never, auditLog, new EventBus());
       return enterSystemScope(
         'i18n: key rename',
         () => renameTranslationOverride(commandBus, move),
@@ -195,8 +217,9 @@ export async function reconcileInstalledModule(input: InstallReconcileInput): Pr
     log,
   });
   await renamer.apply([{ moduleId, modulePath, bundlesDir }]);
-  await deriveInstalledModuleStatuses(em, moduleId, log);
-  await publishInstallReset(em, redis);
+  const snapshotStore = snapshotStoreFor(em, redis, moduleEntries, log);
+  await deriveInstalledModuleStatuses(em, moduleId, log, salesChannelResolutionPort, snapshotStore);
+  await snapshotStore.publishReset();
 }
 
 /**
@@ -204,8 +227,9 @@ export async function reconcileInstalledModule(input: InstallReconcileInput): Pr
  * remove bundles, re-derive override statuses (`orphaned`), and publish reset.
  */
 export async function reconcileRemovedModule(input: RemoveReconcileInput): Promise<void> {
-  const { moduleId, em, log, redis } = input;
+  const { moduleId, em, log, redis, salesChannelResolutionPort, moduleEntries } = input;
   await new I18nService({ em: () => em }).removeBundlesForModule(moduleId, em);
-  await deriveInstalledModuleStatuses(em, moduleId, log);
-  await publishInstallReset(em, redis);
+  const snapshotStore = snapshotStoreFor(em, redis, moduleEntries, log);
+  await deriveInstalledModuleStatuses(em, moduleId, log, salesChannelResolutionPort, snapshotStore);
+  await snapshotStore.publishReset();
 }
