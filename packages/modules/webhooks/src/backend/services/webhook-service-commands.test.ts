@@ -48,6 +48,8 @@ const RESOLVE: OutboundResolver = async (hostname) => {
 function memoryEms(stored: Row[]) {
   const rows: Row[] = [...stored];
   const writesOutside: string[] = [];
+  // How many Command transactions were opened, and whether one is open now.
+  const transactions = { opened: 0, open: false };
   const findOne = async (_entity: unknown, where: Row): Promise<Row | null> =>
     rows.find((row) => matches(row, where)) ?? null;
   const find = async (_entity: unknown, where: Row) => rows.filter((row) => matches(row, where));
@@ -68,7 +70,15 @@ function memoryEms(stored: Row[]) {
     fork() {
       return this;
     },
-    transactional: async <T>(fn: (em: unknown) => Promise<T>): Promise<T> => fn(tx),
+    transactional: async <T>(fn: (em: unknown) => Promise<T>): Promise<T> => {
+      transactions.opened += 1;
+      transactions.open = true;
+      try {
+        return await fn(tx);
+      } finally {
+        transactions.open = false;
+      }
+    },
   };
   const outside = {
     findOne,
@@ -92,7 +102,7 @@ function memoryEms(stored: Row[]) {
       writesOutside.push('flush');
     },
   };
-  return { rows, tx, outside, writesOutside };
+  return { rows, tx, outside, writesOutside, transactions };
 }
 
 function storedWebhook(name: string, extra: Row = {}): Row {
@@ -110,6 +120,12 @@ function storedWebhook(name: string, extra: Row = {}): Row {
 
 function harness(stored: Row[] = []) {
   const ems = memoryEms(stored);
+  // Every target-URL lookup, and whether a Command transaction was open when it ran.
+  const lookups: Array<{ hostname: string; inTransaction: boolean }> = [];
+  const resolve: OutboundResolver = async (hostname) => {
+    lookups.push({ hostname, inTransaction: ems.transactions.open });
+    return RESOLVE(hostname);
+  };
   const entries: RecordAuditInput[] = [];
   const handWritten: RecordAuditInput[] = [];
   const busAudit = {
@@ -140,9 +156,9 @@ function harness(stored: Row[] = []) {
     () => ems.outside as unknown as EntityManager,
     commandBus as never,
     () => [EVENT],
-    { resolve: RESOLVE, allowList: parseOutboundAllowList(undefined) },
+    { resolve, allowList: parseOutboundAllowList(undefined) },
   );
-  return { service, entries, handWritten, ...ems };
+  return { service, entries, handWritten, lookups, ...ems };
 }
 
 function asAdmin<T>(fn: () => Promise<T>): Promise<T> {
@@ -275,5 +291,59 @@ describe('a webhook subscription write is a Command (#2474)', () => {
     expect(h.rows).toHaveLength(1);
     expect(h.entries).toEqual([]);
     expect(h.handWritten).toEqual([]);
+  });
+  it('a create looks the target URL up before the Command opens its transaction', async () => {
+    const h = harness();
+
+    await asAdmin(() => h.service.create({ name: 'Partner', url: 'https://public.example/in', eventTypes: [EVENT] }));
+
+    expect(h.lookups).toEqual([{ hostname: 'public.example', inTransaction: false }]);
+    expect(h.transactions.opened).toBe(1);
+  });
+
+  it('a change of target URL is looked up before the Command opens its transaction', async () => {
+    const existing = storedWebhook('Old', { url: 'https://other.public.example/in' });
+    const h = harness([existing]);
+
+    await asAdmin(() => h.service.update(existing['id'] as string, { url: 'https://public.example/in' }));
+
+    expect(h.lookups).toEqual([{ hostname: 'public.example', inTransaction: false }]);
+    expect(h.transactions.opened).toBe(1);
+    expect(existing['url']).toBe('https://public.example/in');
+  });
+
+  it('a change to a non-public target never opens the Command', async () => {
+    const existing = storedWebhook('Old');
+    const h = harness([existing]);
+
+    await expect(
+      asAdmin(() => h.service.update(existing['id'] as string, { url: 'https://inside.example/in' })),
+    ).rejects.toMatchObject({ statusCode: 422, code: 'OUTBOUND_DESTINATION_NOT_ALLOWED' });
+
+    expect(h.transactions.opened).toBe(0);
+    expect(h.entries).toEqual([]);
+  });
+
+  it('a change that sends the stored URL back is not looked up again', async () => {
+    const existing = storedWebhook('Old');
+    const h = harness([existing]);
+
+    await asAdmin(() =>
+      h.service.update(existing['id'] as string, { name: 'New', url: 'https://public.example/in' }),
+    );
+
+    expect(h.lookups).toEqual([]);
+    expect(existing['name']).toBe('New');
+  });
+
+  it('a change to an unknown webhook answers 404 before any lookup, whatever the URL', async () => {
+    const h = harness([storedWebhook('Old')]);
+
+    await expect(
+      asAdmin(() => h.service.update(randomUUID(), { url: 'https://inside.example/in' })),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    expect(h.lookups).toEqual([]);
+    expect(h.transactions.opened).toBe(0);
   });
 });
