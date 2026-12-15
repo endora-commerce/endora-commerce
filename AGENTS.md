@@ -294,6 +294,5 @@ See "Repo map" above.
 
 ## Recent Changes
 - 208-quote-line-editing
-- 202-product-visibility-rules
 - 205-quote-conversion-line-consolidation
 - 195-page-builder-styling-gaps
