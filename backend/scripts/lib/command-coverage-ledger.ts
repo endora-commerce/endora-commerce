@@ -96,8 +96,6 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/currencies/src/backend/services/currency-service.ts:setDefault': TRACKING,
   'packages/modules/currencies/src/backend/services/currency-service.ts:update': TRACKING,
   'packages/modules/currencies/src/backend/services/currency-service.ts:upsert': TRACKING,
-  'packages/modules/customer_accounts/src/backend/services/customer-account-ports.ts:attachToOrganization': TRACKING,
-  'packages/modules/customer_accounts/src/backend/services/customer-auth-service.ts:changePassword': TRACKING,
   'packages/modules/customer_accounts/src/backend/services/password-reset-service.ts:confirmReset': TRACKING,
   'packages/modules/customer_accounts/src/backend/services/password-reset-service.ts:recordResetRequestThrottled': TRACKING,
   'packages/modules/dictionaries/src/backend/services/country-service.ts:#audit': TRACKING,
