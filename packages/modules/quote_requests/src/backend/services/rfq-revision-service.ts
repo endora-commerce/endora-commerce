@@ -63,10 +63,11 @@ export class RfqRevisionService {
 
   /**
    * `within` is the caller's transactional EntityManager: a revision is part of
-   * the change it snapshots, and a transition that holds the request's row
-   * (`underRowLock`) writes it there (`specs/179-rfq-and-customer-notifications/`
-   * research R-6). Without it the revision is written, and committed, on an
-   * EntityManager of this service's own.
+   * the change it snapshots, and a transition that holds the request's row —
+   * a Command, on the transaction it took the row in (`lockUnchangedRow`) —
+   * writes it there (`specs/179-rfq-and-customer-notifications/` research R-6).
+   * Without it the revision is written, and committed, on an EntityManager of
+   * this service's own.
    */
   async record(input: RecordRevisionInput, within?: EntityManager): Promise<QuoteRequestRevision> {
     // command-coverage-ignore: immutable per-revision snapshot of the RFQ state

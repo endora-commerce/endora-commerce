@@ -1,5 +1,5 @@
-import type { TransactionalEmailSender } from '@endora-commerce/contracts';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import type { TransactionalEmailSender, TranslationLanguage } from '@endora-commerce/contracts';
+import { messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { STAGE_ALERT_EMAIL_CODE } from '../email-templates/stage-alert-defaults.js';
 
 /**
@@ -30,7 +30,11 @@ export interface StageAlertEmailInput {
   projectId: string;
   adminUserId: string;
   to: string;
-  /** The recipient's Admin UI language preference, as `admin_users` stores it. */
+  /**
+   * The recipient's Admin UI language preference, as `admin_users` stores it.
+   * The e-mail is written in it while it is an enabled translation language,
+   * else in English — none saved included (`messageLanguageOf`, issue #2457).
+   */
   preferredLanguage: string | null;
   number: string;
   stageName: string;
@@ -54,18 +58,12 @@ export interface StageAlertEmailDeps {
 }
 
 /**
- * The language an alert e-mail is written in: the recipient's Admin UI
- * language — Polish for a Polish preference, English for everything else, read
- * by the primary subtag (CRM's `reminderEmailLanguage`, copied: a module's
- * internals are not another module's to import).
+ * A calendar day (`YYYY-MM-DD`) as the recipient's language writes it — the
+ * date alone, no zone. Any language `Intl` reads: the translation language the
+ * e-mail is sent in (`de`), or a regional tag (`pl-PL`), which `Intl` words the
+ * same as its primary language.
  */
-export function stageAlertEmailLanguage(preferredLanguage: string | null): 'en-US' | 'pl-PL' {
-  const primary = preferredLanguage?.split('-', 1)[0]?.trim().toLowerCase();
-  return primary === 'pl' ? 'pl-PL' : 'en-US';
-}
-
-/** A calendar day (`YYYY-MM-DD`) as the recipient's language writes it — the date alone, no zone. */
-export function stageAlertDeadlineWords(deadlineOn: string, language: 'en-US' | 'pl-PL'): string {
+export function stageAlertDeadlineWords(deadlineOn: string, language: TranslationLanguage): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(deadlineOn);
   if (!match) return deadlineOn;
   const day = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
@@ -77,7 +75,8 @@ export function stageAlertDeadlineWords(deadlineOn: string, language: 'en-US' | 
  * Admin UI and by e-mail" for every alert).
  *
  * Sent with **no Sales Channel** — an administrator is not a channel's
- * customer — and in the recipient's own language. It **answers what happened
+ * customer — and in the recipient's own admin language while it is enabled,
+ * else in English. It **answers what happened
  * and never throws for a message that did not go out**: the alert was claimed
  * before this was tried and is delivered at most once, so there is no retry to
  * hand a failure to. A module switched off is not contained: it is a presence
@@ -106,7 +105,7 @@ export function createStageAlertEmail(deps: StageAlertEmailDeps): StageAlertEmai
       if (!input.to) return notSent(input, 'no_address');
       const sender = deps.sender();
       if (!sender) return notSent(input, 'no_sender');
-      const language = stageAlertEmailLanguage(input.preferredLanguage);
+      const language = messageLanguageOf(input.preferredLanguage);
       try {
         const outcome = await sender.send({
           code: STAGE_ALERT_EMAIL_CODE,

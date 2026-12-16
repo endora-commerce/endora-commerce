@@ -270,9 +270,13 @@ export function registerModule(ctx: ModuleContext): void {
             snapshot: async (language) => {
               const entries = await storefrontCatalogue.entriesFor(language);
               const overlay = translationSnapshotStore.overlayFor(language, STOREFRONT_NAMESPACE);
+              const owners = translationSnapshotStore.overlayOwnersFor(language, STOREFRONT_NAMESPACE);
               return {
                 bundles: new Map(entries === undefined ? [] : [[STOREFRONT_NAMESPACE, entries]]),
                 overlay: new Map(overlay === undefined ? [] : [[STOREFRONT_NAMESPACE, overlay]]),
+                ...(owners === undefined
+                  ? {}
+                  : { overlayOwners: new Map([[STOREFRONT_NAMESPACE, owners]]) }),
               };
             },
             isPresent: (namespace) => namespace === STOREFRONT_NAMESPACE,

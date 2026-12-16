@@ -656,3 +656,60 @@ describe('family members on the operator layer (T065c, D-300.85, D-300.86)', () 
     });
   });
 });
+
+describe('host labels on the operator detail (issue #2463)', () => {
+  const SET = defineFieldSet({
+    id: 'gadget',
+    ownerModuleId: 'gadgets',
+    fields: [
+      { key: 'name', type: 'string', required: false, accepts: ['label'], labelKey: 'fields.name' },
+      { key: 'code', type: 'string', required: false, accepts: ['label'], labelKey: 'fields.code' },
+      { key: 'note', type: 'string', required: false, accepts: ['label'] },
+    ],
+  });
+  const FORM = defineAdminForm({
+    id: 'gadget.edit',
+    fieldSet: 'gadget',
+    mode: 'edit',
+    sections: [
+      { key: 'main', keys: ['name', 'code'], labelKey: 'forms.section.main' },
+      { key: 'more', keys: ['note'] },
+    ],
+  });
+
+  it('projects a field labelKey onto core and a section labelKey onto the section, not into code or the effective field', () => {
+    const sealed = sealForms({
+      fieldSets: [{ moduleId: 'gadgets', set: SET }],
+      adminForms: [{ moduleId: 'boards', form: FORM }],
+      formOverrides: [override('acme', { target: 'gadget.name', labelKey: 'overrides.name' })],
+      inputControls: [],
+      hookableActions: [],
+      moduleDependencies: { gadgets: [], boards: ['gadgets'], acme: ['gadgets'], custom_fields: [] },
+      permissionCodes: [],
+      origins: { gadgets: 'core', boards: 'core', acme: 'deployment', custom_fields: 'core' },
+      installedPackageNames: {},
+      writers: [],
+      formats: [],
+    });
+    const answer = FormLayoutDetailSchema.parse(operatorLayoutDetail(sealed, all, 'gadget.edit', [])!);
+    const host = { source: 'code' as const, module: 'gadgets', key: 'fields.name' };
+    expect(answer.sections).toEqual([
+      { key: 'main', keys: ['name', 'code'], label: { source: 'code', module: 'boards', key: 'forms.section.main' } },
+      { key: 'more', keys: ['note'] },
+    ]);
+    const name = answer.fields.find((field) => field.key === 'name')!;
+    expect(name.core).toEqual({ section: 'main', required: false, label: host });
+    expect(name.code).toEqual([
+      { module: 'acme', origin: 'deployment', kinds: ['label'], values: { label: { source: 'code', module: 'acme', key: 'overrides.name' } } },
+    ]);
+    const code = answer.fields.find((field) => field.key === 'code')!;
+    expect(code.core).toEqual({ section: 'main', required: false, label: { source: 'code', module: 'gadgets', key: 'fields.code' } });
+    expect(code.code).toEqual([]);
+    expect(answer.fields.find((field) => field.key === 'note')!.core).toEqual({ section: 'more', required: false });
+
+    const effective = computeEffectiveForms(sealed, all, []).forms.find((form) => form.id === 'gadget.edit')!;
+    expect(effective.fields.find((field) => field.key === 'name')!.label).toEqual({ source: 'code', module: 'acme', key: 'overrides.name' });
+    expect(effective.fields.find((field) => field.key === 'code')!.label).toBeUndefined();
+    expect(effective.fields.find((field) => field.key === 'note')!.label).toBeUndefined();
+  });
+});

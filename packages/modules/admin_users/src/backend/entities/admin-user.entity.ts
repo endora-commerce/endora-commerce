@@ -71,9 +71,14 @@ export class AdminUser {
   /**
    * Admin UI preferred language — feature 019. NULL means "no preference
    * saved", which the resolver treats as the platform default (English).
-   * The column is bounded by the `SupportedAdminLanguageSchema` allowlist
-   * in `@endora-commerce/contracts/src/admin-i18n.ts`; the validation lives at the
-   * service / route boundary, not at the column level.
+   * The value is a translation language (`TranslationLanguageSchema`, spec
+   * 206): English, Polish or any language enabled on the Languages screen —
+   * `PATCH /api/v1/admin/me/preferred-language` refuses one that is not
+   * enabled with `TRANSLATION_LANGUAGE_DISABLED`. The validation lives at the
+   * route boundary, not at the column level. A message composed for this
+   * administrator outside a request — a reminder, an alert, an operator
+   * e-mail — is written in it through `messageLanguageOf`, which reads a
+   * language disabled since it was saved as English (issue #2457).
    */
   @Property({ type: 'string', length: 12, nullable: true })
   preferredLanguage?: string | null;
