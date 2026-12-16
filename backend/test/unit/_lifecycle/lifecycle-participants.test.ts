@@ -167,6 +167,8 @@ function buildOrchestrator(
       redis: new FakeRedis() as never,
       em: () => em as never,
       auditLog: new FakeAuditLog() as never,
+      commandBus: { run: async () => undefined } as never,
+      salesChannelResolutionPort: { listAll: async () => [] } as never,
       registry,
       // Every module this registry holds is covered and owns no migration —
       // the statement T033 made a hard uninstall require. `alsoCovered` is for

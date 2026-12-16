@@ -428,6 +428,9 @@ async function phaseBoot(): Promise<AssertionResult[]> {
 async function phaseInstall(): Promise<AssertionResult[]> {
   const { initOrm, closeOrm } = await import('../../src/db/index.js');
   const { AuditLogService } = await import('@endora-commerce/platform/composition');
+  const { composeSalesChannelsKernel } = await import('@endora-commerce/platform/composition');
+  const { CommandBus } = await import('@endora-commerce/platform/commands');
+  const { EventBus } = await import('@endora-commerce/platform/events');
   const { ModuleLifecycleOrchestrator, buildStaticRegistry } = await import(
     '@endora-commerce/platform/lifecycle'
   );
@@ -449,11 +452,22 @@ async function phaseInstall(): Promise<AssertionResult[]> {
   });
   try {
     const em = (): ReturnType<typeof orm.em.fork> => orm.em.fork();
+    const auditLog = new AuditLogService(em);
+    const eventBus = new EventBus();
+    const commandBus = new CommandBus(orm, auditLog, eventBus);
+    const salesChannels = composeSalesChannelsKernel({
+      emFactory: em,
+      eventBus,
+      redis,
+      auditLogService: auditLog,
+    });
     const orchestrator = new ModuleLifecycleOrchestrator({
       orm,
       redis,
       em,
-      auditLog: new AuditLogService(em),
+      auditLog,
+      commandBus,
+      salesChannelResolutionPort: salesChannels.resolver,
       // Handed over unmapped, the way `composition.ts` hands its own registry
       // over: an identity map here is where the `lifecycleParticipant` a module
       // declares gets silently dropped, and the install would then reconcile no
@@ -772,11 +786,22 @@ async function phaseUninstall(): Promise<AssertionResult[]> {
       ];
     }
     const em = (): ReturnType<typeof orm.em.fork> => orm.em.fork();
+    const auditLog = new AuditLogService(em);
+    const eventBus = new EventBus();
+    const commandBus = new CommandBus(orm, auditLog, eventBus);
+    const salesChannels = composeSalesChannelsKernel({
+      emFactory: em,
+      eventBus,
+      redis,
+      auditLogService: auditLog,
+    });
     const orchestrator = new ModuleLifecycleOrchestrator({
       orm,
       redis,
       em,
-      auditLog: new AuditLogService(em),
+      auditLog,
+      commandBus,
+      salesChannelResolutionPort: salesChannels.resolver,
       // Handed over unmapped, the way `composition.ts` hands its own registry
       // over: an identity map here is where a field added to
       // `RegisteredManifestEntry` later gets silently dropped, and one already

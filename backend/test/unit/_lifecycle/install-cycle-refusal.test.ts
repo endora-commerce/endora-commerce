@@ -164,6 +164,8 @@ function buildOrchestrator(opts: { registry: LoadedManifestRegistry; installed?:
       redis: redis as never,
       em: () => em as never,
       auditLog: auditLog as never,
+      commandBus: { run: async () => undefined } as never,
+      salesChannelResolutionPort: { listAll: async () => [] } as never,
       registry: opts.registry,
       migratorFor: async () => migrator as never,
     }),

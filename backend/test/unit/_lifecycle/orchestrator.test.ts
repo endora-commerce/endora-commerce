@@ -224,6 +224,8 @@ function buildOrchestrator(opts: {
       redis: redis as never,
       em: () => em as never,
       auditLog: auditLog as never,
+      commandBus: { run: async () => undefined } as never,
+      salesChannelResolutionPort: { listAll: async () => [] } as never,
       registry: opts.registry,
       // Feature 080 (T033): the orchestrator's hard uninstall distinguishes
       // "this module owns no migration" from "the registry I was handed cannot
@@ -1307,6 +1309,8 @@ describe('ModuleLifecycleOrchestrator (unit)', () => {
         redis: new FakeRedis() as never,
         em: () => store.fork() as never,
         auditLog: new FakeAuditLog() as never,
+        commandBus: { run: async () => undefined } as never,
+        salesChannelResolutionPort: { listAll: async () => [] } as never,
         registry,
         migrationOwnership: migrationOwnershipOf([], registry.modules.keys()),
         migratorFor: async () => new FakeMigrator() as never,
