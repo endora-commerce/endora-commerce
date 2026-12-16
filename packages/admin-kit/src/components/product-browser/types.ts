@@ -38,3 +38,10 @@ export interface ProductBrowserItem {
    */
   noFixedPrice?: boolean | undefined;
 }
+
+/**
+ * `specs/208-quote-line-editing/` (FR-012, FR-014) — what a product browser opened with
+ * `quantities` confirms: the row as listed, unchanged (`noFixedPrice` included), plus the
+ * whole quantity of at least 1 the operator set on it.
+ */
+export type ProductBrowserPick = ProductBrowserItem & { quantity: number };

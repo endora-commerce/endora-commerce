@@ -794,7 +794,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 24 — Quantities and selection view (US3; FR-012–014, FR-016)
 
-- [ ] T058 [US3] Failing tests:
+- [x] T058 [US3] Failing tests:
   - `AT/kit/kit-product-browser.test.tsx`:
     - with `quantities`, each selected row has a quantity input defaulting to 1, kept across pages and
       filter changes;
@@ -807,7 +807,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
     - without `quantities` the dialog behaves exactly as today;
   - `AT/kit/kit-product-browser-selectability.test.ts`: `alreadyAddedSelectable` keeps the marker and
     allows selection.
-- [ ] T059 [US3] Implement in `AK/product-browser/{ProductBrowserDialog.tsx,types.ts,selectability.ts}`.
+- [x] T059 [US3] Implement in `AK/product-browser/{ProductBrowserDialog.tsx,types.ts,selectability.ts}`.
   Create `productBrowser.{quantity,quantityInvalid,selectionView,alreadyAddedMarker}` in **both**
   `packages/modules/_i18n/i18n/en.json` and `pl.json` (A-15), appended at the end of the
   `productBrowser.*` family.
