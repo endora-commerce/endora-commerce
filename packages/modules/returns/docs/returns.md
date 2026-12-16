@@ -172,6 +172,13 @@ page, and the admin search finds a case by it, with or without the `#`.
   Marking a status sends nothing for the cases already in it. *Authorized* and
   *Rejected* cannot be marked: they send their own e-mail, so a customer gets one
   e-mail per transition.
+- **Language of the values** — the e-mails are sent in the case's sales channel's
+  default language. The kind (*Return* / *Complaint*) is read from this module's
+  translations in that language's primary language while it is enabled on the
+  Languages screen, so your translation from the Translations screen applies;
+  otherwise it is English. A status is named in the e-mail's language, then by a
+  name stored for the same primary language, then by its default name, then by
+  its English name.
 - **Admin bell** — every active administrator who may view returns
   (`returns:read`) gets one bell entry per new case, naming its kind, reference and
   filing date and linking to it. The entry names no customer or organization.

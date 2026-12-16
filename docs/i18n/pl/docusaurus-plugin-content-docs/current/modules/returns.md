@@ -157,6 +157,12 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   statusu początkowego działa tylko przy późniejszym przejściu w niego. Oznaczenie statusu niczego nie
   wysyła do spraw, które już go mają. *Authorized* i *Rejected* nie można oznaczyć: wysyłają własną
   wiadomość, więc klient dostaje jedną wiadomość na przejście.
+- **Język wartości** — wiadomości są wysyłane w domyślnym języku kanału sprzedaży sprawy. Rodzaj
+  (*Zwrot* / *Reklamacja*) jest odczytywany z tłumaczeń tego modułu w głównym języku tego języka,
+  o ile jest on włączony na ekranie Języki, więc stosowane jest Twoje tłumaczenie z ekranu
+  Tłumaczenia; w przeciwnym razie jest po angielsku. Status jest nazywany w języku wiadomości, potem
+  nazwą zapisaną dla tego samego języka głównego, potem swoją nazwą domyślną, a na końcu nazwą
+  angielską.
 - **Dzwonek w panelu** — każdy aktywny administrator, który może przeglądać zwroty (`returns:read`),
   dostaje jeden wpis na nową sprawę z jej rodzajem, oznaczeniem i datą złożenia oraz odnośnikiem do
   niej. Wpis nie podaje klienta ani organizacji. Gdy moduł **Admin notifications** (`admin_notifications`) jest

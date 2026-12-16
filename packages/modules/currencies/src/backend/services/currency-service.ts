@@ -1,14 +1,18 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import {
-  ERROR_CODES,
-  type DictionaryReference,
-  type DictionaryReferenceRegistryPort,
-} from '@endora-commerce/contracts';
+import type { DictionaryReference, DictionaryReferenceRegistryPort } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
-import { HttpError } from '@endora-commerce/platform/http';
 import { Currency } from '../entities/currency.entity.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import {
+  makeCreateCurrencyCommand,
+  makeDeleteCurrencyCommand,
+  makeSetDefaultCurrencyCommand,
+  makeUpdateCurrencyCommand,
+  makeUpsertCurrencyCommand,
+  type CurrencyCreateInput,
+  type CurrencyUpdateInput,
+  type CurrencyUpsertInput,
+} from '../commands/currency.commands.js';
 
 /**
  * CurrencyService — admin CRUD over the currencies pool.
@@ -24,12 +28,19 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
  *   - FK-protected hard-delete: refused while any consumer references the
  *     currency (sales channels' default_currency + currencies JSONB,
  *     promotions, price_lists).
+ *
+ * Every write runs as a Command on the required `commandBus` (issue #2474,
+ * Constitution XIII): the Command Bus records its one audit entry in the
+ * write's own transaction, and the service writes none by hand. The
+ * invariants are checked inside the Commands (`../commands/currency.commands.ts`),
+ * so a refusal rolls the whole write back.
  */
 export class CurrencyService {
   constructor(
     private readonly emFactory: () => EntityManager,
+    /** Issue #2474 — runs the `currency.*` Commands, which record each write's audit entry. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     private readonly invalidateDictionaryCache?: () => Promise<void>,
-    private readonly auditLog?: AuditPort,
     /**
      * Resolved per call rather than captured: the registry is a singleton this
      * module owns, but the accessor keeps the constructor honest for the tests
@@ -37,24 +48,6 @@ export class CurrencyService {
      */
     private readonly referenceRegistry?: () => DictionaryReferenceRegistryPort,
   ) {}
-
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action,
-        objectType: 'currency',
-        objectId,
-        stateBefore,
-        stateAfter,
-      });
-    }
-  }
 
   async list(): Promise<Currency[]> {
     const em = this.emFactory();
@@ -78,40 +71,9 @@ export class CurrencyService {
     return em.findOne(Currency, { code });
   }
 
-  async create(input: {
-    code: string;
-    label: string;
-    symbol: string;
-    symbolPosition?: 'prefix' | 'suffix';
-    decimalPlaces?: number;
-    isActive?: boolean;
-    sortOrder?: number;
-  }): Promise<Currency> {
-    const em = this.emFactory();
-    const existing = await em.findOne(Currency, { code: input.code });
-    if (existing) {
-      // Issue #643 — the family's code, owned by `dictionaries`. `details.code`
-      // names the dictionary; the entry's own code is `entryCode`, because the
-      // envelope reads `details.code` as the refusal token.
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_ENTRY_CODE_TAKEN,
-        `Currency ${input.code} already exists.`,
-        { code: 'currency', entryCode: input.code },
-      );
-    }
-    const row = em.create(Currency, {
-      code: input.code,
-      label: input.label,
-      symbol: input.symbol,
-      ...(input.symbolPosition !== undefined ? { symbolPosition: input.symbolPosition } : {}),
-      ...(input.decimalPlaces !== undefined ? { decimalPlaces: input.decimalPlaces } : {}),
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-      ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
-    });
-    em.persist(row);
-    this.#audit(em, 'currency.create', row.code, null, { label: row.label });
-    await em.flush();
+  /** Runs `currency.create` (issue #2474): the write and its one audit entry commit together. */
+  async create(input: CurrencyCreateInput): Promise<Currency> {
+    const row = await this.commandBus.run(makeCreateCurrencyCommand(input));
     await this.invalidateDictionaryCache?.();
     return row;
   }
@@ -119,56 +81,10 @@ export class CurrencyService {
   /**
    * Legacy upsert kept for `/api/v1/admin/currencies/:code` backward compat.
    * The dictionary admin surface uses `update()` for the extended fields.
+   * Runs `currency.upsert` (issue #2474).
    */
-  async upsert(input: {
-    code: string;
-    label: string;
-    symbol: string;
-    isActive?: boolean;
-    sortOrder?: number;
-  }): Promise<Currency> {
-    const em = this.emFactory();
-    const existing = await em.findOne(Currency, { code: input.code });
-    if (existing) {
-      if (input.isActive === false && existing.isDefault) {
-        throw new HttpError(
-          409,
-          ERROR_CODES.DICTIONARY_DEFAULT_CANNOT_BE_DEACTIVATED,
-          'Cannot deactivate the default currency. Promote a different currency first.',
-        );
-      }
-      if (input.isActive === false && existing.isActive) {
-        const otherActive = await em.count(Currency, {
-          isActive: true,
-          code: { $ne: input.code },
-        });
-        if (otherActive === 0) {
-          throw new HttpError(
-            409,
-            ERROR_CODES.DICTIONARY_LAST_ACTIVE_ENTRY,
-            'At least one currency must remain active.',
-          );
-        }
-      }
-      existing.label = input.label;
-      existing.symbol = input.symbol;
-      if (input.isActive !== undefined) existing.isActive = input.isActive;
-      if (input.sortOrder !== undefined) existing.sortOrder = input.sortOrder;
-      this.#audit(em, 'currency.upsert', existing.code, null, { label: existing.label });
-      await em.flush();
-      await this.invalidateDictionaryCache?.();
-      return existing;
-    }
-    const row = em.create(Currency, {
-      code: input.code,
-      label: input.label,
-      symbol: input.symbol,
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-      ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
-    });
-    em.persist(row);
-    this.#audit(em, 'currency.upsert', row.code, null, { label: row.label });
-    await em.flush();
+  async upsert(input: CurrencyUpsertInput): Promise<Currency> {
+    const row = await this.commandBus.run(makeUpsertCurrencyCommand(input));
     await this.invalidateDictionaryCache?.();
     return row;
   }
@@ -176,98 +92,22 @@ export class CurrencyService {
   /**
    * Extended update used by the Dictionary admin surface (feature 017).
    * Supports every column on the Currency entity and enforces the spec
-   * invariants.
+   * invariants. Runs `currency.update` (issue #2474).
    */
-  async update(
-    code: string,
-    input: {
-      label?: string;
-      symbol?: string;
-      symbolPosition?: 'prefix' | 'suffix';
-      decimalPlaces?: number;
-      isActive?: boolean;
-      sortOrder?: number;
-    },
-  ): Promise<Currency> {
-    const em = this.emFactory();
-    const existing = await em.findOne(Currency, { code });
-    if (!existing) {
-      throw new HttpError(
-        404,
-        ERROR_CODES.DICTIONARY_ENTRY_NOT_FOUND,
-        `Currency ${code} not found.`,
-      );
-    }
-
-    if (input.isActive === false && existing.isDefault) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_DEFAULT_CANNOT_BE_DEACTIVATED,
-        'Cannot deactivate the default currency. Promote a different currency first.',
-      );
-    }
-    if (input.isActive === false && existing.isActive) {
-      const otherActive = await em.count(Currency, {
-        isActive: true,
-        code: { $ne: code },
-      });
-      if (otherActive === 0) {
-        throw new HttpError(
-          409,
-          ERROR_CODES.DICTIONARY_LAST_ACTIVE_ENTRY,
-          'At least one currency must remain active.',
-        );
-      }
-    }
-
-    if (input.decimalPlaces !== undefined) {
-      if (input.decimalPlaces < 0 || input.decimalPlaces > 6) {
-        throw new HttpError(
-          409,
-          ERROR_CODES.VALIDATION_FAILED,
-          'decimalPlaces must be between 0 and 6.',
-        );
-      }
-    }
-
-    if (input.label !== undefined) existing.label = input.label;
-    if (input.symbol !== undefined) existing.symbol = input.symbol;
-    if (input.symbolPosition !== undefined) existing.symbolPosition = input.symbolPosition;
-    if (input.decimalPlaces !== undefined) existing.decimalPlaces = input.decimalPlaces;
-    if (input.isActive !== undefined) existing.isActive = input.isActive;
-    if (input.sortOrder !== undefined) existing.sortOrder = input.sortOrder;
-
-    this.#audit(em, 'currency.update', existing.code, null, { label: existing.label, isActive: existing.isActive });
-    await em.flush();
+  async update(code: string, input: CurrencyUpdateInput): Promise<Currency> {
+    const row = await this.commandBus.run(makeUpdateCurrencyCommand(code, input));
     await this.invalidateDictionaryCache?.();
-    return existing;
+    return row;
   }
 
+  /**
+   * Runs `currency.set_default` (issue #2474): one entry, about the promoted
+   * currency; the previous default is demoted on the same transaction.
+   */
   async setDefault(code: string): Promise<Currency> {
-    const em = this.emFactory();
-    const target = await em.findOne(Currency, { code });
-    if (!target) {
-      throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Currency ${code} not found.`);
-    }
-    if (!target.isActive) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_DEFAULT_ENTRY_INACTIVE,
-        'Cannot mark an inactive currency as default.',
-        { code: 'currency', entryCode: target.code },
-      );
-    }
-    if (target.isDefault) return target;
-
-    // Demote-then-promote inside the EM's current tx scope (see
-    // LanguageService.setDefault for rationale).
-    await em.nativeUpdate(Currency, { isDefault: true }, { isDefault: false });
-    await em.nativeUpdate(Currency, { code }, { isDefault: true });
-    target.isDefault = true;
-    this.#audit(em, 'currency.set_default', code, null, { isDefault: true });
-    await em.flush();
-    await this.invalidateDictionaryCache?.();
-    return target;
+    const { value, changed } = await this.commandBus.run(makeSetDefaultCurrencyCommand(code));
+    if (changed) await this.invalidateDictionaryCache?.();
+    return value;
   }
 
   /**
@@ -320,35 +160,11 @@ export class CurrencyService {
     return references;
   }
 
+  /** Runs `currency.delete` (issue #2474). An unknown code writes and records nothing. */
   async remove(code: string): Promise<void> {
-    const em = this.emFactory();
-    const row = await em.findOne(Currency, { code });
-    if (!row) return;
-    if (row.isDefault) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_DEFAULT_CANNOT_BE_DEACTIVATED,
-        'Cannot remove the default currency.',
-      );
-    }
-    const dependents = await this.countDependents(code);
-    // A non-blocking reference is still reported — `countries.default_currency_code`
-    // has `on delete set null`, so it is a column an operator is about to blank
-    // rather than a delete to refuse. Which references are which is the
-    // contributing module's call, carried on the descriptor.
-    const blocking = dependents
-      .filter((reference) => reference.blocking)
-      .reduce((total, reference) => total + reference.count, 0);
-    if (blocking > 0) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_ENTRY_HAS_DEPENDENTS,
-        `Currency ${code} cannot be deleted because ${blocking} consumer reference(s) exist.`,
-        [{ path: 'consumers', issue: JSON.stringify(dependents) }],
-      );
-    }
-    this.#audit(em, 'currency.delete', row.code, { label: row.label }, null);
-    await em.remove(row).flush();
-    await this.invalidateDictionaryCache?.();
+    const { changed } = await this.commandBus.run(
+      makeDeleteCurrencyCommand({ countDependents: (c) => this.countDependents(c) }, code),
+    );
+    if (changed) await this.invalidateDictionaryCache?.();
   }
 }

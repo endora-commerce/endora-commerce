@@ -112,6 +112,7 @@ export function integrationsModule(options: IntegrationsModuleOptions): {
       throw new HttpError(401, ERROR_CODES.UNAUTHORIZED, 'API key is invalid or revoked.');
     }
     if (!resolved.scopes.includes(scope)) {
+      // command-coverage-ignore: the gates' out-of-scope and not-bound refusals change no data and are recorded where each gate decides them.
       if (options.auditLogService) {
         await options.auditLogService.record({
           action: 'api_key.out_of_scope',
