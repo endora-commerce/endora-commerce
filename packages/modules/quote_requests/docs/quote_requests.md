@@ -59,6 +59,7 @@ answered an error makes one quote request, not two.
 | `GET /api/v1/admin/quote-requests/:id/history` | admin | The request's history as readable entries — see *History*. |
 | `GET /api/v1/admin/quote-requests/:id/line-catalog` | admin | The identification data of the quote's lines (product code, thumbnail, attribute cells, kind) — see *Line catalogue*. |
 | `POST /api/v1/admin/quote-requests/line-catalog` | admin | The same for lines not saved yet, 1–200 per request. Needs `catalog:read` as well. |
+| `POST /api/v1/admin/quote-requests/accessory-suggestions` | admin | The accessories of a batch of products, for the representative to add — see *Accessory suggestions*. Needs `catalog:read` as well. |
 | `POST /api/v1/admin/quote-requests` | admin | Create on customer's behalf → status `Created from admin`, unshared. Lines may be left without a price. |
 | `GET /api/v1/admin/quote-requests/create-defaults` | admin | `{ validityDays }` — the default validity a new quote starts with (`null` = no deadline). |
 | `POST /api/v1/admin/quote-requests/:id/share` | admin | Share an unshared quote with its customer — see *Unshared quotes and sharing*. Optional `If-Match`. |
@@ -790,6 +791,33 @@ another variant, and every line for a role with no category — answers the **ne
 unknown, deleted or archived product does, so the reply never tells them apart. `columns` and
 `kind` are not narrowed. With the module off nothing is narrowed; while it is on and its rules
 cannot be read, both routes answer `5xx` rather than an unfiltered reply.
+
+**How many lines.** The `POST` takes at most 200 lines. The `GET` answers every line the quote
+holds — at most 200 through any write route — and reads the catalogue once per request whatever
+the number of lines.
+
+## Accessory suggestions {#accessory-suggestions}
+
+A product's **accessories** are curated in the catalogue (the *Accessories* list on the product
+editor's links tab; the Catalog module's *Product links* page). They are admin data: customers
+never see them. When the representative adds products to a quote, the admin can suggest their
+accessories through one route; **no admin screen uses it yet**.
+
+- `POST /api/v1/admin/quote-requests/accessory-suggestions` (`rfqs:handle` **and** `catalog:read`)
+  with `{ productIds }`, 1 to 200 product ids; an unknown key answers `400`. The permissions are
+  checked before the body, so an invalid body without `catalog:read` answers `403`.
+- It answers `{ suggestions: [{ product: { id, sku, name, slug }, suggestedBy }] }`: each
+  accessory once, with the requested products that link to it (`suggestedBy`, in request order),
+  ordered by the first suggesting product's place in `productIds` and then by the accessory's
+  position in that product's list. An empty list means there is nothing to suggest.
+- Inactive, archived and deleted accessories are left out. Only the requested products' own
+  accessories are listed: an accessory's accessories are not (one level).
+- Nothing is written or audited; the representative decides what to add.
+
+**Visibility.** With *Product visibility rules* on, a requested product the administrator could
+not add to a quote suggests nothing and never appears in `suggestedBy`, and an accessory they
+could not add is left out — the same check as the line catalogue. With the module off nothing is
+narrowed; while it is on and its rules cannot be read, the route answers `5xx`.
 
 ## Order minimums and packaging units
 

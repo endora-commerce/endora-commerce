@@ -57,6 +57,7 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `GET /api/v1/admin/quote-requests/:id/history` | administrator | Historia zapytania w postaci czytelnych wpisów — zob. *Historia*. |
 | `GET /api/v1/admin/quote-requests/:id/line-catalog` | administrator | Dane identyfikujące pozycje oferty (kod produktu, miniatura, komórki atrybutów, rodzaj) — zob. *Katalog pozycji*. |
 | `POST /api/v1/admin/quote-requests/line-catalog` | administrator | To samo dla pozycji jeszcze niezapisanych, od 1 do 200 w jednym żądaniu. Wymaga także `catalog:read`. |
+| `POST /api/v1/admin/quote-requests/accessory-suggestions` | administrator | Akcesoria grupy produktów, które opiekun może dodać — zob. *Podpowiedzi akcesoriów*. Wymaga także `catalog:read`. |
 | `POST /api/v1/admin/quote-requests` | administrator | Utworzenie w imieniu klienta → status `Created from admin`, oferta nieudostępniona. Pozycje mogą pozostać bez ceny. |
 | `GET /api/v1/admin/quote-requests/create-defaults` | administrator | `{ validityDays }` — domyślna ważność, z którą startuje nowa oferta (`null` = bez terminu). |
 | `POST /api/v1/admin/quote-requests/:id/share` | administrator | Udostępnienie nieudostępnionej oferty jej klientowi — zob. *Oferty nieudostępnione i udostępnianie*. Opcjonalny `If-Match`. |
@@ -738,6 +739,36 @@ jak produkt nieznany, usunięty lub zarchiwizowany, więc odpowiedź nigdy ich n
 `columns` i `kind` nie są zawężane. Przy wyłączonym module nic nie jest zawężane; gdy moduł jest
 włączony, a jego reguł nie da się odczytać, obie ścieżki odpowiadają `5xx` zamiast odpowiedzi
 bez filtra.
+
+**Liczba pozycji.** `POST` przyjmuje najwyżej 200 pozycji. `GET` odpowiada dla każdej pozycji
+oferty — przez żadną ścieżkę zapisu nie może ich być więcej niż 200 — i czyta katalog raz na
+żądanie, niezależnie od liczby pozycji.
+
+## Podpowiedzi akcesoriów {#accessory-suggestions}
+
+**Akcesoria** produktu są ustalane w katalogu (lista *Akcesoria* na karcie powiązań w edytorze
+produktu; strona *Powiązania produktów* modułu Katalog). To dane administracyjne: klienci nigdy
+ich nie widzą. Gdy opiekun dodaje produkty do oferty, panel może podpowiedzieć ich akcesoria przez
+jedną ścieżkę; **żaden ekran panelu jeszcze z niej nie korzysta**.
+
+- `POST /api/v1/admin/quote-requests/accessory-suggestions` (`rfqs:handle` **oraz**
+  `catalog:read`) z `{ productIds }`, od 1 do 200 identyfikatorów produktów; nieznany klucz daje
+  `400`. Uprawnienia są sprawdzane przed treścią żądania, więc niepoprawna treść bez
+  `catalog:read` daje `403`.
+- Odpowiedź to `{ suggestions: [{ product: { id, sku, name, slug }, suggestedBy }] }`: każde
+  akcesorium raz, z produktami z żądania, które je wskazują (`suggestedBy`, w kolejności
+  żądania), uporządkowane według miejsca pierwszego wskazującego produktu w `productIds`, a potem
+  według pozycji akcesorium na liście tego produktu. Pusta lista oznacza, że nie ma czego
+  podpowiedzieć.
+- Akcesoria nieaktywne, zarchiwizowane i usunięte są pomijane. Podawane są tylko akcesoria
+  produktów z żądania: akcesoria akcesoriów już nie (jeden poziom).
+- Nic nie jest zapisywane ani audytowane; o tym, co dodać, decyduje opiekun.
+
+**Widoczność.** Przy włączonym module *Reguły widoczności produktów* produkt z żądania, którego
+administrator nie mógłby dodać do oferty, niczego nie podpowiada i nigdy nie pojawia się w
+`suggestedBy`, a akcesorium, którego nie mógłby dodać, jest pomijane — to samo sprawdzenie co w
+katalogu pozycji. Przy wyłączonym module nic nie jest zawężane; gdy moduł jest włączony, a jego
+reguł nie da się odczytać, ścieżka odpowiada `5xx`.
 
 ## Minimalne ilości zamówienia i jednostki opakowania
 
