@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ModuleLifecycleRegistryEntry } from '@endora-commerce/contracts';
+import type { ModuleLifecycleRegistryEntry, ModulePresenceProbe } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { lifecycleParticipant } from '@endora-commerce/mod-i18n';
 import { I18nService } from '@endora-commerce/mod-i18n/backend';
@@ -33,6 +35,9 @@ const WORDING_V2 = join(WORDING_FIXTURES, 'wording_module_v2');
 
 const RENAME_MODULE_ID = `i18n_install_rename_${Date.now()}`;
 const WORDING_MODULE_ID = `i18n_install_wording_${Date.now()}`;
+const TARGET_MODULE_ID = `i18n_install_overlay_target_${Date.now()}`;
+const OVERLAY_MODULE_ID = `i18n_install_overlay_${Date.now()}`;
+const STOREFRONT_KEY = `${TARGET_MODULE_ID}.home`;
 
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -43,9 +48,15 @@ const noopLog = {
   debug: () => {},
 };
 
+const allPresentProbe = (deactivated: readonly string[] = []): ModulePresenceProbe => ({
+  isPlatformAvailable: () => true,
+  isActivated: (moduleId) => !deactivated.includes(moduleId),
+});
+
 describe('module:install lifecycle participant i18n reconcile (issue #2483)', () => {
   let h: BackendServerHandle;
   let sub: Redis;
+  let overlayPath: string;
   const receivedMessages: Array<Record<string, unknown>> = [];
   const resetWaiters = new Set<{
     resolve: () => void;
@@ -68,7 +79,11 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
     });
   };
 
-  const moduleEntries = (moduleId: string, modulePath: string): ModuleLifecycleRegistryEntry[] => [
+  const moduleEntries = (
+    moduleId: string,
+    modulePath: string,
+    extra: readonly ModuleLifecycleRegistryEntry[] = [],
+  ): ModuleLifecycleRegistryEntry[] => [
     {
       manifest: {
         id: moduleId,
@@ -80,9 +95,32 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
       modulePath,
       origin: 'package',
     },
+    ...extra,
   ];
 
+  const overlayEntry = (): ModuleLifecycleRegistryEntry => ({
+    manifest: {
+      id: OVERLAY_MODULE_ID,
+      name: OVERLAY_MODULE_ID,
+      version: '1.0.0',
+      description: OVERLAY_MODULE_ID,
+      i18n: { bundlesDir: 'i18n', overridesDir: 'overrides' },
+    },
+    modulePath: overlayPath,
+    origin: 'overlay',
+  });
+
   beforeAll(async () => {
+    overlayPath = mkdtempSync(join(tmpdir(), 'endora-i18n-install-overlay-'));
+    mkdirSync(join(overlayPath, 'overrides'));
+    writeFileSync(
+      join(overlayPath, 'overrides', `${TARGET_MODULE_ID}.zz.json`),
+      JSON.stringify({ 'order.title': 'Overlay title' }),
+    );
+    writeFileSync(
+      join(overlayPath, 'overrides', 'storefront.zz.json'),
+      JSON.stringify({ [STOREFRONT_KEY]: 'Overlay storefront title' }),
+    );
     h = await setupBackendServer();
     sub = new Redis(process.env['REDIS_URL'] ?? 'redis://localhost:6379');
     await sub.subscribe('b2b:_i18n:translations-changed');
@@ -134,6 +172,28 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
       forms: { other: 'Cześć, {name}' },
       baseHash: sha256('Dzień dobry, {name}'),
     });
+
+    await new I18nService({ em: h.em }).installBundlesForModule(TARGET_MODULE_ID, WORDING_V1, 'i18n', em);
+    await insertOverride(em, {
+      namespace: TARGET_MODULE_ID,
+      key: 'order.title',
+      language: 'zz',
+      forms: { other: 'Target title' },
+      baseHash: sha256('Order'),
+    });
+    await insertOverride(em, {
+      namespace: 'storefront',
+      key: STOREFRONT_KEY,
+      language: 'zz',
+      surface: 'storefront',
+      forms: { other: 'Storefront title' },
+      baseHash: sha256('Storefront title'),
+    });
+    await em.execute(
+      `insert into "translation_catalogue_snapshots" ("surface", "language", "entries", "hash", "fetched_at") ` +
+        `values ('storefront', 'zz', ?::jsonb, ?, now())`,
+      [JSON.stringify({ [STOREFRONT_KEY]: 'Storefront title' }), '0'.repeat(64)],
+    );
   });
 
   afterAll(async () => {
@@ -143,12 +203,24 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
         RENAME_MODULE_ID,
         WORDING_MODULE_ID,
       ]);
-      await h.em().execute(`delete from "translation_bundles" where "module_id" in (?, ?)`, [
+      await h.em().execute(`delete from "translation_overrides" where "namespace" = ? and "key" = ?`, [
+        TARGET_MODULE_ID,
+        'order.title',
+      ]);
+      await h.em().execute(`delete from "translation_overrides" where "surface" = 'storefront' and "key" = ?`, [
+        STOREFRONT_KEY,
+      ]);
+      await h.em().execute(
+        `delete from "translation_catalogue_snapshots" where "surface" = 'storefront' and "language" = 'zz'`,
+      );
+      await h.em().execute(`delete from "translation_bundles" where "module_id" in (?, ?, ?)`, [
         RENAME_MODULE_ID,
         WORDING_MODULE_ID,
+        TARGET_MODULE_ID,
       ]);
       await teardownBackendServer(h);
     }
+    if (overlayPath) rmSync(overlayPath, { recursive: true, force: true });
   });
 
   it('applies renames (with audit), marks removed keys orphaned, and publishes a snapshot reset', async () => {
@@ -179,6 +251,7 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
       commandBus,
       salesChannelResolutionPort,
       moduleEntries: moduleEntries(RENAME_MODULE_ID, RENAME_V2),
+      modulePresenceProbe: allPresentProbe(),
     } as never);
 
     await waitForReset();
@@ -226,6 +299,7 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
       commandBus,
       salesChannelResolutionPort,
       moduleEntries: moduleEntries(WORDING_MODULE_ID, WORDING_V2),
+      modulePresenceProbe: allPresentProbe(),
     } as never);
 
     await waitForReset();
@@ -238,5 +312,107 @@ describe('module:install lifecycle participant i18n reconcile (issue #2483)', ()
 
     expect(statusByKey['order.shipped']).toBe('base_changed');
     expect(statusByKey['order.greeting']).toBe('incompatible');
+  });
+
+  it('re-derives foreign platform and storefront namespaces without an active overlay', async () => {
+    const redis = h.container.resolve('redis') as Redis;
+    const commandBus = h.container.resolve('commandBus') as Pick<CommandBus, 'run'>;
+    const salesChannelResolutionPort = h.salesChannels.resolver;
+    const entries = moduleEntries(TARGET_MODULE_ID, WORDING_V1, [
+      ...moduleEntries(WORDING_MODULE_ID, WORDING_V2),
+      overlayEntry(),
+    ]);
+
+    await lifecycleParticipant.onModuleInstalled({
+      moduleId: WORDING_MODULE_ID,
+      manifest: {
+        id: WORDING_MODULE_ID,
+        name: 'Wording fixture',
+        version: '2.0.0',
+        description: 'Wording fixture',
+        i18n: { bundlesDir: 'i18n' },
+      } as never,
+      modulePath: WORDING_V2,
+      em: h.em(),
+      log: noopLog,
+      redis,
+      commandBus,
+      salesChannelResolutionPort,
+      moduleEntries: entries,
+      modulePresenceProbe: allPresentProbe([OVERLAY_MODULE_ID]),
+    } as never);
+
+    const rows = (await h.em().execute(
+      `select "surface", "namespace", "key", "status" from "translation_overrides" ` +
+        `where ("namespace" = ? and "key" = 'order.title') or ("surface" = 'storefront' and "key" = ?) ` +
+        `order by "surface", "namespace", "key"`,
+      [TARGET_MODULE_ID, STOREFRONT_KEY],
+    )) as Array<{ surface: string; namespace: string; key: string; status: string }>;
+    expect(rows).toEqual([
+      { surface: 'platform', namespace: TARGET_MODULE_ID, key: 'order.title', status: 'current' },
+      { surface: 'storefront', namespace: 'storefront', key: STOREFRONT_KEY, status: 'current' },
+    ]);
+  });
+
+  it('removes a hard-uninstalled overlay from foreign platform and storefront derivation', async () => {
+    const redis = h.container.resolve('redis') as Redis;
+    const commandBus = h.container.resolve('commandBus') as Pick<CommandBus, 'run'>;
+    const salesChannelResolutionPort = h.salesChannels.resolver;
+    const entries = moduleEntries(TARGET_MODULE_ID, WORDING_V1, [
+      ...moduleEntries(WORDING_MODULE_ID, WORDING_V2),
+      overlayEntry(),
+    ]);
+
+    await lifecycleParticipant.onModuleInstalled({
+      moduleId: WORDING_MODULE_ID,
+      manifest: {
+        id: WORDING_MODULE_ID,
+        name: 'Wording fixture',
+        version: '2.0.0',
+        description: 'Wording fixture',
+        i18n: { bundlesDir: 'i18n' },
+      } as never,
+      modulePath: WORDING_V2,
+      em: h.em(),
+      log: noopLog,
+      redis,
+      commandBus,
+      salesChannelResolutionPort,
+      moduleEntries: entries,
+      modulePresenceProbe: allPresentProbe(),
+    } as never);
+
+    const activeRows = (await h.em().execute(
+      `select "surface", "namespace", "key", "status" from "translation_overrides" ` +
+        `where ("namespace" = ? and "key" = 'order.title') or ("surface" = 'storefront' and "key" = ?) ` +
+        `order by "surface", "namespace", "key"`,
+      [TARGET_MODULE_ID, STOREFRONT_KEY],
+    )) as Array<{ surface: string; namespace: string; key: string; status: string }>;
+    expect(activeRows.map((row) => row.status)).toEqual(['base_changed', 'base_changed']);
+
+    await lifecycleParticipant.onModuleHardUninstalled({
+      moduleId: OVERLAY_MODULE_ID,
+      manifest: overlayEntry().manifest,
+      em: h.em(),
+      log: noopLog,
+      redis,
+      salesChannelResolutionPort,
+      moduleEntries: moduleEntries(TARGET_MODULE_ID, WORDING_V1, [
+        ...moduleEntries(WORDING_MODULE_ID, WORDING_V2),
+      ]),
+      removedModuleEntry: overlayEntry(),
+      modulePresenceProbe: allPresentProbe([OVERLAY_MODULE_ID]),
+    } as never);
+
+    const rows = (await h.em().execute(
+      `select "surface", "namespace", "key", "status" from "translation_overrides" ` +
+        `where ("namespace" = ? and "key" = 'order.title') or ("surface" = 'storefront' and "key" = ?) ` +
+        `order by "surface", "namespace", "key"`,
+      [TARGET_MODULE_ID, STOREFRONT_KEY],
+    )) as Array<{ surface: string; namespace: string; key: string; status: string }>;
+    expect(rows).toEqual([
+      { surface: 'platform', namespace: TARGET_MODULE_ID, key: 'order.title', status: 'current' },
+      { surface: 'storefront', namespace: 'storefront', key: STOREFRONT_KEY, status: 'current' },
+    ]);
   });
 });
