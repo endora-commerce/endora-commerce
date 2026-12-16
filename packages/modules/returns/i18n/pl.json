@@ -157,6 +157,8 @@
   "notifications.newCase.title.complaint": "Nowa reklamacja {reference}",
   "notifications.newCase.body": "Złożono {date}.",
   "notifications.newCase.guestName": "{name} (gość)",
+  "notifications.kind.return": "Zwrot",
+  "notifications.kind.complaint": "Reklamacja",
   "errors.RETURN_OFF_PLATFORM_DISABLED": "Nie przyjmujemy tu reklamacji towarów kupionych poza tą platformą.",
   "errors.RETURN_PROOF_OF_PURCHASE_REQUIRED": "Dołącz dowód zakupu, na przykład paragon lub fakturę.",
   "errors.RETURN_CLAUSES_NOT_ACCEPTED": "Przeczytaj i zaakceptuj aktualne warunki przed wysłaniem.",

@@ -1599,8 +1599,8 @@ i wyjaśnia dlaczego, a ekran przepływu proponuje wyłącznie statusy zamówie�
 
 Dwa ustawienia sprawiają, że CRM sam otwiera szansę sprzedażową. Oba są
 domyślnie **wyłączone**, a włącza się je na ekranie **Ustawienia** platformy,
-w grupie *CRM*. Ich nazwy są tam wyłącznie po angielsku: ustawienia platformy
-nie mają jeszcze tłumaczonych etykiet.
+w grupie *CRM*. Ich nazwy, opisy i nagłówek grupy są wyświetlane w języku
+administratora.
 
 | Ustawienie | Gdy jest włączone |
 | --- | --- |

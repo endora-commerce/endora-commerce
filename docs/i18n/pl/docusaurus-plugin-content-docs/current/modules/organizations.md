@@ -1729,7 +1729,9 @@ faktycznie ma — aby sklep mógł ukryć to, czego członek nie może zrobić. 
   liczą.
 - **Zaproszenia.** Zaproszenie wskazuje rolę organizacji — rolę Członek, gdy
   żądanie nie wskazuje żadnej; rola innej organizacji daje `404`. E-mail
-  z zaproszeniem pokazuje etykietę roli w języku e-maila (rola własna — swoją
+  z zaproszeniem pokazuje etykietę roli w języku e-maila — domyślnym języku
+  domyślnego kanału sprzedaży systemu, o ile jego język główny jest włączony na
+  ekranie Języki, a w przeciwnym razie po angielsku (rola własna — swoją
   nazwę). Lista oczekujących pomija zaproszenia przyjęte, unieważnione
   i wygasłe.
 - **Zaproszenia na adres, który jest już w użyciu.** Adres należący do członka

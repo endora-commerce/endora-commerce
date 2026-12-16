@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { CurrencyService } from '../../../../packages/modules/currencies/src/backend/services/currency-service.js';
 import { runDictionarySeedReconcilerFor } from '../../helpers/dictionary-services.js';
+import { currenciesTransactionBoundCommandBus } from '../../helpers/currencies-command-bus.js';
 
 
 /**
@@ -25,7 +26,7 @@ describe('CurrencyService — extended invariants', () => {
 
   beforeEach(async () => {
     em = await db.beginTx();
-    service = new CurrencyService(() => em);
+    service = new CurrencyService(() => em, currenciesTransactionBoundCommandBus(() => em));
   });
 
   afterEach(async () => {
