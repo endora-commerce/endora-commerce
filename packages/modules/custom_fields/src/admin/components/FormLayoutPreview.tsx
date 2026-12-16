@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { declaredFormLayout, declaredFormTabs } from '@endora-commerce/admin-kit/lib';
+import { declaredFormLayout, declaredFormTabs, effectiveTextOf } from '@endora-commerce/admin-kit/lib';
 import { EditorSection, FormField, Input } from '@endora-commerce/admin-kit/ui';
 import type { OwnedFieldContribution } from '@endora-commerce/admin-kit/zones';
 import type { EffectiveText, FormLayoutDetail, FormLayoutSlot } from '@endora-commerce/contracts';
@@ -28,21 +28,18 @@ export interface FormLayoutPreviewProps {
  * Those mark a *host render* of one declared form, which `check:admin-forms`
  * resolves to an imported declaration to tell rendered forms from unrendered
  * ones; this screen draws whichever form the operator opened and holds no host
- * renderers. So a core field is named by its effective label, else its key —
- * the host's own label lives in the host's bundle, which the declaration does
- * not point to — and a slot by the operator's label, else its contribution's.
+ * renderers. A core field is named by its effective label (an operator or
+ * deployment override), else the host label the declaration's `labelKey`
+ * points at (`core.label`), else its key. A section is named the same way
+ * from its own `labelKey`, else the section fallback. A slot is named by the
+ * operator's label, else its contribution's.
  */
 export function FormLayoutPreview({ detail, draft, slots, tabLabel = (tab): string => tab }: FormLayoutPreviewProps): ReactNode {
   const t = useTranslation('custom_fields');
   const { t: translate, language } = useTranslationContext();
   const effective = useMemo(() => previewForm(detail, draft), [detail, draft]);
 
-  const textOf = (text: EffectiveText | undefined): string | undefined => {
-    if (text === undefined) return undefined;
-    if (text.source === 'code') return translate(text.module, text.key);
-    // Never another language's text (FR-092).
-    return text.text[language];
-  };
+  const textOf = (text: EffectiveText | undefined): string | undefined => effectiveTextOf(text, translate, language);
 
   const layoutSlots = useMemo(
     () =>
@@ -66,6 +63,8 @@ export function FormLayoutPreview({ detail, draft, slots, tabLabel = (tab): stri
   const tabs = useMemo(() => [...declaredFormTabs({ effective, slots: layoutSlots, values: NO_VALUES })], [effective, layoutSlots]);
 
   const fieldOf = new Map(effective.fields.map((field) => [field.key, field]));
+  const coreOf = new Map(detail.fields.map((entry) => [entry.key, entry.core]));
+  const sectionLabelOf = new Map(detail.sections.map((section) => [section.key, section.label]));
   const requiredOf = new Map(detail.fields.map((entry) => [entry.key, entry.core?.required === true]));
   const slotOf = new Map(slots.map((slot) => [`${slot.module}.${slot.key}`, slot]));
   const slotRowOf = new Map((effective.slots ?? []).map((row) => [row.key, row]));
@@ -86,7 +85,9 @@ export function FormLayoutPreview({ detail, draft, slots, tabLabel = (tab): stri
       <div className="space-y-4">
         {sections.map((section) => (
           <fieldset key={section.key} className="space-y-3">
-            <legend className="mb-2 text-sm font-medium">{t('formLayout.editor.section', { section: section.key })}</legend>
+            <legend className="mb-2 text-sm font-medium">
+              {textOf(sectionLabelOf.get(section.key)) ?? t('formLayout.editor.section', { section: section.key })}
+            </legend>
             {section.items.map((item) => {
               if (item.kind === 'slot') return slotField(item.key);
               const field = fieldOf.get(item.key);
@@ -95,7 +96,7 @@ export function FormLayoutPreview({ detail, draft, slots, tabLabel = (tab): stri
               return (
                 <FormField
                   key={`field:${item.key}`}
-                  label={textOf(field?.label) ?? item.key}
+                  label={textOf(field?.label) ?? textOf(coreOf.get(item.key)?.label) ?? item.key}
                   required={requiredOf.get(item.key) === true}
                   {...(help === undefined ? {} : { help })}
                 >

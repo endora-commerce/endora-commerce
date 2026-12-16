@@ -43,11 +43,12 @@ export const ORGANIZATION_FIELD_SET = defineFieldSet({
       required: true,
       bounds: { minLength: 1, maxLength: 255 },
       accepts: [...IDENTITY_ACCEPTS, 'validation'],
+      labelKey: 'create.field.name',
     },
     // The tax ID is normalised before its 8 – 32 bound is applied, so the body
     // schema bounds the normalised value and not the input; no core bound is
     // declared on the input here. A tightening is not invited either.
-    { key: 'taxId', type: 'string', required: true, accepts: IDENTITY_ACCEPTS },
+    { key: 'taxId', type: 'string', required: true, accepts: IDENTITY_ACCEPTS, labelKey: 'create.field.taxId' },
     {
       key: 'parentId',
       type: 'reference',
@@ -56,14 +57,16 @@ export const ORGANIZATION_FIELD_SET = defineFieldSet({
       // No `default`: naming a parent is an unscoped administrator's alone
       // (D-260), so a default parent would refuse every scoped operator's create.
       accepts: ['label', 'help', 'placeholder', 'position', 'hidden', 'readOnly', 'visibleWhen', 'behaviour'],
+      labelKey: 'create.field.parent',
     },
-    { key: 'registeredAddress', type: 'composite', required: true, accepts: ['label', 'help', 'position'] },
+    { key: 'registeredAddress', type: 'composite', required: true, accepts: ['label', 'help', 'position'], labelKey: 'create.field.registeredAddress' },
     {
       key: 'status',
       type: 'enum',
       options: ['active', 'pending_verification'],
       required: false,
       accepts: ['label', 'help', 'position', 'default', 'hidden', 'readOnly'],
+      labelKey: 'create.field.status',
     },
     {
       key: 'salesChannelIds',
@@ -71,6 +74,7 @@ export const ORGANIZATION_FIELD_SET = defineFieldSet({
       references: 'sales_channel',
       required: true,
       accepts: ['label', 'help', 'position'],
+      labelKey: 'salesChannels.title',
     },
     // Written by the create, the registration, the admin PATCH (the "Change VAT
     // status…" dialog), the conversion and the integration port — all of which
@@ -90,6 +94,7 @@ export const ORGANIZATION_FIELD_SET = defineFieldSet({
       type: 'string[]',
       required: false,
       accepts: [...PRESENTATION_OVERRIDES, 'validation', 'requiredWhen', 'writePermission'],
+      labelKey: 'detail.orderConfirmationEmails',
     },
     {
       key: 'fulfilmentStrategy',
@@ -97,6 +102,8 @@ export const ORGANIZATION_FIELD_SET = defineFieldSet({
       options: fulfilmentStrategySchema.options,
       required: false,
       accepts: ['label', 'help', 'position', 'hidden', 'readOnly', 'validation', 'writePermission'],
+      // The host panel's title (`fulfilment.orgTitle`), not `merge.field.fulfilmentStrategy`.
+      labelKey: 'forms.field.fulfilmentStrategy',
     },
     // The warehouse walk of the `defined_order` strategy, edited inside the
     // strategy's own control; not a field of any form on its own.
@@ -114,10 +121,10 @@ export const ORGANIZATION_FORMS = {
     fieldSet: 'organization',
     mode: 'create',
     sections: [
-      { key: 'identity', keys: ['name', 'taxId'] },
-      { key: 'parent', keys: ['parentId'] },
-      { key: 'address', keys: ['registeredAddress'] },
-      { key: 'access', keys: ['status', 'salesChannelIds'] },
+      { key: 'identity', keys: ['name', 'taxId'], labelKey: 'forms.section.identity' },
+      { key: 'parent', keys: ['parentId'], labelKey: 'forms.section.parent' },
+      { key: 'address', keys: ['registeredAddress'], labelKey: 'forms.section.address' },
+      { key: 'access', keys: ['status', 'salesChannelIds'], labelKey: 'forms.section.access' },
     ],
   }),
   edit: defineAdminForm({
@@ -125,8 +132,8 @@ export const ORGANIZATION_FORMS = {
     fieldSet: 'organization',
     mode: 'edit',
     sections: [
-      { key: 'notifications', keys: ['orderConfirmationEmails'] },
-      { key: 'fulfilment', keys: ['fulfilmentStrategy'] },
+      { key: 'notifications', keys: ['orderConfirmationEmails'], labelKey: 'forms.section.notifications' },
+      { key: 'fulfilment', keys: ['fulfilmentStrategy'], labelKey: 'forms.section.fulfilment' },
     ],
   }),
 } as const;
