@@ -833,6 +833,28 @@ export const quoteRequestSchema = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   /** `specs/199-quote-request-parties/` — payer, branch and contact ({@link quoteRequestPartiesSchema}). */
   parties: quoteRequestPartiesSchema.optional(),
+  /**
+   * `specs/213-quote-base-document/` (contracts/admin-api.md §5, customer-api.md §1) — the quote
+   * this one is based on, and the quotes based on it (newest first), each only when the reader may
+   * open it. A quote the reader may not open is absent: `null`, or not in the array. Absent on an
+   * older backend.
+   */
+  baseQuote: relatedQuoteSchema.nullable().optional(),
+  derivedQuotes: z.array(relatedQuoteSchema).optional(),
+  /**
+   * **Admin replies only** (`specs/213-quote-base-document/`, FR-014) — that a related quote
+   * exists outside the reader's reach; never how many, never which. A customer reply carries
+   * neither key.
+   */
+  baseQuoteOutOfReach: z.boolean().optional(),
+  derivedQuotesOutOfReach: z.boolean().optional(),
+  /**
+   * **Admin replies only** — what this quote's share does to its base; `null` without a base,
+   * with a closed one, when the base is out of reach or of another Organization.
+   */
+  baseQuoteOnShare: baseQuoteOnShareSchema.nullable().optional(),
+  /** **Admin replies only** — when the quote became `Superseded`. */
+  supersededAt: isoDateTimeSchema.nullable().optional(),
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
   version: z.number().int().nonnegative(),

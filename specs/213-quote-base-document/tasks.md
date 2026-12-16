@@ -106,16 +106,16 @@ phase. Phase 12 starts after both.
 
 ## Phase 3 — Reading the chain
 
-- [ ] T009 [Q] Failing unit tests `QR/src/backend/services/base-quote-chain.test.ts`: for each row of
+- [x] T009 [Q] Failing unit tests `QR/src/backend/services/base-quote-chain.test.ts`: for each row of
   contracts/customer-api.md §4 and each reader, what the service returns; newest first; batch reads, so
   ten derived quotes cost the same number of queries as one. Readers include a head-office contact of a branch's quote
   with roll-up, who sees the links of every quote they can open, the same contact after losing roll-up, and an account
   limited to its own quotes. An unshared quote is absent for all of them. (FR-011, FR-012, FR-014, FR-020 – FR-023)
-- [ ] T010 [Q] Implement `base-quote-chain.ts` over batch forms of `findVisibleForAdmin` and
+- [x] T010 [Q] Implement `base-quote-chain.ts` over batch forms of `findVisibleForAdmin` and
   `findVisibleForCustomer`, the latter in the detail page's variant (`contactAcrossSubtree: true`) with
   `sharedWithCustomer`. Single and batch share one predicate. It holds no visibility rule of its own. (FR-014,
   FR-020, FR-023)
-- [ ] T011 [Q] In `rfq-service.ts`, replace `serializeFull`'s `includeFullActorIdentity` with the reader; fill the
+- [x] T011 [Q] In `rfq-service.ts`, replace `serializeFull`'s `includeFullActorIdentity` with the reader; fill the
   fields of admin-api §5 and customer-api §1, declared in `CT/quote-requests.ts` in this task. Cover
   `answeredInWrite`, which runs inside a Command. For an administrator who may not read the other quote,
   `baseQuoteOnShare` is `null` and the four id keys of admin-api §5 are dropped from `events[].payload`. Extend

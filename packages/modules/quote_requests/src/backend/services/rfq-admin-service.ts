@@ -63,6 +63,7 @@ import { rfqAudience, type RfqEventBus, type RfqEvents } from './rfq-service.js'
 import type { RfqEventService } from './rfq-event-service.js';
 import type { RfqRevisionService } from './rfq-revision-service.js';
 import type { RfqNotificationService } from './rfq-notification-service.js';
+import type { QuoteReader } from './base-quote-chain.js';
 import { adminCanSeeOrganization, adminOrganizationReach } from './admin-org-visibility.js';
 import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
@@ -777,7 +778,7 @@ export class RfqAdminService {
    * answers never come through here.
    */
   async #adminView(ctx: AdminContext, em: EntityManager, rfq: QuoteRequest): Promise<RfqDto> {
-    const dto = await this.deps.rfqService.serializeFull(em, rfq, /* includeFullActorIdentity */ true);
+    const dto = await this.deps.rfqService.serializeFull(em, rfq, this.adminReader(ctx));
     return this.#withNoFixedPrice(ctx, dto);
   }
 
@@ -971,7 +972,7 @@ export class RfqAdminService {
             partyCandidates: this.deps.partyCandidates,
           },
         ),
-        (em, { quote }) => this.#answer(em, quote),
+        (em, { quote }) => this.#answer(ctx, em, quote),
       ),
       { notifies: true },
     );
@@ -1089,7 +1090,7 @@ export class RfqAdminService {
     const { answer } = await this.runWrite(
       answeredInWrite(
         makeCreateOnBehalfCommand(this.deps, { operator: RfqAdminService.operatorOf(ctx), body }),
-        async (em, rfq) => ({ quote: await this.#answer(em, rfq), warnings: await this.onBehalfWarnings(body) }),
+        async (em, rfq) => ({ quote: await this.#answer(ctx, em, rfq), warnings: await this.onBehalfWarnings(body) }),
       ),
       { notifies: false },
     );
@@ -1114,15 +1115,15 @@ export class RfqAdminService {
     options: { notifies: boolean },
   ): Promise<RfqDto> {
     const { answer } = await this.runWrite(
-      answeredInWrite(command, (em, rfq) => this.#answer(em, rfq)),
+      answeredInWrite(command, (em, rfq) => this.#answer(ctx, em, rfq)),
       options,
     );
     return this.#adminViewAfterWrite(ctx, answer, operation);
   }
 
   /** The admin answer to an operator's write: the full view of the quote it wrote. */
-  #answer(em: EntityManager, rfq: QuoteRequest): Promise<RfqDto> {
-    return this.deps.rfqService.serializeFull(em, rfq, /* includeFullActorIdentity */ true);
+  #answer(ctx: AdminContext, em: EntityManager, rfq: QuoteRequest): Promise<RfqDto> {
+    return this.deps.rfqService.serializeFull(em, rfq, this.adminReader(ctx));
   }
 
   /** After a commit that recorded deliveries, never before it. */
@@ -1141,11 +1142,40 @@ export class RfqAdminService {
     const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
     if (!isUuidShape(rfqId)) throw notFound();
     const rfq = await em.findOne(QuoteRequest, { id: rfqId });
-    if (!rfq) throw notFound();
-    if (!(await adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, rfq.organizationId))) {
-      throw notFound();
-    }
+    if (!rfq || !(await this.#adminMayOpen(rfq, ctx, new Map()))) throw notFound();
     return rfq;
+  }
+
+  /**
+   * `specs/213-quote-base-document/` T010 (research R-05) — the batch form of
+   * `findVisibleForAdmin`: the quotes among `ids` this administrator may open. One read of the
+   * rows; the reach asked once per Organization. The predicate is the single read's.
+   */
+  async visibleForAdmin(em: EntityManager, ctx: AdminContext, ids: readonly string[]): Promise<QuoteRequest[]> {
+    const wanted = ids.filter((value) => isUuidShape(value));
+    if (wanted.length === 0) return [];
+    const rows = await em.find(QuoteRequest, { id: { $in: wanted } });
+    const reach = new Map<string, Promise<boolean>>();
+    const visible: QuoteRequest[] = [];
+    for (const row of rows) {
+      if (await this.#adminMayOpen(row, ctx, reach)) visible.push(row);
+    }
+    return visible;
+  }
+
+  /** `specs/213-quote-base-document/` — this administrator as a reader of related quotes (`base-quote-chain.ts`). */
+  adminReader(ctx: AdminContext): QuoteReader {
+    return { audience: 'admin', visibleAmong: (em, ids) => this.visibleForAdmin(em, ctx, ids) };
+  }
+
+  /** Whether this administrator may open `rfq`: the one rule of the single and the batch read. */
+  #adminMayOpen(rfq: QuoteRequest, ctx: AdminContext, reach: Map<string, Promise<boolean>>): Promise<boolean> {
+    let answer = reach.get(rfq.organizationId);
+    if (answer === undefined) {
+      answer = adminCanSeeOrganization(this.deps.salesRepAssignment, ctx.adminUserId, rfq.organizationId);
+      reach.set(rfq.organizationId, answer);
+    }
+    return answer;
   }
 }
 

@@ -94,6 +94,49 @@ describe('quote-request responses parse with the published schemas', () => {
     }
   });
 
+  // `specs/213-quote-base-document/` T011 (admin-api.md §5, customer-api.md §1).
+  const ADMIN_CHAIN_KEYS = ['baseQuoteOutOfReach', 'derivedQuotesOutOfReach', 'baseQuoteOnShare', 'supersededAt'];
+
+  it('213 — both details name the chain; the flags, the choice and the closing moment are the admin reply’s alone', async () => {
+    // A second request, linked to the first as Submit again links it; rows written directly.
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/quote-requests',
+      ...CUSTOMER,
+      payload: { items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2 }] },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const derivedId = (res.json() as { data: { id: string } }).data.id;
+    const sql = (statement: string, params: unknown[]) => h.em().fork().getConnection().execute(statement, params);
+    await sql(`update "quote_requests" set "base_quote_request_id" = ? where "id" = ?`, [rfqId, derivedId]);
+    const [base] = (await sql(`select "business_id" from "quote_requests" where "id" = ?`, [rfqId])) as Array<{ business_id: string }>;
+    const [derived] = (await sql(`select "business_id" from "quote_requests" where "id" = ?`, [derivedId])) as Array<{
+      business_id: string;
+    }>;
+
+    const adminBase = (await data(`/api/v1/admin/quote-requests/${rfqId}`, ADMIN)) as Record<string, unknown>;
+    expect(disagreements(deepStrict(quoteRequestSchema), adminBase)).toEqual([]);
+    expect(adminBase).toMatchObject({
+      baseQuote: null,
+      baseQuoteOutOfReach: false,
+      derivedQuotes: [{ id: derivedId, businessId: derived!.business_id, status: 'Pending' }],
+      derivedQuotesOutOfReach: false,
+      baseQuoteOnShare: null,
+      supersededAt: null,
+    });
+    const adminDerived = (await data(`/api/v1/admin/quote-requests/${derivedId}`, ADMIN)) as Record<string, unknown>;
+    expect(adminDerived['baseQuote']).toEqual({ id: rfqId, businessId: base!.business_id, status: 'Pending' });
+
+    const customerBase = (await data(`/api/v1/quote-requests/${rfqId}`, CUSTOMER)) as Record<string, unknown>;
+    const customerDerived = (await data(`/api/v1/quote-requests/${derivedId}`, CUSTOMER)) as Record<string, unknown>;
+    expect(customerBase['derivedQuotes']).toEqual([{ id: derivedId, businessId: derived!.business_id, status: 'Pending' }]);
+    expect(customerDerived['baseQuote']).toEqual({ id: rfqId, businessId: base!.business_id, status: 'Pending' });
+    for (const reply of [customerBase, customerDerived]) {
+      expect(disagreements(deepStrict(quoteRequestSchema), reply)).toEqual([]);
+      for (const key of ADMIN_CHAIN_KEYS) expect(reply, key).not.toHaveProperty(key);
+    }
+  });
+
   it('GET /api/v1/admin/quote-requests/:id/history — the readable history', async () => {
     const history = await data(`/api/v1/admin/quote-requests/${rfqId}/history`, ADMIN);
     expect(disagreements(deepStrict(quoteRequestHistorySchema), history)).toEqual([]);

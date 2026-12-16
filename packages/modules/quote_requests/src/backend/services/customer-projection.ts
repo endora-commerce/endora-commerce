@@ -141,9 +141,22 @@ export function pickAllowed(source: Record<string, unknown>, allowed: ReadonlySe
   return out;
 }
 
-/** A stored event payload as a customer may read it. */
-export function customerEventPayload(payload: Record<string, unknown>): Record<string, unknown> {
+/**
+ * A stored event payload as a customer may read it. `specs/213-quote-base-document/` (FR-023,
+ * research R-04): `sourceRfqId` and `newRfqId` are kept only when this customer may open the quote
+ * they name (`readable`, from `base-quote-chain.ts`); `baseRfqId` and `supersededByRfqId` are never
+ * on the allow-list.
+ */
+export function customerEventPayload(
+  payload: Record<string, unknown>,
+  readable: ReadonlyMap<string, unknown>,
+): Record<string, unknown> {
   const out = pickAllowed(payload ?? {}, CUSTOMER_PAYLOAD_KEYS);
+  for (const key of ['sourceRfqId', 'newRfqId'] as const) {
+    if (!(key in out)) continue;
+    const value = out[key];
+    if (typeof value !== 'string' || !readable.has(value.toLowerCase())) delete out[key];
+  }
   if (Array.isArray(out['diff'])) {
     out['diff'] = (out['diff'] as unknown[]).map((entry) =>
       entry !== null && typeof entry === 'object'

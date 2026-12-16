@@ -87,7 +87,7 @@ describe('customerEventsOf — party changes (199)', () => {
 
   it('a kept contact change carries no id: the payload a customer reads is its type alone', () => {
     const payload = { type: 'parties-changed', contact: CONTACT, payer: PAYER, branch: PAYER };
-    expect(customerEventPayload(payload)).toEqual({ type: 'parties-changed' });
+    expect(customerEventPayload(payload, new Map())).toEqual({ type: 'parties-changed' });
   });
 
   it('a change made while the quote was unshared stays before the share’s cut', () => {
@@ -116,5 +116,35 @@ describe('spec 208 — the customer reply carries descriptions and the separator
     ];
     expect(customerSeparators(separators, [{ groupId: 'g1' }, { groupId: null }]).map((s) => s.id)).toEqual(['a', 'c']);
     expect(customerSeparators(separators, [{ groupId: 'g1' }]).map((s) => s.id)).toEqual(['a']);
+  });
+});
+
+describe('213 — related-quote ids in a customer payload (FR-023, research R-04; T013)', () => {
+  const SOURCE = '00000000-0000-4000-8000-0000000000a1';
+  const NEW = '00000000-0000-4000-8000-0000000000a2';
+  const payload = { type: 're-submitted', sourceRfqId: SOURCE, newRfqId: NEW, baseRfqId: SOURCE, supersededByRfqId: NEW };
+
+  it('keeps sourceRfqId and newRfqId only for a quote this customer may open', () => {
+    expect(customerEventPayload(payload, new Map())).toEqual({ type: 're-submitted' });
+    expect(customerEventPayload(payload, new Map([[SOURCE, {}]]))).toEqual({ type: 're-submitted', sourceRfqId: SOURCE });
+    expect(customerEventPayload(payload, new Map([[SOURCE, {}], [NEW, {}]]))).toEqual({
+      type: 're-submitted',
+      sourceRfqId: SOURCE,
+      newRfqId: NEW,
+    });
+  });
+
+  it('never carries baseRfqId or supersededByRfqId, even when the quote is readable', () => {
+    const out = customerEventPayload(payload, new Map([[SOURCE, {}], [NEW, {}]]));
+    expect(out).not.toHaveProperty('baseRfqId');
+    expect(out).not.toHaveProperty('supersededByRfqId');
+  });
+
+  it('drops a malformed id, and reads an id in upper case as the stored one', () => {
+    expect(customerEventPayload({ type: 'created', sourceRfqId: 'nope' }, new Map([[SOURCE, {}]]))).toEqual({ type: 'created' });
+    expect(customerEventPayload({ type: 'created', sourceRfqId: SOURCE.toUpperCase() }, new Map([[SOURCE, {}]]))).toEqual({
+      type: 'created',
+      sourceRfqId: SOURCE.toUpperCase(),
+    });
   });
 });

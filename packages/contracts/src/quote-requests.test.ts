@@ -1740,3 +1740,60 @@ describe('213 — the base-document chain (contracts/admin-api.md §1–§5, eve
     expect(withBase.baseQuoteRequestId).toBe(LINE);
   });
 });
+
+describe('213 — the chain on the quote replies (admin-api.md §5, customer-api.md §1; T011)', () => {
+  const REPLY = {
+    id: ID(10),
+    businessId: 'Q-1',
+    organizationId: ID(11),
+    customerAccountId: ID(12),
+    status: 'Superseded',
+    awaitingCustomerRevisionAcceptance: false,
+    currentRevisionNumber: 1,
+    lastCustomerSeenRevisionNumber: 1,
+    headerNote: null,
+    cancellationReason: null,
+    items: [],
+    events: [],
+    comparisonAgainstLastSeen: null,
+    submittedAt: null,
+    approvedAt: null,
+    canceledAt: null,
+    completedAt: null,
+    expiredAt: null,
+    expiresAt: null,
+    convertedOrderId: null,
+    createdAt: AT,
+    updatedAt: AT,
+    version: 2,
+  };
+  const RELATED = { id: ID(13), businessId: 'Q-2', status: 'Pending' };
+
+  it('a reply written before the feature still parses', () => {
+    const parsed = quoteRequestSchema.parse(REPLY);
+    expect(parsed).not.toHaveProperty('baseQuote');
+    expect(parsed).not.toHaveProperty('derivedQuotes');
+  });
+
+  it('the customer reply: the base and the derived quotes, nothing else', () => {
+    const parsed = quoteRequestSchema.parse({ ...REPLY, baseQuote: RELATED, derivedQuotes: [RELATED] });
+    expect(parsed.baseQuote).toEqual(RELATED);
+    expect(parsed.derivedQuotes).toEqual([RELATED]);
+    expect(quoteRequestSchema.safeParse({ ...REPLY, baseQuote: { ...RELATED, organizationId: ID(11) } }).success).toBe(false);
+  });
+
+  it('the admin reply: the two out-of-reach flags, the choice and the closing moment', () => {
+    const parsed = quoteRequestSchema.parse({
+      ...REPLY,
+      baseQuote: null,
+      baseQuoteOutOfReach: true,
+      derivedQuotes: [],
+      derivedQuotesOutOfReach: true,
+      baseQuoteOnShare: null,
+      supersededAt: AT,
+    });
+    expect(parsed).toMatchObject({ baseQuoteOutOfReach: true, derivedQuotesOutOfReach: true, baseQuoteOnShare: null, supersededAt: AT });
+    expect(quoteRequestSchema.safeParse({ ...REPLY, derivedQuotesOutOfReach: 2 }).success).toBe(false);
+    expect(quoteRequestSchema.safeParse({ ...REPLY, baseQuoteOnShare: 'open' }).success).toBe(false);
+  });
+});
