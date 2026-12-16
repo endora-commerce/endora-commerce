@@ -167,21 +167,23 @@ phase. Phase 12 starts after both.
   `line-carry-over.ts`, `resolveReferencePrices`, the event field, the audit ids, also added to
   `QUOTE_REQUEST_AUDIT_KEYS`. Extend `quote-request-audit-sentinels.test.ts`. (FR-003 – FR-006, FR-009, FR-040,
   FR-042)
-- [ ] T019 [Q] [PG] *Submit again* writes the link and nothing else new. In the Command, not in the service that
+- [x] T019 [Q] [PG] *Submit again* writes the link and nothing else new. In the Command, not in the service that
   reads the source before it: take the same `for share` lock on A as T018 and read its Organization under it. The
   link is written only when that is the new request's Organization (research R-08). Extend
   `IT/quote_requests/resubmit-event.test.ts`: link set, choice `null`, links visible to both sides at once, source
   unchanged, notifications unchanged; a resubmit overlapping a branch change of A, forced as in T031, in both orders:
   either the branch change is refused, or the request is created without a link. A head-office contact on a
-  branch's quote still gets `404`: `IT/quote_requests/head-office-contact.test.ts` passes unchanged. (FR-009, FR-024)
+  branch's quote still gets `404`: `IT/quote_requests/head-office-contact.test.ts` passes unchanged. The forced race
+  is in `IT/quote_requests/base-quote-branch-races.test.ts`, beside T020's. (FR-009, FR-024)
 - [x] T020 [Q] Branch guard in `party-commands.ts`, tests first in `party-commands.test.ts` and
   `IT/quote_requests/change-parties.test.ts` [PG]: refused on a quote with a base and on a quote with derived quotes,
   whatever their status, both sides of a *Submit again* pair included; contact and payer changes pass; a quote the
   caller cannot see gives the `404` of an unknown id, never the refusal. Base and derived quotes are read **after**
   `lockUnchangedRow`, in a new statement: creating B holds `for share` on A, so the guard then sees B. A derivation
-  racing a branch change, forced as in T031, in both orders, leaves both quotes in one Organization. (FR-009)
+  racing a branch change, forced as in T031, in both orders, leaves both quotes in one Organization
+  (`IT/quote_requests/base-quote-branch-races.test.ts`). (FR-009)
 
-**Verification**: `VB test/contract/quote_requests/derivation-draft.test.ts test/integration/quote_requests/derive-quote.test.ts test/integration/quote_requests/resubmit-event.test.ts test/integration/quote_requests/head-office-contact.test.ts test/integration/quote_requests/change-parties.test.ts test/contract/quote_requests/quote-request-command-port.test.ts`;
+**Verification**: `VB test/contract/quote_requests/derivation-draft.test.ts test/integration/quote_requests/derive-quote.test.ts test/integration/quote_requests/resubmit-event.test.ts test/integration/quote_requests/base-quote-branch-races.test.ts test/integration/quote_requests/head-office-contact.test.ts test/integration/quote_requests/change-parties.test.ts test/contract/quote_requests/quote-request-command-port.test.ts`;
 `VQ src/backend/commands/party-commands.test.ts src/backend/services/quote-request-audit-sentinels.test.ts src/backend/services/base-quote-choice.test.ts`.
 
 ## Checkpoint A — review

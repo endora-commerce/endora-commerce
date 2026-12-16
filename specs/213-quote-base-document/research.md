@@ -389,9 +389,20 @@ PR #2388 included). Spec id 213 is still free.
   with a base, and the full footprint helper over the customer replies (it compares A's row, lines, revisions,
   events, notifications and outbox rows). The base line's variant, label and packaging are copied from A's row
   directly; `line-carry-over.ts` pairs lines of one quote and has no entry point for a line of another.
-- **T019's forced race** (a resubmit overlapping a branch change of A, in both orders) is not written yet: it
-  needs the branch guard of T020 on the other side. The link, the empty choice, both sides seeing it at once, the
-  source unchanged and the head-office contact's `404` are covered.
-- **T020's forced race** (a derivation against a branch change of A, in both orders, held by a lock) is not
-  written yet, nor T019's. The guard reads the chain after `lockUnchangedRow` in a statement of its own, and both
-  creations hold `for share` on A, which is the ordering the race tests are to prove.
+- **T019 and T020's forced races** are in `IT/quote_requests/base-quote-branch-races.test.ts`, both orders each. The
+  first operation is held inside its own transaction (`backend/test/helpers/hold-command.ts` wraps the composed bus's
+  `run` for one action) until `pg_locks` shows the other waiting on A's row, then commits. Creation first: the branch
+  change waits in `lockUnchangedRow`, then sees the link and is refused `RFQ_BASE_QUOTE_ORGANIZATION_FIXED`. Branch
+  change first: the creation waits in its `for share` read and finds A's new Organization; a derivation is refused
+  `RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH`, *Submit again* creates the request without a link.
+  - *Submit again* and a branch change cannot overlap through the routes alone: a customer resubmits only a quote
+    shared with them, a branch changes only while unshared, and nothing unshares a quote. The test forces it with one
+    step of broken data, marking the source unshared after the customer's read and before the Command runs. The lock is
+    the second line behind the share rule.
+  - **Proof.** With `for share` removed from both Commands, both *branch change first* cases fail (the wait is never
+    seen). Both *creation first* cases still pass: the insert's foreign key `quote_requests_base_quote_request_fk` takes
+    `for key share` on A, which `lockUnchangedRow`'s `for update` also waits for. With that key dropped as well, all four
+    fail; with the key dropped and `for share` back, all four pass. So `for share` alone orders both directions, and the
+    key is a second guard on one of them.
+  - *Notifications unchanged* (T019): the source gets no notification row, and the new request tells exactly whom the
+    source's own submission told, on the same channels (`resubmit-event.test.ts`).

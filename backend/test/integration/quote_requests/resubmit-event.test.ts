@@ -95,6 +95,13 @@ describe('rfq.resubmitted.v1', () => {
     const source = await rejectedQuote();
     const sql = (statement: string, params: unknown[]) => h.em().fork().getConnection().execute(statement, params);
     const before = await sql(`select * from "quote_requests" where "id" = ?`, [source]);
+    const notificationsOf = (id: string, change?: string) =>
+      sql(
+        `select "change", "recipient_kind", "recipient_id", "channel" from "quote_request_notifications"
+          where "quote_request_id" = ? and (?::text is null or "change" = ?) order by 1, 2, 3, 4`,
+        [id, change ?? null, change ?? null],
+      );
+    const sourceNotifications = await sql(`select * from "quote_request_notifications" where "quote_request_id" = ? order by "id"`, [source]);
     const res = await resubmit(source);
     expect(res.statusCode, res.body).toBe(201);
     const id = (res.json() as { data: { id: string } }).data.id;
@@ -102,6 +109,16 @@ describe('rfq.resubmitted.v1', () => {
       { base_quote_request_id: source, base_quote_on_share: null },
     ]);
     expect(await sql(`select * from "quote_requests" where "id" = ?`, [source])).toEqual(before);
+    // Notifications unchanged: none about the source, and the new request tells exactly whom the
+    // source's own submission told, on the same channels — the link adds no recipient and no record.
+    expect(await sql(`select * from "quote_request_notifications" where "quote_request_id" = ? order by "id"`, [source])).toEqual(
+      sourceNotifications,
+    );
+    const told = await notificationsOf(id);
+    expect(told.length).toBeGreaterThan(0);
+    expect(told).toEqual(
+      ((await notificationsOf(source, 'submitted')) as Array<Record<string, unknown>>).map((row) => ({ ...row, change: 'resubmitted' })),
+    );
     const onNew = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: CUSTOMER });
     expect((onNew.json() as { data: { baseQuote: { id: string } | null } }).data.baseQuote?.id).toBe(source);
     const onSource = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${source}`, cookies: CUSTOMER });
