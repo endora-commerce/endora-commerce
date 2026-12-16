@@ -393,8 +393,9 @@ export const manifest = defineModuleManifest({
  * of `I18nService` would pull an ORM-dependent graph into all of them.
  *
  * After bundles are written, `reconcileInstalledModule` applies `renames.json`,
- * re-derives override statuses, and publishes a snapshot reset on the
- * translations channel so running backends drop stale snapshots (issue #2483).
+ * re-derives every affected platform/storefront namespace, and publishes a
+ * snapshot reset on the translations channel so running backends drop stale
+ * snapshots (issue #2483).
  */
 export const lifecycleParticipant: ModuleLifecycleParticipant<
   EntityManager,
@@ -412,11 +413,12 @@ export const lifecycleParticipant: ModuleLifecycleParticipant<
     commandBus,
     salesChannelResolutionPort,
     moduleEntries,
+    modulePresenceProbe,
   }) {
     // The declaration belongs to the module being installed, so the decision
     // is this one's to make: a manifest with no `i18n` block ships no bundle.
     if (!installed.i18n) return;
-    if (!commandBus || !salesChannelResolutionPort || !moduleEntries) {
+    if (!commandBus || !salesChannelResolutionPort || !moduleEntries || !modulePresenceProbe) {
       throw new Error('i18n lifecycle reconciliation capabilities are unavailable');
     }
     const { reconcileInstalledModule } = await import('./backend/reconcile.js');
@@ -430,6 +432,7 @@ export const lifecycleParticipant: ModuleLifecycleParticipant<
       commandBus,
       salesChannelResolutionPort,
       moduleEntries,
+      modulePresenceProbe,
     });
   },
   async onModuleHardUninstalled({
@@ -439,12 +442,14 @@ export const lifecycleParticipant: ModuleLifecycleParticipant<
     redis,
     salesChannelResolutionPort,
     moduleEntries,
+    removedModuleEntry,
+    modulePresenceProbe,
   }) {
     // Unconditional, and deliberately not gated on the manifest's `i18n`
     // block: the manifest is `null` for an orphan row whose module this
     // instance no longer has, and that is the one case whose rows nothing
     // else will ever remove.
-    if (!salesChannelResolutionPort || !moduleEntries) {
+    if (!salesChannelResolutionPort || !moduleEntries || !modulePresenceProbe) {
       throw new Error('i18n lifecycle reconciliation capabilities are unavailable');
     }
     const { reconcileRemovedModule } = await import('./backend/reconcile.js');
@@ -455,6 +460,8 @@ export const lifecycleParticipant: ModuleLifecycleParticipant<
       redis,
       salesChannelResolutionPort,
       moduleEntries,
+      modulePresenceProbe,
+      ...(removedModuleEntry === undefined ? {} : { removedModuleEntry }),
     });
   },
 };

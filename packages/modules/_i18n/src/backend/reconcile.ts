@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { ModuleLifecycleRegistryEntry } from '@endora-commerce/contracts';
+import type { ModuleLifecycleRegistryEntry, ModulePresenceProbe } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { enterSystemScope, type ModuleContext } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
@@ -16,8 +16,11 @@ import { OverrideStatusDeriver } from './services/override-status.js';
 import { renameTranslationOverride } from './services/translation-override-commands.js';
 import {
   TranslationSnapshotStore,
+  STOREFRONT_NAMESPACE,
   type TranslationChangePublisher,
 } from './services/translation-snapshot.js';
+import { StorefrontCatalogue, catalogueSnapshotTable } from './services/storefront-catalogue.js';
+import type { OverlayOverrideSource } from './services/overlay-override-loader.js';
 
 /**
  * The one bundle reload of this module (spec 206 FR-041, FR-071).
@@ -48,20 +51,12 @@ export interface ReconcileLog {
 }
 
 /**
- * Re-derive override statuses (FR-041). A derivation that cannot finish — the
- * compatibility check needs spec 206 WP-1's parser for a moved default — is
- * logged and leaves the statuses it did not write as they were: a bundle
- * refresh must not fail over a status column.
+ * Re-derive override statuses (FR-041). Per-override compatibility failures are
+ * reported by the deriver and leave that row unchanged; systemic failures
+ * propagate so a lifecycle operation cannot report success with stale status.
  */
 export async function deriveStatuses(ctx: ModuleContext, scope: { namespace?: string }): Promise<void> {
-  try {
-    await ctx.cradle<ReconcileCradle>().overrideStatusDeriver.run(scope);
-  } catch (err) {
-    ctx.log.warn(
-      { err, scope },
-      `[i18n] override status derivation did not complete for ${scope.namespace === undefined ? 'every namespace' : `namespace "${scope.namespace}"`}`,
-    );
-  }
+  await ctx.cradle<ReconcileCradle>().overrideStatusDeriver.run(scope);
 }
 
 /** After bundles moved: statuses, then every process's snapshots. */
@@ -109,6 +104,7 @@ export interface InstallReconcileInput {
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly salesChannelResolutionPort: Pick<SalesChannelResolutionPort, 'listAll'>;
   readonly moduleEntries: readonly ModuleLifecycleRegistryEntry[];
+  readonly modulePresenceProbe: ModulePresenceProbe;
 }
 
 export interface RemoveReconcileInput {
@@ -118,6 +114,8 @@ export interface RemoveReconcileInput {
   readonly redis?: TranslationChangePublisher | null | undefined;
   readonly salesChannelResolutionPort: Pick<SalesChannelResolutionPort, 'listAll'>;
   readonly moduleEntries: readonly ModuleLifecycleRegistryEntry[];
+  readonly modulePresenceProbe: ModulePresenceProbe;
+  readonly removedModuleEntry?: ModuleLifecycleRegistryEntry;
 }
 
 /**
@@ -138,30 +136,30 @@ async function existingChannelIds(
 
 async function deriveInstalledModuleStatuses(
   em: EntityManager,
-  moduleId: string,
   log: ReconcileLog,
   resolution: Pick<SalesChannelResolutionPort, 'listAll'>,
   snapshotStore: TranslationSnapshotStore,
+  namespaces: ReadonlySet<string>,
+  storefrontCatalogue: StorefrontCatalogue,
 ): Promise<void> {
-  try {
-    const deriver = new OverrideStatusDeriver({
-      em: () => em,
-      channelExists: (ids) => existingChannelIds(resolution, ids),
-      overlay: (language, namespace) => snapshotStore.overlayFor(language, namespace),
-      onOverrideFailed: (override, err) => {
-        log.warn(
-          `[i18n] override status not derived for ${override.namespace}.${override.key} ` +
-            `in "${override.language}" (${override.salesChannelId === null ? 'instance' : `channel ${override.salesChannelId}`}, ` +
-            `override ${override.id}): ${err instanceof Error ? err.message : String(err)}`,
-        );
-      },
-    });
-    await deriver.run({ surface: 'platform', namespace: moduleId });
-  } catch (err) {
-    log.warn(
-      `[i18n] override status derivation did not complete for namespace "${moduleId}": ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+  const deriver = new OverrideStatusDeriver({
+    em: () => em,
+    channelExists: (ids) => existingChannelIds(resolution, ids),
+    overlay: (language, namespace) => snapshotStore.overlayFor(language, namespace),
+    storefrontCatalogue: async () => (await storefrontCatalogue.current())?.languages ?? null,
+    onOverrideFailed: (override, err) => {
+      log.warn(
+        `[i18n] override status not derived for ${override.namespace}.${override.key} ` +
+          `in "${override.language}" (${override.salesChannelId === null ? 'instance' : `channel ${override.salesChannelId}`}, ` +
+          `override ${override.id}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    },
+  });
+  for (const namespace of namespaces) {
+    await deriver.run(
+      namespace === STOREFRONT_NAMESPACE
+        ? { surface: 'storefront', namespace: STOREFRONT_NAMESPACE }
+        : { surface: 'platform', namespace },
     );
   }
 }
@@ -179,19 +177,31 @@ function snapshotStoreFor(
   redis: TranslationChangePublisher | null | undefined,
   entries: readonly ModuleLifecycleRegistryEntry[],
   log: ReconcileLog,
+  presence: ModulePresenceProbe,
 ): TranslationSnapshotStore {
   const snapshotStore = new TranslationSnapshotStore({
     em: () => em,
     ...(redis === undefined ? {} : { publisher: redis }),
+    isPresent: (moduleId) =>
+      moduleId === '_i18n' || (presence.isPlatformAvailable(moduleId) && presence.isActivated(moduleId)),
   });
   snapshotStore.setOverlaySources(collectOverlayOverrides(i18nEntriesOf(entries), log));
   return snapshotStore;
 }
 
+function overlayNamespacesOf(sources: readonly OverlayOverrideSource[]): Set<string> {
+  const namespaces = new Set<string>();
+  for (const source of sources) {
+    for (const namespace of source.files.keys()) namespaces.add(namespace);
+  }
+  return namespaces;
+}
+
 /**
  * Full single-module reconcile for `lifecycleParticipant.onModuleInstalled`
  * (issue #2483, spec 206 FR-041 / FR-071): install bundles, apply `renames.json`
- * through an audited Command, re-derive override statuses, and publish the
+ * through an audited Command, re-derive the installed module plus every
+ * namespace named by overlay sources (including `storefront`), and publish the
  * snapshot reset so running backends drop stale snapshots.
  */
 export async function reconcileInstalledModule(input: InstallReconcileInput): Promise<void> {
@@ -205,6 +215,7 @@ export async function reconcileInstalledModule(input: InstallReconcileInput): Pr
     commandBus,
     salesChannelResolutionPort,
     moduleEntries,
+    modulePresenceProbe,
   } = input;
   await new I18nService({ em: () => em }).installBundlesForModule(moduleId, modulePath, bundlesDir, em);
 
@@ -220,19 +231,50 @@ export async function reconcileInstalledModule(input: InstallReconcileInput): Pr
     log,
   });
   await renamer.apply([{ moduleId, modulePath, bundlesDir }]);
-  const snapshotStore = snapshotStoreFor(em, redis, moduleEntries, log);
-  await deriveInstalledModuleStatuses(em, moduleId, log, salesChannelResolutionPort, snapshotStore);
+  const snapshotStore = snapshotStoreFor(em, redis, moduleEntries, log, modulePresenceProbe);
+  const sources = collectOverlayOverrides(i18nEntriesOf(moduleEntries), log);
+  const namespaces = overlayNamespacesOf(sources);
+  namespaces.add(moduleId);
+  await deriveInstalledModuleStatuses(
+    em,
+    log,
+    salesChannelResolutionPort,
+    snapshotStore,
+    namespaces,
+    new StorefrontCatalogue({ storage: catalogueSnapshotTable(() => em), baseUrl: () => undefined }),
+  );
   await snapshotStore.publishReset();
 }
 
 /**
  * Full single-module cleanup for `lifecycleParticipant.onModuleHardUninstalled`:
- * remove bundles, re-derive override statuses (`orphaned`), and publish reset.
+ * remove bundles, remove the deleted overlay from the effective layer, re-derive
+ * every affected platform/storefront namespace, and publish reset.
  */
 export async function reconcileRemovedModule(input: RemoveReconcileInput): Promise<void> {
-  const { moduleId, em, log, redis, salesChannelResolutionPort, moduleEntries } = input;
+  const {
+    moduleId,
+    em,
+    log,
+    redis,
+    salesChannelResolutionPort,
+    moduleEntries,
+    modulePresenceProbe,
+    removedModuleEntry,
+  } = input;
   await new I18nService({ em: () => em }).removeBundlesForModule(moduleId, em);
-  const snapshotStore = snapshotStoreFor(em, redis, moduleEntries, log);
-  await deriveInstalledModuleStatuses(em, moduleId, log, salesChannelResolutionPort, snapshotStore);
+  const sourceEntries = removedModuleEntry === undefined ? moduleEntries : [...moduleEntries, removedModuleEntry];
+  const snapshotStore = snapshotStoreFor(em, redis, sourceEntries, log, modulePresenceProbe);
+  const sources = collectOverlayOverrides(i18nEntriesOf(sourceEntries), log);
+  const namespaces = overlayNamespacesOf(sources);
+  namespaces.add(moduleId);
+  await deriveInstalledModuleStatuses(
+    em,
+    log,
+    salesChannelResolutionPort,
+    snapshotStore,
+    namespaces,
+    new StorefrontCatalogue({ storage: catalogueSnapshotTable(() => em), baseUrl: () => undefined }),
+  );
   await snapshotStore.publishReset();
 }
