@@ -6,7 +6,12 @@ import {
 } from '../../tenancy/escape-hatch.js';
 import { getTenantContext, runWithTenantContext } from '../../tenancy/tenant-context.js';
 import { systemTenantContext } from '../../tenancy/resolve-tenant-context.js';
-import { getCurrentPlatformScope } from '../scope.js';
+import { actorFromContext, NO_KEPT_NETWORK_DETAILS, recordsNetworkDetails } from '../../commands/actor.js';
+import {
+  currentRequestIdentifiesNobody,
+  currentRequestSession,
+  getCurrentPlatformScope,
+} from '../scope.js';
 import { AuditLogEntry } from './audit-log-entry.entity.js';
 
 /**
@@ -519,7 +524,7 @@ function rowOf(a: Aggregate): Partial<AuditLogEntry> & Pick<AuditLogEntry, 'acti
     // A widening pinned to one organisation names it — the audit viewer links
     // `organization` rows to the organisation's page. A system widening crosses
     // all of them, and the row says so instead of naming none.
-    objectType: a.organizationId ? 'organization' : 'tenant_scope',
+    objectType: objectTypeOf(a.organizationId),
     objectId: a.organizationId ?? a.scope,
     actedAt: a.firstAt,
     actorAdminUserId: a.actorAdminUserId,
@@ -607,6 +612,29 @@ function callerModule(reason: string): string {
 const attached: Writer[] = [];
 let previousSink: EscapeHatchAuditSink | undefined;
 
+/**
+ * The object type of the row a widening becomes — `organization` when it names
+ * one Organization, `tenant_scope` otherwise. {@link rowOf} writes it; the
+ * network-column decision in {@link capture} is made for it.
+ */
+function objectTypeOf(organizationId: string | null | undefined): 'organization' | 'tenant_scope' {
+  return organizationId ? 'organization' : 'tenant_scope';
+}
+
+/**
+ * What one widening records, read from the caller's context.
+ *
+ * The network columns follow the one rule every audit writer applies
+ * (`recordsNetworkDetails`, `specs/conventions/audit-state.md` §7, issues
+ * #2502, #2574, #2575): a widening caused by a customer, or made for a request
+ * that identifies nobody, records neither the IP address nor the user agent; an
+ * administrator's, an impersonation's and an API key's keep them. The decision
+ * is made here because only here is the caller's context ambient. No keep-list
+ * applies — like `recordAuditFromContext`, the writer is handed no composed
+ * manifests, and `keepNetworkDetailsObjectTypes` names object types of a
+ * platform-global principal, which an `organization` or `tenant_scope` row
+ * never is.
+ */
 function capture(record: EscapeHatchAuditRecord, writer: Writer): CapturedRecord {
   // Read **before** the widened context exists: the sink is called by the
   // hatch synchronously, in the caller's own async context.
@@ -615,6 +643,12 @@ function capture(record: EscapeHatchAuditRecord, writer: Writer): CapturedRecord
   const meta = scope?.requestMeta ?? null;
   const actor = tenant?.actor;
   const impersonation = tenant?.impersonation;
+  const network = recordsNetworkDetails(
+    tenant ? actorFromContext(tenant) : { kind: 'system', actorAdminUserId: null },
+    objectTypeOf(record.organizationId),
+    NO_KEPT_NETWORK_DETAILS,
+    { session: currentRequestSession(), identifiesNobody: currentRequestIdentifiesNobody() },
+  );
   return {
     record,
     at: writer.now(),
@@ -627,8 +661,8 @@ function capture(record: EscapeHatchAuditRecord, writer: Writer): CapturedRecord
       impersonation?.realAdminUserId ?? (actor?.kind === 'admin' ? (actor.id ?? null) : null),
     impersonatedCustomerAccountId: impersonation?.impersonatedCustomerAccountId ?? null,
     requestId: meta?.requestId ?? null,
-    ipAddress: meta?.ipAddress ?? null,
-    userAgent: meta?.userAgent ?? null,
+    ipAddress: network ? (meta?.ipAddress ?? null) : null,
+    userAgent: network ? (meta?.userAgent ?? null) : null,
   };
 }
 
