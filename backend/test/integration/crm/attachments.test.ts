@@ -32,6 +32,7 @@ import {
   seedCrmSalesRep,
   crmValueChangeOf,
 } from '../../helpers/seed-crm.js';
+import { assetsLibraryTransactionBoundCommandBus } from '../../helpers/assets-library-command-bus.js';
 
 /**
  * Files attached to an Opportunity (User Story 5;
@@ -249,6 +250,8 @@ describe('crm attachments', () => {
             tenantContext: () => ({ actor: { kind: 'system' } }),
           }),
           loadUploadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+          // Issue #2474 — the library's writes are Commands; this suite calls it with no request around it.
+          commandBus: assetsLibraryTransactionBoundCommandBus(() => h.em()),
         });
 
       async function bootCrmInto(own: AssetReferenceRegistry): Promise<void> {
