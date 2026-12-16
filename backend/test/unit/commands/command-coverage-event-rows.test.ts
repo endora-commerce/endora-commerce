@@ -19,8 +19,10 @@ import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
  *
  * Drained here: the lifecycle's `module.dependency_blocked` rows (one recorder
  * the refusing operations call), the throttled reset request recorded by the
- * reset-request queue consumer, the end of an impersonation, and the API key
- * gates' out-of-scope and not-bound refusals. `install`, `uninstall`,
+ * reset-request queue consumer, the start and the end of an impersonation,
+ * and the API key gates' out-of-scope and not-bound refusals. The start may
+ * write an `admin_impersonation_reasons` row: the entry's own free text, kept
+ * out of the log (#470), not business data. `install`, `uninstall`,
  * `disable` and `enable` stay ledgered for the rows of their writes.
  */
 const MODULE_LAYOUT = await requireModuleLayout('[check-command-coverage]');
@@ -35,16 +37,16 @@ const DRAINED = [
   `${ORCHESTRATOR}:assertInstallClosesNoCycle`,
   `${PASSWORD_RESET}:recordResetRequestThrottled`,
   `${IMPERSONATION}:end`,
+  `${IMPERSONATION}:start`,
   `${API_KEYS_PLUGIN}:integrationsModule`,
 ];
 
 /**
  * What stays on the ledger in these files: the lifecycle operations, for the
- * rows of their own writes, and the start of an impersonation and the
- * confirmation of a password reset, which are drained separately.
+ * rows of their own writes, and the confirmation of a password reset, which
+ * is drained separately.
  */
 const STILL_LEDGERED = [
-  `${IMPERSONATION}:start`,
   `${PASSWORD_RESET}:confirmReset`,
   `${ORCHESTRATOR}:disable`,
   `${ORCHESTRATOR}:enable`,

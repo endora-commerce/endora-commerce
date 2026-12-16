@@ -25,7 +25,6 @@
 const TRACKING = '#2474 — hand-written audit sites, per module';
 
 export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
-  'packages/modules/admin_users/src/backend/services/impersonation-service.ts:start': TRACKING,
   'packages/modules/assets_library/src/backend/services/assets-library.service.ts:#audit': TRACKING,
   'packages/modules/assets_library/src/backend/services/assets-library.service.ts:move': TRACKING,
   'packages/modules/assets_library/src/backend/services/assets-library.service.ts:moveMany': TRACKING,

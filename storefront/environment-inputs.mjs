@@ -43,7 +43,7 @@
  */
 
 /**
- * The thirteen variables this storefront reads.
+ * The fourteen variables this storefront reads.
  *
  * Order is the order a prompt asks in: the two addresses without which nothing
  * works, then the shop's own identity, then the knobs.
@@ -150,6 +150,25 @@ export const STOREFRONT_ENVIRONMENT_INPUTS = [
       without: {
         en: 'an installed shortcut carries the platform default rather than the name of this shop.',
         pl: 'zainstalowany skrót ma domyślną nazwę platformy zamiast nazwy tego sklepu.',
+      },
+    },
+    secret: false,
+    generable: false,
+    owner: { kind: 'application', application: 'storefront' },
+    consumers: ['storefront'],
+    addressOf: null,
+  },
+  {
+    name: 'STOREFRONT_GENERATOR_MARKER',
+    describes: {
+      en: 'Whether every page names the platform it runs on, in a generator meta tag and an X-Powered-By header, both saying "Endora Commerce" with no version. Set it to off to send neither. It is read when the storefront is built.',
+      pl: 'Czy każda strona podaje platformę, na której działa, w znaczniku meta generator i nagłówku X-Powered-By, oba z tekstem „Endora Commerce” bez numeru wersji. Ustaw off, aby nie wysyłać żadnego z nich. Wartość jest odczytywana podczas budowania sklepu.',
+    },
+    requirement: {
+      kind: 'optional',
+      without: {
+        en: 'both are sent, which is the default. Technology-detection tools then recognise the shop as Endora Commerce; nothing is sent anywhere by the storefront itself.',
+        pl: 'oba są wysyłane, i to jest ustawienie domyślne. Narzędzia rozpoznające technologie stron widzą wtedy sklep jako Endora Commerce; sam sklep niczego nigdzie nie wysyła.',
       },
     },
     secret: false,
