@@ -1,6 +1,6 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { GlobalEntity } from '@endora-commerce/platform/tenancy';
+import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
 /**
@@ -10,8 +10,15 @@ import { randomUUID } from 'crypto';
  * non-binding wish; the sales rep populates `agreedUnitPrice` on
  * approve / modify. `lineCurrency` snapshots the customer's price-list
  * currency at line creation time.
+ *
+ * Classified `@TransitivelyScoped('QuoteRequest', 'quoteRequestId')` (issue
+ * #2537): a line has no tenant column and belongs to exactly one `@OrgScoped`
+ * quote request. The classification attaches no query filter, so every
+ * request-driven read goes through the parent's visibility first
+ * (`findVisibleForAdmin` / `findVisibleForCustomer`, or a port caller that
+ * loaded the quote) and reads lines by the quote id it already holds.
  */
-@GlobalEntity()
+@TransitivelyScoped('QuoteRequest', 'quoteRequestId')
 @Entity({ tableName: 'quote_request_items' })
 export class QuoteRequestItem {
   [OptionalProps]?:
@@ -22,6 +29,7 @@ export class QuoteRequestItem {
     | 'variantLabel'
     | 'productSlug'
     | 'lineNote'
+    | 'lineDescription'
     | 'desiredUnitPrice'
     | 'agreedUnitPrice'
     | 'discountPercent'
@@ -79,6 +87,16 @@ export class QuoteRequestItem {
 
   @Property({ type: 'text', nullable: true })
   lineNote?: string | null;
+
+  /**
+   * `specs/208-quote-line-editing/` (R-1) — the representative's description
+   * of the line, separate from the customer's `lineNote`; at most 2000
+   * characters, `null` = none. Written only by the administrator's `modify`
+   * and `createOnBehalf`; carried, never written, by the customer's edit; not
+   * copied by a resubmission nor to a basket or an order (FR-004).
+   */
+  @Property({ type: 'text', nullable: true })
+  lineDescription?: string | null;
 
   @Property({ type: 'decimal', precision: 14, scale: 4, nullable: true })
   desiredUnitPrice?: string | null;

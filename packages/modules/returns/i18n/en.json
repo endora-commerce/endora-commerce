@@ -157,6 +157,8 @@
   "notifications.newCase.title.complaint": "New complaint {reference}",
   "notifications.newCase.body": "Filed on {date}.",
   "notifications.newCase.guestName": "{name} (guest)",
+  "notifications.kind.return": "Return",
+  "notifications.kind.complaint": "Complaint",
   "errors.RETURN_OFF_PLATFORM_DISABLED": "Complaints about goods not bought on this platform are not accepted here.",
   "errors.RETURN_PROOF_OF_PURCHASE_REQUIRED": "Attach a proof of purchase, such as a receipt or an invoice.",
   "errors.RETURN_CLAUSES_NOT_ACCEPTED": "Please read and accept the current terms before submitting.",

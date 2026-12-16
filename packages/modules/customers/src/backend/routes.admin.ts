@@ -53,7 +53,6 @@ import type { CustomerPresenceService } from './services/customer-presence-servi
 import type { AddressBookRetirementService } from './services/address-book-retirement-service.js';
 import type { ChannelUrlFacts, CustomerPasswordResetPort } from '@endora-commerce/contracts';
 import { storefrontPagePathFor } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import {
   serializeCustomerAddress,
   serializeOrganizationAddress,
@@ -209,7 +208,6 @@ export interface CustomersAdminDeps {
   mailer: EmailMailerPort;
   /** Issue #1295 — the reset e-mail's template sender; {@link mailer} is its fallback. */
   templateEmail?: TemplateEmailPort;
-  auditLogService: AuditPort;
   storefrontBaseUrl: string;
   /**
    * Feature 167 (FR-034) — the channel an admin-sent storefront link is composed for:
@@ -276,6 +274,18 @@ export async function registerCustomersAdminRoutes(
     if ((await accounts.findById(id)) === null) {
       throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
     }
+  };
+  /**
+   * `specs/202-product-visibility-rules/` (FR-099, FR-100, P2; research R-25 decision 4, D15) —
+   * an administrator whose product visibility is restricted cannot start an
+   * impersonation. `admin_users` owns the refusal; it is asked here, after the
+   * permission and **before** the customer id's shape and existence, so a
+   * refused administrator gets the same answer whether the customer exists, is
+   * deleted, unknown or not an id at all. `start` asks again (defence in depth).
+   */
+  const refuseRestrictedImpersonationStart = async (request: FastifyRequest): Promise<void> => {
+    const actor = await resolveModerationActor(request);
+    await impersonationService.assertMayStart({ adminUserId: actor.adminUserId });
   };
   const forCustomer = (permission: string) => [requireAdmin(permission), requireCustomerId];
   const forCustomerSubResource = (permission: string) => [
@@ -460,7 +470,12 @@ export async function registerCustomersAdminRoutes(
   app.post<{ Params: { id: string } }>(
     '/api/v1/admin/customers/:id/impersonate',
     {
-      preHandler: forCustomerSubResource('customers:impersonate'),
+      preHandler: [
+        requireAdmin('customers:impersonate'),
+        refuseRestrictedImpersonationStart,
+        requireCustomerId,
+        requireCustomerExists,
+      ],
       schema: { body: startImpersonationRequestSchema },
     },
     async (request, reply) => {
@@ -709,13 +724,18 @@ export async function registerCustomersAdminRoutes(
     '/api/v1/admin/customers/:id/password-reset',
     { preHandler: forCustomer('customers:manage') },
     async (request, reply) => {
-      const actor = await resolveModerationActor(request);
+      await resolveModerationActor(request);
       const customer = await accounts.findById(request.params.id, { activeOnly: true });
       if (!customer) {
         reply.code(404);
         return { error: { code: 'CUSTOMER_NOT_FOUND', message: 'Customer not found.' } };
       }
-      const { rawToken } = await deps.passwordResetService.requestReset(customer.email);
+      // Issue #2474 — `customer_accounts`' `customer_account.password_reset_requested`
+      // Command: it mints the token and writes the one audit entry, naming the
+      // operator from the TenantContext, in one transaction. Counted in the
+      // customer's reset throttle as a request by address is, so a 429 reaches
+      // the operator from here and nothing is minted or sent.
+      const { rawToken } = await deps.passwordResetService.issueResetTokenForAccount(customer.id);
       if (rawToken) {
         // Feature 167 — the storefront's real reset page (`/password-reset/confirm`;
         // `/reset-password` was served by nothing), under the prefix of the
@@ -742,7 +762,7 @@ export async function registerCustomersAdminRoutes(
         // console driver saying no mail server is configured: it has already
         // written the message to the log itself, and the delivery record says so.
         if (sent.via === 'mailer' && sent.outcome.status === 'suppressed') {
-          // The reset token is minted either way, and the audit row below
+          // The reset token is minted either way, and the Command's audit entry
           // records the request rather than the delivery — so the message's own
           // fate is named here and kept by D-59's record.
           request.log.warn(
@@ -751,14 +771,6 @@ export async function registerCustomersAdminRoutes(
           );
         }
       }
-      await deps.auditLogService.record({
-        actorAdminUserId: actor.adminUserId,
-        action: 'customer_account.password_reset_requested',
-        objectType: 'customer_account',
-        objectId: customer.id,
-        stateBefore: null,
-        stateAfter: null,
-      });
       return { data: { ok: true } };
     },
   );

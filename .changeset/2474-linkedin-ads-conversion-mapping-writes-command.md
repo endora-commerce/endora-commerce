@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-linkedin-ads": patch
+---
+
+A LinkedIn conversion mapping write runs as a Command: `POST /api/v1/admin/linkedin-ads/conversion-mappings` as `linkedin_ads.conversion_mapping.created`, `PATCH /api/v1/admin/linkedin-ads/conversion-mappings/:id` as `linkedin_ads.conversion_mapping.updated` and `DELETE /api/v1/admin/linkedin-ads/conversion-mappings/:id` as `linkedin_ads.conversion_mapping.deleted`. The write and its one audit-log entry commit together, and the entry names the operator the Command Bus resolves from the request. The action names, the object and the recorded state are unchanged; a refused write (an unknown mapping, a stale version) writes and records nothing, as before. `LinkedInConversionMappingsService` takes the Command Bus as its second constructor argument, in place of the audit writer, and its `create`, `update` and `remove` no longer take an audit context; the `LinkedInAuditContext` and `LinkedInAuditSink` types are gone. The module no longer resolves `auditLogService` or `adminAuditActorResolver` from the container, and resolves `commandBus` instead.

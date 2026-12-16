@@ -234,6 +234,23 @@ export const manifest = defineModuleManifest({
       'organization_cannot_transact',
       'customer_outside_assignment_scope',
       'reorder_disabled',
+      // `specs/202-product-visibility-rules/` (FR-098, FR-100; research R-25 decision 5) — a
+      // restricted administrator refused an API key; `details.reason` is
+      // `product_visibility_restricted` beside it.
+      'product_visibility_restricted_api_key_create',
+      // … and refused the start of an impersonation (FR-099).
+      'product_visibility_restricted_impersonation_start',
+      // … and refused five product feed actions (spec 202 D27, FR-087): create, duplicate, token
+      // rotate, both file downloads and the delivery target update.
+      'product_visibility_restricted_product_feed_create',
+      'product_visibility_restricted_product_feed_duplicate',
+      'product_visibility_restricted_product_feed_token_rotate',
+      'product_visibility_restricted_product_feed_download',
+      'product_visibility_restricted_product_feed_delivery_update',
+      // … and two more (spec 202 D32, FR-110): generate, and an edit that changes what the feed
+      // selects or prices.
+      'product_visibility_restricted_product_feed_generate',
+      'product_visibility_restricted_product_feed_selection_update',
     ] },
     { code: 'INTERNAL', tokens: ['customer_account_organization_missing'] },
     { code: 'NOT_FOUND' },

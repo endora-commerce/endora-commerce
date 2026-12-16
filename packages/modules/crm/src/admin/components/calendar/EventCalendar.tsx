@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { CALENDAR_EVENTS_MAX_RESULTS } from '@endora-commerce/contracts';
-import { Alert, AlertDescription, Button, Input, Label } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Button, DateInput, Label } from '@endora-commerce/admin-kit/ui';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
   dayKeyOf,
@@ -81,12 +81,11 @@ function GoToDate(props: { id: string; label: string; date: DayKey; onGo: (date:
       <Label htmlFor={id} className="whitespace-nowrap text-xs text-muted-foreground">
         {label}
       </Label>
-      <Input
+      <DateInput
         id={id}
-        type="date"
         className="h-11 w-auto sm:h-9"
         value={draft}
-        onChange={(event): void => setDraft(event.target.value)}
+        onChange={(picked): void => setDraft(picked)}
         // An emptied or half-typed field left behind shows where the calendar is.
         onBlur={(): void => {
           if (!isPlausibleDay(draft)) setDraft(date);

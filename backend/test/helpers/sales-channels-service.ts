@@ -11,10 +11,9 @@ import {
   CommandHookRegistry,
   buyerSelfServiceActionsFrom,
   buyerSelfServiceCallsFrom,
-  type AuditLogService,
 } from '@endora-commerce/platform/composition';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
-import type { SalesChannelsCacheInvalidation } from '@endora-commerce/platform/kernel';
+import type { SalesChannelMembershipPort, SalesChannelsCacheInvalidation } from '@endora-commerce/platform/kernel';
 import {
   SalesChannelsService,
   type ChannelBridgeRead,
@@ -46,7 +45,6 @@ export function salesChannelsServiceFor(
   emFactory: () => EntityManager,
   extras: {
     eventBus: EventBus;
-    auditLogService?: AuditLogService;
     cache?: SalesChannelsCacheInvalidation;
   },
 ): SalesChannelsService {
@@ -55,6 +53,7 @@ export function salesChannelsServiceFor(
     salesChannelAttributionRegistry: SalesChannelAttributionRegistryPort;
     salesChannelBridgeRegistry: ChannelBridgeRead;
     commandBus: CommandBus;
+    salesChannelMembershipPort: SalesChannelMembershipPort;
   };
   return new SalesChannelsService(
     emFactory,
@@ -70,8 +69,11 @@ export function salesChannelsServiceFor(
     // ambient TenantContext around `create` / `update`: the bus refuses without
     // one, which is the point.
     cradle.commandBus,
-    extras.auditLogService,
     extras.cache,
+    undefined,
+    undefined,
+    // The governed-default guard fails closed without it, as `registerModule` composes it.
+    cradle.salesChannelMembershipPort,
   );
 }
 

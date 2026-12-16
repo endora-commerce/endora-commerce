@@ -5,8 +5,8 @@ import {
   LANGUAGE_FALLBACK,
   type AdminNotificationRecordPort,
   type EmailMailerPort,
-  type SupportedLanguage,
   type TranslateOptions,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
 import { organizationsProse, type OrganizationsTranslate } from './organizations-prose.js';
@@ -42,8 +42,11 @@ export interface OrgRegistrationNotifierDeps {
   templateEmail?: OrgTemplateEmail;
   /** This module's bundle. Absent, the e-mail is composed in English. */
   translate?: OrganizationsTranslate;
-  /** The language the e-mail is written in. Absent, `LANGUAGE_FALLBACK`. */
-  resolveLanguage?: () => Promise<SupportedLanguage>;
+  /**
+   * The language the e-mail is written in — any enabled translation language
+   * (`registrationEmailLanguage`). Absent, `LANGUAGE_FALLBACK`.
+   */
+  resolveLanguage?: () => Promise<TranslationLanguage>;
 }
 
 /**
@@ -108,7 +111,7 @@ export class OrgRegistrationNotifier {
     });
   }
 
-  private async language(): Promise<SupportedLanguage> {
+  private async language(): Promise<TranslationLanguage> {
     if (!this.deps.resolveLanguage) return LANGUAGE_FALLBACK;
     try {
       return await this.deps.resolveLanguage();

@@ -545,6 +545,12 @@ export interface FieldBounds {
 export interface FieldDeclaration<K extends string = string> {
   /** Stable identity: camelCase, or a dotted family `attributeValues.*`. */
   readonly key: K;
+  /**
+   * The host form's own label, a key of the owning module's bundle (issue #2463).
+   * The operator form-layout screen translates it. It is not an override, so it
+   * is not copied onto an effective field's `label`.
+   */
+  readonly labelKey?: string | undefined;
   readonly type: FieldValueType;
   /** For `enum` / `enum[]` only: the core vocabulary. An `options` tightening must be a subset. */
   readonly options?: readonly string[];
@@ -580,6 +586,11 @@ export interface FieldSetDeclaration<K extends string = string> {
 
 export interface AdminFormSection<K extends string = string, S extends string = string> {
   readonly key: S;
+  /**
+   * The host form's section title, a key of the module that declares the form
+   * (issue #2463). The operator form-layout screen translates it.
+   */
+  readonly labelKey?: string | undefined;
   /** The keys this section shows, in order. */
   readonly keys: readonly K[];
 }
@@ -662,6 +673,7 @@ const FieldBoundsSchema = z
 
 export const FieldDeclarationSchema = z.strictObject({
   key: z.string().max(64).regex(fieldKeyRe),
+  labelKey: translationKey.optional(),
   type: z.enum(FIELD_VALUE_TYPES),
   options: z.array(z.string().min(1)).min(1).readonly().optional(),
   required: z.boolean(),
@@ -736,6 +748,7 @@ export const FieldSetDeclarationSchema = z
 
 const AdminFormSectionSchema = z.strictObject({
   key: z.string().max(64).regex(sectionKeyRe),
+  labelKey: translationKey.optional(),
   keys: z.array(z.string().max(64).regex(fieldKeyRe)).readonly(),
 });
 
@@ -1620,21 +1633,23 @@ const FormLayoutNoticeSchema = z.literal('position-fallback');
  * `GET /api/v1/admin/custom-fields/forms/:formId`. Per core field (and per
  * row on a key the form no longer has, with `core: null` and status
  * `orphaned`): the core declaration, each present code layer and the
- * operator row, what the operator may set and why the rest is locked. Slot
- * rows have their own array, because the server has no core, code or
- * accepts data for a slot; their `orphaned` is the screen's (D-300.17).
+ * operator row, what the operator may set and why the rest is locked. A
+ * declaration `labelKey` is served as `core.label` and `sections[].label`
+ * (`source: 'code'`), and is not copied into `code` (issue #2463). Slot rows
+ * have their own array, because the server has no core, code or accepts data
+ * for a slot; their `orphaned` is the screen's (D-300.17).
  */
 export const FormLayoutDetailSchema = z.object({
   id: z.string(),
   fieldSet: z.string(),
   mode: z.enum(['create', 'edit']),
   ownerPresent: z.boolean(),
-  /** The declared sections, in order, with their core keys. */
-  sections: z.array(z.object({ key: z.string(), keys: z.array(z.string()) })),
+  /** The declared sections, in order, with their core keys and the host title when the declaration names one. */
+  sections: z.array(z.object({ key: z.string(), keys: z.array(z.string()), label: EffectiveTextSchema.optional() })),
   fields: z.array(
     z.object({
       key: z.string(),
-      core: z.object({ section: z.string(), required: z.boolean() }).nullable(),
+      core: z.object({ section: z.string(), required: z.boolean(), label: EffectiveTextSchema.optional() }).nullable(),
       code: z.array(
         z.object({
           module: z.string(),

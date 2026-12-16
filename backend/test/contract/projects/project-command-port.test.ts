@@ -424,14 +424,18 @@ describe('projectCommandPort — the admin routes’ Commands (#1828)', () => {
     const unchanged = await asAdmin(() => port.update(project.id, {}));
     expect(await entries(project.id)).toHaveLength(count);
 
-    // …and an empty envelope runs it too: the lock taken, the version advanced,
-    // one entry recorded (D-300.65).
-    const advanced = await asAdmin(() => port.update(project.id, {}, { extensions: {}, expectedVersion: unchanged.version }));
-    expect(advanced.version).toBe(unchanged.version + 1);
-    const after = await entries(project.id);
-    expect(after).toHaveLength(count + 1);
-    expect(after.at(-1)).toMatchObject({ action: 'projects.project.update' });
-    expect((await getProject(h, project.id)).title).toBe('With a source');
+    // D-300.65 — an empty envelope carries no slot values. With no core changes,
+    // the Command checks the version but skips the version bump and audit entry.
+    const empty = await asAdmin(() => port.update(project.id, {}, { extensions: {}, expectedVersion: unchanged.version }));
+    expect(empty.version).toBe(unchanged.version);
+    expect(await entries(project.id)).toHaveLength(count);
+
+    // The version from before the title change is stale even with an empty envelope.
+    expect(
+      await refusal(asAdmin(() => port.update(project.id, {}, { extensions: {}, expectedVersion: project.version }))),
+    ).toMatchObject({ statusCode: 409, code: ERROR_CODES.PROJECT_CHANGED });
+    expect(await entries(project.id)).toHaveLength(count);
+    expect(await getProject(h, project.id)).toMatchObject({ title: 'With a source', version: unchanged.version });
   });
 
   it('refuses extensions inside the create input — the port takes them as options.extensions (#2059 review)', async () => {

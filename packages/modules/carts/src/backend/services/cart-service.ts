@@ -613,6 +613,13 @@ export class CartService {
       workingBasket?: boolean;
       keepRepeatedLines?: boolean;
       language?: string;
+      /**
+       * `specs/202-product-visibility-rules/` FR-091 — accept a line whose product only the
+       * channel's website rule leaves out (`ProductAvailabilityScope.admitRuleExcluded`). Reaches
+       * the one availability read of the batch, {@link #resolveLine}. `orders`' admin order create
+       * only.
+       */
+      admitRuleExcluded?: true;
     },
   ): Promise<{ cart: Cart; items: CartItem[]; outcomes: CartBatchLineOutcome[] }> {
     if (options.keepRepeatedLines && !options.workingBasket) {
@@ -638,7 +645,11 @@ export class CartService {
     const resolvedLines: Array<{ index: number; input: CartBatchLineInput; resolved: ResolvedCartLine }> = [];
     for (const [index, input] of lines.entries()) {
       try {
-        resolvedLines.push({ index, input, resolved: await this.#resolveLine(actor, input) });
+        resolvedLines.push({
+          index,
+          input,
+          resolved: await this.#resolveLine(actor, input, options.admitRuleExcluded ? { admitRuleExcluded: true } : {}),
+        });
       } catch (err) {
         // A presence answer is about the whole batch, never one line (issue #124).
         rethrowIfModuleDisabled(err);
@@ -1013,6 +1024,8 @@ export class CartService {
   async #resolveLine(
     actor: CartActor,
     input: CartLineInput,
+    /** Spec 202 FR-091 — `addItems`' `admitRuleExcluded`; never set by the single add. */
+    judge: { admitRuleExcluded?: true } = {},
   ): Promise<ResolvedCartLine> {
     // Issue #86 — a refusal of its own, not `VALIDATION_FAILED`: the envelope
     // never replaces that code's message, so the sentence below was answered in
@@ -1058,6 +1071,7 @@ export class CartService {
       channelId,
       languageCode: scopeLanguage,
       audience: cartAudience(actor),
+      ...(judge.admitRuleExcluded ? { admitRuleExcluded: true as const } : {}),
     });
     if (!available.has(product.id)) throw notFound();
 
@@ -1164,9 +1178,7 @@ export class CartService {
     if (!isUuidShape(itemId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
     const item = await em.findOne(CartItem, { id: itemId });
     if (!item) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-    const cart = await em.findOne(Cart, { id: item.cartId });
-    if (!cart) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart not found.');
-    this.#assertOwnership(cart, actor);
+    const cart = this.#callerCartOfLine(await em.findOne(Cart, { id: item.cartId }), actor);
 
     // Feature 155 — an edit to 0 removes the line and is never refused (FR-007).
     // Any other quantity is judged like an add, on the line's new quantity; a
@@ -1246,9 +1258,7 @@ export class CartService {
     if (!isUuidShape(itemId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
     const item = await em.findOne(CartItem, { id: itemId });
     if (!item) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-    const cart = await em.findOne(Cart, { id: item.cartId });
-    if (!cart) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart not found.');
-    this.#assertOwnership(cart, actor);
+    const cart = this.#callerCartOfLine(await em.findOne(Cart, { id: item.cartId }), actor);
     const removedProductId = item.productId;
     const removedVariantId = item.variantId ?? null;
     const removedQuantity = item.quantity;
@@ -1556,15 +1566,17 @@ export class CartService {
   /**
    * The line's basket is the caller's **and** the one of the channel the caller
    * is on: a customer's basket of another store is not this store's basket, so
-   * a line of it is answered like any line the caller does not hold.
+   * a line of it is answered like any line the caller does not hold — the same
+   * `404 NOT_FOUND` and sentence as a line id that names no line.
    */
-  #assertOwnership(cart: Cart, actor: CartActor): void {
+  #callerCartOfLine(cart: Cart | null, actor: CartActor): Cart {
     const owned =
-      (actor.customer !== undefined &&
+      cart !== null &&
+      ((actor.customer !== undefined &&
         cart.customerAccountId === actor.customer.customerAccountId) ||
-      (actor.anonymousToken !== undefined && cart.anonymousCartToken === actor.anonymousToken);
-    if (owned && cart.salesChannelId === this.#basketChannelOf(actor)) return;
-    throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart not found.');
+        (actor.anonymousToken !== undefined && cart.anonymousCartToken === actor.anonymousToken));
+    if (owned && cart.salesChannelId === this.#basketChannelOf(actor)) return cart;
+    throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
   }
 }
 

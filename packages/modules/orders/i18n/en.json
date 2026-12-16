@@ -156,6 +156,8 @@
   "lineGroups.announce.atEnd": "{name} is already last.",
   "lineGroups.announce.handle": "Move line {name}",
   "lineGroups.announce.groupHandle": "Move group {name}",
+  "visibility.line.outside": "Outside your visibility category. Remove this line to continue.",
+  "visibility.refused.hint": "Remove the marked lines to continue.",
   "lineGroups.otherItems": "Other items",
   "orderDetail.comments.systemAuthor": "System",
   "orderDetail.comments.systemNote.customFieldCarrySkipped.quote_request": "Not carried from quote request {reference}:",

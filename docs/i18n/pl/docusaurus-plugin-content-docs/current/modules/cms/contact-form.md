@@ -111,7 +111,8 @@ ustawieniami, więc strona wygląda dobrze bez mierzenia:
    ustawień bloku serwer zawsze wymaga adresu e-mail, wiadomości (do 5 000 znaków) i zgody
    na przetwarzanie danych.
 3. Serwer wysyła **jeden e-mail do każdego odbiorcy** kanału sprzedaży odwiedzającego,
-   przez platformowy transport poczty. E-mail jest napisany w domyślnym języku kanału i
+   przez platformowy transport poczty. E-mail jest napisany w domyślnym języku kanału (po
+   angielsku, jeśli ten język nie jest włączony na ekranie Języki) i
    zawiera wypełnione pola, stronę, z której wysłano formularz, oraz obie zgody. Jego
    **Reply-To** to adres odwiedzającego, więc odpowiedź trafia do niego.
 4. Odwiedzający widzi komunikat **Wysłano**. Bez JavaScriptu przeglądarka wraca na tę samą

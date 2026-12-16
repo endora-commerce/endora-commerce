@@ -328,7 +328,8 @@ The reasoning and the rejected alternatives are in R-27.
       values are (D-300.31), so it never meets `writePermission`.
     - `name`, `description` and `urlKey` then accept `validation` and `writePermission`, which is
       what US10 scenario 3 needs.
-  - WP-P3 (Availability) registers `product.scopes.update` (scoped), and `status` then accepts
+  - WP-P3 (Availability) registers `product.scopes.update` (scoped; hookable and rule-checked, and
+    `product.bulk_update.scoped_status` as the bulk edit's rule-check-only writer: D-300.36 amended), and `status` then accepts
     `validation` and `writePermission`.
   - `audience`, `window`, `gallery` and `attachments` are composites and stay presentation only.
     So `catalog.product.merge_reassign`, `product.media.update`, `gallery_item.*` and
@@ -357,7 +358,26 @@ The reasoning and the rejected alternatives are in R-27.
 - **D-300.36** *(architect ruling, raised by WP-P1)*: `product.scopes.update` writes the
   Channel and Channel × language `status`, and the channel `audience` and `window` of the product
   field set. `hookable-writers.md` §3.1 is corrected: it is not hookable, and it is a
-  rule-check-only writer from WP-P3 (R-27.2).
+  rule-check-only writer from WP-P3 (R-27.2). **Superseded in part by the amendment below
+  (2026-12-02): the "not hookable" half no longer holds.**
+- **D-300.36 amended** *(2026-12-02, with spec `202-product-visibility-rules`; owner approved the
+  amendment going in with that branch; architect ruling verified in code)*: The only reason
+  `product.scopes.update` was "not hookable" was that the bulk edit ran it inside a reversible run
+  (D-300.8, FR-113). After master was merged into `202-product-visibility-rules`, the bulk edit's
+  channel status runs as its own action, `product.bulk_update.scoped_status` (the same pattern as
+  `product.bulk_update.item` against `product.update`). That action is never declared hookable and is a
+  rule-check-only writer of `status` (scoped), listed in `catalog`'s `ruleCheckActions`. So:
+  - `product.scopes.update` (the PATCH scopes route's Command) is a **hookable scoped writer** of
+    `status`, `audience` and `window`, and is no longer in `ruleCheckActions`. Its hook data is
+    `ProductStatusHookData & ProductScopedValuesHookData`. It is declared hookable
+    (`beforeCommit`) by `202-product-visibility-rules` T049, which attaches that feature's
+    reactivation hook to it. A hookable writer is still rule-checked (the platform forms kernel
+    checks every registered writer), so no field rule is bypassable through PATCH scopes.
+  - `product.bulk_update.scoped_status` is the rule-check-only writer for the bulk edit's
+    `scopedStatus`. The intent of the original D-300.36 stands: field rules on `status` are enforced
+    on the bulk channel status inside the undoable run, and a hook never binds a reversible write
+    (FR-113).
+  History is kept: the text above is what was ruled on 2026-11-27 to 2026-12-01.
 - **D-300.37** *(architect ruling, raised by WP-P1)*: `product.edit` is listed in `catalog`'s
   `adminForms` by WP-P2, the first merge request in which a host renders it, because
   `check:admin-forms` refuses a listed form that nothing renders (`unrendered-form`). R-23's MR 1 is
@@ -621,9 +641,12 @@ alternatives are in R-31.
     `organization_remove`, `organizations_set` and `merge_reassign_organization`.
   - Widening a field on D-300.26's pattern is the route when a case asks (R-31.1).
 - **D-300.65** *(architect ruling, raised by WP-E2)*: A PATCH that carries `extensions` runs
-  `projects.project.update` even when it names no core field. Its `changedFields` is then `[]`. It
-  takes the row lock and advances `version`, so `projects.project.update` is an inline host under
-  `field-slots.md` §4. The host's concurrency token is the body's `version` (R-31.2).
+  `projects.project.update` even when it names no core field. `changedFields` is `[]` when no
+  core value changes. With slot values, it takes the row lock and advances `version`, so
+  `projects.project.update` is an inline host under `field-slots.md` §4. An empty `extensions: {}`
+  carries no slot values; when core values are unchanged, the Command skips the Project's audit
+  state, version bump and `project_value_changes` row. The host's concurrency token is the body's
+  `version` (R-31.2).
 - **D-300.66** *(architect ruling, raised by WP-E2)*: On update, `extensions` go to
   `projects.project.update` only, the first of the PATCH's four Commands, so a slot refusal leaves
   nothing written. On create, they go to `projects.project.create`. D-300.56's reservation does not
@@ -1624,7 +1647,8 @@ they are, with the same props. The four PIM modules render their protection togg
 - **FR-111**: `crm` MUST publish `OPPORTUNITY_HOOKABLE_ACTIONS` (`create`, `update`) in
   `opportunity-hooks.ts`.
 - **FR-112**: `catalog` MUST publish `PRODUCT_HOOKABLE_ACTIONS` (`create`, `update`,
-  `scopedValuesSave`, `scopedValuesImport`) in `product-hooks.ts`. The scoped-value hook data carries
+  `scopedValuesSave`, `scopedValuesImport`) in `product-hooks.ts`. *(D-300.36 amended, 2026-12-02:
+  `product.scopes.update` is also declared hookable, by `202-product-visibility-rules` T049.)* The scoped-value hook data carries
   `{ productId, scope, after, changedFields }` per saved scope.
 - **FR-113**: A write that a stored-revert undo reverses MUST NOT run under a hookable action
   (176 §6). This includes a per-record Command that a reversible parent operation composes, not

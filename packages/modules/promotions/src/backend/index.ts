@@ -9,7 +9,6 @@ import type {
   DictionaryReferenceRegistryPort,
 } from '@endora-commerce/contracts';
 import type {
-  AuditPort,
   ModuleContext,
   OrganizationReadPort,
   RequireAdminFactory,
@@ -90,8 +89,11 @@ export interface PromotionsCradle {
     }): void;
   };
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
-  /** Issue #1844 — the promotion and coupon creates and the promotion edit are Commands. */
+  /**
+   * Issue #1844 — the promotion and coupon creates and the promotion edit are
+   * Commands; issue #2474 — so are the promotion delete, the named-rule writes
+   * and the bulk coupon (de)activation.
+   */
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly salesChannelMembershipPort: SalesChannelMembershipPort;
@@ -148,15 +150,13 @@ export function registerModule(ctx: ModuleContext): void {
 
     promotionCouponService: ctx
       .asFunction(
-        ({ emFactory, commandBus, auditLogService }: PromotionsCradle) =>
-          new CouponService(emFactory, commandBus, auditLogService),
+        ({ emFactory, commandBus }: PromotionsCradle) => new CouponService(emFactory, commandBus),
       )
       .singleton(),
 
     promotionRuleStore: ctx
       .asFunction(
-        ({ emFactory, auditLogService }: PromotionsCradle) =>
-          new PromotionRuleStore(emFactory, auditLogService),
+        ({ emFactory, commandBus }: PromotionsCradle) => new PromotionRuleStore(emFactory, commandBus),
       )
       .singleton(),
 
@@ -221,11 +221,11 @@ export function registerModule(ctx: ModuleContext): void {
     'promotionService',
     ctx
       .asFunction(
-        ({ emFactory, auditLogService, commandBus }: PromotionsCradle) =>
+        ({ emFactory, commandBus }: PromotionsCradle) =>
           new PromotionService(
             emFactory,
             // Every argument up to and including `commandBus` is required
-            // (issues #164, #251 and #1844): each is resolved for every
+            // (issues #164, #251, #1844 and #2474): each is resolved for every
             // composition, so the type no longer says otherwise. `auditLogger` and
             // `actionRegistry` follow, and are the only two with a default —
             // both are genuine defaults (a console sink, the built-in action
@@ -240,7 +240,6 @@ export function registerModule(ctx: ModuleContext): void {
                   .cradle<PromotionsCradle>()
                   .organizationReadPort.loadEffectiveOrganization(orgId)
               )?.status ?? null,
-            auditLogService,
             commandBus,
           ),
       )

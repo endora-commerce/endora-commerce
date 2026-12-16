@@ -11,7 +11,7 @@ import {
   Select,
 } from '@endora-commerce/admin-kit/ui';
 import { StickyFormActions } from '@endora-commerce/admin-kit/components';
-import { useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { productFeedsClient, type ProductFeedDto } from '../api.js';
 import { FeedCriteriaPanel } from './FeedCriteriaPanel.js';
@@ -67,20 +67,29 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
     setBusy(true);
     setError(null);
     setSavedMessage(null);
+    // Spec 202 FR-110 — what the file selects or prices is sent only when the operator changed it, so
+    // a rename or a schedule change carries none of it (an administrator with restricted product
+    // visibility may save those, and is refused a change to the rest). The presentation and the tax
+    // country travel together: a gross price needs its country.
+    const nextTaxCountry = presentation === 'gross' ? taxCountry.trim().toUpperCase() : null;
+    const pricesChanged =
+      presentation !== feed.pricePresentation ||
+      (presentation === 'gross' && nextTaxCountry !== (feed.taxCountry ?? null));
+    const ruleChanged = JSON.stringify(selectionRule) !== JSON.stringify(feed.selectionRule ?? { kind: 'all' });
     try {
       const result = await productFeedsClient.update(feed.id, {
         name: name.trim(),
         enabled,
-        pricePresentation: presentation,
-        taxCountry: presentation === 'gross' ? taxCountry.trim().toUpperCase() : null,
+        ...(pricesChanged ? { pricePresentation: presentation, taxCountry: nextTaxCountry } : {}),
         ...(priceListId !== feed.priceListId ? { priceListId } : {}),
-        selectionRule,
+        ...(ruleChanged ? { selectionRule } : {}),
         schedule,
       });
       onSaved(result.data);
       setSavedMessage(t('feeds.settings.saved'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // A refusal is shown in its own words (the server's translated sentence), without its code.
+      setError(err instanceof ApiError ? err.envelope.error.message : err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }

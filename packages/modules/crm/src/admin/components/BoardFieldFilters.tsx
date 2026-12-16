@@ -4,7 +4,7 @@ import type {
   OpportunityFieldFilter,
   OpportunityFieldFilters,
 } from '@endora-commerce/contracts';
-import { Input, Label, MultiSelect, Select } from '@endora-commerce/admin-kit/ui';
+import { DateInput, Input, Label, MultiSelect, Select } from '@endora-commerce/admin-kit/ui';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { boardFieldLabel, boardFieldOptionLabel, fieldFilterOperators } from '../lib/board-fields.js';
 import { ContactLookup } from './LookupPickers.js';
@@ -146,14 +146,13 @@ export function BoardFieldFilters(props: BoardFieldFiltersProps): ReactNode {
             {([low, high] as const).map((operator) => {
               const name = t(`board.filter.${operator}`, { label });
               return range ? (
-                <Input
+                <DateInput
                   key={operator}
                   id={`${id}-${operator}`}
-                  type="date"
                   aria-label={name}
                   value={filter[operator] ?? ''}
                   {...(operator === 'from' ? { max: filter.to } : { min: filter.from })}
-                  onChange={(event): void => patch({ [operator]: event.target.value })}
+                  onChange={(picked): void => patch({ [operator]: picked })}
                 />
               ) : (
                 <PausedInput

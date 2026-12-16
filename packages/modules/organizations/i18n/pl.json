@@ -688,5 +688,12 @@
   "joinRequests.decidedBy.system": "System",
   "joinRequests.origin.registration": "Rejestracja",
   "joinRequests.origin.port": "Integracja",
-  "joinRequests.link.organizationDetail": "Prośby o dołączenie ({count})"
+  "joinRequests.link.organizationDetail": "Prośby o dołączenie ({count})",
+  "forms.field.fulfilmentStrategy": "Strategia realizacji",
+  "forms.section.access": "Dostęp",
+  "forms.section.address": "Adres",
+  "forms.section.fulfilment": "Strategia realizacji",
+  "forms.section.identity": "Tożsamość",
+  "forms.section.notifications": "Kontakt i powiadomienia",
+  "forms.section.parent": "Nadrzędna"
 }

@@ -62,6 +62,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `payment_methods` | nie | degrades-without `paymentOrderStatusRegistry` — checkout nie oferuje żadnej metody płatności do wyboru |
 | `payments` | nie | degrades-without `paymentEmailRendererPort` — potwierdzenie zamówienia nadal jest wysyłane, z wierszem płatności opisanym na podstawie zapisanych danych metody zamiast sformułowania samej bramki |
 | `payments` | nie | refuses-without `paymentPlacementApplyPort` — sklep nie przyjmuje żadnych zamówień: nie zostaje żadna metoda płatności do wyboru, a zamówienie, które mimo to dotrze do checkoutu, jest odrzucane zamiast zapisane jako nieopłacone |
+| `product_visibility_rules` | nie | degrades-without `adminProductVisibilityPort` — pozycje zamówienia nie są sprawdzane względem kategorii widoczności |
 | `promotions` | nie | refuses-without `promotionService` — nie można złożyć ani podejrzeć żadnego zamówienia — silnik promocji przelicza sumę rabatów przy każdym checkoucie, a nie tylko dla koszyka z rabatem |
 | `promotions` | nie | refuses-without `promotionUsageFinalizer` — koszyka z rabatem nie można zamienić w zamówienie — wykorzystanie promocji jest zapisywane w transakcji składania zamówienia, więc zamówienie jest wycofywane razem z nim |
 | `prompt_actions` | nie | contributes-to `promptActionToolRegistry` |

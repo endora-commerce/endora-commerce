@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, type ReactNode } from 'react';
 import { OPPORTUNITY_FIELD_SET, OPPORTUNITY_FORMS, type OpportunityDetail } from '@endora-commerce/contracts';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
-import { Input } from '@endora-commerce/admin-kit/ui';
+import { DateInput } from '@endora-commerce/admin-kit/ui';
 import {
   DeclaredFormNotices,
   DeclaredFormProvider,
@@ -88,14 +88,13 @@ export function ExpectedCloseDateFact(props: FactProps): ReactNode {
       unchanged={(draft): boolean => draft === (opportunity.expectedCloseDate ?? '')}
       save={(draft): Promise<void> => update({ expectedCloseDate: draft === '' ? null : draft })}
       editor={({ id, draft, setDraft, busy, errorId, describedBy }): ReactNode => (
-        <Input
+        <DateInput
           id={id}
-          type="date"
           value={draft}
           disabled={busy}
           aria-invalid={errorId !== undefined}
           aria-describedby={describedBy}
-          onChange={(event): void => setDraft(event.target.value)}
+          onChange={(picked): void => setDraft(picked)}
         />
       )}
     />

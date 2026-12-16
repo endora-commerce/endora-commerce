@@ -531,7 +531,11 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
   // `apps/<deployment>/`, and a client who deleted it has said something.
   let divergence: readonly InstanceDivergence[] = [];
   try {
-    divergence = renderInstanceDivergence({ root, packages: scan.packages });
+    divergence = await renderInstanceDivergence({
+      root,
+      packages: scan.packages,
+      firstParty: firstPartyModulePairs(options),
+    });
     if (divergence.length === 0) {
       omitted.push(
         `the divergence report — this instance has no \`apps/<deployment>/\` tree, so there is ` +

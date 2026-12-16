@@ -214,8 +214,9 @@ describe('OpportunityDetail — editing in place (specs/158-crm-opportunity-inli
     patchSpy.mockResolvedValue({ data: detail({ expectedCloseDate: null, version: 2 }) });
     await renderPage();
     await userEvent.click(pencil(CLOSE_DATE));
-    const field = screen.getByLabelText(CLOSE_DATE);
-    expect(field).toHaveValue('2026-12-01');
+    // The kit's DateInput (#1881): the date shown in the admin UI language.
+    const field = screen.getByRole('textbox', { name: CLOSE_DATE });
+    expect(field).toHaveValue('12/01/2026');
     await userEvent.clear(field);
     await save();
     await waitFor(() =>

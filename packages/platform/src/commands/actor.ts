@@ -59,3 +59,49 @@ export function actorFromContext(ctx: TenantContext): CommandActor {
     kind: ctx.actor.kind,
   };
 }
+
+/** What an audit writer knows of the request its entry is written in. */
+export interface NetworkDetailsRequest {
+  /** The request's session (`currentRequestSession()`); `undefined` outside a request. */
+  readonly session: TenantContext | undefined;
+  /** The request identifies nobody (`currentRequestIdentifiesNobody()`). */
+  readonly identifiesNobody: boolean;
+}
+
+/** No object type keeps its network details: the answer of a writer that has no declarations. */
+export const NO_KEPT_NETWORK_DETAILS: ReadonlySet<string> = new Set();
+
+/**
+ * Whether an audit entry written for `actor` about `objectType` records the
+ * request's IP address and user agent (issues #2502 and #2574,
+ * `specs/conventions/audit-state.md` §7). The one decision, for the Command
+ * Bus and `recordAuditFromContext` alike.
+ *
+ * They are recorded for a platform-global principal — an administrator, also
+ * while impersonating a customer, or an API key — and not for an entry a
+ * customer caused, whose network details are found in the request log through
+ * its request id instead. With a system actor (a Command run under
+ * `withSystemScope` or `withOrgScope`, a request's own system context, or a
+ * write with no ambient context) the request decides:
+ *  - a request that identifies nobody, or no request at all, records them
+ *    only when `objectType` is in `keep` — the object types the composed
+ *    manifests declare in `keepNetworkDetailsObjectTypes`;
+ *  - a customer's session, not impersonated, does not record them;
+ *  - any other session — an administrator's, an impersonation, an unbound API
+ *    key's — keeps what the request gives.
+ */
+export function recordsNetworkDetails(
+  actor: Pick<CommandActor, 'kind' | 'actorAdminUserId'>,
+  objectType: string,
+  keep: ReadonlySet<string>,
+  request: NetworkDetailsRequest,
+): boolean {
+  if (actor.actorAdminUserId !== null) return true;
+  if (actor.kind === 'customer') return false;
+  if (actor.kind === 'system') {
+    const session = request.session;
+    if (session === undefined || request.identifiesNobody) return keep.has(objectType);
+    return !(session.actor.kind === 'customer' && session.impersonation === undefined);
+  }
+  return true;
+}

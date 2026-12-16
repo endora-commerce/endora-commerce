@@ -72,20 +72,21 @@ import { contributions as contributions35 } from '@endora-commerce/mod-payment-m
 import { contributions as contributions36 } from '@endora-commerce/mod-payments/admin';
 import { contributions as contributions37 } from '@endora-commerce/mod-price-lists/admin';
 import { contributions as contributions38 } from '@endora-commerce/mod-product-feeds/admin';
-import { contributions as contributions39 } from '@endora-commerce/mod-projects/admin';
-import { contributions as contributions40 } from '@endora-commerce/mod-promotions/admin';
-import { contributions as contributions41 } from '@endora-commerce/mod-pwa/admin';
-import { contributions as contributions42 } from '@endora-commerce/mod-quick-order/admin';
-import { contributions as contributions43 } from '@endora-commerce/mod-quote-requests/admin';
-import { contributions as contributions44 } from '@endora-commerce/mod-related-payers/admin';
-import { contributions as contributions45 } from '@endora-commerce/mod-returns/admin';
-import { contributions as contributions46 } from '@endora-commerce/mod-sales-channels/admin';
-import { contributions as contributions47 } from '@endora-commerce/mod-seo/admin';
-import { contributions as contributions48 } from '@endora-commerce/mod-settings/admin';
-import { contributions as contributions49 } from '@endora-commerce/mod-tasks/admin';
-import { contributions as contributions50 } from '@endora-commerce/mod-taxes/admin';
-import { contributions as contributions51 } from '@endora-commerce/mod-transactional-emails/admin';
-import { contributions as contributions52 } from '@endora-commerce/mod-webhooks/admin';
+import { contributions as contributions39 } from '@endora-commerce/mod-product-visibility-rules/admin';
+import { contributions as contributions40 } from '@endora-commerce/mod-projects/admin';
+import { contributions as contributions41 } from '@endora-commerce/mod-promotions/admin';
+import { contributions as contributions42 } from '@endora-commerce/mod-pwa/admin';
+import { contributions as contributions43 } from '@endora-commerce/mod-quick-order/admin';
+import { contributions as contributions44 } from '@endora-commerce/mod-quote-requests/admin';
+import { contributions as contributions45 } from '@endora-commerce/mod-related-payers/admin';
+import { contributions as contributions46 } from '@endora-commerce/mod-returns/admin';
+import { contributions as contributions47 } from '@endora-commerce/mod-sales-channels/admin';
+import { contributions as contributions48 } from '@endora-commerce/mod-seo/admin';
+import { contributions as contributions49 } from '@endora-commerce/mod-settings/admin';
+import { contributions as contributions50 } from '@endora-commerce/mod-tasks/admin';
+import { contributions as contributions51 } from '@endora-commerce/mod-taxes/admin';
+import { contributions as contributions52 } from '@endora-commerce/mod-transactional-emails/admin';
+import { contributions as contributions53 } from '@endora-commerce/mod-webhooks/admin';
 
 /** One module's contribution set, keyed by the module id that shipped it. */
 export interface AdminRegistryEntry {
@@ -133,18 +134,19 @@ export const MODULE_ADMIN_CONTRIBUTIONS: readonly AdminRegistryEntry[] = [
   { moduleId: 'payments', contributions: contributions36 },
   { moduleId: 'price_lists', contributions: contributions37 },
   { moduleId: 'product_feeds', contributions: contributions38 },
-  { moduleId: 'projects', contributions: contributions39 },
-  { moduleId: 'promotions', contributions: contributions40 },
-  { moduleId: 'pwa', contributions: contributions41 },
-  { moduleId: 'quick_order', contributions: contributions42 },
-  { moduleId: 'quote_requests', contributions: contributions43 },
-  { moduleId: 'related_payers', contributions: contributions44 },
-  { moduleId: 'returns', contributions: contributions45 },
-  { moduleId: 'sales_channels', contributions: contributions46 },
-  { moduleId: 'seo', contributions: contributions47 },
-  { moduleId: 'settings', contributions: contributions48 },
-  { moduleId: 'tasks', contributions: contributions49 },
-  { moduleId: 'taxes', contributions: contributions50 },
-  { moduleId: 'transactional_emails', contributions: contributions51 },
-  { moduleId: 'webhooks', contributions: contributions52 },
+  { moduleId: 'product_visibility_rules', contributions: contributions39 },
+  { moduleId: 'projects', contributions: contributions40 },
+  { moduleId: 'promotions', contributions: contributions41 },
+  { moduleId: 'pwa', contributions: contributions42 },
+  { moduleId: 'quick_order', contributions: contributions43 },
+  { moduleId: 'quote_requests', contributions: contributions44 },
+  { moduleId: 'related_payers', contributions: contributions45 },
+  { moduleId: 'returns', contributions: contributions46 },
+  { moduleId: 'sales_channels', contributions: contributions47 },
+  { moduleId: 'seo', contributions: contributions48 },
+  { moduleId: 'settings', contributions: contributions49 },
+  { moduleId: 'tasks', contributions: contributions50 },
+  { moduleId: 'taxes', contributions: contributions51 },
+  { moduleId: 'transactional_emails', contributions: contributions52 },
+  { moduleId: 'webhooks', contributions: contributions53 },
 ];

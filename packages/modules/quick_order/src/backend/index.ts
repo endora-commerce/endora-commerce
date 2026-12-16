@@ -2,9 +2,10 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type {
   AddressReadPort,
+  AdminProductVisibilityPort,
   CartWritePort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
@@ -20,7 +21,7 @@ import type {
   RfqCustomerPort,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { SettingNotRegistered, SettingOutOfScopeForChannel } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -36,6 +37,7 @@ import {
   clampImportMaxRows,
 } from './services/import-pipeline.js';
 import { QuickOrderBuildService } from './services/quick-order-build-service.js';
+import { createQuickOrderProductVisibility } from './services/admin-product-visibility.js';
 import { DefaultPreferenceService } from './services/default-preference-service.js';
 import { OneClickService } from './services/one-click-service.js';
 import { QuickOrderPreviewStore } from './services/preview-store.js';
@@ -96,13 +98,15 @@ export interface QuickOrderCradle {
   readonly emFactory: () => EntityManager;
   /** The platform's Redis client — a kernel-owned name. */
   readonly redis: Redis;
-  readonly auditLogService: AuditPort;
+  /** The platform's Command Bus — a kernel-owned name. */
+  readonly commandBus: Pick<CommandBus, 'run'>;
   readonly requireAdmin: RequireAdminFactory;
   readonly requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
   readonly customerContextResolver: (req: FastifyRequest) => {
     customerAccountId: string;
     organizationId: string;
   };
+  /** The platform's admin request context — a kernel-owned name (spec 202's admin quick order). */
   readonly adminContextResolver: (req: FastifyRequest) => { adminUserId: string };
   readonly settingsReadPort: SettingsReadPort;
   readonly quickOrderPipeline: QuickOrderImportPipeline;
@@ -139,6 +143,15 @@ export function registerModule(ctx: ModuleContext): void {
 
   const cradle = (): QuickOrderCradle => ctx.cradle<QuickOrderCradle>();
 
+  // Spec `product-visibility-rules` FR-104 (D19) — `product_visibility_rules` is `degrades-without`:
+  // its presence is decided here, in front of the port, on every call. Absent or off, the operator's
+  // build and import are checked for nobody's category and behave as before; present, a failure is
+  // never caught (TM-3 (4)).
+  const productVisibility = createQuickOrderProductVisibility({
+    isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+    port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+  });
+
   /**
    * Feature 075, Phase P — the buyer's one-click defaults.
    *
@@ -155,11 +168,13 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(() => ({
         resolveForCustomer: (customerAccountId: string) =>
           cradle().quickOrderPreferenceService.resolveForCustomer(customerAccountId),
+        // The third argument, the caller's audit context, is not read: the
+        // write is a Command, and the Command Bus resolves the entry's actor
+        // and request details from the request itself (issue #2474).
         upsert: (
           actor: Parameters<DefaultPreferencePort['upsert']>[0],
           input: Parameters<DefaultPreferencePort['upsert']>[1],
-          audit: Parameters<DefaultPreferencePort['upsert']>[2],
-        ) => cradle().quickOrderPreferenceService.upsert(actor, input, audit),
+        ) => cradle().quickOrderPreferenceService.upsert(actor, input),
       }))
       .singleton(),
   );
@@ -193,14 +208,17 @@ export function registerModule(ctx: ModuleContext): void {
             // the target's create permission. `organizations` is a binding
             // dependency already, and non-deactivatable.
             lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
+            undefined,
+            // FR-104 — the operator's line check; the buyer's build never asks it.
+            productVisibility,
           ),
       )
       .singleton(),
 
     quickOrderPreferenceService: ctx
       .asFunction(
-        ({ emFactory, auditLogService }: QuickOrderCradle) =>
-          new DefaultPreferenceService(emFactory, auditLogService, {
+        ({ emFactory, commandBus }: QuickOrderCradle) =>
+          new DefaultPreferenceService(emFactory, commandBus, {
             // Five gated ports. Every one of these was an
             // `em.findOne` against another module's entity until issue #216:
             // deactivation drops no tables, so a stored default kept resolving
@@ -378,6 +396,8 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
       resolveImportMaxRows,
       customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+      productVisibility,
+      resolveAdminContext: (req: FastifyRequest) => cradle().adminContextResolver(req),
     });
 
     await registerQuickOrderPreferenceRoutes(app, {
@@ -393,7 +413,6 @@ export function registerModule(ctx: ModuleContext): void {
       customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
       organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
       requireAdmin,
-      resolveAdminContext: (req: FastifyRequest) => cradle().adminContextResolver(req),
     });
 
     await registerQuickOrderOneClickRoutes(app, {

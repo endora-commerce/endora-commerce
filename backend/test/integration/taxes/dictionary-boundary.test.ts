@@ -6,6 +6,7 @@ import type { DictionaryValidator } from '../../../../packages/modules/dictionar
 import { dictionaryValidatorFor, runDictionarySeedReconcilerFor } from '../../helpers/dictionary-services.js';
 import { TaxService } from '../../../../packages/modules/taxes/src/backend/services/tax-service.js';
 import { Country } from '../../helpers/package-entities.js';
+import { taxesTransactionBoundCommandBus } from '../../helpers/taxes-command-bus.js';
 
 describe('Taxes dictionary boundary', () => {
   let db: TestDb;
@@ -25,7 +26,7 @@ describe('Taxes dictionary boundary', () => {
   beforeEach(async () => {
     em = await db.beginTx();
     validator = dictionaryValidatorFor(() => em);
-    service = new TaxService(() => em, undefined, validator);
+    service = new TaxService(() => em, taxesTransactionBoundCommandBus(() => em), undefined, validator);
   });
 
   afterEach(async () => {

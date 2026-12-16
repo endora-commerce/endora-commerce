@@ -12,6 +12,7 @@ import { sealedFormRegistry } from '@endora-commerce/test-kit/forms';
 import { manifest } from '../../manifest.js';
 import {
   PRODUCT_BULK_UPDATE_ITEM_ACTION,
+  PRODUCT_BULK_UPDATE_SCOPED_STATUS_ACTION,
   duplicateHookScopes,
   productCreateHookData,
   productDuplicateHookData,
@@ -22,6 +23,7 @@ import { Product } from '../entities/product.entity.js';
 import { productFieldSetRegistration } from './product-field-set.js';
 import { planProductScopeWrite, type ProductScopeWriteState } from '../services/product-scopes.service.js';
 import type { ScopedSavePlan } from '../services/scoped-values-save.service.js';
+import { NO_PRODUCT_HIDDEN } from '../services/admin-product-visibility.js';
 import { UrlKeyService, type UrlKeySideEffects } from '../services/url-key.service.js';
 
 /**
@@ -154,7 +156,7 @@ async function urlKeysData(globalKey: string | undefined, channelKeys: Array<{ c
     },
   };
   await new UrlKeyService(() => ({}) as EntityManager, {} as never, bus as unknown as CommandBus)
-    .update(P1, { ...(globalKey === undefined ? {} : { globalKey }), channelKeys } as never)
+    .update(P1, { ...(globalKey === undefined ? {} : { globalKey }), channelKeys } as never, NO_PRODUCT_HIDDEN)
     .catch(() => undefined);
   const effects: UrlKeySideEffects = {
     changed: true,
@@ -340,7 +342,15 @@ describe('P-5 — a tightened status binds every writer of it, at every scope it
     expect(refusedOn(await check('product.duplicate', productDuplicateHookData(product({ status: 'active' }), [], [])))).toEqual(['status:not_an_option']);
   });
 
-  it('the scopes write, at Channel and at Channel × language — the bulk scoped-status edit runs the same Command', async () => {
+  it('the bulk scoped-status edit, under its own unhookable action (spec 193 FR-113), at Channel and at Channel × language', async () => {
+    const atChannel = scopesWrite({ channels: [{ channelId: CHANNEL, status: 'active' }] });
+    expect(refusedOn(await check(PRODUCT_BULK_UPDATE_SCOPED_STATUS_ACTION, atChannel))).toEqual(['status:not_an_option']);
+    const atLocale = scopesWrite({ channels: [{ channelId: OTHER, languageStatuses: [{ languageCode: 'pl-PL', status: 'active' }] }] });
+    expect(refusedOn(await check(PRODUCT_BULK_UPDATE_SCOPED_STATUS_ACTION, atLocale))).toEqual(['status:not_an_option']);
+    expect(await check(PRODUCT_BULK_UPDATE_SCOPED_STATUS_ACTION, scopesWrite({ channels: [{ channelId: CHANNEL, status: 'inactive' }] }))).toBeNull();
+  });
+
+  it('the scopes write, at Channel and at Channel × language', async () => {
     const atChannel = scopesWrite({ channels: [{ channelId: CHANNEL, status: 'active' }] });
     const refusal = await check('product.scopes.update', atChannel);
     expect(refusal).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
@@ -365,6 +375,7 @@ describe('P-5 — a tightened status binds every writer of it, at every scope it
         PRODUCT_BULK_UPDATE_ITEM_ACTION,
         'product.duplicate',
         'product.scopes.update',
+        PRODUCT_BULK_UPDATE_SCOPED_STATUS_ACTION,
       ].sort(),
     );
   });

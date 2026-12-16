@@ -85,6 +85,15 @@ switched off by a special case.
   the customer in the same browser, and offers *End support session*; the
   storefront's banner ends it too. While that session is open the screen offers
   no second start. A refused start is shown in the dialog.
+  With the `product_visibility_rules` module on, an administrator whose role has
+  limited product visibility cannot start one: *Impersonate* stays in the menu,
+  disabled, with a short reason as its second line, and
+  `POST /api/v1/admin/customers/:id/impersonate` answers `403 FORBIDDEN` with
+  `details.reason: "product_visibility_restricted"` after the
+  `customers:impersonate` check and before the customer id is checked or looked
+  up, so the answer is the same whether the customer exists. With the module
+  absent or off the action works as before. The *Product visibility rules* page
+  describes the rule.
 - Admin-triggered password reset (emails a set-password link). The e-mail is the
   `customer_password_reset_by_admin` transactional e-mail, which a store edits under
   **Transactional emails** like any other; it is sent in the language of the default sales
@@ -260,7 +269,7 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
 | `GET /api/v1/storefront/settings/customer-registration` | anon | Whether standalone registration is offered (`allowRegistrationWithoutOrganization`) |
 | `GET /api/v1/me/customer` | customer | Own profile, with `organizationRole`, the effective `permissions` and `preferredLanguage` (`null` while unknown) |
 | `PATCH /api/v1/me/customer/preferred-language` | customer | Body `{ preferredLanguage }`: the customer's e-mail language. A language the request's sales channel offers, matched without regard to case and stored as the channel spells it; answers `{ data: { preferredLanguage } }`. Otherwise `422 PREFERRED_LANGUAGE_NOT_OFFERED`. Audited as `customer_account.set_preferred_language`, without the language |
-| `POST /api/v1/me/customer/change-password` | customer | Change password. A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
+| `POST /api/v1/me/customer/change-password` | customer | Change password. Refused in a session an administrator opened on the customer's behalf (`403 IMPERSONATION_NOT_PERMITTED`), before the current password is checked. A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
 | `GET/POST /api/v1/me/customer/addresses` · `PATCH/DELETE .../:id` · `PUT .../:id/default` | customer | Retired: `410 CUSTOMER_ADDRESS_BOOK_RETIRED`. Use `/api/v1/organizations/mine/addresses` |
 | `GET /api/v1/me/customer/defaults` | customer | Default payment/delivery method, and the Organization book's default addresses |
 | `PUT /api/v1/me/customer/defaults` | customer | Set the default payment/delivery method. A body naming `billingAddressId` or `shippingAddressId` answers `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |

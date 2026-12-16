@@ -1,7 +1,7 @@
-import { createHash, randomBytes } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  isUuidShape,
   normalizeEmailAddress,
   type AuthSessionPort,
   type CustomerAuthenticationOrigin,
@@ -14,10 +14,12 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { PasswordResetToken } from '../entities/password-reset-token.entity.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
+import { recordAuditFromContext, type CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { makeRequestCustomerAccountPasswordResetCommand } from '../commands/customer-account-password-reset-request.command.js';
 import { retireResetTokens, withdrawCustomerCredentials } from './credential-withdrawal.js';
 import { CUSTOMER_THROTTLE_PROFILE } from './customer-authentication-throttle.js';
+import { hashResetToken, stageResetToken } from './reset-token.js';
 
 /**
  * Password reset flow (FR-045 / T119).
@@ -32,13 +34,17 @@ import { CUSTOMER_THROTTLE_PROFILE } from './customer-authentication-throttle.js
  *     The storefront's request splits the two (issue #1422): it only counts
  *     (`countResetRequest`), and the queue consumer looks the address up and
  *     mints (`issueResetToken`).
+ *   - request by account id (issue #2474): an operator's request for one
+ *     account (`issueResetTokenForAccount`) is the
+ *     `customer_account.password_reset_requested` Command, which mints the
+ *     token and writes the one audit entry in a single transaction. It is
+ *     counted in the same throttle, under the account's address, exactly as
+ *     `requestReset` is.
  *   - confirm: validates token (one-shot, expiry), rehashes the new password,
  *     marks the token and every other outstanding token of the account
  *     consumed, then ends all of the account's sessions and withdraws the
  *     logins it had begun.
  */
-
-const TOKEN_TTL_HOURS = 1;
 
 export class PasswordResetService {
   constructor(
@@ -50,6 +56,8 @@ export class PasswordResetService {
     private readonly getMfaLoginPort?: () => MfaLoginPort | undefined,
     /** The customer authentication throttle; reset requests are counted in it. */
     private readonly throttle?: CustomerAuthenticationThrottlePort,
+    /** Runs the operator's request by account id (`issueResetTokenForAccount`). */
+    private readonly commandBus?: CommandBus,
   ) {}
 
   /** Returns the raw token only when the email matched a real account. Caller emails it. */
@@ -109,6 +117,42 @@ export class PasswordResetService {
   }
 
   /**
+   * Issue #2474 — an operator's request for one account, by its id: the
+   * `customer_account.password_reset_requested` Command, whose entry names the
+   * actor of the current TenantContext. Counted in the customer authentication
+   * throttle exactly as {@link requestReset} counts it — factor
+   * `password_reset`, the account's folded address, never "successful" — so it
+   * shares the budget with the holder's own requests, and a refusal (429)
+   * reaches the caller before the Command runs. An id no live account has
+   * answers `{ rawToken: null }` and is counted nowhere: there is no address
+   * to count it under.
+   */
+  async issueResetTokenForAccount(customerAccountId: string): Promise<{ rawToken: string | null }> {
+    const commandBus = this.commandBus;
+    if (!commandBus) throw new Error('PasswordResetService: issueResetTokenForAccount needs the Command Bus');
+    if (!isUuidShape(customerAccountId)) return { rawToken: null };
+    const customer = await this.emFactory().findOne(CustomerAccount, {
+      id: customerAccountId,
+      deletedAt: null,
+    });
+    if (!customer) return { rawToken: null };
+    const run = () =>
+      commandBus.run(makeRequestCustomerAccountPasswordResetCommand({ customerAccountId: customer.id }));
+    if (!this.throttle) return run();
+    let issued: { rawToken: string | null } = { rawToken: null };
+    // As in `requestReset`: the check always answers `ok: false`, so only the
+    // end of the window clears a request.
+    await this.throttle.verify(
+      { factor: 'password_reset', account: normalizeEmailAddress(customer.email) },
+      async () => {
+        issued = await run();
+        return { ok: false, customerAccountId: customer.id };
+      },
+    );
+    return issued;
+  }
+
+  /**
    * Owner ruling of 2026-12-09 — the audit entry for a reset request the
    * throttle refused, written by the queue consumer rather than the request:
    * the request reads no account, so only the consumer can tell whether one
@@ -125,6 +169,7 @@ export class PasswordResetService {
       deletedAt: null,
     });
     if (!customer) return { recorded: false };
+    // command-coverage-ignore: a throttled reset request changes no data; the throttle is decided in the reset-request queue consumer, which records it here.
     await this.auditLog.record({
       action: CUSTOMER_THROTTLE_PROFILE.auditActions.throttled,
       objectType: CUSTOMER_THROTTLE_PROFILE.objectType,
@@ -137,9 +182,12 @@ export class PasswordResetService {
   private async issueToken(
     folded: string,
   ): Promise<{ rawToken: string | null; customerAccountId?: string }> {
-    // command-coverage-ignore: issues a short-TTL, one-shot reset token (rate-
-    // limited, account-enumeration-safe); the actual password change is audited
-    // at confirmReset (customer_account.password_reset).
+    // command-coverage-ignore: issues a short-TTL, one-shot reset token for a
+    // request by e-mail address — the storefront's own, rate-limited and
+    // answered alike whether or not an account has the address; the actual
+    // password change is audited at confirmReset (customer_account.password_reset).
+    // An operator's request by account id is not this path: it runs as the
+    // customer_account.password_reset_requested Command.
     const em = this.emFactory();
     const customer = await em.findOne(CustomerAccount, {
       email: folded,
@@ -147,23 +195,14 @@ export class PasswordResetService {
     });
     if (!customer) return { rawToken: null };
 
-    const rawToken = randomBytes(32).toString('base64url');
-    // Only the newest link works: an earlier e-mail that is still sitting in
-    // the inbox stops being a way into the account the moment a new one is
-    // asked for. Retired in the same flush that writes the new token.
-    await retireResetTokens(em, customer.id);
-    const token = em.create(PasswordResetToken, {
-      customerAccountId: customer.id,
-      tokenHash: sha256Hex(rawToken),
-      expiresAt: new Date(Date.now() + TOKEN_TTL_HOURS * 60 * 60 * 1_000),
-    });
-    await em.persist(token).flush();
+    const rawToken = await stageResetToken(em, customer.id);
+    await em.flush();
     return { rawToken, customerAccountId: customer.id };
   }
 
   async confirmReset(rawToken: string, newPassword: string): Promise<void> {
     const em = this.emFactory();
-    const token = await em.findOne(PasswordResetToken, { tokenHash: sha256Hex(rawToken) });
+    const token = await em.findOne(PasswordResetToken, { tokenHash: hashResetToken(rawToken) });
     if (!token || token.consumedAt || token.expiresAt.getTime() <= Date.now()) {
       throw new HttpError(
         400,
@@ -211,8 +250,4 @@ export class PasswordResetService {
     );
     return row?.id ?? null;
   }
-}
-
-function sha256Hex(input: string): string {
-  return createHash('sha256').update(input, 'utf8').digest('hex');
 }

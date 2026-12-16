@@ -503,7 +503,8 @@ describe('CustomFieldValuesPanel — a refused field is marked invalid and descr
       expect(describedBy).not.toBe('');
       const message = document.getElementById(describedBy.split(' ')[0]!);
       expect(message).toHaveTextContent(REFUSAL);
-      expect(input).toHaveAccessibleDescription(REFUSAL);
+      // A date field (the kit's DateInput, #1881) also says its format, after the refusal.
+      expect(input).toHaveAccessibleDescription(valueType === 'date' ? `${REFUSAL} Format: MM/DD/YYYY` : REFUSAL);
     },
   );
 

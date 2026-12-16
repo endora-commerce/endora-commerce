@@ -290,6 +290,8 @@ hours, at minute 0") and the next occurrence is always shown.
 
 The public URL contains a random token. The **Feed link** card shows it in full whenever the feed
 has a live token, with a copy button, so you can re-copy it every time a provider is reconfigured.
+An administrator whose product visibility is restricted sees only its beginning (*Restricted
+product visibility* below).
 
 Two things are stored: the token's hash, which is the only thing the public endpoint compares
 against, and the token itself encrypted at rest under `SETTINGS_SECRET_ENCRYPTION_KEY` — the same
@@ -364,6 +366,116 @@ once per tick, so a feed that has been broken for a day does not fill the bell.
 
 A read-only administrator sees every screen with the write controls **visible but disabled**, each
 explaining why — never hidden.
+
+### Restricted product visibility
+
+With the Product visibility rules module (`product_visibility_rules`) present and switched on, an
+administrator whose role is mapped to a visibility category, or whose role is left without one and
+so sees no products, is **restricted**. A feed's file holds every product of its selection, prices
+included, whatever that administrator's category, so seven actions are refused to them:
+
+| Action | Route | `details.code` | Message |
+| --- | --- | --- | --- |
+| Create a feed | `POST /api/v1/admin/product-feeds` | `product_visibility_restricted_product_feed_create` | "Your role has limited product visibility, so it cannot create product feeds. Ask an administrator with full product visibility." |
+| Duplicate a feed | `POST /api/v1/admin/product-feeds/:id/duplicate` | `product_visibility_restricted_product_feed_duplicate` | "Your role has limited product visibility, so it cannot duplicate product feeds. Ask an administrator with full product visibility." |
+| Replace the link | `POST /api/v1/admin/product-feeds/:id/token/rotate` | `product_visibility_restricted_product_feed_token_rotate` | "Your role has limited product visibility, so it cannot replace a product feed's link. Ask an administrator with full product visibility." |
+| Download a file — the published file or a run's file | `GET /api/v1/admin/product-feeds/:id/artefact`, `GET /api/v1/admin/product-feeds/:id/runs/:runId/artefact` | `product_visibility_restricted_product_feed_download` | "Your role has limited product visibility, so it cannot download product feed files. Ask an administrator with full product visibility." |
+| Save the delivery settings | `PUT /api/v1/admin/product-feeds/:id/delivery` | `product_visibility_restricted_product_feed_delivery_update` | "Your role has limited product visibility, so it cannot save a product feed's delivery settings. Ask an administrator with full product visibility." |
+| Generate a feed | `POST /api/v1/admin/product-feeds/:id/generate` | `product_visibility_restricted_product_feed_generate` | "Your role has limited product visibility, so it cannot generate product feeds. Ask an administrator with full product visibility." |
+| Change what a feed selects or prices | `PATCH /api/v1/admin/product-feeds/:id` with a changed selection field (below) | `product_visibility_restricted_product_feed_selection_update` | "Your role has limited product visibility, so it cannot change which products or prices a product feed holds. Ask an administrator with full product visibility." |
+
+Generating, and changing what a feed selects or prices, are refused because a run's outcome — its
+counts, its status, whether it published a file, whether a delivery followed — tells an
+administrator who wrote the selection and ran it whether a product they cannot see matched it.
+
+The **selection fields** of an edit are `selectionRule`, `salesChannelId`, `priceListId` (the price
+book), `currencyCode`, `pricePresentation`, `taxCountry`, `languageCode` and `feedTemplateId`: each
+decides which products the file holds or which prices it carries (the language and the template
+too, because a product whose required field, link, image or category mapping cannot be filled is
+skipped). The name, the slug, the schedule and **Enabled** are not selection fields, and a
+restricted administrator may still change them. A field counts as changed only when its value
+differs from the stored one — the currency and the tax country in any letter case, an empty tax
+country as none and the selection rule in any key order are the same value — so saving the
+settings form with only a new name works. One changed selection field refuses the whole edit:
+nothing is saved, not even the new name sent with it.
+
+Each answers `403 FORBIDDEN` with `details` of exactly
+`{ "reason": "product_visibility_restricted", "code": <the code above> }`, so a client can tell it
+from a missing permission. The message is translated (English and Polish) and names no category,
+condition or product. Nothing is created, changed or returned: no feed, token, public URL or file,
+and the stored link and delivery target stay as they were.
+
+- The refusal comes **after the route's permission check** (`product_feeds:write`) and **before
+  the feed or the run is looked up and the body is validated**, so the answer is the same whether
+  the feed or the run exists, and a body that fails validation answers the refusal, not
+  `400 VALIDATION_FAILED`. The edit is the one exception: to tell a change from a re-sent value it
+  reads the feed's stored selection fields, and only when a restricted administrator's body carries
+  one. An edit of a feed that does not exist answers `404` as before. The comparison is made again
+  inside the save, against the feed as it is stored at that moment (locked until the save ends): if
+  another administrator changed a selection field in between, re-sending the old value is a change
+  and is refused, and the other administrator's change stays.
+- It is judged from the administrator's role at the time of the request; a mapping change applies
+  from the next request. Each refusal is logged at `warn` with the administrator's id and the
+  action.
+- **Not refused**: an edit of the name, slug, schedule or **Enabled**, delete, revoking the link,
+  the runs, the templates, the category mappings, and of delivery the read, the attempts list,
+  removing the target and **Test connection**, which checks a connection and delivers no product
+  data. Some of them answer a restricted administrator differently, as described below.
+- **Scheduled runs go on.** A feed's schedule runs in the system scope, whoever last edited the
+  feed; only the administrator's own *Generate now* is refused. Editing a feed **template** is not
+  refused either, although it changes which products every feed using it skips; that is an open
+  point for the owner.
+- **Nothing that exists is withdrawn.** Feeds, links, scheduled runs and delivery targets created
+  before the role was restricted keep working, whoever created them; a delivery target set earlier
+  keeps receiving each run's file. A public URL the administrator obtained before their role was
+  restricted — copied then, or received from a create or a link replacement then — stays readable
+  through the public route, which checks no administrator. No admin answer gives them a working
+  link any more.
+- **No control is disabled.** The screens still offer *Duplicate*, *Replace link*, *Download file*,
+  *Save delivery settings*, *Generate now* and the selection and price book editors, and the server
+  refuses them; the screen shows the refusal's message. *Download file* is a plain link, so it
+  opens the refusal as a JSON page. The settings form sends a selection field only when it was
+  changed.
+- Unrestricted administrators, and everyone while `product_visibility_rules` is absent, disabled or
+  switched off, are not refused.
+
+Beyond the refusals, a restricted administrator **reads** less. None of this is a refusal, no
+permission changes, and for unrestricted administrators every answer is as before:
+
+- **The link is masked.** The feed list, the detail, the edit (`PATCH …/:id`) and revoking the link
+  answer the feed's `token` with `url` built from the token's beginning followed by `…`, a form
+  that serves nothing, and `urlIsLive: false`: the same shape as a link issued before the platform
+  could store it readably. `prefix`, `rotatedAt` and `revokedAt` are as stored; a revoked feed
+  still answers `url: null`. The **Feed link** card shows the beginning with no copy button, and
+  the copy written for early links, which tells the administrator to replace the link. For a
+  restricted administrator that copy is not accurate, and *Replace link* is refused; this is
+  accepted for now. The link itself keeps working for the providers that fetch it, and nothing is
+  revoked.
+- **The previews show only products they may see.** The template preview
+  (`POST /api/v1/admin/feed-previews/template`) answers a hidden product exactly as a product id
+  that does not exist (`404`, "Product not found."), and a hidden variant named by id as a variant
+  id that does not exist ("Product variant not found."). With no variant named it never picks a
+  hidden one, and a product with no visible variant answers as not found. The selection preview
+  (`POST /api/v1/admin/feed-previews/selection`) counts in `matchedCount`, and shows in its sample,
+  only visible products. A feed's runs and its file are not affected.
+- **A run's issues hold only their visible products.** The issue list
+  (`GET …/:id/runs/:runId/issues`) and its CSV export (`GET …/issues/export`) keep the rows of
+  products, and of variants, the administrator may see, and the rows that name no product. A row
+  of a hidden product or variant, or of one that no longer exists, is left out. The severity and
+  reason filters and the page limit apply to the rows that are kept.
+- **A run's counts are withheld.** A run's counts are taken over the feed's whole selection, so they
+  would answer for products the administrator cannot see. They get the run's considered, emitted, skipped and
+  warning counts, its issue overflow, its file's item count and size, the feed's published item
+  count, and the detail of a run that failed for skipping too many items, as `null`, and each such
+  answer carries `countsWithheld: true`: the feed list, detail, edit and token revoke answers, the
+  runs list and the run detail. The screens show a withheld count as "—" and say why. A run's
+  status, and whether it published a file, are still shown. Unrestricted administrators see the
+  counts as before.
+
+A failure to read the administrator's visibility answers the request with an error (`5xx`); it
+never answers with the working link or an unnarrowed list.
+
+The Product visibility rules module's page lists every admin surface it narrows, refuses or accepts.
 
 ### Settings
 

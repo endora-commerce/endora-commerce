@@ -1,11 +1,15 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  AdminNavDeclarationSchema,
   AdminZoneContributionSchema,
   AdminZoneNameSchema,
   RECORD_TAB_HOSTS,
   RECORD_TAB_ZONE_NAMES,
   RecordTabDeclarationSchema,
   isRecordTabZoneName,
+  type AdminComponentFactory,
+  type AdminForwardResolverFactory,
+  type AdminZoneContribution,
   type AdminZoneProps,
   type EditorSaveSessionHandle,
   type OpportunityDetailZoneProps,
@@ -16,9 +20,12 @@ import {
   type RecordTabHostDeclaration,
   type RecordTabZoneName,
   type SettingsSettingAfterZoneProps,
+  type SettingsSettingInputZoneProps,
   type TaskDetailZoneProps,
 } from './admin-contributions.js';
 import type { ScopeRef } from './product-scope-model.js';
+import { SurfaceSettingConditionSchema } from './settings.js';
+import { ModuleActionSchema } from './admin-actions.js';
 
 /**
  * `settings.setting.after` — the place beside one setting on the Settings
@@ -55,6 +62,33 @@ describe('the settings.setting.after zone', () => {
       match: { settingCode: 'seo.robots_txt_custom' },
     });
     expect(parsed.match).toEqual({ settingCode: 'seo.robots_txt_custom' });
+  });
+});
+
+/**
+ * `settings.setting.input` — the control that edits one reference setting
+ * (`specs/208-quote-line-editing/` Q-11, Q-17). The source module contributes
+ * it and narrows itself by `referenceSource`.
+ */
+describe('the settings.setting.input zone', () => {
+  it('is a declared member of the closed zone enum', () => {
+    expect(AdminZoneNameSchema.options).toContain('settings.setting.input');
+  });
+
+  it('carries the setting, its source, the draft and the edit callback', () => {
+    expectTypeOf<AdminZoneProps<'settings.setting.input'>>().toEqualTypeOf<SettingsSettingInputZoneProps>();
+    expectTypeOf<SettingsSettingInputZoneProps['value']>().toEqualTypeOf<string | readonly string[]>();
+    expectTypeOf<SettingsSettingInputZoneProps['referenceSource']>().toEqualTypeOf<string>();
+  });
+
+  it('accepts a contribution narrowed to one reference source', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'settings.setting.input',
+      weight: 0,
+      requiredPermission: 'catalog:read',
+      match: { referenceSource: 'catalog.attribute' },
+    });
+    expect(parsed.match).toEqual({ referenceSource: 'catalog.attribute' });
   });
 });
 
@@ -496,5 +530,100 @@ describe('the task.detail.tabs record-tab zone', () => {
     });
     const host: RecordTabHostDeclaration = RECORD_TAB_HOSTS['task.detail.tabs'];
     expect(host.saveSession ?? false).toBe(false);
+  });
+});
+
+/**
+ * `specs/209-quote-led-crm/` R-11, contracts/admin-surfaces.md §1 and §3 — `whenSetting` on nav
+ * entries and zone contributions, and the record-tab `forward`.
+ */
+describe('whenSetting — a surface conditioned on a surface flag', () => {
+  const nav = { to: '/crm/board', labelKey: 'nav.board', icon: 'PanelLeft', section: 'sales', weight: 100 } as const;
+  const tab = { id: 'crm.events', labelKey: 'tab.events' } as const;
+
+  it('is optional on a nav entry and parses when given', () => {
+    expect(AdminNavDeclarationSchema.safeParse(nav).success).toBe(true);
+    const parsed = AdminNavDeclarationSchema.safeParse({
+      ...nav,
+      whenSetting: { code: 'crm.quote_led_mode', equals: true },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.whenSetting).toEqual({ code: 'crm.quote_led_mode', equals: true });
+  });
+
+  it('is optional on a zone and a record-tab contribution', () => {
+    const whenSetting = { code: 'crm.quote_led_mode', equals: false };
+    expect(AdminZoneContributionSchema.safeParse({ zone: 'opportunity.detail.sidebar', weight: 0, whenSetting }).success).toBe(true);
+    expect(AdminZoneContributionSchema.safeParse({ zone: 'quote_request.detail.tabs', weight: 10, tab, whenSetting }).success).toBe(true);
+  });
+
+  it('refuses a non-boolean equals, an unknown key and a code that is not a setting code', () => {
+    for (const whenSetting of [
+      { code: 'crm.quote_led_mode', equals: 'true' },
+      { code: 'crm.quote_led_mode', equals: true, extra: 1 },
+      { code: 'Quote Mode', equals: true },
+    ]) {
+      expect(SurfaceSettingConditionSchema.safeParse(whenSetting).success).toBe(false);
+      expect(AdminNavDeclarationSchema.safeParse({ ...nav, whenSetting }).success).toBe(false);
+    }
+  });
+});
+
+describe('forward — a record-tab zone drawing another zone’s tabs (RT17)', () => {
+  const forward = { from: 'opportunity.detail.tabs' } as const;
+
+  it('parses on a record-tab zone, with no tab of its own', () => {
+    expect(
+      AdminZoneContributionSchema.safeParse({ zone: 'quote_request.detail.tabs', weight: 60, forward }).success,
+    ).toBe(true);
+  });
+
+  it('refuses a forward that also declares a tab', () => {
+    const parsed = AdminZoneContributionSchema.safeParse({
+      zone: 'quote_request.detail.tabs',
+      weight: 60,
+      forward,
+      tab: { id: 'crm.x', labelKey: 'tab.x' },
+    });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path.join('.'))).toContain('tab');
+  });
+
+  it('refuses a forward on a stack zone, from a stack zone, and from the zone itself', () => {
+    expect(AdminZoneContributionSchema.safeParse({ zone: 'opportunity.detail.sidebar', weight: 0, forward }).success).toBe(false);
+    expect(
+      AdminZoneContributionSchema.safeParse({
+        zone: 'quote_request.detail.tabs',
+        weight: 0,
+        forward: { from: 'opportunity.detail.sidebar' },
+      }).success,
+    ).toBe(false);
+    expect(
+      AdminZoneContributionSchema.safeParse({
+        zone: 'quote_request.detail.tabs',
+        weight: 0,
+        forward: { from: 'quote_request.detail.tabs' },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('keeps one contribution shape, so a reader of component written before forwards still compiles', () => {
+    expectTypeOf<AdminZoneContribution['component']>().toEqualTypeOf<AdminComponentFactory>();
+    expectTypeOf<AdminZoneContribution['resolve']>().toEqualTypeOf<AdminForwardResolverFactory | undefined>();
+  });
+});
+
+describe('whenSetting on a palette action', () => {
+  const action = { id: 'open-quotes-board', labelKey: 'actions.board', icon: 'PanelLeft', targetRoute: '/crm/board' } as const;
+
+  it('is optional and parses when given', () => {
+    expect(ModuleActionSchema.safeParse(action).success).toBe(true);
+    const parsed = ModuleActionSchema.safeParse({ ...action, whenSetting: { code: 'crm.quote_led_mode', equals: true } });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.whenSetting).toEqual({ code: 'crm.quote_led_mode', equals: true });
+  });
+
+  it('refuses a malformed condition', () => {
+    expect(ModuleActionSchema.safeParse({ ...action, whenSetting: { code: 'crm.quote_led_mode' } }).success).toBe(false);
   });
 });

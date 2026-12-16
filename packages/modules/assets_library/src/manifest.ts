@@ -316,6 +316,7 @@ export const manifest = defineModuleManifest({
     { code: 'ASSET_STORAGE_UNAVAILABLE' },
     { code: 'ASSET_UPLOAD_NO_FILE' },
     { code: 'ASSET_UPLOAD_TOO_LARGE' },
+    { code: 'ASSET_UPLOAD_INCOMPLETE' },
     { code: 'ASSET_UPLOAD_TYPE_NOT_ALLOWED' },
     { code: 'ASSET_REPLACE_KIND_MISMATCH' },
     { code: 'ASSET_LEGACY_CANNOT_REPLACE' },
