@@ -110,7 +110,8 @@ export async function registerMfaSelfServiceRoutes(
   /**
    * One history entry for a write these routes made, naming the user who acted
    * — derived from the request's tenant context, as every other entry written
-   * from a signed-in request is — and the address it came from.
+   * from a signed-in request is. An administrator's entry keeps the address it
+   * came from; a customer's records none (issue #2502).
    */
   const recordHistory = async (req: FastifyRequest, action: string, subject: MfaSubjectRef): Promise<void> => {
     const em = opts.emFactory();
@@ -118,7 +119,7 @@ export async function registerMfaSelfServiceRoutes(
       action,
       objectType: auditObjectType,
       objectId: subject.subjectId,
-      ...(req.ip ? { ipAddress: req.ip } : {}),
+      ...(subjectType === 'admin' && req.ip ? { ipAddress: req.ip } : {}),
     });
     await em.flush();
   };
