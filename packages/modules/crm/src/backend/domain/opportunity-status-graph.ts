@@ -13,7 +13,7 @@
  * and there are no system statuses and no universal edges.
  */
 
-import type { OpportunityStageKind } from '@endora-commerce/contracts';
+import { pickOperatorText, type OpportunityStageKind } from '@endora-commerce/contracts';
 
 /**
  * A stage's true kind (`specs/209-quote-led-crm/` FR-053): `closed` closes an Opportunity
@@ -71,12 +71,17 @@ export class OpportunityWorkflowConfigError extends Error {
   }
 }
 
-/** A status's label for a viewer's language: `name[language]`, the default name, the code. */
+/**
+ * A status's label for a viewer's language, in the order every operator-entered
+ * name follows (`pickOperatorText`, issue #2557): the name in `language`, a name
+ * stored for the same primary language, the default name, the English name —
+ * and the code only when none of them is set.
+ */
 export function resolveOpportunityStatusName(
   def: { name: Record<string, string>; defaultName?: string | null; code: string },
   language: string,
 ): string {
-  return def.name[language] ?? (def.defaultName || undefined) ?? def.code;
+  return pickOperatorText(def.name, language, def.defaultName) || def.code;
 }
 
 /** An immutable view of the configured workflow. Build one per operation and ask it. */

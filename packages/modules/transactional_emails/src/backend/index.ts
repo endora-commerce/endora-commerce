@@ -176,6 +176,11 @@ export function registerModule(ctx: ModuleContext): void {
             // id asks whether the caller may see it in the library.
             // `assets_library` is non-deactivatable and a declared dependency.
             assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+            // Issue #2457 — the content languages of every sales channel, read
+            // per call, bound the tags an e-mail may be edited in. Every channel,
+            // not only the active ones: switching a channel off does not take
+            // away the bodies an operator wrote for it.
+            salesChannels: () => cradle().salesChannelResolutionPort.listAll(),
             requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             resolveAdminUserId: (req: FastifyRequest) =>
               cradle().adminContextResolver(req).adminUserId,

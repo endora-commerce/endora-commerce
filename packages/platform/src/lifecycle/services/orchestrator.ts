@@ -238,13 +238,7 @@ export class ModuleLifecycleOrchestrator {
         installedSet,
       );
       if (missing.length > 0) {
-        await this.deps.auditLog.record({
-          actorAdminUserId: null,
-          action: 'module.dependency_blocked',
-          objectType: 'module',
-          objectId: moduleId,
-          stateAfter: { command: 'install', conflicting: missing },
-        });
+        await this.recordDependencyBlocked(moduleId, { command: 'install', conflicting: missing });
         throw new LifecycleError(
           'missing-deps',
           `module "${moduleId}" missing dependencies: ${missing.join(', ')}`,
@@ -516,13 +510,7 @@ export class ModuleLifecycleOrchestrator {
       // Block on dependents (any state except uninstalled).
       const dependents = await this.installedDependentsOf(moduleId);
       if (dependents.length > 0) {
-        await this.deps.auditLog.record({
-          actorAdminUserId: null,
-          action: 'module.dependency_blocked',
-          objectType: 'module',
-          objectId: moduleId,
-          stateAfter: { command: 'uninstall', conflicting: dependents },
-        });
+        await this.recordDependencyBlocked(moduleId, { command: 'uninstall', conflicting: dependents });
         throw new LifecycleError(
           'dependents-block',
           `cannot uninstall "${moduleId}": other modules depend on it: ${dependents.join(', ')}`,
@@ -745,12 +733,9 @@ export class ModuleLifecycleOrchestrator {
       const cascaded: string[] = [];
       if (enabledDependents.length > 0) {
         if (!opts.cascade) {
-          await this.deps.auditLog.record({
-            actorAdminUserId: null,
-            action: 'module.dependency_blocked',
-            objectType: 'module',
-            objectId: moduleId,
-            stateAfter: { command: 'disable', conflicting: enabledDependents },
+          await this.recordDependencyBlocked(moduleId, {
+            command: 'disable',
+            conflicting: enabledDependents,
           });
           throw new LifecycleError(
             'dependents-block',
@@ -794,13 +779,7 @@ export class ModuleLifecycleOrchestrator {
         });
         if (strandedRows.length > 0) {
           const blocking = strandedRows.map((r) => r.moduleId).sort();
-          await this.deps.auditLog.record({
-            actorAdminUserId: null,
-            action: 'module.dependency_blocked',
-            objectType: 'module',
-            objectId: moduleId,
-            stateAfter: { command: 'disable', conflicting: blocking },
-          });
+          await this.recordDependencyBlocked(moduleId, { command: 'disable', conflicting: blocking });
           throw new LifecycleError(
             'dependents-block',
             `cannot disable "${moduleId}": these modules resolve a port it owns ` +
@@ -918,13 +897,7 @@ export class ModuleLifecycleOrchestrator {
     const closed = moduleDependencyCycles(graph).find((members) => members.includes(moduleId));
     if (!closed) return;
 
-    await this.deps.auditLog.record({
-      actorAdminUserId: null,
-      action: 'module.dependency_blocked',
-      objectType: 'module',
-      objectId: moduleId,
-      stateAfter: { command: 'install', cycle: closed },
-    });
+    await this.recordDependencyBlocked(moduleId, { command: 'install', cycle: closed });
     throw new LifecycleError(
       'manifest-cycle',
       `module "${moduleId}" cannot be installed: with it, the modules ` +
@@ -933,6 +906,27 @@ export class ModuleLifecycleOrchestrator {
         `no order at all. Fix the \`dependencies\` array in one of them.`,
       { moduleId, cycle: closed },
     );
+  }
+
+  /**
+   * The one `module.dependency_blocked` row of a refused install, uninstall or
+   * disable. Every caller has written nothing yet and throws its
+   * `LifecycleError` right after it, so the row is the refusal's whole record.
+   */
+  private async recordDependencyBlocked(
+    moduleId: string,
+    stateAfter:
+      | { command: 'install' | 'uninstall' | 'disable'; conflicting: string[] }
+      | { command: 'install'; cycle: string[] },
+  ): Promise<void> {
+    // command-coverage-ignore: a refused lifecycle operation changes no data; the refusal is recorded here, where the operation decides it, before it throws.
+    await this.deps.auditLog.record({
+      actorAdminUserId: null,
+      action: 'module.dependency_blocked',
+      objectType: 'module',
+      objectId: moduleId,
+      stateAfter,
+    });
   }
 
   private assertDeactivatable(moduleId: string): void {

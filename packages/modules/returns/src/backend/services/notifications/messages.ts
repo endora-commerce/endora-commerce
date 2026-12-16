@@ -9,19 +9,46 @@
  * as absent, so a link that cannot be built is `''`, never a broken URL.
  */
 
-/** Two-letter primary subtag of a language tag (`pl-PL` → `pl`). */
-function primary(language: string): string {
-  return language.split('-')[0]!.toLowerCase();
+import { pickOperatorText, translationLanguageOf, type TranslationLanguage } from '@endora-commerce/contracts';
+import { messageLanguageOf } from '@endora-commerce/platform/kernel';
+
+/**
+ * This module's bundle read in a translation language — `_i18n`'s resolver, which
+ * answers `returns.<key>` for a key it cannot find.
+ */
+export type ReturnsBundle = (key: string, language: TranslationLanguage) => Promise<string>;
+
+const ENGLISH_KIND_LABELS: Record<'return' | 'complaint', string> = { return: 'Return', complaint: 'Complaint' };
+
+/**
+ * The language a value of the e-mail is read in (issue #2457): the tag itself
+ * while its primary language is an enabled translation language, else English —
+ * the language the e-mail's body is then sent in.
+ */
+function readerLanguage(language: string): string {
+  return messageLanguageOf(language) === translationLanguageOf(language) ? language : 'en';
 }
 
-const KIND_LABELS: Record<string, Record<'return' | 'complaint', string>> = {
-  en: { return: 'Return', complaint: 'Complaint' },
-  pl: { return: 'Zwrot', complaint: 'Reklamacja' },
-};
-
-/** `Return` / `Complaint` in the e-mail's language; English for a language without a label. */
-export function kindLabel(kind: 'return' | 'complaint', language: string): string {
-  return (KIND_LABELS[primary(language)] ?? KIND_LABELS['en']!)[kind];
+/**
+ * `Return` / `Complaint` in the e-mail's language (issue #2457): this module's
+ * bundle in the language's primary subtag while it is enabled, else English, so
+ * an operator's translation applies. The English label without a bundle, or when
+ * it has no entry or fails.
+ */
+export async function kindLabel(
+  kind: 'return' | 'complaint',
+  language: string,
+  bundle?: ReturnsBundle,
+): Promise<string> {
+  const english = ENGLISH_KIND_LABELS[kind];
+  if (!bundle) return english;
+  const key = `notifications.kind.${kind}`;
+  try {
+    const text = await bundle(key, messageLanguageOf(language));
+    return text && text !== key && text !== `returns.${key}` ? text : english;
+  } catch {
+    return english;
+  }
 }
 
 /** `2 × Widget, 1 × Gadget`. */
@@ -44,10 +71,15 @@ export function caseLink(base: string | null | undefined, returnCaseId: string):
   return trimmed === '' ? '' : `${trimmed}/returns/${returnCaseId}`;
 }
 
-/** A status's name in the e-mail's language: exact tag, then its primary subtag, then the default name. */
+/**
+ * A status's name in the e-mail's language, in the operator-text order (issue
+ * #2457, `pickOperatorText`): the exact tag, then a name of the same primary
+ * language, then the default name, then the English name, then the code. A
+ * language that is not enabled is read as English.
+ */
 export function statusNameIn(
   status: { code: string; name: Record<string, string>; defaultName: string },
   language: string,
 ): string {
-  return status.name[language] ?? status.name[primary(language)] ?? (status.defaultName || status.code);
+  return pickOperatorText(status.name, readerLanguage(language), status.defaultName.trim()).trim() || status.code;
 }

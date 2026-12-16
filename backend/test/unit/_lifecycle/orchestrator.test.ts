@@ -164,6 +164,8 @@ function buildRegistry(
     installHook?: () => Promise<void>;
     uninstallHook?: FakeUninstallHook;
     activation?: ModuleActivation;
+    /** Withheld port edges onto these modules (feature 073). */
+    acknowledges?: string[];
   }>,
 ): LoadedManifestRegistry {
   const map = new Map<
@@ -183,6 +185,15 @@ function buildRegistry(
         version: '1.0.0',
         dependencies: e.deps ?? [],
         ...(e.activation ? { activation: e.activation } : {}),
+        ...(e.acknowledges
+          ? {
+              acknowledgedDependencies: e.acknowledges.map((moduleId) => ({
+                moduleId,
+                port: `${moduleId}Port`,
+                reason: 'test fixture',
+              })),
+            }
+          : {}),
       }),
       filePath: `<test:${e.id}>`,
       ...(e.installHook ? { installHook: e.installHook } : {}),
@@ -1373,5 +1384,152 @@ describe('ModuleLifecycleOrchestrator (unit)', () => {
 
       expect(store.rows.some((r) => r.moduleId === 'blog')).toBe(false);
     });
+  });
+});
+
+/**
+ * Issue #2474 — a refused lifecycle operation writes exactly one
+ * `module.dependency_blocked` row, before it throws and before any write, and
+ * nothing else. Every refusal records it through one recorder; these pin the
+ * row each refusal writes, so moving it there changes none of them.
+ */
+describe('module.dependency_blocked — one row per refusal, before the throw', () => {
+  function installedRow(moduleId: string): FakeRow {
+    return {
+      moduleId,
+      state: 'installed',
+      version: '1.0.0',
+      installedAt: new Date(0),
+      lastStateChangeAt: new Date(0),
+      lastInstallFailedAt: null,
+      lastInstallError: null,
+    };
+  }
+
+  async function refusalOf(run: Promise<unknown>): Promise<LifecycleError> {
+    try {
+      await run;
+    } catch (err) {
+      if (err instanceof LifecycleError) return err;
+      throw err;
+    }
+    throw new Error('expected a LifecycleError');
+  }
+
+  it('install with a missing dependency', async () => {
+    const reg = buildRegistry([{ id: 'pricing' }, { id: 'quotes', deps: ['pricing'] }]);
+    const { orchestrator, auditLog, em } = buildOrchestrator({ registry: reg });
+
+    const refusal = await refusalOf(orchestrator.install('quotes'));
+
+    expect(refusal.kind).toBe('missing-deps');
+    expect(auditLog.records).toEqual([
+      {
+        actorAdminUserId: null,
+        action: 'module.dependency_blocked',
+        objectType: 'module',
+        objectId: 'quotes',
+        stateAfter: { command: 'install', conflicting: ['pricing'] },
+      },
+    ]);
+    expect(em.ops).toEqual([]);
+  });
+
+  it('install that would close a dependency loop', async () => {
+    const reg = buildRegistry([
+      { id: 'alpha', deps: ['beta'] },
+      { id: 'beta', deps: ['alpha'] },
+    ]);
+    const { orchestrator, auditLog, em } = buildOrchestrator({
+      registry: reg,
+      em: new FakeEm([installedRow('beta')]),
+    });
+
+    const refusal = await refusalOf(orchestrator.install('alpha'));
+
+    expect(refusal.kind).toBe('manifest-cycle');
+    expect(auditLog.records).toEqual([
+      {
+        actorAdminUserId: null,
+        action: 'module.dependency_blocked',
+        objectType: 'module',
+        objectId: 'alpha',
+        stateAfter: { command: 'install', cycle: ['alpha', 'beta'] },
+      },
+    ]);
+    expect(em.ops).toEqual([]);
+  });
+
+  it('uninstall with an installed dependent', async () => {
+    const reg = buildRegistry([{ id: 'pricing' }, { id: 'quotes', deps: ['pricing'] }]);
+    const { orchestrator, auditLog, em } = buildOrchestrator({
+      registry: reg,
+      em: new FakeEm([installedRow('pricing'), installedRow('quotes')]),
+    });
+
+    const refusal = await refusalOf(orchestrator.uninstall('pricing', { hard: false }));
+
+    expect(refusal.kind).toBe('dependents-block');
+    expect(auditLog.records).toEqual([
+      {
+        actorAdminUserId: null,
+        action: 'module.dependency_blocked',
+        objectType: 'module',
+        objectId: 'pricing',
+        stateAfter: { command: 'uninstall', conflicting: ['quotes'] },
+      },
+    ]);
+    expect(em.ops).toEqual([]);
+    expect(em.rows.map((r) => r.state)).toEqual(['installed', 'installed']);
+  });
+
+  it('disable without --cascade with an enabled dependent', async () => {
+    const reg = buildRegistry([{ id: 'pricing' }, { id: 'quotes', deps: ['pricing'] }]);
+    const { orchestrator, auditLog, em } = buildOrchestrator({
+      registry: reg,
+      em: new FakeEm([installedRow('pricing'), installedRow('quotes')]),
+    });
+
+    const refusal = await refusalOf(orchestrator.disable('pricing', { cascade: false }));
+
+    expect(refusal.kind).toBe('dependents-block');
+    expect(auditLog.records).toEqual([
+      {
+        actorAdminUserId: null,
+        action: 'module.dependency_blocked',
+        objectType: 'module',
+        objectId: 'pricing',
+        stateAfter: { command: 'disable', conflicting: ['quotes'] },
+      },
+    ]);
+    expect(em.ops).toEqual([]);
+  });
+
+  it('disable --cascade that would strand a module over an acknowledged edge', async () => {
+    const reg = buildRegistry([
+      { id: 'pricing' },
+      { id: 'quotes', deps: ['pricing'] },
+      { id: 'reports', acknowledges: ['quotes'] },
+    ]);
+    const { orchestrator, auditLog, em } = buildOrchestrator({
+      registry: reg,
+      em: new FakeEm([installedRow('pricing'), installedRow('quotes'), installedRow('reports')]),
+    });
+
+    const refusal = await refusalOf(orchestrator.disable('pricing', { cascade: true }));
+
+    expect(refusal.kind).toBe('dependents-block');
+    expect(refusal.details).toEqual({ dependents: ['reports'] });
+    expect(auditLog.records).toEqual([
+      {
+        actorAdminUserId: null,
+        action: 'module.dependency_blocked',
+        objectType: 'module',
+        objectId: 'pricing',
+        stateAfter: { command: 'disable', conflicting: ['reports'] },
+      },
+    ]);
+    expect(em.ops).toEqual([]);
+    expect(em.rows.map((r) => r.state)).toEqual(['installed', 'installed', 'installed']);
   });
 });
