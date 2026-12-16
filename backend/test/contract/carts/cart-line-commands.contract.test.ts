@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -9,8 +10,13 @@ import {
 import { seedCartOrganization, type CartFixtureOrganization } from '../../helpers/cart-approval-roles.js';
 import { Cart, CartAuditEntry, CartItem } from '../../helpers/package-entities.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
-import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
-import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import {
+  SEED_ADDRESS_BILLING_ID,
+  SEED_ADDRESS_DELIVERY_ID,
+  SEED_DELIVERY_METHOD_ID,
+  SEED_PAYMENT_METHOD_ID,
+} from '../../helpers/seed-commerce.js';
+import { SEED_PRODUCT_101_ID, SEED_PRODUCT_101_SKU } from '../../helpers/seed-catalog.js';
 import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
 import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_CUSTOMER_RFQ_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 
@@ -33,6 +39,10 @@ import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_CUSTOMER_RFQ_ID, TEST_ORGANIZATIO
  *  - an administrator creating an order for a customer — whose lines are
  *    written into a working basket — is `actorAdminUserId`, with the request's
  *    IP address and user agent. The hand-written entry named the customer;
+ *  - an API key placing an order through the intake
+ *    (`POST /api/v1/external/orders`) — whose lines are written into a working
+ *    basket too — is no actor, with the request's IP address and user agent.
+ *    The hand-written entry named the key's bound customer;
  *  - the guest basket merged in at sign-in runs in a request that identifies
  *    nobody yet: its entry names no actor, as before, and the approval re-arm
  *    it causes now names none either (the hand-written entry named the
@@ -285,6 +295,62 @@ describe('cart line writes run as Commands (#2474)', () => {
     for (const entry of entries) {
       expect(entry).toMatchObject({
         actorAdminUserId: TEST_ADMIN_ID,
+        actorCustomerAccountId: null,
+        impersonatedCustomerAccountId: null,
+        userAgent: USER_AGENT,
+      });
+      expect(entry.ipAddress).not.toBeNull();
+    }
+  });
+
+  it('an API key places an order: its basket’s lines name no actor, with the request’s IP address and user agent', async () => {
+    const channelId = await systemDefaultSalesChannelId(h.em());
+    const minted = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/api-keys',
+      cookies: ADMIN,
+      payload: {
+        name: `Issue 2474 line writes ${randomUUID().slice(0, 8)}`,
+        scopes: ['orders:read', 'orders:write'],
+        binding: { organizationId: TEST_ORGANIZATION_ID, salesChannelId: channelId, customerAccountId: TEST_CUSTOMER_ID },
+      },
+    });
+    expect(minted.statusCode, minted.body).toBe(201);
+    const token = (minted.json() as { data: { bearerToken: string } }).data.bearerToken;
+
+    // The customer's baskets that already hold a line: the order created above is the same customer's.
+    const basketsOf = () =>
+      withSystemScope('#2474 test: find the intake’s basket', () =>
+        h.em().fork().find(CartAuditEntry, { action: 'line_added', actorId: TEST_CUSTOMER_ID }),
+      );
+    const before = new Set((await basketsOf()).map((row) => row.cartId));
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/external/orders',
+      headers: { authorization: `Bearer ${token}`, 'idempotency-key': `2474-${randomUUID()}`, 'user-agent': USER_AGENT },
+      payload: {
+        lines: [
+          { sku: SEED_PRODUCT_101_SKU, quantity: 1 },
+          { sku: SEED_PRODUCT_101_SKU, quantity: 2 },
+        ],
+        deliveryMethodId: SEED_DELIVERY_METHOD_ID,
+        paymentMethodId: SEED_PAYMENT_METHOD_ID,
+        deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,
+        billingAddressId: SEED_ADDRESS_BILLING_ID,
+      },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+
+    const baskets = (await basketsOf()).filter((row) => !before.has(row.cartId));
+    const cartIds = [...new Set(baskets.map((row) => row.cartId))];
+    expect(cartIds).toHaveLength(1);
+    const entries = (await entriesOf(cartIds[0]!)).filter((e) => e.action === 'cart.line_added');
+    // One entry per line written: the intake's batch keeps or merges the two lines as it always has.
+    expect(entries).toHaveLength(baskets.length);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      expect(entry).toMatchObject({
+        actorAdminUserId: null,
         actorCustomerAccountId: null,
         impersonatedCustomerAccountId: null,
         userAgent: USER_AGENT,
