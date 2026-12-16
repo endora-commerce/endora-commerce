@@ -96,13 +96,18 @@ function receiveCarriedValuesCommand(
         );
       }
       await em.flush();
-      // The entry names the carried keys, never their values (D-288, #470).
+      // The entry names the carried keys, never their values (D-288, #470), and each skip by
+      // key and reason code: the label stays on the receipt and the history event above.
       return {
         result: receipt,
         before: null,
         after: {
           ...(receipt.carried.length > 0 ? { changedCustomFields: [...receipt.carried].sort() } : {}),
-          customFieldCarry: { source, carried: receipt.carried, skipped: receipt.skipped },
+          customFieldCarry: {
+            source,
+            carried: receipt.carried,
+            skipped: receipt.skipped.map(({ key, reason }) => ({ key, reason })),
+          },
         },
       };
     },
