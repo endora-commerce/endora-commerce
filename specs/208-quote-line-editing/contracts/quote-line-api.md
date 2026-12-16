@@ -98,6 +98,8 @@ POST /api/v1/admin/quote-requests/line-catalog                guard rfqs:handle 
      body { salesChannelId?: uuid, lines: [{ productId: uuid, variantId: uuid | null }] }  (1–200, strict)
 ```
 
+`productId` and `variantId` use `canonicalUuidSchema`, so the entry keys are always lower case.
+
 Reply (both):
 
 ```ts
@@ -111,7 +113,7 @@ export const quoteLineCatalogSchema = z.object({
   }).nullable(),
   /** Keyed `${productId}:${variantId ?? '-'}`. */
   entries: z.record(z.string(), z.object({
-    exists: z.boolean(),                       // false: product deleted (no link, placeholder, empty cells)
+    exists: z.boolean(),                       // false: the neutral entry below (no link, placeholder, empty cells)
     sku: z.string().nullable(),                // variant's, else product's
     thumbnailUrl: z.string().nullable(),       // the product's primary image chain (no variant images exist, FR-010); null = placeholder
     values: z.record(z.string(), z.string().nullable()), // per column key, formatted label text
@@ -125,10 +127,16 @@ export const quoteLineCatalogSchema = z.object({
 - Multiselect values are joined with `, `; booleans use the admin bundle's yes/no.
 - `thumbnailUrl` is an absolute URL (`toAbsoluteAssetUrl` client-side). The channel is the quote's
   `salesChannelId`, else the body's, else the platform default channel.
-- The POST refuses ids it cannot vet: archived or deleted products answer `exists: false`. With 202
-  merged, products the admin may not see also answer `exists: false`.
-- The GET does the same for hidden products (Q-13). The entry is byte-identical to an unknown id's, so
-  visibility cannot be probed (S2).
+- **Neutral entry**, the same from GET and POST:
+  `{ exists: false, sku: null, thumbnailUrl: null, values: {}, kindValue: null }`. It answers an unknown,
+  deleted or archived product, and every line the requesting admin may not see (Q-13). It is byte-identical
+  in all these cases, so visibility cannot be probed (S2).
+- **What "may not see" means:** exactly the lines the write side refuses with
+  `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`, judged live on the line's own variant (R-7 *Visibility*). A hidden
+  variant of a visible product therefore gets the neutral entry, with no product-level data. A role without
+  a visibility category (`no_category`) gets only neutral entries. `columns` and `kind` are never narrowed.
+- The operator is the requesting administrator, never the system scope. If the visibility rules cannot be read
+  while `product_visibility_rules` is on, the reply is 5xx. With that module off, nothing is narrowed.
 - Guards are a `preHandler` array (`rfqs:handle`, then `catalog:read` for the POST), so a bad body
   without permission is 403, not 400. The GET loads the quote through `findVisibleForAdmin` before any
   catalogue read (S10).
@@ -146,7 +154,7 @@ POST /api/v1/admin/quote-requests/accessory-suggestions        guard rfqs:handle
 ```
 
 - Each accessory appears once. Order: by the first suggesting product's index in `productIds`, then
-  link `position`. Accessories that are inactive, archived, deleted or (202) invisible to the admin are
+  link `position`. Accessories that are inactive, archived, deleted or invisible to the admin are
   left out. Hidden **source** ids are dropped before links are read, so they yield nothing (Q-13, S2).
   An empty list is the "no suggestion" case.
 - Nothing is written, nothing is audited, and the route is not rate-limited beyond the admin default.

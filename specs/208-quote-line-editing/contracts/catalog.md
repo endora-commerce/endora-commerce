@@ -47,10 +47,15 @@ group in T029 calls every reader below with one accessory seeded.
 ```ts
 /**
  * The admin/listing thumbnail of each product: thumbnail → base_image → first by position → legacy
- * product_assets (the `resolvePrimaryAssetUrls` chain). Absent key = no image. No policy: vetted ids only.
+ * product_assets (the `resolvePrimaryAssetUrls` chain). One entry per requested id, `null` = no image, as
+ * `baseImageUrls`. No policy: it answers for any id, so callers pass vetted ids only.
  */
-primaryImageUrls(productIds: readonly string[], channelId: string, languageCode?: string): Promise<Map<string, string>>;
+primaryImageUrls(productIds: readonly string[], channelId: string | null, languageCode?: string | null): Promise<Map<string, string | null>>;
 ```
+
+A new required method: callers are unaffected, and an implementation or a test fake of the port outside
+this repository must add it (the changeset says so, T032). `quote_requests` passes only the products of lines
+the requesting admin may see.
 
 ## 3. Admin product list attribute filter (R-8, Q-10, Q-12)
 
@@ -80,7 +85,7 @@ filter[attr.<key>]=<value>      repeatable; OR within a key, AND across keys and
 - Product- and variant-level predicates are AND-ed. A product is listed once.
 - `pagination.total` and `counts` honour the filter. `resolveProductIds` (bulk "select all matching")
   shares it.
-- The 202 admin visibility rules (after #2388) apply as to any request of this route, and the variant
+- The admin visibility rules (202, merged) apply as to any request of this route, and the variant
   `EXISTS` ANDs 202's variant-qualification predicate (202 FR-040), so a hidden variant cannot make its
   product match (S1). `resolveProductIds` and `counts` use the same predicate.
 - Attribute lookup is exact (a `Map` of `listAll()`; a dotted key or `__proto__` is never a prototype

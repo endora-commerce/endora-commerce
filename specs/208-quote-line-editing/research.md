@@ -1,7 +1,7 @@
 # Research: Quote line editing for the sales representative's offer
 
 Every decision is written as decision → rationale → alternatives rejected. Paths were measured on
-`origin/master` `6f182daa57`. Shorthands: `QR/` = `packages/modules/quote_requests/src/`,
+`origin/master` `6f182daa57`; R-7 *Visibility* and R-9 were re-measured on `d2cf3f0860`. Shorthands: `QR/` = `packages/modules/quote_requests/src/`,
 `CAT/` = `packages/modules/catalog/src/`, `DT/` = `packages/modules/document_templates/src/`,
 `AK/` = `packages/admin-kit/src/components/`, `CT/` = `packages/contracts/src/`.
 
@@ -334,7 +334,7 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
   - `catalogProductReadPort.findByIds`;
   - `listVariantsByProductIds`;
   - `catalogAttributeReadPort.getByIdOrKey` / `optionLabelIndex`;
-  - a new gallery port method `CatalogGalleryPort.primaryImageUrls(productIds, channelId, lang?)`,
+  - a new gallery port method `CatalogGalleryPort.primaryImageUrls(productIds, channelId, languageCode?)`,
     which wraps the existing `resolvePrimaryAssetUrls` chain thumbnail → base_image → first → legacy
     (`CAT/backend/services/primary-asset-url.ts` L62).
 - It reuses the PDF builder's product+variant attribute merge and option-label resolution
@@ -342,6 +342,34 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
   `QR/backend/services/line-attribute-values.ts` so both share one rule.
 - Labels follow the request's admin language with the default-locale fallback.
 - Product code = `variant?.sku ?? product.sku`. A product that is gone answers `exists: false`.
+
+**Visibility (2026-12-16, after product visibility merged).**
+- **Primitive: `checkLines`**, through a new method `visibleLines(operator, lines)` on `QuoteLineVisibility`
+  (`QR/backend/services/admin-product-visibility.ts`). It returns one boolean per line and lower-cases ids, as
+  `assertLinesInCategory` does.
+  - `assertLinesInCategory` is `checkLines` plus a throw
+    (`packages/modules/product_visibility_rules/src/backend/services/admin-visibility-scope.ts` L254), so
+    the read and the write-side refusal agree by construction, on live prices and on the line's own variant.
+  - A hidden or unknown variant of a visible product answers `false`. That line's entry is the whole neutral
+    entry: no product sku, thumbnail or product-level value. A sibling line on a visible variant is not affected.
+- **Order.** Operator, then (GET) `findVisibleForAdmin`, then `visibleLines`, then the product, variant and
+  gallery reads with only the ids visible lines name. None of those ports has a visibility policy of its own.
+  `columns` and `kind` come from attribute definitions, name no product and are not narrowed.
+- **One neutral entry** for hidden, unknown, deleted and archived; `no_category` makes every entry neutral.
+- **Operator.** `RfqAdminService.operatorOf(await resolveAdminContext(request))` on both routes, as the
+  detail's `noFixedPriceLines` call (`rfq-admin-service.ts` L808). The resolver answers 401 without an admin
+  actor, and `lineCheckScope` throws on an empty id; nothing falls back to the system scope.
+  - `commandPortOperator` is not used: it maps workers to the system scope, and these reads are on no port.
+  - `operatorLineProducts` is not used: its 404/409 refusals name which products are missing or archived.
+- **Failure and absence.** A failure of the port while the module is present is not caught: the route answers
+  5xx. With `product_visibility_rules` off, the shell never resolves the port and the reply is the
+  unrestricted one.
+- **Cost at 200 lines**, read from the code, not timed. An unrestricted admin: one scope read. A restricted
+  one: the scope read, one designation read, then one `catalogueReferencePricePort.resolve` per currency of the
+  category. Each resolve reads the products, variants and books in batches (chunk 500, so one chunk). There is
+  no per-line statement, but all variants of each distinct product are priced. `GET :id` already makes the same
+  call for the no-fixed-price marker, so opening a quote makes it twice. Accepted: two requests cannot share it
+  without a cross-request cache, which the port forbids.
 
 **Rationale.**
 - The spec says no snapshot (thumbnail and cells are "current"), and they are admin-only (FR-008, FR-010).
@@ -359,6 +387,13 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
 - *Call `GET /admin/catalog/products/batch-by-id` from the admin.* Needs `catalog:read` for every quote
   reader and has no images or option labels.
 - *`CatalogGalleryPort.baseImageUrls`.* Base image only, no thumbnail fallback (measured).
+- *`filterVisible` for the visibility check.* It is one flags-table read per id kind, so cheaper. But it reads
+  the generation last built, not live prices, so right after a price change it can disagree with the refusal.
+  It also answers two independent sets: a visible product with a hidden variant, or a variant of another
+  product, would need a rule of our own on top.
+- *Show product-level data for a hidden variant of a visible product.* The write side refuses that line, and the
+  reply would tell a hidden variant from an unknown one.
+- *Catch a visibility failure and answer neutral entries.* It would hide an outage as missing products.
 
 ## R-8 — Picker attribute filter: the SQL admin product list gains product- and variant-level `filter[attr.<key>]` (Q-10, Q-12)
 
@@ -433,7 +468,9 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
 **Decision.** `ProductBrowserDialog` (`AK/product-browser/ProductBrowserDialog.tsx`) gains optional props:
 - `quantities?: boolean` — each selected row and the selection view carry a whole-number quantity input
   (default 1, `parsePositiveInt` from `product-line.ts`). `onConfirm` then receives
-  `ProductBrowserItem & { quantity: number }` in selection order. Confirm is refused with the offending
+  `ProductBrowserItem & { quantity: number }` in selection order, with `noFixedPrice` kept as the list
+  answered it. The selection view renders the marker under the existing `showNoFixedPriceMarker`. Confirm
+  is refused with the offending
   names listed, and the selection kept, when any quantity is invalid (FR-014).
 - `attributeFilters?: boolean` — the filter bar above (R-8), state kept across pages.
 - `alreadyAddedSelectable?: boolean` — rows in `alreadyAddedIds` show the "already on the quote" marker
@@ -460,8 +497,7 @@ primitive, do not fork it). The cap stays `ADMIN_PRODUCT_SELECTION_MAX = 200`.
   accessory once, in the order of the first suggesting product then link position.
 - Read through `listAccessoryLinksBySourceIds` + `findByIds`. Kept only when:
   - the target is `active`, not archived, not deleted;
-  - it is visible to the requesting admin once 202's `QR/backend/services/admin-product-visibility.ts`
-    exists (T045 wires it, unconditionally: phase 18 starts after #2388).
+  - it is visible to the requesting admin, through `QR/backend/services/admin-product-visibility.ts` (T045).
 - Nothing is written. The admin `AccessorySuggestions` panel (`QR/admin/lines/AccessorySuggestions.tsx`):
   - shows "already on the quote" markers computed client-side from the current lines;
   - adds a chosen accessory with a quantity (default 1) after the line of the first suggesting product,
@@ -566,7 +602,9 @@ line-catalog read is the only server cost, and it is shared with the thumbnail a
 
 ## R-14 — Sequencing against in-flight work
 
-Measured with `git diff origin/master...<branch> --name-only` on 2026-12-10.
+Measured with `git diff origin/master...<branch> --name-only` on 2026-12-10. **Update 2026-12-16:** #2388
+merged (`578dcd47b4`), so the gates on it in the rows below are met and kept only as a record. The current
+order is plan § *Sequencing*.
 
 | Branch | Overlapping files | Decision |
 | --- | --- | --- |

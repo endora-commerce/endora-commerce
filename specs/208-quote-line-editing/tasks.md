@@ -8,13 +8,14 @@
 - `contracts/{quote-line-api,catalog,document,admin-ui}.md`;
 - `quickstart.md`.
 
-**Measured against**: `origin/master` `6f182daa57`. Before Block A, run:
+**Measured against**: `origin/master` `d2cf3f0860`, for the open tasks. The merged tasks (T001–T027,
+T036–T038, T047–T057) were measured on `6f182daa57` and keep that citation base. Before each open block, run:
 
-`git fetch origin fork && git log 6f182daa57..origin/master --oneline -- packages/modules/quote_requests packages/modules/catalog/src/backend/services/product-link.service.ts packages/modules/catalog/src/backend/routes.admin.ts packages/modules/document_templates/src/backend packages/admin-kit/src/components/product-browser packages/admin-kit/src/components/line-groups packages/contracts/src/quote-requests.ts packages/contracts/src/catalog.ts packages/contracts/src/line-groups.ts packages/contracts/src/document-templates.ts storefront/components/line-groups storefront/app/\(account\)/quote-requests packages/contracts/src/settings.ts packages/contracts/src/admin-contributions.ts packages/modules/settings/src/admin/components/SettingRowEditor.tsx packages/platform/src/kernel/settings packages/modules/catalog/src/backend/services/catalog-admin.service.ts`
+`git fetch origin fork && git log d2cf3f0860..origin/master --oneline -- packages/modules/quote_requests packages/modules/catalog/src/backend/services/product-link.service.ts packages/modules/catalog/src/backend/routes.admin.ts packages/modules/document_templates/src/backend packages/admin-kit/src/components/product-browser packages/admin-kit/src/components/line-groups packages/contracts/src/quote-requests.ts packages/contracts/src/catalog.ts packages/contracts/src/line-groups.ts packages/contracts/src/document-templates.ts storefront/components/line-groups storefront/app/\(account\)/quote-requests packages/contracts/src/settings.ts packages/contracts/src/admin-contributions.ts packages/modules/settings/src/admin/components/SettingRowEditor.tsx packages/platform/src/kernel/settings packages/modules/catalog/src/backend/services/catalog-admin.service.ts packages/contracts/src/product-visibility.ts packages/modules/product_visibility_rules/src/backend/services/admin-visibility-scope.ts`
 
-If it prints anything, rebase and re-read the cited lines before editing. Blocks **C1 (phases 13 and 15), D2 phase 18, G, H1–H3** start only
-after PR #2388 (`feat/202-product-visibility-rules`) has merged into `origin/master` and this branch is
-rebased onto it (plan § *Sequencing*).
+If it prints anything, rebase and re-read the cited lines before editing. PR #2388 (product visibility
+rules) merged into `origin/master` as `578dcd47b4`, so no block waits for it any more, and **every open
+block must treat a product as possibly hidden from the requesting admin**.
 
 **Tests are required** (Constitution III, NN). Each phase opens with its failing tests. Write them, see
 them fail for the right reason, then implement. `[PG]` marks a test that needs Postgres (and Redis/Meili
@@ -61,13 +62,13 @@ One block = one builder session, ending green on its Verification lines.
 | A Contracts + quote schema | 1–5 | Q | — | `CT/quote-requests.ts`, `CT/line-groups.ts`, `QR/src/migrations/*`, `QR/src/backend/entities/*`, `QR/src/backend/services/{separator-placement,line-attribute-values}.ts`, `QR/src/backend/document/data-builder.ts` (T009 only) |
 | B Quote backend | 6–9 | Q | A | `QR/src/backend/commands/quote-request-admin-commands.ts`, `QR/src/backend/services/{rfq-service,rfq-admin-service,rfq-revision-service,line-carry-over,customer-projection,quote-request-audit-state}.ts`, `QR/src/backend/services/history/*` |
 | R Platform reference settings + attribute picker | 10–12 | R | — (no #2388) | `CT/settings.ts`, `CT/admin-contributions.ts`, `packages/platform/src/migrations/*` (one new file), `packages/platform/src/kernel/settings/{setting.entity,manifest-reconciler}.ts`, `packages/modules/settings/src/**`, `packages/modules/settings/i18n/*`, `CAT/src/admin/zones/AttributeReferenceInput.tsx`, `CAT/src/admin/index.ts`, `CAT/i18n/*` (`settingsAttributeInput.*` only) |
-| C1 Catalog backend | 13–15 | C | phases 13 and 15: #2388 merged; phase 14: none | `CT/catalog.ts`, `CAT/src/migrations/*`, `CAT/src/backend/**` |
+| C1 Catalog backend | 13–15 | C | phases 13 and 15: D2 phase 17 (same branch, plan § Delivery); phase 14: none | `CT/catalog.ts`, `CAT/src/migrations/*`, `CAT/src/backend/**` |
 | D1 Quote settings | 16 | Q | R phase 10 (A only as file order within one stream; separate branches rebase, plan § Delivery) | `QR/src/manifest.ts`, `QR/src/backend/services/line-settings-validator.ts`, `QR/src/backend/index.ts` (readers, validator registration), `QR/i18n/*` (`settingLabels.*` only) |
-| D2 Quote catalogue reads, suggestions, off-state | 17–19 | Q | A (T009); D1; C1 phase 14 for phase 17; C1 phase 13 and #2388 for phase 18 | `QR/src/backend/{index.ts,plugin.ts,routes.admin.ts}`, `QR/src/backend/services/{line-catalog,accessory-suggestions}.ts`, `IT/quote_requests/off-state.test.ts` |
+| D2 Quote catalogue reads, suggestions, off-state | 17–19 | Q | A (T009); D1; C1 phase 14 for phase 17; phase 17 and C1 phase 13 for phase 18 | `QR/src/backend/{index.ts,plugin.ts,routes.admin.ts}`, `QR/src/manifest.ts` (the `adminProductVisibilityPort` edge only), `QR/src/backend/services/{admin-product-visibility,line-catalog,accessory-suggestions}.ts`, `IT/quote_requests/off-state.test.ts`, `IT/product_visibility_rules/off-state.lines.test.ts` |
 | E PDF | 20–22 | P | phase 22: A (with T009) | `CT/document-templates.ts`, `DT/src/**`, `QR/src/backend/document/*` |
 | F Storefront | 23 | S | B | `storefront/**` listed in phase 23 |
-| G Kit picker + editor | 24–26 | K | #2388 merged | `AK/product-browser/*`, `AK/line-groups/LineGroupsEditor.tsx`, `packages/modules/_i18n/i18n/{en,pl}.json` (kit keys only) |
-| H1 Admin quote UI: helpers, components, read view | 27–28 | Q | B, D2 phase 17, G | `QR/src/admin/lines/*`, `RfqDetail.tsx` read view only, `QR/i18n/*` (`quoteLines.*`) |
+| G Kit picker + editor | 24–26 | K | — | `AK/product-browser/*`, `AK/line-groups/LineGroupsEditor.tsx`, `packages/modules/_i18n/i18n/{en,pl}.json` (kit keys only) |
+| H1 Admin quote UI: helpers, components, read view | 27–28 | Q | B, D2 phase 17, G | `QR/src/admin/lines/*`, `RfqDetail.tsx` read view only, `QR/i18n/*` (`quoteLines.*`), `QR/src/manifest.ts` (un-hides the two settings only) |
 | H2 Admin quote UI: Modify tab, history | 29 | Q | H1, D2 phase 18 | `RfqDetail.tsx` `ModifyCard`, `QR/src/admin/pages/RfqHistory.tsx`, `QR/i18n/*` (append) |
 | H3 Admin quote UI: create screen | 30 | Q2 | H1, D2 phase 18 | `QR/src/admin/pages/RfqCreatePage.tsx` |
 | C2 Product editor | 31 | C | C1 phase 13; R phase 12 (shares `CAT/i18n`) | `CAT/src/admin/pages/ProductEditor.tsx`, `CAT/i18n/{en,pl}.json` |
@@ -416,7 +417,25 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ---
 
-## Block C1 — Catalogue backend (stream C; phases 13 and 15 after #2388, phase 14 any time)
+## Block C1 — Catalogue backend (stream C; phase 14 first, with phase 17; then phases 13 and 15)
+
+**Re-measure at block start (phases 13 and 15).** Product visibility moved these, so the line numbers in
+T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
+- Links: `product-link.service.ts` `listForAdmin` L213 (now takes a `hidden: HiddenProducts` argument),
+  `listForStorefront` L371; `listLinksBySourceIds` `catalog-product-read.service.ts` L274; link routes
+  `routes.admin.ts` L1890–1950. The `productLinkService` port binding (`index.ts` L1361) is **already** an
+  adapter over the internal service: narrow it, do not add a second one.
+- A new admin link reader (`listForAdminEditor`) must leave out hidden targets as `listForAdmin` does. An
+  admin read that takes a scope takes it as a **required first** parameter and joins `SCOPED_METHODS` in
+  `CAT/src/backend/services/admin-scope-required.test.ts`; run that file and
+  `CTT/catalog/visibility-route-inventory.test.ts` [PG].
+- List: `#adminListFilters` L2219, called with `visible` from `listProducts` (L2089) and
+  `resolveProductIds` (L2342). `listProducts` has two predicates the new filter must join: `narrowed`
+  (else the filter is skipped) and `visibilityOnly` (else the total is summed from the badges, which
+  ignore it). The badges (`#productListCounts`) take only the visibility clause
+  today and ignore every other filter, so settle what T033 means by "`counts` equal the rows" before
+  writing it.
+- Variant qualification: `variantPredicate` is used at L2716; T035's `EXISTS` follows that use.
 
 ### Phase 13 — Accessory link kind (US4, FR-033–035)
 
@@ -462,18 +481,27 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 **Verification**: T028, T029 [PG]; `pnpm --filter @endora-commerce/mod-catalog exec vitest run src/backend/services` (link-related files only).
 
-### Phase 14 — Primary image port (US2). No #2388 gate; needed by phase 17.
+### Phase 14 — Primary image port (US2). Needed by phase 17.
 
 - [ ] T031 [PG] [US2] Failing test `IT/catalog/gallery-primary-image-urls.test.ts`:
   - precedence: the thumbnail label wins, then base_image, then the first by position, then legacy
     `product_assets`;
-  - a product without images is absent from the map;
-  - unknown ids contribute nothing.
-- [ ] T032 [US2] Add `primaryImageUrls` to `CatalogGalleryPort` (`CT/catalog.ts` ~L3873) and to its
-  implementation (the `galleryService` registration), delegating to
+  - the map holds one entry per requested id, as `baseImageUrls`: `null` for a product without images and
+    for an unknown id;
+  - a `null` channel answers the global gallery.
+- [ ] T032 [US2] Add `primaryImageUrls` to `CatalogGalleryPort` (`CT/catalog.ts` L3914, beside
+  `baseImageUrls`) and to its implementation `CAT/src/backend/services/gallery.service.ts` (the
+  `galleryService` registration, `CAT/src/backend/index.ts` L1331), delegating to
   `CAT/src/backend/services/primary-asset-url.ts` `resolvePrimaryAssetUrls`.
+  - The doc comment says it has **no policy**: it answers for any id, so callers pass vetted ids only.
+  - The method is required, never optional (`check:port-shape` refuses optional methods). Callers need no
+    change, but code that **implements** the port does. The contracts changeset carries the upgrade note:
+    "an implementation or a test fake of `CatalogGalleryPort` outside this repository must add
+    `primaryImageUrls`". In-repo fakes are cast (`as unknown as CatalogGalleryPort`,
+    `backend/test/unit/comparisons/*`), so the compiler will not point at them; none needs the method.
 
-**Verification**: T031 [PG].
+**Verification**: T031 [PG]; `pnpm --filter backend run check:port-shape`;
+`pnpm --filter backend run check:release-intent -- --since origin/master`.
 
 ### Phase 15 — Admin list attribute filter, product- and variant-level (US3; FR-011, FR-015; Q-10, Q-12)
 
@@ -601,27 +629,77 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - unknown column keys are dropped and the order is kept;
   - a kind attribute that is missing or no longer single-select (`enum`/`select`) → `kind: null`; a deleted option →
     `kindValue: null`;
-  - a deleted or archived product → `exists: false`; with a visibility predicate injected, a product
-    hidden from the admin → `exists: false`, empty values and `kindValue: null`, byte-identical to a
-    deleted product's entry (Q-13, S2);
+  - a deleted or archived product → the neutral entry (`contracts/quote-line-api.md` §3);
+  - **visibility** (FR-007, FR-009, FR-010; Q-13, S2), with a fake of the seam's `visibleLines`:
+    - a line it answers `false` gets the neutral entry, equal to an unknown id's;
+    - a **hidden variant of a visible product** gets the neutral entry too, with no product thumbnail, sku or
+      product-level value; a sibling line on a visible variant of that product keeps its full entry;
+    - the product, variant and gallery fakes never receive an id that no visible line names;
+    - every line hidden (`no_category`) → none of those three ports is called, every entry is neutral, and
+      `columns` / `kind` are unchanged;
+    - `visibleLines` is called once per request, with the operator the caller passed;
+    - a rejection of `visibleLines` rejects the read.
   - the thumbnail is the product's, from the `primaryImageUrls` map;
   - one call per port per request (no per-line calls).
+
+  Extend `QR/src/backend/services/admin-product-visibility.test.ts` for `visibleLines`: module absent → all
+  `true`, port never resolved; unrestricted → all `true`, `checkLines` never asked; restricted → the
+  port's `visible` per line, in order; ids reach the port in lower case; an `admin` operator with an empty
+  id throws; a port failure while present rejects.
 - [ ] T040 [US2] [US6] Implement `QR/src/backend/services/line-catalog.ts` (R-7) over
   `line-attribute-values.ts` (T009).
-- [ ] T041 [PG] [US2] Failing contract tests `CTT/quote_requests/line-catalog.test.ts`:
+  - Add `visibleLines(operator, lines): Promise<ReadonlyArray<boolean>>` to `QuoteLineVisibility`
+    (`QR/src/backend/services/admin-product-visibility.ts`), over `lineCheckScope` and the shell's
+    `checkLines` (R-7 *Visibility*). This is the line-catalogue half of the former T045.
+  - The service takes `operator: AdminLineCheckOperator` as its required first argument, calls `visibleLines`
+    before any product, variant or gallery read, and passes on only the ids that visible lines name.
+  - One shared constant is the neutral entry for hidden, unknown, deleted and archived.
+- [ ] T041 [PG] [US2] Failing contract tests `CTT/quote_requests/line-catalog.test.ts`.
+
+  **Setting the two settings.** They are `hidden`, so the generic settings routes answer 404. Create the
+  attributes first (the write validator checks them), then write through the settings admin service, as
+  `CTT/quote_requests/line-settings-validator.test.ts` does:
+  `h.settings.adminService.setValueForAllChannels(code, value, null, { actorAdminUserId: null })`. Reset
+  through the same service (`[]`, `''`), never by a raw `em` write: the routes read the settings through the
+  cached reader, and only the service invalidates that cache.
+
+  Cases:
   - `GET :id/line-catalog` with `rfqs:handle` and **without** `catalog:read` → 200;
   - another organization's quote outside the admin's reach → 404, as `GET :id`;
   - `POST line-catalog` without `catalog:read` → 403;
   - more than 200 lines → 400; an unknown key in the body → 400;
   - an invalid body **and** no `catalog:read` → 403, not 400: the permission array runs first (S10);
-  - `GET :id/line-catalog` loads the quote through `findVisibleForAdmin` before any catalogue read (S10).
+  - `GET :id/line-catalog` loads the quote through `findVisibleForAdmin` before any catalogue read (S10);
+  - **restricted admin** (Q-13, S2; moved here from T043), on `backend/test/helpers/visibility-lines-fixture.ts`.
+    From both the GET and the POST:
+    - a hidden product (`102`) and a hidden variant of a visible product (`cfg.blue`) answer the neutral
+      entry, equal to that of a random id (POST); the visible `101` and `cfg.red` answer full entries;
+    - the same lines the write side refuses (`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` on create) are exactly
+      the neutral ones;
+    - a role with `rfqs:handle` (and `catalog:read` for the POST) and no mapping (`no_category`) gets only
+      neutral entries;
+    - a platform administrator gets full entries for all of them;
+  - POST ids in upper case answer under the lower-case key.
+
+  Extend `IT/product_visibility_rules/off-state.lines.test.ts` with both routes:
+  - `product_visibility_rules` off, on each axis: the restricted admin's reply equals the platform
+    administrator's, and no port method is called;
+  - present but `resolveScope` throws → 5xx from both routes, never an unfiltered reply.
 - [ ] T042 [US2] Add both routes in `QR/src/backend/routes.admin.ts` (guards as a `preHandler` array, as
-  the settings routes at L319/L339, S10), inside the module's route
+  `packages/modules/settings/src/backend/routes.admin.ts` L321/L341, S10), inside the module's route
   registration, with the compositions in `QR/src/backend/index.ts` / `plugin.ts`.
+  - **Operator.** Both routes resolve it as `GET :id` does:
+    `RfqAdminService.operatorOf(await resolveAdminContext(request))`. The resolver answers 401 without an
+    admin actor, and `lineCheckScope` throws on an empty id. There is no system path: `commandPortOperator`
+    is for the command port only.
+  - The static `line-catalog` segment is declared before `/:id`.
+  - Extend the manifest's `adminProductVisibilityPort` edge (`QR/src/manifest.ts` ~L484): `whenAbsent` and
+    `reason` also name the line catalogue, which is then not narrowed.
 
-**Verification**: T039, T041 [PG].
+**Verification**: T039, T041 [PG] (`line-catalog.test.ts`, `off-state.lines.test.ts`); T046's line-catalogue
+route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typecheck`.
 
-### Phase 18 — Accessory suggestions (US4; FR-017–019). Needs C1 phase 13 and #2388.
+### Phase 18 — Accessory suggestions (US4; FR-017–019). Needs phase 17 and C1 phase 13.
 
 - [ ] T043 [PG] [US4] First, failing contract tests and then the schemas `quoteAccessorySuggestions*` in
   `CT/quote-requests.ts` (`contracts/quote-line-api.md` §4; moved out of PR 1). Then failing tests
@@ -636,20 +714,17 @@ standing in for the picker. R2 follows on the same branch (N-01).
     left out, and a visible one remains;
   - a **hidden source** id in `productIds` yields no suggestions and does not appear in `suggestedBy`
     (Q-13, S2);
-  - an invalid body and no `catalog:read` → 403 (S10);
-  - extend `CTT/quote_requests/line-catalog.test.ts`: a restricted admin gets the neutral entry
-    (`exists: false`, no thumbnail, no values) for a hidden product from both `GET :id/line-catalog`
-    and `POST line-catalog`, identical to an unknown id's (Q-13, S2).
+  - an invalid body and no `catalog:read` → 403 (S10).
+
+  (The restricted-admin line-catalogue cases moved to T041.)
 - [ ] T044 [US4] Implement `QR/src/backend/services/accessory-suggestions.ts` and the route
   `POST /api/v1/admin/quote-requests/accessory-suggestions`.
-- [ ] T045 [US4] Apply 202's `QR/src/backend/services/admin-product-visibility.ts` in three places:
+- [ ] T045 [US4] Apply `QR/src/backend/services/admin-product-visibility.ts` in two places:
   - suggestion targets are filtered;
-  - hidden **source** ids are dropped from the request before links are read (S2);
-  - both line-catalogue routes answer a hidden product with the neutral entry (Q-13, S2; the injected
-    predicate of T039).
+  - hidden **source** ids are dropped from the request before links are read (S2).
 
-  This task is unconditional: phase 18 starts only after #2388 has merged. Before 202 nothing can be
-  hidden, so PR 3 (plan § Delivery) is correct without it.
+  The line-catalogue half of this task moved to T040 (phase 17): products can already be hidden, so the
+  line-catalogue routes must not ship without it.
 
 **Verification**: T043 [PG].
 
@@ -666,9 +741,11 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
   Also add `AT/modules/quote_requests/line-settings.off-state.test.tsx`: with the module off, the two
   setting rows are absent from the Settings screen. (`catalog` off while quotes are on cannot happen:
-  `quote_requests` depends on `catalog`.)
+  `quote_requests` depends on `catalog`.) While the two settings are `hidden` this admin test would pass
+  for the wrong reason, so it is written with the un-hide, in H1 (T067/T068). The line-catalogue route
+  cases of this task land with phase 17.
 
-**Verification**: T046 [PG] and its admin test.
+**Verification**: T046 [PG]. Its admin test runs in H1.
 
 **Review checkpoint R1** follows Blocks A, B, R, C1, D1, D2 and E.
 
@@ -790,7 +867,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ---
 
-## Block G — Kit picker and editor (stream K; after #2388)
+## Block G — Kit picker and editor (stream K)
 
 ### Phase 24 — Quantities and selection view (US3; FR-012–014, FR-016)
 
@@ -804,10 +881,16 @@ standing in for the picker. R2 follows on the same branch (N-01).
       or more"), and keeps the selection;
     - a "Selected (n)" toggle shows the selection view; the confirm button is sticky and reads
       "Add n products"; below `sm` the dialog is full-screen (U5);
+    - **no-fixed-price marker** (`specs/202-product-visibility-rules/` FR-043): a pick answered with
+      `noFixedPrice: true` keeps it in the confirm payload (`{...item, quantity}`), also when it was picked on
+      another page. The selection view shows `NoFixedPriceMarker` on it when `showNoFixedPriceMarker` is
+      set, and nothing when it is not;
     - without `quantities` the dialog behaves exactly as today;
   - `AT/kit/kit-product-browser-selectability.test.ts`: `alreadyAddedSelectable` keeps the marker and
     allows selection.
 - [ ] T059 [US3] Implement in `AK/product-browser/{ProductBrowserDialog.tsx,types.ts,selectability.ts}`.
+  The selection stores the whole `ProductBrowserItem`, never a field-by-field copy, and the selection
+  view reuses the product cell that already renders the marker.
   Create `productBrowser.{quantity,quantityInvalid,selectionView,alreadyAddedMarker}` in **both**
   `packages/modules/_i18n/i18n/en.json` and `pl.json` (A-15), appended at the end of the
   `productBrowser.*` family.
@@ -851,6 +934,16 @@ standing in for the picker. R2 follows on the same branch (N-01).
 ---
 
 ## Block H1 — Admin quote UI: helpers, components, read view (stream Q; after B, D2 phase 17, G)
+
+**Re-measure at block start (H1–H3).** The page line numbers below are stale. On `d2cf3f0860`:
+- `RfqDetail.tsx`: read table L1118–1248, hard-coded `colSpan` L1134, L1197, L1220, L1228, L1238;
+  `ModifyCard` L1541; its `renderLine` L2088.
+- `RfqCreatePage.tsx`: `productLine` L203, `appendLines` L646, dialog L1075, `renderLine` L1154.
+- Both pages now render the no-fixed-price marker on quote lines, and both show the "outside your
+  category" refusal on a line. Moving or re-wiring a row keeps them: `QuoteLinesReadTable` renders
+  `NoFixedPriceMarker` by the rule at L1155 (`showsNoFixedPrice`), and H2/H3 pass `showNoFixedPriceMarker` to
+  the dialog and carry `noFixedPrice` from the pick to the new line.
+- A line hidden from the admin arrives as the neutral entry of T040; the UI adds no visibility rule.
 
 ### Phase 27 — Pure helpers and components
 
@@ -912,8 +1005,15 @@ standing in for the picker. R2 follows on the same branch (N-01).
   - the identity column is sticky-left and the line total sticky-right (`sticky … bg-background`), each
     attribute column has a `min-w`, and the scroll container shows a scroll affordance (Q-16, U1);
   - a separator in a group with no product line carries the cue "Hidden from the customer: empty
-    group" (U5).
-- [ ] T068 [US1] [US2] [US5] [US6] Move the read table body (RfqDetail L1076–1200) into
+    group" (U5);
+  - a line answered with `noFixedPrice: true` and no agreed price above 0 still shows the marker;
+  - **the two settings are un-hidden**: in `CTT/quote_requests/line-settings-validator.test.ts` [PG], replace the
+    404 case with a `PUT` / `GET` through the generic route; write T046's
+    `AT/modules/quote_requests/line-settings.off-state.test.tsx`.
+- [ ] T068 [US1] [US2] [US5] [US6] Remove `hidden: true` from `quote_requests.line_attribute_columns` and
+  `quote_requests.kind_attribute` (`QR/src/manifest.ts` L137, L152): H1 is the first block whose screen
+  shows what they set (it settles "H1/D2" in T036's note). Document the two rows (T076). Then move the read
+  table body (RfqDetail L1076–1200) into
   `QR/src/admin/lines/QuoteLinesReadTable.tsx`, and render it from `RfqDetail.tsx` (wiring only). Replace
   the hard-coded `colSpan` values at RfqDetail L1091, L1149, L1172, L1180 and L1190 with
   `columnCount = base + attributeColumns.length` passed to every spanning row (U2). Price columns stay
@@ -1010,9 +1110,9 @@ two worktrees. Only H2 (T071, history) adds keys to `QR/i18n/{en,pl}.json`; H3 a
 
 ### Phase 32 — Documentation and changesets
 
-Delivery is several PRs (plan § *Delivery*). Each PR carries the T076 docs and the T077 changesets
-for what it ships, and runs T078 on its own package filters. Block I is therefore done once per PR,
-not once at the end.
+Delivery is several build blocks in two remaining upstream PRs (plan § *Delivery*). Each build block
+carries the T076 docs and the T077 changesets for what it ships, and runs T078 on its own package
+filters. Each upstream PR then runs T078 once more on its integration branch.
 
 - [ ] T076 [X] Docs:
   - `QR/docs/quote_requests.md`: the description, separators, line columns, picker (including variant
@@ -1035,7 +1135,12 @@ not once at the end.
 - [ ] T077 [X] Changesets, one file per meaning (`specs/conventions/release-intent.md`):
   - `.changeset/208-contracts-quote-lines.md` (minor: new keys, schemas, history kinds);
   - `.changeset/208-contracts-catalog-accessory.md` (minor: `adminProductLinkKindSchema`,
-    `CatalogAccessoryLinkRow`, `listAccessoryLinksBySourceIds`, `primaryImageUrls`, the list filter);
+    `CatalogAccessoryLinkRow`, `listAccessoryLinksBySourceIds`, the list filter). It carries the
+    implementer note for the new `CatalogProductReadPort` method, as below;
+  - `.changeset/208-contracts-primary-image-port.md` (minor, with phase 14:
+    `CatalogGalleryPort.primaryImageUrls`; "an implementation or a test fake of the port outside this
+    repository must add the method", T032) and `.changeset/208-catalog-primary-image-port.md`
+    (`@endora-commerce/mod-catalog` implements it);
   - `.changeset/208-contracts-document-dividers.md` (minor);
   - `.changeset/208-contracts-settings-reference.md` (minor: optional `referenceSource` /
     `referenceFilter` on `SettingManifestEntrySchema` and nullish on `SettingDtoSchema`; zone
@@ -1097,10 +1202,10 @@ not once at the end.
 | FR-004 | T010 (incl. the consolidation merge-key case), T016 |
 | FR-005 | T039, T067, T072 |
 | FR-006 | T021, T024, T026, T036, T037 |
-| FR-007 | T039, T067 |
+| FR-007 | T039, T041 (restricted admin), T067 |
 | FR-008 | T055 (storefront), T052 (PDF columns unchanged) |
-| FR-009 | T066, T067 |
-| FR-010 | T031, T039, T066, T055 |
+| FR-009 | T041 (restricted admin), T066, T067 |
+| FR-010 | T031, T039, T041 (restricted admin), T066, T055 |
 | FR-011 | T033, T060 |
 | FR-012 | T058 |
 | FR-013 | T058 |
@@ -1136,23 +1241,23 @@ A ──► B ──► F
 ├──► E (phase 22; phases 20–21 need nothing)
 └──► D2 phase 17 ◄── D1 ◄── R phase 10
                  ◄── C1 phase 14
-     D2 phase 18 ◄── C1 phase 13 ◄── #2388
+     D2 phase 18 ◄── C1 phase 13, D2 phase 17
 R ──► R phase 12 ──► C2 ◄── C1 phase 13
-G ◄── #2388;  H1 ◄── G, D2 phase 17;  H2, H3 ◄── D2 phase 18
+G needs nothing;  H1 ◄── G, D2 phase 17;  H2, H3 ◄── D2 phase 18
 all ──► I
 ```
 
-**MVP slice (no #2388 needed): A + B + E + F.** It includes T009 (the extraction, now in Block A, A-12),
+**MVP slice (merged): A + B + E + F.** It includes T009 (the extraction, now in Block A, A-12),
 which phase 22 needs. It delivers:
 - the description and separators on the read side;
 - the storefront offer and the PDF, written through the API;
 - the template upgrade.
 
-**Second slice, also free of #2388:** R + D1 + C1 phase 14 + D2 phase 17. It delivers the attribute
-picker settings and the line-catalogue API.
+**Second slice:** R + D1 (merged) + C1 phase 14 + D2 phase 17. It delivers the attribute picker settings
+and the line-catalogue API, narrowed to what the requesting admin may see.
 
-Admin editing (H1–H3), the picker (G), accessories (C1 phase 13, D2 phase 18, C2) and the list filter
-(C1 phase 15) wait for #2388.
+Accessories (C1 phase 13, D2 phase 18, C2) and the list filter (C1 phase 15) follow on the same branch. The
+picker (G) is built beside them. Admin editing (H1–H3) comes last (plan § *Delivery*).
 
 ## Old → new task ids (revision of 2026-12-10)
 
