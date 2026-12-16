@@ -5,12 +5,24 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { EntityManager } from '@mikro-orm/postgresql';
 
-import { mimeToKind, UploadPipeline, type UploadPolicy } from './upload-pipeline.js';
+import { mimeToKind, UploadPipeline, type UploadPipelineDeps, type UploadPolicy } from './upload-pipeline.js';
 import type { AdapterRegistry } from './storage/adapter-registry.js';
 import type { StorageAdapter } from './storage/storage-adapter.js';
 import { cloudContentDisposition } from './asset-urls.js';
 import { LocalFsStorageAdapter } from './storage/local-fs-adapter.js';
 import { HmacSigner } from './hmac.js';
+
+/** The insert is Command `asset.upload` (issue #2474): its body runs over the stubbed manager. */
+function passThroughBus(em: EntityManager): UploadPipelineDeps['commandBus'] {
+  return { run: async (command) => (await command.run({ em } as never)).result };
+}
+
+/** For a pipeline that only stages: nothing is inserted. */
+const NO_INSERT: UploadPipelineDeps['commandBus'] = {
+  run: async () => {
+    throw new Error('stage only: no insert expected');
+  },
+};
 
 const TINY_PNG = Buffer.from(
   '89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000000D49444154789C636400010000000500010D0A2DB40000000049454E44AE426082',
@@ -50,7 +62,7 @@ function pipeline(policy: UploadPolicy = { allowedTypes: ['*'], maxFileSizeMb: 0
     flush: async () => undefined,
   } as unknown as EntityManager;
   const p = new UploadPipeline({
-    emFactory: () => em,
+    commandBus: passThroughBus(em),
     adapters: { getActive: async () => adapter } as unknown as AdapterRegistry,
     loadPolicy: async () => policy,
   });
@@ -186,7 +198,7 @@ function recordingAdapter() {
 function stager(policy: UploadPolicy = { allowedTypes: ['*'], maxFileSizeMb: 0 }) {
   const rec = recordingAdapter();
   const p = new UploadPipeline({
-    emFactory: () => ({}) as unknown as EntityManager,
+    commandBus: NO_INSERT,
     adapters: { getActive: async () => rec.adapter } as unknown as AdapterRegistry,
     loadPolicy: async () => policy,
   });
@@ -337,7 +349,7 @@ describe('UploadPipeline.run — through stage', () => {
       },
     } as unknown as EntityManager;
     const p = new UploadPipeline({
-      emFactory: () => em,
+      commandBus: passThroughBus(em),
       adapters: { getActive: async () => rec.adapter } as unknown as AdapterRegistry,
       loadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
     });
@@ -422,7 +434,7 @@ describe('UploadPipeline.stage — a source that fails', () => {
       signer: HmacSigner.fromEnv('00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'),
     });
     const p = new UploadPipeline({
-      emFactory: () => ({}) as unknown as EntityManager,
+      commandBus: NO_INSERT,
       adapters: { getActive: async () => adapter } as unknown as AdapterRegistry,
       loadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
     });
