@@ -506,8 +506,10 @@ describe('quote_request.create_on_behalf — an unshared quote (192)', () => {
     expect(h.entries).toHaveLength(1);
     expect(h.entries[0]).toMatchObject({
       action: 'quote_request.create_on_behalf',
-      stateAfter: { status: 'Created from admin', sharedWithCustomer: false, shareValidityDays: 30 },
+      // Issue #470 (owner ruling) — the days are named, never recorded.
+      stateAfter: { status: 'Created from admin', sharedWithCustomer: false, changedFields: ['shareValidityDays'] },
     });
+    expect(h.entries[0]?.stateAfter).not.toHaveProperty('shareValidityDays');
   });
 
   it.each([
