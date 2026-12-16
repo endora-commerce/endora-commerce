@@ -173,11 +173,6 @@ function registerVerifyRoute(
   // the second factor of a sign-in is verified before a session exists.
   app.post(cfg.path, { schema: { body: mfaVerifyRequestSchema }, config: { salesChannelAccess: 'open' } }, async (request, reply): Promise<MfaVerifyResponse> => {
     const body = mfaVerifyRequestSchema.parse(request.body);
-    const objectType = cfg.subjectType === 'customer' ? 'customer_account' : 'admin_user';
-    // Issue #2502 — an entry a customer caused records no IP address; an
-    // administrator's own sign-in keeps theirs.
-    const entryAddress =
-      cfg.subjectType === 'admin' && request.ip ? { ipAddress: request.ip } : {};
     const knownDevice = readKnownDevice(request, cfg.subjectType);
     const result = await deps.loginService.verifyChallenge(body.challengeId, body.code, {
       ...(request.ip ? { ip: request.ip } : {}),
@@ -188,12 +183,7 @@ function registerVerifyRoute(
         throw new HttpError(400, 'MFA_INVALID_CHALLENGE', 'This login attempt has expired. Please sign in again.');
       }
       if (result.error === 'locked') {
-        await deps.auditLogService.record({
-          action: 'mfa.second_step_locked',
-          objectType,
-          objectId: result.subject.subjectId,
-          ...entryAddress,
-        });
+        await recordSecondStepEvent(deps, request, cfg.subjectType, 'mfa.second_step_locked', result.subject.subjectId);
         throw new HttpError(429, 'MFA_TOO_MANY_ATTEMPTS', 'Too many incorrect codes. Please sign in again.');
       }
       throw new HttpError(401, 'MFA_INVALID_CODE', 'The code is invalid or expired.');
@@ -202,12 +192,7 @@ function registerVerifyRoute(
       throw new HttpError(400, 'MFA_WRONG_SURFACE', 'This challenge is not valid here.');
     }
     if (result.factor === 'recovery') {
-      await deps.auditLogService.record({
-        action: 'mfa.recovery_code_used',
-        objectType,
-        objectId: result.subject.subjectId,
-        ...entryAddress,
-      });
+      await recordSecondStepEvent(deps, request, cfg.subjectType, 'mfa.recovery_code_used', result.subject.subjectId);
     }
     // Feature 154 — the access rule, on the channel the sign-in was begun on.
     if (cfg.subjectType === 'customer') {
@@ -233,6 +218,34 @@ function registerVerifyRoute(
     await rememberDevice(deps, reply, cfg.subjectType, result.subject.subjectId);
     const cartMerge = await completeSignIn(deps, request, reply, cfg.subjectType, result.subject.subjectId);
     return { data: { status: 'authenticated', ...(cartMerge ? { cartMerge } : {}) } };
+  });
+}
+
+/**
+ * An event of the second sign-in step, recorded about the account where the
+ * step decides it: the step locked after too many wrong codes
+ * (`mfa.second_step_locked`), or passed with a recovery code
+ * (`mfa.recovery_code_used`).
+ */
+async function recordSecondStepEvent(
+  deps: Pick<MfaPublicDeps, 'auditLogService'>,
+  request: FastifyRequest,
+  subjectType: 'customer' | 'admin',
+  action: 'mfa.second_step_locked' | 'mfa.recovery_code_used',
+  subjectId: string,
+): Promise<void> {
+  // command-coverage-ignore: an access event of the second sign-in step,
+  // recorded where the step decides it, with no data change of its own — the
+  // attempt count lives in the challenge store, and the spent recovery code is
+  // the verifier's single-use bookkeeping (`verifySecondFactor`), as the TOTP
+  // replay step is (issue #2474).
+  await deps.auditLogService.record({
+    action,
+    objectType: subjectType === 'customer' ? 'customer_account' : 'admin_user',
+    objectId: subjectId,
+    // Issue #2502 — an entry a customer caused records no IP address; an
+    // administrator's own sign-in keeps theirs.
+    ...(subjectType === 'admin' && request.ip ? { ipAddress: request.ip } : {}),
   });
 }
 

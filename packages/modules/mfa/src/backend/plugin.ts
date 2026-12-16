@@ -333,7 +333,7 @@ export function mfaModule(options: MfaModuleOptions): {
       const socialIdentityService = new SocialIdentityService(
         options.emFactory,
         options.socialAccountResolvers,
-        options.auditLogService,
+        options.commandBus,
         options.customerChannelAccess,
       );
       await registerMfaOAuthRoutes(app, {

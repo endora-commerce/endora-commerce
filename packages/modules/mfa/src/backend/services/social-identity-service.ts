@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { MfaSocialIdentity } from '../entities/mfa-social-identity.entity.js';
+import { makeSocialSignInLinkCommand } from '../commands/mfa-social-identity.commands.js';
 import type { OAuthIdentity } from './oauth-provider-service.js';
 import type { CustomerChannelAccess } from './customer-channel-access.js';
 
@@ -34,6 +35,13 @@ import type { CustomerChannelAccess } from './customer-channel-access.js';
  * A successful answer carries the account's organisation (`null` for an
  * administrator, or a customer with none), because the second-factor policy an
  * organisation enforces is resolved from it.
+ *
+ * Issue #2474 — the link is written by a Command
+ * (`commands/mfa-social-identity.commands.ts`), which records the sign-in's one
+ * audit entry: `mfa.social_linked` for an administrator, on every sign-in, and
+ * `mfa.social_account_created` for the link of a customer account the sign-in
+ * created. A sign-in through a link a customer already holds records nothing,
+ * as before.
  */
 export interface SocialAccountMatch {
   id: string;
@@ -99,7 +107,7 @@ export class SocialIdentityService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly deps: SocialIdentityDeps,
-    private readonly auditLogService: AuditPort,
+    private readonly commandBus: CommandBus,
     /** Feature 154 — whether the started-on channel admits a new account at all. */
     private readonly newAccountAdmission: Pick<CustomerChannelAccess, 'admitsNewAccount'>,
   ) {}
@@ -123,9 +131,7 @@ export class SocialIdentityService {
       const linked = await this.deps.resolveCustomerById(link.subjectId);
       if (!linked) return { ok: false, reason: 'no_account' };
       if (linked.blocked) return { ok: false, reason: 'blocked' };
-      if (identity.email) link.email = identity.email;
-      link.lastUsedAt = new Date();
-      await em.flush();
+      await this.#touchLink(em, link, identity);
       return { ok: true, subjectId: linked.id, organizationId: linked.organizationId ?? null };
     }
 
@@ -155,12 +161,11 @@ export class SocialIdentityService {
       ...(context.preferredLanguage ? { preferredLanguage: context.preferredLanguage } : {}),
     });
     if (!account) return { ok: false, reason: 'registration_disabled_in_channel' };
-    await this.upsertLink('customer', account.id, identity);
-    await this.auditLogService.record({
-      action: 'mfa.social_account_created',
-      objectType: 'customer_account',
-      objectId: account.id,
-    });
+    // `customer_accounts` created the account, and recorded it, on its own
+    // Command's transaction; this one writes and records the link.
+    await this.commandBus.run(
+      makeSocialSignInLinkCommand('mfa.social_account_created', { subjectType: 'customer', subjectId: account.id }, identity),
+    );
     return { ok: true, subjectId: account.id, organizationId: account.organizationId ?? null };
   }
 
@@ -168,39 +173,22 @@ export class SocialIdentityService {
     if (!identity.emailVerified || !identity.email) return { ok: false, reason: 'unverified' };
     const account = await this.deps.resolveAdminByEmail(identity.email);
     if (!account) return { ok: false, reason: 'no_account' };
-    await this.upsertLink('admin', account.id, identity);
-    await this.auditLogService.record({
-      action: 'mfa.social_linked',
-      objectType: 'admin_user',
-      objectId: account.id,
-    });
+    await this.commandBus.run(
+      makeSocialSignInLinkCommand('mfa.social_linked', { subjectType: 'admin', subjectId: account.id }, identity),
+    );
     return { ok: true, subjectId: account.id, organizationId: null };
   }
 
-  private async upsertLink(
-    subjectType: 'customer' | 'admin',
-    subjectId: string,
-    identity: OAuthIdentity,
-  ): Promise<void> {
-    const em = this.emFactory();
-    let link = await em.findOne(MfaSocialIdentity, {
-      provider: identity.provider,
-      providerSubject: identity.sub,
-    });
-    if (!link) {
-      link = em.create(MfaSocialIdentity, {
-        subjectType,
-        subjectId,
-        provider: identity.provider,
-        providerSubject: identity.sub,
-        email: identity.email,
-        lastUsedAt: new Date(),
-      });
-      em.persist(link);
-    } else {
-      link.email = identity.email;
-      link.lastUsedAt = new Date();
-    }
+  /**
+   * A customer signing in through the identity they linked: the e-mail address
+   * the provider reports now and the time of use are brought up to date.
+   */
+  async #touchLink(em: EntityManager, link: MfaSocialIdentity, identity: OAuthIdentity): Promise<void> {
+    // command-coverage-ignore: last-used bookkeeping on a link the account
+    // holder made, at their own sign-in; the link itself is unchanged, and this
+    // sign-in records no entry, as it never has.
+    if (identity.email) link.email = identity.email;
+    link.lastUsedAt = new Date();
     await em.flush();
   }
 }

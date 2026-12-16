@@ -10,7 +10,7 @@
  */
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { describe, expect, it, vi } from 'vitest';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { SocialIdentityService, type SocialIdentityDeps } from './social-identity-service.js';
 import type { OAuthIdentity } from './oauth-provider-service.js';
 
@@ -50,17 +50,24 @@ function harness(
       stored && where.provider === stored.provider && where.providerSubject === stored.providerSubject
         ? stored
         : null,
-    create: (_entity: unknown, data: unknown) => data,
+    create: (entity: new () => object, data: object) => Object.assign(new entity(), data),
     persist: (row: unknown) => {
       persisted.push(row);
     },
     flush: async () => undefined,
   } as unknown as EntityManager;
-  const audit = {
-    record: async (entry: unknown) => {
-      audited.push(entry);
+  // Runs a Command's write on `em` and notes the entry it would record; what the
+  // entry holds is `social-identity-commands.test.ts`'s subject.
+  const commandBus = {
+    run: async <T>(command: Command<T>) => {
+      const outcome = await command.run({
+        em,
+        actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' },
+      });
+      audited.push({ action: command.action, objectType: command.objectType, objectId: command.objectId });
+      return outcome.result;
     },
-  } as unknown as AuditPort;
+  } as unknown as CommandBus;
   const service = new SocialIdentityService(
     () => em,
     {
@@ -70,7 +77,7 @@ function harness(
       resolveAdminByEmail: async () => null,
       ...deps,
     } as SocialIdentityDeps,
-    audit,
+    commandBus,
     { admitsNewAccount },
   );
   return { service, persisted, audited };
