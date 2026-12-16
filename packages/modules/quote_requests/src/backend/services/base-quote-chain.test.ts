@@ -65,13 +65,17 @@ function fakeEm(rows: Row[]) {
   const reads: string[] = [];
   const em = {
     reads,
+    getConnection: () => ({
+      async execute(_sql: string, params: [string]) {
+        reads.push('execute');
+        return rows
+          .filter((row) => row.baseQuoteRequestId === params[0])
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .map((row) => ({ id: row.id }));
+      },
+    }),
     async find(_entity: unknown, where: Record<string, unknown>) {
       reads.push('find');
-      if ('baseQuoteRequestId' in where) {
-        return rows
-          .filter((row) => row.baseQuoteRequestId === where['baseQuoteRequestId'])
-          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-      }
       const ids = (where['id'] as { $in: string[] }).$in;
       return rows.filter((row) => ids.includes(row.id));
     },

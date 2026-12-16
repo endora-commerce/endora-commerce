@@ -1,0 +1,195 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
+import { bindOrganizationToDefaultChannel } from '../../helpers/sales-channel-access.js';
+import {
+  AdminRole,
+  AdminUser,
+  CustomerAccount,
+  Organization,
+  OrganizationSalesRepAssignment,
+} from '../../helpers/package-entities.js';
+
+/**
+ * `specs/213-quote-base-document/` T014 (SC-004, FR-014, contracts/customer-api.md §5) — an
+ * administrator out of reach of one quote of a pair learns only that a related quote exists: no
+ * id, number, status, count or history entry of it, in the detail, the history, the list or the
+ * global search. Only broken data puts a pair across Organizations (a link never crosses them), so
+ * the rows are moved there directly. The audit-log half of R-04 needs the derivation's writes and
+ * is T032's, beside them.
+ *
+ * **Positive control**: the platform administrator, who reaches both, finds the other quote's id
+ * and number in the same replies.
+ */
+describe('base quote chain — an administrator out of reach learns only that a related quote exists', () => {
+  let h: BackendServerHandle;
+  const stamp = Date.now();
+  const PLATFORM = { b2b_session: 'stub-admin-session' };
+  const REP_SESSION = `stub-213-rep-${stamp}`;
+  const REP = { b2b_session: REP_SESSION };
+  let own: string;
+  let foreign: string;
+  let ownAccount: string;
+  let base: { id: string; businessId: string };
+  let derived: { id: string; businessId: string };
+
+  const sql = <T = unknown>(statement: string, params: unknown[] = []): Promise<T> =>
+    h.em().fork().getConnection().execute(statement, params) as Promise<T>;
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    const em = h.orm.em.fork();
+    const grants = ['rfqs:handle', 'customers:read'];
+    let role = await em.findOne(AdminRole, { code: 'sales_representative' });
+    if (!role) role = em.create(AdminRole, { code: 'sales_representative', name: 'Sales Representative', permissions: grants });
+    else role.permissions = Array.from(new Set([...role.permissions, ...grants]));
+    await em.persist(role).flush();
+    const org = (label: string) =>
+      em.create(Organization, {
+        name: `213 chain ${label}`,
+        taxId: `PL213C${label}${String(stamp).slice(-7)}`,
+        status: 'active',
+        vatStatus: 'vat_payer',
+        registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-100', country: 'PL' },
+      });
+    const ownOrg = org('O');
+    const foreignOrg = org('F');
+    await em.persist([ownOrg, foreignOrg]).flush();
+    own = ownOrg.id;
+    foreign = foreignOrg.id;
+    const rep = em.create(AdminUser, {
+      email: `213-rep-${stamp}@scope.local`,
+      passwordHash: 'x'.repeat(60),
+      adminRoleId: role.id,
+      firstName: '213',
+      lastName: 'rep',
+    });
+    const otherRep = em.create(AdminUser, {
+      email: `213-other-${stamp}@scope.local`,
+      passwordHash: 'x'.repeat(60),
+      adminRoleId: role.id,
+      firstName: '213',
+      lastName: 'other',
+    });
+    await em.persist([rep, otherRep]).flush();
+    // The foreign Organization is another representative's: one nobody is assigned to is in every reach.
+    await em
+      .persist([
+        em.create(OrganizationSalesRepAssignment, { organizationId: own, adminUserId: rep.id }),
+        em.create(OrganizationSalesRepAssignment, { organizationId: foreign, adminUserId: otherRep.id }),
+      ])
+      .flush();
+    const account = em.create(CustomerAccount, {
+      organizationId: own,
+      email: `213-chain-${stamp}@scope.local`,
+      passwordHash: 'x'.repeat(60),
+      firstName: '213',
+      lastName: 'own',
+    });
+    await em.persist(account).flush();
+    ownAccount = account.id;
+    ADMIN_COOKIES[REP_SESSION] = { adminUserId: rep.id };
+    await bindOrganizationToDefaultChannel(h, own);
+
+    const raise = async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/quote-requests',
+        cookies: PLATFORM,
+        payload: { organizationId: own, customerAccountId: ownAccount, items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2, agreedUnitPrice: 10 }] },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const { id } = (res.json() as { data: { id: string } }).data;
+      // A number no other text of a reply can contain by chance (a fresh database numbers from 1).
+      const businessId = `Q213-${randomUUID().slice(0, 8)}`;
+      await sql(`update "quote_requests" set "business_id" = ? where "id" = ?`, [businessId, id]);
+      return { id, businessId };
+    };
+    base = await raise();
+    derived = await raise();
+    await sql(`update "quote_requests" set "base_quote_request_id" = ?, "base_quote_on_share" = 'close' where "id" = ?`, [base.id, derived.id]);
+    await sql(
+      `insert into "quote_request_events" ("id","quote_request_id","event_type","payload","actor_admin_user_id","created_at")
+       values (?, ?, 'superseded', ?::jsonb, null, now())`,
+      [randomUUID(), base.id, JSON.stringify({ type: 'superseded', supersededByRfqId: derived.id })],
+    );
+    await sql(
+      `insert into "quote_request_events" ("id","quote_request_id","event_type","payload","created_at") values (?, ?, 'note-added', ?::jsonb, now())`,
+      [randomUUID(), derived.id, JSON.stringify({ type: 'note-added', note: 'x', baseRfqId: base.id, sourceRfqId: base.id })],
+    );
+  }, 120_000);
+
+  afterAll(async () => {
+    delete ADMIN_COOKIES[REP_SESSION];
+    await sql(`update "quote_requests" set "base_quote_request_id" = null where "id" = ?`, [derived.id]);
+    await teardownBackendServer(h);
+  });
+
+  const body = async (url: string, as: Record<string, string>) => {
+    const res = await h.app.inject({ method: 'GET', url, cookies: as });
+    expect(res.statusCode, `${url}: ${res.body}`).toBe(200);
+    return res.body;
+  };
+
+  const replies = async (subject: { id: string }, as: Record<string, string>) => ({
+    detail: await body(`/api/v1/admin/quote-requests/${subject.id}`, as),
+    history: await body(`/api/v1/admin/quote-requests/${subject.id}/history`, as),
+    list: await body('/api/v1/admin/quote-requests?pageSize=200', as),
+  });
+
+  function expectNoTrace(bodies: Record<string, string>, quote: { id: string; businessId: string }): void {
+    for (const [reply, text] of Object.entries(bodies)) {
+      for (const needle of [quote.id, quote.businessId, quote.id.slice(0, 8)]) {
+        expect(text.includes(needle), `${reply} holds ${needle}`).toBe(false);
+      }
+    }
+  }
+
+  it('the base out of reach: the derived quote’s replies hold the flag and nothing of the base', async () => {
+    await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [foreign, base.id]);
+    try {
+      const bodies = await replies(derived, REP);
+      expectNoTrace(bodies, base);
+      const detail = JSON.parse(bodies.detail) as { data: Record<string, unknown> };
+      expect(detail.data).toMatchObject({ baseQuote: null, baseQuoteOutOfReach: true, baseQuoteOnShare: null });
+      // Positive control: the platform administrator reaches both and is told the base.
+      const platform = await replies(derived, PLATFORM);
+      expect(platform.detail).toContain(base.id);
+      expect(platform.detail).toContain(base.businessId);
+      expect(platform.history).toContain(base.businessId);
+    } finally {
+      await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [own, base.id]);
+    }
+  });
+
+  it('the derived quote out of reach: the base’s replies hold the flag and nothing of it — no entry, no count', async () => {
+    await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [foreign, derived.id]);
+    try {
+      const bodies = await replies(base, REP);
+      expectNoTrace(bodies, derived);
+      const detail = JSON.parse(bodies.detail) as { data: Record<string, unknown> };
+      expect(detail.data).toMatchObject({ derivedQuotes: [], derivedQuotesOutOfReach: true });
+      const history = JSON.parse(bodies.history) as { data: { entries: Array<{ kind: string; relatedQuote?: unknown }> } };
+      expect(history.data.entries.map((entry) => entry.kind)).not.toContain('derived_quote_created');
+      expect(history.data.entries.find((entry) => entry.kind === 'superseded')?.relatedQuote).toBeNull();
+      // Positive control: the platform administrator is told the derived quote, by id and number.
+      const platform = await replies(base, PLATFORM);
+      for (const reply of ['detail', 'history'] as const) {
+        expect(platform[reply]).toContain(derived.id);
+        expect(platform[reply]).toContain(derived.businessId);
+      }
+    } finally {
+      await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [own, derived.id]);
+    }
+  });
+
+  it('both in reach: the representative is told both, each way', async () => {
+    const onBase = await replies(base, REP);
+    const onDerived = await replies(derived, REP);
+    expect(onBase.detail).toContain(derived.businessId);
+    expect(onBase.history).toContain(derived.businessId);
+    expect(onDerived.detail).toContain(base.businessId);
+  });
+});

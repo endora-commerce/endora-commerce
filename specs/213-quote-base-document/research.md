@@ -370,3 +370,11 @@ PR #2388 included). Spec id 213 is still free.
 - **T007's event type joins the entity with T012.** The migration widens `qre_event_type_check`; the
   `QuoteRequestEventType` member `superseded` is added where its readers (the history kinds, the customer
   projection) are, so that every exhaustive switch over it compiles in the same commit.
+- **T014 covers the detail, list, notification feed and count, and the refused-action bodies for a customer, and
+  the detail, history and list for an administrator.** Not yet covered by it: the PDF download (its bytes carry a
+  generation time, so a raw comparison needs a normaliser), the cart and checkout preview and the order detail
+  (each needs an Approved base and a placed order), the global search, and the audit-log half of R-04, which needs
+  the derivation's own writes (T018) and goes with T032.
+- **The derived-quote ids are read past the tenant filter**, by one statement on `quote_requests_base_idx`: an
+  administrator's entity manager is reach-filtered, so a derived quote out of reach was otherwise invisible to the
+  "a related quote exists" flag. No row of that read is shown; each still goes through the reader's rule.

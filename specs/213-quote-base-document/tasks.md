@@ -132,7 +132,7 @@ phase. Phase 12 starts after both.
   enter it; the projected entry and its date; the first visible entry of B names A; the projected entry is left out
   when A's closure names the same B. Include A shared **after** B. "May open" is T010's rule: cover a head-office
   contact, who keeps the ids and links, and an own-quotes-only contact, who gets none. (FR-021 – FR-023, FR-058)
-- [ ] T014 [Q] [PG] Leak tests, two files, rows inserted directly:
+- [x] T014 [Q] [PG] Leak tests, two files, rows inserted directly:
   `IT/quote_requests/base-quote-customer-visibility.test.ts` and
   `IT/quote_requests/base-quote-admin-visibility.test.ts`, over every reply listed in
   contracts/customer-api.md §5. Compare raw bodies. **Positive control**: the same search, on the same fixture with

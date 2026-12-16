@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { isUuidShape, type RelatedQuote, type RfqStatus } from '@endora-commerce/contracts';
-import { QuoteRequest } from '../entities/quote-request.entity.js';
+import type { QuoteRequest } from '../entities/quote-request.entity.js';
 
 /**
  * `specs/213-quote-base-document/` (research R-05, FR-014, FR-020 – FR-023) — the one place that
@@ -117,23 +117,33 @@ export async function readQuoteChainWith(
     readonly derivedRows: readonly QuoteRequest[];
   }
 > {
-  const derived = await em.find(QuoteRequest, { baseQuoteRequestId: rfq.id }, { orderBy: { createdAt: 'desc', id: 'desc' } });
+  // The ids of every derived quote, newest first, by `quote_requests_base_idx`. Read past the
+  // caller's tenant filter on purpose: only so that an administrator can be told that one exists
+  // out of reach. No row is shown from this read — each goes through the reader's own rule below.
+  const derivedIds = (
+    (await em
+      .getConnection()
+      .execute(
+        `select "id" from "quote_requests" where "base_quote_request_id" = ? order by "created_at" desc, "id" desc`,
+        [rfq.id],
+      )) as Array<{ id: string }>
+  ).map((row) => row.id);
   const baseId = rfq.baseQuoteRequestId ?? null;
-  const rows = await readableRows(em, reader, [baseId, ...derived.map((row) => row.id), ...also]);
+  const rows = await readableRows(em, reader, [baseId, ...derivedIds, ...also]);
   const readable = new Map([...rows].map(([id, row]) => [id, toRelatedQuote(row)]));
   const admin = reader.audience === 'admin';
   const baseQuote = baseId === null ? null : (readable.get(baseId) ?? null);
-  const derivedQuotes = derived.flatMap((row) => {
-    const seen = readable.get(row.id);
+  const derivedQuotes = derivedIds.flatMap((id) => {
+    const seen = readable.get(id);
     return seen ? [seen] : [];
   });
   return {
     baseQuote,
     baseQuoteOutOfReach: admin && baseId !== null && baseQuote === null,
     derivedQuotes,
-    derivedQuotesOutOfReach: admin && derivedQuotes.length < derived.length,
+    derivedQuotesOutOfReach: admin && derivedQuotes.length < derivedIds.length,
     readable,
     baseOrganizationId: baseId === null ? null : (rows.get(baseId)?.organizationId ?? null),
-    derivedRows: derived.filter((row) => rows.has(row.id)),
+    derivedRows: derivedIds.flatMap((id) => rows.get(id) ?? []),
   };
 }
