@@ -217,7 +217,8 @@ impersonation. The row counts every occurrence:
 |---|---|
 | `object_type`, `object_id` | `organization` and its id for an organization-pinned scope; `tenant_scope` and `system` otherwise |
 | `actor_admin_user_id`, `impersonated_customer_account_id` | the admin who caused the crossing, and the customer they acted for, when there is one |
-| `request_id`, `ip_address`, `user_agent` | set when every occurrence in the row came from one request |
+| `request_id` | set when every occurrence in the row came from one request |
+| `ip_address`, `user_agent` | set when every occurrence in the row came from one request and the crossing was not caused by a customer or by a request that identifies nobody: an administrator's request, also while impersonating, and an API key's keep them; a customer's session and an anonymous request leave both empty, as on every other audit-log entry |
 | `acted_at` | the first occurrence |
 | `state_after` | `scope`, `reason`, `organizationId`, `module`, `entryPoint`, `occurrences`, `firstAt`, `lastAt`, up to 20 `requestIds`, and `actor`: its kind and id plus `context`, the reason of the scope the caller was already in, such as `actor:anonymous` for an anonymous storefront request. The process-start row also carries `breakdown` (see below) |
 
