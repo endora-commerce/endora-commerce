@@ -86,6 +86,22 @@ add any language the seed does not ship.
 **Verify.** The storefront's first page render is in the expected language with no locale
 switch, and the Languages screen shows that language as default.
 
+### A3. The platform marker on the storefront
+
+**Why.** Every storefront page carries `<meta name="generator" content="Endora Commerce">` and every
+storefront response the header `X-Powered-By: Endora Commerce`, so technology-detection tools
+(Wappalyzer, BuiltWith and the like) recognise the shop. Neither carries a version number, and
+neither sends anything anywhere: the marker is only read from the public page by whoever visits it.
+Next.js's own `X-Powered-By: Next.js` header stays off.
+
+**Do (engineer).** The marker is on by default. If the client does not want the shop to name its
+platform, set `STOREFRONT_GENERATOR_MARKER=off` for the storefront build. `false`, `0` and `no`
+work too; any other value leaves it on. The build reads it, so changing it later means rebuilding
+the storefront.
+
+**Verify.** `curl -sI https://<storefront>/` shows `X-Powered-By: Endora Commerce`, and the home
+page's `<head>` has the generator tag, or neither if the marker was switched off.
+
 ---
 
 ## B. Environment and secrets

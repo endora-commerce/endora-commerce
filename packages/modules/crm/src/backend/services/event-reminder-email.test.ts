@@ -4,9 +4,9 @@ import { renderEmailHtml } from '@endora-commerce/email-components/render/render
 import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
 import type { TransactionalEmailSender, TransactionalEmailSendInput } from '@endora-commerce/contracts';
-import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { EVENT_REMINDER_DEFAULT, EVENT_REMINDER_EMAIL_CODE } from '../email-templates/event-reminder-defaults.js';
-import { createEventReminderEmail, reminderEmailLanguage, type EventReminderEmailInput } from './event-reminder-email.js';
+import { createEventReminderEmail, type EventReminderEmailInput } from './event-reminder-email.js';
 
 /**
  * The one e-mail this module sends: the reminder of an Event, to an
@@ -51,14 +51,51 @@ function sending(
   return { email, sent, log };
 }
 
-describe('reminderEmailLanguage', () => {
-  it('is Polish for a Polish preference and English for anything else — the two the defaults are written in', () => {
-    expect(reminderEmailLanguage('pl')).toBe('pl-PL');
-    expect(reminderEmailLanguage('pl-PL')).toBe('pl-PL');
-    expect(reminderEmailLanguage('en')).toBe('en-US');
+/**
+ * Issue #2457 — the reminder is written in the recipient's saved admin
+ * language whenever that language is enabled on the Languages screen, not
+ * only in English or Polish; no saved language, or one that is not enabled,
+ * is English.
+ */
+describe('the language of the reminder e-mail', () => {
+  let unregister: (() => void) | undefined;
+  afterEach(() => {
+    unregister?.();
+    unregister = undefined;
+  });
+
+  const languageFor = async (preferredLanguage: string | null): Promise<string | undefined> => {
+    const { email, sent } = sending({ status: 'sent' });
+    await email.send({ ...INPUT, preferredLanguage });
+    return sent[0]?.language;
+  };
+
+  it('is the admin language while it is enabled', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    expect(await languageFor('de')).toBe('de');
+    expect(await languageFor('pl')).toBe('pl');
+  });
+
+  it('is English for a language that is not enabled, and for no saved language', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
+    expect(await languageFor('de')).toBe('en');
     // No preference saved: the Admin UI renders from `preferredLanguage ?? 'en'`.
-    expect(reminderEmailLanguage(null)).toBe('en-US');
-    expect(reminderEmailLanguage('de')).toBe('en-US');
+    expect(await languageFor(null)).toBe('en');
+    expect(await languageFor('en')).toBe('en');
+  });
+
+  it('two administrators with different languages each get their own', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    const { email, sent } = sending({ status: 'sent' });
+    await email.send({ ...INPUT, to: 'ada@example.test', preferredLanguage: 'de' });
+    await email.send({ ...INPUT, to: 'olek@example.test', preferredLanguage: 'pl' });
+    expect(sent.map((message) => [message.to, message.language])).toEqual([
+      ['ada@example.test', 'de'],
+      ['olek@example.test', 'pl'],
+    ]);
+  });
+
+  it('ships its default content in English and Polish, which a German send falls back from', () => {
     expect(Object.keys(EVENT_REMINDER_DEFAULT.defaultSubject).sort()).toEqual(['en-US', 'pl-PL']);
     expect(Object.keys(EVENT_REMINDER_DEFAULT.defaultContent.languages).sort()).toEqual(['en-US', 'pl-PL']);
   });
@@ -73,7 +110,7 @@ describe('the event reminder e-mail', () => {
         code: EVENT_REMINDER_EMAIL_CODE,
         // An administrator is not a channel's customer: the platform-wide content.
         salesChannelId: null,
-        language: 'pl-PL',
+        language: 'pl',
         to: 'ada@example.test',
         messageId: `crm_event_reminder:${INPUT.eventId}:${INPUT.remindAt.getTime()}`,
         document: { type: 'crm_opportunity', id: INPUT.opportunityId },
