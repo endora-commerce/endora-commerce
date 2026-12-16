@@ -15,6 +15,8 @@ import { actionsOf, form, redirectOf } from './actions';
 let locale = 'en-US';
 let failure: Error | null = null;
 let couponResult: unknown = null;
+/** Issue #2615 — a one-click buy uses no cart, so its refusal usually lands on an empty one. */
+let emptyCart = false;
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'session',
@@ -34,7 +36,7 @@ const refuse = async (): Promise<never> => {
 };
 vi.mock('../../lib/api/cart', () => ({
   CART_UNAVAILABLE: 'cart-unavailable',
-  getCart: async () => ({ cart: basket() }),
+  getCart: async () => ({ cart: emptyCart ? { ...basket(), items: [], itemCount: 0 } : basket() }),
   getCartUpsells: async () => [],
   touchCart: async () => undefined,
   removeCartItem: refuse,
@@ -131,6 +133,7 @@ beforeEach(() => {
   revalidated.length = 0;
   updated = [];
   couponResult = null;
+  emptyCart = false;
 });
 
 describe('a crafted ?error= never reaches the cart page', () => {
@@ -188,6 +191,45 @@ describe('each known code reads in English and Polish', () => {
     const out = await text({ errorItem: 'l1', error: 'PRODUCT_BELOW_MINIMUM_QUANTITY', min: '10 pcs, call 555' });
     expect(out).not.toContain('call 555');
     expect(out).toContain('Below the minimum order quantity');
+  });
+});
+
+/**
+ * Issue #2615 — a failed one-click buy (and a failed first add to cart) redirects to
+ * `/cart?error=`, and the buyer's cart is then usually empty. The empty cart showed only
+ * "Your cart is empty", so the buyer was never told why no order was placed.
+ */
+describe('an empty cart reads ?error= too (issue #2615)', () => {
+  beforeEach(() => {
+    emptyCart = true;
+  });
+
+  it('a one-click refusal reads above the empty cart, in the page’s language', async () => {
+    const out = await text({ error: 'STOCK_UNAVAILABLE' });
+    expect(out).toContain(
+      'A product is not available in the quantity ordered. Reduce the quantity or remove the product from the order.',
+    );
+    expect(out).toContain('Your cart is empty');
+    locale = 'pl-PL';
+    expect(await text({ error: 'STOCK_UNAVAILABLE' })).toContain(
+      'Produkt nie jest dostępny w zamówionej ilości. Zmniejsz ilość albo usuń produkt z zamówienia.',
+    );
+  });
+
+  it('a refusal’s figures read as they do on a full cart', async () => {
+    const sp = { error: 'LIMIT_INSUFFICIENT', available: '99.50', total: '120.00', currency: 'EUR' };
+    expect(await text(sp)).toContain('The available credit limit (€99.50) does not cover this order (€120.00).');
+  });
+
+  it('a crafted ?error= still never reaches the page', async () => {
+    const out = await text({ error: 'QA 2615: dowolny tekst z linku' });
+    expect(out).not.toContain('QA 2615');
+    expect(out).toContain('Something went wrong with your cart. Please try again.');
+  });
+
+  it('no alert without ?error=', async () => {
+    const html = renderToString(<>{(await tree()) as React.ReactNode}</>);
+    expect(html).not.toContain('role="alert"');
   });
 });
 
