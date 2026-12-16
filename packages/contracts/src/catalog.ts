@@ -3987,6 +3987,27 @@ export interface CatalogGalleryPort {
     channelId: string | null,
     languageCode?: string | null,
   ): Promise<Map<string, CatalogBaseImage | null>>;
+  /**
+   * `specs/208-quote-line-editing/` (R-7) — the admin/listing thumbnail of each
+   * of a batch of products: the gallery's `thumbnail`, else its `base_image`,
+   * else its first item by position, else the first legacy `product_assets` row
+   * by position (the chain the catalogue's own listings use). Unlike
+   * {@link baseImageUrls} it falls back.
+   *
+   * The returned map holds **one entry per requested id**, as
+   * {@link baseImageUrls}: `null` where the product has no image or is gone.
+   * `channelId` and `languageCode` as {@link listForProducts}: an item hidden at
+   * that scope is never a candidate; `null` answers the global gallery.
+   *
+   * **No policy.** It answers for any id, whatever the caller may see, so a
+   * caller passes vetted ids only — never ids straight from a request body
+   * without its own visibility check.
+   */
+  primaryImageUrls(
+    productIds: readonly string[],
+    channelId: string | null,
+    languageCode?: string | null,
+  ): Promise<Map<string, string | null>>;
   create(
     productId: string,
     req: CreateGalleryItemRequest,

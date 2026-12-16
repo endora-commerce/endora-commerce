@@ -483,13 +483,13 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
 
 ### Phase 14 — Primary image port (US2). Needed by phase 17.
 
-- [ ] T031 [PG] [US2] Failing test `IT/catalog/gallery-primary-image-urls.test.ts`:
+- [x] T031 [PG] [US2] Failing test `IT/catalog/gallery-primary-image-urls.test.ts`:
   - precedence: the thumbnail label wins, then base_image, then the first by position, then legacy
     `product_assets`;
   - the map holds one entry per requested id, as `baseImageUrls`: `null` for a product without images and
     for an unknown id;
   - a `null` channel answers the global gallery.
-- [ ] T032 [US2] Add `primaryImageUrls` to `CatalogGalleryPort` (`CT/catalog.ts` L3914, beside
+- [x] T032 [US2] Add `primaryImageUrls` to `CatalogGalleryPort` (`CT/catalog.ts` L3914, beside
   `baseImageUrls`) and to its implementation `CAT/src/backend/services/gallery.service.ts` (the
   `galleryService` registration, `CAT/src/backend/index.ts` L1331), delegating to
   `CAT/src/backend/services/primary-asset-url.ts` `resolvePrimaryAssetUrls`.
