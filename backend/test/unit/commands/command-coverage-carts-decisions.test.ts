@@ -8,7 +8,8 @@ import {
 import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
 
 /**
- * Issue #2474 — the decisions taken on a `carts` cart as a whole are drained:
+ * Issue #2474 — the decisions taken on a `carts` cart as a whole, and its line
+ * writes, are drained:
  *
  * - `cartAdminService.reject` runs the `cart.admin_rejected` Command;
  * - `cartApprovalService.submitForApproval`, `approve` and `reject` run the
@@ -19,10 +20,19 @@ import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
  *   subscribers) is a system write with no operator and no Command in scope,
  *   and its row-writing call carries a `command-coverage-ignore` saying so.
  *
- * None of those units is ledgered or reported. The module's line writes
- * (`cart-service.ts`), the re-arm a line write stages (`reArmWithin`) and the
- * writer they share (`cart-audit-service.ts`) are drained separately, so they
- * are asserted here as still ledgered, and nothing else is.
+ * - `cartService.addItem`, `addItems` (one Command per line), `updateItem`,
+ *   `removeItem`, `mergeAnonymousIntoCustomer` and the restore of a rejected
+ *   basket's lines run the `cart.line_added`, `cart.line_qty_changed`,
+ *   `cart.line_removed`, `cart.cart_merged_from_anon` and
+ *   `cart.lines_restored_from_rejection` Commands, and the approval re-arm they
+ *   cause runs as the child Command `cart.approval_resubmission_required`;
+ *   `CartAuditService.record`, which only they called, is gone.
+ *
+ * None of those units is ledgered or reported. What stays ledgered is the
+ * hand-written re-arm (`reArmWithin`), which the coupon, the payer choice, the
+ * placement price refresh and the reorder seeding still stage on their own
+ * manager, and the writer it shares with the abandonment sweep and the cascade
+ * (`CartAuditService.recordWithin`) — and nothing else.
  */
 const MODULE_LAYOUT = await requireModuleLayout('[check-command-coverage]');
 const PREFIX = 'packages/modules/carts/';
@@ -36,12 +46,7 @@ const DRAINED = [
   `${SERVICES}/cart-approval-service.ts:reject`,
   `${SERVICES}/cart-approval-service.ts:releasePendingApprovals`,
   `${SERVICES}/cart-approval-service.ts:submitForApproval`,
-];
-
-const STILL_LEDGERED = [
-  `${SERVICES}/cart-approval-service.ts:reArmWithin`,
   `${SERVICES}/cart-audit-service.ts:record`,
-  `${SERVICES}/cart-audit-service.ts:recordWithin`,
   `${SERVICES}/cart-service.ts:#getOrCreateForCustomerOn`,
   `${SERVICES}/cart-service.ts:#recordLineAdded`,
   `${SERVICES}/cart-service.ts:#restoreRejectedLinesInto`,
@@ -52,7 +57,12 @@ const STILL_LEDGERED = [
   `${SERVICES}/cart-service.ts:updateItem`,
 ];
 
-describe('check:command-coverage — carts decisions drained (#2474)', () => {
+const STILL_LEDGERED = [
+  `${SERVICES}/cart-approval-service.ts:reArmWithin`,
+  `${SERVICES}/cart-audit-service.ts:recordWithin`,
+];
+
+describe('check:command-coverage — carts decisions and line writes drained (#2474)', () => {
   const sources = new Map(
     MODULE_LAYOUT.moduleWalkRoots.flatMap((root) =>
       collectScannedFiles(root)
@@ -68,13 +78,13 @@ describe('check:command-coverage — carts decisions drained (#2474)', () => {
     }
   });
 
-  it('holds no ledger entry for the drained units, and only the line writes otherwise', () => {
+  it('holds no ledger entry for the drained units, and only the hand-written re-arm and its writer otherwise', () => {
     const module = Object.keys(HAND_WRITTEN_AUDIT_TO_DRAIN).filter((key) => key.startsWith(PREFIX));
     expect(module.filter((key) => DRAINED.includes(key))).toEqual([]);
     expect(module.sort()).toEqual([...STILL_LEDGERED].sort());
   });
 
-  it('reports nothing in the module, and ledgers only the line writes', () => {
+  it('reports nothing in the module, and ledgers only the hand-written re-arm and its writer', () => {
     const verdict = judgeCommandCoverage(sources);
     expect(verdict.findings.map((f) => `${f.filePath}:${f.method} → ${f.kind}`)).toEqual([]);
     expect(verdict.ledgered.map((f) => `${f.filePath}:${f.method}`).sort()).toEqual([...STILL_LEDGERED].sort());
