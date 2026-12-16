@@ -47,6 +47,17 @@
  * write recorded with a null actor (issue #2474): there is nobody to attribute
  * a Command to, so the reason says so where the row is written.
  *
+ * And it is legitimate on **a refusal or access event with no data change
+ * beyond session or last-used bookkeeping, recorded where it is decided**
+ * (issue #2474) — a throttled or refused request, a blocked module operation,
+ * the end of an impersonation: there is no write for a Command to run, so the
+ * reason names where the refusal or the access is decided. A unit that also
+ * writes data does not qualify; its event row moves into a recorder of its own,
+ * which carries the marker, and the write's row is left to its Command.
+ *
+ * Those are the three kinds of row the marker documents. The
+ * `hand-written-audit` hint points here rather than repeating them.
+ *
  * The repository host ledgers the sites that predate the rule
  * (`HAND_WRITTEN_AUDIT_TO_DRAIN`); the package-scope host has no ledger and
  * judges strictly.
@@ -799,8 +810,9 @@ export function analyzeSource(filePath: string, source: string): CoverageFinding
           `${label(u.name)} writes an audit entry by hand` +
           (recorder === null ? '' : ` through ${label(recorder)}`) +
           ' — the Command Bus is the one writer of a write’s audit entry (Principle XIII, issue #1383). ' +
-          'Run the write as a Command; the rows that may take a command-coverage-ignore instead are ' +
-          'listed in the header of packages/cli/src/rules/command-coverage.ts',
+          'Run a write as a Command; the three kinds of row that may take a command-coverage-ignore ' +
+          'instead, none of them a write’s own entry, are listed in the header of ' +
+          'packages/cli/src/rules/command-coverage.ts',
       });
     }
   }

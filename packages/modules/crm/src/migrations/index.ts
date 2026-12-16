@@ -20,6 +20,7 @@ import { Migration20261028T143444CrmOpportunityReferenceKinds } from './20261028
 import { Migration20261109T163616CrmOpportunityValueChanges } from './20261109T163616_crm_opportunity_value_changes.js';
 import { Migration20261122T074243CrmOpportunityListSavedViews } from './20261122T074243_crm_opportunity_list_saved_views.js';
 import { Migration20261127T091624CrmOpportunityCommentCustomFieldValues } from './20261127T091624_crm_opportunity_comment_custom_field_values.js';
+import { Migration20261208T130308CrmQuoteLedMode } from './20261208T130308_crm_quote_led_mode.js';
 
 export const migrations = [
   Migration20261005T132439CrmInit,
@@ -32,6 +33,7 @@ export const migrations = [
   Migration20261109T163616CrmOpportunityValueChanges,
   Migration20261122T074243CrmOpportunityListSavedViews,
   Migration20261127T091624CrmOpportunityCommentCustomFieldValues,
+  Migration20261208T130308CrmQuoteLedMode,
 ];
 
 export {
@@ -45,4 +47,5 @@ export {
   Migration20261109T163616CrmOpportunityValueChanges,
   Migration20261122T074243CrmOpportunityListSavedViews,
   Migration20261127T091624CrmOpportunityCommentCustomFieldValues,
+  Migration20261208T130308CrmQuoteLedMode,
 };
