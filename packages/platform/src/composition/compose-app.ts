@@ -113,6 +113,7 @@ import {
   hookableActionsFrom,
   moduleDependencyClosureFrom,
   buyerSelfServiceActionsFrom,
+  keepNetworkDetailsObjectTypesFrom,
   buyerSelfServiceCallsFrom,
 } from '../kernel/lifecycle/command-hook-inputs.js';
 import { platformLogger } from '../kernel/logging.js';
@@ -459,7 +460,7 @@ export interface ComposeAppHandle {
    */
   resolvedModules: readonly RegisteredManifestEntry[];
   /**
-   * Drains the workers, disposes the container, then closes the Redis and ORM
+   * Drains the workers and the event bus, disposes the container, then closes the Redis and ORM
    * connections; call from a SIGTERM handler. Idempotent — a second call while
    * the first runs waits for the same shutdown.
    */
@@ -844,6 +845,9 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     middleware: commandMiddlewareRegistry,
     erasureGrants: erasureGrantRegistry,
     buyerSelfServiceGrants: buyerSelfServiceGrantRegistry,
+    // Issue #2574 — the object types whose entries keep their network columns
+    // in a request that identifies nobody, from the composed manifests.
+    keepNetworkDetailsObjectTypes: keepNetworkDetailsObjectTypesFrom(resolvedRegistry.map((entry) => entry.manifest)),
   });
 
   // `specs/192-organization-merge/` — the record merge: the registry every
@@ -1730,12 +1734,15 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     // so a job left to drain inside a container disposer could not reach a
     // port. `app.close()` has normally drained them already (the `preClose`
     // plugin in `modules`); this second drain covers a composition that never
-    // built a server. Then the modules' event-bus subscriptions go, then the
+    // built a server. Then the event bus stops starting dispatches and waits,
+    // bounded, for the handlers already running (issue #2500) — they resolve
+    // through the container too. Then the modules' event-bus subscriptions go, then the
     // container — whose disposers close what they own and must not resolve —
     // and all of it *before* the Redis sockets go. Idempotent: two shutdown
     // signals share one sequence.
     dispose: createCompositionDispose({
       workers: () => composedModules.workers(),
+      eventBus,
       unsubscribes: composedModules.sink.unsubscribes,
       container,
       afterContainer: async () => {

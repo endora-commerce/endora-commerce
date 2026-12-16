@@ -77,6 +77,9 @@ Storefront clients read the combined registry through:
 GET /api/v1/dictionary?locale=pl-PL
 ```
 
+A bare language code such as `pl` labels entries through the active language it
+prefixes, such as `pl-PL`, unless an active language has exactly that code.
+
 The response contains only entries that are active and visible on the
 storefront. It is cached in Redis when Redis is available. Admin writes and the
 operator cache-invalidation endpoint clear that registry cache.

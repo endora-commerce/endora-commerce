@@ -224,12 +224,14 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * Spec 206 (FR-014) — `_i18n` registers the enabled translation languages so
    * `normalise` answers in one. The ladder itself stays off this barrel; the
    * predicate a route applies to a `?language=` code is on it (WP-6: the
-   * palette and global search answer in every enabled language).
+   * palette and global search answer in every enabled language), and so is the
+   * language a message composed outside a request is worded in (issue #2457).
    */
   'i18n/request-language.js': [
     'registerTranslationLanguageProvider',
     'TranslationLanguageProvider',
     'isEnabledTranslationLanguage',
+    'messageLanguageOf',
   ],
   /** Rows 20 and 38. */
   'crypto/password-hasher.js': ['hashPassword', 'verifyPassword', 'verifyPasswordOrDummy'],
@@ -1014,11 +1016,14 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   'commands/hooks/registry.ts': ['CommandHookRegistry'],
   // `specs/189-command-middleware/` D-296.15 — `buyerSelfServiceCallsFrom`, the
   // callers' calls; `composeTestServer` and the backend helpers are its consumers.
+  // Issue #2574 — `keepNetworkDetailsObjectTypesFrom`, the list a root hands its
+  // `CommandBus`; `composeTestServer` is its consumer.
   'kernel/lifecycle/command-hook-inputs.ts': [
     'buyerSelfServiceActionsFrom',
     'buyerSelfServiceCallsFrom',
     'commandMiddlewareFrom',
     'hookableActionsFrom',
+    'keepNetworkDetailsObjectTypesFrom',
     'moduleDependencyClosureFrom',
   ],
   // `specs/189-command-middleware/` P1 — the command-middleware registry, beside

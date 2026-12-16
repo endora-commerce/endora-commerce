@@ -42,6 +42,7 @@ import { Migration20261210T083701I18nTranslationCatalogueSnapshots } from '@endo
 // ── admin_actions ───────────────────────────────────────────────────────────
 import { Migration20260507T142354AdminActionsInit } from '@endora-commerce/mod-admin-actions/migrations';
 import { Migration20261030T145645AdminActionsKeywordsKey } from '@endora-commerce/mod-admin-actions/migrations';
+import { Migration20261209T120000AdminActionsWhenSetting } from '@endora-commerce/mod-admin-actions/migrations';
 
 // ── admin_notifications ─────────────────────────────────────────────────────
 import { Migration20260611T140350AdminNotificationsInit } from '@endora-commerce/mod-admin-notifications/migrations';
@@ -175,6 +176,7 @@ import { Migration20261103T162518CoreAuditActorCustomerAccount } from '@endora-c
 import { Migration20261110T140633CoreSchemaExtensionsLedger } from '@endora-commerce/platform/migrations';
 import { Migration20261112T124348CoreCommandOutbox } from '@endora-commerce/platform/migrations';
 import { Migration20261125T082017CoreRecordMerges } from '@endora-commerce/platform/migrations';
+import { Migration20261210T155304CoreSettingsReferenceSource } from '@endora-commerce/platform/migrations';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 import { Migration20260721T011509CredentialsInit } from '@endora-commerce/mod-credentials/migrations';
@@ -196,6 +198,7 @@ import { Migration20261028T143444CrmOpportunityReferenceKinds } from '@endora-co
 import { Migration20261109T163616CrmOpportunityValueChanges } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261122T074243CrmOpportunityListSavedViews } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261127T091624CrmOpportunityCommentCustomFieldValues } from '@endora-commerce/mod-crm/migrations';
+import { Migration20261208T130308CrmQuoteLedMode } from '@endora-commerce/mod-crm/migrations';
 
 // ── currencies ──────────────────────────────────────────────────────────────
 import { Migration20261117T065542CurrenciesTable } from '@endora-commerce/mod-currencies/migrations';
@@ -243,6 +246,7 @@ import { Migration20261117T065601DictionariesDefaultCurrencyFk } from '@endora-c
 // ── document_templates ──────────────────────────────────────────────────────
 import { Migration20261017T071754DocumentTemplatesInit } from '@endora-commerce/mod-document-templates/migrations';
 import { Migration20261107T110328DocumentTemplatesInvoiceSeededLabels } from '@endora-commerce/mod-document-templates/migrations';
+import { Migration20261210T164537DocumentTemplatesQuoteLineDescriptionDetail } from '@endora-commerce/mod-document-templates/migrations';
 
 // ── email ───────────────────────────────────────────────────────────────────
 import { Migration20260817T070014EmailDeliveryRecord } from '@endora-commerce/mod-email/migrations';
@@ -454,6 +458,7 @@ import { Migration20261113T081826QuoteRequestsNotificationsRedesign } from '@end
 import { Migration20261117T120057QuoteRequestsRenumberResubmittedPlaceholders } from '@endora-commerce/mod-quote-requests/migrations';
 import { Migration20261124T131435QuoteRequestsQuoteRequestSharing } from '@endora-commerce/mod-quote-requests/migrations';
 import { Migration20261202T082402QuoteRequestsQuoteRequestParties } from '@endora-commerce/mod-quote-requests/migrations';
+import { Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators } from '@endora-commerce/mod-quote-requests/migrations';
 
 // ── related_payers ──────────────────────────────────────────────────────────
 import { Migration20261118T144820RelatedPayersLinksAndRequests } from '@endora-commerce/mod-related-payers/migrations';
@@ -523,6 +528,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── admin_actions ───────────────────────────────────────────────────────────
   migration('admin_actions', Migration20260507T142354AdminActionsInit),
   migration('admin_actions', Migration20261030T145645AdminActionsKeywordsKey),
+  migration('admin_actions', Migration20261209T120000AdminActionsWhenSetting),
 
   // ── admin_notifications ─────────────────────────────────────────────────────
   migration('admin_notifications', Migration20260611T140350AdminNotificationsInit),
@@ -656,6 +662,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('core', Migration20261110T140633CoreSchemaExtensionsLedger),
   migration('core', Migration20261112T124348CoreCommandOutbox),
   migration('core', Migration20261125T082017CoreRecordMerges),
+  migration('core', Migration20261210T155304CoreSettingsReferenceSource),
 
   // ── credentials ─────────────────────────────────────────────────────────────
   migration('credentials', Migration20260721T011509CredentialsInit),
@@ -677,6 +684,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('crm', Migration20261109T163616CrmOpportunityValueChanges),
   migration('crm', Migration20261122T074243CrmOpportunityListSavedViews),
   migration('crm', Migration20261127T091624CrmOpportunityCommentCustomFieldValues),
+  migration('crm', Migration20261208T130308CrmQuoteLedMode),
 
   // ── currencies ──────────────────────────────────────────────────────────────
   migration('currencies', Migration20261117T065542CurrenciesTable),
@@ -724,6 +732,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── document_templates ──────────────────────────────────────────────────────
   migration('document_templates', Migration20261017T071754DocumentTemplatesInit),
   migration('document_templates', Migration20261107T110328DocumentTemplatesInvoiceSeededLabels),
+  migration('document_templates', Migration20261210T164537DocumentTemplatesQuoteLineDescriptionDetail),
 
   // ── email ───────────────────────────────────────────────────────────────────
   migration('email', Migration20260817T070014EmailDeliveryRecord),
@@ -935,6 +944,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('quote_requests', Migration20261117T120057QuoteRequestsRenumberResubmittedPlaceholders),
   migration('quote_requests', Migration20261124T131435QuoteRequestsQuoteRequestSharing),
   migration('quote_requests', Migration20261202T082402QuoteRequestsQuoteRequestParties),
+  migration('quote_requests', Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators),
 
   // ── related_payers ──────────────────────────────────────────────────────────
   migration('related_payers', Migration20261118T144820RelatedPayersLinksAndRequests),

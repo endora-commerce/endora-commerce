@@ -3,6 +3,8 @@ import type { TransactionalEmailSendInput, TransactionalSendOutcome } from '@end
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { ReturnsNotificationDispatch, type DispatchDeps, type NotificationCase } from './dispatch.js';
 import type { AdminBell } from './admin-bell.js';
+import en from '../../../../i18n/en.json' with { type: 'json' };
+import pl from '../../../../i18n/pl.json' with { type: 'json' };
 
 /**
  * `specs/180-off-platform-complaints/` T016 (FR-A02, FR-A10, FR-A20, FR-A31, FR-A44,
@@ -85,6 +87,9 @@ function harness(
     },
     organizations: { findById: vi.fn(async () => ({ id: ORGANIZATION_ID, name: 'Acme' }) as never) },
     language: async () => 'pl-PL',
+    // Issue #2457 — the kind label from this module's own bundles.
+    bundle: async (key: string, language: string) =>
+      ((language === 'pl' ? pl : en) as Record<string, string>)[key] ?? `returns.${key}`,
     timeZone: async () => 'Europe/Warsaw',
     newCaseRecipients: async () => ({ recipients: ['a@shop.example', 'b@shop.example'], invalid: ['not-an-address'] }),
     bell,

@@ -6,9 +6,17 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 import { cliCommands } from '../../../../packages/modules/carts/src/manifest.js';
 
-import { CartAbandonmentWorker } from '../../../../packages/modules/carts/src/backend/services/cart-abandonment-worker.js';
+// **`dist`, not `src`** (issue #2501; the `Invoice` precedent in
+// `test/helpers/orders-neighbour-ports.ts`, D-160.6.1). This specifier
+// value-imports `carts`' `Cart` entity, and `CartAuditEntry` is
+// `@TransitivelyScoped('Cart', …)`, so a second, source-evaluated `Cart` class
+// beside the one the ORM registered out of `dist` is an ambiguity
+// `assertTransitiveParentsResolve` refuses at ORM init.
+import { CartAbandonmentWorker } from '../../../../packages/modules/carts/dist/backend/services/cart-abandonment-worker.js';
 
-import { CartAuditService } from '../../../../packages/modules/carts/src/backend/services/cart-audit-service.js';
+// **`dist`** — handed to a `dist` carts service in this file, whose constructor
+// type is the `dist` class (issue #2501).
+import { CartAuditService } from '../../../../packages/modules/carts/dist/backend/services/cart-audit-service.js';
 
 import { AuditLogService } from '@endora-commerce/platform/composition';
 

@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type {
   AdminNotificationRecordPort,
   AdminTenantScopePort,
@@ -89,6 +89,17 @@ export interface QuoteRequestsModuleOptions {
    * basket on. Absent: off.
    */
   resolveConsolidateLinesOnConversion?: (salesChannelId: string) => Promise<boolean>;
+  /**
+   * `specs/208-quote-line-editing/` (data-model §1.5) — reads
+   * `quote_requests.line_attribute_columns`, one global value: attribute keys in the chosen order.
+   * Absent: no columns.
+   */
+  resolveLineAttributeColumns?: () => Promise<string[]>;
+  /**
+   * `specs/208-quote-line-editing/` (data-model §1.5) — reads `quote_requests.kind_attribute`, one
+   * global value: an attribute key, `''` for none. Absent: no per-kind summary.
+   */
+  resolveKindAttribute?: () => Promise<string>;
   /** Reads the storefront-visibility flags from settings. */
   resolveBoolSetting: (key: 'show_add_to_quote_on_card' | 'show_add_to_quote_on_pdp') => Promise<boolean>;
   /**
@@ -114,8 +125,6 @@ export interface QuoteRequestsModuleOptions {
    * the 503 `MODULE_DISABLED` envelope through this resolver.
    */
   resolveTaxRate: (organizationId: string) => Promise<number>;
-  /** Feature 054 — audits RFQ lifecycle writes co-transactionally when provided. */
-  auditLog?: AuditPort;
   /** Feature 055 — validates + reads RFQ custom-field values on the admin edit path. */
   customFieldValues?: CustomFieldValuePort;
   /** Feature 157 — the admin list's custom-field filters. */
@@ -356,7 +365,6 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     businessId: businessIdGenerator,
     resolveTaxRate: options.resolveTaxRate,
     orgWideViewerRoleIds: orgWideViewers,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.log ? { log: options.log } : {}),
     // `specs/205-quote-conversion-line-consolidation/` — absent means off.
@@ -403,7 +411,6 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     customerAccounts: options.customerAccounts,
     organizations: options.organizations,
     adminUsers: options.adminUsers,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.customFieldListFilter ? { customFieldListFilter: options.customFieldListFilter } : {}),
     assigneeEligibility,

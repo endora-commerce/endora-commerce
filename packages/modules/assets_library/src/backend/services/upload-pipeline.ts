@@ -16,7 +16,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { fileTypeFromBuffer } from 'file-type';
 import { randomUUID } from 'node:crypto';
-import { Readable, Transform } from 'node:stream';
+import { pipeline, Readable, Transform } from 'node:stream';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 
 import { Asset } from '../entities/asset.entity.js';
@@ -248,7 +248,10 @@ export class UploadPipeline {
     // — MIME sniff via file-type/stream —
     // The library returns a wrapped stream we consume in place of the original;
     // the wrapper replays the head bytes so the adapter still gets the full file.
-    const { fileType, stream: sniffedStream } = await sniffMime(input.stream);
+    //
+    // A source that fails inside the head rejects right here with its own
+    // error; one that fails later is reported by `sourceError()` (below).
+    const { fileType, stream: sniffedStream, sourceError } = await sniffMime(input.stream);
     const sniffedMime = storedMimeFor(input, fileType?.mime);
 
     // Re-check allow-list using the *sniffed* MIME (defends against spoofed
@@ -281,19 +284,24 @@ export class UploadPipeline {
     const cap = usePolicyCap ? policyCapBytes : input.sizeCapBytes;
     let observedSize = 0;
     let capExceeded = false;
-    const countingStream = sniffedStream.pipe(
-      new Transform({
-        transform(chunk: Buffer, _enc, cb): void {
-          observedSize += chunk.length;
-          if (cap !== undefined && observedSize > cap) {
-            capExceeded = true;
-            cb(new SizeCapExceeded(`more than ${cap} bytes`));
-            return;
-          }
-          cb(null, chunk);
-        },
-      }),
-    );
+    const countingStream = new Transform({
+      transform(chunk: Buffer, _enc, cb): void {
+        observedSize += chunk.length;
+        if (cap !== undefined && observedSize > cap) {
+          capExceeded = true;
+          cb(new SizeCapExceeded(`more than ${cap} bytes`));
+          return;
+        }
+        cb(null, chunk);
+      },
+    });
+    // `pipeline`, not `.pipe` (issue #1423): an error on either side destroys
+    // the other with it, so a source failing after the sniff head fails the
+    // adapter's read instead of leaving it waiting for an end that never comes,
+    // and the source's error has a listener instead of being raised as
+    // uncaught. The outcome is read from `put` below; the callback only has to
+    // exist.
+    pipeline(sniffedStream, countingStream, () => undefined);
     // The cap can trip before the adapter attaches to the stream (the local
     // adapter creates its directory first). The error stays on the stream for
     // the adapter to read; this only keeps it from being reported as uncaught.
@@ -317,6 +325,10 @@ export class UploadPipeline {
             )
           : tooLarge(capMb, `File exceeds the ${capMb} MB a single storage request accepts.`);
       }
+      // The adapter failed because its input did: answer with the source's own
+      // error, exactly as a failure inside the sniff head does.
+      const failed = sourceError();
+      if (failed.failed) throw failed.error;
       throw storageUnavailable(err);
     }
 
@@ -411,9 +423,12 @@ export class UploadPipeline {
  * The 4100-byte head matches the longest prefix file-type's heuristics need
  * for any of its supported formats; bigger prefixes don't improve detection.
  */
-async function sniffMime(
-  source: NodeJS.ReadableStream,
-): Promise<{ fileType: { mime: string; ext: string } | undefined; stream: NodeJS.ReadableStream }> {
+async function sniffMime(source: NodeJS.ReadableStream): Promise<{
+  fileType: { mime: string; ext: string } | undefined;
+  stream: NodeJS.ReadableStream;
+  /** Whether the source failed while the replay was reading it, and with what. */
+  sourceError: () => { failed: false } | { failed: true; error: unknown };
+}> {
   const HEAD_BYTES = 4100;
   const headChunks: Buffer[] = [];
   let collected = 0;
@@ -444,11 +459,21 @@ async function sniffMime(
 
   // Replay: yield the head, then the leftover (if any), then drain the rest of
   // the iterator. We do not buffer beyond the head; the rest streams normally.
+  // A failure of the source is recorded here, where it is known to be the
+  // source's: once the replay is in a pipeline, a failure downstream destroys
+  // it too, so its `error` event alone cannot say which side failed.
+  let failure: { failed: false } | { failed: true; error: unknown } = { failed: false };
   async function* replay(): AsyncGenerator<Buffer> {
     if (head.length > 0) yield head;
     if (leftover && leftover.length > 0) yield leftover;
     while (true) {
-      const next = await iter.next();
+      let next: IteratorResult<Buffer | string>;
+      try {
+        next = await iter.next();
+      } catch (error) {
+        failure = { failed: true, error };
+        throw error;
+      }
       if (next.done) return;
       yield Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
     }
@@ -456,5 +481,6 @@ async function sniffMime(
   return {
     fileType: sniffed ? { mime: sniffed.mime, ext: sniffed.ext } : undefined,
     stream: Readable.from(replay()),
+    sourceError: () => failure,
   };
 }

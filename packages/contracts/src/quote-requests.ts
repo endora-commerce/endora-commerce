@@ -12,7 +12,9 @@ import {
   lineGroupKeySchema,
   lineGroupSchema,
   newLineGroupInputSchema,
+  QUOTE_SEPARATORS_MAX,
   refineLineGrouping,
+  separatorInputSchema,
 } from './line-groups.js';
 import { customFieldCarrySkipSchema, customFieldValuesSchema } from './custom-fields.js';
 import { fourDecimalUnitPrice } from './money-input.js';
@@ -60,6 +62,12 @@ export const quoteRequestItemSchema = z.object({
   desiredUnitPrice: z.number().finite().nullable(),
   agreedUnitPrice: z.number().finite().nullable(),
   lineNote: z.string().nullable(),
+  /**
+   * Spec 208 (FR-001, FR-002) — the representative's description of the line,
+   * separate from the customer's `lineNote`; `null` = none. Admin and customer
+   * replies; absent on a reply written before the feature.
+   */
+  lineDescription: z.string().nullable().optional(),
   lineCurrency: z.string().length(3),
   discountPercent: z.number().finite().min(0).max(100).nullable(),
   /**
@@ -116,6 +124,22 @@ export const quoteRequestItemSchema = z.object({
   position: z.number().int().nonnegative().default(0),
 });
 export type QuoteRequestItem = z.infer<typeof quoteRequestItemSchema>;
+
+/**
+ * Spec 208 (FR-020, research R-3) — a stored separator: a titled heading row
+ * before the `lineIndex`-th product line of its section (its group, `null` =
+ * ungrouped), several at one slot ordered by `ordinal`. It has no product,
+ * quantity, price or value. Place it with `interleaveSeparators`.
+ */
+export const quoteRequestSeparatorSchema = z.object({
+  id: uuidSchema,
+  /** Plain operator text, never translated. */
+  title: z.string(),
+  groupId: uuidSchema.nullable(),
+  lineIndex: z.number().int().nonnegative(),
+  ordinal: z.number().int().nonnegative(),
+});
+export type QuoteRequestSeparator = z.infer<typeof quoteRequestSeparatorSchema>;
 
 // ---------------------------------------------------------------------------
 // Events (history)
@@ -227,6 +251,13 @@ export const quoteRequestHistoryChangeSchema = z.discriminatedUnion('kind', [
     before: z.string().nullable(),
     after: z.string().nullable(),
   }),
+  // Spec 208 (FR-003) — the representative's description, distinct from the customer's note.
+  z.object({
+    kind: z.literal('line_description'),
+    line: quoteRequestHistoryLineRefSchema,
+    before: z.string().nullable(),
+    after: z.string().nullable(),
+  }),
   z.object({
     kind: z.literal('header_note'),
     before: z.string().nullable(),
@@ -268,6 +299,29 @@ export const quoteRequestHistoryChangeSchema = z.discriminatedUnion('kind', [
   }),
   /** Lines or groups reordered with no other change explaining it; at most once per entry. */
   z.object({ kind: z.literal('line_order') }),
+  // Spec 208 (FR-022) — separators as recorded in the revision snapshots,
+  // paired by id; a move inside its section is a `line_order`. Group names are
+  // as recorded, `null` = ungrouped.
+  z.object({
+    kind: z.literal('separator_added'),
+    separator: z.object({ id: uuidSchema, title: z.string() }),
+  }),
+  z.object({
+    kind: z.literal('separator_removed'),
+    separator: z.object({ id: uuidSchema, title: z.string() }),
+  }),
+  z.object({
+    kind: z.literal('separator_renamed'),
+    separatorId: uuidSchema,
+    before: z.string(),
+    after: z.string(),
+  }),
+  z.object({
+    kind: z.literal('separator_group'),
+    separator: z.object({ id: uuidSchema, title: z.string() }),
+    before: z.string().nullable(),
+    after: z.string().nullable(),
+  }),
 ]);
 export type QuoteRequestHistoryChange = z.infer<typeof quoteRequestHistoryChangeSchema>;
 
@@ -662,6 +716,12 @@ export const quoteRequestSchema = z.object({
   itemGroups: z.array(lineGroupSchema).default([]),
   /** In display order: each group's lines in order, then the ungrouped lines. */
   items: z.array(quoteRequestItemSchema),
+  /**
+   * Spec 208 — the quote's separators in display order (group, `lineIndex`,
+   * `ordinal`). Admin replies: every separator. Customer replies: those of a
+   * section holding a product line only (FR-023). Absent on an older backend.
+   */
+  separators: z.array(quoteRequestSeparatorSchema).optional(),
   events: z.array(quoteRequestEventSchema),
   comparisonAgainstLastSeen: rfqComparisonAgainstLastSeenSchema.nullable(),
   submittedAt: isoDateTimeSchema.nullable(),
@@ -983,6 +1043,9 @@ export type ResubmitQuoteRequest = z.infer<typeof resubmitQuoteRequestSchema>;
 // Admin-facing request schemas
 // ---------------------------------------------------------------------------
 
+/** Spec 208 (FR-001) — the longest representative description of a line. */
+export const QUOTE_LINE_DESCRIPTION_MAX = 2000;
+
 export const adminCreateQuoteRequestLineSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema.optional(),
@@ -994,6 +1057,8 @@ export const adminCreateQuoteRequestLineSchema = z.object({
    */
   agreedUnitPrice: fourDecimalUnitPrice(z.number().finite().nonnegative()).nullable().optional(),
   lineNote: z.string().max(2000).optional(),
+  /** Spec 208 (FR-001) — the representative's description; trimmed by the service, `''` = none. */
+  lineDescription: z.string().trim().max(QUOTE_LINE_DESCRIPTION_MAX).nullable().optional(),
   /** Feature 159 — the `groups[].key` this line belongs to; absent or `null` = ungrouped. */
   groupKey: lineGroupKeySchema.nullable().optional(),
 });
@@ -1031,6 +1096,11 @@ export const adminCreateQuoteRequestSchema = z
     /** In display order: each group's lines, then the ungrouped lines. */
     items: z.array(adminCreateQuoteRequestLineSchema).min(1).max(REQUEST_LINE_ITEMS_MAX),
     /**
+     * Spec 208 (FR-020) — the new quote's separators; `groupKey` names one of
+     * this body's `groups`. Never counted as a line.
+     */
+    separators: z.array(separatorInputSchema).max(QUOTE_SEPARATORS_MAX).optional(),
+    /**
      * `specs/192-quote-request-draft-share/` — the validity days, counted from
      * the share: absent = the `quote_requests.default_validity_days` setting;
      * `null` or `0` = no deadline.
@@ -1058,7 +1128,8 @@ export const adminCreateQuoteRequestSchema = z
      */
     customFieldValues: customFieldValuesSchema.optional(),
   })
-  .superRefine((body, ctx) => refineLineGrouping(ctx, body));
+  // A new quote has no stored group, so a separator's `groupKey` must name one of the body's.
+  .superRefine((body, ctx) => refineLineGrouping(ctx, { ...body, groups: body.groups ?? [] }));
 export type AdminCreateQuoteRequest = z.infer<typeof adminCreateQuoteRequestSchema>;
 
 /**
@@ -1226,6 +1297,11 @@ export const adminPatchQuoteRequestLineSchema = z.object({
   quantity: lineQuantitySchema,
   agreedUnitPrice: fourDecimalUnitPrice(z.number().finite().nonnegative()).nullable().optional(),
   lineNote: z.string().max(2000).nullable().optional(),
+  /**
+   * Spec 208 (FR-001) — the representative's description: absent keeps the
+   * stored one (a split line takes its source's), `null` or `''` clears it.
+   */
+  lineDescription: z.string().trim().max(QUOTE_LINE_DESCRIPTION_MAX).nullable().optional(),
   /** Feature 159 — the `groups[].key` this line belongs to; `null` = ungrouped. */
   groupKey: lineGroupKeySchema.nullable().optional(),
   /**
@@ -1250,6 +1326,13 @@ export const adminPatchQuoteRequestSchema = z
     groups: z.array(lineGroupInputSchema).optional(),
     /** In display order: each group's lines, then the ungrouped lines. */
     items: z.array(adminPatchQuoteRequestLineSchema).min(1).max(REQUEST_LINE_ITEMS_MAX).optional(),
+    /**
+     * Spec 208 (FR-020, research R-3) — requires `items`. Present: replaces the
+     * quote's separators (an `id` keeps one, a stored one left out is deleted).
+     * Absent: every stored separator is kept and stays before the line it
+     * preceded.
+     */
+    separators: z.array(separatorInputSchema).max(QUOTE_SEPARATORS_MAX).optional(),
     /**
      * `specs/192-quote-request-draft-share/`: `0` or `null` = no deadline,
      * `N` = N days. Unshared quote: the days are applied at the share. Shared
@@ -1447,6 +1530,17 @@ export interface QuoteRequestRecord {
   payerOrganizationId: string | null;
   /** When the payer was fixed (the share, or the first operator response); `null` = still open. */
   payerFixedAt: Date | null;
+  /**
+   * `specs/209-quote-led-crm/` — when an operator shared this quote (192); `null` for a
+   * customer request or an unshared draft. Optional on the type so a test double still
+   * compiles; always filled by `quote_requests`.
+   */
+  sharedAt?: Date | null;
+  /**
+   * `specs/209-quote-led-crm/` — who cancelled it, from the cancellation's history entry;
+   * `null` while not cancelled. Optional on the type; always filled by `quote_requests`.
+   */
+  canceledBy?: 'customer' | 'admin' | null;
   /** The document currency (ISO 4217), decided at creation and never changed. */
   currency: string;
   version: number;
@@ -1905,6 +1999,91 @@ export const QUOTE_REQUEST_WEBHOOK_EVENT_SCHEMAS = {
 } as const;
 
 // ---------------------------------------------------------------------------
+// In-process quote events for quote-led CRM (`specs/209-quote-led-crm/`
+// contracts/events-and-ports.md §1, §1a)
+// ---------------------------------------------------------------------------
+//
+// Each is emitted through its Command's `event:` property, so the bus
+// dispatches it after the commit and drops it on rollback. None is offered to
+// outbound webhooks (FR-052): ids and dates only, and a consumer re-reads the
+// record through `quoteRequestReadPort`. Adding a field later is a reviewed
+// change; removing one is a `.v2` event.
+
+const quoteRequestDomainEventEnvelopeShape = {
+  eventId: z.string().min(1),
+  occurredAt: isoDateTimeSchema,
+};
+
+/** An operator shared an unshared quote (*Share*, *Create and share*). */
+export const RFQ_SHARED_EVENT = 'rfq.shared.v1' as const;
+
+/** Payload of `rfq.shared.v1`. */
+export const RfqSharedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    rfqId: uuidSchema,
+    organizationId: uuidSchema,
+    /** The sharing administrator; `null` only if a future system path shares. */
+    sharedByAdminUserId: uuidSchema.nullable(),
+    sharedAt: isoDateTimeSchema,
+    expiresAt: isoDateTimeSchema.nullable(),
+    currentRevisionNumber: z.number().int().min(1),
+  })
+  .strict();
+export type RfqSharedEvent = z.infer<typeof RfqSharedEventV1Schema>;
+
+/** The contact, the branch or the payer of a quote changed (`change_parties`, `fill_parties`). */
+export const RFQ_PARTIES_CHANGED_EVENT = 'rfq.parties_changed.v1' as const;
+
+/** Payload of `rfq.parties_changed.v1`. */
+export const RfqPartiesChangedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    rfqId: uuidSchema,
+    /** After the change. */
+    organizationId: uuidSchema,
+    /** Equal to `organizationId` when the branch did not change. */
+    previousOrganizationId: uuidSchema,
+    changed: z.array(z.enum(['contact', 'branch', 'payer'])).min(1),
+  })
+  .strict();
+export type RfqPartiesChangedEvent = z.infer<typeof RfqPartiesChangedEventV1Schema>;
+
+/** A quote's assigned operator changed (`quote_request.assign`, also as a child of a buyer create). */
+export const RFQ_ASSIGNED_EVENT = 'rfq.assigned.v1' as const;
+
+/** Payload of `rfq.assigned.v1`. */
+export const RfqAssignedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    rfqId: uuidSchema,
+    organizationId: uuidSchema,
+    assignedAdminUserId: uuidSchema.nullable(),
+    previousAdminUserId: uuidSchema.nullable(),
+  })
+  .strict();
+export type RfqAssignedEvent = z.infer<typeof RfqAssignedEventV1Schema>;
+
+/**
+ * A customer submitted a quote again (*Submit again*): a new request. `rfq.created.v1` is
+ * still not emitted for it.
+ */
+export const RFQ_RESUBMITTED_EVENT = 'rfq.resubmitted.v1' as const;
+
+/** Payload of `rfq.resubmitted.v1`. */
+export const RfqResubmittedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    /** The new request. */
+    rfqId: uuidSchema,
+    /** The one submitted again from. */
+    sourceRfqId: uuidSchema,
+    organizationId: uuidSchema,
+  })
+  .strict();
+export type RfqResubmittedEvent = z.infer<typeof RfqResubmittedEventV1Schema>;
+
+// ---------------------------------------------------------------------------
 // Feature 153 — the quote PDF (`specs/153-quote-request-pdf-template/`)
 // ---------------------------------------------------------------------------
 
@@ -1979,6 +2158,11 @@ export const quoteRequestDocumentDataSchema = z.object({
   details: z.array(z.object({ label: z.string(), value: z.string() })),
   /** Feature 159 — the groups holding at least one line, in display order. */
   groups: z.array(lineGroupSchema).default([]),
+  /**
+   * Spec 208 (FR-023) — the separators of the sections holding a line, in
+   * display order; `lineIndex` counts the lines of their section.
+   */
+  separators: z.array(quoteRequestSeparatorSchema).default([]),
   /** In display order. */
   lines: z.array(
     z.object({
@@ -1996,6 +2180,8 @@ export const quoteRequestDocumentDataSchema = z.object({
       referenceCurrency: z.string().nullable(),
       lineCurrency: z.string(),
       lineNote: z.string().nullable(),
+      /** Spec 208 (FR-002) — the representative's description; `null` = none. */
+      lineDescription: z.string().nullable().default(null),
       /** Attribute code → display text in the export language. */
       attributes: z.record(z.string(), z.string()),
       /** Feature 159 — the line's group (`groups[].id`), `null` = ungrouped. */

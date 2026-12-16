@@ -17,14 +17,14 @@ import type {
   TranslateOptions,
 } from '@endora-commerce/contracts';
 import {
-  LANGUAGE_FALLBACK,
-  SUPPORTED_LANGUAGES,
+  pickOperatorText,
   storefrontPagePathFor,
-  type SupportedLanguage,
+  translationLanguageOf,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import {
   configuredAdminBaseUrl,
+  messageLanguageOf,
   rethrowIfModuleDisabled,
   type SalesChannelResolutionPort,
 } from '@endora-commerce/platform/kernel';
@@ -182,14 +182,14 @@ export function pushOutcomeStatus(outcome: CustomerPushOutcome): DeliveryOutcome
 }
 
 /**
- * The bundle a push is rendered from: the channel's default language reduced
- * to its primary subtag, bounded to the bundles the platform ships, English
- * otherwise. A push is rendered once, on the device, so it is sent as a
- * sentence (`specs/conventions/module-i18n.md`, translation-boundary case 1).
+ * The language a push is rendered in: the channel's default language reduced
+ * to its primary subtag when that is an enabled translation language, English
+ * otherwise (issue #2457). A push is rendered once, on the device, so it is
+ * sent as a sentence (`specs/conventions/module-i18n.md`, translation-boundary
+ * case 1).
  */
-export function pushLanguage(channelLanguage: string | null | undefined): SupportedLanguage {
-  const primary = (channelLanguage ?? '').trim().toLowerCase().split(/[-_]/)[0] ?? '';
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(primary) ? (primary as SupportedLanguage) : LANGUAGE_FALLBACK;
+export function pushLanguage(channelLanguage: string | null | undefined): TranslationLanguage {
+  return messageLanguageOf(channelLanguage?.trim());
 }
 
 /** The sender's answer as a closing status (matrix §4). A thrown send is a failed attempt, not an answer. */
@@ -278,16 +278,16 @@ export function operatorEmailLanguage(preferredLanguage: string | null): 'en-US'
   return primary === 'pl' ? 'pl-PL' : 'en-US';
 }
 
-/** A channel's name in `language`, falling back through its primary subtag and its default language. */
+/**
+ * A channel's name in the e-mail's `language`, in the operator-text order (issue
+ * #2457, `pickOperatorText`): the exact tag, then a name of the same primary
+ * language, then the name in the channel's default language, then the English
+ * name, then the code — never a name in a third language. A language that is not
+ * enabled is read as English, the language the e-mail's body is then sent in.
+ */
 function channelName(channel: Pick<SalesChannel, 'name' | 'defaultLanguage' | 'code'>, language: string): string {
-  const primary = language.split('-', 1)[0]?.toLowerCase();
-  return (
-    channel.name[language] ??
-    Object.entries(channel.name).find(([tag]) => tag.split('-', 1)[0]?.toLowerCase() === primary)?.[1] ??
-    channel.name[channel.defaultLanguage] ??
-    Object.values(channel.name)[0] ??
-    channel.code
-  );
+  const reader = messageLanguageOf(language) === translationLanguageOf(language) ? language : 'en';
+  return pickOperatorText(channel.name, reader, channel.name[channel.defaultLanguage]).trim() || channel.code;
 }
 
 export function createChannelAdapters(deps: ChannelAdapterDeps): Record<DeliveredChannel, ChannelAdapter> {

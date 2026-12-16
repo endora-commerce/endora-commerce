@@ -73,9 +73,12 @@ describe('CartAuditService — dual-landing audit writer', () => {
     const platformRows = await em.find(AuditLogEntry, { objectType: 'cart', objectId: cart.id });
     expect(platformRows).toHaveLength(1);
     expect(platformRows[0]?.action).toBe('cart.line_added');
-    expect(platformRows[0]?.impersonatedCustomerAccountId).toBe(
+    // Issue #2502 — with no ambient buyer context, a customer actor is the
+    // entry's actor, never an impersonated customer.
+    expect(platformRows[0]?.actorCustomerAccountId).toBe(
       '00000000-0000-4000-8000-000000000c11',
     );
+    expect(platformRows[0]?.impersonatedCustomerAccountId ?? null).toBeNull();
     expect(platformRows[0]?.actorAdminUserId ?? null).toBeNull();
   });
 
@@ -127,6 +130,7 @@ describe('CartAuditService — dual-landing audit writer', () => {
       objectId: cart.id,
     });
     expect(platformRow.actorAdminUserId ?? null).toBeNull();
+    expect(platformRow.actorCustomerAccountId ?? null).toBeNull();
     expect(platformRow.impersonatedCustomerAccountId ?? null).toBeNull();
     expect(platformRow.action).toBe('cart.abandonment_swept');
   });

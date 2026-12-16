@@ -45,6 +45,9 @@ export interface QuoteDocumentTexts {
     readonly siteValue: string;
     readonly packaging: string;
     readonly lineNote: string;
+    /** Spec 208 — a sample line's description and the sample's separator. */
+    readonly lineDescription: string;
+    readonly separator: string;
     /** Feature 159 — the sample's two line groups. */
     readonly groupFasteners: string;
     readonly groupMounting: string;
@@ -73,6 +76,7 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
       lineVat: 'VAT',
       lineGross: 'Gross value',
       lineNote: 'Line note',
+      lineDescription: 'Description',
       productUrl: 'Product page URL',
     },
     groups: { line: 'Line', pricing: 'Pricing', product: 'Product attributes' },
@@ -113,6 +117,8 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
       siteValue: 'Main warehouse',
       packaging: 'Box of 100',
       lineNote: 'Cut to 0.5 m',
+      lineDescription: 'Zinc-plated, class 8.8',
+      separator: 'Ground floor',
       groupFasteners: 'Fasteners',
       groupMounting: 'Mounting',
     },
@@ -138,6 +144,7 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
       lineVat: 'VAT',
       lineGross: 'Wartość brutto',
       lineNote: 'Uwagi do pozycji',
+      lineDescription: 'Opis',
       productUrl: 'Adres strony produktu',
     },
     groups: { line: 'Pozycja', pricing: 'Ceny', product: 'Atrybuty produktu' },
@@ -178,6 +185,8 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
       siteValue: 'Magazyn główny',
       packaging: 'Karton 100 szt.',
       lineNote: 'Cięte na 0,5 m',
+      lineDescription: 'Ocynkowane, klasa 8.8',
+      separator: 'Parter',
       groupFasteners: 'Elementy złączne',
       groupMounting: 'Montaż',
     },

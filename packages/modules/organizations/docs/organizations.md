@@ -1813,8 +1813,9 @@ field (`organization_admin` / `regular_user`) any more.
   Blocked administrators do not count.
 - **Invitations.** An invitation names a role of the organization — its Member
   role when the request names none; a role of another organization is `404`.
-  The invitation e-mail shows the role's label in the e-mail's language (a
-  custom role's own name). The pending list leaves out accepted, revoked and
+  The invitation e-mail shows the role's label in the e-mail's language — the
+  system-default sales channel's default language while its primary language is
+  enabled on the Languages screen, else English (a custom role's own name). The pending list leaves out accepted, revoked and
   expired invitations.
 - **Invitations to an address already in use.** An address that belongs to a
   member of this organization is refused `409 EMAIL_ALREADY_IN_ORGANIZATION`, as
@@ -1861,7 +1862,7 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 
 | Tab | What it holds |
 | --- | --- |
-| **Overview** | Moderation (the status and the actions it allows), the registered address, the hierarchy, custom fields |
+| **Overview** | Moderation (the status and the actions it allows), the panels other modules add under it, the registered address, the hierarchy, custom fields |
 | **Members & roles** | The members, **Add member**, and the roles |
 | **Commerce** | Sales channels, order-confirmation e-mails, restrictions, fulfilment strategy, the price books that apply, and the panels other modules add (price display mode, ordering defaults, payers, price negotiation) |
 | **Tax** | The tax ID and VAT status with **Change tax ID…**, **Change VAT status…** or, for a personal organization, **Convert to company…**; then VAT validation |
@@ -1871,6 +1872,13 @@ For module authors: the Commerce tab's panels are the admin zone `organization.d
 the Sales tab's are `organization.detail.sales`, which hands a contribution `{ organizationId }`
 and no save session — the Sales tab is not part of the screen's one Save. Contributions to
 `organization.detail.after` keep working unchanged.
+
+The Overview tab has a zone of its own, `organization.detail.overview`, directly under the
+moderation panel. It hands a contribution `{ organizationId, saveSession, status }`: `status` is
+the organization's current status, so a panel can show itself only while the organization is
+`pending_verification`, and after a moderation decision it receives the new status. A panel that
+edits something joins the screen's one Save through `saveSession`, and its unsaved changes mark
+the Overview tab. Without a contribution the tab looks as it does without the zone.
 
 Other modules may also add whole tabs to this screen, after **Sales**, through the record-tab
 zone `organization.detail.tabs`, which hands a contribution `{ organizationId, saveSession }`: a

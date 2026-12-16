@@ -869,6 +869,8 @@ export const ERROR_CODES = {
   ASSET_UPLOAD_NO_FILE: 'ASSET_UPLOAD_NO_FILE',
   ASSET_UPLOAD_TYPE_NOT_ALLOWED: 'ASSET_UPLOAD_TYPE_NOT_ALLOWED',
   ASSET_UPLOAD_TOO_LARGE: 'ASSET_UPLOAD_TOO_LARGE',
+  // Issue #1423 — the request body broke off inside the file part.
+  ASSET_UPLOAD_INCOMPLETE: 'ASSET_UPLOAD_INCOMPLETE',
   ASSET_STORAGE_UNAVAILABLE: 'ASSET_STORAGE_UNAVAILABLE',
   ASSET_STORAGE_MISCONFIGURED: 'ASSET_STORAGE_MISCONFIGURED',
   ASSET_LEGACY_LOCATOR_CANNOT_HARDEN: 'ASSET_LEGACY_LOCATOR_CANNOT_HARDEN',
@@ -1500,6 +1502,18 @@ export const ERROR_CODES = {
   CRM_SAVED_VIEW_NAME_TAKEN: 'CRM_SAVED_VIEW_NAME_TAKEN',
   /** A message on an Opportunity cannot be edited or deleted once sent. */
   CRM_MESSAGE_IMMUTABLE: 'CRM_MESSAGE_IMMUTABLE',
+  /**
+   * 409 — `specs/209-quote-led-crm/`: quote-led mode is off, or `quote_requests` is absent
+   * (`details.reason = 'quote_requests_absent'`), so the quote trigger mapping is not offered.
+   */
+  CRM_QUOTE_LED_OFF: 'CRM_QUOTE_LED_OFF',
+  /**
+   * 409 — `specs/209-quote-led-crm/` research R-10: quote-led mode manages this; `details.code`
+   * names the act (`create`, `link`, `owner`, `value`, `managed_field`, `closing_stage`, `delete`).
+   */
+  CRM_QUOTE_LED_MANAGED: 'CRM_QUOTE_LED_MANAGED',
+  /** 409 — the stage is the target of a quote trigger mapping; unmap it first (`details.triggerCodes`). */
+  CRM_STATUS_IN_TRIGGER_MAPPING: 'CRM_STATUS_IN_TRIGGER_MAPPING',
 
   // Tasks (`specs/163-projects-and-tasks/`, `contracts/admin-api.md` §1) — the
   // spellings of `TASKS_ERROR_CODES`. Each is declared by the `tasks` module's

@@ -41,8 +41,9 @@ import type { QuoteRequest } from '../entities/quote-request.entity.js';
  * What may not be inside is what cannot be taken back: an event announced on
  * the bus, and the delivery kick. Both are the caller's, after this returns.
  *
- * (The customer's own draft edit, `RfqService.patchDraft`, notifies nobody and
- * still appends its revision and history entry after the lock.)
+ * (The customer's own draft edit, the Command `quote_request.patch_draft`,
+ * notifies nobody, and `RfqService.patchDraft` still appends its revision and
+ * history entry after the Command commits.)
  */
 export async function underRowLock<T>(
   em: EntityManager,
@@ -61,7 +62,7 @@ export async function underRowLock<T>(
  * the row `for update` and refuse with `VERSION_CONFLICT` when its `version`
  * is no longer the one `rfq` was read at.
  */
-export async function lockUnchangedRow(em: EntityManager, rfq: QuoteRequest): Promise<void> {
+export async function lockUnchangedRow(em: EntityManager, rfq: Pick<QuoteRequest, 'id' | 'version'>): Promise<void> {
   const rows = await em.execute<Array<{ version: number | string }>>(
     `select "version" from "quote_requests" where "id" = ? for update`,
     [rfq.id],

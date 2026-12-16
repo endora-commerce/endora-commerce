@@ -19,6 +19,7 @@ import {
   CardContent,
   Checkbox,
   ColorPicker,
+  DateInput,
   FormField,
   HelpTip,
   Input,
@@ -563,7 +564,7 @@ export function ProjectCreate(): ReactNode {
               error={p.error}
             >
               {(control): ReactNode => (
-                <Input {...control} type="date" value={startOn} onChange={(event): void => p.onChange(event.target.value)} />
+                <DateInput {...control} value={startOn} onChange={(picked): void => p.onChange(picked)} />
               )}
             </FormField>
           </div>

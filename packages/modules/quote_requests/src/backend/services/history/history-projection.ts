@@ -30,7 +30,7 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { QuoteRequestEventType } from '../../entities/quote-request-event.entity.js';
-import type { QuoteRequestRevisionLine } from '../../entities/quote-request-revision.entity.js';
+import type { QuoteRequestRevisionLine, QuoteRequestRevisionSeparator } from '../../entities/quote-request-revision.entity.js';
 import { AUTOMATIC_ADMIN_CREATION_NOTE } from './constants.js';
 import { historyDiff } from './history-diff.js';
 import { compareDeliveries } from './history-deliveries.js';
@@ -54,6 +54,8 @@ export interface HistoryRevisionInput {
   previousRevisionId: string | null;
   headerNoteSnapshot: string | null;
   itemsSnapshot: QuoteRequestRevisionLine[];
+  /** Spec 208 — `null` or absent = recorded before separators existed. */
+  separatorsSnapshot?: QuoteRequestRevisionSeparator[] | null;
 }
 
 export interface AdminActorName {
@@ -448,8 +450,16 @@ function changesOf(event: HistoryEventInput, ctx: ProjectionContext): QuoteReque
     if (previous) {
       changes.push(
         ...historyDiff(
-          { headerNote: previous.headerNoteSnapshot ?? null, items: previous.itemsSnapshot ?? [] },
-          { headerNote: revision.headerNoteSnapshot ?? null, items: revision.itemsSnapshot ?? [] },
+          {
+            headerNote: previous.headerNoteSnapshot ?? null,
+            items: previous.itemsSnapshot ?? [],
+            separators: previous.separatorsSnapshot ?? null,
+          },
+          {
+            headerNote: revision.headerNoteSnapshot ?? null,
+            items: revision.itemsSnapshot ?? [],
+            separators: revision.separatorsSnapshot ?? null,
+          },
           ctx.directory.variantLabels,
         ),
       );

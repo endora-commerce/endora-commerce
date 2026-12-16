@@ -49,6 +49,7 @@ export async function followDueMoment(
       created_by_admin_user_id: string;
     }>;
     for (const row of removed) {
+      // command-coverage-ignore: each row is about a relative reminder removed with the due date, written inside the parent `tasks.task.update` Command's transaction; folded into that Command's entry it would defeat the per-reader reminder filter in task-history-service, which reads `createdById` / `recipientIds` per row.
       recordAuditFromContext(auditLog, em, {
         action: 'tasks.reminder.removed_with_due',
         objectType: TASK_AUDIT_OBJECT_TYPE,

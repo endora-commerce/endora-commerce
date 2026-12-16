@@ -394,6 +394,10 @@ export function registerModule(ctx: ModuleContext): void {
               supportedLanguageOf(language),
               params,
             ),
+          // Issue #2457 — the kind label in any enabled language; `messages.ts`
+          // reduces the e-mail's language before it asks.
+          bundle: (key, language) =>
+            lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('returns', key, language),
           storefrontBaseUrl,
           adminBaseUrl: configuredAdminBaseUrl(),
           log: (message, context) => ctx.log.warn(context, message),

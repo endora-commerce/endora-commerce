@@ -136,6 +136,7 @@ import {
 } from './services/sales-rep-assignment-service.js';
 import { OrgRegistrationNotifier } from './services/org-registration-notifier.js';
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
+import { invitationEmailLanguage } from './services/invitation-email-language.js';
 import { Organization } from './entities/organization.entity.js';
 import { OrganizationRole } from './entities/organization-role.entity.js';
 import {
@@ -1045,10 +1046,8 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort<EntityManager>>(ctx, 'customerAccountRoleCommandPort'),
             // #667 — the invitation e-mail's role label is written in the
             // language the template path sends in: the system-default channel's.
-            resolveEmailLanguage: async () =>
-              supportedLanguageOf(
-                (await cradle().salesChannelResolutionPort.getSystemDefault()).defaultLanguage,
-              ),
+            // Issue #2457 — any enabled translation language, not only English or Polish.
+            resolveEmailLanguage: () => invitationEmailLanguage(cradle().salesChannelResolutionPort),
             // Registered unconditionally. Before T138 each of these four was an
             // optional argument, and an omitted one silently removed a route
             // surface: no `restrictionService` meant no storefront preflight,

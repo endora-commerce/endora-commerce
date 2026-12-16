@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { OrganizationStatus } from './organizations.js';
 import {
   AdminZoneNameSchema,
   RECORD_TAB_ZONE_NAMES,
@@ -6,7 +7,9 @@ import {
   type AdminZoneProps,
   type OpportunityDetailZoneProps,
   type OrderDetailZoneProps,
+  type OrganizationDetailOverviewZoneProps,
   type OrganizationDetailSalesZoneProps,
+  type OrganizationDetailZoneProps,
   type ProjectDetailZoneProps,
   type QuoteRequestDetailZoneProps,
 } from './admin-contributions.js';
@@ -75,5 +78,23 @@ describe('the Project detail zones (issue #1905)', () => {
     expectTypeOf<AdminZoneProps<'project.detail.after'>>().toEqualTypeOf<ProjectDetailZoneProps>();
     expectTypeOf<AdminZoneProps<'project.detail.sidebar'>>().toEqualTypeOf<ProjectDetailZoneProps>();
     expectTypeOf<ProjectDetailZoneProps>().toEqualTypeOf<{ readonly projectId: string }>();
+  });
+});
+
+/**
+ * Issue #2550 — the organization detail's Overview tab gains a stack right under the moderation
+ * panel. Its props are the Commerce stack's plus the organization's current status, so a
+ * contribution can show itself only while the organization waits for verification.
+ */
+describe('the organization Overview zone (issue #2550)', () => {
+  it('declares organization.detail.overview, a plain zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('organization.detail.overview');
+    expect(isRecordTabZoneName('organization.detail.overview')).toBe(false);
+  });
+
+  it('carries the organization id, the page save session and the status', () => {
+    expectTypeOf<AdminZoneProps<'organization.detail.overview'>>().toEqualTypeOf<OrganizationDetailOverviewZoneProps>();
+    expectTypeOf<OrganizationDetailOverviewZoneProps>().toMatchTypeOf<OrganizationDetailZoneProps>();
+    expectTypeOf<OrganizationDetailOverviewZoneProps['status']>().toEqualTypeOf<OrganizationStatus>();
   });
 });

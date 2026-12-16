@@ -8,10 +8,13 @@ import {
   formatDocumentValue,
   isValidSectionPartition,
   itemsTableGroupingMode,
+  placeDocumentDividers,
   resolveDocumentAlign,
   sumDocumentValues,
   type DocumentFieldDefinition,
   type DocumentItem,
+  type DocumentItemDivider,
+  type DocumentItemSection,
   type DocumentValue,
   type DocumentValueFormat,
 } from '@endora-commerce/contracts';
@@ -177,6 +180,26 @@ export function ItemsTableCanvas(props: Props): ReactNode {
     </tr>
   );
 
+  // Spec 208 — the sample's divider rows, drawn by the renderer's rule: in the
+  // sections and flat modes, never when the table groups by a field; the label
+  // as written, never interpolated.
+  const sampleDividers = collection.sampleDividers ?? [];
+  const dividerRow = (divider: DocumentItemDivider): ReactNode => (
+    <tr key={`sep:${divider.key}`} data-divider={divider.key}>
+      <td colSpan={span} style={{ ...cellStyle(false, 'left'), fontWeight: 700 }}>
+        {divider.label}
+      </td>
+    </tr>
+  );
+  const pushRun = (indexes: readonly number[], section?: DocumentItemSection) => {
+    const placed = placeDocumentDividers(sampleDividers, { itemCount: items.length, ...(section ? { section } : {}) });
+    for (const index of indexes) {
+      for (const divider of placed.before.get(index) ?? []) rows.push(dividerRow(divider));
+      pushItem(items[index]!);
+    }
+    for (const divider of placed.end) rows.push(dividerRow(divider));
+  };
+
   const groupingMode = itemsTableGroupingMode(props['grouping']);
   const grouping = props['grouping'] ? asRecord(props['grouping']) : null;
   const sampleSections = collection.sampleSections ?? [];
@@ -198,7 +221,7 @@ export function ItemsTableCanvas(props: Props): ReactNode {
     for (const section of sampleSections) {
       const name = section.kind === 'group' ? (section.label ?? '') : otherItems;
       rows.push(headingRow(section.key, showItemCount ? `${name} · ${texts.itemCount(section.itemIndexes.length)}` : name));
-      for (const index of section.itemIndexes) pushItem(items[index]!);
+      pushRun(section.itemIndexes, section);
       totalsOf(section.summary).forEach((row, i) => {
         rows.push(
           <tr key={`st:${section.key}:${i}`}>
@@ -217,7 +240,8 @@ export function ItemsTableCanvas(props: Props): ReactNode {
       });
     }
   }
-  for (const [key, members] of groups) {
+  if (!drawSections && !groupField) pushRun(items.map((_, index) => index));
+  for (const [key, members] of groupField ? groups : new Map<string, DocumentItem[]>()) {
     if (groupField) rows.push(headingRow(key, key));
     for (const item of members) pushItem(item);
     const subtotalField = grouping ? text(grouping['subtotalField']) : '';

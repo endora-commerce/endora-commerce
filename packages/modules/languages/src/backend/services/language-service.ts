@@ -1,14 +1,21 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import {
-  ERROR_CODES,
-  type DictionaryReference,
-  type DictionaryReferenceRegistryPort,
+import type {
+  DictionaryReference,
+  DictionaryReferenceRegistryPort,
 } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
-import { HttpError } from '@endora-commerce/platform/http';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { Language } from '../entities/language.entity.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import {
+  makeCreateLanguageCommand,
+  makeRemoveLanguageCommand,
+  makeSetDefaultLanguageCommand,
+  makeUpdateLanguageCommand,
+  makeUpsertLanguageCommand,
+  type LanguageCreateInput,
+  type LanguageUpdateInput,
+  type LanguageUpsertInput,
+} from '../commands/language.commands.js';
 
 /**
  * LanguageService — admin CRUD over the languages pool.
@@ -27,12 +34,17 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
  *     language (sales channels' default_language + languages JSONB,
  *     megamenu bindings, blog post / category languages, CMS page
  *     languages).
+ *
+ * Every write runs as a Command (issue #2474, `../commands/language.commands.ts`),
+ * which checks those invariants on its own transaction; the Command Bus records
+ * the write's one audit entry. The dictionary cache is told after the commit.
  */
 export class LanguageService {
   constructor(
     private readonly emFactory: () => EntityManager,
+    /** Issue #2474 — runs the `language.*` Commands, which record each write's audit entry. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     private readonly invalidateDictionaryCache?: () => Promise<void>,
-    private readonly auditLog?: AuditPort,
     /**
      * Resolved per call rather than captured: the registry is a singleton this
      * module owns, but the accessor keeps the constructor honest for the tests
@@ -40,24 +52,6 @@ export class LanguageService {
      */
     private readonly referenceRegistry?: () => DictionaryReferenceRegistryPort,
   ) {}
-
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action,
-        objectType: 'language',
-        objectId,
-        stateBefore,
-        stateAfter,
-      });
-    }
-  }
 
   async list(): Promise<Language[]> {
     const em = this.emFactory();
@@ -81,50 +75,9 @@ export class LanguageService {
     return em.findOne(Language, { code });
   }
 
-  async create(input: {
-    code: string;
-    label: string;
-    nativeLabel: string;
-    isRtl?: boolean;
-    fallbackCode?: string | null;
-    isActive?: boolean;
-    sortOrder?: number;
-  }): Promise<Language> {
-    const em = this.emFactory();
-    const existing = await em.findOne(Language, { code: input.code });
-    if (existing) {
-      // Issue #643 — the family's code, owned by `dictionaries`. `details.code`
-      // names the dictionary; the entry's own code is `entryCode`, because the
-      // envelope reads `details.code` as the refusal token.
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_ENTRY_CODE_TAKEN,
-        `Language ${input.code} already exists.`,
-        { code: 'language', entryCode: input.code },
-      );
-    }
-    if (input.fallbackCode !== undefined && input.fallbackCode !== null) {
-      if (input.fallbackCode === input.code) {
-        throw new HttpError(
-          409,
-          ERROR_CODES.DICTIONARY_FALLBACK_CYCLE,
-          'A language cannot fall back to itself.',
-        );
-      }
-      await this.assertNoCycle(em, input.code, input.fallbackCode);
-    }
-    const row = em.create(Language, {
-      code: input.code,
-      label: input.label,
-      nativeLabel: input.nativeLabel,
-      ...(input.isRtl !== undefined ? { isRtl: input.isRtl } : {}),
-      ...(input.fallbackCode !== undefined ? { fallbackCode: input.fallbackCode } : {}),
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-      ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
-    });
-    em.persist(row);
-    this.#audit(em, 'language.create', row.code, null, { label: row.label });
-    await em.flush();
+  /** Runs `language.create`. */
+  async create(input: LanguageCreateInput): Promise<Language> {
+    const row = await this.commandBus.run(makeCreateLanguageCommand(input));
     await this.invalidateDictionaryCache?.();
     return row;
   }
@@ -132,55 +85,10 @@ export class LanguageService {
   /**
    * Legacy upsert kept for the existing `/api/v1/admin/languages/:code`
    * endpoint. Sets only the legacy fields. The dictionary admin surface
-   * uses `update()` for the extended fields.
+   * uses `update()` for the extended fields. Runs `language.upsert`.
    */
-  async upsert(input: {
-    code: string;
-    label: string;
-    isActive?: boolean;
-    sortOrder?: number;
-  }): Promise<Language> {
-    const em = this.emFactory();
-    const existing = await em.findOne(Language, { code: input.code });
-    if (existing) {
-      // Default-cannot-be-deactivated invariant.
-      if (input.isActive === false && existing.isDefault) {
-        throw new HttpError(
-          409,
-          ERROR_CODES.DICTIONARY_DEFAULT_CANNOT_BE_DEACTIVATED,
-          'Cannot deactivate the default language. Promote a different language first.',
-        );
-      }
-      if (input.isActive === false && existing.isActive) {
-        const otherActive = await em.count(Language, {
-          isActive: true,
-          code: { $ne: input.code },
-        });
-        if (otherActive === 0) {
-          throw new HttpError(
-            409,
-            ERROR_CODES.DICTIONARY_LAST_ACTIVE_ENTRY,
-            'At least one language must remain active.',
-          );
-        }
-      }
-      existing.label = input.label;
-      if (input.isActive !== undefined) existing.isActive = input.isActive;
-      if (input.sortOrder !== undefined) existing.sortOrder = input.sortOrder;
-      this.#audit(em, 'language.upsert', existing.code, null, { label: existing.label });
-      await em.flush();
-      await this.invalidateDictionaryCache?.();
-      return existing;
-    }
-    const row = em.create(Language, {
-      code: input.code,
-      label: input.label,
-      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-      ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
-    });
-    em.persist(row);
-    this.#audit(em, 'language.upsert', row.code, null, { label: row.label });
-    await em.flush();
+  async upsert(input: LanguageUpsertInput): Promise<Language> {
+    const row = await this.commandBus.run(makeUpsertLanguageCommand(input));
     await this.invalidateDictionaryCache?.();
     return row;
   }
@@ -189,101 +97,23 @@ export class LanguageService {
    * Extended update used by the Dictionary admin surface (feature 017).
    * Supports every column on the Language entity and enforces the spec
    * invariants (default-cannot-be-deactivated, at-least-one-active,
-   * fallback-cycle).
+   * fallback-cycle). Runs `language.update`.
    */
-  async update(
-    code: string,
-    input: {
-      label?: string;
-      nativeLabel?: string;
-      isRtl?: boolean;
-      fallbackCode?: string | null;
-      isActive?: boolean;
-      sortOrder?: number;
-    },
-  ): Promise<Language> {
-    const em = this.emFactory();
-    const existing = await em.findOne(Language, { code });
-    if (!existing) {
-      throw new HttpError(
-        404,
-        ERROR_CODES.DICTIONARY_ENTRY_NOT_FOUND,
-        `Language ${code} not found.`,
-      );
-    }
-
-    if (input.isActive === false && existing.isDefault) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_DEFAULT_CANNOT_BE_DEACTIVATED,
-        'Cannot deactivate the default language. Promote a different language first.',
-      );
-    }
-    if (input.isActive === false && existing.isActive) {
-      const otherActive = await em.count(Language, {
-        isActive: true,
-        code: { $ne: code },
-      });
-      if (otherActive === 0) {
-        throw new HttpError(
-          409,
-          ERROR_CODES.DICTIONARY_LAST_ACTIVE_ENTRY,
-          'At least one language must remain active.',
-        );
-      }
-    }
-
-    if (input.fallbackCode !== undefined && input.fallbackCode !== null) {
-      if (input.fallbackCode === code) {
-        throw new HttpError(
-          409,
-          ERROR_CODES.DICTIONARY_FALLBACK_CYCLE,
-          'A language cannot fall back to itself.',
-        );
-      }
-      await this.assertNoCycle(em, code, input.fallbackCode);
-    }
-
-    if (input.label !== undefined) existing.label = input.label;
-    if (input.nativeLabel !== undefined) existing.nativeLabel = input.nativeLabel;
-    if (input.isRtl !== undefined) existing.isRtl = input.isRtl;
-    if (input.fallbackCode !== undefined) existing.fallbackCode = input.fallbackCode;
-    if (input.isActive !== undefined) existing.isActive = input.isActive;
-    if (input.sortOrder !== undefined) existing.sortOrder = input.sortOrder;
-
-    this.#audit(em, 'language.update', existing.code, null, { label: existing.label, isActive: existing.isActive });
-    await em.flush();
+  async update(code: string, input: LanguageUpdateInput): Promise<Language> {
+    const row = await this.commandBus.run(makeUpdateLanguageCommand(code, input));
     await this.invalidateDictionaryCache?.();
-    return existing;
+    return row;
   }
 
+  /**
+   * Runs `language.set_default`: the previous default is demoted and `code`
+   * promoted on one transaction, with one entry about `code`. A language that
+   * already is the default is returned as it is, and nothing is recorded.
+   */
   async setDefault(code: string): Promise<Language> {
-    const em = this.emFactory();
-    const target = await em.findOne(Language, { code });
-    if (!target) {
-      throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Language ${code} not found.`);
-    }
-    if (!target.isActive) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_DEFAULT_ENTRY_INACTIVE,
-        'Cannot mark an inactive language as default.',
-        { code: 'language', entryCode: target.code },
-      );
-    }
-    if (target.isDefault) return target;
-
-    // Demote-then-promote inside the EM's current tx scope (em.transactional
-    // would fork into a separate tx that commits independently — breaks the
-    // test fork+rollback pattern and the cross-module composition root's
-    // outer-tx semantics).
-    await em.nativeUpdate(Language, { isDefault: true }, { isDefault: false });
-    await em.nativeUpdate(Language, { code }, { isDefault: true });
-    target.isDefault = true;
-    this.#audit(em, 'language.set_default', code, null, { isDefault: true });
-    await em.flush();
-    await this.invalidateDictionaryCache?.();
-    return target;
+    const { language, changed } = await this.commandBus.run(makeSetDefaultLanguageCommand(code));
+    if (changed) await this.invalidateDictionaryCache?.();
+    return language;
   }
 
   /**
@@ -336,61 +166,11 @@ export class LanguageService {
     return references;
   }
 
+  /** Runs `language.delete`. A code that does not exist writes and records nothing. */
   async remove(code: string): Promise<void> {
-    const em = this.emFactory();
-    const row = await em.findOne(Language, { code });
-    if (!row) return;
-    if (row.isDefault) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_DEFAULT_CANNOT_BE_DEACTIVATED,
-        'Cannot remove the default language.',
-      );
-    }
-    const dependents = await this.countDependents(code);
-    // Which references refuse the delete is the contributing module's call,
-    // carried on the descriptor: a column its own foreign key blanks on delete
-    // is reported but does not block.
-    const total = dependents
-      .filter((reference) => reference.blocking)
-      .reduce((sum, reference) => sum + reference.count, 0);
-    if (total > 0) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.DICTIONARY_ENTRY_HAS_DEPENDENTS,
-        `Language ${code} cannot be deleted because ${total} consumer reference(s) exist.`,
-        [{ path: 'consumers', issue: JSON.stringify(dependents) }],
-      );
-    }
-    this.#audit(em, 'language.delete', row.code, { label: row.label }, null);
-    await em.remove(row).flush();
-    await this.invalidateDictionaryCache?.();
-  }
-
-  private async assertNoCycle(
-    em: EntityManager,
-    startCode: string,
-    proposedFallback: string,
-  ): Promise<void> {
-    // Walk the existing graph from `proposedFallback` and ensure we never
-    // arrive back at `startCode`. Bound the walk by the registry size so a
-    // pathological dataset cannot loop.
-    const visited = new Set<string>([startCode]);
-    let cursor: string | null = proposedFallback;
-    let steps = 0;
-    const maxSteps = 32;
-    while (cursor && steps < maxSteps) {
-      if (visited.has(cursor)) {
-        throw new HttpError(
-          409,
-          ERROR_CODES.DICTIONARY_FALLBACK_CYCLE,
-          `Setting fallback_code to ${proposedFallback} would create a cycle through ${cursor}.`,
-        );
-      }
-      visited.add(cursor);
-      const next: Language | null = await em.findOne(Language, { code: cursor });
-      cursor = next?.fallbackCode ?? null;
-      steps += 1;
-    }
+    const removed = await this.commandBus.run(
+      makeRemoveLanguageCommand({ countDependents: (c) => this.countDependents(c) }, code),
+    );
+    if (removed) await this.invalidateDictionaryCache?.();
   }
 }

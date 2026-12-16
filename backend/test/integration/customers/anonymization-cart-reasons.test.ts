@@ -21,13 +21,22 @@ import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 // `dist`, not `src` (feature 146): see `test/helpers/customer-account-ports.ts`.
 import { CustomerAccountReadService } from '../../../../packages/modules/customer_accounts/dist/backend/services/customer-account-ports.js';
 import { AddressService } from '../../../../packages/modules/addresses/src/backend/services/address-service.js';
+import { addressesTestCommandBus } from '../../helpers/addresses-command-bus.js';
 import { createAddressServicePort } from '../../../../packages/modules/addresses/src/backend/services/address-ports.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
 // `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
 import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
 import { toOrganizationRecord } from '../../../../packages/modules/organizations/src/backend/services/organization-details-port.js';
-import { CartAnonymizationService } from '../../../../packages/modules/carts/src/backend/services/cart-anonymization-service.js';
-import { CartAuditService } from '../../../../packages/modules/carts/src/backend/services/cart-audit-service.js';
+// **`dist`, not `src`** (issue #2501; the `Invoice` precedent in
+// `test/helpers/orders-neighbour-ports.ts`, D-160.6.1). This specifier
+// value-imports `carts`' `Cart` entity, and `CartAuditEntry` is
+// `@TransitivelyScoped('Cart', …)`, so a second, source-evaluated `Cart` class
+// beside the one the ORM registered out of `dist` is an ambiguity
+// `assertTransitiveParentsResolve` refuses at ORM init.
+import { CartAnonymizationService } from '../../../../packages/modules/carts/dist/backend/services/cart-anonymization-service.js';
+// **`dist`** — handed to a `dist` carts service in this file, whose constructor
+// type is the `dist` class (issue #2501).
+import { CartAuditService } from '../../../../packages/modules/carts/dist/backend/services/cart-audit-service.js';
 import { CustomerAuthorityService } from '../../../../packages/modules/customers/src/backend/services/customer-authority-service.js';
 import { CustomerDeletionService } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
 import { EventBus } from '@endora-commerce/platform/events';
@@ -142,7 +151,7 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
     audit = new AuditLogService(() => em);
     cartAudit = new CartAuditService(() => em, audit);
     carts = new CartAnonymizationService(() => em, audit);
-    addresses = createAddressServicePort(() => new AddressService(() => em, undefined, audit));
+    addresses = createAddressServicePort(() => new AddressService(() => em, undefined, addressesTestCommandBus(() => em, audit), audit));
     // `specs/193-admin-form-extensions/` D-300.31 — the repair and the detach run `organization.personal.provision` on the bus.
     personalOrgs = new PersonalOrganizationService(() => em, customerAccountPortsFor(() => em), audit, undefined, transactionBoundCommandBus(() => em, audit, new EventBus()));
     anonymizedEvents = [];

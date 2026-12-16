@@ -39,6 +39,7 @@ export type {
   OwnedInputControlContribution,
   AdminZoneRegistryEntry,
   OwnedBlockContribution,
+  OwnedForwardContribution,
   OwnedZoneContribution,
 } from './AdminContributionsProvider.js';
 export { selectBlockContributions, useBlockContributions } from './use-block-contributions.js';

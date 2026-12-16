@@ -1,6 +1,6 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { GlobalEntity } from '@endora-commerce/platform/tenancy';
+import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
 /**
@@ -10,8 +10,14 @@ import { randomUUID } from 'crypto';
  * is the amount paid for the returned quantity in the original order (incl.
  * proportional tax); `approvedRefundAmount` is the admin-adjustable settled value,
  * which MUST NOT exceed the default (FR-031/032).
+ *
+ * Classified `@TransitivelyScoped('ReturnCase', 'returnCaseId')` (issue #2537):
+ * a line has no tenant column and belongs to exactly one `@OrgScoped` case. The
+ * classification attaches no query filter, so every request-driven read loads
+ * the case (or the page of cases) through its scoped read first and reads lines
+ * by those case ids only.
  */
-@GlobalEntity()
+@TransitivelyScoped('ReturnCase', 'returnCaseId')
 @Entity({ tableName: 'return_case_items' })
 export class ReturnCaseItem {
   [OptionalProps]?:

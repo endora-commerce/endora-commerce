@@ -1729,7 +1729,9 @@ faktycznie ma — aby sklep mógł ukryć to, czego członek nie może zrobić. 
   liczą.
 - **Zaproszenia.** Zaproszenie wskazuje rolę organizacji — rolę Członek, gdy
   żądanie nie wskazuje żadnej; rola innej organizacji daje `404`. E-mail
-  z zaproszeniem pokazuje etykietę roli w języku e-maila (rola własna — swoją
+  z zaproszeniem pokazuje etykietę roli w języku e-maila — domyślnym języku
+  domyślnego kanału sprzedaży systemu, o ile jego język główny jest włączony na
+  ekranie Języki, a w przeciwnym razie po angielsku (rola własna — swoją
   nazwę). Lista oczekujących pomija zaproszenia przyjęte, unieważnione
   i wygasłe.
 - **Zaproszenia na adres, który jest już w użyciu.** Adres należący do członka
@@ -1777,7 +1779,7 @@ otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`), więc link mo�
 
 | Zakładka | Co zawiera |
 | --- | --- |
-| **Przegląd** | Moderację (status i dozwolone dla niego działania), adres rejestrowy, hierarchię, pola własne |
+| **Przegląd** | Moderację (status i dozwolone dla niego działania), dodawane pod nią panele innych modułów, adres rejestrowy, hierarchię, pola własne |
 | **Członkowie i role** | Członków, **Dodaj członka** i role |
 | **Handel** | Kanały sprzedaży, e-maile z potwierdzeniem zamówienia, ograniczenia, strategię realizacji, obowiązujące cenniki oraz panele dodawane przez inne moduły (tryb wyświetlania cen, domyślne ustawienia zamówień, płatników, negocjację cen) |
 | **Podatki** | Numer podatkowy i status VAT z **Zmień numer podatkowy**, **Zmień status VAT…** albo, dla organizacji osobistej, **Zamień na firmę**; dalej weryfikację VAT |
@@ -1787,6 +1789,13 @@ Dla autorów modułów: panele zakładki Handel to strefa panelu administracyjne
 `organization.detail.after`, a zakładki Sprzedaż — `organization.detail.sales`, która przekazuje
 wkładowi `{ organizationId }` i żadnej sesji zapisu — zakładka Sprzedaż nie należy do jednego
 przycisku Zapisz tego ekranu. Wkłady do `organization.detail.after` działają bez zmian.
+
+Zakładka Przegląd ma własną strefę, `organization.detail.overview`, bezpośrednio pod panelem
+moderacji. Przekazuje ona wkładowi `{ organizationId, saveSession, status }`: `status` to bieżący
+status organizacji, więc panel może pokazywać się tylko wtedy, gdy organizacja ma status
+`pending_verification`, a po decyzji moderacyjnej otrzymuje nowy status. Panel, który coś edytuje,
+dołącza przez `saveSession` do jednego przycisku Zapisz ekranu, a jego niezapisane zmiany oznaczają
+zakładkę Przegląd. Bez żadnego wkładu zakładka wygląda tak samo jak bez tej strefy.
 
 Inne moduły mogą też dodawać do tego ekranu całe karty, po **Sprzedaży**, przez strefę zakładek
 rekordu `organization.detail.tabs`, która przekazuje wkładowi `{ organizationId, saveSession }`:

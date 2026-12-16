@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { OrderItemRecord, OrderReadPort, OrderRecord } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
@@ -80,6 +81,23 @@ function ownEntitiesOnly(): () => EntityManager {
     transactional: async <T>(cb: (t: unknown) => Promise<T>): Promise<T> => cb(tx),
   } as unknown as EntityManager;
   return () => em;
+}
+
+/**
+ * Runs the `invoice.issued` Command on the fake entity manager's transaction,
+ * as the Command Bus does since issue #2474, with no operator in scope.
+ */
+function transactionalRunner(emFactory: () => EntityManager): Pick<CommandBus, 'run'> {
+  return {
+    run: <T>(command: Command<T>): Promise<T> =>
+      emFactory().transactional(async (em) => {
+        const outcome = await command.run({
+          em,
+          actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' },
+        });
+        return outcome.result;
+      }),
+  };
 }
 
 function orderRecord(over: Partial<OrderRecord> = {}): OrderRecord {
@@ -185,8 +203,9 @@ function readPort(
 describe('invoices — the order and its lines come from orders, over its port', () => {
   it('issues from OrderReadPort alone, touching no table it does not own', async () => {
     const { port, calls } = readPort(orderRecord(), [orderItem()]);
+    const emFactory = ownEntitiesOnly();
     const service = new InvoiceService(
-      ownEntitiesOnly(),
+      emFactory,
       port,
       { next: async () => 'FV 1/2026' } as unknown as ConstructorParameters<
         typeof InvoiceService
@@ -202,6 +221,7 @@ describe('invoices — the order and its lines come from orders, over its port',
           country: 'PL',
         }),
       } as unknown as ConstructorParameters<typeof InvoiceService>[3],
+      transactionalRunner(emFactory),
     );
 
     const detail = await service.issue('00000000-0000-4000-8000-781000000109', 'invoice');
@@ -222,8 +242,9 @@ describe('invoices — the order and its lines come from orders, over its port',
     const { port } = readPort(orderRecord(), [
       orderItem({ taxRate: '0.08', packagingUnitSnapshot: { name: 'paleta', baseQuantity: 48 } }),
     ]);
+    const emFactory = ownEntitiesOnly();
     const service = new InvoiceService(
-      ownEntitiesOnly(),
+      emFactory,
       port,
       { next: async () => 'FV 2/2026' } as unknown as ConstructorParameters<
         typeof InvoiceService
@@ -239,6 +260,7 @@ describe('invoices — the order and its lines come from orders, over its port',
           country: 'PL',
         }),
       } as unknown as ConstructorParameters<typeof InvoiceService>[3],
+      transactionalRunner(emFactory),
     );
 
     const detail = await service.issue('00000000-0000-4000-8000-781000000109', 'invoice');
@@ -248,11 +270,13 @@ describe('invoices — the order and its lines come from orders, over its port',
 
   it('refuses to issue when the port answers no order', async () => {
     const { port } = readPort(null);
+    const emFactory = ownEntitiesOnly();
     const service = new InvoiceService(
-      ownEntitiesOnly(),
+      emFactory,
       port,
       {} as unknown as ConstructorParameters<typeof InvoiceService>[2],
       {} as unknown as ConstructorParameters<typeof InvoiceService>[3],
+      transactionalRunner(emFactory),
     );
     await expect(service.issue('00000000-0000-4000-8000-781000000109', 'invoice')).rejects.toMatchObject({
       code: 'ORDER_NOT_FOUND',

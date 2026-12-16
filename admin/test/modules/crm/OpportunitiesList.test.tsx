@@ -148,7 +148,7 @@ describe('OpportunitiesList', () => {
   it('filters by creation date and sorts', async () => {
     await renderList();
     await openMoreFilters();
-    await userEvent.type(screen.getByLabelText(en('opportunity.list.filter.createdFrom')), '2026-10-01');
+    await userEvent.type(screen.getByLabelText(en('opportunity.list.filter.createdFrom')), '10/01/2026');
     await waitFor(() => expect(lastQuery().get('createdFrom')).toBe('2026-10-01'));
     await userEvent.selectOptions(screen.getByLabelText(en('opportunity.list.sort')), 'value:desc');
     await waitFor(() => {

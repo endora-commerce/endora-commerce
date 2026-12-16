@@ -13,6 +13,7 @@ import type {
 import { ApiError, apiClient } from '../../lib/index.js';
 import { Alert, AlertDescription } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
+import { DateInput } from '../../ui/date-input.js';
 import { EditorSection, type EditorSectionChrome, type EditorSectionHeading } from '../../ui/editor-section.js';
 import { Label } from '../../ui/label.js';
 import { Select } from '../../ui/select.js';
@@ -512,13 +513,12 @@ function renderInput(
       );
     case 'date':
       return (
-        <input
+        <DateInput
           id={`${prefix}-${def.key}`}
           {...invalid}
-          type="date"
-          className={inputClass}
+          className="w-auto"
           value={typeof value === 'string' ? value : ''}
-          onChange={(e) => onChange(e.target.value || null)}
+          onChange={(next) => onChange(next || null)}
         />
       );
     case 'select':

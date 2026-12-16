@@ -122,25 +122,66 @@ export class LabelResolver {
   }
 }
 
+/** What {@link buildFallbackChain} reads of a `Language` row. */
+export interface FallbackChainLanguage {
+  code: string;
+  fallbackCode?: string | null;
+  isActive: boolean;
+  isDefault?: boolean;
+  sortOrder?: number;
+}
+
 /**
  * The locale, then each `fallbackCode` after it — the same walk the per-entry
  * resolver used to make one statement at a time. A locale no `Language` row
  * knows ends the chain, and a cycle ends it too.
+ *
+ * Issue #1902 — a bare language code (`pl`, no region) starts the walk at the
+ * active language it prefixes (`pl-PL`) unless an active row carries exactly
+ * that code. Translations are keyed by full locale codes, so the admin UI's
+ * bare language would otherwise match nothing and fall back to English. The
+ * exact row is only preferred when active because the ISO 639-1 catalogue
+ * seeds every bare code inactive, and an inactive language cannot receive a
+ * translated label. With no active prefixed language the walk starts at the
+ * bare code itself, as before. Among several prefixed languages the first is
+ * the default language, then the lowest `sortOrder`, then the lowest code —
+ * the `list()` order with the default in front — so the choice is
+ * deterministic whatever order the rows arrive in. Codes compare
+ * case-sensitively, as the rest of the walk does.
  */
 export function buildFallbackChain(
   locale: string,
-  languages: readonly { code: string; fallbackCode?: string | null }[],
+  languages: readonly FallbackChainLanguage[],
 ): string[] {
   const fallbackByCode = new Map(languages.map((row) => [row.code, row.fallbackCode ?? null]));
   const chain: string[] = [];
   const visited = new Set<string>();
-  let current: string | null = locale;
+  let current: string | null = resolveBareLanguageCode(locale, languages);
   for (let depth = 0; current && depth < MAX_FALLBACK_DEPTH && !visited.has(current); depth += 1) {
     visited.add(current);
     chain.push(current);
     current = fallbackByCode.get(current) ?? null;
   }
   return chain;
+}
+
+/** See {@link buildFallbackChain}: the code the walk starts from. */
+function resolveBareLanguageCode(
+  locale: string,
+  languages: readonly FallbackChainLanguage[],
+): string {
+  if (locale.includes('-')) return locale;
+  if (languages.some((row) => row.code === locale && row.isActive)) return locale;
+  const prefix = `${locale}-`;
+  const candidates = languages
+    .filter((row) => row.isActive && row.code.startsWith(prefix))
+    .sort(
+      (a, b) =>
+        Number(b.isDefault ?? false) - Number(a.isDefault ?? false) ||
+        (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+        (a.code < b.code ? -1 : a.code > b.code ? 1 : 0),
+    );
+  return candidates[0]?.code ?? locale;
 }
 
 function notFound(entryType: DictionaryEntryType, entryCode: string): HttpError {
