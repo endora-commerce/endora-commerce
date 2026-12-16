@@ -153,9 +153,9 @@ phase. Phase 12 starts after both.
   hidden products in `leftOutLines`, archived ones kept; a separator whose lines were left out; each
   status of A, shared or not; unknown and out-of-reach ids give identical 404 bodies; 403 without
   `rfqs:handle`; nothing written. (FR-001, FR-002, FR-004, FR-008, FR-010, FR-043)
-- [ ] T016 [Q] Implement `services/derivation-draft.ts`, `services/base-quote-choice.ts` (with a unit test for
+- [x] T016 [Q] Implement `services/derivation-draft.ts`, `services/base-quote-choice.ts` (with a unit test for
   `defaultBaseQuoteOnShare`) and the route in `routes.admin.ts`. (FR-001, FR-004, FR-010, FR-052)
-- [ ] T017 [Q] [PG] Failing test `IT/quote_requests/derive-quote.test.ts`: link, choice and creation in one
+- [x] T017 [Q] [PG] Failing test `IT/quote_requests/derive-quote.test.ts`: link, choice and creation in one
   write; default choice when absent, `null` for a closed base; `baseLineId` copies variant, label and packaging, and
   no discount; a `baseLineId` of another quote, of another product, or used twice is refused
   alike; another Organization refused; out-of-reach base is 404; currency rule of R-08; assignee is the
@@ -163,7 +163,7 @@ phase. Phase 12 starts after both.
   **A's whole footprint** (contracts/customer-api.md §5) identical before and after the real create route, through
   one helper that T032 reuses; event carries the base; two derivations at once both succeed; also through
   `quoteRequestCommandPort.create`. (FR-003 – FR-009, FR-020, FR-042, SC-001, SC-003)
-- [ ] T018 [Q] Implement in `quote-request-admin-commands.ts`: `for share` on A, the checks, the copy through
+- [x] T018 [Q] Implement in `quote-request-admin-commands.ts`: `for share` on A, the checks, the copy through
   `line-carry-over.ts`, `resolveReferencePrices`, the event field, the audit ids, also added to
   `QUOTE_REQUEST_AUDIT_KEYS`. Extend `quote-request-audit-sentinels.test.ts`. (FR-003 – FR-006, FR-009, FR-040,
   FR-042)

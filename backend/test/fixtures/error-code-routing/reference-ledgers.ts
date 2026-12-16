@@ -2583,6 +2583,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'whose sales channel has no storefront to check out on. The noun is the quote request\'s ' +
       'channel, and the one raise site is its conversion.',
   },
+  RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/213-quote-base-document/` (FR-009) for a quote request created on a base quote ' +
+      'of another Organization. The noun is the base-document link, `quote_requests`\' own column, and ' +
+      'the one raise site is its create Command.',
+  },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
     reason:

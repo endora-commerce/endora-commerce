@@ -385,3 +385,7 @@ PR #2388 included). Spec id 213 is still free.
   a product hidden by `product_visibility_rules`, and an archived product kept. The service handles each.
 - **"Custom-field values the caller may write"** is A's stored bag as an administrator reads it; the create
   Command validates it with the administrator's rules (`validateAndMerge`) as for any operator quote.
+- **T017 does not yet cover** the currency rule of R-08 on another channel, `quoteRequestCommandPort.create`
+  with a base, and the full footprint helper over the customer replies (it compares A's row, lines, revisions,
+  events, notifications and outbox rows). The base line's variant, label and packaging are copied from A's row
+  directly; `line-carry-over.ts` pairs lines of one quote and has no entry point for a line of another.

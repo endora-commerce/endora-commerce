@@ -66,7 +66,9 @@ import {
   referenceColumns,
   resolveReferencePrices,
   storedReferenceColumns,
+  type LineReference,
   type ReferenceColumns,
+  type ReferencePriceRequest,
 } from './reference-price.js';
 import { carriedProposal, pairLines } from './line-carry-over.js';
 import { consolidateSeedLines } from './conversion-consolidation.js';
@@ -1498,6 +1500,16 @@ export class RfqService {
       if (await this.#customerMayOpen(row, ctx, { contactAcrossSubtree: true }, memo)) visible.push(row);
     }
     return visible;
+  }
+
+  /**
+   * `specs/213-quote-base-document/` T018 (FR-006, owner answer Q-C) — each line's reference price
+   * for the quote's owner on its channel, captured when an operator creates a quote based on
+   * another one, as a customer's own request captures it. A pricing failure answers no reference
+   * and never blocks the create (`resolveReferencePrices`).
+   */
+  referencePricesFor(request: ReferencePriceRequest): Promise<Array<LineReference | null>> {
+    return resolveReferencePrices(this.deps.buyerLinePrices, request);
   }
 
   /** `specs/213-quote-base-document/` — this customer as a reader of related quotes (`base-quote-chain.ts`). */

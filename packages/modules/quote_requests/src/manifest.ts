@@ -642,6 +642,9 @@ export const manifest = defineModuleManifest({
       tokens: ['status', 'shared', 'payer_fixed', 'channel', 'head_office_contact', 'head_office_contact_basket'],
     },
     { code: 'RFQ_CHANNEL_MISMATCH', tokens: ['unnamed'] },
+    // `specs/213-quote-base-document/` — the base-document chain. Minted by this feature;
+    // owner and reason in `MINTED_ERROR_CODES`.
+    { code: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH' },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries

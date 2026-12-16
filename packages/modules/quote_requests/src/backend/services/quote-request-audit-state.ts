@@ -31,6 +31,9 @@
  * list.
  */
 export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
+  // `specs/213-quote-base-document/` (FR-040) — the base quote's id and the share choice's code.
+  'baseQuoteRequestId',
+  'baseQuoteOnShare',
   // Codes and numbers.
   'status',
   'hasReason',

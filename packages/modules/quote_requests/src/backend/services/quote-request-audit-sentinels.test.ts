@@ -365,6 +365,23 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     expect(QUOTE_REQUEST_AUDIT_KEYS.has('separatorCount')).toBe(true);
     expect(QUOTE_REQUEST_AUDIT_KEYS.has('lineDescriptionCount')).toBe(true);
   });
+
+  it('spec 213 — .create_on_behalf of a quote based on another records the base by id and the choice by code (T018)', () => {
+    const base = randomUUID();
+    const entries = [
+      {
+        action: 'quote_request.create_on_behalf',
+        stateBefore: null,
+        stateAfter: { status: 'Created from admin', itemCount: 1, baseQuoteRequestId: base, baseQuoteOnShare: 'close' },
+      },
+    ];
+    expectNoAuditValues(entries as never, SENTINELS);
+    expectOnlyAllowedKeys(entries as never);
+    expect(QUOTE_REQUEST_AUDIT_KEYS.has('baseQuoteRequestId')).toBe(true);
+    expect(QUOTE_REQUEST_AUDIT_KEYS.has('baseQuoteOnShare')).toBe(true);
+    // An id and a code: never the base's number or status.
+    expect(Object.keys(entries[0]!.stateAfter)).not.toContain('baseQuoteBusinessId');
+  });
 });
 
 /**
