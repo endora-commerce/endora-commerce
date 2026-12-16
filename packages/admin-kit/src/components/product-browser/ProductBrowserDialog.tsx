@@ -14,7 +14,6 @@ import type { PageSizeOption } from '../../lib/page-size-options.js';
 import { cn } from '../../lib/utils.js';
 import { useTranslationContext } from '../../i18n/TranslationProvider.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
-import { Badge, type BadgeProps } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { EmptyState } from '../../ui/empty-state.js';
@@ -30,7 +29,7 @@ import {
   type ProductBrowserStatusFilter,
 } from './product-browser-api.js';
 import { AttributeFilterBar, attributeFilterQuery, type ProductBrowserAttributeFilter } from './AttributeFilterBar.js';
-import { NoFixedPriceMarker } from './NoFixedPriceMarker.js';
+import { ProductCell, TYPE_LABEL_KEY, catalogueColumns } from './product-browser-columns.js';
 import { productDisplayName } from './product-line.js';
 import {
   DiscardSelectionDialog,
@@ -42,17 +41,12 @@ import {
 } from './QuantitySelection.js';
 import {
   NO_PRODUCT_IDS,
-  isProductArchived,
   productSelectability,
   productSelectabilityReasonKey,
   type ProductBrowserRules,
 } from './selectability.js';
-import type {
-  ProductBrowserItem,
-  ProductBrowserPick,
-  ProductBrowserStatus,
-  ProductBrowserType,
-} from './types.js';
+import type { ProductBrowserItem, ProductBrowserPick, ProductBrowserType } from './types.js';
+import { useConfirmRun } from './useConfirmRun.js';
 
 /**
  * The shared product browser (feature 145, contract `product-browser-component.md`).
@@ -85,14 +79,22 @@ import type {
  * **Opt-in capabilities** (`specs/208-quote-line-editing/`, research R-9). Without them the
  * dialog is exactly the one the order and price-list screens use:
  * - `quantities` — every selected row, and the selection view that replaces *Show selected
- *   only*, carries a whole-number quantity (default 1). `onConfirm` then receives
- *   `ProductBrowserPick[]` (`ProductBrowserQuantityDialogProps`), in pick order; an invalid
- *   quantity refuses the confirm, naming the products, and keeps the selection. Below `sm` the
- *   drawer takes the whole screen.
+ *   only*, carries a whole-number quantity (default 1), in the column right after the product.
+ *   `onConfirm` then receives `ProductBrowserPick[]` (`ProductBrowserQuantityDialogProps`), in
+ *   pick order; an invalid quantity refuses the confirm, opens the selection view on the first
+ *   invalid field and names the products as buttons, keeping the selection. Esc, Cancel and the
+ *   scrim ask before a non-empty selection is discarded. Below `sm` the drawer takes the whole
+ *   screen. Quantity, selection view and the question live in `QuantitySelection.tsx`.
  * - `alreadyAddedSelectable` — a row in `alreadyAddedIds` keeps a marker and stays selectable.
  * - `attributeFilters` — a filter bar on the attributes the catalogue marks filterable,
  *   product- and variant-level, sent as `filter[attr.<key>]` and kept across pages. It needs
- *   the catalog release whose admin product list accepts that filter.
+ *   the catalog release whose admin product list accepts that filter. A refused filter leaves
+ *   the previous rows dimmed and labelled as such.
+ *
+ * With any of them the list keeps its rows, busy, while the next answer loads; SKU, status and
+ * type hide below `md` (the SKU moves under the name, which wraps to two lines); Add reads
+ * *Adding…* while the confirm is pending; an Esc a select or another control answered is not
+ * the dialog's; and focus moves on when the control holding it goes.
  */
 export interface ProductBrowserDialogProps {
   open: boolean;
@@ -169,27 +171,6 @@ const EMPTY_TAB_KEY: Record<ProductBrowserStatusFilter, string> = {
   inactive: 'productBrowser.state.emptyTab.inactive',
   archived: 'productBrowser.state.emptyTab.archived',
 };
-const STATUS_LABEL_KEY: Record<ProductBrowserStatus, string> = {
-  active: 'productBrowser.status.active',
-  inactive: 'productBrowser.status.inactive',
-};
-const STATUS_BADGE_VARIANT: Record<ProductBrowserStatus, BadgeProps['variant']> = {
-  active: 'success',
-  inactive: 'outline',
-};
-const TYPE_LABEL_KEY: Record<ProductBrowserType, string> = {
-  simple: 'productBrowser.type.simple',
-  configurable: 'productBrowser.type.configurable',
-  grouped: 'productBrowser.type.grouped',
-  bundle: 'productBrowser.type.bundle',
-  virtual: 'productBrowser.type.virtual',
-};
-
-type ConfirmState =
-  | { kind: 'idle' }
-  | { kind: 'pending' }
-  | { kind: 'failed'; error: unknown; items: ProductBrowserItem[] };
-
 function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   const { rules, onCancel, confirmErrorMessage, showNoFixedPriceMarker = false } = props;
   const withQuantities = props.quantities === true;
@@ -236,22 +217,10 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   );
   const [load, setLoad] = useState<'loading' | 'ready' | 'error'>('loading');
   const [reloadToken, setReloadToken] = useState(0);
-  const [confirm, setConfirm] = useState<ConfirmState>({ kind: 'idle' });
 
   const containerRef = useRef<HTMLElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
-  // Set in setup as well as cleared in cleanup: StrictMode's dev double-mount runs
-  // the cleanup once before the setup runs again, and a ref only cleared would stay
-  // `false` for the life of the session and drop every confirm result.
-  const aliveRef = useRef(false);
-  useEffect(() => {
-    aliveRef.current = true;
-    return (): void => {
-      aliveRef.current = false;
-    };
-  }, []);
-
   // Trap first, so the element it restores focus to on close is the trigger; then
   // move focus to the search field, the operator's most likely first action.
   useFocusTrap(containerRef, true);
@@ -314,7 +283,11 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   const alreadyAdded = useMemo(() => new Set(props.alreadyAddedIds), [props.alreadyAddedIds]);
   const selectedIds = useMemo(() => new Set(selection.keys()), [selection]);
   const max = ADMIN_PRODUCT_SELECTION_MAX;
-  const pending = confirm.kind === 'pending';
+  const confirm = useConfirmRun<ProductBrowserItem>((items) =>
+    // `items` are picks when quantities are on: `confirmSelection` built them.
+    props.quantities === true ? props.onConfirm(items as ProductBrowserPick[]) : props.onConfirm(items),
+  );
+  const { pending, run: runConfirm } = confirm;
 
   const selectabilityOf = useCallback(
     (row: ProductBrowserItem) =>
@@ -389,28 +362,6 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
     if (headerCheckboxRef.current) headerCheckboxRef.current.indeterminate = pageSomeSelected;
   }, [pageSomeSelected]);
 
-  const runConfirm = (items: ProductBrowserItem[]): void => {
-    let result: void | Promise<void>;
-    try {
-      // `items` are picks when quantities are on: `confirmSelection` built them.
-      result = props.quantities === true ? props.onConfirm(items as ProductBrowserPick[]) : props.onConfirm(items);
-    } catch (error) {
-      setConfirm({ kind: 'failed', error, items });
-      return;
-    }
-    if (result && typeof (result as Promise<void>).then === 'function') {
-      setConfirm({ kind: 'pending' });
-      (result as Promise<void>).then(
-        () => {
-          if (aliveRef.current) setConfirm({ kind: 'idle' });
-        },
-        (error: unknown) => {
-          if (aliveRef.current) setConfirm({ kind: 'failed', error, items });
-        },
-      );
-    }
-  };
-
   const confirmSelection = (): void => {
     if (pending) return;
     if (!withQuantities) {
@@ -456,8 +407,6 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
     setView('all');
   };
 
-  // Below `md` the quote picker shows the product, its SKU under the name, and the quantity.
-  const secondaryColumn = enhanced ? { className: 'max-md:hidden' } : {};
   const named: ProductBrowserColumns = {
     select: {
       id: 'select',
@@ -491,71 +440,20 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
       header: t('productBrowser.column.product'),
       render: (row): ReactNode => {
         const verdict = selectabilityOf(row);
-        const name = productDisplayName(row);
         return (
-          <div className={enhanced ? 'min-w-0 md:max-w-[22rem]' : 'min-w-0 max-w-[22rem]'}>
-            {enhanced ? (
-              <>
-                {/* Two lines at most, so a narrow screen keeps the quantity in view. */}
-                <div className="line-clamp-2 break-words font-medium" title={name}>
-                  {name}
-                </div>
-                <div className="font-mono text-xs text-muted-foreground md:hidden">{row.sku}</div>
-              </>
-            ) : (
-              <div className="truncate font-medium" title={name}>
-                {name}
-              </div>
-            )}
-            {showNoFixedPriceMarker && row.noFixedPrice === true ? <NoFixedPriceMarker className="mt-1" /> : null}
-            {verdict.selectable && verdict.alreadyAdded === true ? (
-              <Badge variant="outline" className="mt-1 whitespace-normal">
-                {t('productBrowser.alreadyAddedMarker')}
-              </Badge>
-            ) : null}
-            {verdict.selectable ? null : (
-              <div id={`${baseId}-reason-${row.id}`} className="text-xs text-muted-foreground">
-                {t(productSelectabilityReasonKey(verdict.reason, rules))}
-              </div>
-            )}
-          </div>
+          <ProductCell
+            row={row}
+            verdict={verdict}
+            enhanced={enhanced}
+            showNoFixedPriceMarker={showNoFixedPriceMarker}
+            reasonId={`${baseId}-reason-${row.id}`}
+            reasonText={verdict.selectable ? null : t(productSelectabilityReasonKey(verdict.reason, rules))}
+          />
         );
       },
     },
-    sku: {
-      id: 'sku',
-      ...secondaryColumn,
-      header: t('productBrowser.column.sku'),
-      render: (row): ReactNode => <span className="font-mono text-xs">{row.sku}</span>,
-    },
-    status: {
-      id: 'status',
-      ...secondaryColumn,
-      header: t('productBrowser.column.status'),
-      // Archived is shown beside the status, never instead of it: the two are
-      // independent. While archived the status drops to a neutral outline so the
-      // Archived pill — the catalogue's own `b2b-badge--warn` look — is the one
-      // coloured mark, as on the Products list and the editor.
-      render: (row): ReactNode => {
-        const archived = isProductArchived(row);
-        return (
-          <span className="inline-flex flex-wrap gap-1">
-            <Badge variant={archived ? 'outline' : STATUS_BADGE_VARIANT[row.status]}>
-              {t(STATUS_LABEL_KEY[row.status])}
-            </Badge>
-            {archived ? (
-              <span className="b2b-badge b2b-badge--warn">{t('productBrowser.status.archived')}</span>
-            ) : null}
-          </span>
-        );
-      },
-    },
-    type: {
-      id: 'type',
-      ...secondaryColumn,
-      header: t('productBrowser.column.type'),
-      render: (row): ReactNode => t(TYPE_LABEL_KEY[row.type]),
-    },
+    // Below `md` the quote picker shows the product, its SKU under the name, and the quantity.
+    ...catalogueColumns(t, enhanced),
     quantity: {
       id: 'quantity',
       header: t('productBrowser.quantity'),
@@ -598,10 +496,9 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   // A refused attribute filter leaves the previous answer on screen: say so, and dim it.
   const stale = enhanced && view === 'all' && load === 'ready' && refusedFilterKey !== null;
   const atCap = selection.size >= max;
+  const failed = confirm.state.kind === 'failed' ? confirm.state : null;
   const confirmError =
-    confirm.kind === 'failed'
-      ? (confirmErrorMessage?.(confirm.error) ?? t('productBrowser.state.confirmError'))
-      : null;
+    failed !== null ? (confirmErrorMessage?.(failed.error) ?? t('productBrowser.state.confirmError')) : null;
 
   const listBody = (
     <>
@@ -765,10 +662,10 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
 
         <QuantityErrors quantities={quantities} />
 
-        {confirmError !== null && confirm.kind === 'failed' ? (
+        {confirmError !== null && failed !== null ? (
           <div role="alert" className="flex items-center gap-2 px-4 py-2 text-sm text-destructive">
             <span className="flex-1">{confirmError}</span>
-            <Button type="button" variant="outline" size="sm" onClick={(): void => runConfirm(confirm.items)}>
+            <Button type="button" variant="outline" size="sm" onClick={(): void => runConfirm(failed.items)}>
               {t('productBrowser.action.retry')}
             </Button>
           </div>

@@ -70,7 +70,10 @@ function labelIn(language: string, label: Readonly<Record<string, string>>, fall
  * The attributes are read on first expand, an attribute's options when it is chosen. Every value
  * is checked here before it is offered to the list: a typed number that is not one is refused
  * on the field, without a request. A refusal the server still answers (`refusedKey`) is shown as
- * a non-blocking alert that names the attribute; the list and the selection stay.
+ * a non-blocking alert that names the attribute, and its chip is marked; the list and the
+ * selection stay. *Add filter* is disabled, with the reason, at the list route's limits (10
+ * attributes, 20 values of one, 50 in all). After *Add filter* focus returns to the attribute
+ * field; a removed chip hands it to the next chip, else the previous, else *Filters*.
  */
 export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
   const { value, onChange, refusedKey, disabled = false } = props;
