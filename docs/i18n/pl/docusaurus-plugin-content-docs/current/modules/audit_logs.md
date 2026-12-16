@@ -111,11 +111,13 @@ retencji modułu klientów.
 
 `requestId` jest zapisywany przy każdym wpisie zapisanym w żądaniu. `ipAddress` i `userAgent` są
 zapisywane tylko wtedy, gdy działającym jest administrator (także podczas logowania jako klient)
-albo klucz API. We wpisie spowodowanym przez klienta — działającym jest klient; albo nie ma
-działającego, a wpis dotyczy konta klienta lub rekordu najemcy; albo zapisał go system podczas
-obsługi żądania wykonanego w sesji klienta — są puste; adres tego żądania
-znajdziesz, łącząc `requestId` z dziennikiem żądań. Wpisy zapisane przed 0.116.0 pozostają bez
-zmian.
+albo klucz API. We wpisie spowodowanym przez klienta — działającym jest klient; albo zapisał go
+system podczas obsługi żądania wykonanego w sesji klienta — są puste. Puste są też we wpisie bez
+działającego zapisanym podczas obsługi żądania, które nikogo nie identyfikuje (bez sesji i bez
+klucza API, jak anonimowa rejestracja albo weryfikacja adresu e-mail), chyba że jego typ obiektu
+moduł deklaruje jako zachowujący je: `admin_users` deklaruje `admin_user`, dla logowania samego
+administratora. Adres takiego żądania znajdziesz, łącząc `requestId` z dziennikiem żądań. Wpisy
+zapisane przed 0.116.0 pozostają bez zmian.
 
 ## Punkty rozszerzenia
 

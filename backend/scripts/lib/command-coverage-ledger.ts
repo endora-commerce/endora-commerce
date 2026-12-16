@@ -25,12 +25,6 @@
 const TRACKING = '#2474 — hand-written audit sites, per module';
 
 export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
-  'packages/modules/admin_users/src/backend/services/admin-user-service.ts:#audit': TRACKING,
-  'packages/modules/admin_users/src/backend/services/admin-user-service.ts:resetPassword': TRACKING,
-  'packages/modules/admin_users/src/backend/services/admin-user-service.ts:restoreFromCli': TRACKING,
-  'packages/modules/admin_users/src/backend/services/admin-user-service.ts:softDelete': TRACKING,
-  'packages/modules/admin_users/src/backend/services/admin-user-service.ts:updateSelf': TRACKING,
-  'packages/modules/admin_users/src/backend/services/impersonation-reason-erasure.ts:eraseImpersonationReasons': TRACKING,
   'packages/modules/admin_users/src/backend/services/impersonation-service.ts:start': TRACKING,
   'packages/modules/assets_library/src/backend/services/assets-library.service.ts:#audit': TRACKING,
   'packages/modules/assets_library/src/backend/services/assets-library.service.ts:move': TRACKING,
@@ -116,6 +110,7 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/mfa/src/backend/services/mfa-enrolment-service.ts:setup': TRACKING,
   'packages/modules/mfa/src/backend/services/social-identity-service.ts:signInAdmin': TRACKING,
   'packages/modules/mfa/src/backend/services/social-identity-service.ts:signInCustomer': TRACKING,
+<<<<<<< HEAD
   'packages/modules/promotions/src/backend/services/coupon-service.ts:#audit': TRACKING,
   'packages/modules/promotions/src/backend/services/coupon-service.ts:setActiveBulk': TRACKING,
   'packages/modules/promotions/src/backend/services/promotion-rule-store.ts:#audit': TRACKING,
@@ -130,6 +125,13 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/quote_requests/src/backend/services/rfq-service.ts:convertToOrder': TRACKING,
   'packages/modules/quote_requests/src/backend/services/rfq-service.ts:patchDraft': TRACKING,
   'packages/modules/quote_requests/src/backend/services/rfq-service.ts:respondToRevision': TRACKING,
+=======
+  'packages/modules/prompt_actions/src/backend/services/prompt-request.service.ts:auditExecution': TRACKING,
+  'packages/modules/prompt_actions/src/backend/services/prompt-request.service.ts:auditRefusal': TRACKING,
+  'packages/modules/prompt_actions/src/backend/services/prompt-request.service.ts:confirm': TRACKING,
+  'packages/modules/prompt_actions/src/backend/services/prompt-request.service.ts:get': TRACKING,
+  'packages/modules/prompt_actions/src/backend/services/prompt-request.service.ts:runInterpretation': TRACKING,
+>>>>>>> origin/master
   'packages/modules/returns/src/backend/services/return-delivery-method-service.ts:#audit': TRACKING,
   'packages/modules/returns/src/backend/services/return-delivery-method-service.ts:create': TRACKING,
   'packages/modules/returns/src/backend/services/return-delivery-method-service.ts:remove': TRACKING,
