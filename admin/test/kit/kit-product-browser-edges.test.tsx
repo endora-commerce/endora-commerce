@@ -277,9 +277,9 @@ describe('quantity edges (FR-012, FR-014)', () => {
     const retry = await within(dialog).findByRole('button', { name: 'Retry' });
     expect(qty('Prod 003').value).toBe('4');
     await user.click(retry);
-    // pending: Add is disabled, so a second click cannot confirm again
-    await waitFor(() => expect((within(dialog).getByRole('button', { name: /^Add 2 products$/ }) as HTMLButtonElement).disabled).toBe(true));
-    fireEvent.click(within(dialog).getByRole('button', { name: /^Add 2 products$/ }));
+    // pending: Add reads "Adding…" and is disabled, so a second click cannot confirm again
+    await waitFor(() => expect((within(dialog).getByRole('button', { name: 'Adding…' }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Adding…' }));
     expect(onConfirm).toHaveBeenCalledTimes(2);
     expect(onConfirm.mock.calls[1]![0]).toEqual(onConfirm.mock.calls[0]![0]);
     expect((onConfirm.mock.calls[1]![0] as unknown as Pick[]).map((p) => [p.id, p.quantity])).toEqual([['p003', 4], ['p001', 1]]);

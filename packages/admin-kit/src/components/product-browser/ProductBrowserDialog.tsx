@@ -33,6 +33,7 @@ import { AttributeFilterBar, attributeFilterQuery, type ProductBrowserAttributeF
 import { NoFixedPriceMarker } from './NoFixedPriceMarker.js';
 import { productDisplayName } from './product-line.js';
 import {
+  DiscardSelectionDialog,
   QuantityErrors,
   QuantityField,
   selectionViewColumns,
@@ -193,12 +194,14 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   const { rules, onCancel, confirmErrorMessage, showNoFixedPriceMarker = false } = props;
   const withQuantities = props.quantities === true;
   const alreadyAddedSelectable = props.alreadyAddedSelectable === true;
+  // Any opt-in capability: the quote picker. Without one the dialog is exactly the old one.
+  const enhanced = withQuantities || alreadyAddedSelectable || props.attributeFilters === true;
   const t = useTranslation('core');
   const { tPlural } = useTranslationContext();
   const baseId = useId();
   const titleId = `${baseId}-title`;
   const countId = `${baseId}-count`;
-  const quantityErrorId = `${baseId}-quantity-error`;
+  const staleId = `${baseId}-stale`;
   const tabsId = `${baseId}-status`;
 
   // Read-only: `setPageSize` is deliberately never taken (contract B4).
@@ -237,6 +240,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
 
   const containerRef = useRef<HTMLElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   // Set in setup as well as cleared in cleanup: StrictMode's dev double-mount runs
   // the cleanup once before the setup runs again, and a ref only cleared would stay
   // `false` for the life of the session and drop every confirm result.
@@ -327,15 +331,13 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
     });
   }, [max]);
 
-  const quantities = useQuantitySelection(withQuantities, selection);
-
-  const removeFromSelection = (row: ProductBrowserItem): void => {
-    setSelection((prev) => {
-      const next = new Map(prev);
-      next.delete(row.id);
-      return next;
-    });
-  };
+  const quantities = useQuantitySelection({
+    enabled: withQuantities,
+    selection,
+    setSelection,
+    showSelectionView: () => setView('selectedOnly'),
+    headingRef,
+  });
 
   // An emptied "selected only" view has nothing to review; go back to the list
   // rather than show the no-match sentence, which would be untrue there.
@@ -410,6 +412,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   };
 
   const confirmSelection = (): void => {
+    if (pending) return;
     if (!withQuantities) {
       runConfirm([...selection.values()]);
       return;
@@ -420,6 +423,11 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
 
   const cancel = (): void => {
     if (pending) return;
+    // Up to 200 picks and their quantities are not dropped without a question.
+    if (withQuantities && selection.size > 0) {
+      quantities.setDiscardAsked(true);
+      return;
+    }
     onCancel();
   };
 
@@ -448,6 +456,8 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
     setView('all');
   };
 
+  // Below `md` the quote picker shows the product, its SKU under the name, and the quantity.
+  const secondaryColumn = enhanced ? { className: 'max-md:hidden' } : {};
   const named: ProductBrowserColumns = {
     select: {
       id: 'select',
@@ -483,10 +493,20 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
         const verdict = selectabilityOf(row);
         const name = productDisplayName(row);
         return (
-          <div className="min-w-0 max-w-[22rem]">
-            <div className="truncate font-medium" title={name}>
-              {name}
-            </div>
+          <div className={enhanced ? 'min-w-0 md:max-w-[22rem]' : 'min-w-0 max-w-[22rem]'}>
+            {enhanced ? (
+              <>
+                {/* Two lines at most, so a narrow screen keeps the quantity in view. */}
+                <div className="line-clamp-2 break-words font-medium" title={name}>
+                  {name}
+                </div>
+                <div className="font-mono text-xs text-muted-foreground md:hidden">{row.sku}</div>
+              </>
+            ) : (
+              <div className="truncate font-medium" title={name}>
+                {name}
+              </div>
+            )}
             {showNoFixedPriceMarker && row.noFixedPrice === true ? <NoFixedPriceMarker className="mt-1" /> : null}
             {verdict.selectable && verdict.alreadyAdded === true ? (
               <Badge variant="outline" className="mt-1 whitespace-normal">
@@ -504,11 +524,13 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
     },
     sku: {
       id: 'sku',
+      ...secondaryColumn,
       header: t('productBrowser.column.sku'),
       render: (row): ReactNode => <span className="font-mono text-xs">{row.sku}</span>,
     },
     status: {
       id: 'status',
+      ...secondaryColumn,
       header: t('productBrowser.column.status'),
       // Archived is shown beside the status, never instead of it: the two are
       // independent. While archived the status drops to a neutral outline so the
@@ -530,6 +552,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
     },
     type: {
       id: 'type',
+      ...secondaryColumn,
       header: t('productBrowser.column.type'),
       render: (row): ReactNode => t(TYPE_LABEL_KEY[row.type]),
     },
@@ -543,23 +566,24 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
             quantities={quantities}
             disabled={pending}
             errorId={`${baseId}-quantity-${row.id}`}
-            summaryId={quantityErrorId}
           />
         ) : null,
     },
   };
-  const columns: ResponsiveColumn<ProductBrowserItem>[] = [named.select, named.product, named.sku, named.status, named.type];
+  const columns: ResponsiveColumn<ProductBrowserItem>[] = withQuantities
+    ? [named.select, named.product, named.quantity, named.sku, named.status, named.type]
+    : [named.select, named.product, named.sku, named.status, named.type];
 
   const selectionColumns = selectionViewColumns({
     columns: named,
+    quantities,
     disabled: pending,
-    onRemove: removeFromSelection,
     actionsLabel: t('productBrowser.selectionView.actions'),
     removeLabel: (row) => t('productBrowser.selectionView.remove', { name: productDisplayName(row) }),
   });
 
   const reviewing = view === 'selectedOnly';
-  const shownColumns = !withQuantities ? columns : reviewing ? selectionColumns : [...columns, named.quantity];
+  const shownColumns = !withQuantities ? columns : reviewing ? selectionColumns : columns;
   const filtered = debouncedQuery !== '' || type !== null || attrFilters.length > 0;
   const tabItems: TabItem<ProductBrowserStatusFilter>[] = tabs.map((tab) => ({
     value: tab,
@@ -569,6 +593,10 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   }));
 
   const loading = view === 'all' && load === 'loading';
+  // The quote picker keeps the rows on screen while the next answer loads, so scroll and focus stay.
+  const keepRows = enhanced && loading && rows.length > 0;
+  // A refused attribute filter leaves the previous answer on screen: say so, and dim it.
+  const stale = enhanced && view === 'all' && load === 'ready' && refusedFilterKey !== null;
   const atCap = selection.size >= max;
   const confirmError =
     confirm.kind === 'failed'
@@ -583,8 +611,18 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
         </p>
       ) : null}
 
-      <div aria-busy={loading || undefined}>
-        {loading ? (
+      {stale ? (
+        <p id={staleId} className="px-3 pt-2 text-sm text-muted-foreground">
+          {t('productBrowser.filters.stale')}
+        </p>
+      ) : null}
+      <div
+        aria-busy={loading || undefined}
+        aria-describedby={stale ? staleId : undefined}
+        data-stale={stale || undefined}
+        className={enhanced ? cn('motion-safe:transition-opacity', (keepRows || stale) && 'opacity-60') : undefined}
+      >
+        {loading && !keepRows ? (
           <p className="px-3 py-6 text-center text-sm text-muted-foreground">
             {t('productBrowser.state.loading')}
           </p>
@@ -651,14 +689,17 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
         aria-labelledby={titleId}
         className={cn('b2b-drawer b2b-drawer--wide', withQuantities && 'max-sm:w-screen! max-sm:max-w-none!')}
         onKeyDown={(event): void => {
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            cancel();
-          }
+          if (event.key !== 'Escape') return;
+          // An Esc another control answered (a listbox, a combobox) or one that closes a native
+          // select's own list — which the browser does not tell apart from a closed one — is not
+          // the picker's.
+          if (enhanced && (event.isDefaultPrevented() || event.target instanceof HTMLSelectElement)) return;
+          event.stopPropagation();
+          cancel();
         }}
       >
         <div className="b2b-drawer__head">
-          <h2 id={titleId} className="b2b-drawer__title">
+          <h2 id={titleId} ref={headingRef} tabIndex={enhanced ? -1 : undefined} className="b2b-drawer__title">
             {props.title ?? t('productBrowser.title.default')}
           </h2>
         </div>
@@ -722,7 +763,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
           )}
         </div>
 
-        <QuantityErrors id={quantityErrorId} quantities={quantities} />
+        <QuantityErrors quantities={quantities} />
 
         {confirmError !== null && confirm.kind === 'failed' ? (
           <div role="alert" className="flex items-center gap-2 px-4 py-2 text-sm text-destructive">
@@ -745,6 +786,8 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
             onClick={(): void => {
               setSelection(new Map());
               setView('all');
+              // The button disables itself: hand focus to the search, the next likely action.
+              if (enhanced) searchRef.current?.focus();
             }}
           >
             {t('productBrowser.selection.clear')}
@@ -773,12 +816,16 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
             disabled={selection.size === 0 || pending}
             onClick={confirmSelection}
           >
-            {withQuantities
-              ? tPlural('core', 'productBrowser.action.confirmProducts', selection.size)
-              : t('productBrowser.action.confirm', { count: selection.size })}
+            {pending && enhanced
+              ? t('productBrowser.action.adding')
+              : withQuantities
+                ? tPlural('core', 'productBrowser.action.confirmProducts', selection.size)
+                : t('productBrowser.action.confirm', { count: selection.size })}
           </Button>
         </div>
       </aside>
+      {/* Outside the drawer, so the question's own Esc never reaches the drawer's handler. */}
+      <DiscardSelectionDialog quantities={quantities} count={selection.size} onDiscard={onCancel} />
     </>
   );
 }
