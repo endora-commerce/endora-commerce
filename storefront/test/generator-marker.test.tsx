@@ -100,6 +100,7 @@ describe('the generator meta tag', () => {
   it('is left out when the marker is switched off', async () => {
     vi.stubEnv('STOREFRONT_GENERATOR_MARKER', 'off');
     const metadata = await layoutMetadata();
-    expect(metadata).not.toHaveProperty('generator');
+    // Next renders a null `generator` as no tag at all.
+    expect(metadata['generator'] ?? null).toBeNull();
   });
 });
