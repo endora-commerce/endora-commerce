@@ -42,6 +42,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `taxes` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — Product feeds are created, duplicated, rotated, downloaded and delivered as today; no administrator is refused for their product visibility |
 
 ## Permissions
 

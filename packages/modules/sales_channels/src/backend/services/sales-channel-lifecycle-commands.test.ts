@@ -146,6 +146,9 @@ function harness(stored: Row[], options: { orphans?: string[] } = {}) {
     bus,
     cache as never,
     accessCache as never,
+    undefined,
+    // Spec 202 — the system default is not governed, so product orphans may be rebound onto it.
+    { isGoverned: async () => null },
   );
   return { service, entries, handWritten, events, cache, accessCache, ...ems };
 }

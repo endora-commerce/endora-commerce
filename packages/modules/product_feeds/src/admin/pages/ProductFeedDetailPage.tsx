@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { Download, History, Play } from 'lucide-react';
 import { Alert, AlertDescription, Button, Card, CardContent, EmptyState, PageHeader, TabPanel, Tabs } from '@endora-commerce/admin-kit/ui';
 import { ResponsiveTable, type ResponsiveColumn } from '@endora-commerce/admin-kit/components';
-import { formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   productFeedsClient,
@@ -11,6 +11,7 @@ import {
   type IssuedFeedToken,
   type ProductFeedDto,
 } from '../api.js';
+import { CountValue } from '../components/CountValue.js';
 import { FeedDeliveryPanel } from '../components/FeedDeliveryPanel.js';
 import { FeedLinkCard } from '../components/FeedLinkCard.js';
 import { FeedSettingsForm } from '../components/FeedSettingsForm.js';
@@ -83,7 +84,9 @@ export function ProductFeedDetailPage(): ReactNode {
       await productFeedsClient.generate(feedId);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // Spec 202 FR-110 — a refusal is shown in its own words (the server's translated sentence),
+      // never with its error code in front.
+      setError(err instanceof ApiError ? err.envelope.error.message : err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -149,19 +152,19 @@ export function ProductFeedDetailPage(): ReactNode {
     {
       id: 'emitted',
       header: t('runs.table.emitted'),
-      render: (row) => muted(row, String(row.emittedCount)),
+      render: (row) => muted(row, <CountValue value={row.emittedCount} />),
     },
     {
       id: 'skipped',
       header: t('runs.table.skipped'),
       hideOnMobile: true,
-      render: (row) => muted(row, String(row.skippedCount)),
+      render: (row) => muted(row, <CountValue value={row.skippedCount} />),
     },
     {
       id: 'warnings',
       header: t('runs.table.warnings'),
       hideOnMobile: true,
-      render: (row) => muted(row, String(row.warningCount)),
+      render: (row) => muted(row, <CountValue value={row.warningCount} />),
     },
     {
       id: 'duration',

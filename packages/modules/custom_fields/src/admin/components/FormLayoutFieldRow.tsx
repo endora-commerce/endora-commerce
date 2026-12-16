@@ -41,6 +41,12 @@ export interface FieldRowModel {
   readonly entry: Field | null;
   /** A slot's label from its contributor's bundle, and its module; `null` for a core key or a slot nobody contributes. */
   readonly slot: { readonly label: string | null; readonly module: string } | null;
+  /**
+   * The host label of a core field, already in the reader's language.
+   * `null` for a slot, or a field whose declaration names no `labelKey`.
+   * The group's accessible name stays the key.
+   */
+  readonly label: string | null;
   readonly status: FormLayoutRowStatus;
   /** Whether to show `status` — not for every field of a form whose owner is off, which the page says once. */
   readonly showStatus: boolean;
@@ -65,9 +71,12 @@ export interface FormLayoutFieldRowProps {
   /** The kit's reorder within the field's section; absent where the field cannot move. */
   readonly move?: { readonly isFirst: boolean; readonly isLast: boolean; readonly onMove: (delta: number) => void };
   readonly onRemove?: () => void;
-  /** The form's sections and core keys, for the position choices. */
+  /** The form's sections and core keys, for the position choices. Values stay the keys. */
   readonly sections: readonly string[];
   readonly formKeys: readonly string[];
+  /** Resolved section titles and core-field labels. A missing key falls back to the key. */
+  readonly sectionLabels: ReadonlyMap<string, string>;
+  readonly fieldLabels: ReadonlyMap<string, string>;
 }
 
 const TEXT_PROPERTY: Readonly<Record<TextKind, 'labels' | 'helps' | 'placeholders'>> = {
@@ -146,12 +155,14 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
     );
   };
 
+  const sectionName = (key: string): string => props.sectionLabels.get(key) ?? key;
+  const fieldName = (key: string): string => props.fieldLabels.get(key) ?? key;
   const describePosition = (position: OperatorPosition): string =>
     position.before !== undefined
-      ? t('formLayout.position.before', { field: position.before })
+      ? t('formLayout.position.before', { field: fieldName(position.before) })
       : position.after !== undefined
-        ? t('formLayout.position.after', { field: position.after })
-        : t('formLayout.position.section', { section: position.section ?? '' });
+        ? t('formLayout.position.after', { field: fieldName(position.after) })
+        : t('formLayout.position.section', { section: sectionName(position.section ?? '') });
 
   // --- the always-visible layers --------------------------------------------------------
   const operatorKinds = OPERATOR_KINDS.filter((kind) => setsKind(stored, kind));
@@ -160,7 +171,7 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
     layers.push(
       entry?.core == null
         ? t('formLayout.layer.coreNone')
-        : t(entry.core.required ? 'formLayout.layer.coreRequired' : 'formLayout.layer.core', { section: entry.core.section }),
+        : t(entry.core.required ? 'formLayout.layer.coreRequired' : 'formLayout.layer.core', { section: sectionName(entry.core.section) }),
     );
     for (const layer of entry?.code ?? []) {
       layers.push(t('formLayout.layer.code', { origin: originLabels.label(t, layer.origin), module: layer.module, kinds: kindList(t, layer.kinds) }));
@@ -238,21 +249,21 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
             <optgroup label={t('formLayout.position.sections')}>
               {props.sections.map((section) => (
                 <option key={section} value={`section:${section}`}>
-                  {t('formLayout.position.section', { section })}
+                  {t('formLayout.position.section', { section: sectionName(section) })}
                 </option>
               ))}
             </optgroup>
             <optgroup label={t('formLayout.position.beforeGroup')}>
               {anchors.map((anchor) => (
                 <option key={anchor} value={`before:${anchor}`}>
-                  {t('formLayout.position.before', { field: anchor })}
+                  {t('formLayout.position.before', { field: fieldName(anchor) })}
                 </option>
               ))}
             </optgroup>
             <optgroup label={t('formLayout.position.afterGroup')}>
               {anchors.map((anchor) => (
                 <option key={anchor} value={`after:${anchor}`}>
-                  {t('formLayout.position.after', { field: anchor })}
+                  {t('formLayout.position.after', { field: fieldName(anchor) })}
                 </option>
               ))}
             </optgroup>
@@ -299,6 +310,7 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
         <span id={nameId} className="font-mono text-sm font-medium break-all">
           {key}
         </span>
+        {model.label !== null ? <span className="text-sm text-muted-foreground">{model.label}</span> : null}
         {model.slot?.label ? <span className="text-sm text-muted-foreground">{model.slot.label}</span> : null}
         {entry?.core?.required ? <Badge variant="secondary">{t('formLayout.field.required')}</Badge> : null}
         {model.showStatus && model.status !== 'active' ? <Badge variant="warning">{rowStatusLabels.label(t, model.status)}</Badge> : null}

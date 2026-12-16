@@ -108,6 +108,8 @@ function service(options: { serializeFull?: () => Promise<unknown>; warnings?: (
     rfqService: { serializeFull },
     salesRepAssignment: { canSeeOrganization: async () => true },
     catalogAvailability: { filterAvailable },
+    // Spec 202 — the no-fixed-price marker, added after the commit; nothing is marked here.
+    productVisibility: { noFixedPriceLines: async () => [] },
   } as never);
   return { svc, committed, order, serializeFull, filterAvailable, answer };
 }

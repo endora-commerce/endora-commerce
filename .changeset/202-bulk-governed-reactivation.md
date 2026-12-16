@@ -1,0 +1,8 @@
+---
+"@endora-commerce/mod-catalog": minor
+"@endora-commerce/contracts": minor
+---
+
+`@endora-commerce/mod-catalog`'s bulk product update never switches on a product that is on a sales channel a `product_visibility_rules` website rule governs (`specs/202-product-visibility-rules/` FR-059). Each product write of a bulk edit runs `product.bulk_update.item`, which is not hookable, so the rule's reactivation hook cannot take such a product off the channel until it re-admits it. A bulk edit — inline, queued, and the assistant tools that write through it — that would move such a product's global status from inactive to active (not archived), or its channel status to active on that governed channel, now fails that product with reason `governed_reactivation` and `details.code` `PRODUCT_REACTIVATION_GOVERNED` and writes nothing for it; the other products of the batch proceed. The operator changes the status in the product editor, whose write the rule sees. Governed is the kernel membership governor's answer: with the module off or absent nothing is refused. A bulk channel status of a product not on the channel (stored pending admission) and the bulk undo are unchanged; a bulk restore from the archive is refused the same way (see the changeset on the bulk restore and channel status actions). `ProductUpdateGate.beforeReactivation` is added (only the bulk edit passes it).
+
+`@endora-commerce/contracts` adds `ERROR_CODES.PRODUCT_REACTIVATION_GOVERNED` and the bulk result reason `governed_reactivation` (`bulkUpdateProductResultSchema`). A consumer switching exhaustively over `reason` gains one case.

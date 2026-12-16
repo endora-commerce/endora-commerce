@@ -27,6 +27,7 @@ import {
   type ProductBrowserCounts,
   type ProductBrowserStatusFilter,
 } from './product-browser-api.js';
+import { NoFixedPriceMarker } from './NoFixedPriceMarker.js';
 import { productDisplayName } from './product-line.js';
 import {
   NO_PRODUCT_IDS,
@@ -80,6 +81,12 @@ export interface ProductBrowserDialogProps {
   onCancel: () => void;
   /** Message for a failed confirm, instead of the generic `productBrowser.state.confirmError`. */
   confirmErrorMessage?: ((error: unknown) => string) | undefined;
+  /**
+   * `specs/202-product-visibility-rules/` (FR-043) — show the "no fixed price" marker in the
+   * product cell of a row the list answered with `noFixedPrice: true`. Only the quote screens
+   * ask for it (RQ-2: never order create). It refuses nothing.
+   */
+  showNoFixedPriceMarker?: boolean | undefined;
 }
 
 export function ProductBrowserDialog(props: ProductBrowserDialogProps): ReactNode {
@@ -131,7 +138,7 @@ type ConfirmState =
   | { kind: 'failed'; error: unknown; items: ProductBrowserItem[] };
 
 function ProductBrowserSession(props: ProductBrowserDialogProps): ReactNode {
-  const { rules, onConfirm, onCancel, confirmErrorMessage } = props;
+  const { rules, onConfirm, onCancel, confirmErrorMessage, showNoFixedPriceMarker = false } = props;
   const t = useTranslation('core');
   const baseId = useId();
   const titleId = `${baseId}-title`;
@@ -380,6 +387,7 @@ function ProductBrowserSession(props: ProductBrowserDialogProps): ReactNode {
             <div className="truncate font-medium" title={name}>
               {name}
             </div>
+            {showNoFixedPriceMarker && row.noFixedPrice === true ? <NoFixedPriceMarker className="mt-1" /> : null}
             {verdict.selectable ? null : (
               <div id={`${baseId}-reason-${row.id}`} className="text-xs text-muted-foreground">
                 {t(productSelectabilityReasonKey(verdict.reason, rules))}

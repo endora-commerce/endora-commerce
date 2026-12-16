@@ -109,6 +109,16 @@ export const adminMeResponseSchema = z.object({
    * saves nothing (FR-018).
    */
   preferences: adminPreferencesSchema.nullable(),
+  /**
+   * Spec 202 block 9a-3 (FR-102, research R-25 decision 6) — present, and `true`, only when the
+   * administrator's role is mapped to a product visibility category or fail-closed while
+   * `product_visibility_rules` is present; absent otherwise, so an unrestricted answer is the one it
+   * was before the field. It names no category and does not say mapped or fail-closed. The Admin UI
+   * disables the actions the server refuses such an administrator (creating an API key, starting an
+   * impersonation) — a courtesy: the server refuses them whatever the screen shows. A failure to read
+   * it omits it; sign-in never depends on it.
+   */
+  productVisibilityRestricted: z.literal(true).optional(),
 });
 export type AdminMeResponse = z.infer<typeof adminMeResponseSchema>;
 
