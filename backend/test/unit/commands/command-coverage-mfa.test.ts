@@ -18,9 +18,14 @@ import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
  *   record nothing by hand: the bulk reset is one `mfa.reset_bulk` Command
  *   running an `mfa.reset` child per account.
  *
- * None of these units is ledgered or reported any more. The module's sign-in
- * event rows — the second step, the federated sign-in and the sessions a new
- * requirement ends — are not this change's, so they stay ledgered.
+ * - a federated sign-in writes its link as a Command: `mfa.social_linked` for
+ *   an administrator, `mfa.social_account_created` for a new customer account;
+ * - the second step's `mfa.second_step_locked` and `mfa.recovery_code_used`
+ *   rows, and the row recording the administrator sessions a new requirement
+ *   ends, are event rows with no data change of their own, recorded where they
+ *   are decided, and carry a `command-coverage-ignore` marker.
+ *
+ * None of the module's fourteen units is ledgered or reported any more.
  */
 const MODULE_LAYOUT = await requireModuleLayout('[check-command-coverage]');
 const PREFIX = 'packages/modules/mfa/';
@@ -35,16 +40,14 @@ const DRAINED = [
   `${BACKEND}/services/mfa-enrolment-service.ts:regenerateRecoveryCodes`,
   `${BACKEND}/services/mfa-enrolment-service.ts:reset`,
   `${BACKEND}/services/mfa-enrolment-service.ts:setup`,
-];
-const STILL_LEDGERED = [
   `${BACKEND}/routes.public.ts:registerMfaPublicRoutes`,
   `${BACKEND}/routes.public.ts:registerVerifyRoute`,
   `${BACKEND}/services/mfa-admin-enforcement.service.ts:endUnprotectedAdminSessions`,
   `${BACKEND}/services/social-identity-service.ts:signInAdmin`,
   `${BACKEND}/services/social-identity-service.ts:signInCustomer`,
-].sort();
+];
 
-describe('check:command-coverage — mfa enrolment writes drained (#2474)', () => {
+describe('check:command-coverage — mfa drained (#2474)', () => {
   const sources = new Map(
     MODULE_LAYOUT.moduleWalkRoots.flatMap((root) =>
       collectScannedFiles(root)
@@ -61,16 +64,25 @@ describe('check:command-coverage — mfa enrolment writes drained (#2474)', () =
     expect(keys.some((key) => key.endsWith('routes.admin.ts'))).toBe(true);
   });
 
-  it('holds no ledger entry for the drained units, and only the sign-in event rows remain', () => {
+  it('holds no ledger entry for the drained units, nor any other in the module', () => {
     expect(Object.keys(HAND_WRITTEN_AUDIT_TO_DRAIN).filter((key) => DRAINED.includes(key))).toEqual([]);
-    expect(Object.keys(HAND_WRITTEN_AUDIT_TO_DRAIN).filter((key) => key.startsWith(PREFIX)).sort()).toEqual(
-      STILL_LEDGERED,
-    );
+    expect(Object.keys(HAND_WRITTEN_AUDIT_TO_DRAIN).filter((key) => key.startsWith(PREFIX))).toEqual([]);
   });
 
-  it('reports none of the drained units, and nothing blocking in the module', () => {
+  it('marks each event row where it is decided', () => {
+    const marked = (file: string, unit: string) => {
+      const source = sources.get(`${BACKEND}/${file}`) ?? '';
+      const start = source.indexOf(unit);
+      expect(start, `${file}: ${unit}`).toBeGreaterThanOrEqual(0);
+      return source.slice(start, start + 1500).includes('command-coverage-ignore:');
+    };
+    expect(marked('routes.public.ts', 'function recordSecondStepEvent')).toBe(true);
+    expect(marked('services/mfa-admin-enforcement.service.ts', 'async endUnprotectedAdminSessions')).toBe(true);
+  });
+
+  it('reports nothing in the module, ledgered or not', () => {
     const verdict = judgeCommandCoverage(sources);
     expect(verdict.findings.map((f) => `${f.filePath}:${f.method} → ${f.kind}`)).toEqual([]);
-    expect(verdict.ledgered.map((f) => `${f.filePath}:${f.method}`).sort()).toEqual(STILL_LEDGERED);
+    expect(verdict.ledgered.map((f) => `${f.filePath}:${f.method}`)).toEqual([]);
   });
 });
