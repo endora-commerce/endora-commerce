@@ -14,6 +14,7 @@ import { ResponsiveTable, type ResponsiveColumn } from '@endora-commerce/admin-k
 import { staffAnnouncementsApi } from '../api.js';
 import { ReportTotals } from '../components/ReportTotals.js';
 import { StatusBadge } from '../components/StatusBadge.js';
+import { TitleText } from '../components/TitleText.js';
 import { errorMessage, errorStatusOf } from '../lib/errors.js';
 
 const LIST_PATH = '/staff-announcements';
@@ -166,11 +167,11 @@ export function StaffAnnouncementReportPage(): ReactNode {
   return (
     <>
       <PageHeader
-        title={t('report.title', { title: announcement.title })}
+        title={<TitleText>{t('report.title', { title: announcement.title })}</TitleText>}
         description={t('report.publishedOn', { date: formatDateTime(announcement.publishedAt, language) })}
         titleActions={
           announcement.status === 'withdrawn' ? (
-            <Badge variant="outline" className="font-medium">
+            <Badge variant="outline" className="shrink-0 font-medium">
               {t('report.withdrawnFrozen')}
             </Badge>
           ) : (

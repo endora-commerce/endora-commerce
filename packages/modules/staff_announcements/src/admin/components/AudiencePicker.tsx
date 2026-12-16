@@ -33,6 +33,9 @@ export function AudiencePicker(props: AudiencePickerProps): ReactNode {
   const t = useTranslation('staff_announcements');
   const name = useId();
   const rolesGroup = useId();
+  // A `group` field passes no `aria-invalid` down. The refused choice carries it,
+  // because a refused submit focuses the first invalid control.
+  const invalid = props.error ? true : undefined;
   const known = new Set((props.options?.roles ?? []).map((role) => role.id));
   // A draft may still hold a role deleted since: shown, ticked, so it can be removed.
   const missing = props.roleIds.filter((id) => props.options !== null && !known.has(id));
@@ -41,7 +44,7 @@ export function AudiencePicker(props: AudiencePickerProps): ReactNode {
 
   return (
     <FormField label={t('field.audience')} group required error={props.error}>
-      {(control) => (
+      {() => (
         <div className="space-y-2">
           <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md py-1 sm:min-h-9">
             <input
@@ -51,7 +54,7 @@ export function AudiencePicker(props: AudiencePickerProps): ReactNode {
               className="mt-1 size-4 accent-primary"
               checked={props.mode === 'everyone'}
               disabled={props.disabled}
-              aria-invalid={control['aria-invalid']}
+              aria-invalid={props.mode === 'roles' ? undefined : invalid}
               onChange={(): void => props.onModeChange('everyone')}
             />
             <span className="space-y-0.5">
@@ -71,6 +74,7 @@ export function AudiencePicker(props: AudiencePickerProps): ReactNode {
               className="size-4 accent-primary"
               checked={props.mode === 'roles'}
               disabled={props.disabled}
+              aria-invalid={props.mode === 'roles' ? invalid : undefined}
               aria-controls={rolesGroup}
               onChange={(): void => props.onModeChange('roles')}
             />

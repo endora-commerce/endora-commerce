@@ -205,6 +205,26 @@ describe('StaffAnnouncementEditorPage — a draft', () => {
     expect(postSpy).not.toHaveBeenCalled();
   });
 
+  it('focuses the first audience choice when nobody is chosen', async () => {
+    const user = userEvent.setup();
+    renderDraft({ audience: [] });
+    await user.click(await screen.findByRole('button', { name: en('editor.publish') }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: new RegExp(en('field.audience.everyone')) })).toHaveFocus());
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('focuses "Selected roles", not "Everyone", when no role is ticked', async () => {
+    const user = userEvent.setup();
+    renderDraft({ audience: [{ kind: 'role', refId: SALES_ROLE_ID }] });
+    await user.click(await screen.findByRole('checkbox', { checked: true }));
+    await user.click(screen.getByRole('button', { name: en('editor.publish') }));
+    const roles = screen.getByRole('radio', { name: en('field.audience.roles') });
+    await waitFor(() => expect(roles).toHaveFocus());
+    expect(roles).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('radio', { name: new RegExp(en('field.audience.everyone')) })).not.toHaveAttribute('aria-invalid', 'true');
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
   it('maps STAFF_ANNOUNCEMENT_INCOMPLETE to field messages and focuses the first invalid field — never the raw message', async () => {
     const user = userEvent.setup();
     postSpy.mockRejectedValue(

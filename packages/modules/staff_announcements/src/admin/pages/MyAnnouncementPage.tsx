@@ -7,6 +7,7 @@ import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n'
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, EmptyState, PageHeader } from '@endora-commerce/admin-kit/ui';
 import { staffAnnouncementsApi } from '../api.js';
 import { AnnouncementBody } from '../components/AnnouncementBody.js';
+import { TitleText } from '../components/TitleText.js';
 import { errorCodeOf, errorMessage, errorStatusOf } from '../lib/errors.js';
 import { personName } from '../lib/format.js';
 
@@ -134,7 +135,7 @@ export function MyAnnouncementPage(): ReactNode {
   return (
     <>
       <PageHeader
-        title={announcement.title}
+        title={<TitleText>{announcement.title}</TitleText>}
         description={t('announcement.meta', {
           author: personName(announcement.author, t),
           date: formatDateTime(announcement.publishedAt, language),

@@ -9,6 +9,7 @@ import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTit
 import { staffAnnouncementsApi } from '../api.js';
 import { AnnouncementBody } from '../components/AnnouncementBody.js';
 import { StatusBadge } from '../components/StatusBadge.js';
+import { TitleText } from '../components/TitleText.js';
 import { roleNamesOf } from '../lib/audience.js';
 import { errorMessage } from '../lib/errors.js';
 import { personName } from '../lib/format.js';
@@ -94,7 +95,7 @@ export function StaffAnnouncementDetailPage(props: StaffAnnouncementDetailPagePr
   return (
     <>
       <PageHeader
-        title={announcement.title}
+        title={<TitleText>{announcement.title}</TitleText>}
         titleActions={<StatusBadge status={announcement.status} />}
         back={{ label: t('nav.manage.label'), to: LIST_PATH }}
         actions={
