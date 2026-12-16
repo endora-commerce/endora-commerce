@@ -57,12 +57,17 @@ in, or a language the channel does not offer, is refused with `422 SCOPE_INVALID
 by a channel the product has left is shown as **No longer applies** and can be removed.
 
 - **A key another product holds** in that channel, in any of its languages, is refused with
-  `409 URL_KEY_TAKEN`, naming the product (`details.conflicts`). A deleted product's Global key
-  stays taken; its Channel and Channel × language keys are released.
+  `409 URL_KEY_TAKEN`; each entry of `details.conflicts` names the key and its channel and
+  language, and the holding product (`heldByProductId`, `heldByProductName`) only when the caller
+  may see it. Both holder fields are optional: an administrator whose product visibility is
+  restricted gets no holder for a product hidden from them. A deleted product's Global key stays
+  taken; its Channel and Channel × language keys are released.
 - **A key that is another product's redirect** answers `409 URL_KEY_REDIRECT_TAKEOVER_REQUIRED`,
-  naming the product that would lose the redirect (`details.takeovers`). Sending the same request
-  again with the key in `confirmTakeover` takes it over. Only an operator can do this; an
-  integration never takes over a redirect.
+  naming the product that would lose the redirect (`details.takeovers`; `losingProductId` and
+  `losingProductName` are optional too). Sending the same request again with the key in
+  `confirmTakeover` takes it over. Only an operator can do this; an integration never takes over a
+  redirect. To an administrator who may not see the product that holds the redirect, the key is
+  simply taken: `409 URL_KEY_TAKEN` with no holder, and no takeover is offered.
 - **A changed key stays as a redirect** at each channel and language where it was effective,
   pointing at the product, not at a key, so redirects never chain. At most 50 are kept per product and
   channel; the oldest is dropped and named in the audit entry. A redirect is kept until an operator deletes it:

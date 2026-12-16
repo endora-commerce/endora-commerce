@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import {
   SCOPED_VALUES_BODY_LIMIT,
@@ -119,6 +119,20 @@ import type { AttributeOptionResult } from './commands/attribute-commands.js';
 import type { Category } from './entities/category.entity.js';
 import type { RequireAdminFactory, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { CatalogRequestVisibility } from './hidden-product-guard.js';
+import { isNarrowed, type HiddenProducts, type ProductVisibilityClause } from './services/admin-product-visibility.js';
+import { adminProductListVisibility } from '@endora-commerce/contracts';
+
+/**
+ * Spec 202 (FR-036, TM-14) — the admin product list answers are never stored by a browser or a
+ * proxy: one administrator's answer is not another's. Sent whatever the visibility module's state.
+ */
+const ADMIN_PRODUCT_LIST_CACHE_CONTROL = 'private, no-store';
+
+/** Set on the request, so an error answer — a missing or a hidden product alike — carries it too. */
+const noStore = async (_request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+  reply.header('cache-control', ADMIN_PRODUCT_LIST_CACHE_CONTROL);
+};
 
 /**
  * Admin write surface for the catalog. Every route is gated by an admin session
@@ -244,6 +258,11 @@ export interface CatalogAdminDeps {
    */
   requireAdmin: RequireAdminFactory;
   /**
+   * Spec 202 (R-7) — the caller's product visibility scope, once per request, and the
+   * in-handler hidden check for the routes the guard abstains on (`hidden-product-guard.ts`).
+   */
+  requestVisibility: CatalogRequestVisibility;
+  /**
    * Resolves an admin actor (admin user id, optional impersonated customer)
    * for audit-log entries — passed through to the catalog admin service.
    */
@@ -281,7 +300,12 @@ export async function registerCatalogAdminRoutes(
   app: FastifyInstance,
   deps: CatalogAdminDeps,
 ): Promise<void> {
-  const { adminService, requireAdmin } = deps;
+  const { adminService, requireAdmin, requestVisibility } = deps;
+  /** Spec 202 (FR-031) — the caller's visibility over `"p"."id"`, for a statement counting products. */
+  const productClauseOf = async (request: FastifyRequest): Promise<ProductVisibilityClause> =>
+    adminService.productClause(await requestVisibility.scopeOf(request), '"p"."id"');
+  /** Spec 202 (FR-080) — which named products are hidden from this request's caller. */
+  const hiddenFor = (request: FastifyRequest): HiddenProducts => requestVisibility.hiddenFor(request);
 
   /**
    * D-300.1 — the requested modules' admin-read values on a product this route already
@@ -490,10 +514,16 @@ export async function registerCatalogAdminRoutes(
         schema: { body: bulkUpdateProductsRequestSchema },
       },
       async (request, reply) => {
-        const body = bulkUpdateProductsRequestSchema.parse(request.body);
+        const parsed = bulkUpdateProductsRequestSchema.parse(request.body);
+        // Spec 202 (FR-033, TM-1) — a restricted caller's selection is narrowed before it is
+        // applied or queued: a hidden id goes the way a missing one does, and is never stored.
+        const scope = await requestVisibility.scopeOf(request);
+        const body = { ...parsed, productIds: await adminService.narrowProductIds(scope, parsed.productIds) };
         const auditCtx = deps.resolveAdminAuditContext?.(request);
 
         if (bulkOperationService && body.productIds.length > BULK_ASYNC_THRESHOLD) {
+          // Spec 202 T067 — a governed sales channel is refused before anything is queued.
+          await bulkUpdateService.assertNoGovernedChannel(body.fields);
           // Final security review S-L3 — the queued run acts for, and is re-checked
           // against, the admin recorded here; a request no admin is resolved for is not
           // queued at all (`requireAdmin` above makes this a composition defect).
@@ -521,7 +551,7 @@ export async function registerCatalogAdminRoutes(
               requestId: request.id,
             }
           : undefined;
-        const result = await bulkUpdateService.bulkUpdate(body, ctx);
+        const result = await bulkUpdateService.bulkUpdate(scope, body, ctx);
         return { data: result };
       },
     );
@@ -548,7 +578,7 @@ export async function registerCatalogAdminRoutes(
         const status = rawStatuses.filter(isBulkOperationStatus);
         const limit = q.limit ? Number.parseInt(q.limit, 10) : 25;
         const offset = q.offset ? Number.parseInt(q.offset, 10) : 0;
-        const res = await bulkOperationService.list({
+        const res = await bulkOperationService.list(await requestVisibility.scopeOf(request), {
           ...(status.length ? { status } : {}),
           limit: Number.isFinite(limit) ? limit : 25,
           offset: Number.isFinite(offset) ? offset : 0,
@@ -569,7 +599,7 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:read') },
       async (request) => {
         const { id } = request.params as { id: string };
-        const op = await bulkOperationService.get(id);
+        const op = await bulkOperationService.get(await requestVisibility.scopeOf(request), id);
         if (!op) {
           throw new HttpError(404, ERROR_CODES.NOT_FOUND, `bulk operation ${id} not found`);
         }
@@ -587,7 +617,7 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:write') },
       async (request) => {
         const { id } = request.params as { id: string };
-        const outcome = await bulkOperationService.undo(id);
+        const outcome = await bulkOperationService.undo(await requestVisibility.scopeOf(request), id);
         if (!outcome.ok) {
           if (outcome.code === 'NOT_FOUND') {
             throw new HttpError(404, ERROR_CODES.NOT_FOUND, `bulk operation ${id} not found`);
@@ -656,7 +686,8 @@ export async function registerCatalogAdminRoutes(
 
   app.get(
     '/api/v1/admin/catalog/products',
-    { preHandler: requireAdmin('catalog:read') },
+    // Spec 202 (FR-036, TM-14) — never cached, whatever the visibility module's state.
+    { onRequest: noStore, preHandler: requireAdmin('catalog:read') },
     async (request) => {
       const q = (request.query ?? {}) as Record<string, string | undefined>;
       // Feature 163 (FR-112, FR-113, R30.4) — the status is `active` | `inactive`;
@@ -713,7 +744,9 @@ export async function registerCatalogAdminRoutes(
           field,
         });
       }
-      const result = await adminService.listProducts({
+      const scope = await requestVisibility.scopeOf(request);
+      const listVisibility = adminProductListVisibility(scope);
+      const result = await adminService.listProducts(scope, {
         archived,
         ...(status ? { status } : {}),
         ...(type ? { type } : {}),
@@ -726,7 +759,8 @@ export async function registerCatalogAdminRoutes(
         ...(q['pageSize'] ? { pageSize: Number.parseInt(q['pageSize'], 10) } : {}),
       });
       return {
-        data: result.items.map(serializeAdminProduct),
+        // Spec 202 T085a (FR-043) — `noFixedPrice: true` on a row only for a restricted caller (SC-003).
+        data: await requestVisibility.withNoFixedPrice(request, result.items.map(serializeAdminProduct)),
         pagination: {
           page: result.page,
           pageSize: result.pageSize,
@@ -740,6 +774,8 @@ export async function registerCatalogAdminRoutes(
         // Issue #1624 — `false` while `inventory` is off: a `stock` filter would
         // then be refused, so the admin does not offer it.
         stockFilterAvailable: adminService.stockFilterAvailable(),
+        // Spec 202 (FR-023) — only for a restricted caller; absent otherwise (SC-003).
+        ...(listVisibility ? { visibility: listVisibility } : {}),
       };
     },
   );
@@ -747,6 +783,7 @@ export async function registerCatalogAdminRoutes(
   app.post(
     '/api/v1/admin/catalog/products/resolve-ids',
     {
+      onRequest: noStore,
       preHandler: requireAdmin('catalog:read'),
       schema: { body: resolveProductIdsRequestSchema },
     },
@@ -755,7 +792,7 @@ export async function registerCatalogAdminRoutes(
       // Feature 163 (R30.4) — the list's `archived` mode; without it the legacy
       // `includeArchived` decides, and the selection's default stays "include".
       const archived = body.archived ?? ((body.includeArchived ?? true) ? 'include' : 'exclude');
-      const result = await adminService.resolveProductIds({
+      const result = await adminService.resolveProductIds(await requestVisibility.scopeOf(request), {
         archived,
         ...(body.status ? { status: body.status } : {}),
         ...(body.type ? { type: body.type } : {}),
@@ -779,14 +816,19 @@ export async function registerCatalogAdminRoutes(
     };
   }>(
     '/api/v1/admin/catalog/products/:id',
-    { preHandler: requireAdmin('catalog:read') },
+    // Spec 202 (FR-043) — the detail carries a per-administrator `noFixedPrice`: never cached, as
+    // the list. The hidden-product guard (an app-level `preHandler`) answers before this handler.
+    { onRequest: noStore, preHandler: requireAdmin('catalog:read') },
     async (request) => {
       // `specs/193-admin-form-extensions/` D-300.1 — parsed first: a malformed list is refused
       // before anything is read.
       const { extensions: requested } = ExtensionsQuerySchema.parse({ extensions: request.query.extensions });
       const product = await adminService.getProductById(request.params.id);
       const categoryIds = await adminService.getProductCategoryIds(request.params.id);
-      const base = await withExtensions({ ...serializeAdminProduct(product), categoryIds }, requestedExtensions(requested));
+      // Spec 202 T085a (FR-043) — `noFixedPrice: true` only for a restricted caller (SC-003).
+      const detail = { ...serializeAdminProduct(product), categoryIds };
+      const [marked = detail] = await requestVisibility.withNoFixedPrice(request, [detail]);
+      const base = await withExtensions(marked, requestedExtensions(requested));
       const channelIdRaw = request.query.channelId;
       const languageCodeRaw = request.query.languageCode;
       const includeOverridesMap =
@@ -888,6 +930,8 @@ export async function registerCatalogAdminRoutes(
           throw parsed.error;
         }
         const body = parsed.data;
+        // Spec 202 — checked at the lookup, after the body: a hidden product answers as a missing one.
+        await requestVisibility.refuseHiddenProduct(request, request.params.id);
         return {
           data: await contentService.replace(request.params.id, request.params.attributeKey, body.content),
         };
@@ -912,6 +956,7 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:write') },
       async (request) => {
         const body = patchProductScopesRequestSchema.parse(request.body);
+        await requestVisibility.refuseHiddenProduct(request, request.params.id);
         // Feature 163 (FR-060) — an operator's status write runs the completeness gate
         // in the platform's mode, read once for the request.
         const writesStatus = body.channels.some(
@@ -933,6 +978,7 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:read') },
       async (request) => {
         const query = scopedValuesQuerySchema.parse(request.query ?? {});
+        await requestVisibility.refuseHiddenProduct(request, request.params.id);
         return { data: await scopedSvc.read(request.params.id, query) };
       },
     );
@@ -950,14 +996,19 @@ export async function registerCatalogAdminRoutes(
           }
           throw new ZodError(parsed.error.issues);
         }
-        return scopedSvc.save(request.params.id, parsed.data);
+        await requestVisibility.refuseHiddenProduct(request, request.params.id);
+        return scopedSvc.save(request.params.id, parsed.data, hiddenFor(request));
       },
     );
     // Feature 174 (T115; §4, FR-086) — "Copy to other channels": one Command, one audit entry.
     app.post<{ Params: { id: string } }>(
       '/api/v1/admin/catalog/products/:id/scoped-values/copy',
       { preHandler: requireAdmin('catalog:write'), bodyLimit: SCOPED_VALUES_COPY_BODY_LIMIT },
-      async (request) => scopedSvc.copy(request.params.id, copyScopedValueRequestSchema.parse(request.body)),
+      async (request) => {
+        const body = copyScopedValueRequestSchema.parse(request.body);
+        await requestVisibility.refuseHiddenProduct(request, request.params.id);
+        return scopedSvc.copy(request.params.id, body);
+      },
     );
   }
 
@@ -978,12 +1029,16 @@ export async function registerCatalogAdminRoutes(
       '/api/v1/admin/catalog/attributes/:idOrKey/scope-change-preview',
       { preHandler: requireAdmin('catalog:read') },
       async (request) => ({
-        data: await previewSvc.preview(request.params.idOrKey, (request.query ?? {}) as Record<string, unknown>),
+        data: await previewSvc.preview(
+          request.params.idOrKey,
+          (request.query ?? {}) as Record<string, unknown>,
+          await productClauseOf(request),
+        ),
       }),
     );
   }
   if (deps.urlKeyService) {
-    await registerCatalogUrlKeyAdminRoutes(app, { urlKeyService: deps.urlKeyService, requireAdmin });
+    await registerCatalogUrlKeyAdminRoutes(app, { urlKeyService: deps.urlKeyService, requireAdmin, requestVisibility });
   }
 
   // -------------------------------------------------------------------------
@@ -1064,6 +1119,7 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:read') },
       async (request) => {
         const body = productEditorPreferenceRequestSchema.parse(request.body);
+        await requestVisibility.refuseHiddenProduct(request, request.params.id);
         const scope = await scopedSvc.resolveScope(request.params.id, {
           channelId: body.lastChannelId ?? undefined,
           languageCode: body.lastLanguageCode ?? undefined,
@@ -1080,12 +1136,13 @@ export async function registerCatalogAdminRoutes(
   app.post(
     '/api/v1/admin/catalog/products/batch-by-id',
     {
+      onRequest: noStore,
       preHandler: requireAdmin('catalog:read'),
       schema: { body: batchByIdProductsRequestSchema },
     },
     async (request) => {
       const body = batchByIdProductsRequestSchema.parse(request.body);
-      const result = await adminService.listProductsByIds({
+      const result = await adminService.listProductsByIds(await requestVisibility.scopeOf(request), {
         ids: body.ids,
         ...(body.page !== undefined ? { page: body.page } : {}),
         ...(body.pageSize !== undefined ? { pageSize: body.pageSize } : {}),
@@ -1178,7 +1235,9 @@ export async function registerCatalogAdminRoutes(
   app.get<{ Params: { idOrKey: string } }>(
     '/api/v1/admin/catalog/attributes/:idOrKey/usage',
     { preHandler: requireAdmin('catalog:read') },
-    async (request) => ({ data: await adminService.getAttributeUsage(request.params.idOrKey) }),
+    async (request) => ({
+      data: await adminService.getAttributeUsage(await requestVisibility.scopeOf(request), request.params.idOrKey),
+    }),
   );
 
   // Feature 012 — delete an attribute. Refused while any Attribute Set or
@@ -1188,7 +1247,7 @@ export async function registerCatalogAdminRoutes(
     '/api/v1/admin/catalog/attributes/:idOrKey',
     { preHandler: requireAdmin('catalog:write') },
     async (request, reply) => {
-      await adminService.deleteAttribute(request.params.idOrKey);
+      await adminService.deleteAttribute(await requestVisibility.scopeOf(request), request.params.idOrKey);
       return reply.status(204).send();
     },
   );
@@ -1284,7 +1343,7 @@ export async function registerCatalogAdminRoutes(
     '/api/v1/admin/catalog/attributes/:attributeId/options/:optionId',
     { preHandler: requireAdmin('catalog:write') },
     async (request, reply) => {
-      await adminService.removeAttributeOption(request.params.optionId);
+      await adminService.removeAttributeOption(await requestVisibility.scopeOf(request), request.params.optionId);
       return reply.status(204).send();
     },
   );
@@ -1390,8 +1449,8 @@ export async function registerCatalogAdminRoutes(
     app.get(
       '/api/v1/admin/catalog/attribute-sets',
       { preHandler: requireAdmin('catalog:read') },
-      async () => {
-        const sets = await attrSetService.listSets();
+      async (request) => {
+        const sets = await attrSetService.listSets(await productClauseOf(request));
         return { data: sets };
       },
     );
@@ -1400,7 +1459,7 @@ export async function registerCatalogAdminRoutes(
       '/api/v1/admin/catalog/attribute-sets/:id',
       { preHandler: requireAdmin('catalog:read') },
       async (request) => {
-        const detail = await attrSetService.getSetDetail(request.params.id);
+        const detail = await attrSetService.getSetDetail(request.params.id, await productClauseOf(request));
         return { data: detail };
       },
     );
@@ -1430,7 +1489,7 @@ export async function registerCatalogAdminRoutes(
       async (request) => {
         const body = updateAttributeSetRequestSchema.parse(request.body);
         // Audited co-transactionally via the `attribute_set.update` Command.
-        const set = await attrSetService.updateSet(request.params.id, body);
+        const set = await attrSetService.updateSet(request.params.id, body, await productClauseOf(request));
         return { data: set };
       },
     );
@@ -1440,7 +1499,7 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
         // Audited co-transactionally via the `attribute_set.delete` Command.
-        await attrSetService.deleteSet(request.params.id);
+        await attrSetService.deleteSet(request.params.id, await productClauseOf(request));
         return reply.status(204).send();
       },
     );
@@ -1455,7 +1514,7 @@ export async function registerCatalogAdminRoutes(
         const body = assignAttributesRequestSchema.parse(request.body);
         // Audited co-transactionally via the `attribute_set.assign_attributes`
         // Command (feature 061 — the bridge write and audit share one tx).
-        const detail = await attrSetService.assignAttributes(request.params.id, body);
+        const detail = await attrSetService.assignAttributes(request.params.id, body, await productClauseOf(request));
         return { data: detail };
       },
     );
@@ -1558,11 +1617,14 @@ export async function registerCatalogAdminRoutes(
   // ===== Feature 002 — Attachments admin CRUD (US3) ==========================
   if (deps.attachmentService) {
     const att = deps.attachmentService;
+    /** Spec 202 (FR-031) — a type's `usageCount` counts the caller's visible products' attachments only. */
+    const attachmentClauseOf = async (request: FastifyRequest): Promise<ProductVisibilityClause> =>
+      adminService.productClause(await requestVisibility.scopeOf(request), '"pa"."product_id"');
 
     app.get(
       '/api/v1/admin/catalog/attachment-types',
       { preHandler: requireAdmin('catalog:read') },
-      async () => ({ data: await att.listTypes() }),
+      async (request) => ({ data: await att.listTypesCounting(await attachmentClauseOf(request)) }),
     );
 
     app.post(
@@ -1592,7 +1654,7 @@ export async function registerCatalogAdminRoutes(
       },
       async (request) => {
         const body = updateAttachmentTypeRequestSchema.parse(request.body);
-        const type = await att.updateType(request.params.id, body);
+        const type = await att.updateType(request.params.id, body, await attachmentClauseOf(request));
         await auditEmit(request, {
           action: 'attachment_type.update',
           objectType: 'attachment_type',
@@ -1606,7 +1668,7 @@ export async function registerCatalogAdminRoutes(
       '/api/v1/admin/catalog/attachment-types/:id',
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
-        await att.deleteType(request.params.id);
+        await att.deleteType(request.params.id, !isNarrowed(await requestVisibility.scopeOf(request)));
         await auditEmit(request, {
           action: 'attachment_type.delete',
           objectType: 'attachment_type',
@@ -1765,8 +1827,11 @@ export async function registerCatalogAdminRoutes(
   // answers an inactive product 410 and an out-of-channel one 404.
   app.get<{ Params: { productId: string } }>(
     '/api/v1/admin/catalog/products/:productId/variants',
-    { preHandler: requireAdmin('catalog:read') },
-    async (request) => ({ data: (await adminService.listVariants(request.params.productId)).map(serializeAdminVariant) }),
+    { onRequest: noStore, preHandler: requireAdmin('catalog:read') },
+    async (request) => {
+      const variants = await adminService.listVariants(await requestVisibility.scopeOf(request), request.params.productId);
+      return { data: variants.map(serializeAdminVariant) };
+    },
   );
 
   app.post<{ Params: { productId: string } }>(
@@ -1828,7 +1893,9 @@ export async function registerCatalogAdminRoutes(
         const kind = request.query.kind
           ? productLinkKindSchema.parse(request.query.kind)
           : undefined;
-        const rows = await links.listForAdmin(request.params.id, kind);
+        // Spec 202 — a missing product lists no links; a hidden one answers the same.
+        if (await requestVisibility.isProductHidden(request, request.params.id)) return { data: [] };
+        const rows = await links.listForAdmin(request.params.id, kind, hiddenFor(request));
         return { data: rows };
       },
     );
@@ -1841,7 +1908,7 @@ export async function registerCatalogAdminRoutes(
       },
       async (request, reply) => {
         const body = bulkCreateLinksRequestSchema.parse(request.body);
-        const rows = await links.bulkCreate(request.params.id, body.links);
+        const rows = await links.bulkCreate(request.params.id, body.links, hiddenFor(request));
         reply.status(201);
         for (const row of rows) {
           await auditEmit(request, {
@@ -1863,7 +1930,7 @@ export async function registerCatalogAdminRoutes(
       '/api/v1/admin/catalog/products/:id/links/:linkId',
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
-        await links.removeLink(request.params.id, request.params.linkId);
+        await links.removeLink(request.params.id, request.params.linkId, hiddenFor(request));
         await auditEmit(request, {
           action: 'product_link.delete',
           objectType: 'product_link',
@@ -1882,7 +1949,15 @@ export async function registerCatalogAdminRoutes(
       async (request) => {
         const kind = productLinkKindSchema.parse(request.params.kind);
         const body = reorderLinksRequestSchema.parse(request.body);
-        await links.reorderForKind(request.params.id, kind, body.linkIds);
+        // Spec 202 — a missing product holds no link, so its first id is refused; a hidden one alike.
+        if (await requestVisibility.isProductHidden(request, request.params.id)) {
+          throw new HttpError(
+            400,
+            ERROR_CODES.VALIDATION_FAILED,
+            `Link "${body.linkIds[0]}" is not part of (${request.params.id}, ${kind}).`,
+          );
+        }
+        await links.reorderForKind(request.params.id, kind, body.linkIds, hiddenFor(request));
         await auditEmit(request, {
           action: 'product_link.reorder',
           objectType: 'product',
@@ -1903,7 +1978,7 @@ export async function registerCatalogAdminRoutes(
       '/api/v1/admin/catalog/products/:id/grouped-items',
       { preHandler: requireAdmin('catalog:read') },
       async (request) => {
-        const rows = await grouped.list(request.params.id);
+        const rows = await grouped.list(request.params.id, hiddenFor(request));
         return { data: rows };
       },
     );
@@ -1916,11 +1991,15 @@ export async function registerCatalogAdminRoutes(
       },
       async (request, reply) => {
         const body = createGroupedItemRequestSchema.parse(request.body);
-        const row = await grouped.addItem(request.params.id, {
-          childProductId: body.childProductId,
-          quantity: body.quantity,
-          ...(body.position !== undefined ? { position: body.position } : {}),
-        });
+        const row = await grouped.addItem(
+          request.params.id,
+          {
+            childProductId: body.childProductId,
+            quantity: body.quantity,
+            ...(body.position !== undefined ? { position: body.position } : {}),
+          },
+          hiddenFor(request),
+        );
         reply.status(201);
         await auditEmit(request, {
           action: 'grouped_item.create',
@@ -1951,6 +2030,7 @@ export async function registerCatalogAdminRoutes(
             ...(body.quantity !== undefined ? { quantity: body.quantity } : {}),
             ...(body.position !== undefined ? { position: body.position } : {}),
           },
+          hiddenFor(request),
         );
         await auditEmit(request, {
           action: 'grouped_item.update',
@@ -1965,7 +2045,7 @@ export async function registerCatalogAdminRoutes(
       '/api/v1/admin/catalog/products/:id/grouped-items/:itemId',
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
-        await grouped.removeItem(request.params.id, request.params.itemId);
+        await grouped.removeItem(request.params.id, request.params.itemId, hiddenFor(request));
         await auditEmit(request, {
           action: 'grouped_item.delete',
           objectType: 'grouped_item',
@@ -1985,7 +2065,7 @@ export async function registerCatalogAdminRoutes(
       '/api/v1/admin/catalog/products/:id/bundle-slots',
       { preHandler: requireAdmin('catalog:read') },
       async (request) => {
-        const rows = await bundle.listSlots(request.params.id);
+        const rows = await bundle.listSlots(request.params.id, hiddenFor(request));
         return { data: rows };
       },
     );
@@ -2073,6 +2153,7 @@ export async function registerCatalogAdminRoutes(
               : {}),
             ...(body.position !== undefined ? { position: body.position } : {}),
           },
+          hiddenFor(request),
         );
         reply.status(201);
         await auditEmit(request, {
@@ -2092,11 +2173,7 @@ export async function registerCatalogAdminRoutes(
       '/api/v1/admin/catalog/products/:id/bundle-slots/:slotId/options/:optionId',
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
-        await bundle.removeOption(
-          request.params.id,
-          request.params.slotId,
-          request.params.optionId,
-        );
+        await bundle.removeOption(request.params.id, request.params.slotId, request.params.optionId, hiddenFor(request));
         await auditEmit(request, {
           action: 'bundle_slot_option.delete',
           objectType: 'bundle_slot_option',

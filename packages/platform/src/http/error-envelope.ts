@@ -23,10 +23,11 @@ export class HttpError extends Error {
    */
   readonly code: ErrorCode | ModuleErrorCode;
   // The legacy shape (an array of {path, issue}) is preserved for Zod-style
-  // validation failures. Feature 022 introduced bulk-operation errors that
+  // validation failures; `issue` is optional since spec 202, whose line refusal
+  // names only the path (TM-15). Feature 022 introduced bulk-operation errors that
   // need a free-form object (e.g. `{ maxBatchSize: 200, attribute: "brand" }`).
   // Both shapes are propagated verbatim into the response envelope.
-  readonly details?: Array<{ path: string; issue: string }> | Record<string, unknown>;
+  readonly details?: Array<{ path: string; issue?: string }> | Record<string, unknown>;
   /**
    * Response headers this error implies, applied by the error handler below.
    *
@@ -44,7 +45,7 @@ export class HttpError extends Error {
     statusCode: number,
     code: ErrorCode | ModuleErrorCode,
     message: string,
-    details?: Array<{ path: string; issue: string }> | Record<string, unknown>,
+    details?: Array<{ path: string; issue?: string }> | Record<string, unknown>,
     headers?: Readonly<Record<string, string>>,
   ) {
     super(message);

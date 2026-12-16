@@ -14,6 +14,10 @@ import {
   type ChannelBridgeRegistration,
   type ChannelBridgeRegistry,
 } from './channel-bridge-registry.js';
+import type {
+  ChannelMembershipGovernorRegistry,
+  GovernorWriteToken,
+} from './membership-governors.js';
 
 /**
  * SalesChannelMembershipService — feature 005 / T016.
@@ -57,6 +61,16 @@ import {
  * {@link AuditPort} and emits one EventBus event. Idempotent
  * no-ops (adding an existing membership / removing a missing one) are
  * NOT audited because they did not change state.
+ *
+ * **Governed channels** (`specs/202-product-visibility-rules/` research R-10): a module may
+ * contribute a membership governor (`./membership-governors.ts`). Before a (channel, entity) pair
+ * changes, the governor of that channel is asked on the mutation's own manager. A governed pair is
+ * skipped by default and listed in `skippedGovernedChannelIds`, refused with
+ * `CHANNEL_MEMBERSHIP_GOVERNED` when the caller passes `onGoverned: 'refuse'`, and applied only
+ * with the governing module's write token. The at-least-one-channel floor (FR-008) is waived for a
+ * product in exactly two cases: a token write, and a request that named a governed channel which
+ * was skipped (`bindToDefaultIfEmpty` onto a governed default; `replaceChannelsForEntity` whose
+ * desired set is only governed channels). A fallback onto a governed default is no fallback.
  */
 
 export interface MembershipMutationOptions {
@@ -85,9 +99,24 @@ export interface MembershipMutationOptions {
    * - the event is emitted as before, and is buffered by that scope.
    *
    * A manager with no transaction open runs each statement on its own, so the
-   * writer behaves exactly as without one.
+   * writer behaves exactly as without one — except the batch writers
+   * (`addManyToChannel`, `removeManyFromChannel`), which open their own
+   * transaction on it so a batch is never left half-written.
    */
   em?: EntityManager;
+  /**
+   * What happens to a pair on a governed channel without the governing token:
+   * `'skip'` (the default — automatic writers comply unchanged) or `'refuse'` (a manual write:
+   * `409 CHANNEL_MEMBERSHIP_GOVERNED`, nothing written).
+   */
+  onGoverned?: 'skip' | 'refuse';
+  /** The governing module's own write token (never anybody else's to hold — TM-10). */
+  governorToken?: GovernorWriteToken;
+  /**
+   * Attribution recorded in the membership audit row (e.g. `website_rule:<id>`, FR-072). Honoured
+   * only on a pair the token governs; ignored otherwise, so it cannot be forged (TM-10).
+   */
+  source?: string;
 }
 
 export interface MembershipMutationResult {
@@ -95,6 +124,8 @@ export interface MembershipMutationResult {
   changed: boolean;
   /** Set when the FR-008 fallback was applied. */
   fallbackAppliedToDefault?: boolean;
+  /** Governed channels whose pair this mutation skipped (absent when none). */
+  skippedGovernedChannelIds?: string[];
   /**
    * The entity's channel ids before the mutation, sorted — the set
    * {@link SalesChannelMembershipService.replaceChannelsForEntity} replaced
@@ -105,6 +136,50 @@ export interface MembershipMutationResult {
    * `replaceChannelsForEntity` sets it.
    */
   previousChannelIds?: string[];
+}
+
+/**
+ * What {@link SalesChannelMembershipService.addManyToChannel} /
+ * {@link SalesChannelMembershipService.removeManyFromChannel} did: per entity, exactly what the
+ * single-entity call would have answered.
+ */
+export interface MembershipBatchResult {
+  /** The entities whose membership changed (`changed: true`), in the order given, each once. */
+  changedIds: string[];
+  /** The entities of `changedIds` re-bound to the system default (the FR-008 fallback). */
+  fallbackAppliedToDefaultIds?: string[];
+  /** The governed channel this batch skipped (absent when none). */
+  skippedGovernedChannelIds?: string[];
+}
+
+/** Rows per set-based statement of a batch mutation: two parameters a row, far below the 65 535 cap. */
+const BATCH_STATEMENT_ROWS = 1_000;
+
+/**
+ * The ids of a batch mutation, lower-cased and deduplicated (first occurrence kept). Every bridge
+ * id column is a uuid, which Postgres compares — and returns — in lower case, so `ABC…` and
+ * `abc…` are one entity: counting them twice would audit and announce it twice.
+ */
+function normalizedIds(entityIds: readonly string[]): string[] {
+  return [...new Set(entityIds.map((id) => id.toLowerCase()))];
+}
+
+function batchChunks<T>(values: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < values.length; i += BATCH_STATEMENT_ROWS) out.push(values.slice(i, i + BATCH_STATEMENT_ROWS));
+  return out;
+}
+
+/** `?, ?, …` for an `in (…)` list — the bridge's id column keeps its own type, no cast. */
+function placeholders(count: number): string {
+  return Array.from({ length: count }, () => '?').join(', ');
+}
+
+/** How one (channel, entity) pair is to be written. */
+type PairDecision = 'apply' | 'token' | 'skip';
+
+function withSkipped<T extends object>(result: T, skipped: readonly string[]): T & { skippedGovernedChannelIds?: string[] } {
+  return skipped.length > 0 ? { ...result, skippedGovernedChannelIds: [...skipped] } : result;
 }
 
 export class SalesChannelMembershipService {
@@ -128,7 +203,61 @@ export class SalesChannelMembershipService {
      * so a composition with no access rule — a unit test — keeps working.
      */
     private readonly accessCache?: SalesChannelAccessCacheInvalidation,
+    /**
+     * The governors composed for this platform. Optional so a composition with none —
+     * a unit test, a bare harness — keeps today's behaviour exactly.
+     */
+    private readonly governors?: ChannelMembershipGovernorRegistry,
   ) {}
+
+  /**
+   * Whether a pair on `channelId` is written, skipped, or refused (throws). A governor that throws
+   * propagates: the mutation is refused, never read as "not governed" (TM-10).
+   */
+  private async decide(
+    em: EntityManager,
+    entityType: ChannelMemberEntityType,
+    channelId: string,
+    options: MembershipMutationOptions,
+  ): Promise<PairDecision> {
+    if (!this.governors?.governsType(entityType)) return 'apply';
+    const governed = await this.governors.governing(em, entityType, channelId);
+    if (governed === null) return 'apply';
+    if (this.governors.tokenModule(options.governorToken) === governed.moduleId) return 'token';
+    if (options.onGoverned === 'refuse') {
+      throw new HttpError(
+        409,
+        ERROR_CODES.CHANNEL_MEMBERSHIP_GOVERNED,
+        `This sales channel's ${entityType} membership follows the rule "${governed.ruleLabel}"; ` +
+          'it cannot be changed by hand.',
+        // Scalar members, so the translated sentence names the rule (`{rule}`, FR-074): the
+        // envelope fills placeholders from them. `rule` is user-authored text — text only.
+        { channelId, rule: governed.ruleLabel },
+      );
+    }
+    return 'skip';
+  }
+
+  /**
+   * Whether `channelId` is governed for `entityType`, and by which rule: the read
+   * a caller asks before a write it does not route through this mutator (the channel delete's
+   * orphan rebind). `null` = not governed — no governor for the type, its module absent, or no
+   * rule on the channel. A governor that throws propagates (TM-10); the caller refuses.
+   */
+  async isGoverned(
+    entityType: ChannelMemberEntityType,
+    channelId: string,
+    options: { em?: EntityManager } = {},
+  ): Promise<{ ruleLabel: string } | null> {
+    if (!this.governors?.governsType(entityType)) return null;
+    const governed = await this.governors.governing(options.em ?? this.emFactory(), entityType, channelId);
+    return governed === null ? null : { ruleLabel: governed.ruleLabel };
+  }
+
+  /** The audit `source` of a pair: the caller's, only on a token write. */
+  private static sourceOf(decision: PairDecision, options: MembershipMutationOptions): string | undefined {
+    return decision === 'token' ? options.source : undefined;
+  }
 
   /** The manager the statements of one mutation run on. */
   private emFor(options: MembershipMutationOptions): EntityManager {
@@ -180,7 +309,22 @@ export class SalesChannelMembershipService {
   ): Promise<MembershipMutationResult> {
     const bridge = this.bridges.require(entityType);
     const em = this.emFor(options);
+    const decision = await this.decide(em, entityType, channelId, options);
+    if (decision === 'skip') return { changed: false, skippedGovernedChannelIds: [channelId] };
+    const changed = await this.insertPair(em, bridge, channelId, entityType, entityId, options, decision);
+    return { changed };
+  }
 
+  /** One audited, announced insert of a pair; `false` when it was already there. */
+  private async insertPair(
+    em: EntityManager,
+    bridge: ChannelBridgeRegistration,
+    channelId: string,
+    entityType: ChannelMemberEntityType,
+    entityId: string,
+    options: MembershipMutationOptions,
+    decision: PairDecision,
+  ): Promise<boolean> {
     const inserted = await em
       .getConnection()
       .execute<Array<Record<string, unknown>>>(
@@ -193,14 +337,12 @@ export class SalesChannelMembershipService {
         em.getTransactionContext(),
       );
 
-    if (inserted.length === 0) {
-      return { changed: false };
-    }
+    if (inserted.length === 0) return false;
 
-    await this.auditMembership(channelId, entityType, entityId, 'add', options);
+    await this.auditMembership(channelId, entityType, entityId, 'add', options, undefined, SalesChannelMembershipService.sourceOf(decision, options));
     await this.afterChannelsChanged(entityType, entityId, options);
     this.emitMembershipChanged(channelId, entityType, entityId, 'add');
-    return { changed: true };
+    return true;
   }
 
   /**
@@ -222,6 +364,9 @@ export class SalesChannelMembershipService {
   ): Promise<MembershipMutationResult> {
     const bridge = this.bridges.require(entityType);
     const em = this.emFor(options);
+    const decision = await this.decide(em, entityType, channelId, options);
+    if (decision === 'skip') return { changed: false, skippedGovernedChannelIds: [channelId] };
+    const source = SalesChannelMembershipService.sourceOf(decision, options);
 
     // Step 1: check existence so the no-op path is idempotent and so FR-008
     // can be evaluated BEFORE we delete anything.
@@ -242,9 +387,17 @@ export class SalesChannelMembershipService {
     // one, FR-008 either refuses (default) or rebinds to Default (when the
     // caller opted in).
     const totalChannels = await this.countMembershipsForEntity(em, bridge, entityId);
-    const wouldOrphan = totalChannels === 1;
+    // The governing module's own write is exempt from the floor (R-10): a rule removes
+    // a product from its only channel, and it stays on none until the rule admits it.
+    const wouldOrphan = totalChannels === 1 && decision !== 'token';
+    // A fallback onto a governed default is no fallback (R-10): the default's own rule decides.
+    // The probe omits `onGoverned` on purpose: it must answer 'skip' rather than throw the caller's
+    // 409, so a governed default becomes the 422 zero-channels refusal below.
+    const defaultId = wouldOrphan && options.fallbackToDefault ? await this.requireSystemDefaultId(em) : null;
+    const fallbackGoverned =
+      defaultId !== null && (await this.decide(em, entityType, defaultId, options.governorToken !== undefined ? { governorToken: options.governorToken } : {})) === 'skip';
 
-    if (wouldOrphan && !options.fallbackToDefault) {
+    if (wouldOrphan && (!options.fallbackToDefault || fallbackGoverned)) {
       throw new HttpError(
         422,
         ERROR_CODES.ENTITY_WOULD_HAVE_ZERO_CHANNELS,
@@ -267,29 +420,207 @@ export class SalesChannelMembershipService {
       );
 
     if (!wouldOrphan) {
-      await this.auditMembership(channelId, entityType, entityId, 'remove', options);
+      await this.auditMembership(channelId, entityType, entityId, 'remove', options, undefined, source);
       await this.afterChannelsChanged(entityType, entityId, options);
       this.emitMembershipChanged(channelId, entityType, entityId, 'remove');
       return { changed: true };
     }
 
     // wouldOrphan && fallbackToDefault — rebind in the same transaction.
-    const defaultId = await this.requireSystemDefaultId(em);
     await em
       .getConnection()
       .execute(
         `insert into "${bridge.table}" ("sales_channel_id", "${bridge.entityIdColumn}") ` +
           `values (?, ?) ` +
           `on conflict ("sales_channel_id", "${bridge.entityIdColumn}") do nothing`,
-        [defaultId, entityId],
+        [defaultId!, entityId],
         'run',
         em.getTransactionContext(),
       );
 
-    await this.auditMembership(channelId, entityType, entityId, 'remove', options, true);
+    await this.auditMembership(channelId, entityType, entityId, 'remove', options, true, source);
     await this.afterChannelsChanged(entityType, entityId, options);
     this.emitMembershipChanged(channelId, entityType, entityId, 'remove');
     return { changed: true, fallbackAppliedToDefault: true };
+  }
+
+  /**
+   * {@link addToChannel} for many entities of one type on one channel, set-based
+   * (`specs/202-product-visibility-rules/` R-11: a rule attach admits tens of thousands).
+   *
+   * Per entity the outcome is the single call's: the channel's governor is asked once (the
+   * decision is the channel's, the same for every entity), a skip writes nothing and names the
+   * channel, and every entity the insert actually added gets its own audit row, its own
+   * access-cache drop and its own `sales_channels.membership_changed` event — in the order
+   * given. Entities already members are not counted, audited or announced. Ids are compared
+   * case-insensitively (every bridge id column is a uuid): they are lower-cased and duplicates
+   * count once, so `changedIds` holds the lower-case form. The bridge rows go in statements of
+   * {@link BATCH_STATEMENT_ROWS}.
+   *
+   * **Atomic either way.** Enlisted in the caller's open transaction (`options.em`), every
+   * statement and audit row commits or rolls back with it, as for the single call. Otherwise the
+   * batch opens its own transaction: the bridge rows and the audit rows commit together or not
+   * at all, and the cache drops and events follow that commit — a failure part-way (a later
+   * statement, an audit row) leaves nothing behind and announces nothing.
+   */
+  async addManyToChannel(
+    channelId: string,
+    entityType: ChannelMemberEntityType,
+    entityIds: readonly string[],
+    options: MembershipMutationOptions = {},
+  ): Promise<MembershipBatchResult> {
+    const bridge = this.bridges.require(entityType);
+    const ids = normalizedIds(entityIds);
+    if (ids.length === 0) return { changedIds: [] };
+    return this.atomicBatch(entityType, channelId, 'add', options, async (em, within) => {
+      const decision = await this.decide(em, entityType, channelId, within);
+      if (decision === 'skip') return { changedIds: [], skippedGovernedChannelIds: [channelId] };
+
+      const inserted = new Set<string>();
+      for (const chunk of batchChunks(ids)) {
+        const rows = await em
+          .getConnection()
+          .execute<Array<Record<string, unknown>>>(
+            `insert into "${bridge.table}" ("sales_channel_id", "${bridge.entityIdColumn}") ` +
+              `values ${chunk.map(() => '(?, ?)').join(', ')} ` +
+              `on conflict ("sales_channel_id", "${bridge.entityIdColumn}") do nothing ` +
+              `returning "${bridge.entityIdColumn}"`,
+            chunk.flatMap((id) => [channelId, id]),
+            'all',
+            em.getTransactionContext(),
+          );
+        for (const row of rows) inserted.add(String(row[bridge.entityIdColumn]));
+      }
+      const changedIds = ids.filter((id) => inserted.has(id));
+
+      const source = SalesChannelMembershipService.sourceOf(decision, within);
+      for (const id of changedIds) {
+        await this.auditMembership(channelId, entityType, id, 'add', within, undefined, source);
+      }
+      return { changedIds };
+    });
+  }
+
+  /**
+   * {@link removeFromChannel} for many entities of one type on one channel, set-based.
+   *
+   * Per entity the outcome is the single call's: one governor decision for the channel; an
+   * entity that is not a member is a no-op; the at-least-one-channel floor (FR-008) holds for
+   * every entity this would leave on no channel — waived for the governing token, re-bound to
+   * the system default with `fallbackToDefault` (unless that default is governed), refused with
+   * `ENTITY_WOULD_HAVE_ZERO_CHANNELS` otherwise. A refusal is decided **before** any row is
+   * deleted, so a refused batch writes nothing. Every removed entity gets its own audit row,
+   * access-cache drop and event, in the order given. Ids are lower-cased and deduplicated as in
+   * {@link addManyToChannel}, and the batch is atomic in the same way: in the caller's
+   * transaction, or in its own with the drops and events after its commit.
+   */
+  async removeManyFromChannel(
+    channelId: string,
+    entityType: ChannelMemberEntityType,
+    entityIds: readonly string[],
+    options: MembershipMutationOptions = {},
+  ): Promise<MembershipBatchResult> {
+    const bridge = this.bridges.require(entityType);
+    const ids = normalizedIds(entityIds);
+    if (ids.length === 0) return { changedIds: [] };
+    return this.atomicBatch(entityType, channelId, 'remove', options, async (em, within) => {
+      const decision = await this.decide(em, entityType, channelId, within);
+      if (decision === 'skip') return { changedIds: [], skippedGovernedChannelIds: [channelId] };
+      const source = SalesChannelMembershipService.sourceOf(decision, within);
+      const column = bridge.entityIdColumn;
+      const run = (sql: string, params: unknown[], method: 'all' | 'run' = 'all') =>
+        em.getConnection().execute<Array<Record<string, unknown>>>(sql, params, method as 'all', em.getTransactionContext());
+
+      // Step 1: which of them are members (the rest are idempotent no-ops).
+      const present = new Set<string>();
+      for (const chunk of batchChunks(ids)) {
+        const rows = await run(
+          `select "${column}" from "${bridge.table}" where "sales_channel_id" = ? and "${column}" in (${placeholders(chunk.length)})`,
+          [channelId, ...chunk],
+        );
+        for (const row of rows) present.add(String(row[column]));
+      }
+      const existing = ids.filter((id) => present.has(id));
+      if (existing.length === 0) return { changedIds: [] };
+
+      // Step 2: FR-008 — the entities this removal would leave on no channel. The governing
+      // module's own write is exempt (R-10), as in the single call.
+      const orphans = new Set<string>();
+      if (decision !== 'token') {
+        for (const chunk of batchChunks(existing)) {
+          const rows = await run(
+            `select "${column}" as "id", count(*)::int as "n" from "${bridge.table}" where "${column}" in (${placeholders(chunk.length)}) group by "${column}"`,
+            chunk,
+          );
+          for (const row of rows) if (Number(row['n']) === 1) orphans.add(String(row['id']));
+        }
+      }
+      let defaultId: string | null = null;
+      if (orphans.size > 0) {
+        defaultId = within.fallbackToDefault ? await this.requireSystemDefaultId(em) : null;
+        // A fallback onto a governed default is no fallback (R-10); the probe answers 'skip', never 409.
+        const fallbackGoverned =
+          defaultId !== null &&
+          (await this.decide(em, entityType, defaultId, within.governorToken !== undefined ? { governorToken: within.governorToken } : {})) === 'skip';
+        if (!within.fallbackToDefault || fallbackGoverned) {
+          const first = existing.find((id) => orphans.has(id))!;
+          throw new HttpError(
+            422,
+            ERROR_CODES.ENTITY_WOULD_HAVE_ZERO_CHANNELS,
+            `Removing this membership would leave the ${entityType} with zero sales channels. ` +
+              `Pass fallbackToDefault=true to rebind it to the system default instead.`,
+            [{ path: 'entityId', issue: first }],
+          );
+        }
+      }
+
+      // Step 3: the deletes, then the rebinds of the orphans.
+      for (const chunk of batchChunks(existing)) {
+        await run(`delete from "${bridge.table}" where "sales_channel_id" = ? and "${column}" in (${placeholders(chunk.length)})`, [channelId, ...chunk], 'run');
+      }
+      const rebound = existing.filter((id) => orphans.has(id));
+      for (const chunk of batchChunks(rebound)) {
+        await run(
+          `insert into "${bridge.table}" ("sales_channel_id", "${column}") values ${chunk.map(() => '(?, ?)').join(', ')} ` +
+            `on conflict ("sales_channel_id", "${column}") do nothing`,
+          chunk.flatMap((id) => [defaultId!, id]),
+          'run',
+        );
+      }
+
+      for (const id of existing) {
+        await this.auditMembership(channelId, entityType, id, 'remove', within, orphans.has(id) ? true : undefined, source);
+      }
+      return rebound.length > 0 ? { changedIds: existing, fallbackAppliedToDefaultIds: rebound } : { changedIds: existing };
+    });
+  }
+
+  /**
+   * The transaction of a batch mutation (spec 202 R-11). `work` writes the bridge rows and the
+   * audit rows on the manager it is given, with options that enlist on it; the access-cache drop
+   * and the event of every changed entity follow here, in order, once `work` has resolved.
+   *
+   * - Enlisted in the caller's open transaction: `work` runs on it, and the drops and events go
+   *   through the enclosing EventBus scope exactly as the single call's do (#1926).
+   * - Otherwise: `work` runs in a transaction of its own (a savepoint when the manager the
+   *   factory hands out already has one open), so a throw part-way rolls back every bridge row
+   *   and audit row; the drops run and the events are emitted only after it committed.
+   */
+  private async atomicBatch(
+    entityType: ChannelMemberEntityType,
+    channelId: string,
+    op: 'add' | 'remove',
+    options: MembershipMutationOptions,
+    work: (em: EntityManager, within: MembershipMutationOptions & { em: EntityManager }) => Promise<MembershipBatchResult>,
+  ): Promise<MembershipBatchResult> {
+    const result = this.enlists(options)
+      ? await work(options.em, options)
+      : await this.emFor(options).transactional((tx) => work(tx, { ...options, em: tx }));
+    for (const id of result.changedIds) {
+      await this.afterChannelsChanged(entityType, id, options);
+      this.emitMembershipChanged(channelId, entityType, id, op);
+    }
+    return result;
   }
 
   /**
@@ -309,6 +640,10 @@ export class SalesChannelMembershipService {
     if (remaining > 0) return { changed: false };
 
     const defaultId = await this.requireSystemDefaultId(em);
+    // A governed default binds nothing: the entity stays on no channel
+    // until the governing rule admits it.
+    const decision = await this.decide(em, entityType, defaultId, options);
+    if (decision === 'skip') return { changed: false, skippedGovernedChannelIds: [defaultId] };
 
     await em
       .getConnection()
@@ -323,7 +658,7 @@ export class SalesChannelMembershipService {
 
     // The actor when the caller has one: a create that falls back to Default is
     // still somebody's create, and its audit row should say whose.
-    await this.auditMembership(defaultId, entityType, entityId, 'add', options);
+    await this.auditMembership(defaultId, entityType, entityId, 'add', options, undefined, SalesChannelMembershipService.sourceOf(decision, options));
     await this.afterChannelsChanged(entityType, entityId, options);
     this.emitMembershipChanged(defaultId, entityType, entityId, 'add');
     return { changed: true };
@@ -352,7 +687,7 @@ export class SalesChannelMembershipService {
     sourceEntityId: string,
     targetEntityId: string,
     options: MembershipMutationOptions = {},
-  ): Promise<{ copied: number }> {
+  ): Promise<{ copied: number; skippedGovernedChannelIds?: string[] }> {
     const bridge = this.bridges.require(entityType);
     const em = this.emFor(options);
     const rows = await em
@@ -364,17 +699,21 @@ export class SalesChannelMembershipService {
         em.getTransactionContext(),
       );
 
-    let copied = 0;
+    // Every pair is decided before any is written, so a refusal leaves the target untouched.
+    const decisions: Array<[string, PairDecision]> = [];
     for (const row of rows) {
-      const result = await this.addToChannel(
-        row.sales_channel_id,
-        entityType,
-        targetEntityId,
-        options,
-      );
-      if (result.changed) copied += 1;
+      decisions.push([row.sales_channel_id, await this.decide(em, entityType, row.sales_channel_id, options)]);
     }
-    return { copied };
+    let copied = 0;
+    const skipped: string[] = [];
+    for (const [channelId, decision] of decisions) {
+      if (decision === 'skip') {
+        skipped.push(channelId);
+        continue;
+      }
+      if (await this.insertPair(em, bridge, channelId, entityType, targetEntityId, options, decision)) copied += 1;
+    }
+    return withSkipped({ copied }, skipped);
   }
 
   /**
@@ -407,24 +746,42 @@ export class SalesChannelMembershipService {
     const existingIds = existingRows.map((row) => row.sales_channel_id);
     // Sorted by the statement; copied so the caller cannot alter the diff below.
     const previousChannelIds = [...existingIds];
-    const desiredSorted = [...desiredIds].sort();
-    if (
-      existingIds.length === desiredSorted.length &&
-      existingIds.every((id, index) => id === desiredSorted[index])
-    ) {
-      return { changed: false, previousChannelIds };
+    const existingSet = new Set(existingIds);
+    const desiredSet = new Set(desiredIds);
+
+    // Every pair that would change is decided first: a governed one is kept as
+    // it is (skip), refused, or follows the desired set with the governing token.
+    const final = new Set(existingIds);
+    const sources = new Map<string, string | undefined>();
+    const skipped: string[] = [];
+    for (const channelId of [...new Set([...existingIds, ...desiredIds])]) {
+      const wanted = desiredSet.has(channelId);
+      if (wanted === existingSet.has(channelId)) continue;
+      const decision = await this.decide(em, entityType, channelId, options);
+      if (decision === 'skip') {
+        skipped.push(channelId);
+        continue;
+      }
+      sources.set(channelId, SalesChannelMembershipService.sourceOf(decision, options));
+      if (wanted) final.add(channelId);
+      else final.delete(channelId);
     }
+    const removed = existingIds.filter((id) => !final.has(id));
+    const added = desiredIds.filter((id) => final.has(id) && !existingSet.has(id));
+    if (removed.length === 0 && added.length === 0) return withSkipped({ changed: false, previousChannelIds }, skipped);
 
     await em.transactional(async (tx) => {
-      await tx
-        .getConnection()
-        .execute(
-          `delete from "${bridge.table}" where "${bridge.entityIdColumn}" = ?`,
-          [entityId],
-          'run',
-          tx.getTransactionContext(),
-        );
-      for (const channelId of desiredIds) {
+      for (const channelId of removed) {
+        await tx
+          .getConnection()
+          .execute(
+            `delete from "${bridge.table}" where "sales_channel_id" = ? and "${bridge.entityIdColumn}" = ?`,
+            [channelId, entityId],
+            'run',
+            tx.getTransactionContext(),
+          );
+      }
+      for (const channelId of added) {
         await tx
           .getConnection()
           .execute(
@@ -440,20 +797,16 @@ export class SalesChannelMembershipService {
     // One drop for the whole replacement, after the statements and before any
     // of the events below — the set changed once, whatever the row count.
     await this.afterChannelsChanged(entityType, entityId, options);
-    const desiredSet = new Set(desiredIds);
-    const existingSet = new Set(existingIds);
-    for (const channelId of existingIds) {
-      if (desiredSet.has(channelId)) continue;
-      await this.auditMembership(channelId, entityType, entityId, 'remove', options);
+    for (const channelId of removed) {
+      await this.auditMembership(channelId, entityType, entityId, 'remove', options, undefined, sources.get(channelId));
       this.emitMembershipChanged(channelId, entityType, entityId, 'remove');
     }
-    for (const channelId of desiredIds) {
-      if (existingSet.has(channelId)) continue;
-      await this.auditMembership(channelId, entityType, entityId, 'add', options);
+    for (const channelId of added) {
+      await this.auditMembership(channelId, entityType, entityId, 'add', options, undefined, sources.get(channelId));
       this.emitMembershipChanged(channelId, entityType, entityId, 'add');
     }
 
-    return { changed: true, previousChannelIds };
+    return withSkipped({ changed: true, previousChannelIds }, skipped);
   }
 
   /**
@@ -493,6 +846,7 @@ export class SalesChannelMembershipService {
       );
     }
     const em = this.emFor(options);
+    if (this.governors?.governsType(entityType)) return this.clearGoverned(em, bridge, entityType, entityId, options);
     const removed = await em
       .getConnection()
       .execute<Array<{ sales_channel_id: string }>>(
@@ -509,6 +863,48 @@ export class SalesChannelMembershipService {
       this.emitMembershipChanged(row.sales_channel_id, entityType, entityId, 'remove');
     }
     return { changed: true };
+  }
+
+  /** {@link clearChannelsForEntity} for a type a governor declares: governed rows decided one by one. */
+  private async clearGoverned(
+    em: EntityManager,
+    bridge: ChannelBridgeRegistration,
+    entityType: ChannelMemberEntityType,
+    entityId: string,
+    options: MembershipMutationOptions,
+  ): Promise<MembershipMutationResult> {
+    const rows = await em
+      .getConnection()
+      .execute<Array<{ sales_channel_id: string }>>(
+        `select "sales_channel_id" from "${bridge.table}" where "${bridge.entityIdColumn}" = ?`,
+        [entityId],
+        'all',
+        em.getTransactionContext(),
+      );
+    const removed: Array<[string, string | undefined]> = [];
+    const skipped: string[] = [];
+    for (const { sales_channel_id: channelId } of rows) {
+      const decision = await this.decide(em, entityType, channelId, options);
+      if (decision === 'skip') skipped.push(channelId);
+      else removed.push([channelId, SalesChannelMembershipService.sourceOf(decision, options)]);
+    }
+    for (const [channelId] of removed) {
+      await em
+        .getConnection()
+        .execute(
+          `delete from "${bridge.table}" where "sales_channel_id" = ? and "${bridge.entityIdColumn}" = ?`,
+          [channelId, entityId],
+          'run',
+          em.getTransactionContext(),
+        );
+    }
+    if (removed.length === 0) return withSkipped({ changed: false }, skipped);
+    await this.afterChannelsChanged(entityType, entityId, options);
+    for (const [channelId, source] of removed) {
+      await this.auditMembership(channelId, entityType, entityId, 'remove', options, undefined, source);
+      this.emitMembershipChanged(channelId, entityType, entityId, 'remove');
+    }
+    return withSkipped({ changed: true }, skipped);
   }
 
   /**
@@ -757,6 +1153,8 @@ export class SalesChannelMembershipService {
     op: 'add' | 'remove',
     options: MembershipMutationOptions,
     fallbackAppliedToDefault?: boolean,
+    /** Only ever a token write's, see {@link sourceOf}. */
+    source?: string,
   ): Promise<void> {
     if (!this.auditLogService) return;
     const entry = {
@@ -770,6 +1168,7 @@ export class SalesChannelMembershipService {
         entityId,
         op,
         ...(fallbackAppliedToDefault ? { fallbackAppliedToDefault: true } : {}),
+        ...(source !== undefined ? { source } : {}),
       },
     };
     // Enlisted, the entry lives or dies with the caller's write (#1926); on its

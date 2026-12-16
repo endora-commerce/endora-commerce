@@ -11,6 +11,8 @@
  */
 import { makeCreateJoinRequestCommand, makeRegistrationJoinRequestCommand } from '../commands/join-request-create.command.js';
 import { describe, expect, it } from 'vitest';
+import en from '../../../i18n/en.json' with { type: 'json' };
+import pl from '../../../i18n/pl.json' with { type: 'json' };
 import {
   AdminOrganizationCreateBodySchema,
   ORGANIZATION_FIELD_SET,
@@ -351,5 +353,58 @@ describe('the personal-organisation scrub is a declared erasure (T134, #2039, co
     expect(writers.has('organization.anonymized')).toBe(false);
     expect((manifest.hookableActions ?? []).map((declaration) => declaration.action)).not.toContain('organization.anonymized');
     expect(manifest.ruleCheckActions ?? []).not.toContain('organization.anonymized');
+  });
+});
+
+describe('host labels the form layout screen translates (issue #2463)', () => {
+  const bundles = { en, pl } as const;
+  /** Shown fields, and the bundle key of the label the host form shows. */
+  const fieldLabels: Record<string, string> = {
+    name: 'create.field.name',
+    taxId: 'create.field.taxId',
+    parentId: 'create.field.parent',
+    registeredAddress: 'create.field.registeredAddress',
+    status: 'create.field.status',
+    salesChannelIds: 'salesChannels.title',
+    orderConfirmationEmails: 'detail.orderConfirmationEmails',
+    fulfilmentStrategy: 'forms.field.fulfilmentStrategy',
+  };
+  const sectionLabels: Record<string, string> = {
+    identity: 'forms.section.identity',
+    parent: 'forms.section.parent',
+    address: 'forms.section.address',
+    access: 'forms.section.access',
+    notifications: 'forms.section.notifications',
+    fulfilment: 'forms.section.fulfilment',
+  };
+
+  it('points every shown field and section at a key that exists in English and Polish', () => {
+    const shown = new Set<string>(Object.values(ORGANIZATION_FORMS).flatMap((form) => form.sections.flatMap((section) => [...section.keys])));
+    for (const field of ORGANIZATION_FIELD_SET.fields) {
+      const labelKey = 'labelKey' in field ? field.labelKey : undefined;
+      if (!shown.has(field.key)) {
+        expect(labelKey, field.key).toBeUndefined();
+        continue;
+      }
+      expect(labelKey, field.key).toBe(fieldLabels[field.key]);
+    }
+    for (const form of Object.values(ORGANIZATION_FORMS)) {
+      for (const section of form.sections) expect(section.labelKey, `${form.id}.${section.key}`).toBe(sectionLabels[section.key]);
+    }
+    for (const key of [...Object.values(fieldLabels), ...Object.values(sectionLabels)]) {
+      for (const [language, bundle] of Object.entries(bundles)) {
+        const text = (bundle as Record<string, string>)[key];
+        expect(text, `${language}:${key}`).toEqual(expect.any(String));
+        expect(text!.length, `${language}:${key}`).toBeGreaterThan(0);
+      }
+    }
+    // Copies of the host's own titles: the panel title, not the merge row, and the notifications card.
+    expect(en['forms.field.fulfilmentStrategy']).toBe('Fulfilment strategy');
+    expect(pl['forms.field.fulfilmentStrategy']).toBe('Strategia realizacji');
+    expect(pl['forms.field.fulfilmentStrategy']).not.toBe(pl['merge.field.fulfilmentStrategy']);
+    expect(en['forms.section.fulfilment']).toBe('Fulfilment strategy');
+    expect(pl['forms.section.fulfilment']).toBe('Strategia realizacji');
+    expect(en['forms.section.notifications']).toBe('Contact & notifications');
+    expect(pl['forms.section.notifications']).toBe('Kontakt i powiadomienia');
   });
 });

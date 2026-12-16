@@ -51,6 +51,9 @@ const AUDITED_WRITE_HELPERS = ['#auditedWrite'] as const;
  */
 const COMMAND_WRAPPERS: Readonly<Record<string, string>> = {
   withCallerOptions: 'commands/caller-options.ts — the port adds the caller’s source and extensions to a Command a route also runs',
+  withProductStatusHookData:
+    'commands/product-status-hook-data.ts — spec 202 T049: adds the status hook data (and a run that reads it ' +
+    'before and after) to a catalog status writer whose action is collected where that Command is built',
 };
 /** Calls that record an audit row without a bus run. */
 const AUDIT_ONLY_CALLS = new Set(['auditEmit', 'recordAuditFromContext']);
@@ -349,6 +352,7 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'product.delete': 'removes the product; no field value is written to it',
   'product.archive': 'sets archivedAt, which is no field of the set (163 FR-010)',
   'product.restore': 'clears archivedAt, which is no field of the set',
+  'product.bulk_update.restore': 'the bulk edit’s Restore (spec 193 FR-113): clears archivedAt, which is no field of the set',
   'product.url_redirect.delete': 'removes a redirect row; the URL keys are untouched',
   'product.content.update': 'a Page Builder content attribute, stored in its own table; no member of attributeValues.* (D-300.35)',
   'product.bulk_update.undo': 'an undo restores an admitted state; it is not a writer (FR-113, R-22)',
@@ -560,6 +564,9 @@ describe('ProductUpdateHookData.changedAttributeKeys (T113)', () => {
     const em = {
       findOne: async () => row,
       execute: async (sql: string) => (sql.startsWith('update products set scope_version') ? [{ v: '2' }] : []),
+      // Spec 202 (`202-product-visibility-rules`, T049) — `product.update` is hookable for the website
+      // rule, so its Command flushes before it reads the status it moved (no rows here).
+      flush: async () => undefined,
     } as unknown as EntityManager;
     const service = new CatalogAdminService(() => em, { emit: () => undefined } as never, undefined, undefined, bus as unknown as CommandBus, {
       listAll: async () => [],

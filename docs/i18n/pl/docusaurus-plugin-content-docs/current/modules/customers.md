@@ -74,6 +74,13 @@ zamiast być wyłączane jako przypadek szczególny.
   wsparcia ekran podaje link do sklepu, w którym działasz jako klient w tej samej przeglądarce, oraz
   przycisk *Zakończ sesję wsparcia*; sesję kończy też pasek w sklepie. Dopóki ta sesja trwa, ekran
   nie proponuje kolejnego rozpoczęcia. Odmowa rozpoczęcia jest pokazywana w oknie dialogowym.
+  Gdy moduł `product_visibility_rules` jest włączony, administrator, którego rola ma ograniczoną
+  widoczność produktów, nie może go rozpocząć: *Zaloguj jako klient* zostaje w menu jako nieaktywne,
+  z krótkim powodem w drugim wierszu, a `POST /api/v1/admin/customers/:id/impersonate` odpowiada
+  `403 FORBIDDEN` z `details.reason: "product_visibility_restricted"` po sprawdzeniu
+  `customers:impersonate` i przed sprawdzeniem lub wyszukaniem identyfikatora klienta, więc
+  odpowiedź jest taka sama niezależnie od tego, czy klient istnieje. Gdy moduł jest nieobecny lub
+  wyłączony, akcja działa jak dotąd. Zasadę opisuje strona *Reguły widoczności produktów*.
 - Reset hasła z poziomu panelu (e-mail z linkiem do ustawienia hasła). Wiadomość to e-mail
   transakcyjny `customer_password_reset_by_admin`, który sklep edytuje w ekranie **Maile
   transakcyjne** jak każdy inny; jest wysyłana w języku domyślnego kanału sprzedaży, a link

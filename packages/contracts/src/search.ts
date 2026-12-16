@@ -17,6 +17,7 @@ import {
   type ProductSummary,
 } from './catalog.js';
 import { displayModeSchema } from './price-lists.js';
+import { isoDateTimeSchema, uuidSchema } from './common.js';
 
 // ---------------------------------------------------------------------------
 // (1) GET /api/v1/search/suggest — US1 / T009
@@ -358,13 +359,45 @@ export type SearchMatchingIdsOutcome =
 export interface SearchReindexPort {
   reindexAll(): Promise<{ documentCount: number }>;
   /**
-   * Re-read these products into every channel index that should hold them
-   * (`specs/192-organization-merge/` FR-055, R-17): what `catalog` calls after
-   * a write that announces no event — an Organization merge's audience batch
-   * (R-13: re-parenting publishes no per-record event). Best-effort per
-   * product, as the event path is: a document that fails is caught up by the
+   * Queue these products for the next index pass (`specs/192-organization-merge/` FR-055, R-17;
+   * `specs/202-product-visibility-rules/` R-22): what `catalog` calls after a write that announces
+   * no event — an Organization merge's audience batch (R-13: re-parenting publishes no per-record
+   * event). The call returns once the products are marked, not once they are indexed: `search`'s
+   * own drain re-reads them and writes every channel index that should hold them, within seconds.
+   * Where the composition has no queue connection the products are re-read at once, as before.
+   * Best-effort per product, as the event path is: a document that fails is caught up by the
    * product's next write or a full reindex.
    */
   reindexProducts(productIds: readonly string[]): Promise<void>;
 }
+
+// ---------------------------------------------------------------------------
+// (5) Event `search.index.products_synced` — spec 202, research R-22 item 8
+// ---------------------------------------------------------------------------
+
+/** EventBus name of {@link SearchIndexProductsSyncedEventSchema}. */
+export const SEARCH_INDEX_PRODUCTS_SYNCED_EVENT = 'search.index.products_synced';
+
+/**
+ * Emitted by `search`'s `search.index_sync` drain at most once per 30 s while the pending set
+ * drains, and once when it becomes empty — never per product, and only when a product
+ * `sales_channels.membership_changed` was among what it indexed
+ * (`specs/202-product-visibility-rules/` contracts/events-and-errors.md §1a). Ids and a count only.
+ * **A hint only**: a consumer reads the channel ids, never a document value, and over-invalidating
+ * is harmless. Not emitted where the composition has no queue connection (the index is then
+ * written before the membership change returns).
+ */
+export const SearchIndexProductsSyncedEventSchema = z.object({
+  eventId: z.string(),
+  occurredAt: isoDateTimeSchema,
+  /**
+   * The channels named by the product `sales_channels.membership_changed` events whose products
+   * this stretch indexed — never every channel a document was written to. Non-empty: a stretch
+   * with no membership change announces nothing.
+   */
+  channelIds: z.array(uuidSchema).min(1),
+  /** Products synced since the last announcement (documents written or deleted, any channel). */
+  productCount: z.number().int().nonnegative(),
+});
+export type SearchIndexProductsSyncedEvent = z.infer<typeof SearchIndexProductsSyncedEventSchema>;
 

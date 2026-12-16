@@ -9,6 +9,8 @@ import {
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { searchModule, type SearchModuleOptions } from '../../../../packages/modules/search/src/backend/plugin.js';
+import { SearchIndexBusy } from '../../../../packages/modules/search/src/backend/services/search-index-sync.js';
+import { SearchIndexLeaseLost } from '../../../../packages/modules/search/src/backend/services/search-indexer.js';
 
 /**
  * Issue #126 — the reindex scheduler is an entry point, so it decides presence.
@@ -76,6 +78,43 @@ describe('search reindex scheduler is gated on effective presence', () => {
     await runLastTick(scheduled);
 
     expect(reindex).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * Spec 202 (review checkpoint 4, W3) — the sweep writes under the index-sync lease without
+   * waiting; a drain pass holding it is skip-and-retry at the 60 s poll, not a failure.
+   */
+  it('skips the sweep while the index-sync drain holds the lease and polls again in 60 s', async () => {
+    const settingsGet = vi.fn(async () => 5);
+    const { handle, plugin } = searchModule(searchOptions(settingsGet));
+    const reindex = vi
+      .spyOn(handle.reindexWorker, 'reindex')
+      .mockRejectedValueOnce(new SearchIndexBusy('search: full reindex', 0))
+      .mockResolvedValue({ channelsReindexed: 1, documentCount: 7 });
+
+    await plugin(Fastify());
+    await runLastTick(scheduled);
+    expect(reindex.mock.calls[0]).toEqual([{ waitMs: 0 }]);
+    expect(scheduled[scheduled.length - 1]!.delayMs, 'a busy lease is retried at the next poll').toBe(60_000);
+
+    await runLastTick(scheduled);
+    expect(reindex).toHaveBeenCalledTimes(2);
+    expect(scheduled[scheduled.length - 1]!.delayMs, 'then the configured cadence').toBe(5 * 60_000);
+  });
+
+  it('a sweep that lost the index lease part-way is a failure, retried at the next 60 s poll (re-review W4)', async () => {
+    const settingsGet = vi.fn(async () => 5);
+    const { handle, plugin } = searchModule(searchOptions(settingsGet));
+    const reindex = vi
+      .spyOn(handle.reindexWorker, 'reindex')
+      .mockRejectedValueOnce(new SearchIndexLeaseLost())
+      .mockResolvedValue({ channelsReindexed: 1, documentCount: 7 });
+
+    await plugin(Fastify());
+    await runLastTick(scheduled);
+    expect(scheduled[scheduled.length - 1]!.delayMs, 'retried at the next poll, not after the interval').toBe(60_000);
+    await runLastTick(scheduled);
+    expect(reindex).toHaveBeenCalledTimes(2);
   });
 
   /**
@@ -285,5 +324,11 @@ function searchOptions(settingsGet: () => Promise<number>): SearchModuleOptions 
       'enrichSuggestionPricing',
     ) as unknown as SearchModuleOptions['enrichSuggestionPricing'],
     enableReindexScheduler: true,
+    indexSync: {
+      mark: notCalled('indexSync.mark') as unknown as SearchModuleOptions['indexSync']['mark'],
+      // No queue connection in these cases: the work runs at once, as the inline mode does.
+      exclusive: async (_reason, work) => work({ isLeaseLost: () => false }),
+      markSettingsDirty: notCalled('indexSync.markSettingsDirty') as unknown as SearchModuleOptions['indexSync']['markSettingsDirty'],
+    },
   };
 }

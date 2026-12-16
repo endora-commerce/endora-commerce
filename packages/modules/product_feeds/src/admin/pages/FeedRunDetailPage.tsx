@@ -12,6 +12,7 @@ import {
   type FeedRunIssueDto,
   type ProductFeedDto,
 } from '../api.js';
+import { CountValue } from '../components/CountValue.js';
 import { FeedStatusBadge } from '../components/FeedStatusBadge.js';
 import { RunIssueGroups } from '../components/RunIssueGroups.js';
 
@@ -98,7 +99,7 @@ export function FeedRunDetailPage(): ReactNode {
   const issuesTruncated = issues.length >= RUN_ISSUE_PAGE_LIMIT;
   const failed = run.status === 'failed';
 
-  const counts: Array<{ id: string; label: string; value: number }> = [
+  const counts: Array<{ id: string; label: string; value: number | null }> = [
     { id: 'considered', label: t('runs.counts.considered'), value: run.consideredCount },
     { id: 'emitted', label: t('runs.counts.emitted'), value: run.emittedCount },
     { id: 'skipped', label: t('runs.counts.skipped'), value: run.skippedCount },
@@ -160,11 +161,18 @@ export function FeedRunDetailPage(): ReactNode {
           {counts.map((count) => (
             <div key={count.id} className="rounded-lg border border-border p-3">
               <p className="text-xs text-muted-foreground">{count.label}</p>
-              <p className="text-2xl font-semibold tabular-nums">{count.value}</p>
+              <p className="text-2xl font-semibold tabular-nums">
+                <CountValue value={count.value} />
+              </p>
             </div>
           ))}
         </div>
       )}
+
+      {run.countsWithheld ? (
+        // Spec 202 FR-109 — said once, visibly, rather than only in each dash's title.
+        <p className="mb-4 text-sm text-muted-foreground">{t('runs.counts.withheldNote')}</p>
+      ) : null}
 
       {run.status === 'withdrawn' ? (
         // Feature 160 (FR-029), owner ruling 2026-10-23 — not a failure: the
@@ -210,7 +218,7 @@ export function FeedRunDetailPage(): ReactNode {
           <RunIssueGroups
             issues={issues}
             severity="skip"
-            overflow={run.issueOverflow}
+            overflow={run.issueOverflow === true}
             issueCapHint={ISSUE_CAP_HINT}
             truncated={issuesTruncated}
             pageLimit={RUN_ISSUE_PAGE_LIMIT}
@@ -238,7 +246,7 @@ export function FeedRunDetailPage(): ReactNode {
           <RunIssueGroups
             issues={issues}
             severity="warning"
-            overflow={run.issueOverflow}
+            overflow={run.issueOverflow === true}
             issueCapHint={ISSUE_CAP_HINT}
             truncated={issuesTruncated}
             pageLimit={RUN_ISSUE_PAGE_LIMIT}

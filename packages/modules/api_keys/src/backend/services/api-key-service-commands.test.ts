@@ -143,6 +143,9 @@ function harness(stored: { keys?: Row[]; channels?: Row[] } = {}) {
     () => ems.outside as unknown as EntityManager,
     BINDING_PORTS,
     commandBus as never,
+    // Spec 202 — an unrestricted issuer: the Command is what this file measures.
+    { isRestricted: async () => false },
+    { warn: () => undefined },
   );
   return { service, entries, handWritten, runs, ...ems };
 }
@@ -164,7 +167,7 @@ describe('an API key write is a Command (#2474)', () => {
         name: 'PIM sync',
         scopes: ['catalog:read'],
         createdByAdminUserId: ADMIN_USER,
-        grantorPermissions: ['*'],
+        grantorPermissions: async () => ['*'],
       }),
     );
 
@@ -209,7 +212,7 @@ describe('an API key write is a Command (#2474)', () => {
         binding: { organizationId: ORGANIZATION, salesChannelId: CHANNEL, customerAccountId: ACCOUNT },
         expiresAt,
         createdByAdminUserId: ADMIN_USER,
-        grantorPermissions: ['*'],
+        grantorPermissions: async () => ['*'],
       }),
     );
 
@@ -238,7 +241,7 @@ describe('an API key write is a Command (#2474)', () => {
 
     await expect(
       asAdmin(() =>
-        h.service.create({ name: 'PIM', scopes: ['catalog:write'], grantorPermissions: ['catalog:read'] }),
+        h.service.create({ name: 'PIM', scopes: ['catalog:write'], createdByAdminUserId: ADMIN_USER, grantorPermissions: async () => ['catalog:read'] }),
       ),
     ).rejects.toMatchObject({ statusCode: 403, code: 'API_KEY_SCOPE_NOT_HELD' });
 
@@ -256,7 +259,8 @@ describe('an API key write is a Command (#2474)', () => {
           name: 'Expired',
           scopes: ['catalog:read'],
           expiresAt: new Date(Date.now() - 1_000),
-          grantorPermissions: ['*'],
+          createdByAdminUserId: ADMIN_USER,
+          grantorPermissions: async () => ['*'],
         }),
       ),
     ).rejects.toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
