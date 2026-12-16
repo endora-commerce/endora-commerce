@@ -3,7 +3,7 @@
 **Feature Branch**: `feat/213-quote-base-document`
 **Created**: 2026-12-15
 **Status**: Draft, clarified 2026-12-16 (*Clarifications*). No question is open;
-Q1 – Q11 are answered and the derived rules accepted. Ready for planning.
+Q1 – Q11 and Q-A – Q-C are answered and DR-1 – DR-11 accepted; DR-12 is a default told to the owner.
 **Input**: A business that does not rework quotes: every material change of terms is a **new**
 Quote Request linked to the previous one through a *base document* reference, and both the sales
 representative and the customer must be able to follow that chain. User story: as a sales
@@ -114,8 +114,20 @@ Measured on `origin/master` `eecfc594df` (2026-12-16). Module paths are relative
 - Q7: When does the CRM trigger fire? → A: When the base quote is closed as superseded.
 - Q8: Default mapping of the trigger? → A: Only where quote-led mode has not been switched on yet.
 - Q9: Changing the buyer Organization of a derived draft? → A: Refused while it has a base quote.
+  Widened by Q-B.
 
-### Derived rules (product owner; accepted by the owner, 2026-12-16)
+Asked during planning, answered by the owner 2026-12-16:
+
+- Q-A: How is the new status released, since published code may list every status? → A: In two steps.
+  Release 0.116.0 only announces that the set of statuses may grow; this feature ships in the next
+  release (FR-041).
+- Q-B: May a quote that has derived quotes change its buyer Organization? → A: No, like the derived
+  quote itself (FR-009).
+- Q-C: Are reference prices captured on the derived quote, although other operator-created quotes have
+  none? → A: Yes. Its shown discount may then differ from the base quote's (FR-004, FR-006). This
+  narrows Q3: the agreed price is copied exactly, the discount is not.
+
+### Derived rules (product owner; DR-1 – DR-11 accepted by the owner, 2026-12-16)
 
 They follow from the answers, from existing behaviour or from repository conventions.
 
@@ -140,7 +152,12 @@ They follow from the answers, from existing behaviour or from repository convent
 - DR-10: Requests already resubmitted before this feature get the link from their recorded source
   (FR-024).
 - DR-11: The Project link is made only if the representative may make it; otherwise the quote is
-  created without it and they are told, as in 207 FR-007 – FR-008 (FR-004).
+  created without it and they are told, unless they may not see that Project; then nothing is said
+  (FR-004).
+- DR-12 (told to the owner as a default; may be vetoed): if *Submit again* would create a request in
+  another Organization than its source's, for example for a head-office contact on a branch's quote,
+  the request is created as today, without a link (FR-024). Today such a contact is refused as if the
+  quote did not exist, and this feature does not change that; the rule guards the link.
 - Earlier defaults that stand: validity counts from the derived quote's own share (FR-005); parties
   are prefilled under 199's rules (FR-004); nothing is stored until save (FR-002); unusable lines
   are left out and named (FR-010).
@@ -181,13 +198,16 @@ number, and A as its base document. A is unchanged.
 5. **Given** B was saved unshared, **Then** it behaves as any unshared quote: invisible to the
    customer, never expired automatically, shared with the existing *Share* action
    (192 FR-001 – FR-006, FR-020).
-6. **Given** A has agreed prices, discounts, customer-proposed prices, groups, a header note,
+6. **Given** A has agreed prices, customer-proposed prices, groups, a header note,
    custom-field values and a Project link, **When** B is created unchanged, **Then** B has all of
-   them except the proposed prices, and its assignee is the deriving representative.
+   them except the proposed prices, and its assignee is the deriving representative. The agreed prices
+   are equal; the shown discount follows from B's own reference price and may differ.
 7. **Given** A is cancelled, expired, completed, superseded or an unshared draft, or already has
    derived quotes, **Then** the action is offered and works the same.
 8. **Given** B is an unshared draft with a base quote, **When** the representative changes its buyer
-   Organization, **Then** it is refused with a message to start a new quote; B is unchanged.
+   Organization, **Then** it is refused with a message to start a new quote; B is unchanged. The same
+   holds for A once it has a derived quote, and for both quotes of a *Submit again* pair. **Given** they
+   may not open the quote, **Then** the answer is the one for a quote that does not exist.
 
 ---
 
@@ -244,7 +264,8 @@ histories show the entries.
    as a link, and A's history shows that a newer quote B was made from it.
 4. **Given** a customer user who may open B but not A (another account's quote under an
    account-only view), **Then** B shows no link and no number of A.
-5. **Given** the customer uses *Submit again* on A, in any status including *Superseded*, **Then**
+5. **Given** the customer uses *Submit again* on A, a quote of their own
+   Organization, in any status including *Superseded*, **Then**
    the new request names A as its base quote, both show links to each other at once (on the
    storefront and in the Admin UI), and A's status does not change.
 
@@ -355,8 +376,10 @@ refused. Repeat with *Keep A open*: both quotes stay usable.
   administrator who holds `rfqs:handle` and may open the quote. It MUST be refused server-side for
   anyone else, answered as if the base quote did not exist.
 - **FR-002**: The action MUST open the existing quote create screen prefilled from the base quote,
-  showing which quote is the base. Nothing is stored until the representative saves; leaving the
-  screen creates nothing and records nothing on the base quote.
+  showing which quote is the base. The screen MUST also show carried variant and packaging
+  (read-only), line note, description (editable) and separators (removable). Nothing is stored until
+  the representative saves; leaving the screen creates nothing and records nothing on the base
+  quote.
 - **FR-003**: Saving MUST create a new Quote Request through the same create path as any
   operator-created quote (*Save* stores it unshared, *Create and share* then shares it,
   192 FR-001, FR-020), with its own number and with its base-document link set to the base quote.
@@ -365,24 +388,30 @@ refused. Repeat with *Keep A open*: both quotes stay usable.
 - **FR-004**: The prefill MUST copy from the base quote the buyer Organization, contact, branch and
   payer (subject to 199's eligibility rules at the time of derivation), the currency, the sales
   channel, and every line with product, variant, packaging, quantity, the customer's line note, the
-  representative's line description, agreed price, discount, group and position, plus separators,
-  the header note and the custom-field values the representative may write. The customer's proposed
-  prices MUST NOT be copied. The assignee MUST be the deriving representative. The base quote's
-  Project link MUST be made on the new quote through the Projects module's own link Command, under
-  its rules (207 FR-006 – FR-009); when it cannot be made, the quote is still created and the
-  representative is told.
+  representative's line description, agreed price, group and position, plus separators, the header
+  note and the custom-field values the representative may write. The customer's proposed prices MUST
+  NOT be copied. The agreed price is copied exactly; the shown discount follows from the derived
+  quote's own reference price and may differ. If the sales channel changes the currency, copied
+  prices MUST be cleared and the representative told. The assignee MUST be the deriving
+  representative. The base quote's Project link MUST be made on the new quote through the Projects
+  module's own link Command, under its rules (207 FR-006 – FR-009); when it cannot be made, the
+  quote is still created and the representative is told, unless they may not see that Project; then
+  nothing is said.
 - **FR-005**: The derived quote MUST start with the store's default validity, counted from its own
   share (192 FR-030 – FR-032), never with the base quote's date.
-- **FR-006**: Reference prices on the derived quote MUST be captured at its creation, as on any new
-  quote; never copied from the base quote.
+- **FR-006**: Reference prices MUST be captured when the derived quote is created, although other
+  operator-created quotes capture none; they are never copied from the base quote.
 - **FR-007**: Creating, editing or discarding an unshared derived quote MUST NOT change the base
-  quote, apart from the history entry of FR-013. Only a share may close it (FR-051).
+  quote in any way. Only a share may close it (FR-051).
 - **FR-008**: Derivation MUST be allowed from a quote in any status, shared or not, and any number of
   times from the same quote.
 - **FR-009**: The base-document link MUST NOT be set, changed or removed by hand after creation, and
-  MUST NOT point to a quote of another Organization; the server checks both at creation. Changing the
-  buyer Organization of a derived quote, on the create screen or on the draft (199 FR-009), MUST be
-  refused with a message to start a new quote.
+  MUST NOT point to a quote of another Organization; the server checks both at creation. Changing
+  the buyer Organization (199 FR-009) MUST be refused, with a message to start a new quote, for a
+  quote that has a base quote (on the create screen too) and for a quote that has derived quotes,
+  whatever their status. Links made by *Submit again* count, earlier ones included (FR-024). Contact
+  and payer changes stay possible. The refusal comes after the visibility check: for a quote the
+  caller may not open, the answer is the one for a quote that does not exist.
 - **FR-010**: Lines whose product the representative may no longer use MUST be left out of the
   prefill, and the screen MUST name them.
 
@@ -392,9 +421,10 @@ refused. Repeat with *Keep A open*: both quotes stay usable.
   a link.
 - **FR-012**: The admin screen of a base quote MUST list its derived quotes by number and status,
   each a link, newest first. Requests made by *Submit again* are in the list.
-- **FR-013**: The derivation MUST add a history entry to the base quote ("quote B created based on
-  this quote", with actor, moment and B as a link) and the derived quote's creation entry MUST name
-  the base quote as a link. Both entries render in English and Polish like every history entry.
+- **FR-013**: The base quote's history MUST show an entry "quote B created based on this quote",
+  with actor, moment and B as a link; it may be computed on read. The derived quote's creation entry
+  MUST name the base quote as a link. Both entries render in English and Polish like every history
+  entry.
 - **FR-014**: A quote the reader may not open MUST NOT be shown by number or link on any admin
   screen or history; the reader is told only that a related quote exists outside their reach.
 
@@ -412,11 +442,13 @@ refused. Repeat with *Keep A open*: both quotes stay usable.
 - **FR-023**: A quote the customer user may not open MUST NOT be identified to them by number, link or
   id, in any customer read, including the ids in history payloads. A *Superseded* base quote still
   shows its status.
-- **FR-024**: The customer's *Submit again* MUST set the base-document link to its source and show the
-  links of FR-011 – FR-013 and FR-021 – FR-022, at once, since the new request is never a draft. It
-  MUST NOT close the source or ask about it. What it copies, how it prices, its notifications and who
-  may use it MUST NOT change. Requests resubmitted before this feature MUST get the link from their
-  recorded source where that source still exists in the same Organization.
+- **FR-024**: The customer's *Submit again* MUST set the base-document link to its source and show
+  the links of FR-011 – FR-013 and FR-021 – FR-022, at once, since the new request is never a draft.
+  It MUST NOT close the source or ask about it. What it copies, how it prices, its notifications and
+  who may use it MUST NOT change. Requests resubmitted before this feature MUST get the link from
+  their recorded source where that source still exists in the same Organization. When the new
+  request would belong to another Organization than its source, it MUST be created as today, without
+  a link (DR-12).
 - **FR-025**: Only an administrator may use *New quote based on this one* (FR-001). The storefront
   offers no such action.
 
@@ -481,12 +513,14 @@ refused. Repeat with *Keep A open*: both quotes stay usable.
 
 **Cross-cutting**
 
-- **FR-040**: Every write (derivation, choice, closure, history entries) MUST run as an audited Command. The audit
+- **FR-040**: Every write (derivation, choice, closure) MUST run as an audited Command. The audit
   state records ids, numbers and codes only, never line content or prices
   (`specs/conventions/audit-state.md`); the base quote's id is an id and may be recorded.
-- **FR-041**: The published admin and customer quote reads MUST expose the base quote, the
-  derived quotes and the new status under the visibility rules of FR-014, FR-020 – FR-023. Because a new status value reaches every reader of quote statuses, each
-  one in the repository MUST handle it, and the change is declared in the release notes.
+- **FR-041**: The published admin and customer quote reads MUST expose the base quote, the derived
+  quotes and the new status under the visibility rules of FR-014, FR-020 – FR-023. Because a new
+  status value reaches every reader of quote statuses, each one in the repository MUST handle it,
+  and the change is declared in the release notes. An earlier release MUST already have announced
+  that the set of statuses may grow (Q-A); this feature MUST NOT ship before it.
 - **FR-042**: The published create event of a derived quote MUST let other modules learn its base
   quote.
 - **FR-043**: No new permission code. The action and the choice use `rfqs:handle`.
@@ -572,7 +606,9 @@ The owner chose option A for both; Q10 for now, so it may be revisited later.
   share, validity default, party rules, minimums and the negotiation policy apply as for any
   operator-created quote.
 - A quote never has more than one base quote.
-- The base-document link is internal to one Organization; it never crosses tenants.
+- The base-document link is internal to one Organization; it never crosses tenants. This holds because
+  neither linked quote may change its buyer Organization (FR-009), an Organization merge moves both, and
+  a link is never made across Organizations (FR-024).
 - Quote numbers are shown wherever a quote is named; the 8-character id is not used for the new
   links.
 - **Superseding by default is expected to be confirmed by the business after this specification.** If
