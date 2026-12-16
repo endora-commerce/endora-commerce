@@ -36,6 +36,11 @@ import { getTenantContext } from '@endora-commerce/platform/tenancy';
  * them (issue #2502) — see {@link platformActorOf}. The cart audit feed still
  * records the caller's own actor in `cart_audit_entries.actor_id` /
  * `.actor_type`.
+ *
+ * A cart write that runs as a Command (issue #2474 — the approval submission
+ * and decisions, the administrator's rejection) does not come here: it stages
+ * only the history row, with {@link stageCartHistory}, and the Command Bus
+ * writes its audit-log entry on the same transaction.
  */
 
 export interface CartAuditRecordInput {
@@ -93,18 +98,7 @@ export class CartAuditService {
     inputs: readonly CartAuditRecordInput[],
   ): CartAuditEntry[] {
     return inputs.map((input) => {
-      const entry = em.create(CartAuditEntry, {
-        cartId: input.cartId,
-        actorType: input.actorType,
-        ...(input.actorId !== undefined ? { actorId: input.actorId } : {}),
-        action: input.action,
-        ...(input.fromState !== undefined ? { fromState: input.fromState } : {}),
-        ...(input.toState !== undefined ? { toState: input.toState } : {}),
-        ...(input.reason !== undefined ? { reason: input.reason } : {}),
-        metadata: input.metadata ?? {},
-      });
-
-      em.persist(entry);
+      const entry = stageCartHistory(em, input);
 
       this.auditLog.recordWithin(em, {
         action: `cart.${input.action}`,
@@ -119,6 +113,32 @@ export class CartAuditService {
       return entry;
     });
   }
+}
+
+/**
+ * One row on the cart's own history (`cart_audit_entries`), staged on `em` and
+ * flushed by the caller — and nothing in the platform audit log (issue #2474).
+ *
+ * The cart-detail feed's half of {@link CartAuditService.recordWithin}. A cart
+ * write that runs as a Command stages it on the Command's transaction, where the
+ * Command Bus writes the write's one audit-log entry; the row is the cart's
+ * record history (`specs/conventions/audit-state.md` §3), classified under the
+ * cart (issue #2501), and keeps the reason and the metadata the audit-log entry
+ * may not hold.
+ */
+export function stageCartHistory(em: EntityManager, input: CartAuditRecordInput): CartAuditEntry {
+  const entry = em.create(CartAuditEntry, {
+    cartId: input.cartId,
+    actorType: input.actorType,
+    ...(input.actorId !== undefined ? { actorId: input.actorId } : {}),
+    action: input.action,
+    ...(input.fromState !== undefined ? { fromState: input.fromState } : {}),
+    ...(input.toState !== undefined ? { toState: input.toState } : {}),
+    ...(input.reason !== undefined ? { reason: input.reason } : {}),
+    metadata: input.metadata ?? {},
+  });
+  em.persist(entry);
+  return entry;
 }
 
 type PlatformActorColumns = Pick<

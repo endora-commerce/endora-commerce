@@ -152,7 +152,6 @@ function world(cartState: { status?: string; approvalStatus?: string } = {}) {
   ]) as InstanceType<typeof CartApprovalService>;
   const admin = Reflect.construct(CartAdminService, [
     emFactory,
-    cartAuditService,
     { findById: async () => null, findByIds: async () => [] },
     { findById: async () => null },
     { findByIds: async () => [] },
