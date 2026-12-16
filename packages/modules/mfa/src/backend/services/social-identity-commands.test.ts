@@ -155,6 +155,54 @@ describe('a federated sign-in writes its link as a Command (#2474)', () => {
     for (const key of Object.keys(h.entries[0]?.stateAfter ?? {})) expect(MFA_SOCIAL_LINK_AUDIT_KEYS).toContain(key);
   });
 
+  it('a customer signing in through their link with a changed provider e-mail records mfa.social_link_refreshed, names only', async () => {
+    const h = harness({
+      resolveCustomerById: async () => ({ id: CUSTOMER, organizationId: null, blocked: false }),
+    });
+    const link = h.em.create(MfaSocialIdentity, {
+      subjectType: 'customer',
+      subjectId: CUSTOMER,
+      provider: 'google',
+      providerSubject: SUB,
+      email: EMAIL,
+    });
+    h.em.persist(link);
+
+    expect(await run(() => h.service.signInCustomer(identity(OTHER_EMAIL), { salesChannelId: 'channel-a' }))).toMatchObject({
+      ok: true,
+      subjectId: CUSTOMER,
+    });
+    expect(h.entries.map((entry) => [entry.action, entry.objectType, entry.objectId])).toEqual([
+      ['mfa.social_link_refreshed', 'customer_account', CUSTOMER],
+    ]);
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.entries[0]?.stateBefore ?? null).toBeNull();
+    expect(h.entries[0]?.stateAfter).toEqual({ id: link.id, provider: 'google', changedFields: ['email'] });
+    expectNoAuditValues(h.entries, [EMAIL, OTHER_EMAIL, SUB]);
+    for (const key of Object.keys(h.entries[0]?.stateAfter ?? {})) expect(MFA_SOCIAL_LINK_AUDIT_KEYS).toContain(key);
+    expect(link.email).toBe(OTHER_EMAIL);
+    expect(link.lastUsedAt).toBeInstanceOf(Date);
+  });
+
+  it('a customer signing in through their link with the same e-mail only marks it used, with no entry', async () => {
+    const h = harness({
+      resolveCustomerById: async () => ({ id: CUSTOMER, organizationId: null, blocked: false }),
+    });
+    const link = h.em.create(MfaSocialIdentity, {
+      subjectType: 'customer',
+      subjectId: CUSTOMER,
+      provider: 'google',
+      providerSubject: SUB,
+      email: EMAIL,
+    });
+    h.em.persist(link);
+
+    await run(() => h.service.signInCustomer(identity(), { salesChannelId: 'channel-a' }));
+    expect(h.entries).toEqual([]);
+    expect(link.email).toBe(EMAIL);
+    expect(link.lastUsedAt).toBeInstanceOf(Date);
+  });
+
   it('a refused sign-in and a sign-in through an existing customer link record nothing', async () => {
     const h = harness({ resolveAdminByEmail: async () => null });
     expect(await run(() => h.service.signInAdmin(identity()))).toEqual({ ok: false, reason: 'no_account' });

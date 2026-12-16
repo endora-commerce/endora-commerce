@@ -7,7 +7,7 @@ import {
 } from '../../helpers/test-server.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { customerOAuthStartUrl, oauthBinding, storefrontBinding } from '../../helpers/oauth-binding.js';
-import { CustomerAccount } from '../../helpers/package-entities.js';
+import { CustomerAccount, MfaSocialIdentity } from '../../helpers/package-entities.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 
 /**
@@ -19,7 +19,10 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
  * - a sign-in that creates a customer account records
  *   `mfa.social_account_created` on that account, with names only and no
  *   network details, beside `customer_accounts`' own
- *   `customer_account.register_social` entry for the account it created.
+ *   `customer_account.register_social` entry for the account it created;
+ * - a customer signing in through their link records nothing when the
+ *   provider reports the same e-mail address, and `mfa.social_link_refreshed`
+ *   (names only, no network details) when it reports another one.
  */
 const ADMIN_EMAIL = 'platform-admin@example.com';
 const USER_AGENT = 'S2474-AGENT/1.0';
@@ -105,5 +108,50 @@ describe('federated sign-in records its link through the Command Bus (#2474)', (
     expect(entry.userAgent ?? null).toBeNull();
     expect(Object.keys(entry.stateAfter ?? {}).sort()).toEqual(['changedFields', 'id', 'linkedAt', 'provider']);
     expect(JSON.stringify(entry.stateAfter)).not.toContain(email);
+  });
+
+  it('a customer’s sign-in through their link records mfa.social_link_refreshed only when the provider e-mail changed', async () => {
+    const email = 'social-refresh-2474@example.com';
+    const stale = 'social-refresh-old-2474@example.com';
+    const customerSignIn = async (): Promise<void> => {
+      const start = await h.app.inject({ method: 'GET', url: customerOAuthStartUrl(storefrontBinding()) });
+      const state = new URL(start.headers['location'] as string).searchParams.get('state')!;
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/auth/customer/oauth/google/callback?code=${encodeURIComponent(email)}&state=${encodeURIComponent(state)}`,
+        cookies: oauthBinding(start),
+        headers: { 'user-agent': USER_AGENT },
+        remoteAddress: CUSTOMER_ADDRESS,
+      });
+      expect(res.statusCode).toBe(302);
+    };
+    await customerSignIn();
+    const created = await withSystemScope('read the created account', async () =>
+      h.em().findOne(CustomerAccount, { email }),
+    );
+    expect(created).not.toBeNull();
+    const refreshed = () => entries({ action: 'mfa.social_link_refreshed', objectId: created!.id });
+
+    // The same address: last-used bookkeeping only.
+    await customerSignIn();
+    expect(await refreshed()).toHaveLength(0);
+
+    // The provider now reports an address other than the one stored.
+    await withSystemScope('age the stored address', async () =>
+      h.em().nativeUpdate(MfaSocialIdentity, { subjectId: created!.id }, { email: stale }),
+    );
+    await customerSignIn();
+    const rows = await refreshed();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.objectType).toBe('customer_account');
+    expect(rows[0]!.stateAfter).toEqual({ id: expect.any(String), provider: 'google', changedFields: ['email'] });
+    expect(rows[0]!.ipAddress ?? null).toBeNull();
+    expect(rows[0]!.userAgent ?? null).toBeNull();
+    expect(JSON.stringify(rows[0])).not.toContain(email);
+    expect(JSON.stringify(rows[0])).not.toContain(stale);
+    const link = await withSystemScope('read the link', async () =>
+      h.em().fork().findOne(MfaSocialIdentity, { subjectId: created!.id }),
+    );
+    expect(link?.email).toBe(email);
   });
 });
