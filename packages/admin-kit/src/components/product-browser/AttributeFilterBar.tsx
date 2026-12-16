@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SlidersHorizontal, X } from 'lucide-react';
 import { cn } from '../../lib/utils.js';
 import { useTranslationContext } from '../../i18n/TranslationProvider.js';
@@ -45,6 +45,16 @@ export function attributeFilterQuery(
 
 type Load<T> = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; data: T };
 
+/**
+ * What the admin product list accepts in one request (contracts/catalog.md §3): more keys or
+ * values per key answer 400 `VALIDATION_FAILED`, and the value terms are capped in all.
+ */
+const FILTER_KEYS_MAX = 10;
+const FILTER_VALUES_PER_KEY_MAX = 20;
+const FILTER_VALUES_MAX = 50;
+
+const chipKey = (filter: ProductBrowserAttributeFilter): string => `${filter.key}\u0000${filter.value}`;
+
 function labelIn(language: string, label: Readonly<Record<string, string>>, fallback: string): string {
   return label[language] ?? label[language.split('-')[0] ?? language] ?? fallback;
 }
@@ -68,10 +78,23 @@ export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
   const { language } = useTranslationContext();
   const baseId = useId();
   const panelId = `${baseId}-panel`;
+  const alertId = `${baseId}-refused`;
 
   const [expanded, setExpanded] = useState(false);
   const [attributes, setAttributes] = useState<Load<ProductBrowserFilterAttribute[]> | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+
+  // A removed chip takes its button with it: focus moves to the next chip's, else the previous
+  // one's, else the Filters button (WCAG 2.4.3). Resolved after the commit that removed it.
+  const toggleRef = useRef<HTMLButtonElement | null>(null);
+  const chipButtons = useRef(new Map<string, HTMLButtonElement>()).current;
+  const pendingFocus = useRef<string | null>(null);
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (target === null) return;
+    pendingFocus.current = null;
+    (chipButtons.get(target) ?? toggleRef.current)?.focus();
+  });
 
   useEffect(() => {
     // Loaded once per opening of the dialog; again only after a failure (Retry).
@@ -103,7 +126,27 @@ export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
     onChange([...value, filter]);
   };
   const remove = (filter: ProductBrowserAttributeFilter): void => {
+    const index = value.indexOf(filter);
+    const neighbour = value[index + 1] ?? value[index - 1];
+    pendingFocus.current = neighbour !== undefined ? chipKey(neighbour) : '';
     onChange(value.filter((current) => current !== filter));
+  };
+  const clearAll = (): void => {
+    pendingFocus.current = '';
+    onChange([]);
+  };
+
+  /** Why one more value of `key` cannot be added, or `null` when it can. */
+  const limitFor = (key: string): string | null => {
+    if (value.length >= FILTER_VALUES_MAX) return t('productBrowser.filters.limit.total', { max: FILTER_VALUES_MAX });
+    const ofKey = value.filter((filter) => filter.key === key).length;
+    if (ofKey >= FILTER_VALUES_PER_KEY_MAX) {
+      return t('productBrowser.filters.limit.values', { max: FILTER_VALUES_PER_KEY_MAX });
+    }
+    if (ofKey === 0 && new Set(value.map((filter) => filter.key)).size >= FILTER_KEYS_MAX) {
+      return t('productBrowser.filters.limit.keys', { max: FILTER_KEYS_MAX });
+    }
+    return null;
   };
 
   const refusedLabel =
@@ -125,6 +168,7 @@ export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
     <div className="border-b bg-card px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <Button
+          ref={toggleRef}
           type="button"
           variant="outline"
           size="sm"
@@ -141,17 +185,24 @@ export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
             <ul aria-label={t('productBrowser.filters.active')} className="flex flex-wrap gap-1">
               {value.map((filter) => {
                 const text = t('productBrowser.filters.chip', { attribute: filter.attributeLabel, value: filter.valueLabel });
+                const refused = refusedKey === filter.key;
                 return (
                   <li
-                    key={`${filter.key}\u0000${filter.value}`}
+                    key={chipKey(filter)}
+                    data-invalid={refused || undefined}
                     className={cn(
                       'inline-flex items-center gap-1 rounded-full border bg-background py-0.5 pl-2.5 pr-1 text-xs',
-                      refusedKey === filter.key && 'border-destructive',
+                      refused && 'border-destructive text-destructive',
                     )}
                   >
                     <span>{text}</span>
                     <button
+                      ref={(element): void => {
+                        if (element) chipButtons.set(chipKey(filter), element);
+                        else chipButtons.delete(chipKey(filter));
+                      }}
                       type="button"
+                      aria-describedby={refused ? alertId : undefined}
                       className={cn(
                         'inline-flex size-5 items-center justify-center rounded-full pointer-coarse:size-8 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
                         COARSE_POINTER_ICON_HIT_AREA,
@@ -169,7 +220,7 @@ export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
                 );
               })}
             </ul>
-            <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={(): void => onChange([])}>
+            <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={clearAll}>
               {t('productBrowser.filters.clearAll')}
             </Button>
           </>
@@ -177,7 +228,7 @@ export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
       </div>
 
       {refusedLabel !== null ? (
-        <p role="alert" className="mt-2 text-sm text-destructive">
+        <p id={alertId} role="alert" className="mt-2 text-sm text-destructive">
           {refusedLabel === ''
             ? t('productBrowser.filters.notAllowedUnknown')
             : t('productBrowser.filters.notAllowed', { attribute: refusedLabel })}
@@ -208,6 +259,7 @@ export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
                   labelOf={labelOf}
                   language={language}
                   disabled={disabled}
+                  limitFor={limitFor}
                   onAdd={add}
                 />
               ) : null}
@@ -219,6 +271,7 @@ export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
                   labelOf={labelOf}
                   language={language}
                   disabled={disabled}
+                  limitFor={limitFor}
                   onAdd={add}
                 />
               ) : null}
@@ -237,16 +290,20 @@ interface AttributeGroupProps {
   labelOf: (attribute: ProductBrowserFilterAttribute) => string;
   language: string;
   disabled: boolean;
+  /** Why one more value of this attribute cannot be added (the server's limits), or `null`. */
+  limitFor: (key: string) => string | null;
   onAdd: (filter: ProductBrowserAttributeFilter) => void;
 }
 
 /** One group's row: the attribute, its value control and *Add filter*. */
 function AttributeGroup(props: AttributeGroupProps): ReactNode {
-  const { legend, help, attributes, labelOf, language, disabled, onAdd } = props;
+  const { legend, help, attributes, labelOf, language, disabled, limitFor, onAdd } = props;
   const t = useTranslation('core');
   const baseId = useId();
   const helpId = `${baseId}-help`;
   const errorId = `${baseId}-error`;
+  const limitId = `${baseId}-limit`;
+  const attributeRef = useRef<HTMLSelectElement | null>(null);
 
   const [chosenKey, setChosenKey] = useState('');
   const [draft, setDraft] = useState('');
@@ -267,13 +324,21 @@ function AttributeGroup(props: AttributeGroupProps): ReactNode {
     setDraft('');
     setNumberInvalid(false);
     const attribute = attributes.find((a) => a.key === key);
-    if (attribute?.kind === 'options' && options.get(attribute.id)?.kind !== 'ready') loadOptions(attribute);
+    if (attribute?.kind === 'options' && attribute.options === undefined && options.get(attribute.id)?.kind !== 'ready') {
+      loadOptions(attribute);
+    }
   };
 
-  const chosenOptions = chosen?.kind === 'options' ? options.get(chosen.id) : undefined;
+  const chosenOptions: Load<readonly ProductBrowserFilterOption[]> | undefined =
+    chosen?.kind !== 'options'
+      ? undefined
+      : chosen.options !== undefined
+        ? { kind: 'ready', data: chosen.options }
+        : options.get(chosen.id);
+  const limit = chosen === null ? null : limitFor(chosen.key);
 
   const submit = (): void => {
-    if (chosen === null) return;
+    if (chosen === null || limit !== null) return;
     const raw = draft.trim();
     if (raw === '') return;
     if (chosen.kind === 'number' && !Number.isFinite(Number(raw))) {
@@ -289,6 +354,8 @@ function AttributeGroup(props: AttributeGroupProps): ReactNode {
     }
     onAdd({ key: chosen.key, value: raw, attributeLabel: labelOf(chosen), valueLabel });
     setDraft('');
+    // *Add filter* disables itself with the value cleared: the next filter starts at the attribute.
+    attributeRef.current?.focus();
   };
 
   const valueLabel = t('productBrowser.filters.value');
@@ -358,6 +425,7 @@ function AttributeGroup(props: AttributeGroupProps): ReactNode {
       ) : null}
       <div className="flex flex-wrap items-start gap-2 [&>*]:pointer-coarse:min-h-11">
         <Select
+          ref={attributeRef}
           className="w-auto min-w-[9rem] flex-1"
           aria-label={t('productBrowser.filters.attribute')}
           value={chosenKey}
@@ -377,12 +445,18 @@ function AttributeGroup(props: AttributeGroupProps): ReactNode {
           variant="secondary"
           size="sm"
           className="h-9"
-          disabled={disabled || chosen === null || draft.trim() === ''}
+          disabled={disabled || chosen === null || draft.trim() === '' || limit !== null}
+          aria-describedby={limit !== null ? limitId : undefined}
           onClick={submit}
         >
           {t('productBrowser.filters.add')}
         </Button>
       </div>
+      {limit !== null ? (
+        <p id={limitId} className="mt-1.5 text-xs text-muted-foreground">
+          {limit}
+        </p>
+      ) : null}
       {chosenOptions?.kind === 'error' && chosen !== null ? (
         <div role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
           <span>{t('productBrowser.filters.loadError')}</span>

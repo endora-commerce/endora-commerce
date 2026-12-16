@@ -108,6 +108,11 @@ export interface ProductBrowserFilterAttribute {
   kind: ProductBrowserFilterKind;
   /** `variant` for a variant axis (`isVariantAxis`), else `product`. */
   level: 'product' | 'variant';
+  /**
+   * An option attribute's options, when the attribute list carries them; absent, the filter bar
+   * reads them from `/attributes/:id/options` when the attribute is chosen.
+   */
+  options?: readonly ProductBrowserFilterOption[] | undefined;
 }
 
 export interface ProductBrowserFilterOption {
@@ -123,6 +128,8 @@ interface AttributeByFlagRow {
   labelDefault: string;
   valueType: string;
   isVariantAxis?: boolean;
+  /** Option attributes, once the catalogue's by-flag reply carries them. */
+  options?: Array<{ value: string; label?: Record<string, string> | null; labelDefault: string }>;
 }
 
 const BY_FLAG_PATH = '/api/v1/admin/catalog/attributes/by-flag';
@@ -150,7 +157,8 @@ function filterKindOf(valueType: string): ProductBrowserFilterKind | null {
  * The filterable attributes (`by-flag?flag=isFilterable`), each with its level. A row that
  * carries `isVariantAxis` is taken at its word; when any row does not, the variant axes are
  * read from `by-flag?flag=isVariantAxis` instead, so the bar groups correctly against a
- * catalogue that answers the flag list only.
+ * catalogue that answers the flag list only. An option attribute's `options`, when the row
+ * carries them, are kept, so the bar need not ask for them.
  */
 export async function fetchFilterableAttributes(): Promise<ProductBrowserFilterAttribute[]> {
   const res = await apiClient.get<{ data: { items: AttributeByFlagRow[] } }>(`${BY_FLAG_PATH}?flag=isFilterable`);
@@ -172,6 +180,9 @@ export async function fetchFilterableAttributes(): Promise<ProductBrowserFilterA
       labelDefault: row.labelDefault,
       kind,
       level: variant ? 'variant' : 'product',
+      ...(kind === 'options' && Array.isArray(row.options)
+        ? { options: row.options.map((o) => ({ value: o.value, label: o.label ?? {}, labelDefault: o.labelDefault })) }
+        : {}),
     });
   }
   return out;
