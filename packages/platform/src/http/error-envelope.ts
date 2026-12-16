@@ -390,6 +390,22 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
       return;
     }
 
+    // Postgres deadlock (`40P01`) or serialization failure (`40001`) — issue
+    // #2225. A concurrent write lost the race; the client should retry. Mapped
+    // here, not in the Command Bus: hooks, the outbox and audit are not built
+    // to re-run. Silent like every other 4xx — nothing is broken.
+    if (isRetryableTransactionConflict(error)) {
+      const envelope: ErrorEnvelope = {
+        error: {
+          code: ERROR_CODES.TRANSACTION_CONFLICT,
+          message: 'A concurrent write blocked this change. Try again.',
+          requestId,
+        },
+      };
+      reply.status(409).send(envelope);
+      return;
+    }
+
     // A request Fastify itself refused before any route hook ran — an empty
     // body declared as JSON, a malformed one, one over `bodyLimit`, a media type
     // with no parser. Fastify raises these as `FST_*` errors carrying the 4xx
@@ -786,6 +802,23 @@ function isFastifyClientError(error: unknown): error is { statusCode: number; me
     candidate.statusCode < 500 &&
     typeof candidate.message === 'string'
   );
+}
+
+/**
+ * A Postgres deadlock or serialization failure the client may retry (issue
+ * #2225). Recognised by MikroORM's `DeadlockException` class name, or by the
+ * SQLSTATE on the error or its `cause` chain (`40P01` / `40001` only — other
+ * class-40 codes stay a logged 500). The walk matches the demo reset's
+ * `databaseErrorIn` shape: `instanceof Error`, depth-capped, via `cause`.
+ */
+function isRetryableTransactionConflict(error: unknown): boolean {
+  for (let current = error, depth = 0; current instanceof Error && depth < 6; depth += 1) {
+    if (current.constructor?.name === 'DeadlockException') return true;
+    const code = (current as { code?: unknown }).code;
+    if (code === '40P01' || code === '40001') return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 function isErrorEnvelope(payload: unknown): payload is ErrorEnvelope {

@@ -269,6 +269,10 @@ export const manifest = defineModuleManifest({
     { code: 'UNAUTHORIZED' },
     { code: 'VALIDATION_FAILED' },
     { code: 'VERSION_CONFLICT', tokens: ['organization_version_mismatch'] },
+    // Issue #2225 — Postgres deadlock / serialization failure at the HTTP
+    // boundary. The noun is a concurrent write the platform's error envelope
+    // maps; no module owns the SQLSTATE.
+    { code: 'TRANSACTION_CONFLICT' },
 
     // T3 by D-122 — a noun with two claimants or none (8). Identical claimants
     // are the proof: `admin_users` and `customer_accounts` each own an account

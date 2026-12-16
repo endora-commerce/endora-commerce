@@ -265,6 +265,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'packaging unit would take past the bound. `VALIDATION_FAILED` is not reused: the envelope ' +
       'never translates that code.',
   },
+  TRANSACTION_CONFLICT: {
+    to: '_i18n',
+    reason:
+      'Minted by issue #2225 for a Postgres deadlock (`40P01`) or serialization failure (`40001`) ' +
+      'that used to answer unclassified `500 INTERNAL`. One retryable 409 for every module, so it ' +
+      'sits in the platform block; its raiser is the HTTP error envelope. The Command Bus does not ' +
+      'retry — hooks, the outbox and audit are not built to re-run. Lock order stays the primary fix.',
+  },
   REQUEST_ORIGIN_NOT_ALLOWED: {
     to: '_i18n',
     reason:
@@ -4024,6 +4032,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'shopping lists, returns, external pricing and the promotion preview. The noun is the ' +
       'request\'s line quantity, which no one module owns; the raisers are the error envelope reading ' +
       'the Zod issue `line-bounds.ts` tags and `carts` for a merged or packaging-unit line.',
+  },
+  TRANSACTION_CONFLICT: {
+    tier: 'T3',
+    reason:
+      'A Postgres deadlock (`40P01`) or serialization failure (`40001`) (issue #2225), mapped at ' +
+      'the HTTP error boundary to a retryable 409. The noun is a concurrent write no one module ' +
+      'owns; the raiser is the error envelope. Lock order stays the primary fix; this is the safety net.',
   },
   REQUEST_ORIGIN_NOT_ALLOWED: {
     tier: 'T3',
