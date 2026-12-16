@@ -75,7 +75,13 @@ function memoryEms(stored: Map<unknown, Row[]>) {
     count: async (entity: unknown, where: Row) => table(entity).filter((row) => matches(row, where)).length,
   };
   const write = {
-    create: (entity: new () => object, data: Row) => Object.assign(new entity(), data) as Row,
+    // `em.create` persists what it creates, as MikroORM's `persistOnCreate`
+    // does: the e-mail body save relies on it.
+    create: (entity: new () => object, data: Row) => {
+      const row = Object.assign(new entity(), data) as Row;
+      table(entity).push(row);
+      return row;
+    },
     persist(rows: Row | Row[]) {
       for (const row of each(rows)) {
         const into = table(row.constructor);
