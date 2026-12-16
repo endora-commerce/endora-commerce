@@ -35,7 +35,7 @@ keeps the ones they had. A recipient needs no permission to read or acknowledge
 an announcement addressed to them.
 
 **Delivery and reading.** On publication every recipient gets an unread entry in
-the notification bell, *Announcement: <title>*. The announcement counts as
+the notification bell, *Announcement:* followed by the title. The announcement counts as
 **read** when the recipient opens it — from the bell or from *My
 announcements* — and the moment they first did so is recorded; opening it again
 changes nothing. *Mark all as read* in the bell does **not** count as reading

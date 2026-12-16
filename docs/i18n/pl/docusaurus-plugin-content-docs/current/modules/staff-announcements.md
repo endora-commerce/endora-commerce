@@ -38,7 +38,7 @@ potrzebuje żadnego uprawnienia, aby przeczytać skierowane do niego ogłoszenie
 potwierdzić zapoznanie się z nim.
 
 **Dostarczenie i przeczytanie.** Po publikacji każdy odbiorca dostaje w dzwonku
-powiadomień nieprzeczytany wpis *Ogłoszenie: <tytuł>*. Ogłoszenie jest
+powiadomień nieprzeczytany wpis *Ogłoszenie:* z tytułem. Ogłoszenie jest
 **przeczytane**, gdy odbiorca je otworzy — z dzwonka albo z sekcji *Moje
 ogłoszenia* — i zapisywana jest chwila pierwszego otwarcia; ponowne otwarcie
 niczego nie zmienia. *Oznacz wszystkie jako przeczytane* w dzwonku **nie**
