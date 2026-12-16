@@ -29,7 +29,7 @@ import {
   reorderGalleryRequestSchema,
   bulkCreateLinksRequestSchema,
   reorderLinksRequestSchema,
-  productLinkKindSchema,
+  adminProductLinkKindSchema,
   createGroupedItemRequestSchema,
   updateGroupedItemRequestSchema,
   createBundleSlotRequestSchema,
@@ -1890,12 +1890,13 @@ export async function registerCatalogAdminRoutes(
       '/api/v1/admin/catalog/products/:id/links',
       { preHandler: requireAdmin('catalog:read') },
       async (request) => {
+        // Spec 208 (R-5) — the admin surface reads every stored kind, `accessory` included.
         const kind = request.query.kind
-          ? productLinkKindSchema.parse(request.query.kind)
+          ? adminProductLinkKindSchema.parse(request.query.kind)
           : undefined;
         // Spec 202 — a missing product lists no links; a hidden one answers the same.
         if (await requestVisibility.isProductHidden(request, request.params.id)) return { data: [] };
-        const rows = await links.listForAdmin(request.params.id, kind, hiddenFor(request));
+        const rows = await links.listForAdminEditor(request.params.id, kind, hiddenFor(request));
         return { data: rows };
       },
     );
@@ -1947,7 +1948,7 @@ export async function registerCatalogAdminRoutes(
         schema: { body: reorderLinksRequestSchema },
       },
       async (request) => {
-        const kind = productLinkKindSchema.parse(request.params.kind);
+        const kind = adminProductLinkKindSchema.parse(request.params.kind);
         const body = reorderLinksRequestSchema.parse(request.body);
         // Spec 202 — a missing product holds no link, so its first id is refused; a hidden one alike.
         if (await requestVisibility.isProductHidden(request, request.params.id)) {

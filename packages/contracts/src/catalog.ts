@@ -2115,11 +2115,23 @@ export type ReorderPackagingUnitsRequest = z.infer<typeof reorderPackagingUnitsR
 export const productLinkKindSchema = z.enum(['related', 'up_sell', 'cross_sell']);
 export type ProductLinkKind = z.infer<typeof productLinkKindSchema>;
 
+/**
+ * `specs/208-quote-line-editing/` R-5 — every stored link kind, as the admin HTTP surface reads and
+ * writes it: the three public kinds plus `accessory`, which is admin-only (it drives quote accessory
+ * suggestions) and never reaches a storefront, API-key or port read (FR-035).
+ *
+ * Deliberately a second schema, not a fourth member of {@link productLinkKindSchema}: that set sits in
+ * read positions of published ports (`CatalogProductLinkRow.kind`), where a new member is a break.
+ * Use this one in admin HTTP schemas only.
+ */
+export const adminProductLinkKindSchema = z.enum(['related', 'up_sell', 'cross_sell', 'accessory']);
+export type AdminProductLinkKind = z.infer<typeof adminProductLinkKindSchema>;
+
 export const productLinkSchema = z.object({
   id: uuidSchema,
   sourceProductId: uuidSchema,
   targetProductId: uuidSchema,
-  kind: productLinkKindSchema,
+  kind: adminProductLinkKindSchema,
   position: z.number().int().nonnegative(),
 });
 export type ProductLink = z.infer<typeof productLinkSchema>;
@@ -2135,7 +2147,7 @@ export const bulkCreateLinksRequestSchema = z.object({
     .array(
       z.object({
         targetProductId: canonicalUuidSchema,
-        kind: productLinkKindSchema,
+        kind: adminProductLinkKindSchema,
         position: z.number().int().nonnegative().optional(),
       }),
     )
@@ -2640,6 +2652,18 @@ export interface CatalogProductLinkRow {
 }
 
 /**
+ * `specs/208-quote-line-editing/` R-5 — an admin-only accessory link
+ * ({@link CatalogProductReadPort.listAccessoryLinksBySourceIds}). It carries no `kind`: every row is an
+ * accessory, and the public {@link ProductLinkKind} stays closed.
+ */
+export interface CatalogAccessoryLinkRow {
+  id: string;
+  sourceProductId: string;
+  targetProductId: string;
+  position: number;
+}
+
+/**
  * A product as pricing resolves it ({@link CatalogProductReadPort.listPricingRefs}):
  * the id, and the attribute values an attribute row of a price book matches.
  */
@@ -2774,11 +2798,26 @@ export interface CatalogProductReadPort {
    */
   listPackagingUnitsByProductIds(productIds: readonly string[]): Promise<CatalogPackagingUnitRecord[]>;
 
-  /** Links out of the given products, optionally narrowed to one kind. */
+  /**
+   * Links out of the given products, optionally narrowed to one kind. Only the public kinds
+   * (`related`, `up_sell`, `cross_sell`): an admin-only `accessory` link is never returned
+   * (`specs/208-quote-line-editing/` FR-035) — read those through {@link listAccessoryLinksBySourceIds}.
+   */
   listLinksBySourceIds(
     sourceProductIds: readonly string[],
     kind?: ProductLinkKind,
   ): Promise<CatalogProductLinkRow[]>;
+
+  /**
+   * `specs/208-quote-line-editing/` R-5 — the admin-only `accessory` links out of the given products,
+   * ordered by `position`, then id. Unknown ids contribute nothing. The target's status, archive and
+   * deletion are not consulted: the caller filters the targets it reads.
+   *
+   * **No policy, like every method of this port: it answers for any id.** Callers MUST pass only
+   * product ids they have already vetted (an administrator's visible products, or lines of a document
+   * the caller owns). Accessory links are admin data: never surface them to a buyer.
+   */
+  listAccessoryLinksBySourceIds(sourceProductIds: readonly string[]): Promise<CatalogAccessoryLinkRow[]>;
 
   /**
    * Attribute-value overrides for the given products — every channel's, or

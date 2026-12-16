@@ -439,12 +439,12 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
 
 ### Phase 13 — Accessory link kind (US4, FR-033–035)
 
-- [ ] T028 [P] [US4] Failing tests in `CT/catalog-product-link-kinds.test.ts` (new file, following the
+- [x] T028 [P] [US4] Failing tests in `CT/catalog-product-link-kinds.test.ts` (new file, following the
   `catalog-*.test.ts` naming):
   - `productLinkKindSchema` still has exactly three members and refuses `accessory`;
   - `adminProductLinkKindSchema` accepts four;
   - `bulkCreateLinksRequestSchema` accepts `accessory`.
-- [ ] T029 [P] [PG] [US4] Failing tests in `CTT/catalog/product-links.test.ts` (extend):
+- [x] T029 [P] [PG] [US4] Failing tests in `CTT/catalog/product-links.test.ts` (extend):
   - admin create, list, reorder and delete an `accessory` link (`catalog:write`);
   - creating an `accessory` link writes one audit entry through the existing `product_link.*` Command,
     with the kind in its state (FR-029, A-14). Without `catalog:write` → 403;
@@ -463,7 +463,12 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
     them in the test); `?kind=accessory` → 400; `productLinkKindSchema.options` has exactly three
     members;
   - the check migration's `down()` deletes accessory rows before restoring the old check (S3).
-- [ ] T030 [US4] Implement:
+
+  *Built:* the migration case runs in its own rolled-back transaction, in
+  `IT/catalog/product-link-accessory-kind-migration.test.ts`, with the statements taken off the shipped
+  class (precedent `IT/catalog/product-status-drop-draft-migration.test.ts`). The `product_link.bulk_create`
+  Command's state gains `kinds`; the route's per-link `product_link.create` entry already carried `kind`.
+- [x] T030 [US4] Implement:
   - the scaffold `migration:new -- --module catalog --name product_link_accessory_kind` (`data-model.md` §2.1);
   - `StoredProductLinkKind` in `CAT/src/backend/entities/product-link.entity.ts`;
   - one shared helper `PUBLIC_LINK_KINDS` with a **positive allow-list**
