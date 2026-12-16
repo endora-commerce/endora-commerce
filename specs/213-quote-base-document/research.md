@@ -378,3 +378,10 @@ PR #2388 included). Spec id 213 is still free.
 - **The derived-quote ids are read past the tenant filter**, by one statement on `quote_requests_base_idx`: an
   administrator's entity manager is reach-filtered, so a derived quote out of reach was otherwise invisible to the
   "a related quote exists" flag. No row of that read is shown; each still goes through the reader's rule.
+- **T015 covers** the copied fields, no proposed price or validity in the body, a deleted product left out and
+  named, a separator re-anchored, every status shared or not with its default choice, one `404` for unknown,
+  malformed and out-of-reach ids, `403` without `rfqs:handle`, and nothing written. **Not yet covered**: a contact,
+  payer or channel that is no longer eligible becoming `null` (an inactive channel needs a second channel fixture),
+  a product hidden by `product_visibility_rules`, and an archived product kept. The service handles each.
+- **"Custom-field values the caller may write"** is A's stored bag as an administrator reads it; the create
+  Command validates it with the administrator's rules (`validateAndMerge`) as for any operator quote.

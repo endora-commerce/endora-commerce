@@ -4,6 +4,7 @@ import {
   QUOTE_REQUEST_HISTORY_EVENT_WINDOW,
   type AdminChangeQuoteRequestParties,
   type AdminCreateQuoteRequest,
+  type AdminQuoteRequestDerivationDraft,
   type AdminQuoteRequestListSort,
   type AdminQuoteRequestWarning,
   type AdminPatchQuoteRequest,
@@ -64,6 +65,9 @@ import type { RfqEventService } from './rfq-event-service.js';
 import type { RfqRevisionService } from './rfq-revision-service.js';
 import type { RfqNotificationService } from './rfq-notification-service.js';
 import { readQuoteChainWith, relatedQuoteIdsOf, toRelatedQuote, type QuoteReader } from './base-quote-chain.js';
+import { buildDerivationDraft } from './derivation-draft.js';
+import { loadArrangedQuoteLines } from './line-order.js';
+import { loadQuoteSeparators, orderSeparators } from './quote-separators.js';
 import { adminCanSeeOrganization, adminOrganizationReach } from './admin-org-visibility.js';
 import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
@@ -1179,6 +1183,69 @@ export class RfqAdminService {
       if (await this.#adminMayOpen(row, ctx, reach)) visible.push(row);
     }
     return visible;
+  }
+
+  /**
+   * `GET /api/v1/admin/quote-requests/:id/derivation-draft` (`specs/213-quote-base-document/` T016,
+   * contracts/admin-api.md §1) — the prefill of a quote based on `rfqId`. Reads only. An unknown,
+   * malformed or out-of-reach id answers the one `404` of `findVisibleForAdmin`. A line whose
+   * product is gone, or outside the operator's visibility category, is left out and named; an
+   * archived one stays and is refused at save as today.
+   */
+  async derivationDraft(ctx: AdminContext, rfqId: string): Promise<AdminQuoteRequestDerivationDraft> {
+    const em = this.deps.emFactory();
+    const base = await this.findVisibleForAdmin(em, ctx, rfqId);
+    const arranged = await loadArrangedQuoteLines(em, base.id);
+    const separators = orderSeparators(await loadQuoteSeparators(em, base.id), arranged.groups);
+    const lines = arranged.lines;
+    const [products, visible, channels, parties] = await Promise.all([
+      lines.length > 0 ? this.deps.catalogProducts.findByIds(unique(lines.map((line) => line.productId))) : [],
+      this.deps.productVisibility.visibleLines(
+        RfqAdminService.operatorOf(ctx),
+        lines.map((line) => ({ productId: line.productId, variantId: line.variantId ?? null })),
+      ),
+      this.deps.channelMembership.listChannelsForEntity('organization', base.organizationId),
+      this.partyCandidates(ctx, {
+        organizationId: base.organizationId,
+        ...(base.salesChannelId ? { salesChannelId: base.salesChannelId } : {}),
+      }),
+    ]);
+    const existing = new Set(products.map((product) => product.id));
+    return buildDerivationDraft({
+      base: {
+        ...toRelatedQuote(base),
+        organizationId: base.organizationId,
+        customerAccountId: base.customerAccountId,
+        payerOrganizationId: base.payerOrganizationId ?? null,
+        salesChannelId: base.salesChannelId ?? null,
+        currency: base.currency,
+        headerNote: base.headerNote ?? null,
+      },
+      groups: arranged.groups.map((group) => ({ id: group.id, name: group.name })),
+      lines: lines.map((line) => ({
+        id: line.id,
+        productId: line.productId,
+        productName: line.productName,
+        variantId: line.variantId ?? null,
+        variantLabel: line.variantLabel ?? null,
+        packagingUnitName: line.packagingUnitName ?? null,
+        packagingUnitBaseQuantity: line.packagingUnitBaseQuantity != null ? Number(line.packagingUnitBaseQuantity) : null,
+        quantity: line.quantity,
+        agreedUnitPrice: line.agreedUnitPrice != null ? Number(line.agreedUnitPrice) : null,
+        lineNote: line.lineNote ?? null,
+        lineDescription: line.lineDescription ?? null,
+        groupId: line.groupId ?? null,
+      })),
+      separators: separators.map((separator) => ({ title: separator.title, groupId: separator.groupId ?? null, lineIndex: separator.lineIndex })),
+      usable: lines.map((line, index) => existing.has(line.productId) && visible[index] === true),
+      contactEligible: parties.contacts.some(
+        (contact) => contact.customerAccountId === base.customerAccountId && contact.eligibility === 'eligible',
+      ),
+      payerIsCandidate:
+        base.payerOrganizationId != null && parties.candidates.some((candidate) => candidate.organizationId === base.payerOrganizationId),
+      channelActive: base.salesChannelId != null && channels.some((channel) => channel.id === base.salesChannelId && channel.active),
+      customFieldValues: base.customFieldValues ?? {},
+    });
   }
 
   /** `specs/213-quote-base-document/` — this administrator as a reader of related quotes (`base-quote-chain.ts`). */

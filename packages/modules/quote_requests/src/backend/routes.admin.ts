@@ -13,6 +13,7 @@ import {
   adminQuoteRequestPartyCandidatesQuerySchema,
   adminQuoteRequestPartyCandidatesResponseSchema,
   adminQuoteRequestCreateDefaultsSchema,
+  adminQuoteRequestDerivationDraftSchema,
   adminQuoteRequestListQuerySchema,
   adminShareQuoteRequestSchema,
   createQuoteRequestSavedViewRequestSchema,
@@ -164,6 +165,17 @@ export async function registerQuoteRequestsAdminRoutes(
       const rfq = await adminService.getById(ctx, request.params.id);
       setEtag(reply, rfq.version);
       return { data: rfq };
+    },
+  );
+
+  // `specs/213-quote-base-document/` T016 (contracts/admin-api.md §1) — the prefill of a quote
+  // based on `:id`. Reads only; an unknown or out-of-reach id is the detail's `404`.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/quote-requests/:id/derivation-draft',
+    { preHandler: guard },
+    async (request) => {
+      const ctx = await resolveAdminContext(request);
+      return { data: adminQuoteRequestDerivationDraftSchema.parse(await adminService.derivationDraft(ctx, request.params.id)) };
     },
   );
 

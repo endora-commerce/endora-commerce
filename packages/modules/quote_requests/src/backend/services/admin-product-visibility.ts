@@ -39,6 +39,16 @@ export interface QuoteLineVisibility {
     operator: AdminLineCheckOperator,
     lines: ReadonlyArray<{ readonly productId: string; readonly variantId: string | null }>,
   ): Promise<ReadonlyArray<boolean>>;
+  /**
+   * `specs/213-quote-base-document/` (FR-010, research R-08) — per line, in order, whether the
+   * operator may put it on a quote: its product or variant inside their visibility category. The
+   * module absent, the system scope or an unrestricted operator: every line. Read live
+   * (`checkLines`); a failure while present is not caught.
+   */
+  visibleLines(
+    operator: AdminLineCheckOperator,
+    lines: ReadonlyArray<{ readonly productId: string; readonly variantId: string | null }>,
+  ): Promise<ReadonlyArray<boolean>>;
 }
 
 export function createQuoteLineVisibility(deps: {
@@ -56,6 +66,11 @@ export function createQuoteLineVisibility(deps: {
       if (lines.length === 0) return [];
       const scope = await lineCheckScope(base, operator);
       return (await base.checkLines(scope, lines)).map((answer) => answer.noFixedPrice);
+    },
+    async visibleLines(operator, lines) {
+      if (lines.length === 0) return [];
+      const scope = await lineCheckScope(base, operator);
+      return (await base.checkLines(scope, lines)).map((answer) => answer.visible);
     },
   };
 }

@@ -148,7 +148,7 @@ phase. Phase 12 starts after both.
 
 ## Phase 4 — Deriving
 
-- [ ] T015 [Q] [PG] Failing contract test `CTT/quote_requests/derivation-draft.test.ts`: every copied field; no
+- [x] T015 [Q] [PG] Failing contract test `CTT/quote_requests/derivation-draft.test.ts`: every copied field; no
   proposed price anywhere in the body; ineligible contact, payer and channel become `null`; deleted and
   hidden products in `leftOutLines`, archived ones kept; a separator whose lines were left out; each
   status of A, shared or not; unknown and out-of-reach ids give identical 404 bodies; 403 without
