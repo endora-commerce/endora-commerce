@@ -16,7 +16,6 @@ import { registerInventoryAdminRoutes } from './routes.admin.js';
 import type { InventoryProductVisibility } from './services/admin-product-visibility.js';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type {
   CatalogCategoryReadPort,
   CatalogCategoryCommandPort,
@@ -27,14 +26,6 @@ import type {
   EmailMailerPort,
 } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-
-export interface InventoryAuditContext {
-  actorAdminUserId: string;
-  impersonatedCustomerAccountId?: string | null;
-  ipAddress?: string | null;
-  userAgent?: string | null;
-  requestId?: string | null;
-}
 
 /**
  * Composition root for the inventory module — feature 010.
@@ -108,16 +99,21 @@ export interface InventoryModuleOptions {
    *  when omitted. */
   resolveSystemDefaultChannelId?: () => Promise<string | null>;
   dictionaryValidator?: DictionaryValidator;
-  /** Feature 024 — optional cross-module hook so warehouse / stock /
-   *  threshold / CSV-import mutations land in the audit log. Tests that
-   *  don't care about audit can omit it. */
-  auditLogService?: AuditPort;
   /**
-   * Issue #1973 — the Command Bus the `low_stock_threshold.update` write runs
-   * on (Principle XIII). Required: the write has no unaudited path.
+   * The Command Bus every write of this module's admin screens runs on
+   * (Principle XIII): `low_stock_threshold.update` (issue #1973), and the
+   * warehouse, channel assignment, stock level and CSV import writes (issue
+   * #2474). Required: none of them has an unaudited path.
    */
   commandBus: CommandBus;
-  /** Feature 024 — resolves the admin actor identity for audit entries. */
+  /**
+   * Feature 024 — resolved the admin actor identity for audit entries.
+   *
+   * @deprecated Not read since issue #2474: every write of this module's admin
+   * screens is a Command, and the Command Bus resolves the actor, the IP
+   * address and the user agent from the request. Accepted and ignored, so a
+   * composition that still passes it keeps compiling.
+   */
   resolveAdminAuditContext?: (request: FastifyRequest) => {
     actorAdminUserId: string;
     impersonatedCustomerAccountId?: string | null;
@@ -198,16 +194,12 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       mailer,
       options.templateEmail,
     );
-    const warehouseChannelService = new WarehouseChannelService(
-      options.emFactory,
-      options.auditLogService,
-    );
+    const warehouseChannelService = new WarehouseChannelService(options.emFactory, options.commandBus);
     const stockLevelService = new StockLevelService(
       options.emFactory,
       options.catalogProducts,
       options.catalogCategories,
-      options.eventBus,
-      options.auditLogService,
+      options.commandBus,
     );
     const thresholdAdminService = new ThresholdAdminService(
       options.emFactory,
@@ -236,14 +228,13 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
     if (options.requireAdmin) {
       const warehouseService = new WarehouseService(
         options.emFactory,
+        options.commandBus,
         options.dictionaryValidator,
-        options.auditLogService,
       );
       const csvStockImporter = new CsvStockImporter(
-        options.emFactory,
         options.catalogProducts,
+        options.commandBus,
         options.eventBus,
-        options.auditLogService,
       );
       await registerInventoryAdminRoutes(app, {
         emFactory: options.emFactory,
@@ -256,9 +247,6 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
         availabilityNotificationService: availabilityService,
         csvStockImporter,
         requireAdmin: options.requireAdmin,
-        ...(options.resolveAdminAuditContext
-          ? { resolveAdminAuditContext: options.resolveAdminAuditContext }
-          : {}),
         // Each on its own: visibility without the resolver must reach the routes, which refuse it.
         ...(options.productVisibility ? { productVisibility: options.productVisibility } : {}),
         ...(options.resolveAdminUserId ? { resolveAdminUserId: options.resolveAdminUserId } : {}),
