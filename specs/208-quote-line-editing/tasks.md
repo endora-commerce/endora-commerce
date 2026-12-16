@@ -731,7 +731,7 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
 ### Phase 19 — Module off-state (X; FR-031)
 
 - [ ] T046 [PG] [X] Extend `IT/quote_requests/off-state.test.ts`. With the module off:
-  - both line-catalogue routes and the suggestions route are absent;
+  - both line-catalogue routes (row 3, phase 17) and the suggestions route (row 4) are absent;
   - the two settings are not editable and keep their values;
   - the line-settings validator is not consulted;
   - the separator and description data stay in the tables;
@@ -1136,7 +1136,8 @@ filters. Each upstream PR then runs T078 once more on its integration branch.
   - `.changeset/208-contracts-quote-lines.md` (minor: new keys, schemas, history kinds);
   - `.changeset/208-contracts-catalog-accessory.md` (minor: `adminProductLinkKindSchema`,
     `CatalogAccessoryLinkRow`, `listAccessoryLinksBySourceIds`, the list filter). It carries the
-    implementer note for the new `CatalogProductReadPort` method, as below;
+    implementer note for `CatalogProductReadPort.listAccessoryLinksBySourceIds`: an implementation or a
+    test fake of the port outside this repository must add the method;
   - `.changeset/208-contracts-primary-image-port.md` (minor, with phase 14:
     `CatalogGalleryPort.primaryImageUrls`; "an implementation or a test fake of the port outside this
     repository must add the method", T032) and `.changeset/208-catalog-primary-image-port.md`
@@ -1161,7 +1162,9 @@ filters. Each upstream PR then runs T078 once more on its integration branch.
     after which the migration is a no-op);
   - `.changeset/208-document-templates-dividers.md`, with the template rewrite note: templates whose
     detail row is off, absent or full are not changed (A-04);
-  - `.changeset/208-quote-requests-line-editing.md`.
+  - one `quote_requests` changeset per remaining row (plan § Delivery):
+    `.changeset/208-quote-requests-line-catalogue.md` for row 3 (the two line-catalogue routes, narrowed to
+    the requesting admin's product visibility), and one named by what it adds for each later row.
 
   Bodies name the exported symbols and carry no commercial data (`commercial-data.md`).
 
