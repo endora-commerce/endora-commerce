@@ -655,6 +655,12 @@ quote total, then open the offer and the PDF and see no summary.
   attribute references the operator never sees as keys.
 - Accessory suggestions apply to admin-built quotes only; the storefront's own quote flow is
   unchanged.
+- A quote line whose variant is hidden from the administrator is treated as a hidden line, the
+  same as a line whose product is hidden (Q-13): no thumbnail, no attribute values, no product link.
+- When an attribute option has been deleted, a line whose stored value is that option shows the
+  stored code instead of a label.
+- A number filter matches the number and its plain decimal spelling: filtering by 1 finds a
+  product holding the number 1 or the text 1, but not one holding the text 1.0.
 
 ## Dependencies
 
