@@ -129,16 +129,19 @@ async function reArmChild(
 }
 
 /**
- * The write's own history row, staged after the re-arm's: the cart's history
- * reads by time, and the re-arm was always recorded before the change that
- * caused it. Both rows are staged in one transaction now, often within one
- * millisecond, so the write's row is placed a millisecond after the re-arm's.
+ * The write's own history row, staged after the re-arm's — the one place a
+ * history row's time is set by hand.
+ *
+ * The cart's history (`cart_audit_entries`) is read in `occurred_at` order and
+ * has no sequence column, and the re-arm was always recorded before the change
+ * that caused it. Both rows are staged in one transaction now, often within one
+ * millisecond, so the write's row is stamped `max(now, re-arm + 1 ms)`: never
+ * before its re-arm, and never earlier than the clock.
  */
 function stageHistoryAfter(em: EntityManager, input: CartAuditRecordInput, reArm: CartAuditEntry | null): void {
   const row = stageCartHistory(em, input);
-  if (reArm && row.occurredAt.getTime() <= reArm.occurredAt.getTime()) {
-    row.occurredAt = new Date(reArm.occurredAt.getTime() + 1);
-  }
+  if (!reArm) return;
+  row.occurredAt = new Date(Math.max(Date.now(), row.occurredAt.getTime(), reArm.occurredAt.getTime() + 1));
 }
 
 /** The cart, read again on the Command's transaction and locked until it commits. */

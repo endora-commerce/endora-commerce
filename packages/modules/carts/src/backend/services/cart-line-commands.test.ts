@@ -260,6 +260,7 @@ describe('cart line writes run as Commands (issue #2474)', () => {
 
   it('the approval re-arm of an approved basket is a child Command, recorded before the line', async () => {
     const w = world({ carts: [basket({ approvalStatus: 'approved' })] });
+    const started = Date.now();
     await asSystem(() => w.service.addItem(ACTOR, { productId: P1, quantity: 1 }));
 
     expect(actions(w)).toEqual(['cart.approval_resubmission_required', 'cart.line_added']);
@@ -268,6 +269,8 @@ describe('cart line writes run as Commands (issue #2474)', () => {
     // The history reads by time: the line's row is never before the re-arm's.
     const [reArmRow, lineRow] = w.history as unknown as Array<{ occurredAt: Date }>;
     expect(lineRow!.occurredAt.getTime()).toBeGreaterThan(reArmRow!.occurredAt.getTime());
+    // …and never stamped before the clock it was written at.
+    expect(lineRow!.occurredAt.getTime()).toBeGreaterThanOrEqual(started);
     expect(w.carts[0]).toMatchObject({ approvalStatus: 'pending' });
   });
 
