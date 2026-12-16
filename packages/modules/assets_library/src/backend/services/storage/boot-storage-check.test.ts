@@ -53,7 +53,11 @@ describe('runBootStorageCheck', () => {
     });
     expect(message).toContain('/app/backend/var/assets');
     expect(message).toContain('uid 1000');
-    expect(message).toContain('--user root backend chown -R node:node /app/backend/var');
+    // The running container, not `compose run` (which needs the project and
+    // the image tag to reach the real volume).
+    expect(message).toContain('docker exec -u root <backend container> chown -R node:node /app/backend/var');
+    expect(message).toContain('ps backend');
+    expect(message).not.toContain('compose.prod.yml run');
     expect(message).toContain('assets.local.base_dir');
     expect(message).toContain('0.115.0');
   });
