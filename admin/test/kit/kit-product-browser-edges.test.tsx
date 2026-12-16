@@ -260,7 +260,7 @@ describe('quantity edges (FR-012, FR-014)', () => {
     const user = userEvent.setup();
     let attempt = 0;
     let release: () => void = () => {};
-    const onConfirm = vi.fn(async (): Promise<void> => {
+    const onConfirm = vi.fn(async (_items: Pick[]): Promise<void> => {
       attempt += 1;
       if (attempt === 1) throw new Error('boom');
       await new Promise<void>((resolveFn) => {
