@@ -1130,14 +1130,18 @@ two worktrees. Only H2 (T071, history) adds keys to `QR/i18n/{en,pl}.json`; H3 a
 
 ### Phase 31 — Accessory links in the product editor (US4; FR-033)
 
-- [ ] T074 [US4] Failing test `AT/modules/catalog/ProductEditor.accessory-links.test.tsx`:
+- [x] T074 [US4] Failing test `AT/modules/catalog/ProductEditor.accessory-links.test.tsx`:
   - an *Accessories* sub-table, with the same add and remove as the other kinds;
   - the kind select offers *Accessory*;
   - a cross-sell link to the same product is independent;
   - the sub-table reuses the related-products sub-table component and shows an empty-state line
     explaining that accessories are suggested on admin quotes and never shown to customers (U5).
-- [ ] T075 [US4] Add `'accessory'` to `LINK_KINDS` (`CAT/src/admin/pages/ProductEditor.tsx` L1922) and
+- [x] T075 [US4] Add `'accessory'` to `LINK_KINDS` (`CAT/src/admin/pages/ProductEditor.tsx` L1922) and
   extend `byKind`. Add `productEditor.links.kind.accessory` to `CAT/i18n/{en,pl}.json`, both languages.
+
+  *Built (stage 4):* the per-kind sub-table is one component, `ProductLinkSubTable`, drawn for every kind
+  (accessories last); `byKind` gains `accessory` and skips a kind the screen does not know instead of failing.
+  The empty accessory list reads `productEditor.links.emptyAccessory`.
 
 **Verification**: T074; `pnpm --filter admin exec vitest run test/modules/catalog/ProductEditor.record-tabs.test.tsx`.
 
