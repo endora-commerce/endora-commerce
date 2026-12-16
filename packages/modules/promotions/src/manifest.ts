@@ -177,9 +177,10 @@ export const manifest = defineModuleManifest({
    * with `expectHookableCommand`.
    *
    * None of the four is reversible. Not declared: the promotion delete, the
-   * bulk coupon (de)activation and the named-rule writes, which are not
-   * Commands yet, and a coupon's redemption, which `orders`' placement records
-   * on its own transaction rather than through a Command of this module.
+   * bulk coupon (de)activation and the named-rule writes, which are Commands
+   * since issue #2474 but take no hook, and a coupon's redemption, which
+   * `orders`' placement records on its own transaction rather than through a
+   * Command of this module.
    */
   hookableActions: [
     PROMOTION_HOOKABLE_ACTIONS.create,
