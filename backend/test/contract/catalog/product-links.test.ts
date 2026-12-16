@@ -396,6 +396,44 @@ describe('Admin Product Links contract (T098)', () => {
      * `catalogProductReadPort.listLinksBySourceIds` and `productLinkService.listForAdmin`. No search
      * document or product feed reads links.
      */
+    // Review fix round 1 (finding 2) — the published port answers for an accessory link as for one that
+    // does not exist; the admin route still removes it.
+    it('the productLinkService port removeLink refuses an accessory link as not found; the admin route removes it', async () => {
+      const source = await createProduct('ACC-PORT-S');
+      const target = await createProduct('ACC-PORT-T');
+      const created = await createLinks(source, [
+        { targetProductId: target, kind: 'accessory' },
+        { targetProductId: target, kind: 'related' },
+      ]);
+      expect(created.statusCode, created.body).toBe(201);
+      const rows = (created.json() as { data: LinkRow[] }).data;
+      const accessoryId = rows.find((r) => r.kind === 'accessory')!.id;
+      const relatedId = rows.find((r) => r.kind === 'related')!.id;
+      const port = h.container.resolve<CatalogProductLinkPort>('productLinkService');
+
+      const missing = await port.removeLink(source, '00000000-0000-4000-8000-00000000dead').then(() => null, (e: unknown) => e);
+      const accessory = await port.removeLink(source, accessoryId).then(() => null, (e: unknown) => e);
+      const shape = (e: unknown) => ({
+        statusCode: (e as { statusCode?: number }).statusCode,
+        code: (e as { code?: string }).code,
+        message: String((e as Error).message).replace(/"[0-9a-f-]{36}"/, '"<id>"'),
+      });
+      expect(shape(missing)).toMatchObject({ statusCode: 404, code: ERROR_CODES.PRODUCT_LINK_NOT_FOUND });
+      expect(shape(accessory)).toEqual(shape(missing));
+      expect((await listAdmin(source, 'accessory')).map((r) => r.id)).toEqual([accessoryId]);
+
+      await port.removeLink(source, relatedId);
+      expect((await listAdmin(source, 'related')).map((r) => r.id)).toEqual([]);
+
+      const del = await h.app.inject({
+        method: 'DELETE',
+        url: `/api/v1/admin/catalog/products/${source}/links/${accessoryId}`,
+        cookies: adminCookie,
+      });
+      expect(del.statusCode, del.body).toBe(204);
+      expect(await listAdmin(source)).toEqual([]);
+    });
+
     describe('FR-035 accessory never leaves admin', () => {
       const SOURCE = SEED_PRODUCT_101_ID;
       const TARGET = SEED_PRODUCT_103_ID;

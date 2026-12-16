@@ -125,6 +125,10 @@ const ATTRIBUTE_FILTER_STATEMENT_TIMEOUT = '5s';
 
 const hasAttributeFilters = (options: AdminProductListQuery): boolean => (options.attributeFilters?.length ?? 0) > 0;
 
+/** PostgreSQL's `query_canceled`, which a reached `statement_timeout` raises; MikroORM copies `code` onto its exception. */
+const isStatementTimeout = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '57014';
+
 /**
  * A PostgreSQL array literal of uuids, bound as **one** parameter
  * (`= any(?::uuid[])`), so a large id set never meets the driver's limit on
@@ -196,6 +200,7 @@ import {
 } from './product-type-validations.js';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { Command, CommandBus, CommandEvent } from '@endora-commerce/platform/commands';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
@@ -426,6 +431,11 @@ export class CatalogAdminService {
      * built without it refuses ({@link requireVisibility}), never widens.
      */
     private readonly visibility?: CatalogAdminProductVisibility,
+    /**
+     * Spec 208 (review, fix round 1) — where an attribute filter that reached its statement timeout is
+     * logged in full before the caller is answered `400`. Optional so fixtures keep constructing the service.
+     */
+    private readonly log?: Pick<PlatformLogger, 'warn'>,
   ) {}
 
   /** Issue #1624 — whether the admin list can apply a stock filter right now. */
@@ -2085,7 +2095,10 @@ export class CatalogAdminService {
     const archivedMode = options.archived ?? 'exclude';
     const trimmedQ = options.q?.trim();
     const visible = this.#visibleProductsClause(scope, '"products"."id"');
-    if (visible === false) return { items: [], page, pageSize, total: 0, counts: { ...NO_PRODUCTS } };
+    if (visible === false) {
+      await this.#validateAttributeFilters(options);
+      return { items: [], page, pageSize, total: 0, counts: { ...NO_PRODUCTS } };
+    }
     const narrowed =
       Boolean(trimmedQ) ||
       Boolean(options.categorySlug?.trim()) ||
@@ -2234,6 +2247,15 @@ export class CatalogAdminService {
    *   in the statement like the channel subquery. With `inventory` off the
    *   port's gate throws and the request answers 503: never ignored.
    */
+  /**
+   * Spec 208 (review, fix round 1) — the attribute filter checked on its own, for a scope that sees no
+   * product: the same `400` anyone else gets for the same filter, and nothing read about products (every
+   * variant counts as hidden, so no clause is built over them).
+   */
+  async #validateAttributeFilters(options: AdminProductListQuery): Promise<void> {
+    await attributeFilterClause(options.attributeFilters, () => this.#requireAttributeRead().listAll(), () => false);
+  }
+
   async #adminListFilters(
     em: EntityManager,
     scope: AdminProductReadScope,
@@ -2374,7 +2396,10 @@ export class CatalogAdminService {
     const maxSelectionSize = Number(process.env['CATALOG_MAX_RESOLVE_IDS'] ?? 10_000);
     const em = this.emFactory();
     const visible = this.#visibleProductsClause(scope, '"products"."id"');
-    if (visible === false) return { productIds: [], total: 0 };
+    if (visible === false) {
+      await this.#validateAttributeFilters(options);
+      return { productIds: [], total: 0 };
+    }
     const filters = await this.#adminListFilters(em, scope, options, visible);
     if (!filters) return { productIds: [], total: 0 };
 
@@ -2426,6 +2451,21 @@ export class CatalogAdminService {
       const result = await run(tx);
       await tx.execute(`select set_config('statement_timeout', ?, true)`, [current?.previous ?? '0']);
       return result;
+    }).catch((error: unknown) => {
+      // Spec 208 (review, fix round 1) — the timeout above is the filter's own bound, so reaching it is
+      // an answer about the filter, not a server fault: `400 VALIDATION_FAILED`, asking to narrow it. Only
+      // SQLSTATE 57014 (`query_canceled`), and only here; the original error is logged in full.
+      if (!isStatementTimeout(error)) throw error;
+      this.log?.warn(
+        { err: error, attributeFilters: options.attributeFilters },
+        'catalog: the admin product list attribute filter reached its statement timeout',
+      );
+      throw new HttpError(
+        400,
+        ERROR_CODES.VALIDATION_FAILED,
+        'The attribute filter took too long to evaluate. Narrow it: add a search term, a category or fewer filter values.',
+        [{ path: 'filter', issue: 'attribute_filter_too_broad' }],
+      );
     });
   }
 

@@ -208,7 +208,7 @@ describe('admin products list — attribute filter edge cases (spec 208 T033)', 
     it('a number with surrounding spaces is read as the number', async () => {
       await expectSet(q(A.num, ' 10 '), [{ key: A.num, values: [' 10 '] }], ['N10']);
     });
-    it.each(['', ' ', 'NaN', 'Infinity', '1e999', '1,5', 'one'])('a bad number %j → 400', async (value) => {
+    it.each(['', ' ', 'NaN', 'Infinity', '1e999', '1,5', 'one', '0x10', '0b1', '0o7'])('a bad number %j → 400', async (value) => {
       const res = await list(`filter[attr.${A.num}]=${encodeURIComponent(value)}`);
       expect(res.statusCode, res.body).toBe(400);
     });
@@ -345,6 +345,28 @@ describe('admin products list — attribute filter edge cases (spec 208 T033)', 
         expect(r.statusCode, r.body).toBe(200);
         expect((r.json() as { data: { productIds: string[]; total: number } }).data).toEqual({ productIds: [], total: 0 });
       }
+    });
+
+    // Review fix round 1 (finding 4) — the filter is validated before the empty answer, so an invalid one
+    // is the same 400 anyone gets, and the answer says nothing about products.
+    it.each([
+      ['a key that is not filterable', `filter[attr.${k}_missing]=x`, [{ key: `${k}_missing`, values: ['x'] }]],
+      ['a bad number', q(A.num, '0x10'), [{ key: A.num, values: ['0x10'] }]],
+      ['a value that is not an option, variant-level', q(A.size, 'xl'), [{ key: A.size, values: ['xl'] }]],
+    ] as Array<[string, string, Filters]>)('%s → the same 400 as for an administrator who sees everything', async (_label, query, filters) => {
+      const everyone = await list(query);
+      const none = await list(query, unmapped.cookies);
+      expect(everyone.statusCode, everyone.body).toBe(400);
+      expect(none.statusCode, none.body).toBe(400);
+      const strip = (body: string) => {
+        const { requestId: _r, ...rest } = (JSON.parse(body) as { error: Record<string, unknown> }).error;
+        return rest;
+      };
+      expect(strip(none.body)).toEqual(strip(everyone.body));
+      const resolvedEveryone = await resolve({ attributeFilters: filters });
+      const resolvedNone = await resolve({ attributeFilters: filters }, unmapped.cookies);
+      expect(resolvedNone.statusCode, resolvedNone.body).toBe(400);
+      expect(strip(resolvedNone.body)).toEqual(strip(resolvedEveryone.body));
     });
   });
 });

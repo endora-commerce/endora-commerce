@@ -36,6 +36,18 @@ describe('admin list attribute filter (spec 208 T035)', () => {
     expect(() => attributeFilterSpellings(ATTRS[3]!, 'pine')).toThrow(/not an option/);
   });
 
+  it('accepts only decimal numbers: hex, binary, octal and other Number() spellings are refused', () => {
+    for (const bad of ['0x10', '0X10', '0b1', '0o7', '1_000', '.', '+', '-', '1e', 'e5', '- 1', 'Infinity', '1e999']) {
+      expect(() => attributeFilterSpellings(ATTRS[1]!, bad), bad).toThrow(/must be a number/);
+    }
+    expect(attributeFilterSpellings(ATTRS[1]!, '-1.5')).toEqual([-1.5, '-1.5']);
+    expect(attributeFilterSpellings(ATTRS[1]!, '+2')).toEqual([2, '+2', '2']);
+    expect(attributeFilterSpellings(ATTRS[1]!, '.5')).toEqual([0.5, '.5', '0.5']);
+    expect(attributeFilterSpellings(ATTRS[1]!, '5.')).toEqual([5, '5.', '5']);
+    expect(attributeFilterSpellings(ATTRS[1]!, '1e3')).toEqual([1000, '1e3', '1000']);
+    expect(attributeFilterSpellings(ATTRS[1]!, '2.5E-1')).toEqual([0.25, '2.5E-1', '0.25']);
+  });
+
   it('answers null without a filter and never reads the attributes', async () => {
     let read = false;
     expect(await attributeFilterClause(undefined, async () => ((read = true), ATTRS), noVariantRule)).toBeNull();

@@ -376,8 +376,17 @@ export class ProductLinkService {
     }));
   }
 
-  /** Spec 202 (FR-080) — a link to a target hidden from the caller (`hidden`) is a link not found. */
-  async removeLink(sourceProductId: string, linkId: string, hidden: HiddenProducts): Promise<void> {
+  /**
+   * Spec 202 (FR-080) — a link to a target hidden from the caller (`hidden`) is a link not found.
+   * Spec 208 (FR-035) — so is a link whose kind is not in `kinds`, when given: the published port passes
+   * the public kinds, so an `accessory` link is not found there. The admin routes pass none.
+   */
+  async removeLink(
+    sourceProductId: string,
+    linkId: string,
+    hidden: HiddenProducts,
+    kinds?: readonly StoredProductLinkKind[],
+  ): Promise<void> {
     await this.#audited('product_link.delete', linkId, async (em) => {
       if (!isUuidShape(linkId) || !isUuidShape(sourceProductId)) {
         throw new HttpError(
@@ -387,7 +396,11 @@ export class ProductLinkService {
         );
       }
       const link = await em.findOne(ProductLink, { id: linkId, sourceProductId });
-      if (!link || (await hidden([link.targetProductId])).has(link.targetProductId)) {
+      if (
+        !link ||
+        (kinds !== undefined && !kinds.includes(link.kind)) ||
+        (await hidden([link.targetProductId])).has(link.targetProductId)
+      ) {
         throw new HttpError(
           404,
           ERROR_CODES.PRODUCT_LINK_NOT_FOUND,

@@ -29,6 +29,9 @@ export type FilterAttribute = Pick<CatalogAttributeView, 'key' | 'valueType' | '
 /** The variant visibility clause over {@link ATTRIBUTE_FILTER_VARIANT_ID}: `null` narrows nothing, `false` hides every variant. */
 export type VariantVisibility = SqlFragment | null | false;
 
+/** A decimal number as typed: an optional sign, digits with an optional fraction (or a bare fraction), an optional exponent. */
+const DECIMAL_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
 const pathOf = (key: string): string => `filter[attr.${key}]`;
 
 function invalidValue(key: string, value: string, issue: string): HttpError {
@@ -43,7 +46,8 @@ export function attributeFilterSpellings(attribute: FilterAttribute, value: stri
     case 'number':
     case 'price': {
       const trimmed = value.trim();
-      const n = trimmed === '' ? Number.NaN : Number(trimmed);
+      // Decimal only (sign, fraction, exponent): `Number()` alone also reads `0x10`, `0b1` and `0o7`.
+      const n = DECIMAL_NUMBER.test(trimmed) ? Number(trimmed) : Number.NaN;
       if (!Number.isFinite(n)) throw invalidValue(attribute.key, value, 'must be a number');
       return [...new Set<string | number>([n, trimmed, String(n)])];
     }
