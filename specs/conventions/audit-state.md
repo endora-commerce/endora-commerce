@@ -123,14 +123,13 @@ actor written in a request that identifies nobody (no session and no API key), o
 request, leaves both null unless its object type is one a composed module declares in its
 manifest's `keepNetworkDetailsObjectTypes` (`admin_users` declares `admin_user`). A system actor
 inside a request that carries an admin session, an impersonation or an unbound API key keeps them.
-The Command Bus and `recordAuditFromContext` apply this from the resolved actor, the request's
-session and whether the request identifies nobody (`recordsNetworkDetails`);
-`recordAuditFromContext` reads no declarations, so it keeps no object type. A writer that records
+The Command Bus, `recordAuditFromContext` and the escape-hatch audit writer apply this from the
+resolved actor, the request's session and whether the request identifies nobody
+(`recordsNetworkDetails`); `recordAuditFromContext` and the escape-hatch audit writer read no
+declarations, so they keep no object type. A writer that records
 directly decides it itself — the attempt throttle records the address only for a profile that sets
-`auditAddress: true`, which the administrator profile does and the customer profile does not. The
-escape-hatch audit writer is a known deviation, recording the address of an anonymous request on
-its `organization` and `tenant_scope` rows; it is tracked in #2575, and this sentence goes when
-that lands. Network details for such entries are found by joining `requestId` to the request log,
+`auditAddress: true`, which the administrator profile does and the customer profile does not.
+Network details for such entries are found by joining `requestId` to the request log,
 which keeps the remote address under its operational retention. Historical rows stay as they are.
 
 ## Owner rulings (2026-11-10, #470)

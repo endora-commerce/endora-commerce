@@ -4,6 +4,7 @@ import { Undo2 } from 'lucide-react';
 import {
   ApiError,
   SaveSessionProvider,
+  effectiveTextOf,
   isSurfaceVisible,
   useAuth,
   useModulePresence,
@@ -150,7 +151,7 @@ type UndoReport = { readonly conflicts: FormLayoutUndoResponse['conflicts']; rea
 
 function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetail; readonly reload: () => Promise<void> }): ReactNode {
   const t = useTranslation('custom_fields');
-  const { t: translate } = useTranslationContext();
+  const { t: translate, language } = useTranslationContext();
   const { hasPermission } = useAuth();
   const { isPresent } = useModulePresence();
   const canWrite = hasPermission(FORMS_PERMISSION);
@@ -329,6 +330,24 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
   const keysOnForm = formKeys(detail);
   const sectionKeys = detail.sections.map((section) => section.key);
   const issuesOf = (key: string): FieldIssue[] => issues.filter((issue) => issue.key === key);
+  const hostLabel = (text: FormLayoutDetail['sections'][number]['label']): string | null => {
+    const resolved = effectiveTextOf(text, translate, language);
+    return resolved === undefined || resolved.length === 0 ? null : resolved;
+  };
+  const sectionLabels = new Map<string, string>();
+  for (const section of detail.sections) {
+    const label = hostLabel(section.label);
+    if (label !== null) sectionLabels.set(section.key, label);
+  }
+  const fieldLabels = new Map<string, string>();
+  for (const entry of detail.fields) {
+    const label = hostLabel(entry.core?.label);
+    if (label !== null) fieldLabels.set(entry.key, label);
+  }
+  const sectionTitle = (key: string): string => {
+    const declared = detail.sections.find((section) => section.key === key);
+    return hostLabel(declared?.label) ?? t('formLayout.editor.section', { section: key });
+  };
 
   const coreModel = (entry: FormLayoutDetail['fields'][number]): FieldRowModel => {
     const applies = entry.status === 'active' || entry.status === 'owner-absent';
@@ -336,6 +355,7 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
       key: entry.key,
       entry,
       slot: null,
+      label: hostLabel(entry.core?.label),
       status: entry.status,
       showStatus: entry.status !== 'owner-absent' || detail.ownerPresent,
       notices: entry.notices,
@@ -353,6 +373,7 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
     return {
       key: slot.key,
       entry: null,
+      label: null,
       slot: { label: slotLabels.get(slot.key) ?? null, module },
       status: slot.status,
       showStatus: true,
@@ -382,6 +403,8 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
           }
         : {})}
       sections={sectionKeys}
+      sectionLabels={sectionLabels}
+      fieldLabels={fieldLabels}
       formKeys={keysOnForm}
     />
   );
@@ -498,7 +521,7 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
           <div className="space-y-4">
             <EditorSection title={t('formLayout.editor.fields')} chrome="card">
               {sections.map((section) => (
-                <EditorSection key={section.key} as="h3" title={t('formLayout.editor.section', { section: section.key })}>
+                <EditorSection key={section.key} as="h3" title={sectionTitle(section.key)}>
                   <div className="divide-y">
                     {section.keys.map((key, index) => {
                       const entry = byKey.get(key);

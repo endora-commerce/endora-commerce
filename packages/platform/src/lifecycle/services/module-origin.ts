@@ -61,7 +61,9 @@ export function moduleOriginOf(discovery: ModuleIdClaimOrigin, firstPartyPackage
  *     it). An overlay module has no `install` at all, so boot is the only author
  *     its activation Setting can have; a package has exactly one author,
  *     `install`, which reconciles its settings inside the operation that also
- *     runs its migrations. Reconciling a package's manifest at boot would let a
+ *     runs its migrations — and again on every later `install` of the package
+ *     once it is installed, which is how a release's new settings reach an
+ *     instance (issue #2566). Reconciling a package's manifest at boot would let a
  *     `SettingCodeConflict` in something an operator merely `pnpm add`ed abort
  *     the platform's start.
  *

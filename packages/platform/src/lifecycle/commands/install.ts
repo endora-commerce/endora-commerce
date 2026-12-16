@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LifecycleError } from '../services/orchestrator.js';
+import { LifecycleError, type InstallResult } from '../services/orchestrator.js';
 import { buildStaticRegistry } from '../services/static-registry.js';
 import { orchestratorFor, type OperatorRuntime } from './operator-runtime.js';
 
@@ -159,7 +159,7 @@ export async function runInstallCommand(
     if (args.json) {
       rt.out(JSON.stringify(result) + '\n');
     } else if (result.state === 'already-installed') {
-      rt.out(`[install] ${args.id!} ${result.version} — already installed (no-op)\n`);
+      rt.out(alreadyInstalledLine(args.id!, result));
     } else {
       rt.out(
         `[install] ${args.id!} ${result.version}\n` +
@@ -227,7 +227,7 @@ async function runInstallAll(
       if (!args.json) {
         rt.out(
           result.state === 'already-installed'
-            ? `[install] ${id} ${result.version} — already installed (no-op)\n`
+            ? alreadyInstalledLine(id, result)
             : `[install] ${id} ${result.version} — installed in ${result.totalDurationMs} ms\n`,
         );
       }
@@ -245,6 +245,24 @@ async function runInstallAll(
     );
   }
   return 0;
+}
+
+/**
+ * The line for a module that was already installed. Its settings and the
+ * manifest projections are still reconciled (issue #2566) — which is how a
+ * release's new settings reach an instance — so the line says when that wrote
+ * something rather than calling every module a no-op.
+ */
+export function alreadyInstalledLine(id: string, result: InstallResult): string {
+  const s = result.settings;
+  const updated = s.updatedGroups + s.updatedSettings;
+  if (s.addedGroups + s.addedSettings + updated === 0) {
+    return `[install] ${id} ${result.version} — already installed (no-op)\n`;
+  }
+  return (
+    `[install] ${id} ${result.version} — already installed; settings reconciled: ` +
+    `+${s.addedGroups} groups, +${s.addedSettings} settings (~${updated} updated)\n`
+  );
 }
 
 function mapError(err: unknown, asJson: boolean, rt: OperatorRuntime): number {
