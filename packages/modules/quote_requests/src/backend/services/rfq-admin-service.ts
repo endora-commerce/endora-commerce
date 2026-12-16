@@ -32,8 +32,8 @@ import {
 } from '@endora-commerce/contracts';
 import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext, type Command, type CommandBus } from '@endora-commerce/platform/commands';
-import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { orgConstraintFor, orgScopeSql, reachesNoOrganization, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { searchBranches } from './branch-search.js';
@@ -48,6 +48,7 @@ import {
   makeCancelQuoteRequestCommand,
   makeCreateOnBehalfCommand,
   makeModifyQuoteRequestCommand,
+  makePrepareCustomerBasketCommand,
   onBehalfChannelId,
   type QuoteRequestAdminCommandDeps,
   type QuoteRequestOperator,
@@ -81,7 +82,6 @@ import {
   type HistoryRevisionInput,
 } from './history/history-projection.js';
 import { deliveriesByEvent, type HistoryDeliveryInput } from './history/history-deliveries.js';
-import { prepareBasketAuditState } from './quote-request-audit-state.js';
 import { isBranchMember } from '../commands/party-commands.js';
 
 /**
@@ -211,11 +211,6 @@ export interface RfqAdminServiceDeps {
    */
   commandBus: Pick<CommandBus, 'run'>;
   /**
-   * Feature 054 — audits the one write still hand-audited here,
-   * `quote_request.prepare_customer_basket`, co-transactionally when provided.
-   */
-  auditLog?: AuditPort;
-  /**
    * `specs/192-quote-request-draft-share/` (R-12) — the
    * `quote_requests.default_validity_days` setting; absent = `0`, no deadline.
    */
@@ -274,25 +269,6 @@ export interface RfqAdminServiceDeps {
 
 export class RfqAdminService {
   constructor(private readonly deps: RfqAdminServiceDeps) {}
-
-  /** Feature 054 — co-transactional RFQ audit on `em` (actor from context). */
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.deps.auditLog) {
-      recordAuditFromContext(this.deps.auditLog, em, {
-        action,
-        objectType: 'quote_request',
-        objectId,
-        stateBefore,
-        stateAfter,
-      });
-    }
-  }
 
   // -------------------------------------------------------------------------
   // Read paths
@@ -919,15 +895,16 @@ export class RfqAdminService {
       organizationId: rfq.organizationId,
       salesChannelId: rfq.salesChannelId ?? fallbackChannelId,
     };
-    const seeded = await this.deps.rfqService.seedBasketFromApproved(em, rfq, owner);
-    this.#audit(
-      em,
-      'quote_request.prepare_customer_basket',
-      rfq.id,
-      null,
-      prepareBasketAuditState({ ...seeded, customerAccountId: owner.customerAccountId }),
+    // Issue #2474 — the seed and its one audit entry are the Command
+    // `quote_request.prepare_customer_basket`; the basket itself commits in `carts`.
+    const seeded = await this.runWrite(
+      makePrepareCustomerBasketCommand({
+        quoteRequestId: rfq.id,
+        customerAccountId: owner.customerAccountId,
+        seed: (within) => this.deps.rfqService.seedBasketFromApproved(within, rfq, owner),
+      }),
+      { notifies: false },
     );
-    await em.flush();
     return { cartId: seeded.cartId, customerAccountId: owner.customerAccountId, itemCount: seeded.itemCount };
   }
 

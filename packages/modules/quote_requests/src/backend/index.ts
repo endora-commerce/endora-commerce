@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AuditPort, EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import type { EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
 import {
   ERROR_CODES,
@@ -145,7 +145,6 @@ import { QUOTE_NOTIFICATION_EMAIL_DEFAULTS } from './email-templates/quote-notif
 export interface QuoteRequestsCradle {
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
-  readonly auditLogService: AuditPort;
   readonly requireAdmin: RequireAdminFactory;
   /** Feature 146, US4 — the policy reads open to `customers:read` or `customers:manage`. */
   readonly requireAdminAny: RequireAdminAnyFactory;
@@ -404,7 +403,7 @@ export function registerModule(ctx: ModuleContext): void {
   });
   ctx.di.register({
     quoteRequests: ctx
-      .asFunction(({ emFactory, eventBus, auditLogService, commandBus, quoteRequestNotificationKick }: QuoteRequestsCradle) => {
+      .asFunction(({ emFactory, eventBus, commandBus, quoteRequestNotificationKick }: QuoteRequestsCradle) => {
         /**
          * This module's own settings, read through the port it already holds,
          * against the **resolved** sales channel.
@@ -499,7 +498,6 @@ export function registerModule(ctx: ModuleContext): void {
           eventBus,
           log: ctx.log,
           notificationKick: quoteRequestNotificationKick.kick,
-          auditLog: auditLogService,
           customFieldValues: lazyPort<QuoteRequestsCradle['customFieldValueService']>(
             ctx,
             'customFieldValueService',

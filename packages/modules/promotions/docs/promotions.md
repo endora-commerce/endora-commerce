@@ -167,7 +167,11 @@ Commands. No HTTP body carries extension input (`extensions`) yet.
 Not hookable:
 
 - `promotion.delete`, `coupon.set_active_bulk` and the named-rule writes
-  (`promotion_rule.*`), which are not Commands yet (issue #1886);
+  (`promotion_rule.create`, `.update` and `.delete`). Each runs as a Command,
+  so the write and its one audit entry commit together, but none takes a hook
+  (issue #1886). The bulk (de)activation records one entry per selection,
+  about the promotion, with the flag and the number of coupons it changed;
+  removing a promotion or a rule that does not exist records nothing;
 - a coupon's redemption, which order placement records in its own transaction.
   React to it through the in-process `promotion.used.v1` event that order
   placement emits (issue #1887).

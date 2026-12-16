@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type {
   AdminNotificationRecordPort,
   AdminTenantScopePort,
@@ -126,8 +126,6 @@ export interface QuoteRequestsModuleOptions {
    * the 503 `MODULE_DISABLED` envelope through this resolver.
    */
   resolveTaxRate: (organizationId: string) => Promise<number>;
-  /** Feature 054 — audits RFQ lifecycle writes co-transactionally when provided. */
-  auditLog?: AuditPort;
   /** Feature 055 — validates + reads RFQ custom-field values on the admin edit path. */
   customFieldValues?: CustomFieldValuePort;
   /**
@@ -385,7 +383,6 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     businessId: businessIdGenerator,
     resolveTaxRate: options.resolveTaxRate,
     orgWideViewerRoleIds: orgWideViewers,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.log ? { log: options.log } : {}),
     // `specs/205-quote-conversion-line-consolidation/` — absent means off.
@@ -432,7 +429,6 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     customerAccounts: options.customerAccounts,
     organizations: options.organizations,
     adminUsers: options.adminUsers,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.customFieldListFilter ? { customFieldListFilter: options.customFieldListFilter } : {}),
     assigneeEligibility,

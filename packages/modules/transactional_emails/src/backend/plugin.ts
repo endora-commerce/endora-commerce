@@ -18,6 +18,7 @@ import { ContentResolver } from './services/content-resolver.js';
 import { BrandingService, type AssetUrlResolver } from './services/branding.service.js';
 import { EmbedResolver } from './services/embed-resolver.js';
 import { TransactionalEmailService } from './services/transactional-email.service.js';
+import type { ChannelContentLanguages } from './services/content-language.js';
 import { EmailBlockService } from './services/email-block.service.js';
 import { EmailTemplateService } from './services/email-template.service.js';
 import { TransactionalEmailReconciler } from './services/manifest-reconciler.js';
@@ -64,6 +65,11 @@ export interface TransactionalEmailsModuleOptions {
    * asset id; a hidden or missing file is refused.
    */
   assets?: Pick<AssetReadPort, 'visibleToCaller'>;
+  /**
+   * Issue #2457 — every sales channel's content languages, read per call: with
+   * an e-mail's own languages, the tags it may be edited and stored under.
+   */
+  salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>;
   /** Exposes the sender back to composition so owning modules can send. */
   exposeSender?: (sender: TransactionalEmailService) => void;
   /** Exposes branding so newsletter (and others) can inject logoUrl/accent. */
@@ -105,6 +111,7 @@ export function transactionalEmailsModule(
       ...(options.onBlockFailure ? { onBlockFailure: options.onBlockFailure } : {}),
       ...(options.translator ? { translator: options.translator } : {}),
       ...(options.assets ? { assets: options.assets } : {}),
+      ...(options.salesChannels ? { salesChannels: options.salesChannels } : {}),
     });
 
     const blocks = new EmailBlockService(options.emFactory, options.auditLog, emailSafeNames, options.assets);

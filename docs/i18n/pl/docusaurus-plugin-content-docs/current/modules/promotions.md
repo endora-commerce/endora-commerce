@@ -157,8 +157,11 @@ przenosi jeszcze danych rozszerzeń (`extensions`).
 
 Niedostępne dla hooków:
 
-- `promotion.delete`, `coupon.set_active_bulk` i zapisy nazwanych reguł (`promotion_rule.*`), które
-  nie są jeszcze poleceniami (zgłoszenie #1886);
+- `promotion.delete`, `coupon.set_active_bulk` i zapisy nazwanych reguł (`promotion_rule.create`,
+  `.update` i `.delete`). Każdy z nich działa jako polecenie, więc zapis i jego jedyny wpis audytu są
+  zatwierdzane razem, ale żaden nie przyjmuje hooka (zgłoszenie #1886). Zbiorcze włączenie lub
+  wyłączenie kuponów zapisuje jeden wpis na zaznaczenie, wobec promocji, z flagą i liczbą zmienionych
+  kuponów; usunięcie promocji lub reguły, która nie istnieje, niczego nie zapisuje;
 - realizacja kuponu, którą złożenie zamówienia zapisuje we własnej transakcji. Można na nią reagować
   przez zdarzenie wewnątrzprocesowe `promotion.used.v1` emitowane przy składaniu zamówienia
   (zgłoszenie #1887).

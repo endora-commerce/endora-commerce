@@ -223,6 +223,7 @@ export class ImpersonationService {
     // Destroy impersonation session — single use.
     await this.sessionPort.destroySession(resolved.session.id);
 
+    // command-coverage-ignore: an access event, recorded where the end is decided; destroying the impersonation session is session bookkeeping, not a data change.
     await this.auditLog.record({
       actorAdminUserId: adminId,
       impersonatedCustomerAccountId: customerId,
