@@ -25,6 +25,22 @@ import type { ProductFeedRow, ProductFeedService } from './product-feed.service.
  * create/rotate response.
  */
 
+/**
+ * Spec 202 FR-105 (D28, TM-22) — which link the caller may see. `'masked'` for an
+ * administrator whose product visibility is restricted: the token view then has
+ * the early-token shape and the token is never decrypted. Required at every call
+ * site, so a new one that forgets to ask about its caller does not compile.
+ */
+export type FeedLinkView = 'live' | 'masked';
+
+/**
+ * Spec 202 FR-109 (D31, TM-22) — whether the caller may see the recorded counts. `'withheld'` for an
+ * administrator whose product visibility is restricted: a run's counts are computed over the whole
+ * catalogue, and a selection the caller may edit and generate would make them answer for products
+ * the caller cannot see. Required at every call site, as `FeedLinkView`.
+ */
+export type FeedCountsView = 'shown' | 'withheld';
+
 export interface FeedDtoTokenView {
   prefix: string | null;
   rotatedAt: string | null;
@@ -42,9 +58,12 @@ export interface FeedDtoTokenView {
 export function toFeedDto(
   row: ProductFeedRow,
   feeds: Pick<ProductFeedService, 'publicUrlFor' | 'revealTokenFor'>,
+  link: FeedLinkView,
+  counts: FeedCountsView,
 ): Record<string, unknown> {
   const feed = row.feed;
-  return {
+  const withheld = counts === 'withheld';
+  const dto: Record<string, unknown> = {
     id: feed.id,
     name: feed.name,
     slug: feed.slug,
@@ -63,11 +82,11 @@ export function toFeedDto(
         ? { cron: feed.scheduleCron, timezone: feed.scheduleTimezone }
         : null,
     enabled: feed.enabled,
-    token: tokenView(feed, feeds),
-    lastRun: row.lastRun ? toRunSummary(row.lastRun) : null,
+    token: tokenView(feed, feeds, link),
+    lastRun: row.lastRun ? toRunSummary(row.lastRun, counts) : null,
     nextRunAt: feed.nextRunAt ? feed.nextRunAt.toISOString() : null,
     publishedArtefactId: feed.publishedArtefactId ?? null,
-    publishedItemCount: row.publishedArtefact ? row.publishedArtefact.itemCount : null,
+    publishedItemCount: row.publishedArtefact && !withheld ? row.publishedArtefact.itemCount : null,
     publishedAt: row.publishedArtefact ? row.publishedArtefact.producedAt.toISOString() : null,
     isRunning: feed.currentRunId != null,
     scheduleTooTightWarning: scheduleTooTight(feed),
@@ -76,11 +95,15 @@ export function toFeedDto(
     createdAt: feed.createdAt.toISOString(),
     updatedAt: feed.updatedAt.toISOString(),
   };
+  // Appended, so a shown answer keeps today's keys and order (SC-003).
+  if (withheld) dto['countsWithheld'] = true;
+  return dto;
 }
 
 function tokenView(
   feed: ProductFeed,
   feeds: Pick<ProductFeedService, 'publicUrlFor' | 'revealTokenFor'>,
+  link: FeedLinkView,
 ): FeedDtoTokenView {
   const live = feed.tokenHash != null && feed.tokenRevokedAt == null;
   if (!live || !feed.tokenPrefix) {
@@ -89,6 +112,18 @@ function tokenView(
       rotatedAt: feed.tokenRotatedAt ? feed.tokenRotatedAt.toISOString() : null,
       revokedAt: feed.tokenRevokedAt ? feed.tokenRevokedAt.toISOString() : null,
       url: null,
+      urlIsLive: false,
+    };
+  }
+
+  // Spec 202 FR-105 — a restricted administrator gets the masked form, the same
+  // wire shape as an early token, and nothing is decrypted for them.
+  if (link === 'masked') {
+    return {
+      prefix: feed.tokenPrefix,
+      rotatedAt: feed.tokenRotatedAt ? feed.tokenRotatedAt.toISOString() : null,
+      revokedAt: feed.tokenRevokedAt ? feed.tokenRevokedAt.toISOString() : null,
+      url: feeds.publicUrlFor(feed, `${feed.tokenPrefix}…`),
       urlIsLive: false,
     };
   }
@@ -109,40 +144,55 @@ function tokenView(
   };
 }
 
-export function toRunSummary(run: FeedRun): Record<string, unknown> {
-  return {
+/**
+ * A run's summary. Spec 202 FR-109 — `'withheld'` answers the three counts as `null` and appends
+ * `countsWithheld: true`; `'shown'` is today's object, key for key.
+ */
+export function toRunSummary(run: FeedRun, counts: FeedCountsView): Record<string, unknown> {
+  const withheld = counts === 'withheld';
+  const dto: Record<string, unknown> = {
     id: run.id,
     status: run.status,
     trigger: run.trigger,
     startedAt: run.startedAt ? run.startedAt.toISOString() : null,
     finishedAt: run.finishedAt ? run.finishedAt.toISOString() : null,
-    emittedCount: run.emittedCount,
-    skippedCount: run.skippedCount,
-    warningCount: run.warningCount,
+    emittedCount: withheld ? null : run.emittedCount,
+    skippedCount: withheld ? null : run.skippedCount,
+    warningCount: withheld ? null : run.warningCount,
     failureCode: run.failureCode ?? null,
     withdrawalReason: run.withdrawalReason ?? null,
   };
+  if (withheld) dto['countsWithheld'] = true;
+  return dto;
 }
 
+/**
+ * A run in full. Spec 202 FR-109 — `'withheld'` also answers `consideredCount`, `issueOverflow`, the
+ * file's `itemCount` and `byteSize` (its size grows with each item), and the detail of a
+ * `skip_threshold_exceeded` failure (its text states two counts) as `null`.
+ */
 export function toRunDto(
   run: FeedRun,
   artefact: FeedArtefact | null,
   feed: ProductFeed,
+  counts: FeedCountsView,
 ): Record<string, unknown> {
-  return {
-    ...toRunSummary(run),
+  const withheld = counts === 'withheld';
+  const { countsWithheld: _marker, ...summary } = toRunSummary(run, counts);
+  const dto: Record<string, unknown> = {
+    ...summary,
     productFeedId: run.productFeedId,
     triggeredByAdminUserId: run.triggeredByAdminUserId ?? null,
-    consideredCount: run.consideredCount,
+    consideredCount: withheld ? null : run.consideredCount,
     durationMs: run.durationMs ?? null,
-    failureDetail: run.failureDetail ?? null,
+    failureDetail: withheld && run.failureCode === 'skip_threshold_exceeded' ? null : (run.failureDetail ?? null),
     skipReason: run.skipReason ?? null,
-    issueOverflow: run.issueOverflow,
+    issueOverflow: withheld ? null : run.issueOverflow,
     artefact: artefact
       ? {
           id: artefact.id,
-          byteSize: Number(artefact.byteSize),
-          itemCount: artefact.itemCount,
+          byteSize: withheld ? null : Number(artefact.byteSize),
+          itemCount: withheld ? null : artefact.itemCount,
           contentType: artefact.contentType,
           producedAt: artefact.producedAt.toISOString(),
           isPublished: feed.publishedArtefactId === artefact.id,
@@ -150,6 +200,8 @@ export function toRunDto(
       : null,
     createdAt: run.createdAt.toISOString(),
   };
+  if (withheld) dto['countsWithheld'] = true;
+  return dto;
 }
 
 /**

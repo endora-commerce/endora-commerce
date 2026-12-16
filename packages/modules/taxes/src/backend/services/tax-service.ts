@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   DictionaryReferenceError,
@@ -9,10 +10,10 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Tax } from '../entities/tax.entity.js';
+import { makeDeleteTaxCommand, makeUpsertTaxCommand, type TaxUpsertInput } from '../commands/tax.commands.js';
 
 /**
  * TaxService (T131 / FR-051).
@@ -36,17 +37,12 @@ import { Tax } from '../entities/tax.entity.js';
 export class TaxService {
   constructor(
     private readonly emFactory: () => EntityManager,
+    /** Issue #2474 — runs the `tax.upsert` and `tax.delete` Commands, which record each write's audit entry. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     /** Feature 005 / T027b — auto-bind newly-created Taxes to the system default. */
     private readonly salesChannelMembership?: SalesChannelMembershipPort,
     private readonly dictionaryValidator?: DictionaryValidator,
-    private readonly auditLog?: AuditPort,
   ) {}
-
-  #audit(em: EntityManager, action: string, objectId: string, stateBefore: Record<string, unknown> | null, stateAfter: Record<string, unknown> | null): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, { action, objectType: 'tax', objectId, stateBefore, stateAfter });
-    }
-  }
 
   async list(): Promise<Tax[]> {
     return this.emFactory().find(Tax, {}, { orderBy: { priority: 'desc', code: 'asc' } });
@@ -59,74 +55,36 @@ export class TaxService {
     return row;
   }
 
-  async upsertByCode(input: {
-    code: string;
-    name: string;
-    rate: number;
-    country?: string | null;
-    productType?: 'simple' | 'configurable' | 'grouped' | 'bundle' | 'virtual' | null;
-    appliesToVatStatuses?: Array<'vat_payer' | 'vat_exempt' | 'reverse_charge'>;
-    isDefault?: boolean;
-    priority?: number;
-  }): Promise<Tax> {
-    const em = this.emFactory();
-    if (input.isDefault) {
-      await em.getConnection().execute(
-        `update taxes set is_default = false where is_default = true and code <> ?`,
-        [input.code],
-      );
+  /**
+   * Runs `tax.upsert` (issue #2474): the write and its one audit entry commit
+   * together. A rule this write created is then bound to the system-default
+   * sales channel when it belongs to none, as before.
+   */
+  async upsertByCode(input: TaxUpsertInput): Promise<Tax> {
+    const stored = await this.emFactory().findOne(Tax, { code: input.code });
+    const { tax, created } = await this.commandBus.run(
+      makeUpsertTaxCommand(
+        {
+          validateCountry: (country, existing) =>
+            this.validateCountry(
+              country,
+              existing ? dispatchValidatorMode(existing.country, country) : 'create-or-change',
+            ),
+        },
+        input,
+        stored?.id ?? randomUUID(),
+      ),
+    );
+    if (created && this.salesChannelMembership) {
+      await this.salesChannelMembership.bindToDefaultIfEmpty('tax', tax.id);
     }
-    const existing = await em.findOne(Tax, { code: input.code });
-    if (input.country != null) {
-      await this.validateCountry(
-        input.country,
-        existing
-          ? dispatchValidatorMode(existing.country, input.country)
-          : 'create-or-change',
-      );
-    }
-    if (existing) {
-      existing.name = input.name;
-      existing.rate = String(input.rate);
-      if (input.country !== undefined) existing.country = input.country;
-      if (input.productType !== undefined) existing.productType = input.productType;
-      if (input.appliesToVatStatuses !== undefined) {
-        existing.appliesToVatStatuses = input.appliesToVatStatuses;
-      }
-      if (input.isDefault !== undefined) existing.isDefault = input.isDefault;
-      if (input.priority !== undefined) existing.priority = input.priority;
-      this.#audit(em, 'tax.upsert', existing.id, null, { code: existing.code, rate: existing.rate });
-      await em.flush();
-      return existing;
-    }
-    const row = em.create(Tax, {
-      code: input.code,
-      name: input.name,
-      rate: String(input.rate),
-      ...(input.country !== undefined ? { country: input.country } : {}),
-      ...(input.productType !== undefined ? { productType: input.productType } : {}),
-      ...(input.appliesToVatStatuses !== undefined
-        ? { appliesToVatStatuses: input.appliesToVatStatuses }
-        : {}),
-      ...(input.isDefault !== undefined ? { isDefault: input.isDefault } : {}),
-      ...(input.priority !== undefined ? { priority: input.priority } : {}),
-    });
-    em.persist(row);
-    this.#audit(em, 'tax.upsert', row.id, null, { code: row.code, rate: row.rate });
-    await em.flush();
-    if (this.salesChannelMembership) {
-      await this.salesChannelMembership.bindToDefaultIfEmpty('tax', row.id);
-    }
-    return row;
+    return tax;
   }
 
+  /** Runs `tax.delete` (issue #2474). A malformed or unknown id writes and records nothing. */
   async remove(id: string): Promise<void> {
-    const em = this.emFactory();
     if (!isUuidShape(id)) return;
-    const row = await em.findOne(Tax, { id });
-    if (!row) return;
-    this.#audit(em, 'tax.delete', row.id, { code: row.code }, null);
-    await em.remove(row).flush();
+    await this.commandBus.run(makeDeleteTaxCommand(id));
   }
 
   async taxRateFor(input: TaxResolutionInput): Promise<ResolvedTax> {

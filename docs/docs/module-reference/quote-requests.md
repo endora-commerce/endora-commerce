@@ -50,6 +50,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `customer_notifications` | no | degrades-without `customerNotificationRecordPort` — Buyers get no entry about their quote requests in the storefront notification centre; each delivery record closes as skipped (module off). |
 | `document_templates` | no | refuses-without `documentRenderPort` — quote requests cannot be exported to PDF and no PDF template can be chosen |
 | `document_templates` | no | contributes-to `documentTypeRegistry` |
+| `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — quote lines are not checked against a visibility category |
 | `pwa` | no | degrades-without `customerPushPort` — Buyers get no push notification about their quote requests on their devices; each delivery record closes as skipped (module off). |
 | `related_payers` | no | degrades-without `relatedPayerLinkReadPort` — A quote request has no linked payer: its payer candidates are the root of the branch tree and the branch itself. |
 | `webhooks` | no | contributes-to `webhookEventRegistry` |
@@ -76,6 +77,8 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `quote_requests.default_validity_days` | Default validity of operator quotes (days) | `number` |
 | `quote_requests.enabled` | Quote requests enabled | `boolean` |
 | `quote_requests.expiry_days` | Auto-expire pending after (days) | `number` |
+| `quote_requests.kind_attribute` | Product kind attribute for the quote summary | `string` |
+| `quote_requests.line_attribute_columns` | Attribute columns on quote lines | `string_list` |
 | `quote_requests.show_add_to_quote_on_card` | Show "Add to quote" on product card | `boolean` |
 | `quote_requests.show_add_to_quote_on_pdp` | Show "Add to quote" on product detail | `boolean` |
 

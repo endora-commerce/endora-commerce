@@ -245,4 +245,28 @@ describe('customer password change and reset — sessions, reset tokens, pending
     for (const password of PASSWORDS) expect(dump).not.toContain(password);
     expect(dump).not.toContain('argon2');
   });
+
+  // Issue #2474 — the change is the `customer_account.change_password` Command:
+  // its entry names the customer who acted, carries the request id and no
+  // network columns (a customer-caused entry, `audit-state.md` §7), and the
+  // path by name only.
+  it('each password change entry names the customer, the request and the path, nothing else', async () => {
+    const rows = await h.em().find(AuditLogEntry, {
+      objectId: customerId,
+      action: 'customer_account.change_password',
+    });
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.objectType).toBe('customer_account');
+      expect(row.actorCustomerAccountId ?? null).toBe(customerId);
+      expect(row.actorAdminUserId ?? null).toBeNull();
+      expect(row.impersonatedCustomerAccountId ?? null).toBeNull();
+      expect(row.ipAddress ?? null).toBeNull();
+      expect(row.userAgent ?? null).toBeNull();
+      expect(row.requestId ?? null).not.toBeNull();
+      expect(row.stateBefore ?? null).toBeNull();
+      expect(row.stateAfter).toEqual({ via: 'self_service' });
+    }
+    expect(JSON.stringify(rows)).not.toContain(EMAIL);
+  });
 });

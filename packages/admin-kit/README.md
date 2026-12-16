@@ -921,9 +921,9 @@ shown**, with its own *Save* and *Cancel*, sending only itself.
   validate={(draft) => (draft ? null : t('x.required'))}   // optional, before any request
   save={(draft) => update({ startOn: draft || null })}      // reject with Error(sentence) to refuse
   editor={({ id, draft, setDraft, busy, errorId }) => (
-    <Input id={id} type="date" value={draft} disabled={busy}
+    <DateInput id={id} value={draft} disabled={busy}
       aria-invalid={errorId !== undefined} aria-describedby={errorId}
-      onChange={(e) => setDraft(e.target.value)} />
+      onChange={setDraft} />
   )}
 />
 ```
@@ -1426,6 +1426,12 @@ placeholder and its day / month / year order from the browser's locale — a Pol
   `FormField`'s kind of error — icon, sentence, polite live region, `aria-invalid` — and carries a
   custom validity, so a validating form is not submitted; Enter on it never submits.
 - One text field, named like any `Input` (`<label for>`, `FormField`, `aria-label`).
+- **A raw date input is refused.** In admin code, the kit and module admin layers, ESLint's
+  `no-restricted-syntax` refuses `type="date"` on any element (`rawDateInputSelectors()` in the
+  root `eslint.config.js`, held by `admin/test/unit/raw-date-input-lint.test.ts`). `datetime-local`
+  and `time` are not refused — `DateInput` enters a day only. A site that must keep the native
+  control says why on the line above:
+  `// eslint-disable-next-line no-restricted-syntax -- <reason>`.
 
 #### The calendar
 
@@ -1453,8 +1459,14 @@ b). The native picker is not used: it would bring the browser's month names back
   of range); the kit's `useFocusTrap` holds Tab inside; closing returns focus to the trigger. A
   press outside closes it and keeps its own target. Escape is answered with `preventDefault`, so an
   enclosing `ModalDialog` or `InlineEdit` stays open.
-- **Placement.** Inline under the field, `absolute z-50` like the kit's other popovers, so inside a
-  `ModalDialog` it stays in that dialog's layer and trap.
+- **Placement.** Inline, never portalled, so inside a `ModalDialog` it stays in that dialog's
+  layer and trap. It opens `absolute z-50` under the field, or over it when only the room over it
+  fits inside the containers that clip it (a dialog body, a table's scroller), shifted left to end
+  inside them; a scrolling container then scrolls to it. Where neither side fits — a record's tab
+  panel with `overflow-hidden` and little in it — it is placed `fixed` against the viewport, which
+  no ancestor's `overflow` clips, follows its field as anything scrolls, and takes a transformed
+  ancestor's offset off. `data-placement` (`below` / `above`) and `data-strategy` (`absolute` /
+  `fixed`) say which.
 - **Picking** fills the field and calls the same `onChange` with `YYYY-MM-DD`; the field stays
   typeable. `calendar={false}` leaves the button out; a read-only field never shows it, a disabled
   one disables it.

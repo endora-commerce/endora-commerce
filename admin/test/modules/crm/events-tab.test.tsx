@@ -203,6 +203,7 @@ async function openAdd(panel: HTMLElement): Promise<HTMLElement> {
 const field = (dialog: HTMLElement, key: string): HTMLInputElement =>
   within(dialog).getByLabelText(en(`events.field.${key}`)) as HTMLInputElement;
 
+/** What an operator types; a date is typed as the English admin shows it, MM/DD/YYYY (#1881). */
 const set = (input: HTMLElement, value: string): void => {
   fireEvent.change(input, { target: { value } });
 };
@@ -211,9 +212,12 @@ const save = async (dialog: HTMLElement): Promise<void> => {
   await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
 };
 
-/** The sentence under a field: what its `aria-describedby` points at. */
+/**
+ * The sentence under a field: the first thing its `aria-describedby` points at. The date
+ * field (the kit's DateInput, #1881) names its format after it.
+ */
 function describedBy(input: HTMLElement): string {
-  const id = input.getAttribute('aria-describedby');
+  const id = input.getAttribute('aria-describedby')?.split(' ')[0];
   return id ? (document.getElementById(id)?.textContent ?? '') : '';
 }
 
@@ -430,7 +434,7 @@ describe('Event dialog — adding', () => {
     // A formatted field (specs/158-crm-opportunity-inline-editing/): its limit is the field's own, counted on the stored text.
     expect(field(dialog, 'description')).toHaveAttribute('contenteditable', 'true');
     expect(field(dialog, 'description')).toHaveTextContent('');
-    expect(field(dialog, 'date')).toHaveValue('2026-10-08');
+    expect(field(dialog, 'date')).toHaveValue('10/08/2026');
     expect(field(dialog, 'from')).toHaveValue('13:00');
     expect(field(dialog, 'to')).toHaveValue('14:00');
     expect(field(dialog, 'allDay')).not.toBeChecked();
@@ -444,7 +448,7 @@ describe('Event dialog — adding', () => {
   it('offers today whatever the Opportunity already has planned', async () => {
     events = planned();
     const dialog = await openAdd(await renderTab());
-    expect(field(dialog, 'date')).toHaveValue('2026-10-08');
+    expect(field(dialog, 'date')).toHaveValue('10/08/2026');
     expect(field(dialog, 'from')).toHaveValue('13:00');
     expect(field(dialog, 'to')).toHaveValue('14:00');
   });
@@ -453,7 +457,7 @@ describe('Event dialog — adding', () => {
     const panel = await renderTab();
     const dialog = await openAdd(panel);
     await userEvent.type(field(dialog, 'name'), 'Call back about the offer');
-    set(field(dialog, 'date'), '2026-10-09');
+    set(field(dialog, 'date'), '10/09/2026');
     set(field(dialog, 'from'), '10:00');
     set(field(dialog, 'to'), '10:30');
     await userEvent.type(field(dialog, 'description'), 'Ask about the depot.');
@@ -487,7 +491,7 @@ describe('Event dialog — adding', () => {
     await userEvent.click(field(dialog, 'allDay'));
     expect(within(dialog).queryByLabelText(en('events.field.from'))).toBeNull();
     expect(within(dialog).queryByLabelText(en('events.field.to'))).toBeNull();
-    set(field(dialog, 'date'), '2026-10-12');
+    set(field(dialog, 'date'), '10/12/2026');
     await save(dialog);
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
     expect(postSpy.mock.calls[0]?.[1]).toMatchObject({
@@ -534,12 +538,12 @@ describe('Event dialog — adding', () => {
     // It follows the start…
     set(field(dialog, 'from'), '15:30');
     expect(remindAt).toHaveValue('2026-10-08T15:30');
-    set(field(dialog, 'date'), '2026-10-09');
+    set(field(dialog, 'date'), '10/09/2026');
     expect(remindAt).toHaveValue('2026-10-09T15:30');
     // …until it is set by hand.
     set(remindAt, '2026-10-09T08:00');
     set(field(dialog, 'from'), '16:00');
-    set(field(dialog, 'date'), '2026-10-12');
+    set(field(dialog, 'date'), '10/12/2026');
     expect(remindAt).toHaveValue('2026-10-09T08:00');
 
     await userEvent.type(field(dialog, 'name'), 'Call back');
@@ -556,7 +560,7 @@ describe('Event dialog — adding', () => {
     await userEvent.click(field(dialog, 'remind'));
     await userEvent.click(field(dialog, 'allDay'));
     expect(field(dialog, 'remindAt')).toHaveValue('2026-10-08T09:00');
-    set(field(dialog, 'date'), '2026-10-20');
+    set(field(dialog, 'date'), '10/20/2026');
     expect(field(dialog, 'remindAt')).toHaveValue('2026-10-20T09:00');
   });
 
@@ -663,7 +667,7 @@ describe('Event dialog — editing and deleting', () => {
   it('opens with the Event as it is, in the browser’s zone', async () => {
     const dialog = await openEdit(await renderTab(), 'Site visit');
     expect(field(dialog, 'name')).toHaveValue('Site visit');
-    expect(field(dialog, 'date')).toHaveValue('2026-10-08');
+    expect(field(dialog, 'date')).toHaveValue('10/08/2026');
     expect(field(dialog, 'from')).toHaveValue('11:30');
     expect(field(dialog, 'to')).toHaveValue('12:30');
     expect(storedText(field(dialog, 'description'))).toBe('Bring the samples.\nAsk about the depot.\nThird line.');
@@ -701,7 +705,7 @@ describe('Event dialog — editing and deleting', () => {
     expect(field(dialog, 'remind')).toBeChecked();
     expect(field(dialog, 'remindAt')).toHaveValue('2026-10-09T09:00');
     // Stored at 09:00 on its date — the offered time — so it still follows the date.
-    set(field(dialog, 'date'), '2026-10-10');
+    set(field(dialog, 'date'), '10/10/2026');
     expect(field(dialog, 'remindAt')).toHaveValue('2026-10-10T09:00');
     await userEvent.click(field(dialog, 'remind'));
     expect(within(dialog).queryByLabelText(en('events.field.remindAt'))).toBeNull();
@@ -784,7 +788,7 @@ describe('Event dialog — editing and deleting', () => {
     // A second write while that read is still out: its own read answers first.
     const dialog = await openAdd(panel);
     await userEvent.type(field(dialog, 'name'), 'Follow-up call');
-    set(field(dialog, 'date'), '2026-10-13');
+    set(field(dialog, 'date'), '10/13/2026');
     await save(dialog);
     await waitFor(() => expect(listed(panel, 'upcoming')).toContain('Follow-up call'));
 

@@ -32,8 +32,10 @@ import type { ScopedValuesData } from './product-scoped-values.js';
 import type { ScopedWriteOp } from './scoped-write-encoding.js';
 
 import { KnownIconNameSchema } from './admin-actions.js';
+import { SurfaceSettingConditionSchema } from './settings.js';
 import { blockNameRe } from './cms.js';
 import type { InvoiceKind } from './invoices.js';
+import type { OrganizationStatus } from './organizations.js';
 import type { ShipmentStatus } from './shipping-methods.js';
 import type { AdminFieldBehaviour, AdminFieldContribution, AdminInputControlContribution } from './admin-forms.js';
 
@@ -381,6 +383,26 @@ export const AdminZoneNameSchema = z.enum([
    * `organization.detail.sales` (issue #1452, UX audit DS-20).
    */
   'organization.detail.after',
+  /**
+   * The stack of panels on the organization detail's Overview tab, directly
+   * under the host's moderation panel (issue #2550).
+   *
+   * Mounted **once** per organization, on `organization.detail.after`'s terms:
+   * every contribution is a **section** of the tab's card (the zone's default
+   * `chrome="section"`), and an empty zone renders nothing at all, so the tab is
+   * identical to one without the member. Props:
+   * {@link OrganizationDetailOverviewZoneProps} — the id and the page's save
+   * session, plus the organization's current `status`, so a panel about a
+   * registration under review can render only while it is
+   * `pending_verification`. The status is the page's: after a moderation
+   * decision the host re-reads the organization and the zone renders again
+   * with the new one.
+   *
+   * A panel that calls `useSaveParticipant` with the session joins the page's
+   * one Save, and the host marks the Overview tab while it holds a change.
+   * `organizations` names no contributor and gains no edge.
+   */
+  'organization.detail.overview',
   /**
    * The **body** of the organization detail's Sales tab, after the host's own
    * sales-rep section.
@@ -809,6 +831,29 @@ export const AdminZoneNameSchema = z.enum([
    */
   'settings.setting.after',
   /**
+   * The control that edits one **reference setting** on the Settings screen
+   * (`specs/208-quote-line-editing/` Q-11, Q-17): a `string` or `string_list`
+   * setting whose manifest declares `referenceSource`, so its value names
+   * records of another module by their stable key.
+   *
+   * Mounted **once per reference setting row** by `settings`' row editor, in
+   * the place where any other setting has its field. Props:
+   * {@link SettingsSettingInputZoneProps}. The module that owns the source
+   * contributes the picker and narrows itself with
+   * `match: { referenceSource: '<module>.<kind>' }`; `settings` names no
+   * contributor and gains no edge.
+   *
+   * **The contributor reports, the host saves** — the contract of
+   * `product.content.editor`. The control calls `onChange` with the next value
+   * and never writes through an API of its own, so the row's draft, the page's
+   * one Save and the settings write path (its type checks, the owning module's
+   * write validator, the audit) are unchanged. With no contribution rendered —
+   * the source module off, or an admin without the contribution's permission —
+   * the host shows how many keys are stored and why the list is unavailable,
+   * with no editable field.
+   */
+  'settings.setting.input',
+  /**
    * The panels other modules add about a Task, last in its sidebar.
    *
    * Mounted **once** per Task, as the last section of the screen's sidebar
@@ -924,6 +969,25 @@ export const AdminZoneNameSchema = z.enum([
    * only that form. Props: {@link ProfileSecurityZoneProps}.
    */
   'profile.security',
+  /**
+   * A role's row in the role list (`admin_users`' `AdminRolesPage`): extra facts about the role
+   * shown under its name and code — `specs/202-product-visibility-rules/` FR-024, research R-14.
+   *
+   * Mounted **once per role row**, inside the row's button, so a contribution renders **text
+   * only**: no link, button or other control (a control inside a button is nested interactive
+   * content). Read-only; it writes nothing, so it carries no save session. Props:
+   * {@link AdminRoleZoneProps}.
+   */
+  'admin_users.roles.list.columns',
+  /**
+   * Beside the role editor's form (`admin_users`' `AdminRolesPage`): panels about the open role
+   * that other modules own — `specs/202-product-visibility-rules/` FR-024, research R-14.
+   *
+   * Mounted **once** per open, saved role (never for a role not yet created). Read-only: a
+   * contribution links to its own screen to change anything, so the editor's one Save is
+   * unaffected and the zone carries no save session. Props: {@link AdminRoleZoneProps}.
+   */
+  'admin_users.roles.editor.aside',
 ])
 
 export type AdminZoneName = z.infer<typeof AdminZoneNameSchema>;
@@ -1300,6 +1364,11 @@ export interface SalesChannelEditorZoneProps {
   readonly saveSession: EditorSaveSessionHandle;
 }
 
+/** A role-screen zone: the role it is about (`admin_users.roles.*`, spec 202 R-14). */
+export interface AdminRoleZoneProps {
+  readonly roleId: string;
+}
+
 /**
  * A zone mounted once at the end of an organization's detail screen.
  *
@@ -1318,6 +1387,21 @@ export interface OrganizationDetailZoneProps {
   readonly organizationId: string;
   /** Feature 180 — the organization screen's one Save (FR-002, FR-060). */
   readonly saveSession: EditorSaveSessionHandle;
+}
+
+/**
+ * A zone mounted once on an organization detail's Overview tab, under the
+ * moderation panel (`organization.detail.overview`, issue #2550).
+ *
+ * {@link OrganizationDetailZoneProps} plus the organization's current status:
+ * the one fact a panel there needs to decide whether it has anything to say —
+ * a contribution about a registration under review renders only while the
+ * status is `pending_verification`. The host passes the status it shows, so
+ * after a moderation decision the panel renders again with the new one.
+ */
+export interface OrganizationDetailOverviewZoneProps extends OrganizationDetailZoneProps {
+  /** The organization's current status, as the page shows it. */
+  readonly status: OrganizationStatus;
 }
 
 /**
@@ -1507,6 +1591,36 @@ export interface SettingsSettingAfterZoneProps {
   readonly dirty: boolean;
 }
 
+/**
+ * The control that edits one reference setting on the Settings screen.
+ *
+ * `settingCode`, `ownerModule` and `referenceSource` are props **because they
+ * are matched on**. `multiple` follows the value type: `true` for a
+ * `string_list` (an ordered list of keys), `false` for a `string` (one key,
+ * `''` = none). Stored keys are data, never markup, and never a label: a key
+ * the source cannot resolve is shown as unavailable, not as the key.
+ */
+export interface SettingsSettingInputZoneProps {
+  /** The row's setting code. Matchable. */
+  readonly settingCode: string;
+  /** The module that declared the setting. Matchable. */
+  readonly ownerModule: string;
+  /** The source the keys name, e.g. `catalog.attribute`. Matchable. */
+  readonly referenceSource: string;
+  /** The manifest's opaque narrowing for a single reference (e.g. `single_select`), or `null`. */
+  readonly referenceFilter: string | null;
+  /** `true` for a `string_list` setting, `false` for a `string` one. */
+  readonly multiple: boolean;
+  /** The draft: a key (`''` = none) when not `multiple`, the ordered keys when `multiple`. */
+  readonly value: string | readonly string[];
+  /** Reports the next value; the host keeps it as the row's draft and saves it. */
+  readonly onChange: (next: string | readonly string[]) => void;
+  /** No `settings:write`, a switched-off owner, or a sales-channel view: show, do not edit. */
+  readonly readOnly: boolean;
+  /** The id of the row's description, for `aria-describedby`, or `undefined`. */
+  readonly describedById: string | undefined;
+}
+
 /** A zone mounted beside one field of the product editor. */
 export interface ProductEditorFieldZoneProps {
   readonly productId: string;
@@ -1572,6 +1686,9 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'product.editor.tabs': ProductEditorTabZoneProps;
   'sales_channel.editor.after': SalesChannelEditorZoneProps;
   'organization.detail.after': OrganizationDetailZoneProps;
+  'admin_users.roles.list.columns': AdminRoleZoneProps;
+  'admin_users.roles.editor.aside': AdminRoleZoneProps;
+  'organization.detail.overview': OrganizationDetailOverviewZoneProps;
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
   'organization.detail.tabs': OrganizationDetailZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
@@ -1593,6 +1710,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'category.content.editor': CategoryContentEditorZoneProps;
   'product.content.editor': ProductContentEditorZoneProps;
   'settings.setting.after': SettingsSettingAfterZoneProps;
+  'settings.setting.input': SettingsSettingInputZoneProps;
   'task.detail.after': TaskDetailZoneProps;
   'task.detail.tabs': TaskDetailZoneProps;
   'project.detail.after': ProjectDetailZoneProps;
@@ -1654,6 +1772,12 @@ export const AdminNavDeclarationSchema = z.object({
   /** Order within the section. Ties are broken by module id, so it is stable. */
   weight: z.number().int(),
   requiredPermission: PermissionRequirementSchema.optional(),
+  /**
+   * `specs/209-quote-led-crm/` R-11 — shown only while the surface flag `code` equals `equals`; a
+   * flag the session does not carry reads as its declared default, `false` (`surfaceConditionHolds`).
+   * The flag must be a boolean setting declared `surfaceFlag: true` (`whenSetting-undeclared`).
+   */
+  whenSetting: SurfaceSettingConditionSchema.optional(),
 });
 
 /**
@@ -1768,8 +1892,45 @@ export const AdminZoneContributionSchema = z.object({
     .optional(),
   /** The tab this contribution adds — on a record-tab zone, and only there. */
   tab: RecordTabDeclarationSchema.optional(),
+  /**
+   * `specs/209-quote-led-crm/` R-11 — shown only while the surface flag `code` equals `equals`,
+   * decided with presence and permission before any chunk is touched; a flag the session does not
+   * carry reads as its declared default, `false` (`surfaceConditionHolds`).
+   */
+  whenSetting: SurfaceSettingConditionSchema.optional(),
+  /**
+   * `specs/197-universal-record-tabs/contracts/record-tab-hosts.md` RT17 — this contribution adds
+   * no tab of its own: it draws, in its record-tab zone's strip, the visible tabs of the
+   * record-tab zone `from`, with props its `resolve` chunk derives from this zone's. Declared with
+   * the kit's `recordTabForward()`. One level: a forward of a forward is ignored.
+   */
+  forward: z.object({ from: z.enum(RECORD_TAB_ZONE_NAMES) }).strict().optional(),
 }).superRefine((contribution, context) => {
   const tabZone = isRecordTabZoneName(contribution.zone);
+  if (contribution.forward !== undefined) {
+    if (!tabZone) {
+      context.addIssue({
+        code: 'custom',
+        path: ['forward'],
+        message: `'${contribution.zone}' is not a record-tab zone; only a record-tab zone forwards tabs`,
+      });
+    }
+    if (contribution.forward.from === contribution.zone) {
+      context.addIssue({
+        code: 'custom',
+        path: ['forward', 'from'],
+        message: `A forward of '${contribution.zone}' cannot draw its own zone's tabs`,
+      });
+    }
+    if (contribution.tab !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['tab'],
+        message: 'A forward draws the tabs of the zone it forwards from and declares no tab of its own',
+      });
+    }
+    return;
+  }
   if (tabZone && contribution.tab === undefined) {
     context.addIssue({
       code: 'custom',
@@ -1869,7 +2030,28 @@ export type AdminNavDeclaration = z.infer<typeof AdminNavDeclarationSchema>;
  */
 export type AdminCountFactory = () => Promise<{ readonly default: unknown }>;
 
-/** A contribution a module makes into a zone another module's screen renders. */
+/**
+ * A lazily-loaded availability probe for a record tab (`specs/197-universal-record-tabs/contracts/record-tab-hosts.md`
+ * RT16). Structural, on {@link AdminComponentFactory}'s terms: the kit's `recordTabComponent()`
+ * constrains the default export to `(props: AdminZoneProps<Z>, signal: AbortSignal) => Promise<boolean>`.
+ */
+export type AdminAvailabilityFactory = () => Promise<{ readonly default: unknown }>;
+
+/**
+ * A lazily-loaded props resolver for a record-tab forward (RT17). Structural: the kit's
+ * `recordTabForward()` constrains the default export to
+ * `(props: AdminZoneProps<To>, signal: AbortSignal) => Promise<AdminZoneProps<From> | null>`.
+ */
+export type AdminForwardResolverFactory = () => Promise<{ readonly default: unknown }>;
+
+/**
+ * A contribution a module makes into a zone another module's screen renders.
+ *
+ * One shape for a panel, a record tab and a record-tab forward (RT17), so a reader of `component`
+ * written before forwards existed keeps compiling: a forward's `component` is a factory that
+ * rejects, and the kit never calls it — it draws the tabs of `forward.from` with the props
+ * `resolve` derives instead.
+ */
 export interface AdminZoneContribution extends z.infer<typeof AdminZoneContributionSchema> {
   readonly component: AdminComponentFactory;
   /**
@@ -1878,6 +2060,14 @@ export interface AdminZoneContribution extends z.infer<typeof AdminZoneContribut
    * permission, so a tab nobody may see downloads nothing (091 FR-013).
    */
   readonly count?: AdminCountFactory;
+  /**
+   * RT16 — whether the tab is drawn for this record, for a contribution to a record-tab zone: a
+   * chunk imported only for a tab that passed presence, permission, `whenSetting` and `match`,
+   * run once per props value; the tab is drawn only after it answers `true`.
+   */
+  readonly available?: AdminAvailabilityFactory;
+  /** RT17 — a forward's props resolver; present exactly when `forward` is. */
+  readonly resolve?: AdminForwardResolverFactory;
 }
 
 /**

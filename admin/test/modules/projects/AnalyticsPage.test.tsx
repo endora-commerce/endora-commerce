@@ -346,9 +346,18 @@ describe('the Project analytics screen', () => {
       const before = requests('summary').length;
       const from = screen.getByLabelText(en('analytics.filter.from'));
       await userEvent.clear(from);
-      await userEvent.type(from, '2026-04-10');
+      await userEvent.type(from, '04/10/2026');
       expect(await screen.findByText(en('analytics.filter.invalidRange'))).toBeInTheDocument();
       expect(requests('summary')).toHaveLength(before);
+      // One sentence for an inverted range (#1881): the page's, describing both days; the
+      // date fields add no bound error of their own, even once left.
+      await userEvent.tab();
+      const to = screen.getByLabelText(en('analytics.filter.to'));
+      const single = `${en('analytics.filter.invalidRange')} ${core('common.dateInput.format', { format: 'MM/DD/YYYY' })}`;
+      expect(from).toHaveAccessibleDescription(single);
+      expect(to).toHaveAccessibleDescription(single);
+      expect(screen.queryByText(core('common.dateInput.error.afterMax', { date: '02/28/2026' }))).toBeNull();
+      expect(screen.queryByText(core('common.dateInput.error.beforeMin', { date: '04/10/2026' }))).toBeNull();
     });
   });
 

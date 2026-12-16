@@ -111,6 +111,11 @@ export interface PlatformScope {
   /** Correlation id and client info; absent outside HTTP. */
   readonly requestMeta: RequestMeta | null;
   /**
+   * Who made the request, as far as the audit writers need to know; absent
+   * outside HTTP. Host-internal, read through {@link currentRequestIdentifiesNobody}.
+   */
+  readonly requestCaller: RequestCaller | null;
+  /**
    * Fill the channel slot. HTTP only, and called exactly once, by the
    * sales-channel resolver hook.
    *
@@ -127,9 +132,22 @@ export interface PlatformScope {
   dispose(): Promise<void>;
 }
 
+/**
+ * Whether a request identifies nobody — no session and no API key: an
+ * anonymous storefront or public request (issue #2574). Set by the
+ * request-scope hook from the request's actor when the scope opens, and again
+ * when a route's gate puts another actor on the request, so the one object is
+ * held and updated rather than replaced. It holds no reference to the request.
+ */
+export interface RequestCaller {
+  identifiesNobody: boolean;
+}
+
 export interface EnterPlatformScopeOptions {
   readonly channel?: ResolvedChannel | undefined;
   readonly requestMeta?: RequestMeta | undefined;
+  /** HTTP only: who made the request ({@link RequestCaller}). */
+  readonly requestCaller?: RequestCaller | undefined;
   /** Which class of entry point this is. Defaults to `'http'`. */
   readonly entryPoint?: ScopeEntryPointKind | undefined;
   /** Root to branch from. Defaults to the process-wide root container. */
@@ -178,6 +196,35 @@ export function currentRequestMeta(): RequestMeta | undefined {
   return scopeStorage.getStore()?.requestMeta ?? undefined;
 }
 
+/**
+ * The tenant context the request in flight was derived for — its session — or
+ * `undefined` outside an HTTP scope (issue #2502).
+ *
+ * Read from the innermost platform scope, like {@link currentRequestMeta}, so
+ * it answers only where request metadata exists. It is the request's context
+ * and not the ambient one: `withSystemScope` and `withOrgScope` replace the
+ * ambient context, never the scope's. For inspection only — the audit writers
+ * read it to tell a customer's request from an administrator's; it is never a
+ * substitute for `getTenantContext()`.
+ */
+export function currentRequestSession(): TenantContext | undefined {
+  const scope = scopeStorage.getStore();
+  return scope?.requestMeta ? scope.tenant : undefined;
+}
+
+/**
+ * Whether the request in flight identifies nobody — no session and no API key
+ * (issue #2574). `false` outside an HTTP scope, read from the innermost scope
+ * like {@link currentRequestSession}, so a worker or system scope opened
+ * inside a request answers for itself. Host-internal: the audit writers read
+ * it to tell an anonymous request from one that carries a session; it is on no
+ * barrel a module may name.
+ */
+export function currentRequestIdentifiesNobody(): boolean {
+  const scope = scopeStorage.getStore();
+  return scope?.requestMeta ? scope.requestCaller?.identifiesNobody === true : false;
+}
+
 let openScopes = 0;
 
 /**
@@ -209,6 +256,7 @@ function createPlatformScope(
 ): PlatformScope {
   let channel = opts.channel ?? null;
   const requestMeta = opts.requestMeta ?? null;
+  const requestCaller = opts.requestCaller ?? null;
   const tenantCell = opts.requestTenantCell;
 
   /**
@@ -282,6 +330,7 @@ function createPlatformScope(
       return channel;
     },
     requestMeta,
+    requestCaller,
     setChannel(resolved: ResolvedChannel): void {
       channel = resolved;
     },

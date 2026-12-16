@@ -296,12 +296,12 @@ export const UpdateProjectBodySchema = z
     viewerIds: distinctIds(200).optional(),
     customFieldValues: customFieldValuesSchema.optional(),
     /**
-     * `specs/193-admin-form-extensions/` FR-013, D-300.65, D-300.66 — the
-     * slot fields' values of the modules hooked on `projects.project.update`,
-     * handed to that Command alone, the first of the edit's Commands, so a
-     * slot's refusal leaves nothing written. Present — even empty — it runs
-     * `projects.project.update` when no core field is named, which takes the
-     * lock and advances `version`.
+     * `specs/193-admin-form-extensions/` FR-013, D-300.65, D-300.66 —
+     * `extensions` carries slot values for modules hooked on
+     * `projects.project.update`. If it has keys, PATCH passes it only to that
+     * Command, first in the edit, so a slot refusal leaves no PATCH writes
+     * (D-300.66). The Command locks the row, checks `version` and advances it
+     * even if no core field changes (D-300.65).
      */
     extensions: EntityExtensionsInputSchema.optional(),
     version: z.number().int().positive(),
@@ -1266,6 +1266,13 @@ export interface ProjectReadPort {
     options?: EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<ProjectRecord> | null>;
   /**
+   * `specs/209-quote-led-crm/` research R-08 — the link holding record `kind`/`id`, if the
+   * caller may see its Project; `null` for a record in no Project and for one in a Project out
+   * of sight alike, as {@link findByRecord}. What a module that linked a record needs to unlink
+   * it through `projectCommandPort.unlink`.
+   */
+  findLinkByRecord(kind: ProjectRecordKind, id: string): Promise<{ projectId: string; linkId: string } | null>;
+  /**
    * The Projects of `ids` the caller may see, in no particular order — a
    * hidden, missing or malformed id is simply absent. One query for a page of
    * references (`specs/165-task-management/` R-5).
@@ -1468,11 +1475,14 @@ export interface ProjectCommandPort {
   create(input: Omit<CreateProjectBody, 'extensions'>, options?: AggregateCommandOptions): Promise<ProjectRecord>;
   /**
    * `PATCH /projects/:id` (title, description, value, start date) —
-   * `projects.project.update`. An empty patch runs no Command — it writes
-   * nothing and answers the record — unless `options.extensions` is given:
-   * then it runs `projects.project.update` with `changedFields: []`, which
-   * takes the lock, advances `version` and hands the slice to the hooks
-   * (`specs/193-admin-form-extensions/` D-300.65).
+   * `projects.project.update`. An empty patch with `options.extensions` absent
+   * runs no Command and answers the record. Supplying `options.extensions`,
+   * even as `{}`, runs the Command: it takes the lock, checks the expected
+   * version and runs hooks. A non-empty envelope is an edit and advances
+   * `version` even when the core fields are unchanged; `changedFields` is then
+   * `[]` (`specs/193-admin-form-extensions/` D-300.65). An empty envelope has
+   * no slot values, so unchanged core fields skip the Project's audit state,
+   * value-history row and version bump.
    */
   update(id: string, patch: ProjectUpdatePatch, options?: AggregateCommandOptions): Promise<ProjectRecord>;
   /**

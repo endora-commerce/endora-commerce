@@ -261,6 +261,14 @@ zawiera żadnej kwoty: jego numer, rodzaj, zamówienie, kanał sprzedaży, a prz
 pierwotną, liczbę pozycji obniżających cenę i rodzaje skorygowanych opłat (`chargeKinds`). Kwoty
 są na samej fakturze. Wpisy zapisane przed tą zmianą zachowują kwoty, z którymi zostały zapisane.
 
+Każdy dokument jest wystawiany jako polecenie (Command), dlatego jego wpis zapisuje się w tej samej
+transakcji co dokument, jego pozycje i numer: wystawiony dokument zawsze ma swój wpis, a odrzucone
+wystawienie nie zostawia ani dokumentu, ani wpisu. Wpis wskazuje operatora, w którego imieniu
+wykonano operację: tego, kto wystawił fakturę, tego, kto rozliczył zwrot, do którego należy
+korekta, albo tego, czyja zmiana statusu zamówienia uruchomiła automatyczne wystawienie.
+Wystawienie bez operatora, na przykład po zmianie statusu wykonanej przez zadanie w tle, zapisuje
+wpis bez operatora.
+
 ## Punkty rozszerzenia
 
 - **Schemat numeracji** — `services/invoice-number-generator.ts` zamienia wzorzec na numer

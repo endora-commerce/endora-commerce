@@ -158,6 +158,9 @@ describe('customer authentication throttle', () => {
     });
     expect(audit).toHaveLength(1);
     expect(audit[0]!.stateAfter).toMatchObject({ factor: 'password', scope: 'account' });
+    // Issue #2502 — customer-caused: the request id, and no address.
+    expect(audit[0]!.ipAddress ?? null).toBeNull();
+    expect(audit[0]!.requestId).toEqual(expect.any(String));
 
     // The delay ends; the correct password is admitted and forgets the failures.
     advance(61);

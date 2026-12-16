@@ -24,7 +24,7 @@ New, session only (any admin): `GET /api/v1/admin/i18n/languages` →
 | `DELETE /api/v1/admin/i18n/translations/override` | write | same identity + `revision` → `.reverted` (instance) or `.reset` (channel). 409 `VERSION_CONFLICT` for a stale revision or a row that is gone |
 | `POST /api/v1/admin/i18n/translations/override/review` | write | identity + `revision` → `.reviewed` (status `base_changed` → `current`, base hash re-recorded). 409 `VERSION_CONFLICT` for a stale revision or a row that is gone |
 | `DELETE /api/v1/admin/i18n/translations/orphan` | write | identity → `.deleted`; only for `orphaned`; 409 `VERSION_CONFLICT` when the row is gone |
-| `GET /api/v1/admin/i18n/translations/summary` | read | per translation language: completeness overall / per surface / per module; counts per status |
+| `GET /api/v1/admin/i18n/translations/summary` | read | per translation language: completeness overall / per surface / per module; counts per status; `moduleNames` — each listed module's name in the reader's language, by id (issue #2480) |
 | `GET /api/v1/admin/i18n/translations/channels` | read | every sales channel, active and inactive, as `{ id, code, name, active }` (`ListTranslationScopeChannelsResponseSchema`), read through the kernel's `salesChannelResolutionPort`; the Scope picker's list (FR-022) and the channel names of the editor's title and of orphaned overrides. Added after WP-4: the picker read `GET /api/v1/admin/sales-channels`, which a role holding only the translation codes is refused |
 
 The permission gate runs as a pre-handler, after Fastify parses the body: a write with malformed JSON

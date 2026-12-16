@@ -54,6 +54,63 @@ export function valueSchemaForType(t: SettingValueType): z.ZodType<unknown> {
   }
 }
 
+/** The longest key a reference setting's value may hold. */
+export const REFERENCE_KEY_MAX_LENGTH = 200;
+/** The most entries a reference `string_list` setting's value may hold. */
+export const REFERENCE_LIST_MAX_ENTRIES = 50;
+
+/**
+ * A key as it is stored: what the operator chose, so never padded and never
+ * blank. Whitespace around a key would make two spellings of one record.
+ */
+const referenceKeySchema = z
+  .string()
+  .max(REFERENCE_KEY_MAX_LENGTH)
+  .refine((key) => key.trim() === key, { message: 'A key has no leading or trailing whitespace.' });
+
+/**
+ * An ordered list of distinct, non-empty keys. A duplicate is refused and named
+ * at its own position, because the list is an order the operator chose and a
+ * repeated key has no place in it.
+ */
+const referenceListSchema = z
+  .array(referenceKeySchema.refine((key) => key !== '', { message: 'A key is not empty.' }))
+  .max(REFERENCE_LIST_MAX_ENTRIES)
+  .superRefine((keys, ctx) => {
+    const seen = new Set<string>();
+    keys.forEach((key, index) => {
+      if (seen.has(key)) {
+        ctx.addIssue({ code: 'custom', path: [index], message: `Duplicate key "${key}".` });
+      }
+      seen.add(key);
+    });
+  });
+
+/**
+ * The write schema of one declared setting: {@link valueSchemaForType}, narrowed
+ * for a **reference setting** — a `string` or `string_list` whose manifest
+ * declares `referenceSource` (`specs/208-quote-line-editing/` Q-11, Q-17). Its
+ * value names records of another module by their stable key: a `string` holds
+ * one key of at most 200 characters (`''` = none), and a `string_list` an
+ * ordered list of at most 50 distinct, non-empty keys. A key is never padded
+ * with whitespace, nor whitespace only.
+ */
+export function valueSchemaForSetting(setting: {
+  readonly valueType: SettingValueType;
+  readonly referenceSource?: string | null;
+}): z.ZodType<unknown> {
+  if (setting.referenceSource) {
+    if (setting.valueType === 'string') return referenceKeySchema;
+    if (setting.valueType === 'string_list') return referenceListSchema;
+  }
+  return valueSchemaForType(setting.valueType);
+}
+
+/** `<module>.<kind>`, e.g. `catalog.attribute`. */
+const referenceSourceRe = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
+
+const isReferenceCarrier = (t: SettingValueType): boolean => t === 'string' || t === 'string_list';
+
 // ---------------------------------------------------------------------------
 // (2) Module manifest
 // ---------------------------------------------------------------------------
@@ -82,6 +139,14 @@ export const GroupManifestEntrySchema = z.object({
   isSystemProtected: z.boolean().optional(),
 });
 export type GroupManifestEntry = z.infer<typeof GroupManifestEntrySchema>;
+
+/**
+ * The declared default of every surface flag, pinned by `SettingManifestEntrySchema`, and so the
+ * value a flag is judged by wherever it is unknown (maintainer review of `specs/209-quote-led-crm/`,
+ * 2026-12-12): a surface conditioned on `equals: false` behaves as before the flag existed, and one
+ * conditioned on `equals: true` stays hidden until the flag is known to be on.
+ */
+export const SURFACE_FLAG_DEFAULT = false;
 
 export const SettingManifestEntrySchema = z
   .object({
@@ -122,6 +187,22 @@ export const SettingManifestEntrySchema = z
      */
     configurationType: z.string().min(1).optional(),
     /**
+     * `specs/208-quote-line-editing/` (Q-11, Q-17) — makes a `string` or
+     * `string_list` setting a **reference setting**: its value names records of
+     * another module by their stable key, and `referenceSource` names that
+     * source as `<module>.<kind>` (e.g. `'catalog.attribute'`). A `string` holds
+     * one key (`''` = none); a `string_list` an ordered list of distinct keys.
+     * Only valid with those two value types. The admin edits the value through
+     * the `settings.setting.input` zone, which the source module contributes
+     * to; `settings` never reads meaning into the source.
+     */
+    referenceSource: z.string().regex(referenceSourceRe).max(64).optional(),
+    /**
+     * An opaque narrowing the source's control interprets (e.g.
+     * `'single_select'`). Only valid together with `referenceSource`.
+     */
+    referenceFilter: z.string().min(1).max(64).optional(),
+    /**
      * When true, the setting is registered and remains fully readable/writable
      * through its owning module's dedicated surface (e.g. the PWA settings
      * page), but is excluded from the generic admin Settings screen so it is
@@ -157,6 +238,19 @@ export const SettingManifestEntrySchema = z
      * A code the permission catalogue does not know refuses the boot.
      */
     writePermission: z.string().min(1).optional(),
+    /**
+     * `specs/209-quote-led-crm/` R-11 — publish this setting's **global** value to every admin
+     * session as a surface flag, so a nav entry, palette action, zone or record-tab contribution
+     * can be shown or hidden by it (`whenSetting`). Booleans only. The value travels on the
+     * authenticated presence payload (`AdminModulePresenceResponse.surfaceFlags`), so declare it
+     * only for a setting every administrator may know the value of. A display rule only: the
+     * routes behind a conditioned surface still enforce the setting themselves.
+     *
+     * Its `defaultValue` must be `false` ({@link SURFACE_FLAG_DEFAULT}): a session that does not
+     * know the flag — no payload yet, a failed read, a backend that predates flags — judges a
+     * condition on it by that default, so a surface flag names what an operator switches **on**.
+     */
+    surfaceFlag: z.boolean().optional(),
   })
   .refine((s) => s.valueType !== 'secret' || s.defaultValue === '', {
     message:
@@ -172,6 +266,14 @@ export const SettingManifestEntrySchema = z
       "configurationType is required for valueType 'credential_ref' and forbidden otherwise.",
     path: ['configurationType'],
   })
+  .refine((s) => s.referenceSource === undefined || isReferenceCarrier(s.valueType), {
+    message: "referenceSource is only supported for valueType 'string' and 'string_list'.",
+    path: ['referenceSource'],
+  })
+  .refine((s) => s.referenceFilter === undefined || s.referenceSource !== undefined, {
+    message: 'referenceFilter is only supported together with referenceSource.',
+    path: ['referenceFilter'],
+  })
   .refine(
     (s) =>
       s.enumOptions === undefined ||
@@ -184,6 +286,16 @@ export const SettingManifestEntrySchema = z
   .refine((s) => s.multiline !== true || (s.valueType === 'string' && s.enumOptions === undefined), {
     message: "multiline is only supported for valueType 'string' without enumOptions.",
     path: ['multiline'],
+  })
+  .refine((s) => s.surfaceFlag !== true || s.valueType === 'boolean', {
+    message: "surfaceFlag is only supported for valueType 'boolean'.",
+    path: ['surfaceFlag'],
+  })
+  .refine((s) => s.surfaceFlag !== true || s.valueType !== 'boolean' || s.defaultValue === SURFACE_FLAG_DEFAULT, {
+    message:
+      'A surfaceFlag setting must declare defaultValue: false — a session that does not know the flag judges ' +
+      'every whenSetting on it by that default.',
+    path: ['defaultValue'],
   });
 export type SettingManifestEntry = z.infer<typeof SettingManifestEntrySchema>;
 
@@ -193,6 +305,127 @@ export const ModuleSettingsManifestSchema = z.object({
   settings: z.array(SettingManifestEntrySchema).default([]),
 });
 export type ModuleSettingsManifest = z.infer<typeof ModuleSettingsManifestSchema>;
+
+// ---------------------------------------------------------------------------
+// Surface flags — `specs/209-quote-led-crm/` R-11
+// ---------------------------------------------------------------------------
+
+/**
+ * The surface flags an admin session reads: setting code → global value, for the settings
+ * declared `surfaceFlag: true` by a present module and only those. A flag the record lacks
+ * (undeclared, owner absent, read failed) — or a session with no record at all (presence not
+ * loaded or failed, a backend that predates flags) — reads as its declared default,
+ * {@link SURFACE_FLAG_DEFAULT}, on the admin and in the palette alike.
+ */
+export const SurfaceFlagsSchema = z.record(z.string().regex(settingCodeRe), z.boolean());
+export type SurfaceFlags = z.infer<typeof SurfaceFlagsSchema>;
+
+/**
+ * A condition on one surface flag — `whenSetting` on a nav entry, a palette action, a zone or
+ * record-tab contribution. The surface is visible while the flag's value — its declared default,
+ * `false`, when the flag is unknown — equals `equals`.
+ */
+export const SurfaceSettingConditionSchema = z
+  .object({
+    code: z.string().regex(settingCodeRe),
+    equals: z.boolean(),
+  })
+  .strict();
+export type SurfaceSettingCondition = z.infer<typeof SurfaceSettingConditionSchema>;
+
+/** The part of a module manifest {@link declaredSurfaceFlags} reads. */
+export interface SurfaceFlagManifestSource {
+  readonly id: string;
+  readonly settings?:
+    | { readonly settings: readonly Pick<SettingManifestEntry, 'code' | 'valueType' | 'surfaceFlag'>[] }
+    | undefined;
+}
+
+/** Every setting declared `surfaceFlag: true` (booleans only), as code → declaring module. */
+export function declaredSurfaceFlags(
+  manifests: readonly SurfaceFlagManifestSource[],
+): ReadonlyMap<string, string> {
+  const declared = new Map<string, string>();
+  for (const manifest of manifests) {
+    for (const setting of manifest.settings?.settings ?? []) {
+      if (setting.surfaceFlag === true && setting.valueType === 'boolean') declared.set(setting.code, manifest.id);
+    }
+  }
+  return declared;
+}
+
+/**
+ * Does `condition` hold under `flags`? The flag's value is compared with `equals`; a flag `flags`
+ * does not carry — or no `flags` at all — reads as {@link SURFACE_FLAG_DEFAULT}. `flags` is the
+ * record the presence payload carries or a reader of it. The one predicate: the palette's server
+ * filter (`admin_actions`) and the admin's `useSurfaceVisibility` both call it.
+ */
+export function surfaceConditionHolds(
+  condition: SurfaceSettingCondition | null | undefined,
+  flags: Readonly<SurfaceFlags> | ((code: string) => boolean | undefined) | null | undefined,
+): boolean {
+  if (condition == null) return true;
+  return surfaceFlagValue(condition.code, flags) === condition.equals;
+}
+
+function surfaceFlagValue(
+  code: string,
+  flags: Readonly<SurfaceFlags> | ((code: string) => boolean | undefined) | null | undefined,
+): boolean {
+  if (flags == null) return SURFACE_FLAG_DEFAULT;
+  if (typeof flags === 'function') return flags(code) ?? SURFACE_FLAG_DEFAULT;
+  return Object.prototype.hasOwnProperty.call(flags, code) ? (flags[code] ?? SURFACE_FLAG_DEFAULT) : SURFACE_FLAG_DEFAULT;
+}
+
+/**
+ * The declared surface flags' current global values, read per call — the same reading the
+ * module-presence payload serves the admin (`specs/209-quote-led-crm/` R-11). Registered by
+ * `_lifecycle`. A flag whose read failed is left out (logged by the provider), so a condition
+ * on it is judged by the flag's declared default.
+ *
+ * Container name: `surfaceFlagsReadPort`. Owner: `_lifecycle`.
+ */
+export interface SurfaceFlagsReadPort {
+  read(): Promise<SurfaceFlags>;
+}
+
+/** One `whenSetting` written somewhere, and where — for the refusal's message. */
+export interface SurfaceConditionUse {
+  readonly code: string;
+  /** Who wrote it: `<module> <surface kind> <id or route>`, or `<file>:<line>`. */
+  readonly site: string;
+}
+
+export interface WhenSettingRefusal {
+  readonly kind: 'whenSetting-undeclared';
+  readonly code: string;
+  readonly site: string;
+  readonly message: string;
+}
+
+/**
+ * Refuse a `whenSetting` naming a setting no manifest declares `surfaceFlag: true`. The payload
+ * never carries such a flag, so the condition would be judged by the default for ever — the
+ * surface always shown or never, whatever the setting says, silently; the composition refuses
+ * it instead.
+ */
+export function refuseUndeclaredWhenSettings(
+  uses: readonly SurfaceConditionUse[],
+  declared: ReadonlySet<string> | ReadonlyMap<string, string>,
+): WhenSettingRefusal[] {
+  return uses
+    .filter((use) => !declared.has(use.code))
+    .map((use) => ({
+      kind: 'whenSetting-undeclared' as const,
+      code: use.code,
+      site: use.site,
+      message:
+        `${use.site} is conditioned on the setting '${use.code}', which no module declares as a ` +
+        'boolean with surfaceFlag: true; the payload never carries it, so the surface would follow its default ' +
+        "(false) for ever. Declare the flag in " +
+        "the owning module's settings manifest, or remove the condition.",
+    }));
+}
 
 /**
  * Identity-with-validation helper for module authors. Modules export a single
@@ -271,6 +504,15 @@ export const SettingDtoSchema = z.object({
    * picker by this. Null/absent for every other value type.
    */
   configurationType: z.string().nullish(),
+  /**
+   * `specs/208-quote-line-editing/` (Q-11, Q-17) — for a reference setting (a
+   * `string` or `string_list` whose manifest declares it), the source its keys
+   * name (e.g. `'catalog.attribute'`); the admin mounts the
+   * `settings.setting.input` zone with it. Null/absent for every other setting.
+   */
+  referenceSource: z.string().nullish(),
+  /** For a reference setting, the narrowing its source's control applies. Null/absent otherwise. */
+  referenceFilter: z.string().nullish(),
   /**
    * `true` for a `string` setting its manifest declares `multiline`: the admin
    * renders a multi-line field and preserves line breaks. Absent or `false`

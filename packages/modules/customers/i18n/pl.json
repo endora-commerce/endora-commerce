@@ -51,6 +51,7 @@
   "detail.action.passwordReset": "Zresetuj hasło",
   "detail.action.resetMfa": "Resetuj weryfikację dwuetapową",
   "detail.action.impersonate": "Zaloguj jako klient",
+  "detail.impersonate.restricted.hint": "Ograniczona widoczność produktów: ta rola nie może logować się jako klient.",
   "detail.action.restore": "Przywróć",
   "detail.action.delete": "Usuń",
   "detail.impersonate.title": "Zalogować jako {name}?",

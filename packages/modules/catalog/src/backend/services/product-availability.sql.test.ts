@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availabilityCondition, audienceCaseSql } from './product-availability.sql.js';
+import { availabilityCondition, audienceCaseSql, ruleExcludedAvailabilityCondition } from './product-availability.sql.js';
 
 /**
  * Feature 163 (T032) — the shape of `availabilityCondition`: a description with
@@ -88,5 +88,39 @@ describe('audienceCaseSql', () => {
         "when v = 'logged_in_only' then true else true end)",
     );
     expect(params).toEqual([JSON.stringify([ORG])]);
+  });
+});
+
+/**
+ * Spec 202 T091a (FR-090, FR-091; owner H2 A, N1) — the condition a product the website rule leaves
+ * out is re-judged by: no membership clause, the channel cell's status over the global one, and no
+ * channel × language row. Its meaning against Postgres is
+ * `availability-admit-rule-excluded.contract.test.ts` [PG].
+ */
+describe('ruleExcludedAvailabilityCondition', () => {
+  const scope = {
+    channelId: CHANNEL,
+    languageCode: 'de-DE',
+    channelLanguages: ['pl-PL', 'de-DE'],
+    audience: { organizationId: ORG, authenticated: true },
+    now: NOW,
+  };
+
+  it('binds channel, now, now, then the audience — no membership and no language', () => {
+    const condition = ruleExcludedAvailabilityCondition(scope);
+    const sql = condition.sql('p');
+    expect(condition.params).toEqual([CHANNEL, NOW.toISOString(), NOW.toISOString(), JSON.stringify([ORG])]);
+    expect(placeholders(sql)).toBe(condition.params.length);
+    expect(sql).toContain('p.deleted_at is null and p.archived_at is null');
+    expect(sql).toContain("coalesce(c.status, ap.status) = 'active'");
+    expect(sql).not.toContain('product_channel_language_scopes');
+    expect(sql).not.toContain('sales_channel_products');
+    expect(sql).not.toContain('de-DE');
+  });
+
+  it('a language the channel does not offer still matches nothing', () => {
+    const condition = ruleExcludedAvailabilityCondition({ ...scope, languageCode: 'fr-FR' });
+    expect(condition.sql('p')).toBe('false');
+    expect(condition.params).toEqual([]);
   });
 });

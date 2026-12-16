@@ -454,11 +454,25 @@ describe('extensions on the edit go to projects.project.update alone (`specs/193
     expect(entry?.['stateAfter']).toMatchObject({ extensions: { [HOOK_MODULE]: { changedFields: ['x_acme_erp_erp_code'] } } });
   });
 
-  it('an empty envelope runs the update too, and advances the version', async () => {
+  it('an empty envelope runs the update but does not advance the version when core fields are unchanged', async () => {
     const { recording, hooks } = onEveryAction();
     const h = harness(hooks);
     await asAdmin(() => h.projects.update(PROJECT_ID, { version: 3, extensions: {} }, 'en'));
     expect(recording.calls.map((call) => call.action)).toEqual(['projects.project.update']);
+    expect(h.w.project.version).toBe(3);
+  });
+
+  it('an empty envelope still advances the version when a core field changes', async () => {
+    const { recording, hooks } = onEveryAction();
+    const h = harness(hooks);
+    const title = `${SENTINEL}RENAMED`;
+
+    await asAdmin(() => h.projects.update(PROJECT_ID, { version: 3, title, extensions: {} }, 'en'));
+
+    expect(recording.calls.map((call) => [call.action, call.data])).toEqual([
+      ['projects.project.update', { projectId: PROJECT_ID, changedFields: ['title'] }],
+    ]);
+    expect(h.w.project.title).toBe(title);
     expect(h.w.project.version).toBe(4);
   });
 

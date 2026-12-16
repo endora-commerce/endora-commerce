@@ -13,11 +13,8 @@ import type {
   AuthSessionPort,
   MfaLoginPort,
 } from '@endora-commerce/contracts';
-import {
-  hashPassword,
-  verifyPassword,
-  type AuditPort,
-} from '@endora-commerce/platform/kernel';
+import type { Command, CommandBus, CommandContext } from '@endora-commerce/platform/commands';
+import { hashPassword, verifyPassword } from '@endora-commerce/platform/kernel';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AdminUser } from '../entities/admin-user.entity.js';
 import { AdminUserService, type AdminActorAuthority } from './admin-user-service.js';
@@ -90,18 +87,41 @@ function serviceOver(existing: AdminUser): Harness {
       steps.push(`revoke:${adminUserId}:except=${options?.exceptSessionId ?? 'none'}`);
     },
   } as unknown as AuthSessionPort;
-  const auditLog = {
-    recordWithin: (_em: EntityManager, input: AuditRecord) => {
-      audit.push(input);
+  // Records what the Command Bus would: one entry per Command, a child's included.
+  const commandBus: Pick<CommandBus, 'run'> = {
+    run: async function run<T>(command: Command<T>): Promise<T> {
+      const ctx: CommandContext = {
+        em,
+        actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'admin' },
+        run,
+      };
+      const outcome = await command.run(ctx);
+      if (!outcome.skipAudit) {
+        audit.push({
+          action: command.action,
+          objectId: command.objectId,
+          stateBefore: outcome.before ?? null,
+          stateAfter: outcome.after ?? null,
+        });
+      }
+      return outcome.result;
     },
-  } as unknown as AuditPort;
+  };
   const mfa = {
     invalidatePending: async (subject: { subjectType: string; subjectId: string }) => {
       steps.push(`mfa:${subject.subjectType}:${subject.subjectId}`);
     },
   } as unknown as MfaLoginPort;
   return {
-    service: new AdminUserService(() => em, {} as AdminRolePort, sessions, auditLog, () => mfa),
+    service: new AdminUserService(
+      () => em,
+      {} as AdminRolePort,
+      sessions,
+      () => mfa,
+      undefined,
+      undefined,
+      commandBus,
+    ),
     flushes: () => flushes,
     steps,
     audit,
@@ -172,7 +192,9 @@ describe('AdminUserService.updateSelf', () => {
     expect(existing.lastName).toBe('King');
     expect(await verifyPassword(existing.passwordHash, NEXT)).toBe(true);
     expect(await verifyPassword(existing.passwordHash, CURRENT)).toBe(false);
-    expect(flushes()).toBe(1);
+    // The password change runs as the update's child: two Commands, each
+    // flushing on the one transaction the bus opens.
+    expect(flushes()).toBe(2);
   });
 
   it('ignores a current password sent without a new one', async () => {
@@ -237,7 +259,7 @@ describe('AdminUserService.updateSelf', () => {
     } as unknown as AuthSessionPort;
     const em = { findOne: async () => existing, flush: async () => {} } as unknown as EntityManager;
     // `mfa` absent: the accessor answers nothing, and nothing is asked.
-    const service = new AdminUserService(() => em, {} as AdminRolePort, sessions, undefined, () => undefined);
+    const service = new AdminUserService(() => em, {} as AdminRolePort, sessions, () => undefined);
     await service.updateSelf('00000000-0000-4000-8000-781000000005', { password: NEXT, currentPassword: CURRENT }, ctx());
     expect(await verifyPassword(existing.passwordHash, NEXT)).toBe(true);
   });

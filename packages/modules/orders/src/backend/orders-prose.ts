@@ -1,4 +1,4 @@
-import type { SupportedLanguage, TranslateOptions } from '@endora-commerce/contracts';
+import type { TranslateOptions, TranslationLanguage } from '@endora-commerce/contracts';
 
 /**
  * The prose this module's backend composes for a reader whose language it
@@ -34,7 +34,7 @@ export type ProseParams = Record<string, string | number>;
  */
 export type OrdersTranslate = (
   key: string,
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   params?: ProseParams,
   options?: TranslateOptions,
 ) => Promise<string>;
@@ -47,7 +47,7 @@ export type OrdersTranslate = (
 export async function ordersProseTable<K extends OrdersProseKey>(
   translate: OrdersTranslate | undefined,
   keys: readonly K[],
-  language: SupportedLanguage,
+  language: TranslationLanguage,
   options?: TranslateOptions,
 ): Promise<Record<K, string>> {
   // One at a time: every lookup is a read of `_i18n`'s bundle table, and a

@@ -1,0 +1,7 @@
+---
+"@endora-commerce/mod-quote-requests": patch
+---
+
+The buyer's draft edit, their answer to an offer and their conversion to a basket, and the operator's _Prepare customer basket_, run as Commands: `quote_request.patch_draft`, `quote_request.respond_to_revision`, `quote_request.convert_to_order` and `quote_request.prepare_customer_basket`. Each records exactly one audit-log entry through the Command Bus, with the actor it resolves from the request. The action names, the object and the recorded state are unchanged, and none of them is declared hookable. A customer's entry still names the customer and leaves the address and user agent empty; the operator's _Prepare customer basket_ entry now also carries the request's address and user agent, which it left empty until now.
+
+The draft edit and the answer still take the request's row at the version the buyer read and refuse with `409 VERSION_CONFLICT` when it moved; the answer, its two history entries and its notification records still commit with the entry, and the draft edit's revision and history entry are still recorded after it. A conversion and _Prepare customer basket_ write nothing on the request: the basket is seeded in `carts`, which commits it on its own, and the Command's transaction holds the entry. A refused write records nothing, as before. `RfqService` and `RfqAdminService` no longer take an audit writer, and the module no longer resolves `auditLogService`.

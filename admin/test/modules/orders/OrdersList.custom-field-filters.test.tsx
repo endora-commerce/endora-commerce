@@ -451,7 +451,7 @@ describe('OrdersList — custom-field filters', () => {
         await waitFor(() => expect(new URLSearchParams(currentSearch).get('cf.amount.max')).toBe('20'));
         await waitFor(() => expect(sentFilters().at(-1)).toEqual({ amount: { min: '1', max: '20' } }));
       } else {
-        fireEvent.change(screen.getByLabelText('Due: To'), { target: { value: '2026-02-28' } });
+        fireEvent.change(screen.getByLabelText('Due: To'), { target: { value: '02/28/2026' } });
         await waitFor(() => expect(new URLSearchParams(currentSearch).get('cf.due.to')).toBe('2026-02-28'));
         await waitFor(() => expect(sentFilters().at(-1)).toEqual({ due: { from: '2026-01-01', to: '2026-02-28' } }));
       }

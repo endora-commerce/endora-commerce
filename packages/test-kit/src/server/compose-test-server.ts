@@ -90,6 +90,7 @@ import {
   healthRoutePlugin,
   hookableActionsFrom,
   buyerSelfServiceActionsFrom,
+  keepNetworkDetailsObjectTypesFrom,
   buyerSelfServiceCallsFrom,
   moduleDependencyClosureFrom,
   platformLogger,
@@ -518,6 +519,8 @@ export async function composeTestServer(
       middleware: commandMiddlewareRegistry,
       erasureGrants: erasureGrantRegistry,
       buyerSelfServiceGrants: buyerSelfServiceGrantRegistry,
+      // Issue #2574 — as `composeApp` passes it.
+      keepNetworkDetailsObjectTypes: keepNetworkDetailsObjectTypesFrom(manifests),
     });
 
     // `specs/192-organization-merge/` — as `composeApp` builds it. A harness
@@ -545,6 +548,8 @@ export async function composeTestServer(
       redis,
       redisSubscriber,
       auditLogService,
+      // Spec 202 (R-10) — a governor of a switched-off module governs nothing (FR-073).
+      isModulePresent: (moduleId) => effectiveState.isPresent(moduleId),
     });
     const settings = composeSettingsKernel({
       emFactory: em,
@@ -728,6 +733,8 @@ export async function composeTestServer(
     composed.contribute({
       salesChannelsCache: salesChannels.cache,
       salesChannelBridgeRegistry: salesChannels.bridgeRegistry,
+      // The membership-governor contribution point: a register-only facade (TM-10); sealed after boot.
+      salesChannelMembershipGovernors: salesChannels.membershipGovernors.registrationPort(),
       salesChannelMembershipPort: salesChannels.membershipService,
       salesChannelResolutionPort: salesChannels.resolver,
       // The channel a **channel-scoped** settings read resolves against outside
@@ -780,6 +787,8 @@ export async function composeTestServer(
     // production composition root runs it (D-45). A boot hook may therefore
     // resolve anything. It is also what closes the contribution window.
     await composed.runBootHooks();
+    // Spec 202 (TM-10) — membership governors register from boot hooks only.
+    salesChannels.membershipGovernors.seal();
 
     const app = await buildServer({
       sessionCookieSecret: 'test-secret-do-not-use-in-production',

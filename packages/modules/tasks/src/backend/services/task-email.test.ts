@@ -1,20 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TransactionalEmailSendInput } from '@endora-commerce/contracts';
+import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { renderDirectives } from '@endora-commerce/email-components/directives/directive-engine';
 import { renderEmailHtml } from '@endora-commerce/email-components/render/render-email-html';
 import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
 import { TASK_DIGEST_DEFAULT } from '../email-templates/digest-defaults.js';
 import { TASK_REMINDER_DEFAULT } from '../email-templates/reminder-defaults.js';
-import { createTaskEmail, digestItem, dueWords, taskEmailLanguage, type TaskEmailDeps } from './task-email.js';
+import { createTaskEmail, dayWords, digestItem, dueWords, type TaskEmailDeps } from './task-email.js';
 
 describe('the Task e-mails (R-17, R-18)', () => {
-  it('writes Polish for a Polish preference and English for everything else', () => {
-    expect(taskEmailLanguage('pl')).toBe('pl-PL');
-    expect(taskEmailLanguage('pl-PL')).toBe('pl-PL');
-    for (const other of ['en', 'de', null, '']) expect(taskEmailLanguage(other)).toBe('en-US');
-  });
-
   it('says a due time in the Tasks time zone, and a date alone as a date', () => {
     expect(dueWords({ dueOn: '2032-03-10', dueAt: new Date('2032-03-10T09:30:00Z') }, 'en-US', 'Europe/Warsaw')).toContain('10:30');
     expect(dueWords({ dueOn: '2032-03-10', dueAt: null }, 'en-US', 'Europe/Warsaw')).toBe('March 10, 2032');
@@ -65,8 +60,8 @@ describe('the Task e-mails (R-17, R-18)', () => {
       tasks: [{ taskId: 't1', number: 'TSK-1', title: 'Measure', dueOn: '2032-03-10', dueAt: null }],
     });
     expect(sent.map((m) => [m.code, m.messageId, m.salesChannelId, m.language])).toEqual([
-      ['tasks_task_reminder', 'tasks_task_reminder:d1', null, 'pl-PL'],
-      ['tasks_daily_digest', 'tasks_daily_digest:a1:2032-03-10', null, 'pl-PL'],
+      ['tasks_task_reminder', 'tasks_task_reminder:d1', null, 'pl'],
+      ['tasks_daily_digest', 'tasks_daily_digest:a1:2032-03-10', null, 'pl'],
     ]);
   });
 
@@ -84,6 +79,100 @@ describe('the Task e-mails (R-17, R-18)', () => {
     await expect(failing.digest(input)).resolves.toEqual({ sent: false, reason: 'failed' });
     await expect(createTaskEmail({ sender: () => undefined, log }).digest(input)).resolves.toEqual({ sent: false, reason: 'no_sender' });
     await expect(failing.digest({ ...input, to: '' })).resolves.toEqual({ sent: false, reason: 'no_address' });
+  });
+});
+
+/**
+ * Issue #2457 — the reminder and the digest are written in the recipient's
+ * saved admin language whenever that language is enabled on the Languages
+ * screen, not only in English or Polish; no saved language, or one that is not
+ * enabled, is English. Dates and day words follow the same language.
+ */
+describe('the language of the Task e-mails', () => {
+  let unregister: (() => void) | undefined;
+  afterEach(() => {
+    unregister?.();
+    unregister = undefined;
+  });
+
+  const reminder = {
+    adminUserId: 'a1',
+    to: 'ann@example.test',
+    deliveryId: 'd1',
+    taskId: 't1',
+    number: 'TSK-1',
+    title: 'Measure',
+    dueOn: '2032-03-10',
+    dueAt: null,
+    timeZone: 'Europe/Warsaw',
+  };
+  const digest = {
+    adminUserId: 'a1',
+    to: 'ann@example.test',
+    date: '2032-03-10',
+    timeZone: 'Europe/Warsaw',
+    tasks: [{ taskId: 't1', number: 'TSK-1', title: 'Measure', dueOn: '2032-03-01', dueAt: null }],
+  };
+
+  function sending() {
+    const sent: TransactionalEmailSendInput[] = [];
+    const email = createTaskEmail({
+      sender: () => ({ send: async (input) => (sent.push(input), { status: 'sent' as const }) }),
+      log: vi.fn(),
+      adminBaseUrl: () => null,
+    });
+    return { email, sent };
+  }
+
+  const languagesFor = async (preferredLanguage: string | null): Promise<Array<string | undefined>> => {
+    const { email, sent } = sending();
+    await email.reminder({ ...reminder, preferredLanguage });
+    await email.digest({ ...digest, preferredLanguage });
+    return sent.map((message) => message.language);
+  };
+
+  it('is the admin language while it is enabled', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    expect(await languagesFor('de')).toEqual(['de', 'de']);
+    expect(await languagesFor('pl')).toEqual(['pl', 'pl']);
+  });
+
+  it('is English for a language that is not enabled, and for no saved language', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
+    expect(await languagesFor('de')).toEqual(['en', 'en']);
+    expect(await languagesFor(null)).toEqual(['en', 'en']);
+  });
+
+  it('words the due date, the digest day and each digest Task in German for a German admin', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    const { email, sent } = sending();
+    await email.reminder({ ...reminder, preferredLanguage: 'de' });
+    await email.digest({ ...digest, preferredLanguage: 'de' });
+    expect(sent[0]?.variables).toMatchObject({ task: { due: '10. März 2032' } });
+    expect(sent[1]?.variables).toMatchObject({
+      digest: { date: '10. März 2032', tasks: [{ due: '1. März 2032' }], taskList: 'TSK-1 Measure — 1. März 2032' },
+    });
+  });
+
+  it('two admins with different languages each get their own', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    const { email, sent } = sending();
+    await email.digest({ ...digest, adminUserId: 'a1', to: 'ann@example.test', preferredLanguage: 'de' });
+    await email.digest({ ...digest, adminUserId: 'a2', to: 'olek@example.test', preferredLanguage: 'pl' });
+    expect(sent.map((message) => [message.to, message.language, (message.variables['digest'] as { date: string }).date])).toEqual([
+      ['ann@example.test', 'de', '10. März 2032'],
+      ['olek@example.test', 'pl', '10 marca 2032'],
+    ]);
+  });
+
+  it('words a day in any language, English and Polish as by their regional tags', () => {
+    expect(dayWords('2032-03-10', 'de')).toBe('10. März 2032');
+    expect(dayWords('2032-03-10', 'en')).toBe(dayWords('2032-03-10', 'en-US'));
+    expect(dayWords('2032-03-10', 'pl')).toBe(dayWords('2032-03-10', 'pl-PL'));
+    const due = { dueOn: '2032-03-10', dueAt: new Date('2032-03-10T09:30:00Z') };
+    expect(dueWords(due, 'en', 'Europe/Warsaw')).toBe(dueWords(due, 'en-US', 'Europe/Warsaw'));
+    expect(dueWords(due, 'pl', 'Europe/Warsaw')).toBe(dueWords(due, 'pl-PL', 'Europe/Warsaw'));
+    expect(dueWords(due, 'de', 'Europe/Warsaw')).toBe('10. März 2032 um 10:30');
   });
 });
 

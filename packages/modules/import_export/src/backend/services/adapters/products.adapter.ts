@@ -183,6 +183,7 @@ export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
     exportPermission: 'catalog:read',
     importPermission: 'catalog:write',
     requiresProfile: true,
+    refusedToNarrowedProductScopes: true,
     exportHeader: EXPORT_HEADER,
     // Text cells carry the grammar's own formula guard, both ways (FR-118); values take none.
     guardsOwnCells: true,

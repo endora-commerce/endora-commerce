@@ -24,7 +24,8 @@ import { adminSession, modulePresence, withSession } from '../helpers/render-wit
  * of a tab the reader cannot see is ever imported. Each count is read once per
  * mount and per change of the zone props, aborted when it is superseded, and
  * shown as no count until it is a non-negative integer. `ready: false` skips
- * the loaders until the host flips it (#2285).
+ * every keyed read (forwards, availability probes and counts) until the host
+ * flips it (#2285).
  */
 
 const OPPORTUNITY = '00000000-0000-4000-8000-00000000a001';

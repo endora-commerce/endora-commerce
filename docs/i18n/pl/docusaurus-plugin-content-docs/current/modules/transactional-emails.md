@@ -21,9 +21,19 @@ logika biznesowa podstawia w chwili wysyłki.
   Przy starcie jest uzgadniana z tabelą `transactional_emails`; osierocone definicje (gdy moduł, do
   którego należały, odinstalowano) są usuwane.
 - **Treść (Content)** — dostosowanie wprowadzone przez administratora dla danego zakresu i języka,
-  przechowywane w `transactional_email_contents`. W chwili wysyłki treść jest ustalana w kolejności
-  **kanał → ustawienie globalne → wartość domyślna modułu**, z przejściem na domyślny język kanału.
-  Brak wiersza oznacza „użyj kolejnego poziomu”; **Reset** usuwa wiersz.
+  przechowywane w `transactional_email_contents`. Brak wiersza oznacza „użyj kolejnego poziomu”;
+  **Reset** usuwa wiersz. W chwili wysyłki **język ma pierwszeństwo przed zakresem**:
+  1. język odbiorcy w treści **kanału → ustawienia globalnego → wartości domyślnej modułu** —
+     najpierw dokładny znacznik (`de-AT`) we wszystkich trzech, potem dowolny znacznik tego samego
+     języka głównego (`de-DE`) we wszystkich trzech, więc globalny tekst `de-AT` ma pierwszeństwo
+     przed tekstem `de-DE` kanału. Ten krok jest pomijany, gdy ten język główny nie jest włączony
+     na ekranie Języki;
+  2. angielski w tych samych trzech w ten sam sposób, najpierw `en-US`;
+  3. pierwszy język e-maila, w ostateczności.
+
+  E-mail jest renderowany w języku treści, która została znaleziona, a nie w języku, o który
+  pytano. Odbiorca polski dostaje więc dostarczoną polską wartość domyślną przed globalnym
+  nadpisaniem angielskim; aby zmienić to, co czytają odbiorcy polscy, edytuj treść polską.
 - **Bloki i szablony (Blocks & Templates)** — fragmenty bezpieczne dla e-maili, do wielokrotnego
   użytku. Bloki są osadzane po `code` przez `EmailInsertBlock`. Szablony e-maili pozostają osobną
   listą w panelu administracyjnym (stosowanie i zapisywanie poza obszarem roboczym edytora);
@@ -54,7 +64,12 @@ Edytor e-maili transakcyjnych (i newslettera) korzysta ze wspólnego `EmailEdito
 - **Układ ekranu.** Edytor e-maila transakcyjnego korzysta z układu wspólnego dla wszystkich
   edytorów z Page Builderem (`PageBuilderEditorLayout` z `@endora-commerce/page-builder-admin`):
   obszar roboczy zajmuje pełną szerokość edytora, a w jednym wierszu nad nim znajdują się **Zakres**
-  (wszystkie kanały albo nadpisanie dla jednego kanału sprzedaży), **Język** i **Temat**. Inaczej niż
+  (wszystkie kanały albo nadpisanie dla jednego kanału sprzedaży), **Język** i **Temat**. Lista
+  **Język** oferuje własne języki e-maila i każdy język treści kanału sprzedaży, którego język jest
+  włączony na ekranie Języki, nazwane w języku administratora; zapis w innym języku jest odrzucany
+  z `422 VALIDATION_FAILED`, a odpowiedź ze szczegółami podaje oferowane języki jako
+  `editableLanguages`. Wariant regionalny bez własnej treści (`de-AT`) otwiera się z treścią swojego
+  języka głównego (`de-DE`), którą do czasu zapisu dostają też jego odbiorcy. Inaczej niż
   w edytorach CMS i bloga nie ma tu zwijanego panelu ustawień — te trzy pola mówią, która wiadomość
   jest w obszarze roboczym, albo są jej częścią, więc nigdy nie są ukrywane. Edytory bloku e-maila
   i szablonu e-maila korzystają z tego samego układu z samym polem **Język**.
@@ -152,8 +167,8 @@ kodzie, więc w środowiskach bez tego modułu zachowanie się nie zmienia.
 Moduł, który zachowuje też mechanizm zastępczy w kodzie, korzysta zamiast tego z portu
 `templateEmailPort`, którego `trySend` odpowiada `false` tylko wtedy, gdy dla danego kodu nie ma
 definicji. Przyjmuje te same `code`, `to`, `messageId` i `variables`, a opcjonalnie także kanał
-sprzedaży odbiorcy (`salesChannelId`) i jego język (`language`): wiadomość jest renderowana z treści
-tego kanału w tym języku. Brakujący albo usunięty kanał oznacza domyślny kanał systemu, a brakujący
+sprzedaży odbiorcy (`salesChannelId`) i jego język (`language`): wiadomość jest renderowana dla
+tego kanału w tym języku, w kolejności opisanej wyżej przy **Treści**. Brakujący albo usunięty kanał oznacza domyślny kanał systemu, a brakujący
 język — domyślny język kanału, więc wywołanie bez żadnego z nich dostaje domyślny kanał systemu w jego
 domyślnym języku. E-mail o ponownej dostępności przekazuje kanał i język zapisane w subskrypcji.
 
@@ -162,6 +177,16 @@ domyślnym języku. E-mail o ponownej dostępności przekazuje kanał i język z
 `POST /api/v1/admin/transactional-emails/{code}/preview` renderuje e-mail z zadeklarowanymi
 przykładowymi wartościami wszystkich zmiennych (i z ewentualną niezapisaną treścią roboczą), zwracając
 `{ subject, html, text }`. Panel administracyjny otwiera HTML w nowej karcie.
+
+Etykiety zamówienia — nagłówki kolumn podsumowania zamówienia, wiersze sum i NIP w adresie —
+pochodzą z komunikatów `core` na ekranie **Tłumaczenia**, w języku wiadomości, więc wiadomość po
+niemiecku pokazuje niemieckie etykiety, gdy niemiecki jest włączony i przetłumaczony. Wysłana
+wiadomość używa brzmienia ustawionego dla swojego kanału sprzedaży. **Podgląd e-maila** w edytorze
+i podpowiedź, którą blok zamówienia pokazuje na kanwie, używają edytowanego języka i wyłącznie
+brzmienia ustawionego dla wszystkich kanałów: brzmienie zmienione dla jednego kanału sprzedaży
+widać w wiadomościach wysłanych w tym kanale, a nie w podglądzie edytora. Dopóki te komunikaty się
+wczytują albo gdy nie da się ich odczytać, podgląd pokazuje wbudowane etykiety angielskie lub
+polskie.
 
 ## Wyłączanie e-maila
 

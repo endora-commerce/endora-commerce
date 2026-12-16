@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useFocusTrap } from '../components/hooks/useFocusTrap.js';
 import { useTranslation } from '../i18n/useTranslation.js';
@@ -121,6 +121,106 @@ function moveFor(event: KeyboardEvent, focused: CalendarDate, firstDay: number):
   }
 }
 
+/** A rectangle in viewport pixels, as `getBoundingClientRect` gives it. */
+export interface PlacementBox {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/**
+ * Where the calendar opens: under or over its field, and where along it.
+ *
+ * - `absolute` — in the field's own box; `left` is pixels from the field's left edge.
+ * - `fixed` — over the containers that would cut it off; `top` and `left` are viewport pixels.
+ */
+export type CalendarPlacement =
+  | { strategy: 'absolute'; vertical: 'below' | 'above'; left: number }
+  | { strategy: 'fixed'; vertical: 'below' | 'above'; top: number; left: number };
+
+/** The gap between the field and the panel, `mt-1` / `mb-1`. */
+const PLACEMENT_GAP = 4;
+
+/** Which side has room for `height`: under first, then over, then whichever has more. */
+function side(anchor: PlacementBox, height: number, bounds: PlacementBox): { vertical: 'below' | 'above'; fits: boolean } {
+  const below = bounds.bottom - anchor.bottom - PLACEMENT_GAP;
+  const above = anchor.top - bounds.top - PLACEMENT_GAP;
+  if (below >= height) return { vertical: 'below', fits: true };
+  if (above >= height) return { vertical: 'above', fits: true };
+  return { vertical: below >= above ? 'below' : 'above', fits: false };
+}
+
+/**
+ * Where the calendar fits (issue #1881, PR B). It is drawn inline, never portalled, so it
+ * stays inside a `ModalDialog`'s layer and trap — and so the containers around its field
+ * that clip (a dialog body, a record's tab panel with `overflow-hidden`, a table's
+ * scroller) can cut it off. `bounds` is the visible area those and the viewport leave;
+ * `viewport` is the viewport alone.
+ *
+ * 1. It opens `absolute` in the field's box, under the field or else over it, when either
+ *    fits inside `bounds`. Horizontally it starts at the field's left edge and is shifted
+ *    left just enough to end inside `bounds`, never past their left edge.
+ * 2. When neither does — a short panel that hides its overflow — it opens `fixed` against
+ *    the viewport instead, which no `overflow` of an ancestor clips: under or over the
+ *    field, wherever it fits on screen, kept inside the viewport's width.
+ * 3. A viewport too small for it either side keeps it `absolute`, on the side with more
+ *    room, where a scrolling container brings it into view.
+ */
+export function calendarPlacement(
+  anchor: PlacementBox,
+  panel: { width: number; height: number },
+  bounds: PlacementBox,
+  viewport: PlacementBox,
+): CalendarPlacement {
+  const inBounds = side(anchor, panel.height, bounds);
+  const onScreen = inBounds.fits ? inBounds : side(anchor, panel.height, viewport);
+  if (inBounds.fits || !onScreen.fits) {
+    const overflowRight = anchor.left + panel.width - bounds.right;
+    const shift = Math.max(0, Math.min(overflowRight, anchor.left - bounds.left));
+    return { strategy: 'absolute', vertical: inBounds.vertical, left: shift === 0 ? 0 : -shift };
+  }
+  const top =
+    onScreen.vertical === 'below' ? anchor.bottom + PLACEMENT_GAP : anchor.top - PLACEMENT_GAP - panel.height;
+  const left = Math.max(viewport.left, Math.min(anchor.left, viewport.right - panel.width));
+  return { strategy: 'fixed', vertical: onScreen.vertical, top, left };
+}
+
+function samePlacement(a: CalendarPlacement, b: CalendarPlacement): boolean {
+  if (a.strategy !== b.strategy || a.vertical !== b.vertical || a.left !== b.left) return false;
+  return a.strategy === 'absolute' || (b.strategy === 'fixed' && a.top === b.top);
+}
+
+/** The viewport, as a {@link PlacementBox}. */
+function viewportOf(element: HTMLElement): PlacementBox {
+  const view = element.ownerDocument.defaultView;
+  return {
+    top: 0,
+    left: 0,
+    bottom: view?.innerHeight ?? Number.POSITIVE_INFINITY,
+    right: view?.innerWidth ?? Number.POSITIVE_INFINITY,
+  };
+}
+
+/** The part of the viewport that the element's clipping ancestors leave visible. */
+function visibleBounds(element: HTMLElement): PlacementBox {
+  const view = element.ownerDocument.defaultView;
+  let bounds = viewportOf(element);
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const style = view?.getComputedStyle(node);
+    if (!style || (style.overflowX === 'visible' && style.overflowY === 'visible')) continue;
+    const rect = node.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) continue;
+    bounds = {
+      top: Math.max(bounds.top, rect.top),
+      left: Math.max(bounds.left, rect.left),
+      bottom: Math.min(bounds.bottom, rect.bottom),
+      right: Math.min(bounds.right, rect.right),
+    };
+  }
+  return bounds;
+}
+
 export interface DateCalendarProps {
   /** The dialog's id, which the trigger's `aria-controls` names. */
   id: string;
@@ -139,10 +239,12 @@ export interface DateCalendarProps {
  * modal dialog holding the month heading, the two month buttons and a `grid` of days.
  * Internal to the kit; a call site reaches it only through `DateInput`.
  *
- * It is drawn inline under the field, `absolute z-50` as the kit's other popovers, so
- * inside a `ModalDialog` it stays in that dialog's layer and focus trap (the overlay
- * rule in `ModalDialog`). Focus is held by the kit's `useFocusTrap`; Escape is answered
- * here with `preventDefault`, so an enclosing `ModalDialog` or `InlineEdit` stays open.
+ * It is drawn inline, `z-50` as the kit's other popovers, so inside a `ModalDialog` it stays
+ * in that dialog's layer and focus trap (the overlay rule in `ModalDialog`) — `absolute` under
+ * the field, or over it and shifted left, and `fixed` against the viewport where the
+ * containers that clip it leave no room either side (`calendarPlacement`, `data-placement`,
+ * `data-strategy`). Focus is held by the kit's `useFocusTrap`; Escape is answered here with
+ * `preventDefault`, so an enclosing `ModalDialog` or `InlineEdit` stays open.
  */
 export function DateCalendar(props: DateCalendarProps): ReactNode {
   const { language, selected, min, max, onPick, onClose, triggerRef } = props;
@@ -155,6 +257,56 @@ export function DateCalendar(props: DateCalendarProps): ReactNode {
   );
 
   const panel = useRef<HTMLDivElement | null>(null);
+  const [placement, setPlacement] = useState<CalendarPlacement>({ strategy: 'absolute', vertical: 'below', left: 0 });
+  // Measured before paint: open where the panel fits in the containers that clip it.
+  useLayoutEffect(() => {
+    const node = panel.current;
+    const field = node?.parentElement;
+    if (!node || !field) return;
+    let fixed = false;
+    const place = (): void => {
+      const size = node.getBoundingClientRect();
+      const next = calendarPlacement(
+        field.getBoundingClientRect(),
+        { width: size.width, height: size.height },
+        visibleBounds(field),
+        viewportOf(field),
+      );
+      fixed = next.strategy === 'fixed';
+      setPlacement((current) => (samePlacement(current, next) ? current : next));
+    };
+    place();
+    // Placed against the viewport, it follows its field when anything scrolls or resizes;
+    // placed in the field's box, it moves with it already.
+    const follow = (): void => {
+      if (fixed) place();
+    };
+    const view = field.ownerDocument.defaultView;
+    view?.addEventListener('scroll', follow, true);
+    view?.addEventListener('resize', follow);
+    return (): void => {
+      view?.removeEventListener('scroll', follow, true);
+      view?.removeEventListener('resize', follow);
+    };
+  }, []);
+  // `fixed` is relative to the viewport unless an ancestor is transformed: measure where the
+  // panel landed and take the difference off, once.
+  const [origin, setOrigin] = useState({ top: 0, left: 0 });
+  useLayoutEffect(() => {
+    const node = panel.current;
+    if (!node || placement.strategy !== 'fixed') return;
+    const rect = node.getBoundingClientRect();
+    const top = rect.top - placement.top;
+    const left = rect.left - placement.left;
+    if (Math.abs(top) > 0.5 || Math.abs(left) > 0.5) {
+      setOrigin((current) => ({ top: current.top + top, left: current.left + left }));
+    }
+  }, [placement, origin]);
+  // A scrolling container brings an `absolute` panel into view.
+  const absolute = placement.strategy === 'absolute';
+  useEffect(() => {
+    if (absolute) panel.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [absolute, placement.vertical]);
   const focusedCell = useRef<HTMLTableCellElement | null>(null);
   useFocusTrap(panel, true, { initialFocusRef: focusedCell, finalFocusRef: triggerRef });
 
@@ -226,7 +378,19 @@ export function DateCalendar(props: DateCalendarProps): ReactNode {
       role="dialog"
       aria-modal="true"
       aria-label={t('common.dateInput.calendar.open')}
-      className="absolute left-0 top-full z-50 mt-1 w-max rounded-md border bg-popover p-3 text-popover-foreground shadow-md"
+      data-placement={placement.vertical}
+      data-strategy={placement.strategy}
+      style={
+        placement.strategy === 'fixed'
+          ? { top: placement.top - origin.top, left: placement.left - origin.left }
+          : { left: placement.left }
+      }
+      className={cn(
+        'z-50 w-max rounded-md border bg-popover p-3 text-popover-foreground shadow-md',
+        placement.strategy === 'fixed'
+          ? 'fixed'
+          : ['absolute', placement.vertical === 'below' ? 'top-full mt-1' : 'bottom-full mb-1'],
+      )}
       onKeyDown={onPanelKeyDown}
     >
       <div className="mb-2 flex items-center justify-between gap-2">

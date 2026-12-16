@@ -4,6 +4,7 @@ import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import type {
   AdminI18nTranslatePort,
+  AdminProductVisibilityPort,
   Actor,
   AddressReadPort,
   AddressServicePort,
@@ -121,6 +122,7 @@ import { ADMIN_CREATED_ORDER_DEFAULT, ORDER_COMMENT_DEFAULT, REORDER_CREATED_DEF
 import { ordersPromptTools } from './prompt-tools.js';
 import { createOrderAdminSearchProvider } from './admin-search-provider.js';
 import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
+import { createOrderLineVisibility } from './services/admin-product-visibility.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { OrderConfirmationRenderers } from './email-templates/order-confirmation.js';
 import {
@@ -600,6 +602,16 @@ export function registerModule(ctx: ModuleContext): void {
                 params,
                 options,
               ),
+            // Issue #2457 — the order e-mail's totals and address labels are
+            // the `core` bundle's.
+            translateCore: (key, language, params, options) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
+                'core',
+                key,
+                language,
+                params,
+                options,
+              ),
             // Ports, every one of them read lazily: this registration is a
             // singleton and a gate may not be frozen inside one.
             cartWritePort: lazyPort<CartWritePort>(ctx, 'cartWritePort'),
@@ -713,6 +725,12 @@ export function registerModule(ctx: ModuleContext): void {
               ctx,
               'salesChannelMembershipPort',
             ),
+            // Spec 202 (T081) — `product_visibility_rules` is `degrades-without`: presence is
+            // decided here, in front of the port; absent, no order line is checked.
+            productVisibility: createOrderLineVisibility({
+              isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+              port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+            }),
             // Accessors, not values: read where the service uses them rather
             // than here, where this factory body runs once (feature 074) — and
             // each behind the presence probe its `degrades-without` declaration

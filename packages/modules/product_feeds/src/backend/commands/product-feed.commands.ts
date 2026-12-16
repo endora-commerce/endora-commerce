@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { LockMode } from '@mikro-orm/core';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { FeedRun } from '../entities/feed-run.entity.js';
 import { ProductFeed } from '../entities/product-feed.entity.js';
+import { storedSelectionOf, type ProductFeedSelectionWriteGuard } from '../product-visibility-refusal.js';
 import { issueFeedToken } from '../services/feed-token.service.js';
 import { encryptFeedToken } from '../services/token-secret-codec.js';
 
@@ -111,22 +113,48 @@ export function makeCreateFeedCommand(
   };
 }
 
+/**
+ * Spec 202 D32 (FR-110, TM-22; maintainer ruling 2026-12-15) — the restricted administrator's
+ * in-write selection check: `guard` (from the route's restriction read for this request) and `sent`,
+ * the parsed `PATCH` body whose selection fields it compares.
+ */
+export interface UpdateFeedSelectionCheck {
+  guard: ProductFeedSelectionWriteGuard;
+  sent: unknown;
+}
+
+/**
+ * With `selectionCheck` the row is read under a row lock (`SELECT … FOR UPDATE`, refreshed past the
+ * identity map) by `capture` — the first statement of the transaction — and again by `run`, which
+ * compares the sent selection fields with **that** row before assigning anything. Another
+ * administrator's edit that committed after the pre-handler's read is therefore compared against,
+ * and none can commit between the check and the flush. A change is the pre-handler's `403`, thrown
+ * inside the transaction: nothing written, no audit entry, no event. Without it (an unrestricted
+ * administrator, the module off, system scope) the command reads and writes exactly as before
+ * (SC-003).
+ */
 export function makeUpdateFeedCommand(
   feedId: string,
   patch: Partial<FeedWriteValues>,
+  selectionCheck?: UpdateFeedSelectionCheck,
 ): Command<ProductFeed> {
+  const load = (em: CommandContext['em']) =>
+    selectionCheck
+      ? em.findOne(ProductFeed, { id: feedId }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true })
+      : em.findOne(ProductFeed, { id: feedId });
   return {
     action: 'product_feeds.feed.update',
     objectType: 'product_feed',
     objectId: feedId,
     capture: async ({ em }) => {
-      const feed = await em.findOne(ProductFeed, { id: feedId });
+      const feed = await load(em);
       return feed ? auditState(feed) : null;
     },
     run: async ({ em }) => {
       if (!isUuidShape(feedId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product feed not found.');
-      const feed = await em.findOne(ProductFeed, { id: feedId });
+      const feed = await load(em);
       if (!feed) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product feed not found.');
+      selectionCheck?.guard.refuseChange(selectionCheck.sent, storedSelectionOf(feed));
       Object.assign(feed, patch);
       feed.version += 1;
       await em.persist(feed).flush();
