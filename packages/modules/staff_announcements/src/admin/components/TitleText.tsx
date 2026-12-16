@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 /**
- * An announcement's title inside a page heading. The heading is a flex row, so
+ * An announcement's title inside a page heading or its back link. Both are flex rows, so
  * a long word or address in an author's title would otherwise widen it past
  * the screen and push the status badge out of view.
  */

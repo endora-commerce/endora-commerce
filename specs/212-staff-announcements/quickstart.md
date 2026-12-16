@@ -65,7 +65,7 @@ gone from the bell but still listed and openable in *My announcements*.
 
 1. Withdraw the first announcement: it disappears from rep1's bell and list; the report is marked
    *Withdrawn — frozen*; reactivating rep2 does not change its figures.
-2. A published or withdrawn announcement offers no delete; `DELETE /api/v1/admin/staff-announcements/<id>`
+2. A published or withdrawn announcement offers no delete; `DELETE /api/v1/admin/staff-announcements/<id>?expectedVersion=<n>`
    answers 409.
 3. Delete a draft: it is gone.
 

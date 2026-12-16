@@ -125,7 +125,7 @@ export function StaffAnnouncementReportPage(): ReactNode {
 
   const announcement = report?.announcement;
   const back = announcement
-    ? { label: announcement.title, to: `${LIST_PATH}/${announcement.id}` }
+    ? { label: <TitleText>{announcement.title}</TitleText>, to: `${LIST_PATH}/${announcement.id}` }
     : { label: t('nav.manage.label'), to: LIST_PATH };
 
   if (failure?.kind === 'refused') {

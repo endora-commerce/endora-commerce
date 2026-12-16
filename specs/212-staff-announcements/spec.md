@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/212-staff-announcements`
 **Created**: 2026-12-14
-**Status**: Draft — clarify complete (2026-12-14)
+**Status**: Accepted with notes 2026-12-16 (product-owner, against `5aa314c490`); clarified, planned, analysed
 **Input**: A change of pricing policy or of an internal procedure has to reach every member of
 staff it concerns (for example every sales representative), and the manager who announced it has
 to know who has read it. Staff can already receive in-app notifications in the admin bell with a

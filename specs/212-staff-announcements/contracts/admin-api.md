@@ -11,7 +11,7 @@ Codes used below:
 | Code | HTTP | When |
 | --- | --- | --- |
 | `NOT_FOUND` | 404 | unknown id, a draft's report, a non-recipient on `/my-announcements/:id*`, a withdrawn announcement on `open` |
-| `VALIDATION_ERROR` | 400 | body/query fails the Zod schema |
+| `VALIDATION_FAILED` | 400 | body/query fails the Zod schema |
 | `STAFF_ANNOUNCEMENT_INCOMPLETE` | 422 | publish with empty title, body or audience, or a role that no longer exists; `details.fields: { title?, body?, audience? }` with reason tokens `required` / `role_missing` |
 | `STAFF_ANNOUNCEMENT_NOT_DRAFT` | 409 | update / delete / publish of a published or withdrawn announcement |
 | `STAFF_ANNOUNCEMENT_NOT_PUBLISHED` | 409 | withdraw of a draft or an already withdrawn announcement |

@@ -50,7 +50,7 @@ AGENTS.md's summary for the rest. Verdict: **PASS**, no violation to justify.*
 | IV YAGNI / deps | PASS | No new dependency; linkify is ~20 lines; no queue, no event, no published port. |
 | V/VI/VIII | PASS | TS everywhere; names per `check:naming`; English artefacts; Polish only in `pl.json` and the PL docs page. |
 | VII SEO | N/A | No storefront surface. |
-| IX UI reuse | PASS | admin-kit list page, table, confirm dialog, multi-combobox, switch, stat tiles. One net-new component, `AnnouncementBody` (plain text → paragraphs + safe links): admin-kit has no text-with-links renderer (`CommentThread` renders bodies as plain text; `ReferenceField`'s autolink is an editor option, not a reader), and a Markdown/HTML renderer would interpret markup the spec forbids (A-7). Kept module-local; promote to admin-kit when a second reader needs it. |
+| IX UI reuse | PASS | admin-kit list page, table, confirm dialog, multi-combobox, switch, stat tiles. One net-new component, `AnnouncementBody` (plain text → paragraphs + safe links): admin-kit has no text-with-links renderer (`CommentThread` renders bodies as plain text; `ReferenceField`'s autolink is an editor option, not a reader), and a Markdown/HTML renderer would interpret markup the spec forbids (A-7). Kept module-local; promote to admin-kit when a second reader needs it. After review, `useFocusFirstInvalid` moved from the `tasks` module to admin-kit, so both modules use one copy. |
 | X Queues | N/A | No long-running work (R-3 notes the threshold for moving delivery to a job). |
 | XI Tenancy (NN) | PASS | Platform-wide staff records, `@GlobalEntity()` like the bell (A-11, R-18). No "no-organization" path is created for tenant data. |
 | XII Channels (NN) | N/A | No channel-scoped content. |
