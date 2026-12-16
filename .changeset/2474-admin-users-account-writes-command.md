@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-admin-users": patch
+---
+
+A peer password reset, the deletion of an administrator account, an administrator's edit of their own account (`PATCH /api/v1/admin/me`) and `admin_users create` run again for an account that already exists each run as a Command. The account write and its audit-log entry commit together, and the entry names whoever was in scope: the operator, the administrator editing their own account, or no administrator for the command line. An entry an administrator caused now records the request's IP address and user agent, which these entries left empty until now. A self-service request that changes the name and the password still records both `admin_user.change_password` and `admin_user.update`, now in one transaction. The `admin_user.update` entry of a self-service edit records the account's state before the edit as well as after it, and the role it holds, as an operator's edit already did. The action names, the objects and the other recorded state are unchanged. `admin_users create` run again for an existing account now needs the system scope the CLI dispatcher opens around every module command.

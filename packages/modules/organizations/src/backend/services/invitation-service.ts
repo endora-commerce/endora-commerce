@@ -8,7 +8,7 @@ import {
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
   type EmailMailerPort,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Organization } from '../entities/organization.entity.js';
@@ -115,9 +115,10 @@ export interface InvitationServiceDeps {
   /**
    * The language the template e-mail is written in — the system-default sales
    * channel's, which is what `templateEmailPort` resolves (the invitee's own
-   * language is not known). Absent, English.
+   * language is not known), as an enabled translation language (issue #2457).
+   * Absent, English.
    */
-  readonly resolveEmailLanguage?: () => Promise<SupportedLanguage>;
+  readonly resolveEmailLanguage?: () => Promise<TranslationLanguage>;
   /**
    * The sales channel the invitation is for — the one its accept link is built
    * on, `currentSalesChannel()` by default — whose wording its role label uses
@@ -299,7 +300,7 @@ export class InvitationService {
   /** A role's label (FR-008): a predefined role's name in `language`, a custom role's own name. */
   private async roleLabel(
     role: Pick<OrganizationRole, 'kind' | 'name'>,
-    language: SupportedLanguage,
+    language: TranslationLanguage,
   ): Promise<string> {
     if (role.kind === 'custom') return role.name ?? '';
     const english = PREDEFINED_ROLE_ENGLISH_NAMES[role.kind];
@@ -310,7 +311,7 @@ export class InvitationService {
     return text === key || text === `organizations.${key}` ? english : text;
   }
 
-  private async emailLanguage(): Promise<SupportedLanguage> {
+  private async emailLanguage(): Promise<TranslationLanguage> {
     return this.deps.resolveEmailLanguage ? this.deps.resolveEmailLanguage() : 'en';
   }
 

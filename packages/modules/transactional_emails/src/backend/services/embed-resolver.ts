@@ -1,7 +1,10 @@
 /**
- * EmbedResolver — feature 047 (R4). Resolves email block/template embeds
- * referenced in a content tree to their single-language Puck trees, preferring
- * channel-scoped rows over global ones. Used by the send + preview render path.
+ * EmbedResolver — feature 047 (R4), issue #2457. Resolves email block/template
+ * embeds referenced in a content tree to their single-language Puck trees. A
+ * channel-scoped row and the global one are asked in the order the e-mail's own
+ * body is (`pickContentLanguage`): the reader's language across both, then
+ * English, then the e-mail's first language. Used by the send + preview render
+ * path.
  */
 
 import type { EntityManager } from '@mikro-orm/postgresql';
@@ -11,18 +14,37 @@ import { EmailBlock } from '../entities/email-block.entity.js';
 import { EmailTemplate } from '../entities/email-template.entity.js';
 import { EmailBlockSalesChannel } from '../entities/email-block-sales-channel.entity.js';
 import { EmailTemplateSalesChannel } from '../entities/email-template-sales-channel.entity.js';
+import { pickContentLanguage } from './content-language.js';
 
 export interface ResolvedEmbeds {
   blocks: Record<string, PuckDataTree>;
   templates: Record<string, PuckDataTree>;
 }
 
-function treeForLanguage(content: unknown, language: string, fallback?: string): PuckDataTree | null {
-  if (!content || typeof content !== 'object') return null;
+function treesOf(content: unknown): Record<string, PuckDataTree> {
+  if (!content || typeof content !== 'object') return {};
   const langs = (content as { languages?: Record<string, unknown> }).languages;
-  if (!langs) return null;
-  const tree = langs[language] ?? (fallback ? langs[fallback] : undefined);
-  return tree && typeof tree === 'object' ? (tree as PuckDataTree) : null;
+  if (!langs || typeof langs !== 'object') return {};
+  const out: Record<string, PuckDataTree> = {};
+  for (const [language, tree] of Object.entries(langs)) {
+    if (tree && typeof tree === 'object') out[language] = tree as PuckDataTree;
+  }
+  return out;
+}
+
+/** The tree of the first candidate row, in the e-mail body's language order. */
+function treeForLanguage(
+  candidates: ReadonlyArray<{ content: unknown }>,
+  language: string,
+  fallback?: string,
+): PuckDataTree | null {
+  const trees = candidates.map((candidate) => treesOf(candidate.content));
+  const picked = pickContentLanguage(
+    trees.map((byLanguage, index) => ({ scope: String(index), languages: Object.keys(byLanguage) })),
+    language,
+    fallback,
+  );
+  return picked ? (trees[Number(picked.scope)]?.[picked.language] ?? null) : null;
 }
 
 export class EmbedResolver {
@@ -37,42 +59,44 @@ export class EmbedResolver {
     const templates: Record<string, PuckDataTree> = {};
 
     for (const code of blockCodes) {
-      const block = await this.pickBlock(em, code, opts.salesChannelId);
-      if (block) {
-        const tree = treeForLanguage(block.content, opts.language, opts.fallbackLanguage);
-        if (tree) blocks[code] = tree;
-      }
+      const tree = treeForLanguage(await this.blocksFor(em, code, opts.salesChannelId), opts.language, opts.fallbackLanguage);
+      if (tree) blocks[code] = tree;
     }
     for (const code of templateCodes) {
-      const tpl = await this.pickTemplate(em, code, opts.salesChannelId);
-      if (tpl) {
-        const tree = treeForLanguage(tpl.content, opts.language, opts.fallbackLanguage);
-        if (tree) templates[code] = tree;
-      }
+      const tree = treeForLanguage(await this.templatesFor(em, code, opts.salesChannelId), opts.language, opts.fallbackLanguage);
+      if (tree) templates[code] = tree;
     }
     return { blocks, templates };
   }
 
-  private async pickBlock(em: EntityManager, code: string, salesChannelId: string | null): Promise<EmailBlock | null> {
+  /** The channel's block for the code, then the global one — each once. */
+  private async blocksFor(em: EntityManager, code: string, salesChannelId: string | null): Promise<EmailBlock[]> {
+    const out: EmailBlock[] = [];
     if (salesChannelId) {
       const bridge = await em.findOne(EmailBlockSalesChannel, { code, salesChannelId });
       if (bridge) {
         const scoped = await em.findOne(EmailBlock, { id: bridge.blockId });
-        if (scoped) return scoped;
+        if (scoped) out.push(scoped);
       }
     }
     // Global block: a block with no bridge rows. Resolve by code, prefer active.
-    return em.findOne(EmailBlock, { code, active: true });
+    const global = await em.findOne(EmailBlock, { code, active: true });
+    if (global && !out.some((block) => block.id === global.id)) out.push(global);
+    return out;
   }
 
-  private async pickTemplate(em: EntityManager, code: string, salesChannelId: string | null): Promise<EmailTemplate | null> {
+  /** The channel's layout for the code, then the global one — each once. */
+  private async templatesFor(em: EntityManager, code: string, salesChannelId: string | null): Promise<EmailTemplate[]> {
+    const out: EmailTemplate[] = [];
     if (salesChannelId) {
       const bridge = await em.findOne(EmailTemplateSalesChannel, { code, salesChannelId });
       if (bridge) {
         const scoped = await em.findOne(EmailTemplate, { id: bridge.templateId });
-        if (scoped) return scoped;
+        if (scoped) out.push(scoped);
       }
     }
-    return em.findOne(EmailTemplate, { code });
+    const global = await em.findOne(EmailTemplate, { code });
+    if (global && !out.some((template) => template.id === global.id)) out.push(global);
+    return out;
   }
 }

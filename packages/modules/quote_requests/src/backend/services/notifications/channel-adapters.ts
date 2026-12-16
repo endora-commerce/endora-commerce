@@ -17,7 +17,9 @@ import type {
   TranslateOptions,
 } from '@endora-commerce/contracts';
 import {
+  pickOperatorText,
   storefrontPagePathFor,
+  translationLanguageOf,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import {
@@ -276,16 +278,16 @@ export function operatorEmailLanguage(preferredLanguage: string | null): 'en-US'
   return primary === 'pl' ? 'pl-PL' : 'en-US';
 }
 
-/** A channel's name in `language`, falling back through its primary subtag and its default language. */
+/**
+ * A channel's name in the e-mail's `language`, in the operator-text order (issue
+ * #2457, `pickOperatorText`): the exact tag, then a name of the same primary
+ * language, then the name in the channel's default language, then the English
+ * name, then the code — never a name in a third language. A language that is not
+ * enabled is read as English, the language the e-mail's body is then sent in.
+ */
 function channelName(channel: Pick<SalesChannel, 'name' | 'defaultLanguage' | 'code'>, language: string): string {
-  const primary = language.split('-', 1)[0]?.toLowerCase();
-  return (
-    channel.name[language] ??
-    Object.entries(channel.name).find(([tag]) => tag.split('-', 1)[0]?.toLowerCase() === primary)?.[1] ??
-    channel.name[channel.defaultLanguage] ??
-    Object.values(channel.name)[0] ??
-    channel.code
-  );
+  const reader = messageLanguageOf(language) === translationLanguageOf(language) ? language : 'en';
+  return pickOperatorText(channel.name, reader, channel.name[channel.defaultLanguage]).trim() || channel.code;
 }
 
 export function createChannelAdapters(deps: ChannelAdapterDeps): Record<DeliveredChannel, ChannelAdapter> {
