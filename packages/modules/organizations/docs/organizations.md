@@ -619,8 +619,10 @@ setting. The bell polls every 30 s via
 The bell entry carries English text and the `notifications.newRegistration.*`
 keys of this module's bundle, so each administrator reads it in their own
 language. The e-mail goes through the `new_org_registration` template when
-one is defined; otherwise the module composes it itself, in the language of
-the system-default sales channel, from the same bundle.
+one is defined; otherwise the module composes it itself, from the same
+bundle, in the default language of the system-default sales channel while
+that language is enabled on the **Languages** screen, and in English
+otherwise.
 
 | Verb + Path | Purpose |
 | --- | --- |

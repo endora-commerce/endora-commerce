@@ -1456,8 +1456,9 @@ nie dodaje.
   sprzedaży zapytania (we wszystkich kanałach dla zapytania złożonego bez
   kanału). Zobacz stronę modułu *Powiadomienia klientów*.
 - **Push** — to samo zdanie, pod tytułem *Aktualizacja zapytania ofertowego*,
-  w domyślnym języku kanału sprzedaży zapytania (po polsku albo po angielsku;
-  po angielsku dla każdego innego języka); otwiera zapytanie. Wychodzi tylko
+  w domyślnym języku kanału sprzedaży zapytania (dowolnym języku włączonym
+  na ekranie *Języki*; po angielsku, gdy ten język nie jest włączony); otwiera
+  zapytanie. Wychodzi tylko
   wtedy, gdy w kanale są włączone powiadomienia push i powiadomienia o ofertach
   (*Notify on quote status changes*), kupujący nie wyłączył swojego wyboru
   *Quote updates* i ma urządzenie zarejestrowane w tym kanale. Zobacz stronę
@@ -1465,8 +1466,9 @@ nie dodaje.
 - **Wpis w dzwonku** — jeden wpis na administratora, z samym numerem zapytania,
   prowadzący do ekranu zapytania w panelu administracyjnym.
 - **E-mail do operatora** — tylko przy złożonym lub ponownie złożonym
-  zapytaniu, w języku panelu administracyjnego administratora (po polsku dla
-  polskiego, w pozostałych przypadkach po angielsku); podaje numer zapytania,
+  zapytaniu, w języku panelu administracyjnego administratora, o ile jest on
+  włączony na ekranie **Języki** (po angielsku, gdy nie jest albo gdy
+  administrator nie zapisał języka); podaje numer zapytania,
   organizację, kupującego, który działał, i liczbę pozycji. Gdy ustawiono
   `ADMIN_BASE_URL` (adres, pod którym działa panel administracyjny), e-mail ma
   przycisk **Otwórz zapytanie ofertowe**, prowadzący do ekranu zapytania w

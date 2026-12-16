@@ -75,13 +75,23 @@ export function isBranchMember(facts: { readonly relation: 'branch' | 'head_offi
   return facts.relation === 'branch' && facts.eligibility !== 'inactive';
 }
 
-/** The audit state: ids and the version — structure, never values (`specs/conventions/audit-state.md`). */
+/**
+ * The audit state: the payer by id and the version — structure, never values
+ * (`specs/conventions/audit-state.md`). The branch and the contact are the quote's own tenant
+ * anchor (§2), so a change of either is named in `changedFields`, never recorded by id. The
+ * payer is another record, named by id.
+ */
 function auditState(row: PartyRow, version: number): Record<string, unknown> {
+  return { payerOrganizationId: row.payerOrganizationId, version };
+}
+
+const PARTY_FIELDS = ['customerAccountId', 'organizationId', 'payerOrganizationId'] as const;
+
+/** The after-state of a party write: {@link auditState} and the sorted names of the parties that changed. */
+function auditStateAfter(before: PartyRow, after: PartyRow, version: number): Record<string, unknown> {
   return {
-    organizationId: row.organizationId,
-    customerAccountId: row.customerAccountId,
-    payerOrganizationId: row.payerOrganizationId,
-    version,
+    ...auditState(after, version),
+    changedFields: PARTY_FIELDS.filter((field) => before[field] !== after[field]),
   };
 }
 
@@ -219,7 +229,7 @@ export function makeChangeQuoteRequestPartiesCommand(
       if (payload['branch'] !== undefined) changed.push('branch');
       if (payload['payer'] !== undefined) changed.push('payer');
       if (changed.length > 0) announced = partiesChanged(quote.id, quote.organizationId, row.organizationId, changed);
-      const after = auditState(partyRow(quote), quote.version);
+      const after = auditStateAfter(row, partyRow(quote), quote.version);
       return {
         result: quote,
         before,
@@ -282,7 +292,8 @@ export function makeFillQuoteRequestPartiesCommand(
       if (preset === null) return { result: nothing('several_payer_links'), skipAudit: true };
 
       await lockUnchangedRow(em, quote);
-      const before = auditState(partyRow(quote), quote.version);
+      const stored = partyRow(quote);
+      const before = auditState(stored, quote.version);
       quote.payerOrganizationId = preset;
       quote.version += 1;
       const revision = await deps.revisionService.byNumber(quote.id, quote.currentRevisionNumber);
@@ -301,7 +312,7 @@ export function makeFillQuoteRequestPartiesCommand(
       return {
         result: { quoteRequestId: quote.id, payerOrganizationId: preset, skipped: null },
         before,
-        after: auditState(partyRow(quote), quote.version),
+        after: auditStateAfter(stored, partyRow(quote), quote.version),
       };
     },
   };
