@@ -1,13 +1,13 @@
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type { AuditPort } from '../kernel/ports/audit.js';
-import { currentRequestMeta, currentRequestSession } from '../kernel/scope.js';
+import { currentRequestIdentifiesNobody, currentRequestMeta, currentRequestSession } from '../kernel/scope.js';
 import { refuseWriteInPolicyParticipant } from '../kernel/policies/frame.js';
 import { forkScopedEm } from '../tenancy/scoped-em.js';
 import { getTenantContext } from '../tenancy/tenant-context.js';
 import { HttpError } from '../http/error-envelope.js';
 import type { EventBus } from '../events/bus.js';
 import { COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
-import { recordsNetworkDetails, resolveCommandActor } from './actor.js';
+import { NO_KEPT_NETWORK_DETAILS, recordsNetworkDetails, resolveCommandActor } from './actor.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
 import { buyerSelfServiceUnbound, type BuyerSelfServiceGrant, type BuyerSelfServiceGrantRegistry } from './buyer-self-service-grant.js';
 import { erasureUnbound, type ErasureGrantRegistry } from './erasure-grant.js';
@@ -191,6 +191,15 @@ export interface CommandBusOptions {
    * claim: every `buyerSelfService` is refused.
    */
   buyerSelfServiceGrants?: BuyerSelfServiceGrantRegistry;
+  /**
+   * The audit object types whose entries keep the request's IP address and
+   * user agent when written in a request that identifies nobody, or outside
+   * one (issue #2574). Both composition roots pass the composed manifests'
+   * `keepNetworkDetailsObjectTypes` (`keepNetworkDetailsObjectTypesFrom`). A bus
+   * without it keeps them for no object type: every such entry leaves both
+   * columns empty.
+   */
+  keepNetworkDetailsObjectTypes?: ReadonlySet<string>;
 }
 
 /**
@@ -612,9 +621,16 @@ export class CommandBus {
     // hooks' alone — no owner state, only `{ extensions }`, names only.
     const anyNotes = [...(noted?.values() ?? [])].some((fields) => fields.size > 0);
     if (!skipAudit || anyNotes) {
-      // Issue #2502 — a customer-caused entry keeps the request id and
-      // neither the IP nor the user agent (`audit-state.md` §7).
-      const network = recordsNetworkDetails(actor, currentRequestSession());
+      // Issues #2502, #2574 — a customer-caused entry, and one written in a
+      // request that identifies nobody about an object type no composed module
+      // keeps, records the request id and neither the IP nor the user agent
+      // (`audit-state.md` §7).
+      const network = recordsNetworkDetails(
+        actor,
+        command.objectType,
+        this.options.keepNetworkDetailsObjectTypes ?? NO_KEPT_NETWORK_DETAILS,
+        { session: currentRequestSession(), identifiesNobody: currentRequestIdentifiesNobody() },
+      );
       this.audit.recordWithin(em, {
         action: command.action,
         objectType: command.objectType,

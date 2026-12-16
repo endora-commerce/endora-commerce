@@ -90,6 +90,7 @@ import {
   healthRoutePlugin,
   hookableActionsFrom,
   buyerSelfServiceActionsFrom,
+  keepNetworkDetailsObjectTypesFrom,
   buyerSelfServiceCallsFrom,
   moduleDependencyClosureFrom,
   platformLogger,
@@ -518,6 +519,8 @@ export async function composeTestServer(
       middleware: commandMiddlewareRegistry,
       erasureGrants: erasureGrantRegistry,
       buyerSelfServiceGrants: buyerSelfServiceGrantRegistry,
+      // Issue #2574 — as `composeApp` passes it.
+      keepNetworkDetailsObjectTypes: keepNetworkDetailsObjectTypesFrom(manifests),
     });
 
     // `specs/192-organization-merge/` — as `composeApp` builds it. A harness
