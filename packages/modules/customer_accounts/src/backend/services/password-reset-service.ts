@@ -1,6 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
-  ERROR_CODES,
   isUuidShape,
   normalizeEmailAddress,
   type AuthSessionPort,
@@ -8,16 +7,19 @@ import {
   type CustomerAuthenticationThrottlePort,
   type MfaLoginPort,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
 // Feature 075, Phase C — a pure function over its argument, so it lives in the
 // kernel rather than behind a gate that would answer 503 to "hash this string".
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { PasswordResetToken } from '../entities/password-reset-token.entity.js';
-import { recordAuditFromContext, type CommandBus } from '@endora-commerce/platform/commands';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import {
+  makeConfirmCustomerAccountPasswordResetCommand,
+  resetTokenRefusal,
+} from '../commands/customer-account-confirm-password-reset.command.js';
 import { makeRequestCustomerAccountPasswordResetCommand } from '../commands/customer-account-password-reset-request.command.js';
-import { retireResetTokens, withdrawCustomerCredentials } from './credential-withdrawal.js';
+import { withdrawCustomerCredentials } from './credential-withdrawal.js';
 import { CUSTOMER_THROTTLE_PROFILE } from './customer-authentication-throttle.js';
 import { hashResetToken, stageResetToken } from './reset-token.js';
 
@@ -40,10 +42,11 @@ import { hashResetToken, stageResetToken } from './reset-token.js';
  *     token and writes the one audit entry in a single transaction. It is
  *     counted in the same throttle, under the account's address, exactly as
  *     `requestReset` is.
- *   - confirm: validates token (one-shot, expiry), rehashes the new password,
- *     marks the token and every other outstanding token of the account
- *     consumed, then ends all of the account's sessions and withdraws the
- *     logins it had begun.
+ *   - confirm: validates token (one-shot, expiry) and rehashes the new
+ *     password, then runs the `customer_account.password_reset` Command
+ *     (issue #2474), which persists the hash and marks the token and every
+ *     other outstanding token of the account consumed; then ends all of the
+ *     account's sessions and withdraws the logins it had begun.
  */
 
 export class PasswordResetService {
@@ -56,7 +59,10 @@ export class PasswordResetService {
     private readonly getMfaLoginPort?: () => MfaLoginPort | undefined,
     /** The customer authentication throttle; reset requests are counted in it. */
     private readonly throttle?: CustomerAuthenticationThrottlePort,
-    /** Runs the operator's request by account id (`issueResetTokenForAccount`). */
+    /**
+     * Runs the operator's request by account id (`issueResetTokenForAccount`)
+     * and the confirmation (`confirmReset`) as Commands.
+     */
     private readonly commandBus?: CommandBus,
   ) {}
 
@@ -200,43 +206,31 @@ export class PasswordResetService {
     return { rawToken, customerAccountId: customer.id };
   }
 
+  /**
+   * Issue #2474 — the `customer_account.password_reset` Command. The token is
+   * checked and the new password hashed before the Command's transaction opens,
+   * so a refusal (400 `TOKEN_INVALID_OR_EXPIRED`) writes nothing and records
+   * nothing; the sessions and pending logins end after the commit.
+   */
   async confirmReset(rawToken: string, newPassword: string): Promise<void> {
+    const commandBus = this.commandBus;
+    if (!commandBus) throw new Error('PasswordResetService: confirmReset needs the Command Bus');
     const em = this.emFactory();
     const token = await em.findOne(PasswordResetToken, { tokenHash: hashResetToken(rawToken) });
     if (!token || token.consumedAt || token.expiresAt.getTime() <= Date.now()) {
-      throw new HttpError(
-        400,
-        ERROR_CODES.TOKEN_INVALID_OR_EXPIRED,
-        'Reset token is invalid or has expired.',
-      );
+      throw resetTokenRefusal();
     }
     const customer = await em.findOne(CustomerAccount, { id: token.customerAccountId });
-    if (!customer) {
-      throw new HttpError(
-        400,
-        ERROR_CODES.TOKEN_INVALID_OR_EXPIRED,
-        'Associated account no longer exists.',
-      );
-    }
-    customer.passwordHash = await hashPassword(newPassword);
-    // Issue #222 — the holder proved control of the address and chose the
-    // password themselves, so the account has one on record from here on. This
-    // is also the one route into that state for an account federated sign-in
-    // created: it never knew a current password to change.
-    customer.passwordSetAt = new Date();
-    token.consumedAt = new Date();
-    await retireResetTokens(em, customer.id);
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action: 'customer_account.password_reset',
-        objectType: 'customer_account',
-        objectId: customer.id,
-        stateBefore: null,
-        stateAfter: { via: 'reset_token' },
-      });
-    }
-    await em.flush();
-    // Whoever redeems a token holds no session, so there is none to keep.
+    if (!customer) throw resetTokenRefusal('Associated account no longer exists.');
+    const passwordHash = await hashPassword(newPassword);
+    await commandBus.run(
+      makeConfirmCustomerAccountPasswordResetCommand({
+        customerAccountId: customer.id,
+        tokenId: token.id,
+        passwordHash,
+      }),
+    );
+    // After the commit. Whoever redeems a token holds no session, so there is none to keep.
     await withdrawCustomerCredentials(this.sessions, this.getMfaLoginPort?.(), customer.id);
   }
 
