@@ -1,4 +1,4 @@
-import type { OpportunityEventRule } from '@endora-commerce/contracts';
+import type { OpportunityEventRule, TranslationLanguage } from '@endora-commerce/contracts';
 
 /**
  * The time rules of an Event on an Opportunity
@@ -97,8 +97,17 @@ export function allDayDateOf(startsAt: Date, timeZone: string): string {
   return localDateOf(startsAt, timeZone);
 }
 
-/** The languages a reminder is worded in — the two an Admin UI is drawn in. */
-export type EventWhenLanguage = 'en-US' | 'pl-PL';
+/**
+ * The language a reminder is worded in: any language an Admin UI is drawn in —
+ * a translation language (`en`, `pl`, `de`) or a tag `Intl` reads (`en-US`).
+ */
+export type EventWhenLanguage = TranslationLanguage;
+
+/** Whether `language` writes the time of day on a 24-hour clock. */
+function usesTwentyFourHourClock(language: EventWhenLanguage): boolean {
+  const cycle = new Intl.DateTimeFormat(language, { hour: 'numeric' }).resolvedOptions().hourCycle;
+  return cycle === 'h23' || cycle === 'h24';
+}
 
 /**
  * When an Event starts, in words that need no browser and in the language of
@@ -128,8 +137,9 @@ export function eventWhen(
   const time = plain(
     new Intl.DateTimeFormat(language, {
       timeZone,
-      // Midnight is 00:00 in Polish and 12:00 AM in English, never 0:00 or 24:00.
-      hour: language === 'pl-PL' ? '2-digit' : 'numeric',
+      // Midnight is 00:00 on a 24-hour clock (Polish, German) and 12:00 AM on
+      // a 12-hour one (English), never 0:00 or 24:00.
+      hour: usesTwentyFourHourClock(language) ? '2-digit' : 'numeric',
       minute: '2-digit',
     }).format(startsAt),
   );

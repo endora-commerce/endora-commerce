@@ -21,6 +21,12 @@ describe('crm manifest', () => {
     }
   });
 
+  it('declares quote-led mode, platform-wide and off by default (`specs/209-quote-led-crm/` FR-001)', () => {
+    const setting = manifest.settings?.settings.find((s) => s.code === 'crm.quote_led_mode');
+    expect(setting).toMatchObject({ groupCode: 'crm', valueType: 'boolean', defaultValue: false });
+    // `surfaceFlag: true` is asserted once Phase 9 adds the field to the manifest kit.
+  });
+
   it('declares what a board card shows, defaulting to the card as it was (User Story 19)', () => {
     const setting = manifest.settings?.settings.find((s) => s.code === 'crm.board_card_fields');
     expect(setting).toMatchObject({ groupCode: 'crm', valueType: 'json' });

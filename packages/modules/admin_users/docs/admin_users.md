@@ -181,6 +181,13 @@ Both password writes are recorded in the audit log as `admin_user.change_passwor
 carries the password or its hash. A self-service request that also changes the name records an
 `admin_user.update` entry beside it.
 
+Creating an account, editing it, setting its password and deleting it each run as a Command, so
+the audit entry is committed in the same transaction as the write and names whoever was in scope:
+the operator, the administrator editing their own account, or no administrator for
+`admin_users create`. A self-service request that changes the name and the password commits both
+entries together. An entry an administrator caused also records the request's IP address and user
+agent; the command-line restore records neither, as it runs outside any request.
+
 ## Repeated wrong passwords and codes are throttled
 
 A password or a second-factor code for an administrator account can be tried
@@ -482,6 +489,19 @@ transaction before the session is minted: a start that fails at either write
 leaves neither and signs nobody in. When the customer account is anonymised,
 its reasons are erased (`impersonation.reasons_erase`, recording how many). No
 screen shows a stored reason yet.
+
+**Restricted product visibility.** With the `product_visibility_rules` module on, an
+administrator whose role has limited product visibility cannot start an impersonation: the start
+answers `403 FORBIDDEN` with
+`details: { reason: "product_visibility_restricted", code: "product_visibility_restricted_impersonation_start" }`,
+after the `customers:impersonate` check and before the customer or organisation is looked up. The
+same refusal guards the `customers` module's start route, through `ImpersonationPort.assertMayStart`.
+An impersonation already running is not ended: it lasts until it is ended or expires, at most 30
+days from its start, and neither a role change nor signing out of the Admin UI ends it.
+Deactivating the administrator or resetting their password does. `GET /api/v1/admin/me` answers
+`productVisibilityRestricted: true` for such an administrator and leaves the field out otherwise,
+so the Admin UI can disable the actions the server refuses. With the module absent or off nobody is
+refused and the field is absent. The *Product visibility rules* page describes the rule.
 
 ## Entities
 

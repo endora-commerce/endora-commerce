@@ -246,7 +246,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const t = useTranslation('customers');
   const tCore = useTranslation('core');
   const adminLanguage = useTranslationContext().language;
-  const { hasPermission } = useAuth();
+  const { hasPermission, productVisibilityRestricted } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   // `specs/197-universal-record-tabs/` WP-6 (RT10 – RT12): the tabs other modules add, between
   // Profile and Activity. The kit has already applied both presence axes and the permission, and
@@ -709,8 +709,17 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                   {t('detail.action.resetMfa')}
                 </RowActionMenuItem>
               ) : null}
-              {/* Issue #1328 — asks for a reason first; no second start while this one is open. */}
-              {!c.deleted ? (
+              {/* Issue #1328 — asks for a reason first; no second start while this one is open.
+                  `specs/202-product-visibility-rules/` FR-102 — the server refuses a restricted
+                  administrator the start (FR-099), so the entry says why instead, in a short
+                  reason, and stays reachable with the arrow keys. `disabled` keeps its one meaning
+                  here: this screen's own session is already running. */}
+              {!c.deleted && productVisibilityRestricted ? (
+                <RowActionMenuItem disabledReason={t('detail.impersonate.restricted.hint')}>
+                  {t('detail.action.impersonate')}
+                </RowActionMenuItem>
+              ) : null}
+              {!c.deleted && !productVisibilityRestricted ? (
                 <RowActionMenuItem
                   disabled={impersonation.phase === 'active'}
                   onSelect={(): void => {

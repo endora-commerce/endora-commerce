@@ -198,7 +198,8 @@ export class ModuleLifecycleOrchestrator {
         moduleId,
       });
       // `installed` **and** unmarked — a row this orchestrator wrote itself, so
-      // there is nothing left to do.
+      // there is no migration to apply and no hook to run. What the manifest
+      // *drives* is still converged (issue #2566), see below.
       //
       // The marker is what narrows this, and the narrowing is the whole repair.
       // `reconcileExistingModules` converges `module_registrations` to the shipped
@@ -221,13 +222,46 @@ export class ModuleLifecycleOrchestrator {
       //
       // That is what makes `module:install --all` the command that **repairs** a
       // boot-first database rather than reporting it as already fine.
+      //
+      // Issue #2566 — the settings reconcile and the participant pass run here
+      // too, on every call. In an instance every core module is an installed
+      // package, and a package has exactly one settings author, `install`
+      // (D-157.6(b)): the boot reconcile excludes it. Returning before them made
+      // that author a one-shot, so a setting, a palette action or a translation
+      // bundle a later release added to an installed package's manifest was
+      // never written — `endora upgrade --finish` runs `module:install --all`,
+      // and the manifest `version` does not move between releases, so there was
+      // nothing to compare either. Both steps are idempotent (insert-and-update,
+      // never delete; upsert-and-prune), so on a converged database they change
+      // nothing. A `SettingCodeConflict` now fails this command with its message,
+      // which is the right place for it — the boot excludes packages so that the
+      // same conflict cannot abort a start.
+      //
+      // Migrations and the install hook stay first-install work, and the row is
+      // not touched: a failure here is reported without the install path's
+      // rollback, which would demote a module that is installed and serving.
+      // Whether a hook should re-run when its package is upgraded is a separate
+      // question, open on the issue.
       if (existing?.state === 'installed' && existing.bootConvergedAt == null) {
+        const participants = this.participantsOrRefuse('install', moduleId);
+        let settings: InstallResult['settings'];
+        try {
+          settings = await this.convergeManifestProjections(entry, participants);
+        } catch (err) {
+          const cause = err instanceof Error ? err.message : String(err);
+          throw new LifecycleError(
+            'install-failed',
+            `refreshing the settings and projections of installed module "${moduleId}" failed: ` +
+              `${cause}. The module stays installed.`,
+            { cause, revertedMigrations: [] },
+          );
+        }
         return {
           moduleId,
           version: existing.version,
           state: 'already-installed',
           appliedMigrations: [],
-          settings: { addedGroups: 0, addedSettings: 0, updatedGroups: 0, updatedSettings: 0 },
+          settings,
           hookDurationMs: 0,
           totalDurationMs: Date.now() - start,
         };
@@ -253,13 +287,7 @@ export class ModuleLifecycleOrchestrator {
         installedSet,
       );
       if (missing.length > 0) {
-        await this.deps.auditLog.record({
-          actorAdminUserId: null,
-          action: 'module.dependency_blocked',
-          objectType: 'module',
-          objectId: moduleId,
-          stateAfter: { command: 'install', conflicting: missing },
-        });
+        await this.recordDependencyBlocked(moduleId, { command: 'install', conflicting: missing });
         throw new LifecycleError(
           'missing-deps',
           `module "${moduleId}" missing dependencies: ${missing.join(', ')}`,
@@ -305,72 +333,12 @@ export class ModuleLifecycleOrchestrator {
           appliedMigrations = applied.map((m) => m.name);
         }
 
-        // 2. Settings — reuse feature 004's reconciler.
-        //
-        // The manifest's own declaration **plus** the visibility Setting its
-        // recent-activity eligibility implies (feature 080, T042j / D-163.1).
-        // One derivation with two callers, this and the boot reconcile: a
-        // package has only this one, since D-157.6(b) makes `install` its sole
-        // settings author, so a second copy of the merge would mean a packaged
-        // module's dashboard control existing on one path and not the other.
-        const settingsManifest = settingsManifestWithRecentActivity(
-          manifest,
-          entry.recentActivity,
-        );
-        if (settingsManifest) {
-          // Issue #700 — a `string` → `secret` upgrade encrypts the values it
-          // reclassifies, and drops their shared cache entries. A cache built
-          // here reaches Redis; another process's LRU ages out on its own TTL.
-          const reconciler = new ManifestReconciler(this.deps.em(), {
-            secretEncryptionKey: process.env['SETTINGS_SECRET_ENCRYPTION_KEY'] || undefined,
-            cache: new SettingsCache(this.deps.redis),
-            warn: (message) => this.log.warn(message),
-            info: (message) => this.log.info(message),
-          });
-          const result = await reconciler.apply([settingsManifest]);
-          const r = result.perModule[0];
-          if (r) {
-            settingsResult = {
-              addedGroups: r.addedGroups,
-              addedSettings: r.addedSettings,
-              updatedGroups: r.updatedGroups,
-              updatedSettings: r.updatedSettings,
-            };
-          }
-        }
-
-        // 2b. Every module that keeps a projection of the manifest set gets
-        // told, in one pass (feature 080, T036a / D-159). `_i18n` refreshes
-        // `translation_bundles` from `<modulePath>/<bundlesDir>/<lang>.json`
-        // and `admin_actions` upserts-and-prunes `module_actions` from
-        // `manifest.actions`; each decides for itself whether this manifest
-        // is one it projects, which is why the orchestrator no longer asks
-        // about `manifest.i18n`. A participant that throws aborts the install
-        // and reverts its migrations, which is what FR-016 rests on — an
-        // operator installing a module with an unreadable bundle is told while
-        // they can still choose not to install it.
-        //
-        // The `em` is **this operation's**: the two reconcilers accepted a
-        // transactional one and were called without it, so their rows landed
-        // on a fork made when the platform was composed rather than in the
-        // work the orchestrator is doing.
-        {
-          const participantEm = this.deps.em();
-          for (const { moduleId: owner, participant } of participants) {
-            await participant.onModuleInstalled({
-              moduleId: manifest.id,
-              manifest,
-              modulePath: dirname(entry.filePath),
-              em: participantEm,
-              log: taggedLogger(this.log, owner),
-              redis: this.deps.redis,
-              commandBus: this.deps.commandBus,
-              salesChannelResolutionPort: this.deps.salesChannelResolutionPort,
-              moduleEntries: this.lifecycleEntries(),
-              modulePresenceProbe: lifecyclePresenceProbe(moduleId, true),
-            });
-          }
-        }
+        // 2. Settings, and 2b. the participant pass. A participant that throws
+        //    aborts the install and reverts its migrations, which is what
+        //    FR-016 rests on — an operator installing a module with an
+        //    unreadable bundle is told while they can still choose not to
+        //    install it.
+        settingsResult = await this.convergeManifestProjections(entry, participants);
 
         // 3. Install hook — runs inside the same em context.
         if (entry.installHook) {
@@ -536,13 +504,7 @@ export class ModuleLifecycleOrchestrator {
       // Block on dependents (any state except uninstalled).
       const dependents = await this.installedDependentsOf(moduleId);
       if (dependents.length > 0) {
-        await this.deps.auditLog.record({
-          actorAdminUserId: null,
-          action: 'module.dependency_blocked',
-          objectType: 'module',
-          objectId: moduleId,
-          stateAfter: { command: 'uninstall', conflicting: dependents },
-        });
+        await this.recordDependencyBlocked(moduleId, { command: 'uninstall', conflicting: dependents });
         throw new LifecycleError(
           'dependents-block',
           `cannot uninstall "${moduleId}": other modules depend on it: ${dependents.join(', ')}`,
@@ -778,12 +740,9 @@ export class ModuleLifecycleOrchestrator {
       const cascaded: string[] = [];
       if (enabledDependents.length > 0) {
         if (!opts.cascade) {
-          await this.deps.auditLog.record({
-            actorAdminUserId: null,
-            action: 'module.dependency_blocked',
-            objectType: 'module',
-            objectId: moduleId,
-            stateAfter: { command: 'disable', conflicting: enabledDependents },
+          await this.recordDependencyBlocked(moduleId, {
+            command: 'disable',
+            conflicting: enabledDependents,
           });
           throw new LifecycleError(
             'dependents-block',
@@ -827,13 +786,7 @@ export class ModuleLifecycleOrchestrator {
         });
         if (strandedRows.length > 0) {
           const blocking = strandedRows.map((r) => r.moduleId).sort();
-          await this.deps.auditLog.record({
-            actorAdminUserId: null,
-            action: 'module.dependency_blocked',
-            objectType: 'module',
-            objectId: moduleId,
-            stateAfter: { command: 'disable', conflicting: blocking },
-          });
+          await this.recordDependencyBlocked(moduleId, { command: 'disable', conflicting: blocking });
           throw new LifecycleError(
             'dependents-block',
             `cannot disable "${moduleId}": these modules resolve a port it owns ` +
@@ -951,13 +904,7 @@ export class ModuleLifecycleOrchestrator {
     const closed = moduleDependencyCycles(graph).find((members) => members.includes(moduleId));
     if (!closed) return;
 
-    await this.deps.auditLog.record({
-      actorAdminUserId: null,
-      action: 'module.dependency_blocked',
-      objectType: 'module',
-      objectId: moduleId,
-      stateAfter: { command: 'install', cycle: closed },
-    });
+    await this.recordDependencyBlocked(moduleId, { command: 'install', cycle: closed });
     throw new LifecycleError(
       'manifest-cycle',
       `module "${moduleId}" cannot be installed: with it, the modules ` +
@@ -966,6 +913,27 @@ export class ModuleLifecycleOrchestrator {
         `no order at all. Fix the \`dependencies\` array in one of them.`,
       { moduleId, cycle: closed },
     );
+  }
+
+  /**
+   * The one `module.dependency_blocked` row of a refused install, uninstall or
+   * disable. Every caller has written nothing yet and throws its
+   * `LifecycleError` right after it, so the row is the refusal's whole record.
+   */
+  private async recordDependencyBlocked(
+    moduleId: string,
+    stateAfter:
+      | { command: 'install' | 'uninstall' | 'disable'; conflicting: string[] }
+      | { command: 'install'; cycle: string[] },
+  ): Promise<void> {
+    // command-coverage-ignore: a refused lifecycle operation changes no data; the refusal is recorded here, where the operation decides it, before it throws.
+    await this.deps.auditLog.record({
+      actorAdminUserId: null,
+      action: 'module.dependency_blocked',
+      objectType: 'module',
+      objectId: moduleId,
+      stateAfter,
+    });
   }
 
   private assertDeactivatable(moduleId: string): void {
@@ -1248,6 +1216,90 @@ export class ModuleLifecycleOrchestrator {
    * which is precisely the shape this task closed on the CLI side, so it is not
    * re-introduced here as a default.
    */
+  /**
+   * What a module's manifest drives outside its own tables: its settings, and
+   * the projections the lifecycle participants keep of the manifest set.
+   *
+   * Two callers, both in `install`: the first install of a module, and every
+   * later `install` of one that is already installed (issue #2566) — which is
+   * how a release's new settings reach an instance, whose modules are packages
+   * the boot reconcile deliberately leaves alone (D-157.6(b)). Both steps are
+   * idempotent, so the second caller changes nothing on a converged database.
+   */
+  private async convergeManifestProjections(
+    entry: NonNullable<ReturnType<OrchestratorDeps['registry']['modules']['get']>>,
+    participants: readonly LoadedLifecycleParticipant<EntityManager>[],
+  ): Promise<InstallResult['settings']> {
+    const manifest = entry.manifest;
+    let settings: InstallResult['settings'] = {
+      addedGroups: 0,
+      addedSettings: 0,
+      updatedGroups: 0,
+      updatedSettings: 0,
+    };
+
+    // Settings — reuse feature 004's reconciler.
+    //
+    // The manifest's own declaration **plus** the visibility Setting its
+    // recent-activity eligibility implies (feature 080, T042j / D-163.1).
+    // One derivation with two callers, this and the boot reconcile: a
+    // package has only this one, since D-157.6(b) makes `install` its sole
+    // settings author, so a second copy of the merge would mean a packaged
+    // module's dashboard control existing on one path and not the other.
+    const settingsManifest = settingsManifestWithRecentActivity(manifest, entry.recentActivity);
+    if (settingsManifest) {
+      // Issue #700 — a `string` → `secret` upgrade encrypts the values it
+      // reclassifies, and drops their shared cache entries. A cache built
+      // here reaches Redis; another process's LRU ages out on its own TTL.
+      const reconciler = new ManifestReconciler(this.deps.em(), {
+        secretEncryptionKey: process.env['SETTINGS_SECRET_ENCRYPTION_KEY'] || undefined,
+        cache: new SettingsCache(this.deps.redis),
+        warn: (message) => this.log.warn(message),
+        info: (message) => this.log.info(message),
+      });
+      const result = await reconciler.apply([settingsManifest]);
+      const r = result.perModule[0];
+      if (r) {
+        settings = {
+          addedGroups: r.addedGroups,
+          addedSettings: r.addedSettings,
+          updatedGroups: r.updatedGroups,
+          updatedSettings: r.updatedSettings,
+        };
+      }
+    }
+
+    // Every module that keeps a projection of the manifest set gets told, in
+    // one pass (feature 080, T036a / D-159). `_i18n` refreshes
+    // `translation_bundles` from `<modulePath>/<bundlesDir>/<lang>.json` and
+    // `admin_actions` upserts-and-prunes `module_actions` from
+    // `manifest.actions`; each decides for itself whether this manifest is one
+    // it projects, which is why the orchestrator does not ask about
+    // `manifest.i18n`.
+    //
+    // The `em` is **this operation's**: the two reconcilers accepted a
+    // transactional one and were called without it, so their rows landed on a
+    // fork made when the platform was composed rather than in the work the
+    // orchestrator is doing.
+    const participantEm = this.deps.em();
+    for (const { moduleId: owner, participant } of participants) {
+      await participant.onModuleInstalled({
+        moduleId: manifest.id,
+        manifest,
+        modulePath: dirname(entry.filePath),
+        em: participantEm,
+        log: taggedLogger(this.log, owner),
+        redis: this.deps.redis,
+        commandBus: this.deps.commandBus,
+        salesChannelResolutionPort: this.deps.salesChannelResolutionPort,
+        moduleEntries: this.lifecycleEntries(),
+        modulePresenceProbe: lifecyclePresenceProbe(manifest.id, true),
+      });
+    }
+
+    return settings;
+  }
+
   private participantsOrRefuse(
     operation: string,
     moduleId: string,

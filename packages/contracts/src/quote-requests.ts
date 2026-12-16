@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { TranslationLanguage } from './platform-language.js';
 import {
   addressSnapshotSchema,
+  canonicalUuidSchema,
   isoDateTimeSchema,
   OriginReferenceSchema,
   uuidSchema,
@@ -122,6 +123,16 @@ export const quoteRequestItemSchema = z.object({
   groupId: uuidSchema.nullable().default(null),
   /** Feature 159 — 0-based order within the line's section (its group, or the ungrouped lines). */
   position: z.number().int().nonnegative().default(0),
+  /**
+   * `specs/202-product-visibility-rules/` (FR-043, OQ-12) — **admin replies only**, and only to an
+   * administrator restricted to a visibility category: `true` when the line's product (or its
+   * variant) is visible to them only through a "≥ 0" condition at price 0, read live. It is the
+   * product fact whatever the line's agreed price; the screen shows the marker only while the line
+   * has no agreed price above 0. It never decides `QUOTE_INCOMPLETE` or the share. Absent
+   * otherwise — for an unrestricted administrator, with `product_visibility_rules` off, and in
+   * every customer reply.
+   */
+  noFixedPrice: z.literal(true).optional(),
 });
 export type QuoteRequestItem = z.infer<typeof quoteRequestItemSchema>;
 
@@ -1046,9 +1057,14 @@ export type ResubmitQuoteRequest = z.infer<typeof resubmitQuoteRequestSchema>;
 /** Spec 208 (FR-001) — the longest representative description of a line. */
 export const QUOTE_LINE_DESCRIPTION_MAX = 2000;
 
+/**
+ * Spec 202 — the operator's line ids are lower-cased at parse (`canonicalUuidSchema`): the write
+ * reads its products and stored lines by the database's lower-case id, and an id named in upper
+ * case answered 500.
+ */
 export const adminCreateQuoteRequestLineSchema = z.object({
-  productId: uuidSchema,
-  variantId: uuidSchema.optional(),
+  productId: canonicalUuidSchema,
+  variantId: canonicalUuidSchema.optional(),
   quantity: lineQuantitySchema,
   /**
    * `specs/192-quote-request-draft-share/` (FR-013) — absent or `null`: a line
@@ -1281,7 +1297,9 @@ export const RFQ_CREATED_BY_ADMIN_EVENT = 'rfq.created_by_admin.v1';
  *
  * `adminUserId` is the administrator who created it — `null` since issue #1824
  * when `quoteRequestCommandPort.create` ran with no administrator present (a
- * worker under `withSystemScope`).
+ * worker under `withSystemScope`, or an API key). Under an impersonation it is
+ * the real administrator; a customer context is refused before anything is
+ * created (spec 202 FR-095).
  */
 export interface RfqCreatedByAdminEventPayload {
   rfqId: string;
@@ -1290,10 +1308,11 @@ export interface RfqCreatedByAdminEventPayload {
   origin: OriginReference | null;
 }
 
+/** Spec 202 — every id lower-cased at parse, as on {@link adminCreateQuoteRequestLineSchema}. */
 export const adminPatchQuoteRequestLineSchema = z.object({
-  id: uuidSchema.optional(),
-  productId: uuidSchema,
-  variantId: uuidSchema.optional(),
+  id: canonicalUuidSchema.optional(),
+  productId: canonicalUuidSchema,
+  variantId: canonicalUuidSchema.optional(),
   quantity: lineQuantitySchema,
   agreedUnitPrice: fourDecimalUnitPrice(z.number().finite().nonnegative()).nullable().optional(),
   lineNote: z.string().max(2000).nullable().optional(),
@@ -1311,7 +1330,7 @@ export const adminPatchQuoteRequestLineSchema = z.object({
    * line it was split from keeps them. A value naming no line of this quote is
    * ignored — the line is a plain new line.
    */
-  splitFromId: uuidSchema.optional(),
+  splitFromId: canonicalUuidSchema.optional(),
 });
 export type AdminPatchQuoteRequestLine = z.infer<typeof adminPatchQuoteRequestLineSchema>;
 
@@ -1530,6 +1549,17 @@ export interface QuoteRequestRecord {
   payerOrganizationId: string | null;
   /** When the payer was fixed (the share, or the first operator response); `null` = still open. */
   payerFixedAt: Date | null;
+  /**
+   * `specs/209-quote-led-crm/` — when an operator shared this quote (192); `null` for a
+   * customer request or an unshared draft. Optional on the type so a test double still
+   * compiles; always filled by `quote_requests`.
+   */
+  sharedAt?: Date | null;
+  /**
+   * `specs/209-quote-led-crm/` — who cancelled it, from the cancellation's history entry;
+   * `null` while not cancelled. Optional on the type; always filled by `quote_requests`.
+   */
+  canceledBy?: 'customer' | 'admin' | null;
   /** The document currency (ISO 4217), decided at creation and never changed. */
   currency: string;
   version: number;
@@ -1706,6 +1736,21 @@ export interface QuoteRequestReadPort {
  * an operator shares the quote in the Admin UI, and only then is the customer
  * notified.
  *
+ * **Who may call it** (spec 202 FR-095, FR-096; D2, D3, P3). The caller is
+ * decided from the ambient actor as the **first** step of every method, before
+ * its input is parsed:
+ *
+ * | Ambient actor | Acts as | Product visibility line check |
+ * | --- | --- | --- |
+ * | administrator | that administrator | the administrator's scope |
+ * | administrator impersonating a customer | the real administrator | the real administrator's scope, never the customer's |
+ * | administrator context with no id | — | throws (never the system) |
+ * | API key, worker, other system context | the named system | none |
+ * | customer, not an impersonation | — | `403 FORBIDDEN`, no `details`, nothing read or written |
+ *
+ * The customer refusal is the port's own authorisation, not a visibility rule:
+ * it holds whatever the state of `product_visibility_rules`.
+ *
  * **Inputs and refusals are the admin route's.** Each input is the body the
  * route validates, parsed here with the same schema — an invalid one throws
  * the validation error the route answers `400 VALIDATION_FAILED` with — and
@@ -1748,6 +1793,11 @@ export interface QuoteRequestCommandPort {
    * `422 RFQ_SALES_CHANNEL_NOT_ALLOWED` (`no_channel`), so a server-side caller
    * names the channel. Emits `rfq.created_by_admin.v1`, whose `adminUserId` is
    * `null` when no administrator was present.
+   *
+   * Spec 202 — its lines are checked against the caller's product visibility
+   * category as the table above says: an administrator's (an impersonating
+   * one's real) scope, none for the system; a customer context is refused
+   * before anything else.
    *
    * The quote starts **unshared** (`sharedWithCustomer: false`, `expiresAt`
    * `null`): `expiresInDays`, else the `quote_requests.default_validity_days`
@@ -1908,6 +1958,16 @@ export interface CreateForCustomerOptions {
    * rule. In-process only, like `minimums`.
    */
   salesChannelId?: string;
+  /**
+   * `specs/202-product-visibility-rules/` FR-091 — the operator's clone of an order to a quote
+   * request (`orders`' `OrderCloneToQuoteService`): a line whose product is absent from the
+   * channel only because the channel's website rule leaves it out is accepted, judged as if it were
+   * on the channel (`ProductAvailabilityScope.admitRuleExcluded`). Reaches the create's
+   * availability read only. **Explicit, never derived** from `minimums: 'warn'` or from who is
+   * acting: the admin quick-order build creates with `minimums: 'warn'` and does not set it.
+   * In-process only: no HTTP body can carry it.
+   */
+  admitRuleExcluded?: true;
 }
 
 export interface RfqCustomerPort {
@@ -1986,6 +2046,91 @@ export const QUOTE_REQUEST_WEBHOOK_EVENT_SCHEMAS = {
   [QUOTE_REQUEST_WEBHOOK_EVENTS.CREATED]: RfqCreatedEventV1Schema,
   [QUOTE_REQUEST_WEBHOOK_EVENTS.EXPIRED]: RfqExpiredEventV1Schema,
 } as const;
+
+// ---------------------------------------------------------------------------
+// In-process quote events for quote-led CRM (`specs/209-quote-led-crm/`
+// contracts/events-and-ports.md §1, §1a)
+// ---------------------------------------------------------------------------
+//
+// Each is emitted through its Command's `event:` property, so the bus
+// dispatches it after the commit and drops it on rollback. None is offered to
+// outbound webhooks (FR-052): ids and dates only, and a consumer re-reads the
+// record through `quoteRequestReadPort`. Adding a field later is a reviewed
+// change; removing one is a `.v2` event.
+
+const quoteRequestDomainEventEnvelopeShape = {
+  eventId: z.string().min(1),
+  occurredAt: isoDateTimeSchema,
+};
+
+/** An operator shared an unshared quote (*Share*, *Create and share*). */
+export const RFQ_SHARED_EVENT = 'rfq.shared.v1' as const;
+
+/** Payload of `rfq.shared.v1`. */
+export const RfqSharedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    rfqId: uuidSchema,
+    organizationId: uuidSchema,
+    /** The sharing administrator; `null` only if a future system path shares. */
+    sharedByAdminUserId: uuidSchema.nullable(),
+    sharedAt: isoDateTimeSchema,
+    expiresAt: isoDateTimeSchema.nullable(),
+    currentRevisionNumber: z.number().int().min(1),
+  })
+  .strict();
+export type RfqSharedEvent = z.infer<typeof RfqSharedEventV1Schema>;
+
+/** The contact, the branch or the payer of a quote changed (`change_parties`, `fill_parties`). */
+export const RFQ_PARTIES_CHANGED_EVENT = 'rfq.parties_changed.v1' as const;
+
+/** Payload of `rfq.parties_changed.v1`. */
+export const RfqPartiesChangedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    rfqId: uuidSchema,
+    /** After the change. */
+    organizationId: uuidSchema,
+    /** Equal to `organizationId` when the branch did not change. */
+    previousOrganizationId: uuidSchema,
+    changed: z.array(z.enum(['contact', 'branch', 'payer'])).min(1),
+  })
+  .strict();
+export type RfqPartiesChangedEvent = z.infer<typeof RfqPartiesChangedEventV1Schema>;
+
+/** A quote's assigned operator changed (`quote_request.assign`, also as a child of a buyer create). */
+export const RFQ_ASSIGNED_EVENT = 'rfq.assigned.v1' as const;
+
+/** Payload of `rfq.assigned.v1`. */
+export const RfqAssignedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    rfqId: uuidSchema,
+    organizationId: uuidSchema,
+    assignedAdminUserId: uuidSchema.nullable(),
+    previousAdminUserId: uuidSchema.nullable(),
+  })
+  .strict();
+export type RfqAssignedEvent = z.infer<typeof RfqAssignedEventV1Schema>;
+
+/**
+ * A customer submitted a quote again (*Submit again*): a new request. `rfq.created.v1` is
+ * still not emitted for it.
+ */
+export const RFQ_RESUBMITTED_EVENT = 'rfq.resubmitted.v1' as const;
+
+/** Payload of `rfq.resubmitted.v1`. */
+export const RfqResubmittedEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    /** The new request. */
+    rfqId: uuidSchema,
+    /** The one submitted again from. */
+    sourceRfqId: uuidSchema,
+    organizationId: uuidSchema,
+  })
+  .strict();
+export type RfqResubmittedEvent = z.infer<typeof RfqResubmittedEventV1Schema>;
 
 // ---------------------------------------------------------------------------
 // Feature 153 — the quote PDF (`specs/153-quote-request-pdf-template/`)

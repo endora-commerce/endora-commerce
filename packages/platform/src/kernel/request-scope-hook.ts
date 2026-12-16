@@ -6,7 +6,7 @@ import {
   RequestTenantContextCell,
   type TenantContext,
 } from '../tenancy/tenant-context.js';
-import { enterPlatformScope } from './scope.js';
+import { enterPlatformScope, type RequestCaller } from './scope.js';
 import { refuseMergingTenantWrite } from '../tenancy/merge-freeze.js';
 import {
   markUnscopedRequestContext,
@@ -97,6 +97,8 @@ function requestMetaOf(request: FastifyRequest): RequestMeta {
  */
 interface RequestScopeBinding {
   readonly cell: RequestTenantContextCell;
+  /** Issue #2574 — updated with the context, read by the audit writers. */
+  readonly caller: RequestCaller;
   derivedFrom: unknown;
   readonly buildTenantContext: (request: FastifyRequest) => Promise<TenantContext>;
 }
@@ -126,6 +128,14 @@ function unscopedReasonOf(actor: unknown): UnscopedRequestReason | undefined {
     return 'unbound-api-key';
   }
   return undefined;
+}
+
+/**
+ * Whether the request's actor identifies nobody: no actor, or an anonymous
+ * one (issue #2574). An unbound API key identifies itself, so it is not one.
+ */
+function identifiesNobody(actor: unknown): boolean {
+  return unscopedReasonOf(actor) === 'unauthenticated';
 }
 
 /**
@@ -175,6 +185,7 @@ export async function scopeRequestToActor(request: FastifyRequest): Promise<void
   const tenant = await binding.buildTenantContext(request);
   markWhenUnscoped(request, tenant);
   binding.cell.current = tenant;
+  binding.caller.identifiesNobody = identifiesNobody(actor);
   binding.derivedFrom = actor;
   // `specs/192-organization-merge/` R-6 seam 1 — the actor is known now.
   refuseMergingTenantWrite(binding.cell.current, request.method);
@@ -203,8 +214,10 @@ export async function registerRequestScopeHook(
             }
             markWhenUnscoped(request, tenant);
             const cell = new RequestTenantContextCell(tenant);
+            const caller: RequestCaller = { identifiesNobody: identifiesNobody(derivedFrom) };
             bindings.set(request, {
               cell,
+              caller,
               derivedFrom,
               buildTenantContext: options.buildTenantContext,
             });
@@ -218,6 +231,7 @@ export async function registerRequestScopeHook(
               {
                 entryPoint: 'http',
                 requestMeta: requestMetaOf(request),
+                requestCaller: caller,
                 requestTenantCell: cell,
               },
             ).catch((err: unknown) => {

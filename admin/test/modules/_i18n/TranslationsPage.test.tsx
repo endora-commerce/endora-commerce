@@ -9,7 +9,7 @@ import {
   renderWithSession,
 } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
-import { CHANNEL_ID, LANGUAGES, OTHER_CHANNEL_ID, SUMMARY, messageEntry, messageRow, orphanRow, pluralRow } from './fixtures';
+import { CHANNEL_ID, LANGUAGES, OTHER_CHANNEL_ID, SUMMARY, messageEntry, messageRow, orphanRow, pluralEntry, pluralRow } from './fixtures';
 
 /**
  * Spec 206 WP-4 (#2420), T041 and T045 — Settings → Translations, the list:
@@ -111,6 +111,47 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     expect(screen.getAllByText('Overlay text').length).toBeGreaterThan(0);
     // The first request: the admin's language is English, so Polish is the language edited.
     expect(lastQuery()).toMatchObject({ surface: 'platform', scope: 'instance', languages: ['en', 'pl'] });
+  });
+
+  it('names the overlay module that wrote a text, and keeps the old wording when the id is absent', async () => {
+    const row = pluralRow();
+    row.overlayModuleIds = ['example_overlay', 'ovl_b'];
+    row.perLanguage = {
+      ...row.perLanguage,
+      pl: {
+        ...row.perLanguage.pl!,
+        inheritedFrom: { layer: 'overlay', language: 'pl', moduleId: 'example_overlay' },
+      },
+    };
+    listSpy.mockResolvedValue({ items: [row], total: 1, page: 1, pageSize: 25 });
+    const entry = pluralEntry();
+    entry.source = 'overlay';
+    entry.overlayModuleIds = ['example_overlay', 'ovl_b'];
+    entry.perLanguage = {
+      ...entry.perLanguage,
+      pl: {
+        ...entry.perLanguage.pl!,
+        inheritedFrom: { layer: 'overlay', language: 'pl', moduleId: 'example_overlay' },
+        chain: [
+          {
+            layer: 'overlay',
+            language: 'pl',
+            forms: entry.perLanguage.pl!.effective!,
+            moduleId: 'example_overlay',
+          },
+        ],
+      },
+    };
+    entrySpy.mockResolvedValue(entry);
+    renderPage();
+    expect(await screen.findByText('Overlay example_overlay')).toBeTruthy();
+    expect(screen.getByText('Overlay ovl_b')).toBeTruthy();
+    expect(screen.getByText('Overlay text example_overlay')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit minicart.item_count' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Overlay example_overlay')).toBeTruthy();
+    expect(within(dialog).getByText('Overlay ovl_b')).toBeTruthy();
+    expect(within(dialog).getByText('Overlay text example_overlay')).toBeTruthy();
   });
 
   it('searches by key and text (FR-021)', async () => {

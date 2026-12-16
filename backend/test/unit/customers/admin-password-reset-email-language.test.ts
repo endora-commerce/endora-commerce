@@ -43,7 +43,7 @@ function senderOverModuleDefaults(): {
   send: (input: TransactionalEmailSendInput) => Promise<TransactionalSendOutcome>;
 } {
   const resolver = new ContentResolver();
-  const em = { async findOne(): Promise<null> { return null; } } as unknown as EntityManager;
+  const em = { async find(): Promise<[]> { return []; } } as unknown as EntityManager;
   const sent: RenderedSend[] = [];
   return {
     sent,

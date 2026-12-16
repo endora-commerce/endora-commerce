@@ -23,6 +23,7 @@ import { localizePath } from '../lib/i18n/locale-path';
 import { blockPresenceOf } from '../lib/page-builder/presence';
 import { BlockRenderScope } from '../components/BlockRenderScope';
 import { siteUrl } from '../lib/seo/site-url';
+import { generatorMarker } from '../lib/generator-marker.mjs';
 import { StorefrontDocument } from '../lib/theme/StorefrontDocument';
 import { fetchDictionary } from '../lib/dictionary/client';
 import { DictionaryProvider } from '../lib/dictionary/DictionaryProvider';
@@ -136,6 +137,8 @@ async function readViewer(session: string): Promise<ViewerRead> {
  * naming the old origin after a move, with nothing to notice.
  *
  * The default title and description are in the page's language (issue #85).
+ * `generator` names the platform, with no version, unless the deployment
+ * switched the marker off (issue #2623).
  * During an outage the language comes from the request alone, as the layout's
  * bare-document branch takes it: every backend read would fail.
  */
@@ -149,6 +152,10 @@ export async function generateMetadata(): Promise<Metadata> {
     title: t('chrome.layout.title'),
     description: t('chrome.layout.description'),
     manifest: '/manifest.webmanifest',
+    // Read as a literal `process.env.<NAME>` so Next inlines the value the build
+    // saw, the one the `X-Powered-By` header was made from (issue #2623). Null
+    // when switched off, which Next renders as no tag at all.
+    generator: generatorMarker(process.env.STOREFRONT_GENERATOR_MARKER),
   };
 }
 

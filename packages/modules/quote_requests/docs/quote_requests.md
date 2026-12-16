@@ -1584,15 +1584,17 @@ role change after the change was saved adds nobody.
   sales channel only (on every channel for a request raised with none). See the
   *Customer notifications* module's page.
 - **Push** — the same sentence, under the title *Quote request update*, written
-  in the default language of the request's sales channel (Polish or English;
-  English for any other language), opening the request. It needs push switched
+  in the default language of the request's sales channel (any language enabled
+  on the *Languages* screen; English when that language is not enabled),
+  opening the request. It needs push switched
   on for the channel, quote pushes switched on (*Notify on quote status
   changes*), the buyer's own *Quote updates* choice left on, and a device the
   buyer subscribed on that channel. See the *PWA* module's page.
 - **Bell entry** — one entry per administrator, naming the request by number
   only, linking to the request's admin screen.
 - **Operator e-mail** — for a submitted or re-submitted request only, in the
-  administrator's Admin UI language (Polish for Polish, English otherwise),
+  administrator's Admin UI language while it is enabled on the **Languages**
+  screen (English for a language that is not, or when none is saved),
   naming the request number, the organization, the buyer who acted and the
   number of lines. With `ADMIN_BASE_URL` set (the address the admin panel is
   served at), it carries an **Open the quote request** button to the request's
@@ -2203,6 +2205,21 @@ products under **Quote request created with warnings**, and **Open quote** goes
 on to it; the request cannot be sent a second time from there. The quote is
 unshared, also after **Create and share**: nothing is shared, and the screen
 offers **Share with customer** beside **Open quote**.
+
+**Product visibility rules.** While that module is on, a restricted
+administrator's line whose product they do not see is refused with
+`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` on this screen and, for a new line or
+a changed variant, on **Modify**: the line is marked *Outside your visibility
+category. Remove this line to continue.*, the message is shown once, and both
+create buttons (on **Modify**, **Save revision**) stay disabled, with the reason
+*Remove the marked lines to continue.* under them, while the marked line would
+still be sent; nothing is saved. A product such an administrator sees only at
+price 0 carries the marker *no fixed price* in the product picker and the
+browser, and on the line while it has no agreed price above 0 (the customer's
+desired price that **Modify**'s field opens with is not agreed — the product
+visibility rules module's page says exactly when the marker goes). The marker
+is information only: it blocks no save, share or approval and does not affect
+`QUOTE_INCOMPLETE`. The module's own page describes both.
 
 ## Panels on the quote request screen
 

@@ -11,6 +11,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
+import type { ProductFeedVisibilityNarrower } from '../product-visibility-refusal.js';
 import { FeedTemplate } from '../entities/feed-template.entity.js';
 import { FeedTemplateField } from '../entities/feed-template-field.entity.js';
 import { ProductFeed } from '../entities/product-feed.entity.js';
@@ -100,7 +101,15 @@ export interface PreviewResult {
 export class TemplatePreviewService {
   constructor(private readonly deps: TemplatePreviewDeps) {}
 
-  async preview(request: FeedTemplatePreviewRequest): Promise<PreviewResult> {
+  /**
+   * Spec 202 FR-106 — `narrower` (required; `null` narrows nothing) is the acting
+   * administrator's product visibility: a product or variant it hides answers
+   * exactly as one that does not exist, and nothing of it is hydrated.
+   */
+  async preview(
+    request: FeedTemplatePreviewRequest,
+    narrower: ProductFeedVisibilityNarrower | null,
+  ): Promise<PreviewResult> {
     const channel = await this.resolveChannel(request);
     const context = await this.resolveContext(request, channel);
 
@@ -115,7 +124,7 @@ export class TemplatePreviewService {
     // at which the platform no longer knows what the field means.
     const inheritedHelp = await this.inheritedHelpKeys(request.baseTemplateId);
 
-    const item = await this.loadSampleItem(request, channel, draft, context);
+    const item = await this.loadSampleItem(request, channel, draft, context, narrower);
 
     const fields: ResolvableTemplateField[] = draft.fields.map((field) => ({
       outputName: field.outputName,
@@ -292,6 +301,7 @@ export class TemplatePreviewService {
     channel: SalesChannel,
     draft: FeedTemplatePreviewRequest['draft'],
     context: FeedResolutionContext,
+    narrower: ProductFeedVisibilityNarrower | null,
   ): Promise<FeedItemSource> {
     // The preview is evaluated in the channel the draft names, exactly as a run
     // would be; binding it here keeps that visible at the read
@@ -299,6 +309,16 @@ export class TemplatePreviewService {
     const salesChannelId = channel.id;
     const product = await this.deps.catalogProducts.findById(request.productId);
     if (!product) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product not found.');
+    // Spec 202 FR-106 (D29) — a product hidden from the acting administrator is
+    // answered by the same throw as a missing one, before anything of it is
+    // hydrated. The catalog record's id is compared, never the request's
+    // spelling: the narrower answers the database's spelling of each id.
+    if (narrower !== null) {
+      const visible = await narrower.visible({ productIds: [product.id] });
+      if (!hasId(visible.productIds, product.id)) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product not found.');
+      }
+    }
 
     const bindsProviderCategory = draft.fields.some(
       (field) => field.sourceKind === 'provider_category',
@@ -316,18 +336,48 @@ export class TemplatePreviewService {
       context,
     };
 
-    const items = await this.deps.generation.hydrateItems([product.id], scope);
+    const hydrated = await this.deps.generation.hydrateItems([product.id], scope);
+    // A hidden variant is never offered: a named one meets the unknown-variant
+    // answer below, none named picks the first visible item, and a product with
+    // no visible variant meets the unknown-product answer (D29, FR-005).
+    const items = narrower === null ? hydrated : await visibleItems(hydrated, narrower);
     if (items.length === 0) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product not found.');
     }
-    const chosen = request.variantId
-      ? items.find((item) => item.variantId === request.variantId)
+    // Narrowed: a UUID names the same row in either case, and the items carry the
+    // catalog's spelling, so the compare is case-insensitive (a hidden variant is
+    // not among `items`, so either spelling of it answers as unknown). Unnarrowed:
+    // today's exact compare, byte for byte (SC-003).
+    const wantedVariant = narrower === null ? request.variantId : request.variantId?.toLowerCase();
+    const chosen = wantedVariant
+      ? items.find((item) =>
+          narrower === null ? item.variantId === wantedVariant : item.variantId?.toLowerCase() === wantedVariant,
+        )
       : items[0];
     if (!chosen) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product variant not found.');
     }
     return chosen;
   }
+}
+
+/** Whether `ids` (the database's spelling) holds `id`, in whatever case either is spelled. */
+function hasId(ids: ReadonlySet<string>, id: string): boolean {
+  if (ids.has(id)) return true;
+  const wanted = id.toLowerCase();
+  for (const candidate of ids) if (candidate.toLowerCase() === wanted) return true;
+  return false;
+}
+
+/** The items whose variant, when they name one, the narrower lets through; one read for all. */
+async function visibleItems(
+  items: FeedItemSource[],
+  narrower: ProductFeedVisibilityNarrower,
+): Promise<FeedItemSource[]> {
+  const variantIds = items.map((item) => item.variantId).filter((id): id is string => id !== null);
+  if (variantIds.length === 0) return items;
+  const visible = await narrower.visible({ variantIds });
+  return items.filter((item) => item.variantId === null || hasId(visible.variantIds, item.variantId));
 }
 
 /**

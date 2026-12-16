@@ -1,0 +1,262 @@
+/**
+ * Issue #2474 — a Meta custom event mapping write is a Command
+ * (Constitution XIII).
+ *
+ * `POST`, `PATCH` and `DELETE /api/v1/admin/meta-ads/custom-events` run
+ * `meta_ads.custom_event.created`, `.updated` and `.deleted` through the
+ * **real** `CommandBus` here, with a recording audit port and an in-memory
+ * EntityManager. The bus writes the one entry, naming the operator, in the
+ * write's own transaction; the service writes none by hand.
+ *
+ * A `MetaCustomEventMapping` is `@GlobalEntity` and is about no tenant-scoped
+ * record, so its entry may carry values (`specs/conventions/audit-state.md`
+ * §5): the trigger action, the event name and, on a change, the enabled flag,
+ * as before.
+ */
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { CommandBus } from '@endora-commerce/platform/commands';
+import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
+import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
+import { MetaCustomEventMapping } from '../entities/meta-custom-event-mapping.entity.js';
+import { MetaCustomEventMappingsService } from './custom-event-mappings.service.js';
+
+const ADMIN_USER = randomUUID();
+const CHANNEL_ID = randomUUID();
+
+type Row = Record<string, unknown>;
+
+function matches(row: Row, where: Row): boolean {
+  return Object.entries(where).every(([key, value]) => row[key] === value);
+}
+
+/**
+ * Two views of one table: the Command's transactional `em` (what the bus
+ * forks) and the service's own `emFactory()`. Every write made through the
+ * second is counted, so a write outside the Command's transaction shows.
+ */
+function memoryEms(stored: Row[]) {
+  const rows: Row[] = [...stored];
+  const writesOutside: string[] = [];
+  const findOne = async (_entity: unknown, where: Row): Promise<Row | null> =>
+    rows.find((row) => matches(row, where)) ?? null;
+  const find = async (_entity: unknown, where: Row) => rows.filter((row) => matches(row, where));
+  const tx = {
+    findOne,
+    find,
+    create: (entity: new () => object, data: Row) => Object.assign(new entity(), data) as Row,
+    persist(row: Row) {
+      if (!rows.includes(row)) rows.push(row);
+      return this;
+    },
+    remove(row: Row) {
+      const at = rows.indexOf(row);
+      if (at >= 0) rows.splice(at, 1);
+      return this;
+    },
+    flush: async () => undefined,
+    fork() {
+      return this;
+    },
+    transactional: async <T>(fn: (em: unknown) => Promise<T>): Promise<T> => fn(tx),
+  };
+  const outside = {
+    findOne,
+    find,
+    create: (entity: new () => object, data: Row) => {
+      writesOutside.push('create');
+      return Object.assign(new entity(), data) as Row;
+    },
+    persist(row: Row) {
+      writesOutside.push('persist');
+      if (!rows.includes(row)) rows.push(row);
+      return this;
+    },
+    remove(row: Row) {
+      writesOutside.push('remove');
+      const at = rows.indexOf(row);
+      if (at >= 0) rows.splice(at, 1);
+      return this;
+    },
+    flush: async () => {
+      writesOutside.push('flush');
+    },
+  };
+  return { rows, tx, outside, writesOutside };
+}
+
+function storedMapping(eventName: string, extra: Row = {}): Row {
+  return Object.assign(new MetaCustomEventMapping(), {
+    id: randomUUID(),
+    salesChannelId: null,
+    triggerAction: 'add_to_cart',
+    eventName,
+    enabled: true,
+    version: 1,
+    ...extra,
+  }) as unknown as Row;
+}
+
+function harness(stored: Row[] = []) {
+  const ems = memoryEms(stored);
+  const entries: RecordAuditInput[] = [];
+  const handWritten: RecordAuditInput[] = [];
+  const auditPort = {
+    recordWithin: (_em: unknown, input: RecordAuditInput) => {
+      entries.push(structuredClone(input));
+      return input as never;
+    },
+    record: async (input: RecordAuditInput) => {
+      handWritten.push(structuredClone(input));
+      return {} as never;
+    },
+  };
+  const events = { run: async <T>(fn: () => Promise<T>) => fn(), emit: vi.fn() };
+  const bus = new CommandBus({ em: ems.tx } as never, auditPort as never, events as never);
+  // It answers both shapes, so a write that still records by hand is counted in
+  // `handWritten` rather than failing on a missing method.
+  const commandBus = { run: bus.run.bind(bus), record: auditPort.record, recordWithin: auditPort.recordWithin };
+  const onChange = vi.fn();
+  const service = new MetaCustomEventMappingsService(
+    () => ems.outside as unknown as EntityManager,
+    commandBus as never,
+    onChange,
+  );
+  return { service, entries, handWritten, onChange, ...ems };
+}
+
+function asAdmin<T>(fn: () => Promise<T>): Promise<T> {
+  return withSystemScopeActingFor(ADMIN_USER, 'meta_ads command test', fn);
+}
+
+describe('a Meta custom event mapping write is a Command (#2474)', () => {
+  it('a create records one `created` entry naming the operator, on the transaction', async () => {
+    const h = harness();
+
+    const dto = await asAdmin(() =>
+      h.service.create({
+        salesChannelId: CHANNEL_ID,
+        triggerAction: 'add_to_cart',
+        eventName: 'CtaClick',
+        enabled: true,
+      }),
+    );
+
+    expect(h.handWritten).toEqual([]);
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({
+      action: 'meta_ads.custom_event.created',
+      objectType: 'meta_custom_event_mapping',
+      objectId: dto.id,
+      actorAdminUserId: ADMIN_USER,
+      stateBefore: null,
+      stateAfter: { triggerAction: 'add_to_cart', eventName: 'CtaClick' },
+    });
+    expect(h.writesOutside).toEqual([]);
+    expect(h.rows.map((r) => r['id'])).toEqual([dto.id]);
+    expect(dto).toMatchObject({
+      salesChannelId: CHANNEL_ID,
+      triggerAction: 'add_to_cart',
+      eventName: 'CtaClick',
+      enabled: true,
+      version: 1,
+    });
+    expect(h.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('a create with no channel and no enabled flag applies to every channel and is enabled', async () => {
+    const h = harness();
+
+    const dto = await asAdmin(() => h.service.create({ triggerAction: 'purchase', eventName: 'BigOrder' }));
+
+    expect(dto).toMatchObject({ salesChannelId: null, enabled: true, version: 1 });
+    expect(h.entries).toHaveLength(1);
+    expect(h.handWritten).toEqual([]);
+  });
+
+  it('a change records one `updated` entry naming the operator, on the transaction', async () => {
+    const existing = storedMapping('CtaClick');
+    const h = harness([existing]);
+
+    const dto = await asAdmin(() =>
+      h.service.update(existing['id'] as string, { enabled: false, eventName: 'CtaTap', version: 1 }),
+    );
+
+    expect(h.handWritten).toEqual([]);
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({
+      action: 'meta_ads.custom_event.updated',
+      objectType: 'meta_custom_event_mapping',
+      objectId: existing['id'],
+      actorAdminUserId: ADMIN_USER,
+      stateBefore: { triggerAction: 'add_to_cart', eventName: 'CtaClick', enabled: true },
+      stateAfter: { triggerAction: 'add_to_cart', eventName: 'CtaTap', enabled: false },
+    });
+    expect(h.writesOutside).toEqual([]);
+    expect(dto).toMatchObject({ eventName: 'CtaTap', enabled: false, version: 2 });
+    expect(h.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stale version is refused with 409, leaves the mapping unchanged and records nothing', async () => {
+    const existing = storedMapping('CtaClick', { version: 3 });
+    const h = harness([existing]);
+
+    await expect(
+      asAdmin(() => h.service.update(existing['id'] as string, { enabled: false, version: 2 })),
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    expect(existing).toMatchObject({ enabled: true, version: 3 });
+    expect(h.entries).toEqual([]);
+    expect(h.handWritten).toEqual([]);
+    expect(h.onChange).not.toHaveBeenCalled();
+  });
+
+  it('a change to a mapping that does not exist answers 404 and records nothing', async () => {
+    const h = harness([storedMapping('CtaClick')]);
+
+    await expect(
+      asAdmin(() => h.service.update(randomUUID(), { enabled: false, version: 1 })),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    await expect(
+      asAdmin(() => h.service.update('not-a-uuid', { enabled: false, version: 1 })),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    expect(h.entries).toEqual([]);
+    expect(h.handWritten).toEqual([]);
+    expect(h.onChange).not.toHaveBeenCalled();
+  });
+
+  it('a removal records one `deleted` entry naming the operator, on the transaction', async () => {
+    const existing = storedMapping('CtaClick');
+    const h = harness([existing]);
+
+    await asAdmin(() => h.service.remove(existing['id'] as string));
+
+    expect(h.handWritten).toEqual([]);
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({
+      action: 'meta_ads.custom_event.deleted',
+      objectType: 'meta_custom_event_mapping',
+      objectId: existing['id'],
+      actorAdminUserId: ADMIN_USER,
+      stateBefore: { triggerAction: 'add_to_cart', eventName: 'CtaClick' },
+      stateAfter: null,
+    });
+    expect(h.rows).toEqual([]);
+    expect(h.writesOutside).toEqual([]);
+    expect(h.onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('removing a mapping that does not exist answers 404, writes nothing and records nothing', async () => {
+    const h = harness([storedMapping('CtaClick')]);
+
+    await expect(asAdmin(() => h.service.remove(randomUUID()))).rejects.toMatchObject({ statusCode: 404 });
+    await expect(asAdmin(() => h.service.remove('not-a-uuid'))).rejects.toMatchObject({ statusCode: 404 });
+
+    expect(h.rows).toHaveLength(1);
+    expect(h.entries).toEqual([]);
+    expect(h.handWritten).toEqual([]);
+    expect(h.onChange).not.toHaveBeenCalled();
+  });
+});

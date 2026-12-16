@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type {
   AdminNotificationRecordPort,
   AdminTenantScopePort,
@@ -48,6 +48,7 @@ import {
   type AdminContextResolver,
 } from './routes.admin.js';
 import { registerQuoteRequestsSalesRepRoutes } from './routes.sales-reps.js';
+import type { QuoteLineVisibility } from './services/admin-product-visibility.js';
 import { registerQuoteRequestDocumentRoutes } from './routes.document.js';
 import type { QuoteRequestDocumentService } from './document/document-service.js';
 import { registerQuoteRequestsNegotiationRoutes } from './routes.negotiation.js';
@@ -125,10 +126,14 @@ export interface QuoteRequestsModuleOptions {
    * the 503 `MODULE_DISABLED` envelope through this resolver.
    */
   resolveTaxRate: (organizationId: string) => Promise<number>;
-  /** Feature 054 — audits RFQ lifecycle writes co-transactionally when provided. */
-  auditLog?: AuditPort;
   /** Feature 055 — validates + reads RFQ custom-field values on the admin edit path. */
   customFieldValues?: CustomFieldValuePort;
+  /**
+   * Spec 202 (T084, research R-23 decision 2) — the operator create and modify line check against
+   * the administrator's visibility category. Required: the module's presence is decided inside it
+   * (`degrades-without`), never by leaving it out.
+   */
+  productVisibility: QuoteLineVisibility;
   /** Feature 157 — the admin list's custom-field filters. */
   customFieldListFilter?: CustomFieldListFilterPort;
   /**
@@ -292,6 +297,17 @@ export interface QuoteRequestsModuleHandle {
   partiesFill: PartiesFillService;
 }
 
+/**
+ * Where the module writes when the composition hands it no `log` (a fixture, a hand-built
+ * composition): the console, with the bound object kept whole so an `err` keeps its stack.
+ */
+const consoleLogger: PlatformLogger = {
+  // eslint-disable-next-line no-console
+  info: (obj, msg) => console.info(msg, obj),
+  warn: (obj, msg) => console.warn(msg, obj),
+  error: (obj, msg) => console.error(msg, obj),
+};
+
 export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
   register: (app: FastifyInstance) => Promise<void>;
   handle: () => QuoteRequestsModuleHandle;
@@ -367,7 +383,6 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     businessId: businessIdGenerator,
     resolveTaxRate: options.resolveTaxRate,
     orgWideViewerRoleIds: orgWideViewers,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.log ? { log: options.log } : {}),
     // `specs/205-quote-conversion-line-consolidation/` — absent means off.
@@ -414,10 +429,12 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     customerAccounts: options.customerAccounts,
     organizations: options.organizations,
     adminUsers: options.adminUsers,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.customFieldListFilter ? { customFieldListFilter: options.customFieldListFilter } : {}),
     assigneeEligibility,
+    productVisibility: options.productVisibility,
+    // Never absent: a failed marker read after a committed write is swallowed, so it must be said.
+    log: options.log ?? consoleLogger,
     partyCandidates,
   });
 

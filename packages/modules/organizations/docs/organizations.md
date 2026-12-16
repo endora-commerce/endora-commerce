@@ -619,8 +619,10 @@ setting. The bell polls every 30 s via
 The bell entry carries English text and the `notifications.newRegistration.*`
 keys of this module's bundle, so each administrator reads it in their own
 language. The e-mail goes through the `new_org_registration` template when
-one is defined; otherwise the module composes it itself, in the language of
-the system-default sales channel, from the same bundle.
+one is defined; otherwise the module composes it itself, from the same
+bundle, in the default language of the system-default sales channel while
+that language is enabled on the **Languages** screen, and in English
+otherwise.
 
 | Verb + Path | Purpose |
 | --- | --- |
@@ -1813,8 +1815,9 @@ field (`organization_admin` / `regular_user`) any more.
   Blocked administrators do not count.
 - **Invitations.** An invitation names a role of the organization — its Member
   role when the request names none; a role of another organization is `404`.
-  The invitation e-mail shows the role's label in the e-mail's language (a
-  custom role's own name). The pending list leaves out accepted, revoked and
+  The invitation e-mail shows the role's label in the e-mail's language — the
+  system-default sales channel's default language while its primary language is
+  enabled on the Languages screen, else English (a custom role's own name). The pending list leaves out accepted, revoked and
   expired invitations.
 - **Invitations to an address already in use.** An address that belongs to a
   member of this organization is refused `409 EMAIL_ALREADY_IN_ORGANIZATION`, as

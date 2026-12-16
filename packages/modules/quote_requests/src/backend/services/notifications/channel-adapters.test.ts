@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   AdminUserRecord,
   CustomerAccountRecord,
@@ -11,7 +11,7 @@ import type {
   TransactionalSendOutcome,
   TranslateOptions,
 } from '@endora-commerce/contracts';
-import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { QuoteRequest } from '../../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../../entities/quote-request-event.entity.js';
 import { QuoteRequestNotification } from '../../entities/quote-request-notification.entity.js';
@@ -418,6 +418,40 @@ describe('customer_email (FR-020 – FR-022, FR-024, T042)', () => {
     expect(d.sent[0]!.language).toBe('en-US');
   });
 
+  describe("the channel's name follows the operator-text order (issue #2457)", () => {
+    let unregister: (() => void) | undefined;
+    afterEach(() => {
+      unregister?.();
+      unregister = undefined;
+    });
+
+    const nameIn = async (name: Record<string, string>, defaultLanguage: string): Promise<unknown> => {
+      const d = deps({
+        channels: {
+          getById: vi.fn(async (id: string) => ({ id, code: 'b2b', name, defaultLanguage, languages: [] }) as never),
+          getSystemDefault: vi.fn(),
+        },
+      });
+      await createChannelAdapters(d.value).customer_email.deliver(context('expired', 'customer_email'));
+      return (d.sent[0]!.variables['channel'] as Record<string, unknown>)['name'];
+    };
+
+    it('a name of the same primary language while that language is enabled', async () => {
+      unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+      expect(await nameIn({ 'de-AT': 'Laden Österreich', 'en-US': 'Shop' }, 'de-DE')).toBe('Laden Österreich');
+    });
+
+    it('the English name while the language is not enabled', async () => {
+      unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
+      expect(await nameIn({ 'de-DE': 'Laden', 'en-US': 'Shop' }, 'de-DE')).toBe('Shop');
+    });
+
+    it('the code, never a name in a third language', async () => {
+      unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+      expect(await nameIn({ 'fr-FR': 'Boutique' }, 'de-DE')).toBe('b2b');
+    });
+  });
+
   it('names the actor, the reason, the previous number, the revision', async () => {
     const d = deps();
     const adapters = createChannelAdapters(d.value);
@@ -563,7 +597,7 @@ describe('admin_email (FR-023, T042)', () => {
         code: operatorEmailCode(change),
         messageId: `quote_request_notification:${ctx.record.id}`,
         salesChannelId: null,
-        language: 'pl-PL',
+        language: 'pl',
         to: 'olga.operator@example.com',
       });
       expect(operatorEmailCode(change)).toBe(`quote_request_operator_${change}`);
@@ -578,15 +612,68 @@ describe('admin_email (FR-023, T042)', () => {
     },
   );
 
-  it.each([
-    [null, 'en-US'],
-    ['en', 'en-US'],
-    ['de-DE', 'en-US'],
-    ['pl-PL', 'pl-PL'],
-  ])('preferred language %s writes in %s', async (preferredLanguage, language) => {
-    const d = deps({ adminUsers: { findById: vi.fn(async () => admin({ preferredLanguage })) } });
-    await createChannelAdapters(d.value).admin_email.deliver(context('submitted', 'admin_email'));
-    expect(d.sent[0]!.language).toBe(language);
+  describe("the administrator's saved admin language, while it is enabled (issue #2457)", () => {
+    let unregister: (() => void) | undefined;
+    afterEach(() => {
+      unregister?.();
+      unregister = undefined;
+    });
+
+    const languageFor = async (preferredLanguage: string | null): Promise<string> => {
+      const d = deps({ adminUsers: { findById: vi.fn(async () => admin({ preferredLanguage })) } });
+      await createChannelAdapters(d.value).admin_email.deliver(context('submitted', 'admin_email'));
+      return d.sent[0]!.language;
+    };
+
+    it('an enabled language writes in it', async () => {
+      unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+      expect(await languageFor('de')).toBe('de');
+      expect(await languageFor('de-DE')).toBe('de');
+      expect(await languageFor('pl')).toBe('pl');
+      expect(await languageFor('pl-PL')).toBe('pl');
+    });
+
+    it('a language that is not enabled, English or none saved writes in English', async () => {
+      unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
+      for (const preferredLanguage of ['de', null, 'en']) expect(await languageFor(preferredLanguage)).toBe('en');
+    });
+
+    it("a German administrator gets the channel's German name", async () => {
+      unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+      const d = deps({
+        adminUsers: { findById: vi.fn(async () => admin({ preferredLanguage: 'de' })) },
+        channels: {
+          getById: vi.fn(
+            async (id: string) =>
+              ({ id, code: 'b2b', name: { 'pl-PL': 'Sklep B2B', 'de-DE': 'B2B-Laden' }, defaultLanguage: 'pl-PL', languages: [] }) as never,
+          ),
+          getSystemDefault: vi.fn(),
+        },
+      });
+      await createChannelAdapters(d.value).admin_email.deliver(context('submitted', 'admin_email'));
+      expect(d.sent[0]).toMatchObject({ language: 'de', variables: { channel: { name: 'B2B-Laden' } } });
+    });
+
+    it('two administrators with different languages each get their own', async () => {
+      unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+      const SECOND_ADMIN_ID = '40000000-0000-4000-8000-000000000002';
+      const d = deps({
+        adminUsers: {
+          findById: vi.fn(async (id: string) =>
+            id === ADMIN_ID
+              ? admin({ preferredLanguage: 'de' })
+              : admin({ id: SECOND_ADMIN_ID, email: 'piotr.operator@example.com', preferredLanguage: 'pl' }),
+          ),
+        },
+      });
+      const adapters = createChannelAdapters(d.value);
+      await adapters.admin_email.deliver(context('submitted', 'admin_email', { recipientId: ADMIN_ID }));
+      await adapters.admin_email.deliver(context('submitted', 'admin_email', { recipientId: SECOND_ADMIN_ID }));
+      expect(d.sent.map((message) => [message.to, message.language])).toEqual([
+        ['olga.operator@example.com', 'de'],
+        ['piotr.operator@example.com', 'pl'],
+      ]);
+    });
   });
 
   it('an administrator who no longer holds rfqs:handle is not written to', async () => {

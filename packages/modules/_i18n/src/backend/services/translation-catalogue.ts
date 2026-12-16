@@ -69,6 +69,11 @@ export interface CatalogueOverrideFilter {
 export interface CatalogueLanguageSnapshot {
   readonly bundles: ReadonlyMap<string, TranslationBundleEntries>;
   readonly overlay: ReadonlyMap<string, TranslationBundleEntries>;
+  /**
+   * Who wrote each overlay key: namespace → key → overlay module id.
+   * Absent when the writer was not recorded. The catalogue then omits `moduleId`.
+   */
+  readonly overlayOwners?: ReadonlyMap<string, Readonly<Record<string, string>>>;
 }
 
 export interface TranslationCatalogueDeps {
@@ -513,20 +518,26 @@ export class TranslationCatalogue {
       const resolved = formsOf(key, chain);
       const own = (channelId === null ? loaded.instance : loaded.channel).get(key.namespace)?.get(language)?.get(key.key);
       const beneath = formsOf(key, this.layersOf(key.namespace, language, channelId, loaded, true));
+      const moduleId = beneath === null ? undefined : this.moduleIdOf(key, beneath.language, beneath.layer, loaded);
       perLanguage[language] = {
         effective: (resolved?.forms as TranslationForms | undefined) ?? null,
-        inheritedFrom: beneath === null ? null : { layer: beneath.layer, language: beneath.language },
+        inheritedFrom:
+          beneath === null
+            ? null
+            : { layer: beneath.layer, language: beneath.language, ...(moduleId === undefined ? {} : { moduleId }) },
         ...(own === undefined
           ? {}
           : { override: { forms: own.forms as TranslationForms, status: own.status, revision: own.revision } }),
       };
     }
+    const overlayModuleIds = this.overlayModuleIdsOf(key, loaded.snapshots);
     return {
       surface: this.surface,
       namespace: key.namespace,
       key: key.key,
       shape: key.shape,
       source: this.sourceOf(key, loaded.snapshots),
+      ...(overlayModuleIds === undefined ? {} : { overlayModuleIds }),
       placeholders: placeholdersOf(defaults),
       tags: tagsOf(defaults['other']),
       perLanguage,
@@ -563,15 +574,47 @@ export class TranslationCatalogue {
     language: string,
     channelId: string | null,
     loaded: Loaded,
-  ): Array<{ layer: TranslationLayer; language: string; forms: TranslationForms }> {
-    const steps: Array<{ layer: TranslationLayer; language: string; forms: TranslationForms }> = [];
+  ): Array<{ layer: TranslationLayer; language: string; forms: TranslationForms; moduleId?: string }> {
+    const steps: Array<{ layer: TranslationLayer; language: string; forms: TranslationForms; moduleId?: string }> = [];
     for (const layers of this.layersOf(key.namespace, language, channelId, loaded)) {
       for (const layer of LAYER_ORDER) {
         const forms = layerFormsOf(key, layers, layer);
-        if (forms !== null) steps.push({ layer, language: layers.language, forms: forms as TranslationForms });
+        if (forms === null) continue;
+        const moduleId = this.moduleIdOf(key, layers.language, layer, loaded);
+        steps.push({
+          layer,
+          language: layers.language,
+          forms: forms as TranslationForms,
+          ...(moduleId === undefined ? {} : { moduleId }),
+        });
       }
     }
     return steps;
+  }
+
+  /**
+   * The overlay module that wrote the text, when the layer is `overlay` and
+   * exactly one module wrote the key's forms in that language. Several writers
+   * (a plural group split across overlays) leave it unset; the row's
+   * `overlayModuleIds` still names them all.
+   */
+  private moduleIdOf(key: CatalogueKey, language: string, layer: TranslationLayer, loaded: Loaded): string | undefined {
+    if (layer !== 'overlay') return undefined;
+    const ids = writerIds(key, loaded.snapshots.get(language));
+    return ids.length === 1 ? ids[0] : undefined;
+  }
+
+  /** Every overlay module that writes the key in a loaded language, sorted. */
+  private overlayModuleIdsOf(
+    key: CatalogueKey,
+    snapshots: ReadonlyMap<string, CatalogueLanguageSnapshot>,
+  ): string[] | undefined {
+    const ids = new Set<string>();
+    for (const snapshot of snapshots.values()) {
+      for (const id of writerIds(key, snapshot)) ids.add(id);
+    }
+    if (ids.size === 0) return undefined;
+    return [...ids].sort(compare);
   }
 
   private referenceOf(
@@ -692,6 +735,29 @@ function layerOf(source: OverrideIndex, namespace: string, language: string): Ov
   const layer = new Map<string, StoredOverride>();
   for (const [key, row] of rows) layer.set(key, { shape: row.shape, forms: row.forms, status: row.status });
   return layer;
+}
+
+/**
+ * Overlay modules that wrote `key` in this language's overlay file. A plural
+ * group is one row: every suffixed form that the file sets contributes its
+ * writer. A group without `.other` is not the catalogue's row.
+ */
+function writerIds(key: CatalogueKey, snapshot: CatalogueLanguageSnapshot | undefined): string[] {
+  if (snapshot === undefined) return [];
+  const entries = snapshot.overlay.get(key.namespace);
+  const owners = snapshot.overlayOwners?.get(key.namespace);
+  if (entries === undefined || owners === undefined) return [];
+  if (key.shape === 'plural' && !Object.hasOwn(entries, `${key.key}.other`)) return [];
+  const ids: string[] = [];
+  const add = (storageKey: string): void => {
+    if (!Object.hasOwn(entries, storageKey)) return;
+    const id = owners[storageKey];
+    if (id === undefined || ids.includes(id)) return;
+    ids.push(id);
+  };
+  if (key.shape === 'message') add(key.key);
+  else for (const category of PLURAL_CATEGORIES) add(`${key.key}.${category}`);
+  return ids;
 }
 
 /** A flat layer's text for the key: `{ other }` for a message, the group's forms for a plural. */

@@ -58,6 +58,14 @@ wartości (zgłoszenie #470): rodzaj adresu i nazwy zmienionych pól (`changedFi
 `['phone', 'street']`). Nigdy nie zawiera odbiorcy, ulicy, miejscowości, kodu pocztowego, telefonu
 ani identyfikatora organizacji. Wpisy zapisane przed wprowadzeniem tej zasady nie są przepisywane.
 
+Dodanie, zmiana i usunięcie adresu są wykonywane jako polecenia (Command, zgłoszenie #2474): adres
+i jego wpis są zapisywane w jednej transakcji, a wpis wskazuje, kto dokonał zmiany. Przy zmianie
+w sklepie jest to klient, a przy adresie wpisanym w zamówieniu w panelu administracyjnym —
+administrator, razem z adresem IP i agentem użytkownika żądania, jak w każdym wpisie
+administratora. Adres utworzony przez zadanie wycofania książki adresowej modułu `customers` nie
+wskazuje nikogo. Odrzucona zmiana, na przykład adresu, którego organizacja nie ma, albo kraju, który
+nie jest już dostępny, nie zapisuje wpisu.
+
 ## Encje
 
 `Address` — częściowy indeks unikalny `(organization_id, kind) WHERE is_default = true` wymusza na

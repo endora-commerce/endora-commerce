@@ -268,10 +268,21 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   'sales-channels/sales-channel-resolver.service.js': ['parseHostMap', 'ResolverError'],
   /** Row 52. */
   'sales-channels/no-system-default-channel.error.js': ['NoSystemDefaultChannel'],
-  /** Row 15 is **O**; these two are `SalesChannelMembershipPort`'s own shapes. */
+  /** Row 15 is **O**; these are `SalesChannelMembershipPort`'s own shapes (the batch one: spec 202 R-11). */
   'sales-channels/sales-channel-membership.service.js': [
+    'MembershipBatchResult',
     'MembershipMutationOptions',
     'MembershipMutationResult',
+  ],
+  /**
+   * Spec 202 (R-10, TM-10) — the governor contribution, types only: the registry class is the
+   * host's and the write token is opaque, so nothing published constructs one.
+   */
+  'sales-channels/membership-governors.js': [
+    'ChannelMembershipGovernance',
+    'ChannelMembershipGovernor',
+    'ChannelMembershipGovernorRegistryPort',
+    'GovernorWriteToken',
   ],
   /** Row 14. */
   'sales-channels/sales-channel-resolver.middleware.js': [
@@ -1016,11 +1027,14 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   'commands/hooks/registry.ts': ['CommandHookRegistry'],
   // `specs/189-command-middleware/` D-296.15 — `buyerSelfServiceCallsFrom`, the
   // callers' calls; `composeTestServer` and the backend helpers are its consumers.
+  // Issue #2574 — `keepNetworkDetailsObjectTypesFrom`, the list a root hands its
+  // `CommandBus`; `composeTestServer` is its consumer.
   'kernel/lifecycle/command-hook-inputs.ts': [
     'buyerSelfServiceActionsFrom',
     'buyerSelfServiceCallsFrom',
     'commandMiddlewareFrom',
     'hookableActionsFrom',
+    'keepNetworkDetailsObjectTypesFrom',
     'moduleDependencyClosureFrom',
   ],
   // `specs/189-command-middleware/` P1 — the command-middleware registry, beside

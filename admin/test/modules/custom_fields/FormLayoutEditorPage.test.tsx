@@ -72,16 +72,32 @@ describe('the operator form layout editor (T067)', () => {
   it('shows each field’s layers with their sources: core, the deployment module, and the operator', async () => {
     await open();
     const taxId = fieldRow('taxId');
-    expect(within(taxId).getByText(tr('formLayout.layer.core', { section: 'identity' }))).toBeInTheDocument();
+    expect(within(taxId).getByText(tr('formLayout.layer.core', { section: 'Identity' }))).toBeInTheDocument();
     expect(within(taxId).getByText(tr('formLayout.layer.code', { origin: 'Deployment', module: 'acme_overlay', kinds: 'label' }))).toBeInTheDocument();
     expect(within(taxId).getByText(tr('formLayout.layer.operator', { kinds: 'label' }))).toBeInTheDocument();
-    expect(within(fieldRow('name')).getByText(tr('formLayout.layer.coreRequired', { section: 'identity' }))).toBeInTheDocument();
+    expect(within(fieldRow('name')).getByText(tr('formLayout.layer.coreRequired', { section: 'Identity' }))).toBeInTheDocument();
     expect(within(fieldRow('name')).getByText(tr('formLayout.layer.operatorNone'))).toBeInTheDocument();
+    expect(fieldRow('name')).toHaveAccessibleName('name');
+    expect(within(fieldRow('name')).getByText('Name')).toBeInTheDocument();
+    expect(within(fieldRow('taxId')).getByText('Tax ID')).toBeInTheDocument();
 
     // The deployment's value is the current default, with the module that set it.
     adjust('taxId');
     expect(within(fieldRow('taxId')).getByText(tr('formLayout.input.codeValue', { module: 'acme_overlay', text: 'NIP' }))).toBeInTheDocument();
     expect(within(fieldRow('taxId')).getByRole('textbox', { name: 'Label (English)' })).toHaveValue('VAT number');
+  });
+
+  it('titles sections and position choices with the host label, and keeps the option value as the key', async () => {
+    await open();
+    expect(screen.getByRole('heading', { name: 'Identity' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: tr('formLayout.editor.section', { section: 'extra' }) })).toBeInTheDocument();
+    const position = within(adjust('name')).getByRole('combobox', { name: tr('formLayout.input.position') });
+    expect(within(position).getByRole('option', { name: tr('formLayout.position.section', { section: 'Identity' }) })).toHaveAttribute('value', 'section:identity');
+    expect(within(position).getByRole('option', { name: tr('formLayout.position.section', { section: 'extra' }) })).toHaveAttribute('value', 'section:extra');
+    expect(within(position).getByRole('option', { name: tr('formLayout.position.before', { field: 'Tax ID' }) })).toHaveAttribute('value', 'before:taxId');
+    expect(within(position).getByRole('option', { name: tr('formLayout.position.after', { field: 'phone' }) })).toHaveAttribute('value', 'after:phone');
+    expect(fieldRow('name')).toHaveAccessibleName('name');
+    expect(fieldRow('phone')).toHaveAccessibleName('phone');
   });
 
   it('shows each lock with its reason, and a deployment’s read-only that cannot be cleared', async () => {
@@ -298,12 +314,15 @@ describe('the live preview (operator-form-layout.md §6)', () => {
 
   it('lays out the unsaved layout: operator labels, code labels, hidden fields and slots in place', async () => {
     await open();
-    // Operator labels (taxId, parentId), acme_erp's slot after taxId, each section in order.
-    expect(previewLabels()).toEqual(['name', 'VAT number', 'ERP code', 'phone', 'Parent']);
+    // Host label for name; operator labels for taxId and parentId (they beat the host label);
+    // the key where there is neither (phone). acme_erp's slot sits after taxId.
+    expect(previewLabels()).toEqual(['Name', 'VAT number', 'ERP code', 'phone', 'Parent']);
+    expect(within(preview()).getByRole('group', { name: 'Identity' })).toBeInTheDocument();
+    expect(within(preview()).getByRole('group', { name: tr('formLayout.editor.section', { section: 'extra' }) })).toBeInTheDocument();
     fireEvent.click(within(adjust('parentId')).getByRole('switch', { name: tr('formLayout.input.hidden') }));
     fireEvent.click(within(adjust('taxId')).getByRole('button', { name: `${tr('formLayout.reset.toDeployment')} (label)` }));
     fireEvent.click(within(fieldRow('taxId')).getByRole('button', { name: CORE_EN['reorder.moveRowUp']!.replace('{name}', 'taxId') }));
-    expect(previewLabels()).toEqual(['NIP', 'ERP code', 'name', 'phone']);
+    expect(previewLabels()).toEqual(['NIP', 'ERP code', 'Name', 'phone']);
     for (const input of within(preview()).getAllByRole('textbox')) expect(input).toHaveAttribute('readonly');
   });
 

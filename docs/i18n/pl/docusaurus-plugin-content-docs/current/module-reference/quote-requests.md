@@ -50,6 +50,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `customer_notifications` | nie | degrades-without `customerNotificationRecordPort` — kupujący nie dostają wpisów o swoich zapytaniach ofertowych w centrum powiadomień sklepu; każdy rekord dostarczenia zamyka się jako pominięty (moduł wyłączony). |
 | `document_templates` | nie | refuses-without `documentRenderPort` — zapytań ofertowych nie można eksportować do PDF ani wybrać dla nich szablonu PDF |
 | `document_templates` | nie | contributes-to `documentTypeRegistry` |
+| `product_visibility_rules` | nie | degrades-without `adminProductVisibilityPort` — pozycje zapytania ofertowego nie są sprawdzane względem kategorii widoczności |
 | `pwa` | nie | degrades-without `customerPushPort` — kupujący nie dostają powiadomień push o swoich zapytaniach ofertowych na swoje urządzenia; każdy rekord dostarczenia zamyka się jako pominięty (moduł wyłączony). |
 | `related_payers` | nie | degrades-without `relatedPayerLinkReadPort` — zapytanie ofertowe nie ma powiązanego płatnika: kandydatami na płatnika są korzeń drzewa oddziału i sam oddział. |
 | `webhooks` | nie | contributes-to `webhookEventRegistry` |

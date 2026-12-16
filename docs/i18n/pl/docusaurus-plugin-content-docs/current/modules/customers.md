@@ -74,6 +74,13 @@ zamiast być wyłączane jako przypadek szczególny.
   wsparcia ekran podaje link do sklepu, w którym działasz jako klient w tej samej przeglądarce, oraz
   przycisk *Zakończ sesję wsparcia*; sesję kończy też pasek w sklepie. Dopóki ta sesja trwa, ekran
   nie proponuje kolejnego rozpoczęcia. Odmowa rozpoczęcia jest pokazywana w oknie dialogowym.
+  Gdy moduł `product_visibility_rules` jest włączony, administrator, którego rola ma ograniczoną
+  widoczność produktów, nie może go rozpocząć: *Zaloguj jako klient* zostaje w menu jako nieaktywne,
+  z krótkim powodem w drugim wierszu, a `POST /api/v1/admin/customers/:id/impersonate` odpowiada
+  `403 FORBIDDEN` z `details.reason: "product_visibility_restricted"` po sprawdzeniu
+  `customers:impersonate` i przed sprawdzeniem lub wyszukaniem identyfikatora klienta, więc
+  odpowiedź jest taka sama niezależnie od tego, czy klient istnieje. Gdy moduł jest nieobecny lub
+  wyłączony, akcja działa jak dotąd. Zasadę opisuje strona *Reguły widoczności produktów*.
 - Reset hasła z poziomu panelu (e-mail z linkiem do ustawienia hasła). Wiadomość to e-mail
   transakcyjny `customer_password_reset_by_admin`, który sklep edytuje w ekranie **Maile
   transakcyjne** jak każdy inny; jest wysyłana w języku domyślnego kanału sprzedaży, a link
@@ -240,7 +247,7 @@ Trasy administracyjne są chronione przez `customers:read` (odczyt), `customers:
 | `GET /api/v1/storefront/settings/customer-registration` | anonimowy | Czy samodzielna rejestracja jest dostępna (`allowRegistrationWithoutOrganization`) |
 | `GET /api/v1/me/customer` | klient | Własny profil z `organizationRole`, faktycznymi uprawnieniami `permissions` i `preferredLanguage` (`null`, dopóki nieznany) |
 | `PATCH /api/v1/me/customer/preferred-language` | klient | Treść `{ preferredLanguage }`: język wiadomości e-mail klienta. Język oferowany przez kanał sprzedaży żądania, dopasowany bez względu na wielkość liter i zapisany tak, jak zapisuje go kanał; odpowiedź `{ data: { preferredLanguage } }`. W przeciwnym razie `422 PREFERRED_LANGUAGE_NOT_OFFERED`. Audytowane jako `customer_account.set_preferred_language`, bez języka |
-| `POST /api/v1/me/customer/change-password` | klient | Zmiana hasła. Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
+| `POST /api/v1/me/customer/change-password` | klient | Zmiana hasła. Odrzucana w sesji otwartej przez administratora w imieniu klienta (`403 IMPERSONATION_NOT_PERMITTED`), zanim zostanie sprawdzone bieżące hasło. Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
 | `GET/POST /api/v1/me/customer/addresses` · `PATCH/DELETE .../:id` · `PUT .../:id/default` | klient | Wycofane: `410 CUSTOMER_ADDRESS_BOOK_RETIRED`. Używaj `/api/v1/organizations/mine/addresses` |
 | `GET /api/v1/me/customer/defaults` | klient | Domyślna metoda płatności i dostawy oraz adresy domyślne z książki organizacji |
 | `PUT /api/v1/me/customer/defaults` | klient | Ustawienie domyślnej metody płatności i dostawy. Treść podająca `billingAddressId` lub `shippingAddressId` dostaje odpowiedź `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |

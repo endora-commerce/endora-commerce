@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AuditPort, EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import type { EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
 import {
   ERROR_CODES,
@@ -14,6 +14,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type {
   Actor,
   AdminI18nTranslatePort,
+  AdminProductVisibilityPort,
   AdminNotificationRecordPort,
   AdminSearchProviderRegistryPort,
   AdminRolePort,
@@ -92,6 +93,8 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { QUOTE_REQUESTS_SETTING_CODES } from '../manifest.js';
 import { quoteRequestsModule, type QuoteRequestsModuleOptions } from './plugin.js';
+import { createQuoteLineVisibility } from './services/admin-product-visibility.js';
+import { commandPortOperator } from './services/command-port-operator.js';
 import { QuoteRequest } from './entities/quote-request.entity.js';
 import { QuoteRequestEvent } from './entities/quote-request-event.entity.js';
 import { QuoteRequestItem } from './entities/quote-request-item.entity.js';
@@ -142,7 +145,6 @@ import { QUOTE_NOTIFICATION_EMAIL_DEFAULTS } from './email-templates/quote-notif
 export interface QuoteRequestsCradle {
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
-  readonly auditLogService: AuditPort;
   readonly requireAdmin: RequireAdminFactory;
   /** Feature 146, US4 — the policy reads open to `customers:read` or `customers:manage`. */
   readonly requireAdminAny: RequireAdminAnyFactory;
@@ -401,7 +403,7 @@ export function registerModule(ctx: ModuleContext): void {
   });
   ctx.di.register({
     quoteRequests: ctx
-      .asFunction(({ emFactory, eventBus, auditLogService, commandBus, quoteRequestNotificationKick }: QuoteRequestsCradle) => {
+      .asFunction(({ emFactory, eventBus, commandBus, quoteRequestNotificationKick }: QuoteRequestsCradle) => {
         /**
          * This module's own settings, read through the port it already holds,
          * against the **resolved** sales channel.
@@ -496,11 +498,16 @@ export function registerModule(ctx: ModuleContext): void {
           eventBus,
           log: ctx.log,
           notificationKick: quoteRequestNotificationKick.kick,
-          auditLog: auditLogService,
           customFieldValues: lazyPort<QuoteRequestsCradle['customFieldValueService']>(
             ctx,
             'customFieldValueService',
           ),
+          // Spec 202 (T084) — `product_visibility_rules` is `degrades-without`: presence is
+          // decided here, in front of the port; absent, no operator line is checked.
+          productVisibility: createQuoteLineVisibility({
+            isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+            port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+          }),
           // Feature 157 — the admin list's custom-field filters.
           customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
           requireAdmin: deferRequireAdmin(() => ctx.cradle<QuoteRequestsCradle>().requireAdmin),
@@ -749,12 +756,10 @@ export function registerModule(ctx: ModuleContext): void {
         return new QuoteRequestCommandService({
           admin: () => quoteRequests.handle().adminService,
           documents: () => ctx.cradle<QuoteRequestsCradle>().quoteRequestDocumentService,
-          operator: async () => {
-            const adminUserId = resolveCommandActor().actorAdminUserId;
-            if (adminUserId === null) return { adminUserId: null, roleLabel: 'System' };
-            const { roleLabel } = await rfqAdminContextFor(admins, roles, adminUserId);
-            return { adminUserId, roleLabel };
-          },
+          // Spec 202 (security review 3a) — an administrator's context without an id throws here
+          // rather than writing as the system, whose line check refuses nothing.
+          operator: () =>
+            commandPortOperator(resolveCommandActor(), async (adminUserId) => (await rfqAdminContextFor(admins, roles, adminUserId)).roleLabel),
         });
       })
       .singleton(),

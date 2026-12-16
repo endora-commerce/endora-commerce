@@ -26,7 +26,8 @@ describe('dictionaries — what the module registers', () => {
     const container = createRootContainer();
     container.register({
       emFactory: asValue(() => ({}) as never),
-      auditLogService: asValue({} as never),
+      // Issue #2474 — the country, link and translation writes run as Commands.
+      commandBus: asValue({} as never),
       redis: asValue(undefined),
     });
     const sink = createModuleRegistrationSink();

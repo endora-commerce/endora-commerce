@@ -60,12 +60,18 @@ produkt nie należy, albo dla języka, którego kanał nie oferuje, jest odrzuca
 oznaczony jako **Nie obowiązuje już** i można go usunąć.
 
 - **Klucz, który ma inny produkt** w tym kanale, w dowolnym z jego języków, jest odrzucany z kodem
-  `409 URL_KEY_TAKEN`, a odpowiedź wskazuje ten produkt (`details.conflicts`). Klucz globalny
-  usuniętego produktu pozostaje zajęty; jego klucze kanałów i kanałów × języków są zwalniane.
+  `409 URL_KEY_TAKEN`; każdy wpis `details.conflicts` wskazuje klucz, jego kanał i język, a produkt,
+  który go ma (`heldByProductId`, `heldByProductName`), tylko wtedy, gdy wywołujący może go widzieć.
+  Oba pola posiadacza są opcjonalne: administrator z ograniczoną widocznością produktów nie dostaje
+  posiadacza, który jest przed nim ukryty. Klucz globalny usuniętego produktu pozostaje zajęty; jego
+  klucze kanałów i kanałów × języków są zwalniane.
 - **Klucz, który jest przekierowaniem innego produktu**, daje odpowiedź
   `409 URL_KEY_REDIRECT_TAKEOVER_REQUIRED` wskazującą produkt, który straciłby to przekierowanie
-  (`details.takeovers`). Ponowne wysłanie tego samego żądania z kluczem w `confirmTakeover` przejmuje
-  go. Może to zrobić tylko operator; integracja nigdy nie przejmuje przekierowania.
+  (`details.takeovers`; `losingProductId` i `losingProductName` także są opcjonalne). Ponowne
+  wysłanie tego samego żądania z kluczem w `confirmTakeover` przejmuje go. Może to zrobić tylko
+  operator; integracja nigdy nie przejmuje przekierowania. Dla administratora, który nie może widzieć
+  produktu mającego to przekierowanie, klucz jest po prostu zajęty: `409 URL_KEY_TAKEN` bez
+  posiadacza, bez propozycji przejęcia.
 - **Zmieniony klucz zostaje przekierowaniem** w każdym kanale i języku, w którym obowiązywał,
   wskazującym produkt, a nie klucz, więc przekierowania nigdy nie tworzą łańcuchów. Na produkt i
   kanał przechowywanych jest najwyżej 50; najstarsze jest usuwane i wymienione we wpisie dziennika

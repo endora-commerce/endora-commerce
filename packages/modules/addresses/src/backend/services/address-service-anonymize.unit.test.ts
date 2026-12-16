@@ -68,7 +68,13 @@ function harness(rows: Address[]) {
       return {} as never;
     },
   } as unknown as AuditPort;
-  const service = new AddressService(() => em as unknown as EntityManager, undefined, audit);
+  // The scrub runs no Command: it is the retention sweep's, with no operator.
+  const noCommands = {
+    run: async () => {
+      throw new Error('anonymizeForOrganization runs no Command');
+    },
+  };
+  const service = new AddressService(() => em as unknown as EntityManager, undefined, noCommands, audit);
   return { service, recorded, filters, flushed: () => flushed };
 }
 

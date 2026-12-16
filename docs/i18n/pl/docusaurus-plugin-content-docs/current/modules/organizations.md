@@ -599,7 +599,8 @@ każdy adres z ustawienia `organizations.notifications.new_registration_recipien
 Wpis w dzwonku zawiera tekst angielski oraz klucze `notifications.newRegistration.*` z bundla tego
 modułu, więc każdy administrator czyta go we własnym języku. E-mail korzysta z szablonu
 `new_org_registration`, jeśli taki jest zdefiniowany; w przeciwnym razie moduł składa go sam, z tego
-samego bundla, w języku domyślnego systemowego kanału sprzedaży.
+samego bundla, w domyślnym języku domyślnego systemowego kanału sprzedaży, o ile ten język jest
+włączony na ekranie **Języki**, a w przeciwnym razie po angielsku.
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
@@ -1729,7 +1730,9 @@ faktycznie ma — aby sklep mógł ukryć to, czego członek nie może zrobić. 
   liczą.
 - **Zaproszenia.** Zaproszenie wskazuje rolę organizacji — rolę Członek, gdy
   żądanie nie wskazuje żadnej; rola innej organizacji daje `404`. E-mail
-  z zaproszeniem pokazuje etykietę roli w języku e-maila (rola własna — swoją
+  z zaproszeniem pokazuje etykietę roli w języku e-maila — domyślnym języku
+  domyślnego kanału sprzedaży systemu, o ile jego język główny jest włączony na
+  ekranie Języki, a w przeciwnym razie po angielsku (rola własna — swoją
   nazwę). Lista oczekujących pomija zaproszenia przyjęte, unieważnione
   i wygasłe.
 - **Zaproszenia na adres, który jest już w użyciu.** Adres należący do członka

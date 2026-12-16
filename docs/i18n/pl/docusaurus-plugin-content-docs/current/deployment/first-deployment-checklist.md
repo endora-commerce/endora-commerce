@@ -87,6 +87,23 @@ tabeli języków i dodać każdy język, którego nie zawierają dane początkow
 **Weryfikacja.** Pierwsze wyświetlenie strony w storefroncie jest w oczekiwanym języku bez użycia
 przełącznika języka, a ekran Languages pokazuje ten język jako domyślny.
 
+### A3. Oznaczenie platformy w sklepie
+
+**Dlaczego.** Każda strona sklepu ma znacznik `<meta name="generator" content="Endora Commerce">`,
+a każda odpowiedź sklepu nagłówek `X-Powered-By: Endora Commerce`, dzięki czemu narzędzia
+rozpoznające technologie stron (Wappalyzer, BuiltWith i podobne) rozpoznają sklep. Żadne z nich nie
+zawiera numeru wersji i żadne niczego nigdzie nie wysyła: oznaczenie jest jedynie odczytywane ze
+strony publicznej przez tego, kto ją odwiedza. Własny nagłówek Next.js, `X-Powered-By: Next.js`,
+pozostaje wyłączony.
+
+**Zrób (inżynier).** Oznaczenie jest domyślnie włączone. Jeśli klient nie chce, żeby sklep podawał
+swoją platformę, ustaw `STOREFRONT_GENERATOR_MARKER=off` przy budowaniu sklepu. Działają też
+`false`, `0` i `no`; każda inna wartość pozostawia je włączone. Wartość jest odczytywana podczas
+budowania, więc jej późniejsza zmiana wymaga ponownego zbudowania sklepu.
+
+**Sprawdź.** `curl -sI https://<sklep>/` pokazuje `X-Powered-By: Endora Commerce`, a `<head>`
+strony głównej zawiera znacznik generator, albo żadnego z nich, jeśli oznaczenie wyłączono.
+
 ---
 
 ## B. Środowisko i sekrety
