@@ -1,0 +1,316 @@
+# Research: New quote based on an existing one, and the base-document chain
+
+Measured on branch `feat/213-quote-base-document`, base `origin/master` `eecfc594df` (2026-12-16).
+A = the base quote, B = the derived quote. `QR` = `packages/modules/quote_requests`.
+
+## R-01 — *Superseded* widens a published closed set
+
+**Finding.** `QuoteRequestStatus` (`packages/contracts/src/quote-requests.ts` L1471) is an exported
+union of string literals, so it is a *closed set* (owner ruling D-302,
+`specs/conventions/contract-surface.md`). `QuoteRequestRecord.status` carries it and
+`quoteRequestReadPort` returns that record from `findById`, `findByBusinessId`, `findByIds` and
+`listOpenForOrganizations`. That is a read position of a **stable** entry. A new member is compatible
+there only when the release measured against already shipped the type marked
+`@extensible unknown values: …`. `v0.115.0`, the nearest tag, did not. Marker and member in one
+release are refused by construction. So the change is a contract break as things stand, whatever the
+TypeScript in this repository says.
+
+**Decision (recommended, owner question Q-A).** Ship the marker alone in `0.116.0`, which is still
+open on `master`, as a small pull request; merge this feature after the `v0.116.0` tag. The marker
+text: `@extensible unknown values: treat it as closed, neither open nor orderable.` The handling is frozen
+once a release carries it, so the owner approves the wording with Q-A.
+It goes on `QuoteRequestStatus`, and on `RfqStatus` for symmetry. Phase 1 of `tasks.md` holds this
+gate; building on the branch may start before the tag, merging may not.
+
+**Alternatives.**
+- *A sanctioned break* (D-293.7): needs an owner `D-nnn`, an upgrade-note section in both languages and
+  an entry per broken port method in `backend/scripts/ledgers/contract-surface-breaks.ts`. The fallback if
+  the feature must ship in `0.116.0`. The ruling asks why it cannot wait; there is no such reason today.
+- *A new alias beside a legacy projection*, as 209 did for the CRM stage kind: `status` would keep six
+  values and show a superseded quote as `Canceled` or `Expired`. Rejected: FR-050 says it is never
+  counted as either, and FR-041 says published reads expose the new status.
+
+`RfqStatus` (`z.infer` of `rfqStatusSchema`) reaches HTTP shapes only, which the surface check does
+not compare; it is still consumer-facing and goes in the changeset.
+
+## R-02 — Every reader of the status
+
+Each was found by searching the six literals and the two type names outside tests.
+
+| Reader | What *Superseded* does there | Action |
+| --- | --- | --- |
+| `packages/contracts/src/quote-requests.ts`: `rfqStatusSchema`, `QuoteRequestStatus`, `OPEN_QUOTE_REQUEST_STATUSES` | unknown value | add to the first two; **not** to the open list |
+| `packages/contracts/src/crm.ts`: `QUOTE_REQUEST_STATUS_VALUES` ("six values") | not selectable | add (FR-034, FR-050); not counted unless selected |
+| `QR/src/backend/entities/quote-request.entity.ts`, DB check `quote_requests_status_check` | write refused | add, migration |
+| `QR/src/backend/services/rfq-service.ts`: respond, patch draft, `assertApprovedForBasket` | refused, wrong reason | R-07 |
+| `QR/src/backend/commands/{share,quote-request-admin,quote-request-buyer,party,document-template}-command*.ts` | refused, wrong reason; **PDF send is not refused at all** (`assertSharedForSend` checks no status) | R-07 |
+| `QR/src/backend/services/rfq-expiry-worker.ts` (`EXPIRABLE_STATUSES`), `party-rules.ts`, `routes.sales-reps.ts` (`OPEN_STATUSES`) | allow-lists, so left alone | pin with a test |
+| `QR/src/backend/services/order-completion-reactor.ts` | would overwrite it with `Completed`, with no row lock | R-06 |
+| `QR/src/backend/admin-search-provider.ts`, `quote-request-status-name.ts`, `document/texts.ts` | raw code shown | EN + PL names |
+| `QR/src/admin`: `RfqList.tsx`, `RfqDetail.tsx` (`TERMINAL`, variants, own unions), `lib/labels.ts`, `parties.ts`, `components/PartiesCard.tsx` | type error or no badge | add |
+| `packages/modules/customers/src/admin/lib/labels.ts`, `panels/HistoryPanels.tsx` | type error | add label, EN + PL |
+| `packages/modules/crm`: `domain/quote-triggers.ts`, `LinkedQuoteRequests.tsx`, `ValueCountingStatuses.tsx`, bundles | no trigger, raw key | R-09 |
+| `packages/modules/orders`: `domain/quote-commitment.ts` (`IN_FORCE`), `domain/quote-request-source.ts` | refused as `withdrawn` | R-07 |
+| `packages/modules/{carts,tasks,projects}` | read the record or `statusName`; no status switch | none |
+| `storefront`: `lib/api/rfq.ts`, `lib/account/labels.tsx`, `app/(account)/quote-requests/{page,[id]/page}.tsx`, `components/rfq/RfqDetailActions.tsx`, `lib/quote-requests/validity.ts`, `lib/i18n/messages/account.ts` | raw code, no class | add |
+| `backend/test/fixtures/openapi-baseline.json` | snapshot | refresh if its test asks |
+| `QR/src/migrations/status-mapping.ts` | historic migration input | leave |
+
+No e-mail template, export writer or webhook payload switches on the quote status. `rfq.created.v1` and
+`rfq.expired.v1` are the only quote events offered to webhooks and neither carries a status of this kind.
+
+## R-03 — Where the link and the choice live
+
+**Decision.** Three nullable columns on `quote_requests`: `base_quote_request_id`,
+`base_quote_on_share` and `superseded_at` (data-model.md §1). Derived quotes are the reverse lookup over
+a partial index.
+**Rationale.** One base at most, immutable, same module, same Organization: an attribute of the row, and
+FR-003 wants link, choice and creation in one write.
+**Rejected.** A link table (allows many bases, needs its own uniqueness, adds a join to every read); a
+custom field (XIV is for operator fields, not for a rule the server enforces); reading history
+payloads (unindexed, free-form).
+
+## R-04 — History: one stored entry, one derived entry
+
+**Decision.** A's entry "quote B created based on this quote" is **derived at read time** from the derived
+quotes' rows; nothing is written on A when B is created. Only the closure is stored, as a new event type
+`superseded` on A. B's existing `created` event gains the base quote in its payload.
+
+**Rationale.**
+- Visibility is decided from B's live state on each read, so an unshared B cannot leave an entry, an id,
+  or a gap in A's history (FR-020, SC-003).
+- Requests resubmitted before this feature get A's entry with no event backfill (FR-024).
+- A's row, `version` and `updated_at` stay untouched. `version` would refuse a colleague's save;
+  `updated_at` drives the inactivity expiry (FR-007).
+- Actor and moment are on B: `created_by_admin_user_id` or the submitting account, `created_at`,
+  `shared_at`.
+
+**Rejected.** A stored `derived-quote-created` event on A: customer history filters by a **deny-list**
+(`ADMIN_ONLY_EVENT_TYPES`), so a new type is visible unless someone remembers it; it needs a live join
+to B to decide visibility anyway; and it needs an event backfill.
+
+**A deviation of wording.** FR-007 and FR-013 speak of an entry added to A, and FR-040 lists "history
+entries" among audited writes. The derivation is audited as B's create Command; A's
+entry is a projection of that row, not a write. Reported to the product owner as a reading.
+
+**Existing leak, closed here.** `CUSTOMER_PAYLOAD_KEYS` (`services/customer-projection.ts`) passes
+`sourceRfqId` and `newRfqId` to every customer reader, readable or not. That breaks FR-023. The two
+keys are sent only when that customer may read the quote they name, and the entry carries a resolved
+`relatedQuote` beside them. Dropping the keys altogether would break a published reply (Principle II). No
+storefront file reads them.
+
+## R-05 — Who may see a related quote
+
+**Decision.** One service, `QR/src/backend/services/base-quote-chain.ts`, is the only place that turns a
+link into something shown. It takes a reader (administrator or customer context) and answers through the
+**existing** rules: `findVisibleForAdmin` and `findVisibleForCustomer`, in batch form. Unreadable for a
+customer: silence. Unreadable for an administrator: a boolean, never a count, id or number.
+`serializeFull`'s `includeFullActorIdentity: boolean` becomes that reader, so a projection cannot be
+built without saying for whom.
+
+**An administrator can be out of reach of one side.** Reach is per Organization, and both quotes start in
+one. But `quote_request.change_parties` may move A to another branch (`party-commands.ts` L142–187);
+FR-009 forbids that only for B. See Q-B. The marker of FR-014 stays and is tested either way, because a
+role change between reads can produce it.
+
+**Rejected.** Comparing Organization ids in the serializer: it misses the own-quotes-only account, the
+head-office contact and the unshared rule, and would be a second copy of them.
+
+## R-06 — Share and closure in one transaction
+
+**Decision.** The closure is a child Command, `quote_request.supersede`, run with `ctx.run` inside
+`quote_request.share`. One transaction, two audit entries, events dispatched after the outer commit.
+
+**Lock order**, the same for every share:
+1. Read B plainly for its base id and choice. The base id is immutable; the choice is read again in step 3.
+2. With a base and choice *close*: take the orders advisory lock
+   `orders.source_quote_request_id:<A>` through a new method of `orderQuoteSourcePort`, on this
+   transaction, and learn whether an order names A.
+3. Lock both quote rows `for update` in ascending id order, in one statement.
+4. Run the existing share checks on B in today's order, then judge A, then write B, then A.
+
+| Race with | What serialises it | Result |
+| --- | --- | --- |
+| customer accept, reject | A's row lock; both sides compare `version` after locking | share first: accept refused. Accept first: share refused `RFQ_BASE_QUOTE_ACCEPTED` unless the confirmation had already shown *Approved*. Reject first: link only |
+| modify, approve, cancel, contact change | same | the later one sees the earlier |
+| order placement at A | the advisory lock, which placement already takes for the cart's mark | placement first: the order names A, A is treated as completed. Share first: placement reads *Superseded* and refuses |
+| `order.created.v1` reactor, late | step 2 sees the order although the status still says `Approved` (FR-056) | not superseded; the reactor then completes it |
+| expiry sweep (`for update skip locked`) | A's row lock | sweep skips a locked A; a share after it finds *Expired* and only links |
+| another draft's share on the same A | the advisory lock, then the row lock | the second finds A closed and only links |
+| a chain, B→A and A→Z shared together | all advisory locks before all row locks, rows in id order | no cycle |
+| organization merge | it locks rows `order by id … for update` | same order |
+| create of B from A | `for share` on A's row while B is inserted | same-Organization check holds at commit |
+
+Placement takes no quote row lock, so it cannot wait on a share while the share waits on it.
+
+**Placement must lock every quote it relies on.** Today only the cart's mark is locked
+(`#vouchedQuoteRequestSource`), while `#quoteCommitmentRefusal` judges every line's quote unlocked. A
+share could commit between that read and the order. Placement will take the same advisory lock for all
+relied-on quote ids, sorted, before reading any. Required by SC-008; it changes a hot path in `orders`,
+so it is its own phase.
+
+**The completion reactor** writes `Completed` from any status without a row lock. It gains
+`lockUnchangedRow` and refuses to move a *Superseded* quote, logging the order and the quote in full. The
+locks above make that unreachable; the guard keeps FR-057 if they are ever wrong.
+
+**Port shape.** `lockForSupersession({ quoteRequestId, tx })` with `tx: unknown`. Precedent for work on the
+caller's transaction: `RelatedPayerPolicyPort.assertUsable(…, { tx?: unknown })`. `orders` is
+`nonDeactivatable`, so there is no off branch. The manifest gains an `acknowledgedDependencies` entry
+beside the `orderReadPort` one, for the same cycle reason.
+
+**Rejected.** The quotes module taking the advisory lock itself: it would copy a key and a count that
+`orders` owns. An event after commit that closes A: leaves a window with both open, against FR-051. A
+serializable transaction: retries around a hookable Command whose hooks may have side effects.
+
+## R-07 — What a *Superseded* quote refuses, and how it says so
+
+**Decision.** One guard, `assertNotSuperseded(quote, audience)`, first in each refused path of FR-054,
+answers `409 RFQ_SUPERSEDED`: "This quote was replaced by a newer one". It names no quote.
+Order placement and preview add `superseded` to `quoteCommitmentRefusalSchema`.
+
+**Why widen that set too.** `IN_FORCE` already refuses such a basket as `withdrawn`, but FR-054 wants the
+customer told it was replaced, and the status is known at that point. The type is reached only by
+`orderPreviewTotalResponseSchema` and the error's `details.code`, both HTTP shapes. Checked: no interface
+in contracts or in a module's ports names either type, so it needs no marker. **Rejected:** rewording `withdrawn`, which also covers
+re-opened and cancelled quotes and would then be untrue for them.
+
+## R-08 — Creating B: copying on the server, not trusting the screen
+
+**Decision.** A read endpoint builds the prefill; the existing create route stores what the screen sends.
+Each line may carry `baseLineId`. For such a line the server takes variant, variant label, packaging and
+discount from A's stored line; the screen sends product, quantity, price, note, description, grouping.
+
+**Checks in the create Command**, all before anything is written: the caller reads A through
+`findVisibleForAdmin`, else `404 NOT_FOUND` as for an unknown id; A's Organization equals the request's,
+else `422 RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH`; every `baseLineId` belongs to **that** A, else
+`400 VALIDATION_FAILED`, the same for a foreign, unknown or repeated id. A `baseLineId` whose product
+differs from A's line is refused the same way. `quoteRequestCommandPort.create` takes the same body and
+checks no reader, by its own contract ("the caller is the gate"); the Organization and line checks apply
+there too.
+
+**Packaging** follows `services/line-carry-over.ts`, which Modify already uses when a quantity changes.
+**Proposed prices** are never in the prefill reply, so the screen cannot send them back.
+
+**Currency and channel** (not settled by the spec). B takes A's currency while its channel is A's; on
+another channel it takes that channel's currency, as any new quote. When the currency changes, the
+prefilled agreed prices are cleared and the screen says so: an amount never changes currency silently.
+A's channel is offered only while it is an active channel of the Organization.
+
+**Unavailable products.** A product that is deleted, or hidden from the administrator by
+`admin-product-visibility`, is left out and named by A's stored name. An archived product stays in the
+prefill and is refused at save as today (`409 PRODUCT_ARCHIVED`), so the representative sees which line.
+
+**Discount and reference price.** The stored `discount_percent` is a legacy column nothing writes today; it is
+copied as it is. The discount people see is computed from the reference price and the agreed price. FR-006
+forbids copying the reference price, so B's visible discount is measured against the price of the day B is
+created and **can differ from A's**, while FR-004 and User Story 1 #6 say the discount is copied. What is
+copied exactly is the agreed price. FR-006 says "captured at its creation, as on any new quote". The create-on-behalf
+path captures none today; only customer writes do (`resolveReferencePrices`). Read literally, the MUST
+wins: B's lines resolve a reference price, which is also what the PDF discount is computed from, so it
+is the only way a discount survives on B. Other operator quotes stay as they are. See Q-C.
+
+**Rejected.** A "clone" endpoint that writes B at once: FR-002 stores nothing before the save. The screen
+sending variant and packaging itself: widens a published body with data the server already holds.
+
+## R-09 — The CRM trigger
+
+**Finding.** The product owner's report is right. A trigger registered through `quoteTriggerRegistry` gets
+no seed row (`QUOTE_LED_SEED_MAPPINGS` is a `Record` over the built-ins) and no catch-up
+(`triggersOwedBy` switches on status and returns built-ins only). Registering alone fails FR-031 and
+FR-033.
+
+**Decision.** Make `superseded` the eighth **built-in** CRM trigger: the contracts tuple, the seed mapping
+to the stage already seeded under that code, `triggersOwedBy`, a `superseded` event kind fed by
+`rfq.superseded.v1`, both sentences and labels. `quote_requests` announces the closure and knows nothing
+of CRM; with CRM off the event has no subscriber.
+
+FR-030 cites 209 FR-047, the registration seam. That seam is for triggers CRM cannot derive. This one is
+read from the quote's own event and status, as the other seven are, and a registered one would make
+`quote_requests` depend on CRM.
+
+**Order of owed triggers** for a *Superseded* quote: `shared` when it was shared or answered, `accepted`
+when `approvedAt` is set, then `superseded`. An accepted quote therefore lands in *Won* first and stays
+there (Q10).
+
+**Existing installations.** The seed mark makes seeding once-only, so the trigger appears unmapped
+(FR-033). No code is needed; documentation is.
+
+**Rejected.** Extending the registry with a seed target and a catch-up predicate: two new seam features for
+one caller in the platform itself.
+
+## R-10 — The base quote's Project
+
+**Decision.** `rfq.created_by_admin.v1` gains optional `baseQuoteRequestId` (FR-042).
+`quote-request-origin-link-service.ts` in `projects` uses it when the event names no Project origin: it
+resolves A's holder with `holderOf` and runs the **same** checks as the creating administrator. An
+explicit Project origin wins.
+
+**Telling the representative.** 207 FR-007 keeps the reply silent and logs the refusal. The Project panel
+on B says it instead. The zone `quote_request.detail.sidebar` gains an optional prop
+`baseQuoteRequestId`, passed only when the reader may read A. When B has no Project, the panel asks for
+A's; if the reader may see one, it says that B is not in it. If they may not see it, the panel stays
+silent, since naming it would disclose a Project. No stored outcome, nothing to poll beyond the pauses
+207 already uses. The sentence stays after a deliberate unlink, since it states a fact, not an error; the UI
+review judges whether that is noise.
+
+**Rejected.** `quote_requests` sending a `projects_project` origin: it would have to ask `projects` for
+the holder. Failing the create: FR-004 forbids it.
+
+`rfq.resubmitted.v1` already names its source. `rfq.created.v1` is offered to webhooks and is not changed.
+*Submit again* makes no Project link, since FR-024 says what it copies must not change.
+
+## R-11 — Changing the choice, and the confirmation
+
+**Decision.** `quote_request.set_base_quote_choice`, its own Command and route, allowed while B is an open
+unshared draft and A is open. It bumps `version`, writes no revision and no history entry.
+The share body gains optional `confirmedBaseQuoteStatus`. A that is `Approved` at the lock, with any other
+confirmed value or none, refuses the share. A caller that sends nothing is refused rather than allowed to
+close an accepted quote unknowingly.
+**Rejected.** The choice inside Modify: it would create a revision and need lines. `If-Match` on A: refuses
+on every change to A, while FR-055 names acceptance only.
+
+**Default.** `defaultBaseQuoteOnShare(baseStatus)` in `services/base-quote-choice.ts` is the one place.
+The prefill reply carries its answer, so the screen has no constant of its own, and the create Command uses
+it when the body omits the choice.
+
+## R-12 — Backfill for earlier *Submit again*
+
+**Decision.** In the schema migration, with the search done first: the pairs go to a temporary table
+**before** any `alter`, under ordinary read locks, and are applied by primary key after the `alter`s. Source id from `created` and `re-submitted` payloads, cast only
+inside a `case` that has matched the uuid pattern; joined to an existing quote of the same Organization,
+not itself; one row per quote by `distinct on`; only where the link is still null. It touches neither
+`version` nor `updated_at`. Cost: one scan of `quote_request_events` filtered by type, then primary-key
+joins; the casts are on the payload, never on an indexed column.
+
+**Trade-off.** The migrator runs all pending migrations in one transaction, so the exclusive locks on both
+tables last until it commits. Re-validating the two widened checks scans each table once under that lock
+anyway; with the search moved ahead, the backfill adds only keyed updates, one per resubmitted quote.
+**This is the database reviewer's first question**, with real row counts.
+
+**Alternative.** An operator command in batches, like `parties-fill` (199): shorter locks, but the links are
+missing until someone runs it, and FR-024 does not make them optional. It is the fallback if the reviewer
+rejects the migration. Precedent for reading the same payload:
+`renumber-resubmitted-placeholders-migration.test.ts`'s migration.
+
+## R-13 — Overlap with 208
+
+`specs/208-quote-line-editing/` still has open tasks on the same admin files: H1, H2 (`RfqDetail.tsx`) and
+H3 (`RfqCreatePage.tsx`), plus spanning rows in `LineGroupsEditor`. The create screen on `master` shows
+no variant, packaging, note, description or separator. The spec assumes "the existing create screen";
+it cannot yet show what FR-004 copies.
+**Decision.** This feature adds to the create screen only what carried lines need: variant and packaging
+read-only, note and description, separators as rows that can be removed. If 208 H3 lands first, its
+components are used instead. The admin block starts with that check (T037).
+
+## Questions for the owner
+
+- **Q-A — Release path for the new status.** (A) Marker in `0.116.0`, feature in the next release.
+  (B) Sanctioned break with a D-number. **Recommended: A** (R-01).
+- **Q-B — May a quote that has derived quotes move to another Organization?** FR-009 forbids it for B only.
+  (A) Forbid it for both, so the link never crosses Organizations. This also fixes the Organization
+  of every quote with a *Submit again* link, earlier ones included. (B) Allow it; the other side shows "a
+  related quote outside your reach", and B's share does not close A. **Recommended: A.** The tasks follow A;
+  B drops one guard and adds one branch to the share.
+- **Q-C — Reference prices on B.** (A) Capture them, as FR-006 says, though other operator quotes have none; B's shown
+  discount may then differ from A's.
+  (B) Capture none, like other operator quotes; B then shows no discount. **Recommended: A.**
