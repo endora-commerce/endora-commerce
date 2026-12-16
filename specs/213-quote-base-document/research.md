@@ -391,8 +391,9 @@ PR #2388 included). Spec id 213 is still free.
 - **"Custom-field values the caller may write"** is A's stored bag as an administrator reads it; the create
   Command validates it with the administrator's rules (`validateAndMerge`) as for any operator quote.
 - **T017 covers** the link, the choice and the creation in one write, the default and the closed-base choice, the
-  copied variant, label and packaging with no discount, the three refused base lines alike, `404` and `422`, the
-  assignee, two derivations at once, the currency rule of R-08 (A's currency on A's channel, named or not; the other
+  copied variant, label and packaging with no discount, the reference price captured and the agreed price kept, the
+  three refused base lines alike, `404` and `422`, the assignee, a new quote's default validity rather than A's, the
+  event naming the base, two derivations at once, the currency rule of R-08 (A's currency on A's channel, named or not; the other
   channel's on another one) and `quoteRequestCommandPort.create` with a base (linked and copied as the route does,
   the same `400` and `422`, nothing written on a refusal). A's whole footprint is compared around the real create
   route by `backend/test/helpers/base-quote-footprint.ts`, which T032 reuses: the row with `version` and `updated_at`,
