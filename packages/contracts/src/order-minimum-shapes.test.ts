@@ -403,6 +403,8 @@ describe('cart batch add — CartWritePort.addItems (contracts/cart-and-checkout
           language?: string;
           /** Issue #1293 — the request's scope language the lines are judged in. */
           languageTag?: string;
+          /** `product-visibility-rules` — admin order create admits a product only the website rule leaves out. */
+          admitRuleExcluded?: true;
         },
       ]
     >();

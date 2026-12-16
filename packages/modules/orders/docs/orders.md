@@ -616,6 +616,15 @@ operator's quote request gives. The order created is exactly the
 lines and quantities on screen, in the `POST /api/v1/admin/orders`
 payload.
 
+**A product outside the operator's visibility category.** While the product
+visibility rules module is on, the preview and the create refuse a restricted
+administrator's line whose product they do not see with
+`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`: the screen marks the line *Outside
+your visibility category. Remove this line to continue.*, shows the message
+once, and keeps **Create order** disabled until the line is removed, with the
+reason *Remove the marked lines to continue.* under it; nothing is created. The
+module's own page describes who is restricted.
+
 **At most 200 lines.** `POST /api/v1/admin/orders` and
 `POST /api/v1/admin/orders/preview` refuse more than 200 items as their first
 step, with `422 VALIDATION_FAILED` and `details: { code: 'too_many_items',

@@ -102,6 +102,9 @@ export const MIGRATED_MODULES: readonly string[] = [
   'projects',
   // Feature 168 (plan R-7): every write of the module runs a Command.
   'megamenu',
+  // `specs/202-product-visibility-rules/` FR-070: every configuration write, and the system's
+  // sweep of a deleted channel's rows, runs a Command.
+  'product_visibility_rules',
 ];
 
 /** `<file key>:<unit>` — a ledger key, and the identity of a hand-written audit site. */

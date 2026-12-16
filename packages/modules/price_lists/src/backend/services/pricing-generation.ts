@@ -29,6 +29,25 @@ export interface PricingGenerationSubscriber extends HandshakeAwareSubscriber {
 }
 
 /**
+ * What a writer says about one bump beyond the change itself.
+ *
+ * `announceCataloguePrices: false` — the writer's after-commit step leaves the catalogue price
+ * announcement (`price_lists.catalogue_prices_changed`, spec 202 R-6) and its change watermark
+ * alone. For a write that publishes no event by contract and moves no catalogue price: an
+ * Organization merge step (`specs/192-organization-merge/` R-13) changes only book audiences,
+ * which the catalogue reference never reads. The cache clear, the surface marking and the
+ * cross-process publish still happen.
+ */
+export interface PricingBumpOptions {
+  readonly announceCataloguePrices?: boolean;
+}
+
+/** {@link PricingBumpOptions} with every default applied, as the after-commit step receives them. */
+export interface ResolvedPricingBumpOptions {
+  readonly announceCataloguePrices: boolean;
+}
+
+/**
  * The pricing generation: one bump means "every price this process cached may
  * be wrong now".
  *
@@ -71,20 +90,21 @@ export class PricingGeneration {
      * announcement (one writer, one marking). Best effort, like the
      * announcement: the write has already committed.
      */
-    private readonly afterBump?: (change: SurfaceChange) => Promise<void>,
+    private readonly afterBump?: (change: SurfaceChange, options: ResolvedPricingBumpOptions) => Promise<void>,
   ) {}
 
   /**
    * Clear this process's layer and announce the bump to every other process.
    * `change` says what the price surface must refresh; a writer that says
    * nothing gets every profile rebuilt — the safe direction. The cache is
-   * cleared whole either way.
+   * cleared whole either way. `options` reaches the writer's after-commit step
+   * ({@link PricingBumpOptions}).
    */
-  async bump(change: SurfaceChange = { kind: 'all' }): Promise<void> {
+  async bump(change: SurfaceChange = { kind: 'all' }, options: PricingBumpOptions = {}): Promise<void> {
     this.local.invalidateAll();
     if (this.afterBump) {
       try {
-        await this.afterBump(change);
+        await this.afterBump(change, { announceCataloguePrices: options.announceCataloguePrices !== false });
       } catch {
         // Degraded: the surface stays as it is until the next bump or rebuild.
       }

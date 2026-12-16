@@ -17,6 +17,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
+import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { seedCrmAdmin, seedCrmOrder, seedCrmOrganization, seedCrmSalesRep } from '../../helpers/seed-crm.js';
@@ -342,21 +343,27 @@ describe('projects — a quote request created from a project (207 US1)', () => 
       const rep = await seedCrmSalesRep(h.em(), [TEST_ORGANIZATION_ID], ['projects:read', 'projects:write', 'rfqs:handle']);
       people.push(rep);
       const hidden = await project('Origin members only', [TEST_ORGANIZATION_ID], { visibility: 'members_and_listed' });
-      await expectNoLinkAndSameReply({ type: ORIGIN_TYPE, id: hidden.id }, hidden.id, rep.cookies);
+      // FR-023 (spec 202): an unmapped role holding rfqs:handle is fail-closed while
+      // product_visibility_rules is on; the test server switches it on, the module ships off.
+      await withModulesDeactivated(['product_visibility_rules'], () => expectNoLinkAndSameReply({ type: ORIGIN_TYPE, id: hidden.id }, hidden.id, rep.cookies));
     });
 
     it('a Project with an Organization outside the representative’s reach', async () => {
       const rep = await seedCrmSalesRep(h.em(), [TEST_ORGANIZATION_ID], ['projects:read', 'projects:write', 'rfqs:handle']);
       people.push(rep);
       const wide = await project('Origin out of reach', [TEST_ORGANIZATION_ID, orgOther]);
-      await expectNoLinkAndSameReply({ type: ORIGIN_TYPE, id: wide.id }, wide.id, rep.cookies);
+      // FR-023 (spec 202): an unmapped role holding rfqs:handle is fail-closed while
+      // product_visibility_rules is on; the test server switches it on, the module ships off.
+      await withModulesDeactivated(['product_visibility_rules'], () => expectNoLinkAndSameReply({ type: ORIGIN_TYPE, id: wide.id }, wide.id, rep.cookies));
     });
 
     it('an administrator without projects:write', async () => {
       const reader = await seedCrmAdmin(h.em(), 'origin-reader', ['projects:read', 'rfqs:handle']);
       people.push(reader);
       const open = await project('Origin read only', [TEST_ORGANIZATION_ID]);
-      await expectNoLinkAndSameReply({ type: ORIGIN_TYPE, id: open.id }, open.id, reader.cookies);
+      // FR-023 (spec 202): an unmapped role holding rfqs:handle is fail-closed while
+      // product_visibility_rules is on; the test server switches it on, the module ships off.
+      await withModulesDeactivated(['product_visibility_rules'], () => expectNoLinkAndSameReply({ type: ORIGIN_TYPE, id: open.id }, open.id, reader.cookies));
     });
 
     // No matrix case for projects:write without rfqs:handle: every admin create

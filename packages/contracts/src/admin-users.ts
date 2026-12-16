@@ -295,4 +295,18 @@ export interface ImpersonationEndResult {
 export interface ImpersonationPort {
   start(input: ImpersonationStartInput): Promise<ImpersonationStartResult>;
   end(input: ImpersonationEndInput): Promise<ImpersonationEndResult>;
+  /**
+   * Spec 202 block 9a-3 (FR-099, FR-100, P2; research R-25 decisions 3, 4) — whether this
+   * administrator may start an impersonation at all, asked before any target is looked up.
+   *
+   * Resolves for an unrestricted administrator, and while `product_visibility_rules` is absent,
+   * disabled or switched off. Otherwise throws `403 FORBIDDEN` with `details = { reason:
+   * 'product_visibility_restricted', code: 'product_visibility_restricted_impersonation_start' }` —
+   * the same refusal `start` raises. It reads no customer, organisation or session, so a caller that
+   * asks it before its own target lookup answers a refused administrator the same whether the
+   * target exists or not. A failure to read the administrator's visibility scope is not caught.
+   *
+   * **Owner off:** as the rest of the port — resolving it throws `ModuleDisabledError`.
+   */
+  assertMayStart(input: { adminUserId: string }): Promise<void>;
 }
