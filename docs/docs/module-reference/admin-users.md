@@ -37,6 +37,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `mfa` | no | degrades-without `mfaAdminEnforcementPort` — No session is ended when a role starts requiring two-step verification, and no role can start requiring it; a role that already does applies again when MFA is back. |
 | `mfa` | no | degrades-without `mfaEnrolmentStatePort` — Reads "no second factor" for every admin on /admin-users, on /admin/me and on the login response. True while MFA is off — admin sign-in asks for none — and not a claim that nobody is enrolled. |
 | `mfa` | no | degrades-without `mfaLoginPort` — Admin sign-in asks for no second factor, applies no role's two-step requirement and offers no Google/Microsoft button. A peer admin can reset any password, so nobody is locked out. |
+| `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — every administrator may start an impersonation as today, and /admin/me carries no restriction |
 
 ## Permissions
 

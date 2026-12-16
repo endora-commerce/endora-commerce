@@ -95,6 +95,42 @@ export function availabilityCondition(
 ): ListingCondition {
   if (!scope.channelLanguages.includes(scope.languageCode)) return NOTHING;
   const inChannel = membership.entityIdsInChannelSubquery(scope.channelId, 'product');
+  const effective = effectiveScopeClause(scope, { perLanguage: true });
+  return {
+    sql: (alias) =>
+      `(${alias}.deleted_at is null and ${alias}.archived_at is null ` +
+      `and ${alias}.id in (${inChannel.sql}) ` +
+      effective.sql(alias) +
+      `)`,
+    params: [...inChannel.params, ...effective.params],
+  };
+}
+
+/**
+ * Spec 202 FR-090, FR-091 (`ProductAvailabilityScope.admitRuleExcluded`, research R-24) — the
+ * condition a product the channel's website rule leaves out is re-judged by, **as if it were on
+ * that channel**: {@link availabilityCondition} without the membership clause, and with the
+ * effective **channel** status `coalesce(channel cell, global)` — a channel × language status is
+ * never read (owner H2 A, N1). Deletion, archive, the channel's languages, the publication window
+ * and the audience apply exactly as for a member (9b-C1).
+ *
+ * Only for ids `productRuleGovernancePort.excludedOnlyByRule` has admitted: on its own it would
+ * answer a non-member of any channel.
+ */
+export function ruleExcludedAvailabilityCondition(scope: AvailabilitySqlScope): ListingCondition {
+  if (!scope.channelLanguages.includes(scope.languageCode)) return NOTHING;
+  const effective = effectiveScopeClause(scope, { perLanguage: false });
+  return {
+    sql: (alias) => `(${alias}.deleted_at is null and ${alias}.archived_at is null ` + effective.sql(alias) + `)`,
+    params: effective.params,
+  };
+}
+
+/**
+ * The effective status, window and audience at (C, L) as one correlated `exists`, prefixed with
+ * `and `. `perLanguage: false` drops the channel × language row: the status is the channel's.
+ */
+function effectiveScopeClause(scope: AvailabilitySqlScope, options: { perLanguage: boolean }): ListingCondition {
   const now = scope.now.toISOString();
   const audience = audienceCaseSql(
     `(case when c.visibility is not null then c.visibility else ap.visibility end)`,
@@ -103,25 +139,25 @@ export function availabilityCondition(
   );
   const windowFrom = `(case when c.window_overridden then c.publish_from else ap.publish_from end)`;
   const windowUntil = `(case when c.window_overridden then c.publish_until else ap.publish_until end)`;
+  const languageJoin = options.perLanguage
+    ? `left join product_channel_language_scopes cl ` +
+      `on cl.product_id = ap.id and cl.sales_channel_id = ? and cl.language_code = ? `
+    : '';
+  const status = options.perLanguage ? `coalesce(cl.status, c.status, ap.status)` : `coalesce(c.status, ap.status)`;
   return {
     sql: (alias) =>
-      `(${alias}.deleted_at is null and ${alias}.archived_at is null ` +
-      `and ${alias}.id in (${inChannel.sql}) ` +
       `and exists (select 1 from products ap ` +
       `left join product_channel_scopes c ` +
       `on c.product_id = ap.id and c.sales_channel_id = ? ` +
-      `left join product_channel_language_scopes cl ` +
-      `on cl.product_id = ap.id and cl.sales_channel_id = ? and cl.language_code = ? ` +
+      languageJoin +
       `where ap.id = ${alias}.id ` +
-      `and coalesce(cl.status, c.status, ap.status) = 'active' ` +
+      `and ${status} = 'active' ` +
       `and (${windowFrom} is null or ${windowFrom} <= ?::timestamptz) ` +
       `and (${windowUntil} is null or ?::timestamptz <= ${windowUntil}) ` +
-      `and ${audience.sql}))`,
+      `and ${audience.sql})`,
     params: [
-      ...inChannel.params,
       scope.channelId,
-      scope.channelId,
-      scope.languageCode,
+      ...(options.perLanguage ? [scope.channelId, scope.languageCode] : []),
       now,
       now,
       ...audience.params,

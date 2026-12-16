@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, SALES_CHANNEL_AUDIT_ACTIONS } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 
 /**
  * A sales channel's lifecycle writes — deactivate, activate and delete — as
@@ -116,6 +116,12 @@ export function makeDeleteSalesChannelCommand(
   channelId: string,
   options: { readonly fallbackToDefault: boolean },
   bridges: LifecycleBridgeRead,
+  /**
+   * Asked before the delete rebinds product orphans to the system default: a default whose product
+   * membership a governor decides (the website rule) is no fallback. Absent — a composition with no
+   * governors — nothing is governed.
+   */
+  membership?: Pick<SalesChannelMembershipPort, 'isGoverned'>,
 ): Command<{ readonly channelCode: string; readonly rebindCount: number }> {
   return {
     action: SALES_CHANNEL_AUDIT_ACTIONS.LIFECYCLE_CHANGED,
@@ -131,13 +137,16 @@ export function makeDeleteSalesChannelCommand(
         throw new HttpError(
           422,
           ERROR_CODES.ENTITY_WOULD_HAVE_ZERO_CHANNELS,
-          `Deleting sales channel "${channel.code}" would orphan ${orphans.length} channel-scoped ` +
-            `entity(ies). Pass fallbackToDefault=true to rebind them to the system default.`,
-          orphans.slice(0, 10).map((o) => ({ path: o.entityType, issue: o.entityId })),
+          // Never an id, and never a product count (FR-082): the orphans may include products the
+          // caller's visibility scope hides. Other entity types keep their count.
+          `Deleting sales channel "${channel.code}" would orphan channel-scoped entities. ` +
+            `Pass fallbackToDefault=true to rebind them to the system default.`,
+          orphanCounts(orphans),
         );
       }
       if (orphans.length > 0) {
         const defaultId = await requireSystemDefaultId(em);
+        await refuseRebindOntoGovernedDefault(em, defaultId, orphans, membership);
         await rebindOrphansToDefault(em, defaultId, orphans);
       }
 
@@ -232,4 +241,43 @@ async function rebindOrphansToDefault(
         em.getTransactionContext(),
       );
   }
+}
+
+/**
+ * A fallback onto a governed default is no fallback (FR-059, R-10): product orphans rebound there
+ * would be admitted without the rule. Refused before any write, naming the rule (user-authored
+ * text, rendered as text) — never a product id nor a count, since the orphans may include
+ * products the caller cannot see (FR-082). Only the product bridge is ever governed; a governor
+ * that throws propagates (TM-10), and a composition without the membership port fails closed.
+ */
+export async function refuseRebindOntoGovernedDefault(
+  em: EntityManager,
+  defaultId: string,
+  orphans: ReadonlyArray<{ entityType: string }>,
+  membership: Pick<SalesChannelMembershipPort, 'isGoverned'> | undefined,
+): Promise<void> {
+  if (!orphans.some((o) => o.entityType === 'product')) return;
+  if (!membership) {
+    throw new Error(
+      '[sales_channels] the membership port is not composed, so whether the system default is ' +
+        'governed cannot be asked; refusing to rebind product orphans onto it.',
+    );
+  }
+  const governed = await membership.isGoverned('product', defaultId, { em });
+  if (governed === null) return;
+  throw new HttpError(
+    422,
+    ERROR_CODES.ENTITY_WOULD_HAVE_ZERO_CHANNELS,
+    `Deleting this sales channel would leave products on no sales channel: the system default's ` +
+      `products follow the rule "${governed.ruleLabel}", so they cannot be moved there.`,
+    // `code` picks the translated sentence; the scalars fill it (`{rule}`).
+    { code: 'default_channel_governed', entityType: 'product', rule: governed.ruleLabel },
+  );
+}
+
+/** Orphans per entity type: a count, except for products, which are only named (FR-082). */
+function orphanCounts(orphans: ReadonlyArray<{ entityType: string }>): Array<{ path: string; issue: string }> {
+  const counts = new Map<string, number>();
+  for (const o of orphans) counts.set(o.entityType, (counts.get(o.entityType) ?? 0) + 1);
+  return [...counts].map(([entityType, count]) => ({ path: entityType, issue: entityType === 'product' ? 'orphaned' : String(count) }));
 }

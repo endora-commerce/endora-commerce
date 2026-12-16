@@ -1,0 +1,7 @@
+---
+"@endora-commerce/mod-catalog": patch
+---
+
+`@endora-commerce/mod-catalog`'s bulk product update re-checks each product's visibility for the requester inside each of its writes (`specs/202-product-visibility-rules/` FR-033, threat model TM-1), not only in the batched read of its chunk of 25: the `product.bulk_update.item` Command, the archive, the restore and the channel-status Command ask it on their own transaction, first, before any other refusal; the sales-channel membership write, which runs through `salesChannelMembershipPort` one committed statement per channel and has no catalog transaction, asks it on a fresh read immediately before its first channel write. A product hidden after its chunk was read is skipped as `product_not_found` and nothing of that write is stored, audited or announced. A product refused this way after an earlier write of the same edit had committed keeps that write, and its result's `changedFields` names it. For a scope that narrows nothing — the system scope, an unrestricted administrator, or `product_visibility_rules` off or absent — nothing changes and no statement is added; a restricted scope costs one indexed statement per product write.
+
+`ProductUpdateGate` gains the optional `beforeWrite`, asked on the write's em right after the product row is read; `CatalogAdminService.archiveProduct(id, caller?, gate?)` takes it as an optional third argument, `restoreProductForBulkEdit`'s gate accepts it, and `CatalogAdminService.isProductHidden(scope, productId, em?)` runs on the given em. Existing calls are unchanged.

@@ -19,9 +19,13 @@ function service() {
   const order: string[] = [];
   // The Command's `run` is not called, so this answers what a write answering
   // inside its Command returns (issue #2390): what it wrote, and its answer.
-  const run = vi.fn(async () => {
+  const run = vi.fn(async (command: { action: string }) => {
     order.push('commit');
-    return { written: quote, answer: { id: quote.id } };
+    const view = { id: quote.id, items: [] };
+    return {
+      written: quote,
+      answer: command.action === 'quote_request.create_on_behalf' ? { quote: view, warnings: [] } : view,
+    };
   });
   const notificationKick = vi.fn(() => {
     order.push('kick');
@@ -30,7 +34,9 @@ function service() {
     emFactory: () => ({}),
     commandBus: { run },
     notificationKick,
-    rfqService: { serializeFull: vi.fn(async () => ({ id: quote.id })) },
+    rfqService: { serializeFull: vi.fn(async () => ({ id: quote.id, items: [] })) },
+    // Spec 202 — the no-fixed-price marker of the answer; not what this file is about.
+    productVisibility: { noFixedPriceLines: async () => [] },
   } as never);
   return { svc, run, notificationKick, order };
 }

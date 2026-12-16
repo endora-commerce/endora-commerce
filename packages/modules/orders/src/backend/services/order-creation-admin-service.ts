@@ -26,6 +26,7 @@ import {
 } from './organization-channel-gate.js';
 import { assertWithinAdminOrderItemBound } from './request-minimums.js';
 import { planAdminLineGrouping } from '../domain/quote-line-groups.js';
+import { assertOrderLinesInCategory, orderLineRefs, type OrderLineVisibility } from './admin-product-visibility.js';
 
 /** A new address typed on the create form (vs. an existing org address id). */
 export interface AdminCreateOrderInlineAddress {
@@ -104,6 +105,11 @@ export class OrderCreationAdminService {
      */
     private readonly customFieldValues?: Pick<CustomFieldValuePort, 'validateAndMerge'>,
     /**
+     * Spec 202 (T081, FR-037) — `product_visibility_rules`' line check, behind its presence probe.
+     * Absent here, an administrator's lines are refused rather than placed unchecked.
+     */
+    private readonly productVisibility?: OrderLineVisibility,
+    /**
      * Issue #1949 — where a failed inline-address cleanup is reported. Without
      * it the failure is still tolerated, and not reported.
      */
@@ -139,7 +145,11 @@ export class OrderCreationAdminService {
    * `Accept-Language`); absent, the product record's own fallback chain.
    */
   async create(
-    adminUserId: string | null,
+    /**
+     * The administrator creating it — required (spec 202, security review 3a): the lines are
+     * checked against their visibility category, and no id is never read as the system scope.
+     */
+    adminUserId: string,
     input: AdminCreateOrderInput,
     options: { language?: string | undefined } = {},
   ): Promise<Order> {
@@ -195,6 +205,13 @@ export class OrderCreationAdminService {
       deliveryMethodId: input.deliveryMethodId,
       paymentMethodId: input.paymentMethodId,
     });
+
+    // Spec 202 (FR-037, FR-088, research R-23 decision 3) — a line outside the administrator's
+    // visibility category is refused with its `items.<i>`, before the custom fields, the inline
+    // addresses and the working basket are written — and before the archived check below, whose
+    // 409 names its products, so an archived product the administrator may not see answers as a
+    // hidden one does (the preview asks in the same place).
+    await assertOrderLinesInCategory(this.productVisibility, { kind: 'admin', adminUserId }, orderLineRefs(input.items));
 
     // Issue #829 — an archived product (feature 163, FR-019) is refused with
     // its own reason, before anything is written. See `assertNoArchivedProducts`.
@@ -318,6 +335,9 @@ export class OrderCreationAdminService {
         workingBasket: true,
         keepRepeatedLines: true,
         ...(options.language ? { language: options.language } : {}),
+        // Spec 202 FR-091 (Q3 a) — a product only the channel's website rule leaves out is
+        // accepted, judged as if it were on the channel; window, audience and status still apply.
+        admitRuleExcluded: true,
       });
 
       order = await this.orderService.placeOrder(
@@ -340,6 +360,9 @@ export class OrderCreationAdminService {
           // the default and off in `pl-PL` was admitted by the add and refused
           // here for a Polish-speaking operator.
           atChannelDefaultLanguage: true,
+          // Spec 202 FR-091 (Q3 a) — placement keeps what the working basket accepted above: every
+          // line of an admin create, not only quote-bound ones. Internal to `placeOrder`.
+          admitRuleExcluded: true,
           ...(lineGrouping ? { lineGrouping } : {}),
           ...(Object.keys(customFieldValues).length > 0 ? { customFieldValues } : {}),
           workingBasketId: working.cart.id,

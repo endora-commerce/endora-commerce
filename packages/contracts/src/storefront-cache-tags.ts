@@ -55,6 +55,12 @@ export const CATALOG_PRODUCT_STOREFRONT_CACHE_TAGS = {
   product: 'catalog:product',
   /** The reads asked by one key — a URL key, a slug or a product id. */
   productKey: (key: string): string => `catalog:product:${key}`,
+  /**
+   * Every product listing and search read (catalogue, category, search, home). Left to its 60 s
+   * window, except after a membership change on a sales channel a website rule governs (spec 202,
+   * FR-059, FR-061), when `catalog` drops it once per batch.
+   */
+  listings: 'catalog:products',
   /** Next drops a tag longer than this. */
   maxLength: 256,
 } as const;

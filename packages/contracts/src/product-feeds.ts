@@ -912,9 +912,16 @@ export const productFeedTokenSchema = z.object({
    * Carries the working link when {@link urlIsLive} is true. When it is false
    * the token predates recoverable storage (or this deployment has no
    * encryption key) and the URL is a masked, non-working display form.
+   *
+   * The masked form is also what an administrator whose product visibility is
+   * restricted gets while `product_visibility_rules` is on (spec 202 FR-105),
+   * whatever the token: the link itself keeps serving.
    */
   url: z.string().url().nullable(),
-  /** Whether `url` is the real link rather than the masked form. */
+  /**
+   * Whether `url` is the real link rather than the masked form. Always false for
+   * an administrator whose product visibility is restricted (spec 202 FR-105).
+   */
   urlIsLive: z.boolean(),
 });
 
@@ -924,12 +931,22 @@ export const productFeedRunSummarySchema = z.object({
   trigger: feedRunTriggerSchema,
   startedAt: isoDateTimeSchema.nullable(),
   finishedAt: isoDateTimeSchema.nullable(),
-  emittedCount: z.number().int().nonnegative(),
-  skippedCount: z.number().int().nonnegative(),
-  warningCount: z.number().int().nonnegative(),
+  /**
+   * The run's recorded counts. `null` only when withheld: for an administrator
+   * whose product visibility is restricted, while `product_visibility_rules` is
+   * on (spec 202 FR-109), and then `countsWithheld` is `true`.
+   */
+  emittedCount: z.number().int().nonnegative().nullable(),
+  skippedCount: z.number().int().nonnegative().nullable(),
+  warningCount: z.number().int().nonnegative().nullable(),
   failureCode: feedRunFailureCodeSchema.nullable(),
   /** Set on a `withdrawn` run only: why the pinned price book did not apply. */
   withdrawalReason: pinnedPriceBookUnpublishableReasonSchema.nullable(),
+  /**
+   * Spec 202 FR-109 (D31) — present, and `true`, only when the counts are
+   * withheld from the caller; absent for everyone else.
+   */
+  countsWithheld: z.literal(true).optional(),
 });
 export type ProductFeedRunSummary = z.infer<typeof productFeedRunSummarySchema>;
 
@@ -953,6 +970,7 @@ export const productFeedSchema = z.object({
   lastRun: productFeedRunSummarySchema.nullable(),
   nextRunAt: isoDateTimeSchema.nullable(),
   publishedArtefactId: uuidSchema.nullable(),
+  /** `null` with no published file, and when withheld (`countsWithheld`, spec 202 FR-109). */
   publishedItemCount: z.number().int().nonnegative().nullable(),
   publishedAt: isoDateTimeSchema.nullable(),
   /** True while a run holds the claim — the admin disables "Generate" on it (FR-033). */
@@ -968,6 +986,11 @@ export const productFeedSchema = z.object({
   version: z.number().int().positive(),
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
+  /**
+   * Spec 202 FR-109 (D31) — present, and `true`, only when the recorded counts
+   * (`publishedItemCount`, `lastRun`'s counts) are withheld from the caller.
+   */
+  countsWithheld: z.literal(true).optional(),
 });
 export type ProductFeed = z.infer<typeof productFeedSchema>;
 
@@ -1099,16 +1122,20 @@ export type FeedRunIssue = z.infer<typeof feedRunIssueSchema>;
 export const feedRunSchema = productFeedRunSummarySchema.extend({
   productFeedId: uuidSchema,
   triggeredByAdminUserId: uuidSchema.nullable(),
-  consideredCount: z.number().int().nonnegative(),
+  /** `null` only when withheld (`countsWithheld`, spec 202 FR-109). */
+  consideredCount: z.number().int().nonnegative().nullable(),
   durationMs: z.number().int().nonnegative().nullable(),
+  /** Also `null` when withheld and the failure is `skip_threshold_exceeded`, whose text states counts. */
   failureDetail: z.string().nullable(),
   skipReason: z.enum(['already_running', 'feed_disabled']).nullable(),
-  issueOverflow: z.boolean(),
+  /** `null` only when withheld (`countsWithheld`, spec 202 FR-109). */
+  issueOverflow: z.boolean().nullable(),
   artefact: z
     .object({
       id: uuidSchema,
-      byteSize: z.number().int().nonnegative(),
-      itemCount: z.number().int().nonnegative(),
+      /** `byteSize` and `itemCount` are `null` only when withheld (spec 202 FR-109). */
+      byteSize: z.number().int().nonnegative().nullable(),
+      itemCount: z.number().int().nonnegative().nullable(),
       contentType: z.string(),
       producedAt: isoDateTimeSchema,
       isPublished: z.boolean(),

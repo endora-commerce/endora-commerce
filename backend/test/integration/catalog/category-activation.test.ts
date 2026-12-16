@@ -127,10 +127,11 @@ describe('category activation — customer-facing reads (T019)', () => {
   });
 
   it('re-indexes every product in the subtree when the flag toggles', async () => {
-    const spy = vi.spyOn(h.search.indexer, 'upsertProduct').mockResolvedValue([]);
+    // Spec 202 (R-22) — the subtree is written through the batched `syncProducts`.
+    const spy = vi.spyOn(h.search.indexer, 'syncProducts').mockResolvedValue({ channels: [], written: 0, deleted: 0 });
     try {
       await setActive(false);
-      const reindexed = spy.mock.calls.map(([, productId]) => productId);
+      const reindexed = spy.mock.calls.flatMap(([, productIds]) => [...productIds]);
       expect(reindexed).toContain(SEED_PRODUCT_101_ID);
       expect(reindexed).toContain(SEED_PRODUCT_102_ID);
     } finally {

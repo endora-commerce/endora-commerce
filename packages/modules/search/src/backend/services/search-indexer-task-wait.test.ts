@@ -89,6 +89,35 @@ describe('awaitIndexTask', () => {
     expect(failure.message).toContain('already exists');
   });
 
+  it('keeps the whole Meilisearch error object and the index uid on the failure (spec 202, R-22 item 7)', async () => {
+    // An operator, and the index-sync drain deciding whether to bisect, need the error's `type`
+    // and `link` as well as its code and message: nothing Meilisearch said is dropped.
+    const error = {
+      message: 'Document identifier `"a b"` is invalid.',
+      code: 'invalid_document_id',
+      type: 'invalid_request',
+      link: 'https://docs.meilisearch.com/errors#invalid_document_id',
+    };
+    const waiter = waiterResolving({ status: 'failed', error, indexUid: 'products_default' } as never);
+    const err = await awaitIndexTask(waiter, { taskUid: 11, indexUid: 'products_default' }, 'document batch', 1000).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(SearchIndexTaskFailed);
+    const failure = err as SearchIndexTaskFailed;
+    expect(failure.meilisearchError).toEqual(error);
+    expect(failure.indexUid).toBe('products_default');
+    expect(failure.meilisearchCode).toBe('invalid_document_id');
+  });
+
+  it('takes the index uid from the enqueued task when the settled one names none', async () => {
+    const waiter = waiterResolving({ status: 'failed', error: { message: 'm', code: 'internal', type: 'internal' } });
+    const err = (await awaitIndexTask(waiter, { taskUid: 12, indexUid: 'products_b2b' }, 'push', 1000).catch(
+      (e: unknown) => e,
+    )) as SearchIndexTaskFailed;
+    expect(err.indexUid).toBe('products_b2b');
+    expect(err.meilisearchError).toEqual({ message: 'm', code: 'internal', type: 'internal' });
+  });
+
   it('treats a cancelled task as a failure rather than a success', async () => {
     await expect(
       awaitIndexTask(waiterResolving({ status: 'canceled' }), { taskUid: 3 }, 'wipe', 1000),

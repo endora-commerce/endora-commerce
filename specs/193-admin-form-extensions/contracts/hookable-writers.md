@@ -72,7 +72,8 @@ A bulk edit writes no `product.update`. Here is how it writes, measured on WP-H3
 | `product.bulk_update` | One summary audit row per run, written by `CatalogBulkUpdateService.recordSummaryAudit` through the audit port. It is **not** a Command. | no | no |
 | `product.bulk_update.item` | The Command per product for status, visibility, returnable, attribute set, categories and attribute values, on the inline and the queued path. Before D-300.8 this was `product.update`. | **no** | rule-check-only |
 | `product.archive` / `product.restore` | The Commands a bulk edit runs for `archived`. | no | not in the product field set |
-| `product.scopes.update` | The Command a bulk edit runs for `scopedStatus`, and the scope rows' write: the Channel and Channel × language `status`, and the channel `audience` and `window` (D-300.36). | no | rule-check-only (scoped), from WP-P3 |
+| `product.scopes.update` | The PATCH scopes route's Command: the Channel and Channel × language `status`, and the channel `audience` and `window`. **Amended (D-300.36, 2026-12-02):** it no longer runs for a bulk edit, so it is hookable; hook data `ProductStatusHookData & ProductScopedValuesHookData`, declared by `202-product-visibility-rules` T049. | **yes** (`beforeCommit`) | hookable writer (scoped), rule-checked |
+| `product.bulk_update.scoped_status` | The Command a bulk edit runs for `scopedStatus`, via `writeStatusForBulkEdit` (D-300.36 amended). Module-local, never declared hookable, listed in `ruleCheckActions`. | no | rule-check-only (scoped), `status` |
 | `product.bulk_update.undo` | One Command per undo (`objectType: 'bulk_operation'`). It restores columns and scope rows directly from `revertState` and writes no product Command. | no | no (undo) |
 
 - `product.bulk_update.item` runs the same `run` as `product.update`. It records the same audit
@@ -83,6 +84,8 @@ A bulk edit writes no `product.update`. Here is how it writes, measured on WP-H3
   `hookableActions`, so a hook registered on it is refused at composition
   (`UndeclaredHookableActionError`). The ref that `ctx.fieldSets` needs for `on` stays inside
   `catalog`.
+- `product.bulk_update.scoped_status` follows the same rules as `product.bulk_update.item`: not in
+  `PRODUCT_HOOKABLE_ACTIONS`, not in `hookableActions`, listed in `ruleCheckActions`.
 - It is not reachable from `catalogProductCommandPort`. The aggregate port's `update` and
   `setCustomFieldValues` stay `product.update`.
 - **What a hook author can rely on.** `product.update` hooks see every product write except a bulk

@@ -17,6 +17,7 @@ import type { EventBus } from '@endora-commerce/platform/events';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type {
   SalesChannelAccessCacheInvalidation,
+  SalesChannelMembershipPort,
   SalesChannelsCacheInvalidation,
 } from '@endora-commerce/platform/kernel';
 import {
@@ -175,6 +176,12 @@ export class SalesChannelsService {
      * one without it fails closed.
      */
     private readonly assets?: Pick<AssetReadPort, 'visibleToCaller'>,
+    /**
+     * Asked before the delete rebinds product orphans to the
+     * system default: a default whose product membership a governor decides (the website rule) is
+     * no fallback. Absent — a composition with no governors — nothing is governed.
+     */
+    private readonly membership?: Pick<SalesChannelMembershipPort, 'isGoverned'>,
   ) {}
 
   /**
@@ -490,6 +497,7 @@ export class SalesChannelsService {
         channel.id,
         { fallbackToDefault: options.fallbackToDefault ?? false },
         this.bridgeRegistry,
+        this.membership,
       ),
     );
 
