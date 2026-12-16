@@ -109,18 +109,6 @@ export interface InventoryCradle {
   readonly settingsChannelResolver: () => Promise<string | null>;
   readonly dictionaryValidator: DictionaryValidator;
   /**
-   * Root-shaped: the two compositions name a non-admin caller differently.
-   *
-   * @deprecated Read by nothing since issue #2474: every write this module's
-   * admin screens make is a Command, and the Command Bus names the actor. Still
-   * passed on as {@link InventoryModuleOptions.resolveAdminAuditContext} because
-   * the platform registers it, and dropping a name the platform registers is a
-   * breaking platform release; it leaves with that registration.
-   */
-  readonly inventoryAdminAuditContext: NonNullable<
-    InventoryModuleOptions['resolveAdminAuditContext']
-  >;
-  /**
    * `transactional_emails`' shared template adapter (T120). It used to be
    * `inventoryTemplateEmail`, built by each root from a helper `organizations`
    * owned and passed down — one converted module's helper reaching another
@@ -230,8 +218,6 @@ export function registerModule(ctx: ModuleContext): void {
             ctx.cradle<InventoryCradle>().customerContextResolver(req),
           resolveSystemDefaultChannelId: () =>
             ctx.cradle<InventoryCradle>().settingsChannelResolver(),
-          resolveAdminAuditContext: (req: FastifyRequest) =>
-            ctx.cradle<InventoryCradle>().inventoryAdminAuditContext(req),
           productVisibility,
           resolveAdminUserId: (req: FastifyRequest) => ctx.cradle<InventoryCradle>().adminContextResolver(req).adminUserId,
           templateEmail: {

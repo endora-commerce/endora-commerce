@@ -1187,8 +1187,9 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // Feature 072 (T129) — the two adapters `inventory` reaches outside itself
   // through: the transactional-email sender that `transactional_emails`
   // announces late, and the Organization's warehouse assignment. Both are a
-  // root's to build. `inventoryAdminAuditContext` was a third and is the
-  // platform's since T118b — it read `request.actor` and nothing else.
+  // root's to build. A third, the admin audit context, was the platform's
+  // since T118b and left in 0.116.0 (issue #2474): every inventory write is a
+  // Command, and the Command Bus names the actor.
   composedModules.contribute({
     // Feature 072 (T138) — the admin-editable sender `organizations` sends its
     // verification, invitation and new-registration emails through. A getter

@@ -107,18 +107,6 @@ export interface InventoryModuleOptions {
    */
   commandBus: CommandBus;
   /**
-   * Feature 024 — resolved the admin actor identity for audit entries.
-   *
-   * @deprecated Not read since issue #2474: every write of this module's admin
-   * screens is a Command, and the Command Bus resolves the actor, the IP
-   * address and the user agent from the request. Accepted and ignored, so a
-   * composition that still passes it keeps compiling.
-   */
-  resolveAdminAuditContext?: (request: FastifyRequest) => {
-    actorAdminUserId: string;
-    impersonatedCustomerAccountId?: string | null;
-  };
-  /**
    * Feature 026 US4 — when provided, the storefront stock-figure endpoint
    * intersects its candidate warehouse set with the Organization's assigned
    * warehouses. Empty / null ⇒ platform defaults apply.
