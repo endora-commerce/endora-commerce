@@ -366,7 +366,7 @@ PR #2388 included). Spec id 213 is still free.
   each with its ERROR_CODES member, manifest declaration, `MINTED_ERROR_CODES` entry and the EN/PL sentence of
   contracts/ui.md §6.
 - **`agreedUnitPrice` in the derivation draft is a number**, as in every quote reply and in the create body the
-  screen sends it back in; contracts/admin-api.md §1 wrote `string`.
+  screen sends it back in. contracts/admin-api.md §1 first wrote `string`; it is corrected there.
 - **T007's event type joins the entity with T012.** The migration widens `qre_event_type_check`; the
   `QuoteRequestEventType` member `superseded` is added where its readers (the history kinds, the customer
   projection) are, so that every exhaustive switch over it compiles in the same commit.
@@ -390,10 +390,16 @@ PR #2388 included). Spec id 213 is still free.
   them, and kept for the platform administrator.
 - **"Custom-field values the caller may write"** is A's stored bag as an administrator reads it; the create
   Command validates it with the administrator's rules (`validateAndMerge`) as for any operator quote.
-- **T017 does not yet cover** the currency rule of R-08 on another channel, `quoteRequestCommandPort.create`
-  with a base, and the full footprint helper over the customer replies (it compares A's row, lines, revisions,
-  events, notifications and outbox rows). The base line's variant, label and packaging are copied from A's row
-  directly; `line-carry-over.ts` pairs lines of one quote and has no entry point for a line of another.
+- **T017 covers** the link, the choice and the creation in one write, the default and the closed-base choice, the
+  copied variant, label and packaging with no discount, the three refused base lines alike, `404` and `422`, the
+  assignee, two derivations at once, the currency rule of R-08 (A's currency on A's channel, named or not; the other
+  channel's on another one) and `quoteRequestCommandPort.create` with a base (linked and copied as the route does,
+  the same `400` and `422`, nothing written on a refusal). A's whole footprint is compared around the real create
+  route by `backend/test/helpers/base-quote-footprint.ts`, which T032 reuses: the row with `version` and `updated_at`,
+  lines, groups, separators, revisions, events, notification and delivery records, outbox rows naming it, and its
+  customer's replies (list, detail, notification feed and count, the refused accept, reject, draft edit and convert).
+  The base line's variant, label and packaging are copied from A's row directly; `line-carry-over.ts` pairs lines of
+  one quote and has no entry point for a line of another.
 - **T019 and T020's forced races** are in `IT/quote_requests/base-quote-branch-races.test.ts`, both orders each. The
   first operation is held inside its own transaction (`backend/test/helpers/hold-command.ts` wraps the composed bus's
   `run` for one action) until `pg_locks` shows the other waiting on A's row, then commits. Creation first: the branch

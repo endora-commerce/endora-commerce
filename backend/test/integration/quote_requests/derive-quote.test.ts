@@ -1,17 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { AdminCreateQuoteRequest, QuoteRequestCommandPort } from '@endora-commerce/contracts';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-catalog.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { quoteFootprint } from '../../helpers/base-quote-footprint.js';
+import { shareQuoteRequestForTest } from '../../helpers/quote-request-share.js';
+import { ensureSalesChannel } from '../../helpers/sales-channel-fixtures.js';
+import { addOrganizationChannels } from '../../helpers/sales-channel-access.js';
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
+const CUSTOMER = { b2b_session: 'stub-customer-session' };
 const QR = '/api/v1/admin/quote-requests';
 
 /**
  * `specs/213-quote-base-document/` T017 (FR-003 – FR-009, FR-042, SC-001, SC-003) — creating B
  * from A through the real create route: the link, the choice and the creation are one write; a
  * base line's hidden data comes from A's line; every refusal is answered before anything is
- * written; and A's whole footprint is untouched.
+ * written; A's whole footprint, its customer's replies included, is untouched; the currency
+ * follows the channel; and `quoteRequestCommandPort.create` takes the same body, with the same
+ * checks but no reader's.
  */
 describe('creating a quote based on another one', () => {
   let h: BackendServerHandle;
@@ -29,17 +38,8 @@ describe('creating a quote based on another one', () => {
     ...extra,
   });
 
-  /** A's footprint (contracts/customer-api.md §5): its row, lines, revisions, events, notifications, outbox. */
-  async function footprint(id: string): Promise<unknown> {
-    return {
-      row: await sql(`select * from "quote_requests" where "id" = ?`, [id]),
-      lines: await sql(`select * from "quote_request_items" where "quote_request_id" = ? order by "id"`, [id]),
-      revisions: await sql(`select "id" from "quote_request_revisions" where "quote_request_id" = ? order by "id"`, [id]),
-      events: await sql(`select "id" from "quote_request_events" where "quote_request_id" = ? order by "id"`, [id]),
-      notifications: await sql(`select "id" from "quote_request_notifications" where "quote_request_id" = ? order by "id"`, [id]),
-      outbox: await sql(`select count(*)::int as n from "command_outbox" where "object_id" = ? or "data"::text like ?`, [id, `%${id}%`]),
-    };
-  }
+  /** A's footprint (contracts/customer-api.md §5): its rows and its customer's replies. */
+  const footprint = (id: string) => quoteFootprint(h, id, CUSTOMER);
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -141,5 +141,92 @@ describe('creating a quote based on another one', () => {
   it('two derivations at once both succeed', async () => {
     const [one, two] = await Promise.all([create(body()), create(body())]);
     expect([one.statusCode, two.statusCode]).toEqual([201, 201]);
+  });
+
+  it('A shared with its customer: its whole footprint, the customer’s replies included, is identical around the create route', async () => {
+    const res = await create({
+      organizationId: TEST_ORGANIZATION_ID,
+      customerAccountId: TEST_CUSTOMER_ID,
+      items: [{ productId: SEED_PRODUCT_101_ID, quantity: 4, agreedUnitPrice: 12.5 }],
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const shared = (res.json() as { data: { id: string } }).data.id;
+    await shareQuoteRequestForTest(h.app, shared);
+    const [line] = (await sql(`select "id" from "quote_request_items" where "quote_request_id" = ?`, [shared])) as Array<{ id: string }>;
+    // The detail's first read records the revision as seen; the comparison starts after it.
+    await footprint(shared);
+    const before = await footprint(shared);
+    expect((before['replies'] as Record<string, string>)['detail']).toContain(shared);
+    const derived = await create(body({ baseQuoteRequestId: shared }, [{ productId: SEED_PRODUCT_101_ID, quantity: 1, baseLineId: line!.id }]));
+    expect(derived.statusCode, derived.body).toBe(201);
+    expect(await footprint(shared)).toEqual(before);
+  });
+
+  it('currency (research R-08): A’s on A’s channel; another channel’s on another channel', async () => {
+    const [stored] = (await sql(`select "currency", "sales_channel_id" from "quote_requests" where "id" = ?`, [base])) as Array<{
+      currency: string;
+      sales_channel_id: string;
+    }>;
+    const other = await ensureSalesChannel(h.em().fork(), `s213-derive-${String(Date.now()).slice(-6)}`);
+    await sql(`update "sales_channels" set "default_currency" = 'CZK', "currencies" = '["CZK"]' where "id" = ?`, [other.id]);
+    await addOrganizationChannels(h, TEST_ORGANIZATION_ID, [other.code]);
+    // A carries a currency its channel would not give a new quote today.
+    await sql(`update "quote_requests" set "currency" = 'EUR' where "id" = ?`, [base]);
+    try {
+      const currencyOf = async (res: { statusCode: number; body: string; json(): unknown }) => {
+        expect(res.statusCode, res.body).toBe(201);
+        const id = (res.json() as { data: { id: string } }).data.id;
+        return sql(`select q."currency", i."line_currency" from "quote_requests" q join "quote_request_items" i on i."quote_request_id" = q."id" where q."id" = ?`, [id]);
+      };
+      const items = [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 12.5, baseLineId: baseLines[0]!.id }];
+      expect(await currencyOf(await create(body({ salesChannelId: stored!.sales_channel_id }, items)))).toEqual([{ currency: 'EUR', line_currency: 'EUR' }]);
+      expect(await currencyOf(await create(body({}, items)))).toEqual([{ currency: 'EUR', line_currency: 'EUR' }]);
+      expect(await currencyOf(await create(body({ salesChannelId: other.id }, items)))).toEqual([{ currency: 'CZK', line_currency: 'CZK' }]);
+    } finally {
+      await sql(`update "quote_requests" set "currency" = ? where "id" = ?`, [stored!.currency, base]);
+    }
+  });
+
+  it('quoteRequestCommandPort.create takes a base: links it, copies the base line; refuses another Organization and a foreign line alike', async () => {
+    const port = h.container.resolve<QuoteRequestCommandPort>('quoteRequestCommandPort');
+    const asSystem = <T>(work: () => Promise<T>) => withSystemScope('213 T017: a worker creates a quote based on another', work);
+    // The route's body, as the port's caller types it.
+    const input = (extra: Record<string, unknown>, items?: unknown[]) => body(extra, items) as AdminCreateQuoteRequest;
+    const refusal = async (work: Promise<unknown>) => {
+      try {
+        await work;
+      } catch (error) {
+        return error as { statusCode?: number; code?: string };
+      }
+      throw new Error('expected a refusal');
+    };
+    // A worker has no request channel, so it names one: A's.
+    const [{ sales_channel_id: salesChannelId }] = (await sql(`select "sales_channel_id" from "quote_requests" where "id" = ?`, [base])) as [
+      { sales_channel_id: string },
+    ];
+    const before = await footprint(base);
+    const record = await asSystem(() => port.create(input({ baseQuoteOnShare: 'keep_open', salesChannelId })));
+    expect(await sql(`select "base_quote_request_id", "base_quote_on_share" from "quote_requests" where "id" = ?`, [record.id])).toEqual([
+      { base_quote_request_id: base, base_quote_on_share: 'keep_open' },
+    ]);
+    expect(await sql(`select "variant_label", "packaging_unit_name" from "quote_request_items" where "quote_request_id" = ?`, [record.id])).toEqual([
+      { variant_label: 'Blue', packaging_unit_name: 'Box' },
+    ]);
+    expect(await footprint(base)).toEqual(before);
+
+    const count = async () => ((await sql(`select count(*)::int as n from "quote_requests"`)) as Array<{ n: number }>)[0]!.n;
+    const total = await count();
+    const foreignLine = await refusal(
+      asSystem(() => port.create(input({ salesChannelId }, [{ productId: SEED_PRODUCT_101_ID, quantity: 1, baseLineId: randomUUID() }]))),
+    );
+    expect(foreignLine).toMatchObject({ statusCode: 400, code: 'VALIDATION_FAILED' });
+    await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [randomUUID(), base]);
+    try {
+      const mismatch = await refusal(asSystem(() => port.create(input({ salesChannelId }, [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }]))));
+      expect(mismatch).toMatchObject({ statusCode: 422, code: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH' });
+    } finally {
+      await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [TEST_ORGANIZATION_ID, base]);
+    }
+    expect(await count()).toBe(total);
   });
 });

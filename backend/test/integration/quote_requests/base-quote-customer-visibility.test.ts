@@ -5,6 +5,7 @@ import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { CUSTOMER_COOKIES, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { shareQuoteRequestForTest } from '../../helpers/quote-request-share.js';
+import { customerReplies } from '../../helpers/base-quote-footprint.js';
 import { acceptedQuoteRequest, checkOutBasket, convertQuoteRequestToCart } from '../../helpers/quote-conversion.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
@@ -78,39 +79,7 @@ describe('base quote chain — nothing of an unreadable related quote reaches a 
   }
 
   /** Every customer reply about the base quote, as raw bodies with per-request values removed. */
-  async function replies(as: Record<string, string>): Promise<Record<string, string>> {
-    const get = async (url: string) => (await h.app.inject({ method: 'GET', url, cookies: as })).body;
-    const refused = async (reply: Promise<{ statusCode: number; body: string }>) => {
-      const res = await reply;
-      expect(res.statusCode, res.body).toBeGreaterThanOrEqual(400);
-      return res.body;
-    };
-    const post = async (url: string, payload: Record<string, unknown>) =>
-      refused(h.app.inject({ method: 'POST', url, cookies: as, payload }));
-    const bodies: Record<string, string> = {
-      list: await get('/api/v1/quote-requests'),
-      detail: await get(`/api/v1/quote-requests/${base.id}`),
-      notifications: await get('/api/v1/storefront/notifications'),
-      unreadCount: await get('/api/v1/storefront/notifications/unread-count'),
-      // The refused actions on the base: it is not Approved, and no revision awaits the customer.
-      convert: await post(`/api/v1/quote-requests/${base.id}/convert-to-order`, {}),
-      accept: await post(`/api/v1/quote-requests/${base.id}/accept-revision`, { expectedRevisionNumber: 99 }),
-      reject: await post(`/api/v1/quote-requests/${base.id}/reject-revision`, { expectedRevisionNumber: 99 }),
-      // The draft edit: an operator's quote is not the customer's draft, and the version is stale besides.
-      edit: await refused(
-        h.app.inject({
-          method: 'PATCH',
-          url: `/api/v1/quote-requests/${base.id}`,
-          cookies: as,
-          headers: { 'if-match': '"999"' },
-          payload: { headerNote: 'never stored' },
-        }),
-      ),
-    };
-    return Object.fromEntries(
-      Object.entries(bodies).map(([key, body]) => [key, body.replace(/"(requestId|traceId)":"[^"]*"/g, '"$1":"-"')]),
-    );
-  }
+  const replies = (as: Record<string, string>) => customerReplies(h, base.id, as);
 
   function expectNoTrace(bodies: Record<string, string>, quote: { id: string; businessId: string }): void {
     for (const [reply, body] of Object.entries(bodies)) {
