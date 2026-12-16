@@ -37,7 +37,10 @@ export function catalogueColumns(t: Translate, secondary: boolean): { sku: Colum
       id: 'sku',
       ...hidden,
       header: t('productBrowser.column.sku'),
-      render: (row): ReactNode => <span className="font-mono text-xs">{row.sku}</span>,
+      // The quote picker's SKU may break anywhere: a long one without spaces must not widen the table.
+      render: (row): ReactNode => (
+        <span className={secondary ? 'font-mono text-xs [overflow-wrap:anywhere]' : 'font-mono text-xs'}>{row.sku}</span>
+      ),
     },
     status: {
       id: 'status',
@@ -89,11 +92,12 @@ export function ProductCell(props: ProductCellProps): ReactNode {
     <div className={enhanced ? 'min-w-0 md:max-w-[22rem]' : 'min-w-0 max-w-[22rem]'}>
       {enhanced ? (
         <>
-          {/* Two lines at most, so a narrow screen keeps the quantity in view. */}
-          <div className="line-clamp-2 break-words font-medium" title={name}>
+          {/* Two lines at most, so a narrow screen keeps the quantity in view. A word without
+              spaces may break anywhere, so it does not widen the table at 360 px. */}
+          <div className="line-clamp-2 break-words font-medium [overflow-wrap:anywhere]" title={name}>
             {name}
           </div>
-          <div className="font-mono text-xs text-muted-foreground md:hidden">{row.sku}</div>
+          <div className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere] md:hidden">{row.sku}</div>
         </>
       ) : (
         <div className="truncate font-medium" title={name}>

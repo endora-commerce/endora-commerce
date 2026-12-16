@@ -30,10 +30,14 @@ export interface QuantitySelectionOptions {
   enabled: boolean;
   selection: Selection;
   setSelection: Dispatch<SetStateAction<Selection>>;
+  /** Whether the selection view is the one on screen. */
+  selectionViewOpen: boolean;
   /** Shows the selection view, where every pick has its field. */
   showSelectionView: () => void;
-  /** Focused when the selection view empties. */
+  /** Focused when the selection view empties, and after the discard question if focus had left the picker. */
   headingRef: RefObject<HTMLElement | null>;
+  /** The picker's drawer: where focus returns to once the discard question is answered *Keep selecting*. */
+  containerRef: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -63,7 +67,14 @@ export interface QuantitySelection {
   removeRef: (id: string) => (element: HTMLButtonElement | null) => void;
   /** The discard question (Esc, Cancel, the scrim with picks): open, ask, answer. */
   discardAsked: boolean;
+  /** Asks, remembering the control inside the picker that focus returns to on *Keep selecting*. */
+  askDiscard: () => void;
   setDiscardAsked: (asked: boolean) => void;
+  /**
+   * The control inside the picker the question hands focus back to: the one that asked, or — when
+   * focus had already left the picker, as after a scrim click — the picker's heading.
+   */
+  discardReturnRef: RefObject<HTMLElement | null>;
 }
 
 function useElementMap<E extends HTMLElement>(): [Map<string, E>, (id: string) => (element: E | null) => void] {
@@ -80,7 +91,7 @@ function useElementMap<E extends HTMLElement>(): [Map<string, E>, (id: string) =
 }
 
 export function useQuantitySelection(options: QuantitySelectionOptions): QuantitySelection {
-  const { enabled, selection, setSelection, showSelectionView, headingRef } = options;
+  const { enabled, selection, setSelection, selectionViewOpen, showSelectionView, headingRef, containerRef } = options;
   // Raw quantity text per selected id; an id without an entry reads "1".
   const [quantityText, setQuantityText] = useState<ReadonlyMap<string, string>>(() => new Map());
   // Set by a refused confirm; the errors then follow the fields until every quantity is valid.
@@ -122,10 +133,15 @@ export function useQuantitySelection(options: QuantitySelectionOptions): Quantit
   );
 
   const focusPick = (id: string): void => {
+    if (selectionViewOpen) {
+      // Already on the selection view, nothing re-renders: focus now, and drop any earlier request,
+      // which a later commit would otherwise resolve while the operator types elsewhere.
+      pendingFocus.current = null;
+      fields.get(id)?.focus();
+      return;
+    }
     showSelectionView();
     pendingFocus.current = () => fields.get(id);
-    // Already on the selection view, nothing re-renders: focus now.
-    fields.get(id)?.focus();
   };
 
   const takePicks = (): ProductBrowserPick[] | null => {
@@ -151,6 +167,14 @@ export function useQuantitySelection(options: QuantitySelectionOptions): Quantit
     });
   };
 
+  const discardReturnRef = useRef<HTMLElement | null>(null);
+  const askDiscard = (): void => {
+    const active = document.activeElement;
+    discardReturnRef.current =
+      active instanceof HTMLElement && containerRef.current?.contains(active) === true ? active : headingRef.current;
+    setDiscardAsked(true);
+  };
+
   return {
     quantityOf,
     setQuantity,
@@ -163,7 +187,9 @@ export function useQuantitySelection(options: QuantitySelectionOptions): Quantit
     fieldRef,
     removeRef,
     discardAsked,
+    askDiscard,
     setDiscardAsked,
+    discardReturnRef,
   };
 }
 
@@ -258,6 +284,8 @@ export function DiscardSelectionDialog(props: {
       message={t('productBrowser.discard.message')}
       cancelLabel={t('productBrowser.discard.keep')}
       confirmLabel={t('productBrowser.discard.confirm')}
+      // After a scrim click focus is on the body, outside the picker's trap and its Esc.
+      finalFocusRef={quantities.discardReturnRef}
       onCancel={(): void => quantities.setDiscardAsked(false)}
       onConfirm={(): void => {
         quantities.setDiscardAsked(false);

@@ -479,6 +479,8 @@ describe('loading keeps the rows', () => {
     await user.click(next);
     expect(screen.getByText('Prod 001')).toBeTruthy();
     expect(screen.getByText('Prod 001').closest('[aria-busy="true"]')).not.toBeNull();
+    // Dimmed only while the next answer loads.
+    expect(screen.getByText('Prod 001').closest('[aria-busy="true"]')).toHaveClass('opacity-60');
     expect(screen.queryByText('Loading products…')).toBeNull();
     expect(document.activeElement).toBe(next);
     release();
@@ -541,7 +543,10 @@ describe('a refused filter', () => {
     const note = within(dialog).getByText('These are the previous results: the refused filter is not applied.');
     const rows = screen.getByText('Prod 001').closest('[data-stale="true"]') as HTMLElement;
     expect(rows).not.toBeNull();
-    expect(rows).toHaveClass('opacity-60');
+    // Full contrast: the stale rows stay usable, so they are not dimmed (WCAG 1.4.3); a border and
+    // the note mark them instead.
+    expect(rows).not.toHaveClass('opacity-60');
+    expect(rows).toHaveClass('border-dashed');
     expect(rows.getAttribute('aria-describedby')).toBe(note.id);
 
     await user.click(remove);
@@ -648,5 +653,135 @@ describe('option lists carried by the attribute rows', () => {
     const product = within(dialog).getByRole('group', { name: 'Product' });
     await user.selectOptions(within(product).getByRole('combobox', { name: 'Attribute' }), 'Brand');
     await waitFor(() => expect(requested()).toContain('/api/v1/admin/catalog/attributes/a-brand/options'));
+  });
+});
+
+// ---------------------------------------------------------------- 12. review round 2
+
+describe('Retry after a failed confirm (quantities)', () => {
+  function failingOnce(): ReturnType<typeof vi.fn<(items: Pick[]) => Promise<void>>> {
+    let attempt = 0;
+    return vi.fn(async (_items: Pick[]): Promise<void> => {
+      attempt += 1;
+      if (attempt === 1) throw new Error('boom');
+    });
+  }
+
+  it('sends the current selection and quantities, not the failed snapshot', async () => {
+    const user = userEvent.setup();
+    const onConfirm = failingOnce();
+    renderHarness(<Harness onConfirm={onConfirm} />);
+    const dialog = await openPicker(user);
+    for (const n of ['001', '002', '003']) await user.click(check(`Prod ${n}`));
+    fireEvent.change(qty('Prod 002'), { target: { value: '4' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Add 3 products' }));
+    const retry = await within(dialog).findByRole('button', { name: 'Retry' });
+
+    fireEvent.change(qty('Prod 001'), { target: { value: '7' } });
+    await user.click(check('Prod 003'));
+    await user.click(retry);
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(2));
+    expect(onConfirm.mock.calls[1]![0].map((p) => [p.id, p.quantity])).toEqual([['p001', 7], ['p002', 4]]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('refuses an invalid quantity as Add does, and sends nothing for an empty selection', async () => {
+    const user = userEvent.setup();
+    const onConfirm = failingOnce();
+    renderHarness(<Harness onConfirm={onConfirm} />);
+    const dialog = await openPicker(user);
+    await user.click(check('Prod 001'));
+    await user.click(within(dialog).getByRole('button', { name: 'Add 1 product' }));
+    const retry = await within(dialog).findByRole('button', { name: 'Retry' });
+
+    fireEvent.change(qty('Prod 001'), { target: { value: '0' } });
+    await user.click(retry);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(within(dialog).getByText(/Enter a whole number of 1 or more/)).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(qty('Prod 001')));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Clear selection' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Keep selecting after a scrim click', () => {
+  it('returns focus inside the picker, so Esc and the focus trap still work', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    renderHarness(<Harness onCancel={onCancel} />);
+    await openPicker(user);
+    await user.click(check('Prod 001'));
+    // A click on the scrim leaves focus on the body, as a browser does.
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.click(document.querySelector('.b2b-scrim')!);
+    const question = await screen.findByRole('dialog', { name: 'Discard 1 selected product?' });
+    await user.click(within(question).getByRole('button', { name: 'Keep selecting' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Discard/ })).toBeNull());
+    expect(picker().contains(document.activeElement)).toBe(true);
+
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('dialog', { name: 'Discard 1 selected product?' })).toBeTruthy();
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('after Esc or Cancel, focus goes back to the control that asked', async () => {
+    const user = userEvent.setup();
+    renderHarness(<Harness />);
+    await openPicker(user);
+    await user.click(check('Prod 001'));
+    const cancel = within(picker()).getByRole('button', { name: 'Cancel' });
+    await user.click(cancel);
+    const question = await screen.findByRole('dialog', { name: 'Discard 1 selected product?' });
+    await user.click(within(question).getByRole('button', { name: 'Keep selecting' }));
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+  });
+});
+
+describe('focus asked for once is not taken again later', () => {
+  it('a name in the alert, on the open selection view, does not pull focus back while another field is typed in', async () => {
+    const user = userEvent.setup();
+    renderHarness(<Harness />);
+    const dialog = await openPicker(user);
+    await user.click(check('Prod 001'));
+    await user.click(check('Prod 002'));
+    fireEvent.change(qty('Prod 001'), { target: { value: '0' } });
+    fireEvent.change(qty('Prod 002'), { target: { value: '0' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Selected (2)' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add 2 products' }));
+    await waitFor(() => expect(document.activeElement).toBe(qty('Prod 001')));
+
+    await user.click(within(within(dialog).getByRole('alert')).getByRole('button', { name: 'Prod 002' }));
+    expect(document.activeElement).toBe(qty('Prod 002'));
+
+    await user.click(qty('Prod 001'));
+    await user.keyboard('{Backspace}5');
+    expect(document.activeElement).toBe(qty('Prod 001'));
+    expect(qty('Prod 001').value).toBe('5');
+  });
+});
+
+describe('a long name or SKU without spaces (quantities)', () => {
+  it('may break anywhere in the list and in the selection view, so 360 px does not scroll sideways', async () => {
+    const longName = 'Supercalifragilisticexpialidoc'; // 30 characters, 31 with the x
+    const longSku = 'SKU-ABCDEFGHIJKLMNOPQRSTUVWXYZ0'; // 31 characters
+    catalog = [{ ...item(1), name: `${longName}x`, sku: longSku }, ...catalog.slice(1)];
+    const user = userEvent.setup();
+    renderHarness(<Harness />);
+    const dialog = await openPicker(user);
+    const assertBreaks = (): void => {
+      const name = within(dialog).getByText(`${longName}x`);
+      expect(name).toHaveClass('[overflow-wrap:anywhere]');
+      expect(name.parentElement).toHaveClass('min-w-0');
+      const skuUnderName = within(name.parentElement!).getByText(longSku);
+      expect(skuUnderName).toHaveClass('[overflow-wrap:anywhere]');
+    };
+    assertBreaks();
+    await user.click(check(`${longName}x`));
+    await user.click(within(dialog).getByRole('button', { name: 'Selected (1)' }));
+    assertBreaks();
+    const skuColumn = within(dialog).getAllByText(longSku).find((el) => el.closest('td')?.classList.contains('max-md:hidden'));
+    expect(skuColumn).toHaveClass('[overflow-wrap:anywhere]');
   });
 });

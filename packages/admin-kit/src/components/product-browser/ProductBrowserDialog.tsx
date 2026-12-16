@@ -70,7 +70,8 @@ import { useConfirmRun } from './useConfirmRun.js';
  * server write returns a promise and closes once it resolves. While that promise is
  * pending the dialog disables Add, Cancel, Esc and the scrim; when it rejects, the
  * dialog stays open with the selection kept and offers **Retry**, which re-sends
- * the same items (FR-010).
+ * the same items (FR-010) — with `quantities`, the selection and quantities as they
+ * now stand, validated as Add validates them.
  *
  * **The page size is read, never written.** It is seeded from the Products list's
  * `catalog-products` preference, and a change inside the picker lives in this
@@ -89,9 +90,9 @@ import { useConfirmRun } from './useConfirmRun.js';
  * - `attributeFilters` — a filter bar on the attributes the catalogue marks filterable,
  *   product- and variant-level, sent as `filter[attr.<key>]` and kept across pages. It needs
  *   the catalog release whose admin product list accepts that filter. A refused filter leaves
- *   the previous rows dimmed and labelled as such.
+ *   the previous rows on screen, at full contrast, framed and labelled as the previous results.
  *
- * With any of them the list keeps its rows, busy, while the next answer loads; SKU, status and
+ * With any of them the list keeps its rows, busy and dimmed, while the next answer loads; SKU, status and
  * type hide below `md` (the SKU moves under the name, which wraps to two lines); Add reads
  * *Adding…* while the confirm is pending; an Esc a select or another control answered is not
  * the dialog's; and focus moves on when the control holding it goes.
@@ -308,8 +309,10 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
     enabled: withQuantities,
     selection,
     setSelection,
+    selectionViewOpen: view === 'selectedOnly',
     showSelectionView: () => setView('selectedOnly'),
     headingRef,
+    containerRef,
   });
 
   // An emptied "selected only" view has nothing to review; go back to the list
@@ -368,15 +371,24 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
       runConfirm([...selection.values()]);
       return;
     }
+    // Retry reaches here too, with the selection still editable: an emptied one sends nothing.
+    if (selection.size === 0) return;
     const picks = quantities.takePicks();
     if (picks !== null) runConfirm(picks);
+  };
+
+  // With quantities the selection stays editable after a failure, so Retry sends what is on
+  // screen now, through Add's validation; without them it re-sends the failed items (FR-010).
+  const retryConfirm = (items: ProductBrowserItem[]): void => {
+    if (withQuantities) confirmSelection();
+    else runConfirm(items);
   };
 
   const cancel = (): void => {
     if (pending) return;
     // Up to 200 picks and their quantities are not dropped without a question.
     if (withQuantities && selection.size > 0) {
-      quantities.setDiscardAsked(true);
+      quantities.askDiscard();
       return;
     }
     onCancel();
@@ -493,7 +505,9 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   const loading = view === 'all' && load === 'loading';
   // The quote picker keeps the rows on screen while the next answer loads, so scroll and focus stay.
   const keepRows = enhanced && loading && rows.length > 0;
-  // A refused attribute filter leaves the previous answer on screen: say so, and dim it.
+  // A refused attribute filter leaves the previous answer on screen: say so, and frame it. Not
+  // dimmed — the rows stay usable, and dimming takes muted text below 4.5:1 (WCAG 1.4.3).
+  // Dimming is only for the short wait while the next answer loads.
   const stale = enhanced && view === 'all' && load === 'ready' && refusedFilterKey !== null;
   const atCap = selection.size >= max;
   const failed = confirm.state.kind === 'failed' ? confirm.state : null;
@@ -517,7 +531,15 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
         aria-busy={loading || undefined}
         aria-describedby={stale ? staleId : undefined}
         data-stale={stale || undefined}
-        className={enhanced ? cn('motion-safe:transition-opacity', (keepRows || stale) && 'opacity-60') : undefined}
+        className={
+          enhanced
+            ? cn(
+                'motion-safe:transition-opacity',
+                keepRows && 'opacity-60',
+                stale && 'rounded-md border-2 border-dashed border-muted-foreground',
+              )
+            : undefined
+        }
       >
         {loading && !keepRows ? (
           <p className="px-3 py-6 text-center text-sm text-muted-foreground">
@@ -665,7 +687,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
         {confirmError !== null && failed !== null ? (
           <div role="alert" className="flex items-center gap-2 px-4 py-2 text-sm text-destructive">
             <span className="flex-1">{confirmError}</span>
-            <Button type="button" variant="outline" size="sm" onClick={(): void => runConfirm(failed.items)}>
+            <Button type="button" variant="outline" size="sm" onClick={(): void => retryConfirm(failed.items)}>
               {t('productBrowser.action.retry')}
             </Button>
           </div>
