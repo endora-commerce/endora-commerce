@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Package, X } from 'lucide-react';
+import { Package } from 'lucide-react';
 import { ADMIN_PRODUCT_SELECTION_MAX, productTypeSchema } from '@endora-commerce/contracts';
 import { usePageSizePreference } from '../../lib/index.js';
 import type { PageSizeOption } from '../../lib/page-size-options.js';
@@ -18,10 +18,8 @@ import { Badge, type BadgeProps } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { EmptyState } from '../../ui/empty-state.js';
-import { Input } from '../../ui/input.js';
 import { TabPanel, Tabs, type TabItem } from '../../ui/tabs.js';
 import { PaginationFooter } from '../PaginationFooter.js';
-import { COARSE_POINTER_ICON_HIT_AREA } from '../RowActionMenu.js';
 import { ListToolbarSearch } from '../list-toolbar/ListToolbar.js';
 import { ResponsiveTable, type ResponsiveColumn } from '../ResponsiveTable.js';
 import { useFocusTrap } from '../hooks/useFocusTrap.js';
@@ -33,7 +31,14 @@ import {
 } from './product-browser-api.js';
 import { AttributeFilterBar, attributeFilterQuery, type ProductBrowserAttributeFilter } from './AttributeFilterBar.js';
 import { NoFixedPriceMarker } from './NoFixedPriceMarker.js';
-import { parsePositiveInt, productDisplayName } from './product-line.js';
+import { productDisplayName } from './product-line.js';
+import {
+  QuantityErrors,
+  QuantityField,
+  selectionViewColumns,
+  useQuantitySelection,
+  type ProductBrowserColumns,
+} from './QuantitySelection.js';
 import {
   NO_PRODUCT_IDS,
   isProductArchived,
@@ -212,10 +217,6 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   const [selection, setSelection] = useState<ReadonlyMap<string, ProductBrowserItem>>(
     () => new Map(),
   );
-  // Raw quantity text per selected id (`quantities` only); an id without an entry reads "1".
-  const [quantityText, setQuantityText] = useState<ReadonlyMap<string, string>>(() => new Map());
-  // Set by a refused confirm; the errors then follow the fields until every quantity is valid.
-  const [quantityErrorsShown, setQuantityErrorsShown] = useState(false);
   const [rows, setRows] = useState<ProductBrowserItem[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<ProductBrowserCounts>({
@@ -326,21 +327,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
     });
   }, [max]);
 
-  // A product taken out of the selection forgets its quantity: ticked again, it starts at 1.
-  useEffect(() => {
-    setQuantityText((prev) => {
-      if ([...prev.keys()].every((id) => selection.has(id))) return prev;
-      return new Map([...prev].filter(([id]) => selection.has(id)));
-    });
-  }, [selection]);
-
-  const quantityOf = useCallback((id: string): string => quantityText.get(id) ?? '1', [quantityText]);
-  const invalidPicks = useMemo(
-    () =>
-      withQuantities ? [...selection.values()].filter((row) => parsePositiveInt(quantityOf(row.id)) === null) : [],
-    [withQuantities, selection, quantityOf],
-  );
-  const showQuantityErrors = quantityErrorsShown && invalidPicks.length > 0;
+  const quantities = useQuantitySelection(withQuantities, selection);
 
   const removeFromSelection = (row: ProductBrowserItem): void => {
     setSelection((prev) => {
@@ -423,17 +410,12 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   };
 
   const confirmSelection = (): void => {
-    const picked = [...selection.values()];
     if (!withQuantities) {
-      runConfirm(picked);
+      runConfirm([...selection.values()]);
       return;
     }
-    if (invalidPicks.length > 0) {
-      setQuantityErrorsShown(true);
-      return;
-    }
-    setQuantityErrorsShown(false);
-    runConfirm(picked.map((row): ProductBrowserPick => ({ ...row, quantity: parsePositiveInt(quantityOf(row.id)) ?? 1 })));
+    const picks = quantities.takePicks();
+    if (picks !== null) runConfirm(picks);
   };
 
   const cancel = (): void => {
@@ -466,8 +448,8 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
     setView('all');
   };
 
-  const columns: ResponsiveColumn<ProductBrowserItem>[] = [
-    {
+  const named: ProductBrowserColumns = {
+    select: {
       id: 'select',
       className: 'w-[1%]',
       header: (
@@ -493,7 +475,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
         );
       },
     },
-    {
+    product: {
       id: 'product',
       primary: true,
       header: t('productBrowser.column.product'),
@@ -520,12 +502,12 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
         );
       },
     },
-    {
+    sku: {
       id: 'sku',
       header: t('productBrowser.column.sku'),
       render: (row): ReactNode => <span className="font-mono text-xs">{row.sku}</span>,
     },
-    {
+    status: {
       id: 'status',
       header: t('productBrowser.column.status'),
       // Archived is shown beside the status, never instead of it: the two are
@@ -546,77 +528,38 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
         );
       },
     },
-    {
+    type: {
       id: 'type',
       header: t('productBrowser.column.type'),
       render: (row): ReactNode => t(TYPE_LABEL_KEY[row.type]),
     },
-  ];
-
-  const quantityField = (row: ProductBrowserItem): ReactNode => {
-    const raw = quantityOf(row.id);
-    const invalid = showQuantityErrors && parsePositiveInt(raw) === null;
-    const fieldErrorId = `${baseId}-quantity-${row.id}`;
-    return (
-      <div className="w-24">
-        <Input
-          type="text"
-          inputMode="numeric"
-          autoComplete="off"
-          aria-label={t('productBrowser.quantity.row', { name: productDisplayName(row) })}
-          aria-invalid={invalid || undefined}
-          aria-describedby={invalid ? `${fieldErrorId} ${quantityErrorId}` : undefined}
-          className="pointer-coarse:h-11"
-          value={raw}
-          disabled={pending}
-          onChange={(event): void => {
-            const next = event.target.value;
-            setQuantityText((prev) => new Map(prev).set(row.id, next));
-          }}
-        />
-        {invalid ? (
-          <p id={fieldErrorId} className="mt-1 text-xs text-destructive">
-            {t('productBrowser.quantityInvalid.field')}
-          </p>
-        ) : null}
-      </div>
-    );
-  };
-
-  const quantityColumn: ResponsiveColumn<ProductBrowserItem> = {
-    id: 'quantity',
-    header: t('productBrowser.quantity'),
-    render: (row): ReactNode => (selection.has(row.id) ? quantityField(row) : null),
-  };
-
-  // The selection view (`quantities`): the picks with their quantities and a remove button,
-  // across every status and page (FR-013).
-  const selectionColumns: ResponsiveColumn<ProductBrowserItem>[] = [
-    columns[1]!,
-    columns[2]!,
-    quantityColumn,
-    {
-      id: 'remove',
-      className: 'w-[1%]',
-      header: <span className="sr-only">{t('productBrowser.selectionView.actions')}</span>,
-      render: (row): ReactNode => (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className={cn('h-8 w-8', COARSE_POINTER_ICON_HIT_AREA)}
-          aria-label={t('productBrowser.selectionView.remove', { name: productDisplayName(row) })}
-          disabled={pending}
-          onClick={(): void => removeFromSelection(row)}
-        >
-          <X aria-hidden="true" />
-        </Button>
-      ),
+    quantity: {
+      id: 'quantity',
+      header: t('productBrowser.quantity'),
+      render: (row): ReactNode =>
+        selection.has(row.id) ? (
+          <QuantityField
+            row={row}
+            quantities={quantities}
+            disabled={pending}
+            errorId={`${baseId}-quantity-${row.id}`}
+            summaryId={quantityErrorId}
+          />
+        ) : null,
     },
-  ];
+  };
+  const columns: ResponsiveColumn<ProductBrowserItem>[] = [named.select, named.product, named.sku, named.status, named.type];
+
+  const selectionColumns = selectionViewColumns({
+    columns: named,
+    disabled: pending,
+    onRemove: removeFromSelection,
+    actionsLabel: t('productBrowser.selectionView.actions'),
+    removeLabel: (row) => t('productBrowser.selectionView.remove', { name: productDisplayName(row) }),
+  });
 
   const reviewing = view === 'selectedOnly';
-  const shownColumns = !withQuantities ? columns : reviewing ? selectionColumns : [...columns, quantityColumn];
+  const shownColumns = !withQuantities ? columns : reviewing ? selectionColumns : [...columns, named.quantity];
   const filtered = debouncedQuery !== '' || type !== null || attrFilters.length > 0;
   const tabItems: TabItem<ProductBrowserStatusFilter>[] = tabs.map((tab) => ({
     value: tab,
@@ -779,11 +722,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
           )}
         </div>
 
-        {showQuantityErrors ? (
-          <div id={quantityErrorId} role="alert" className="px-4 py-2 text-sm text-destructive">
-            {t('productBrowser.quantityInvalid', { names: invalidPicks.map((row) => productDisplayName(row)).join(', ') })}
-          </div>
-        ) : null}
+        <QuantityErrors id={quantityErrorId} quantities={quantities} />
 
         {confirmError !== null && confirm.kind === 'failed' ? (
           <div role="alert" className="flex items-center gap-2 px-4 py-2 text-sm text-destructive">
