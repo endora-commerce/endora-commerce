@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -7,9 +8,9 @@ import {
   type SettingWriteValidatorRegistryPort,
   type SettingsValueChangedPayload,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { SettingGroup } from '@endora-commerce/platform/kernel';
 import { Setting } from '@endora-commerce/platform/kernel';
 import { SettingValue } from '@endora-commerce/platform/kernel';
@@ -22,6 +23,16 @@ import {
   type SecretValueLocation,
   type SecretValueSealer,
 } from '@endora-commerce/platform/kernel';
+import {
+  computeSettingVersion,
+  makeCreateSettingGroupCommand,
+  makeDeleteSettingGroupCommand,
+  makeResetChannelValuesCommand,
+  makeResetGlobalValueCommand,
+  makeSetChannelValuesCommand,
+  makeSetGlobalValueCommand,
+  makeUpdateSettingGroupCommand,
+} from '../commands/settings.commands.js';
 
 /**
  * SettingsAdminService — feature 004 / US2 (T034).
@@ -35,10 +46,11 @@ import {
  * stale, the service rejects with `409 VERSION_CONFLICT`.
  *
  * Every successful mutation, in this order:
- *   - flushes;
- *   - records an `audit_log_entries` row via {@link AuditPort} — for a value
- *     write or reset, with the stored value it replaced or removed as
- *     `stateBefore` (a `secret` redacted on both sides);
+ *   - runs as a Command (`../commands/settings.commands.ts`, issue #2474): the
+ *     write and its `audit_log_entries` rows commit together, each naming the
+ *     actor the Command Bus resolves — for a value write or reset, with the
+ *     stored value it replaced or removed as `stateBefore` (a `secret`
+ *     redacted on both sides);
  *   - **drops the settings cache** through {@link SettingsCacheInvalidation};
  *   - emits an EventBus event (see contract section E).
  *
@@ -63,6 +75,12 @@ import {
  * construction rather than by registration luck.
  */
 
+/**
+ * Who made a write, as a caller states it. Since issue #2474 it is carried on
+ * the `settings.value_changed` event only: the audit entries name the actor,
+ * the request id and the network details the Command Bus resolves from the
+ * request, never these.
+ */
 export interface AdminAuditContext {
   actorAdminUserId: string | null;
   requestId?: string | null;
@@ -129,7 +147,12 @@ export class SettingsAdminService {
      * which is the shape every previous defect in this area had.
      */
     private readonly cache: SettingsCacheInvalidation,
-    private readonly auditLogService?: AuditPort,
+    /**
+     * Issue #2474 — runs every write as a Command, which records its audit
+     * entries in the write's own transaction. Required: a write with no bus
+     * would be a write with no entry.
+     */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     /** Base64 32-byte key for `secret` settings (feature 043, FR-021). */
     private readonly secretEncryptionKey?: string,
     /**
@@ -430,9 +453,9 @@ export class SettingsAdminService {
     //
     // After shape and enum validation, so a validator never has to defend
     // itself against a value of the wrong type; before persistence, so a
-    // refusal writes nothing. Before `assertVersion` is a judgement call and it
-    // is deliberate: a stale-version write that is *also* illegal should say
-    // so, because the operator will refetch and re-submit the same value.
+    // refusal writes nothing. Before the version check is a judgement call and
+    // it is deliberate: a stale-version write that is *also* illegal should
+    // say so, because the operator will refetch and re-submit the same value.
     await this.runWriteValidators(em, setting, parsed.data, target);
 
     // Secret settings (feature 043, FR-021): persist a ciphertext envelope,
@@ -458,147 +481,24 @@ export class SettingsAdminService {
       return seal ? seal(parsed.data as string, location) : '';
     };
 
-    const existingValues = await em.find(
-      SettingValue,
-      { setting },
-      { populate: ['salesChannel'] },
-    );
-    this.assertVersion(this.computeSettingVersion(setting, existingValues), expectedVersion);
-
-    const affectedChannelIds: string[] = [];
-    let globalValueUpdated = false;
-    // What each write replaces, captured before the assignment that replaces
-    // it — see `auditedValueBefore` for what goes into the audit row.
-    let globalValueBefore: StoredValueBefore = NOTHING_STORED;
-    const channelValueBefore = new Map<string, StoredValueBefore>();
-
-    if (target.scope === 'all') {
-      // Platform-wide global override: writes setting.globalValue only. Channels
-      // that already carry their own per-channel `SettingValue` row keep it
-      // (their override wins over global). Channels without an explicit
-      // override now inherit this new global value via the resolver.
-      globalValueBefore = storedGlobalValue(setting);
-      setting.globalValue = storedFor({ tier: 'global', settingCode: setting.code });
-      globalValueUpdated = true;
-    } else {
-      // Per-channel overrides. Validate the requested codes are real channels
-      // and within the setting's scope.
-      const allChannels = await em.find(SalesChannel, {});
-      const inScopeChannels =
-        setting.salesChannels.length === 0
-          ? allChannels
-          : setting.salesChannels.getItems();
-      const codeToChannel = new Map(allChannels.map((c) => [c.code, c]));
-      const inScopeIds = new Set(inScopeChannels.map((c) => c.id));
-      const targetChannels: SalesChannel[] = [];
-      for (const c of target.channelCodes) {
-        const channel = codeToChannel.get(c);
-        if (!channel) {
-          throw new HttpError(
-            400,
-            ERROR_CODES.SETTING_OUT_OF_SCOPE_FOR_CHANNEL,
-            `Sales channel "${c}" does not exist.`,
-          );
-        }
-        if (!inScopeIds.has(channel.id)) {
-          throw new HttpError(
-            400,
-            ERROR_CODES.SETTING_OUT_OF_SCOPE_FOR_CHANNEL,
-            `Setting "${code}" is not in scope for sales channel "${c}".`,
-          );
-        }
-        targetChannels.push(channel);
-      }
-
-      if (targetChannels.length === 0) {
-        throw new HttpError(
-          400,
-          ERROR_CODES.SETTING_EMPTY_SUBSET,
-          'No applicable sales channels — setting cannot be left bound to zero channels.',
-        );
-      }
-
-      const valuesByChannelId = new Map(existingValues.map((v) => [v.salesChannel.id, v]));
-      for (const channel of targetChannels) {
-        const existing = valuesByChannelId.get(channel.id);
-        channelValueBefore.set(
-          channel.id,
-          existing ? { stored: true, value: existing.value } : NOTHING_STORED,
-        );
-        const storedValue = storedFor({
-          tier: 'channel',
-          settingCode: setting.code,
-          salesChannelId: channel.id,
-        });
-        if (existing) {
-          existing.value = storedValue;
-        } else {
-          em.create(SettingValue, {
-            setting,
-            salesChannel: channel,
-            value: storedValue,
+    // Issue #2474 — the write and its entries are one Command: the version
+    // check, the write and the entries commit together, and the bus names the
+    // actor. An all-channels write is one entry; a per-channel write is one
+    // entry per channel, each a child of the batch.
+    const command =
+      target.scope === 'all'
+        ? makeSetGlobalValueCommand({ settingId: setting.id, expectedVersion, value: parsed.data, storedFor })
+        : makeSetChannelValuesCommand({
+            settingId: setting.id,
+            expectedVersion,
+            value: parsed.data,
+            storedFor,
+            channelCodes: target.channelCodes,
           });
-        }
-        affectedChannelIds.push(channel.id);
-      }
-    }
+    const result = await this.commandBus.run(command);
+    const globalValueUpdated = target.scope === 'all';
 
-    await em.flush();
-
-    // Refresh values for an accurate post-save version.
-    const refreshed = await em.find(
-      SettingValue,
-      { setting },
-      { populate: ['salesChannel'] },
-    );
-    const newVersion = this.computeSettingVersion(setting, refreshed);
-
-    // Audit + event after commit.
-    if (this.auditLogService) {
-      if (globalValueUpdated) {
-        await this.auditLogService.record({
-          actorAdminUserId: actor.actorAdminUserId,
-          action: 'setting.global_value_set',
-          objectType: 'setting',
-          objectId: setting.id,
-          stateBefore: {
-            settingCode: setting.code,
-            ...auditedValueBefore(setting, globalValueBefore),
-          },
-          stateAfter: {
-            settingCode: setting.code,
-            // Secret plaintext never lands in the audit log (FR-021).
-            value: auditedValue(setting, parsed.data),
-            valueType: setting.valueType,
-          },
-          ...(actor.requestId !== undefined ? { requestId: actor.requestId } : {}),
-        });
-      }
-      for (const channelId of affectedChannelIds) {
-        await this.auditLogService.record({
-          actorAdminUserId: actor.actorAdminUserId,
-          action: 'setting.value_set',
-          objectType: 'setting',
-          objectId: setting.id,
-          stateBefore: {
-            settingCode: setting.code,
-            salesChannelId: channelId,
-            ...auditedValueBefore(
-              setting,
-              channelValueBefore.get(channelId) ?? NOTHING_STORED,
-            ),
-          },
-          stateAfter: {
-            settingCode: setting.code,
-            salesChannelId: channelId,
-            value: auditedValue(setting, parsed.data),
-            valueType: setting.valueType,
-          },
-          ...(actor.requestId !== undefined ? { requestId: actor.requestId } : {}),
-        });
-      }
-    }
-    // The write seam drops the cache (issue #45) — after the flush, so a
+    // The write seam drops the cache (issue #45) — after the commit, so a
     // concurrent read cannot re-pin the pre-commit value, and before the emit,
     // so every subscriber re-reads post-invalidation state.
     //
@@ -607,19 +507,23 @@ export class SettingsAdminService {
     // audited, so there is nothing this method could truthfully do with it.
     // Reads stay correct meanwhile — the cache bypasses the marked prefix until
     // a later drop succeeds.
-    await this.cache.invalidateAfterWrite(setting.code);
+    await this.cache.invalidateAfterWrite(result.setting.code);
     this.eventBus.emit('settings.value_changed', {
-      eventId: `settings.value_changed:${setting.id}:${Date.now()}`,
+      eventId: `settings.value_changed:${result.setting.id}:${Date.now()}`,
       occurredAt: new Date().toISOString(),
-      settingCode: setting.code,
-      salesChannelIds: affectedChannelIds,
+      settingCode: result.setting.code,
+      salesChannelIds: result.affectedChannelIds,
       globalValueUpdated,
-      valueType: setting.valueType,
+      valueType: result.setting.valueType,
       actorAdminUserId: actor.actorAdminUserId,
       actorSessionId: actor.actorSessionId ?? null,
     } satisfies SettingsValueChangedPayload as never);
 
-    return { setting, affectedChannelIds, newVersion };
+    return {
+      setting: result.setting,
+      affectedChannelIds: result.affectedChannelIds,
+      newVersion: result.newVersion,
+    };
   }
 
   /**
@@ -740,105 +644,52 @@ export class SettingsAdminService {
     // destructive edit of all.
     this.assertWritable(setting);
 
-    let resetChannelIds: string[] = [];
-    let globalValueCleared = false;
-    // What the reset removes — the only record of it once the row is gone.
-    let globalValueBefore: StoredValueBefore = NOTHING_STORED;
-    const channelValueBefore = new Map<string, StoredValueBefore>();
-
+    let result: {
+      setting: Setting;
+      resetChannelIds: string[];
+      globalValueCleared: boolean;
+      newVersion: string;
+    };
     if (channelCodes && channelCodes.length > 0) {
       // Channel-scoped reset: delete only the specified channels' override rows.
       // The global override (if any) is left intact; affected channels now
       // inherit it (or fall through to the manifest default).
       const channels = await em.find(SalesChannel, { code: { $in: channelCodes } });
-      const ids = channels.map((c) => c.id);
-      if (ids.length === 0) {
+      if (channels.length === 0) {
         return {
           setting,
           resetChannelIds: [],
           globalValueCleared: false,
-          newVersion: this.computeSettingVersion(setting, []),
+          newVersion: computeSettingVersion(setting, []),
         };
       }
-      const values = await em.find(
-        SettingValue,
-        { setting, salesChannel: { $in: ids } as Partial<SalesChannel> },
-        { populate: ['salesChannel'] },
+      // Issue #2474 — one entry per removed row, each a child of the batch.
+      result = await this.commandBus.run(
+        makeResetChannelValuesCommand(setting.id, channels.map((c) => c.id)),
       );
-      resetChannelIds = values.map((v) => v.salesChannel.id);
-      for (const v of values) {
-        channelValueBefore.set(v.salesChannel.id, { stored: true, value: v.value });
-        em.remove(v);
-      }
     } else {
       // Platform-wide reset: clear the global override only. Per-channel
       // override rows are intentionally left untouched (per the agreed
       // semantics; admins can still reset individual channels separately).
-      globalValueBefore = storedGlobalValue(setting);
-      if (globalValueBefore.stored) {
-        setting.globalValue = null;
-        globalValueCleared = true;
-      }
+      result = await this.commandBus.run(makeResetGlobalValueCommand(setting.id));
     }
 
-    await em.flush();
-
-    const remaining = await em.find(
-      SettingValue,
-      { setting },
-      { populate: ['salesChannel'] },
-    );
-    const newVersion = this.computeSettingVersion(setting, remaining);
-
-    if (this.auditLogService) {
-      for (const channelId of resetChannelIds) {
-        await this.auditLogService.record({
-          actorAdminUserId: actor.actorAdminUserId,
-          action: 'setting.value_reset',
-          objectType: 'setting',
-          objectId: setting.id,
-          stateBefore: {
-            settingCode: setting.code,
-            salesChannelId: channelId,
-            ...auditedValueBefore(
-              setting,
-              channelValueBefore.get(channelId) ?? NOTHING_STORED,
-            ),
-          },
-          stateAfter: { settingCode: setting.code, salesChannelId: channelId },
-          ...(actor.requestId !== undefined ? { requestId: actor.requestId } : {}),
-        });
-      }
-      if (globalValueCleared) {
-        await this.auditLogService.record({
-          actorAdminUserId: actor.actorAdminUserId,
-          action: 'setting.global_value_reset',
-          objectType: 'setting',
-          objectId: setting.id,
-          stateBefore: {
-            settingCode: setting.code,
-            ...auditedValueBefore(setting, globalValueBefore),
-          },
-          stateAfter: { settingCode: setting.code },
-          ...(actor.requestId !== undefined ? { requestId: actor.requestId } : {}),
-        });
-      }
-    }
+    const { resetChannelIds, globalValueCleared } = result;
     if (resetChannelIds.length > 0 || globalValueCleared) {
-      await this.cache.invalidateAfterWrite(setting.code);
+      await this.cache.invalidateAfterWrite(result.setting.code);
       this.eventBus.emit('settings.value_changed', {
-        eventId: `settings.value_reset:${setting.id}:${Date.now()}`,
+        eventId: `settings.value_reset:${result.setting.id}:${Date.now()}`,
         occurredAt: new Date().toISOString(),
-        settingCode: setting.code,
+        settingCode: result.setting.code,
         salesChannelIds: resetChannelIds,
         globalValueUpdated: globalValueCleared,
-        valueType: setting.valueType,
+        valueType: result.setting.valueType,
         actorAdminUserId: actor.actorAdminUserId,
         actorSessionId: actor.actorSessionId ?? null,
       } satisfies SettingsValueChangedPayload as never);
     }
 
-    return { setting, resetChannelIds, globalValueCleared, newVersion };
+    return { ...result, resetChannelIds: [...resetChannelIds] };
   }
 
   // ------------------------------------------------------------------------
@@ -847,10 +698,9 @@ export class SettingsAdminService {
 
   async createGroup(
     input: { code: string; name: string; salesChannelCodes?: string[] },
-    actor: AdminAuditContext,
+    _actor: AdminAuditContext,
   ): Promise<SettingGroup> {
-    const em = this.emFactory();
-    const existing = await em.findOne(SettingGroup, { code: input.code });
+    const existing = await this.emFactory().findOne(SettingGroup, { code: input.code });
     if (existing) {
       throw new HttpError(
         409,
@@ -858,34 +708,8 @@ export class SettingsAdminService {
         `Setting group "${input.code}" already exists.`,
       );
     }
-    const group = em.create(SettingGroup, {
-      code: input.code,
-      name: input.name,
-      ownerModule: 'manual',
-      isSystemProtected: false,
-    });
-    if (input.salesChannelCodes && input.salesChannelCodes.length > 0) {
-      const channels = await em.find(SalesChannel, {
-        code: { $in: input.salesChannelCodes },
-      });
-      for (const c of channels) group.salesChannels.add(c);
-    }
-    await em.persist(group).flush();
+    const group = await this.commandBus.run(makeCreateSettingGroupCommand(randomUUID(), input));
 
-    if (this.auditLogService) {
-      await this.auditLogService.record({
-        actorAdminUserId: actor.actorAdminUserId,
-        action: 'setting_group.created',
-        objectType: 'setting_group',
-        objectId: group.id,
-        stateAfter: {
-          code: group.code,
-          name: group.name,
-          salesChannelCodes: input.salesChannelCodes ?? [],
-        },
-        ...(actor.requestId !== undefined ? { requestId: actor.requestId } : {}),
-      });
-    }
     // A group change can move settings between groups or rescope channels, so
     // it can change resolution for any number of codes; the whole namespace is
     // the cheapest correct drop.
@@ -904,78 +728,22 @@ export class SettingsAdminService {
     code: string,
     patch: { name?: string; salesChannelCodes?: string[] },
     expectedVersion: string | null,
-    actor: AdminAuditContext,
+    _actor: AdminAuditContext,
   ): Promise<SettingGroup> {
-    const em = this.emFactory();
-    const group = await em.findOne(
-      SettingGroup,
-      { code },
-      { populate: ['salesChannels'] },
-    );
-    if (!group) {
+    const stored = await this.emFactory().findOne(SettingGroup, { code });
+    if (!stored) {
       throw new HttpError(
         404,
         ERROR_CODES.SETTING_GROUP_NOT_FOUND,
         `Setting group "${code}" not found.`,
       );
     }
-    this.assertVersion(group.updatedAt.toISOString(), expectedVersion);
+    // Issue #2474 — a rename and a change of channels are an entry each, both
+    // children of the one Command that makes the change.
+    const { group, renamed, rescoped } = await this.commandBus.run(
+      makeUpdateSettingGroupCommand(stored.id, patch, expectedVersion),
+    );
 
-    const stateBefore = {
-      name: group.name,
-      salesChannelCodes: group.salesChannels.getItems().map((c) => c.code),
-    };
-
-    let renamed = false;
-    let rescoped = false;
-
-    if (patch.name && patch.name !== group.name) {
-      group.name = patch.name;
-      renamed = true;
-    }
-
-    if (patch.salesChannelCodes !== undefined) {
-      const allChannels = await em.find(SalesChannel, {});
-      const codeToChannel = new Map(allChannels.map((c) => [c.code, c]));
-      group.salesChannels.removeAll();
-      for (const c of patch.salesChannelCodes) {
-        const channel = codeToChannel.get(c);
-        if (channel) group.salesChannels.add(channel);
-      }
-      rescoped = true;
-    }
-
-    await em.flush();
-
-    const stateAfter = {
-      name: group.name,
-      salesChannelCodes: group.salesChannels.getItems().map((c) => c.code),
-    };
-
-    if (this.auditLogService) {
-      if (renamed) {
-        await this.auditLogService.record({
-          actorAdminUserId: actor.actorAdminUserId,
-          action: 'setting_group.renamed',
-          objectType: 'setting_group',
-          objectId: group.id,
-          stateBefore: { name: stateBefore.name },
-          stateAfter: { name: stateAfter.name },
-          ...(actor.requestId !== undefined ? { requestId: actor.requestId } : {}),
-        });
-      }
-      if (rescoped) {
-        await this.auditLogService.record({
-          actorAdminUserId: actor.actorAdminUserId,
-          action: 'setting_group.rescoped',
-          objectType: 'setting_group',
-          objectId: group.id,
-          stateBefore: { salesChannelCodes: stateBefore.salesChannelCodes },
-          stateAfter: { salesChannelCodes: stateAfter.salesChannelCodes },
-          ...(actor.requestId !== undefined ? { requestId: actor.requestId } : {}),
-        });
-      }
-    }
     if (renamed || rescoped) {
       await this.cache.invalidateAllAfterWrite();
       this.eventBus.emit('settings.group_changed', {
@@ -989,7 +757,7 @@ export class SettingsAdminService {
     return group;
   }
 
-  async deleteGroup(code: string, actor: AdminAuditContext): Promise<void> {
+  async deleteGroup(code: string, _actor: AdminAuditContext): Promise<void> {
     const em = this.emFactory();
     const group = await em.findOne(SettingGroup, { code });
     if (!group) {
@@ -1007,39 +775,8 @@ export class SettingsAdminService {
       );
     }
 
-    const general = await em.findOne(SettingGroup, { code: 'general' });
-    if (!general) {
-      throw new HttpError(
-        500,
-        ERROR_CODES.INTERNAL,
-        'Built-in "general" setting group is missing — boot-time sync did not run.',
-      );
-    }
+    await this.commandBus.run(makeDeleteSettingGroupCommand(group.id));
 
-    const ownedSettings = await em.find(Setting, { group });
-    const reassignedSettingIds: string[] = [];
-    for (const s of ownedSettings) {
-      s.group = general;
-      reassignedSettingIds.push(s.id);
-    }
-
-    em.remove(group);
-    await em.flush();
-
-    if (this.auditLogService) {
-      await this.auditLogService.record({
-        actorAdminUserId: actor.actorAdminUserId,
-        action: 'setting_group.deleted',
-        objectType: 'setting_group',
-        objectId: group.id,
-        stateBefore: { code: group.code, name: group.name },
-        stateAfter: {
-          reassignedSettings: reassignedSettingIds.length,
-          reassignedToGroupCode: 'general',
-        },
-        ...(actor.requestId !== undefined ? { requestId: actor.requestId } : {}),
-      });
-    }
     await this.cache.invalidateAllAfterWrite();
     this.eventBus.emit('settings.group_changed', {
       eventId: `settings.group_changed:${group.id}:${Date.now()}`,
@@ -1055,77 +792,8 @@ export class SettingsAdminService {
 
   /** Compute the setting's effective version = max(setting.updated_at, max(values.updated_at)). */
   computeSettingVersion(setting: Setting, values: SettingValue[]): string {
-    let max = setting.updatedAt.getTime();
-    for (const v of values) {
-      const t = v.updatedAt.getTime();
-      if (t > max) max = t;
-    }
-    return new Date(max).toISOString();
+    return computeSettingVersion(setting, values);
   }
-
-  private assertVersion(currentVersion: string, expectedVersion: string | null): void {
-    if (!expectedVersion) return;
-    if (currentVersion !== expectedVersion) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.VERSION_CONFLICT,
-        'Setting was modified by another request. Refresh and retry.',
-      );
-    }
-  }
-}
-
-/**
- * One tier's stored value at the moment a write is about to replace or remove
- * it. `stored: false` is "this tier held nothing" — no per-channel row, or a
- * null global override — which a `value` of `null` alone could not say: a
- * `json` setting may legitimately store `null` in a per-channel row.
- */
-type StoredValueBefore = { stored: false } | { stored: true; value: unknown };
-
-const NOTHING_STORED: StoredValueBefore = { stored: false };
-
-/**
- * The platform-wide override as a write finds it. A null override is no
- * override: that is the test `resetValues` has always used to decide whether
- * there is anything to clear, and the resolver falls through it the same way.
- */
-function storedGlobalValue(setting: Setting): StoredValueBefore {
-  return setting.globalValue !== null && setting.globalValue !== undefined
-    ? { stored: true, value: setting.globalValue }
-    : NOTHING_STORED;
-}
-
-/**
- * A setting value as the audit trail may carry it. The one place the rule
- * lives, so the before-state and the after-state cannot redact differently: a
- * `secret` is the fixed token whatever it holds (FR-021) — never the
- * plaintext, and never the stored ciphertext envelope either — and every
- * other type, `credential_ref` included, is the value itself.
- */
-function auditedValue(setting: Setting, value: unknown): unknown {
-  return setting.valueType === 'secret' ? '[redacted]' : value;
-}
-
-/**
- * The `value` / `valueType` / `stored` triple of an audit row's `stateBefore`.
- *
- * It is the **stored** value of the tier being written — the global override
- * for a platform-wide write, that channel's own row for a per-channel one —
- * and never the resolved value: `stateAfter` records what was stored, not what
- * a channel then resolves to, and a before-state on a different footing would
- * make the pair read as a diff it is not. So a first write reports nothing
- * stored rather than the manifest default or an inherited override.
- */
-function auditedValueBefore(
-  setting: Setting,
-  before: StoredValueBefore,
-): { value: unknown; valueType: string; stored: boolean } {
-  return {
-    value: before.stored ? auditedValue(setting, before.value) : null,
-    valueType: setting.valueType,
-    stored: before.stored,
-  };
 }
 
 /**

@@ -1,0 +1,179 @@
+import { randomUUID } from 'node:crypto';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
+import { StockLevel } from '../entities/stock-level.entity.js';
+import { Warehouse } from '../entities/warehouse.entity.js';
+
+/**
+ * The stock level Commands (issue #2474, Constitution XIII):
+ * `stock_level.adjust`, run by `PUT /api/v1/admin/inventory/levels`, the
+ * legacy `PUT /api/v1/admin/inventory` and the assistant's
+ * `inventory.set_stock_level`; and `stock_level.bulk_import`, run by
+ * `POST /api/v1/admin/inventory/import`. The Command Bus records each write's
+ * one audit entry, with the actor it derives from the request, in the write's
+ * own transaction.
+ *
+ * The action names, the objects and the recorded state are the ones written by
+ * hand before. A `StockLevel` is `@GlobalEntity`, so its entry may carry values
+ * (`specs/conventions/audit-state.md` §5).
+ *
+ * Neither Command is reversible, and neither has to be: a Command is not an
+ * undo. An on-hand count is not a value an undo may restore — between the write
+ * and an undo, orders reserve and release stock — and nothing reverts from an
+ * audit entry (`audit-state.md` §4).
+ */
+export const STOCK_LEVEL_ADJUST_ACTION = 'stock_level.adjust';
+export const STOCK_LEVEL_BULK_IMPORT_ACTION = 'stock_level.bulk_import';
+export const INVENTORY_ADJUSTED_EVENT = 'inventory.adjusted.v1';
+
+/** One on-hand change, as `inventory.adjusted.v1` carries it. */
+export interface StockLevelChange {
+  productId: string;
+  warehouseId: string;
+  variantId: string | null;
+  before: number;
+  after: number;
+}
+
+/** The `inventory.adjusted.v1` payload for one change. */
+export function adjustedEvent(change: StockLevelChange): StockLevelChange & { eventId: string; occurredAt: string } {
+  return { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...change };
+}
+
+/** Sets one level's on-hand on `em`, creating the row when there is none; answers the count it replaced. */
+async function writeOnHand(
+  em: EntityManager,
+  target: { productId: string; warehouseId: string; variantId: string | null },
+  onHand: number,
+): Promise<number> {
+  let row = await em.findOne(StockLevel, {
+    productId: target.productId,
+    warehouseId: target.warehouseId,
+    variantId: target.variantId,
+  });
+  const before = row?.onHand ?? 0;
+  if (row) {
+    row.onHand = onHand;
+  } else {
+    row = em.create(StockLevel, {
+      productId: target.productId,
+      warehouseId: target.warehouseId,
+      ...(target.variantId ? { variantId: target.variantId } : {}),
+      onHand,
+    });
+  }
+  await em.persist(row).flush();
+  return before;
+}
+
+export interface StockLevelAdjustValues {
+  productId: string;
+  /** The product's SKU, read from `catalog` before the Command; the entry keeps it readable after a rename. */
+  productSku: string;
+  warehouseId: string;
+  variantId: string | null;
+  onHand: number;
+}
+
+/**
+ * `stock_level.adjust` — sets one (product, warehouse, variant) on-hand count.
+ * An unknown warehouse is refused (404), and a set to the count already stored
+ * records no entry and dispatches no event ("no write ⇒ no audit row"). A
+ * change dispatches `inventory.adjusted.v1` once, on the commit, for the
+ * restock fan-out (US6) and the low-stock crossing alert (US4).
+ */
+export function makeAdjustStockLevelCommand(values: StockLevelAdjustValues): Command<StockLevelChange> {
+  return {
+    action: STOCK_LEVEL_ADJUST_ACTION,
+    objectType: 'stock_level',
+    objectId: `${values.productId}:${values.warehouseId}`,
+    run: async ({ em }) => {
+      const warehouse = await em.findOne(Warehouse, { id: values.warehouseId });
+      if (!warehouse) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
+      const before = await writeOnHand(em, values, values.onHand);
+      const result: StockLevelChange = {
+        productId: values.productId,
+        warehouseId: values.warehouseId,
+        variantId: values.variantId,
+        before,
+        after: values.onHand,
+      };
+      if (before === values.onHand) return { result, skipAudit: true };
+      return {
+        result,
+        before: { onHand: before },
+        // The SKU and the warehouse code keep the entry readable after either is renamed.
+        after: {
+          productId: values.productId,
+          productSku: values.productSku,
+          warehouseId: values.warehouseId,
+          warehouseCode: warehouse.code,
+          onHand: values.onHand,
+          delta: values.onHand - before,
+        },
+      };
+    },
+    event: (result) =>
+      result.before === result.after
+        ? undefined
+        : { eventName: INVENTORY_ADJUSTED_EVENT, payload: adjustedEvent(result) },
+  };
+}
+
+/** One parsed, validated row of a stock file: a product already resolved from its SKU. */
+export interface StockImportLine {
+  productId: string;
+  onHand: number;
+}
+
+export interface StockLevelBulkImportValues {
+  warehouseId: string;
+  fileName: string | null;
+  lines: readonly StockImportLine[];
+  /** Rows the parse left out, and the errors it reported — recorded on the entry as before. */
+  rowsSkipped: number;
+  rowsErrored: number;
+}
+
+/**
+ * `stock_level.bulk_import` — applies the valid rows of one stock file into one
+ * warehouse, on one transaction, and records one summary entry for the file
+ * (feature 024: never one per row). A row the store refuses rolls back every
+ * row of the file. Answers each level that changed, for the caller to dispatch
+ * `inventory.adjusted.v1` once the file has committed.
+ *
+ * @param operationId the id the entry is recorded against: an import has no
+ *   row of its own, so it is a fresh id per file, as before.
+ */
+export function makeBulkImportStockLevelsCommand(
+  values: StockLevelBulkImportValues,
+  operationId: string,
+): Command<StockLevelChange[]> {
+  return {
+    action: STOCK_LEVEL_BULK_IMPORT_ACTION,
+    objectType: 'bulk_operation',
+    objectId: operationId,
+    run: async ({ em }) => {
+      const changes: StockLevelChange[] = [];
+      for (const line of values.lines) {
+        const target = { productId: line.productId, warehouseId: values.warehouseId, variantId: null };
+        const before = await writeOnHand(em, target, line.onHand);
+        if (before !== line.onHand) changes.push({ ...target, before, after: line.onHand });
+      }
+      const warehouse = await em.findOne(Warehouse, { id: values.warehouseId });
+      return {
+        result: changes,
+        before: null,
+        after: {
+          warehouseId: values.warehouseId,
+          warehouseCode: warehouse?.code ?? null,
+          fileName: values.fileName,
+          rowsProcessed: values.lines.length,
+          rowsSkipped: values.rowsSkipped,
+          rowsErrored: values.rowsErrored,
+        },
+      };
+    },
+  };
+}

@@ -2432,10 +2432,6 @@ export async function setupBackendServer(
         // verification, invitation and new-registration emails through. A getter
         // because `transactional_emails` announces the sender well after this
         // point; same shape and owner as `inventoryTemplateEmail`.
-        inventoryAdminAuditContext: (request: FastifyRequest) => ({
-          actorAdminUserId:
-            request.testActor?.kind === 'admin' ? request.testActor.adminUserId : TEST_ADMIN_ID,
-        }),
       });
 
       // Feature 007 — Comparisons module. Customer-facing CRUD endpoints
