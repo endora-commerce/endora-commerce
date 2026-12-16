@@ -11,8 +11,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { EventBus } from '@endora-commerce/platform/events';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { StockLevel } from './entities/stock-level.entity.js';
 import { Warehouse } from './entities/warehouse.entity.js';
 import { StockLevelService } from './services/stock-level-service.js';
@@ -25,7 +24,8 @@ import type { InventoryProductVisibility } from './services/admin-product-visibi
  * `set_stock_level` mutation. The mutation's preview is server-computed
  * from the same rows the execution will touch (FR-004), and execution
  * rides `StockLevelService.setOnHand` — the exact path of the manual
- * inventory screen, including its `stock_level.adjust` audit row.
+ * inventory screen, including its `stock_level.adjust` Command and audit row,
+ * which name the confirming administrator from the confirm request.
  */
 
 export interface InventoryPromptToolsDeps {
@@ -34,8 +34,8 @@ export interface InventoryPromptToolsDeps {
   catalogProducts: CatalogProductReadPort;
   /** `catalogCategoryReadPort`, owned by `catalog` — read by the stock service. */
   catalogCategories: CatalogCategoryReadPort;
-  eventBus?: EventBus;
-  auditLogService?: AuditPort;
+  /** Issue #2474 — the bus `set_stock_level` runs its `stock_level.adjust` Command on. */
+  commandBus: Pick<CommandBus, 'run'>;
   /**
    * Spec 202 (T052, FR-081) — the invoking administrator's product visibility,
    * resolved per call: a hidden product is answered as a missing one and never
@@ -49,13 +49,12 @@ const RESULT_LIMIT = 20;
 const productNotFound = () => new HttpError(404, 'PRODUCT_NOT_FOUND', 'Product not found.');
 
 export function inventoryPromptTools(deps: InventoryPromptToolsDeps): PromptActionTool[] {
-  const warehouseService = new WarehouseService(deps.emFactory);
+  const warehouseService = new WarehouseService(deps.emFactory, deps.commandBus);
   const stockLevelService = new StockLevelService(
     deps.emFactory,
     deps.catalogProducts,
     deps.catalogCategories,
-    deps.eventBus,
-    deps.auditLogService,
+    deps.commandBus,
   );
   /** Whether the product is hidden from the invoking administrator (FR-081). */
   const hiddenFrom = async (adminUserId: string, productId: string): Promise<boolean> =>
@@ -120,19 +119,11 @@ export function inventoryPromptTools(deps: InventoryPromptToolsDeps): PromptActi
     execute: async (params, ctx: ToolContext) => {
       // Spec 202 (FR-081, TM-3 (2)) — checked again at execution, for the invoking admin.
       if (await hiddenFrom(ctx.adminUserId, params.productId)) throw productNotFound();
-      const result = await stockLevelService.setOnHand(
-        {
-          productId: params.productId,
-          warehouseId: params.warehouseId,
-          onHand: params.quantity,
-        },
-        {
-          actorAdminUserId: ctx.adminUserId,
-          ipAddress: ctx.auditCtx.ipAddress ?? null,
-          userAgent: ctx.auditCtx.userAgent ?? null,
-          requestId: ctx.auditCtx.requestId ?? null,
-        },
-      );
+      const result = await stockLevelService.setOnHand({
+        productId: params.productId,
+        warehouseId: params.warehouseId,
+        onHand: params.quantity,
+      });
       return { before: result.before, after: result.after };
     },
   };

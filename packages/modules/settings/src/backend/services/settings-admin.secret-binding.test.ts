@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
@@ -42,6 +43,17 @@ function open(stored: unknown, aad: string): string {
   });
 }
 
+/**
+ * Runs a Command straight on the fake EntityManager, children included. These
+ * tests are about what is stored; the bus's entries are
+ * `settings-admin-commands.test.ts`'s subject.
+ */
+function directCommandBus(em: unknown): Pick<CommandBus, 'run'> {
+  const run = async <T>(command: Command<T>): Promise<T> =>
+    (await command.run({ em: em as EntityManager, actor: { kind: 'system' } as never, run })).result;
+  return { run };
+}
+
 function world(options: { secretEncryptionKey?: string } = { secretEncryptionKey: KEY }) {
   const stamp = new Date('2026-12-01T00:00:00.000Z');
   const setting = {
@@ -78,7 +90,7 @@ function world(options: { secretEncryptionKey?: string } = { secretEncryptionKey
     () => em as unknown as EntityManager,
     eventBus,
     cache as never,
-    undefined,
+    directCommandBus(em),
     options.secretEncryptionKey,
   );
   return { service, setting, rows, pl, de, em };

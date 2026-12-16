@@ -337,9 +337,6 @@ export const PLATFORM_OWNED_NAMES: ReadonlySet<string> = new Set([
   // pattern D16 §6 records as not feature 134's to move.
   'productFeedsPublicBaseUrl',
   'productFeedsTokenEncryptionKey',
-  // Same shape for `inventory` (T129): how this deployment names a non-admin
-  // caller on an audit record.
-  'inventoryAdminAuditContext',
   // Same shape for `catalog` (T142): whether this process runs the
   // bulk-operation consumer (Principle X), and how it names an acting admin on
   // an audit record.
