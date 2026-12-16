@@ -2590,6 +2590,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'of another Organization. The noun is the base-document link, `quote_requests`\' own column, and ' +
       'the one raise site is its create Command.',
   },
+  RFQ_BASE_QUOTE_ORGANIZATION_FIXED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/213-quote-base-document/` (FR-009, Q-B) for a change of the buyer Organization ' +
+      'of a quote request with a base quote or with derived quotes. The noun is the base-document link, ' +
+      '`quote_requests`\' own column, and the one raise site is its change-parties Command.',
+  },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
     reason:

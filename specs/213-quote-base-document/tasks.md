@@ -174,7 +174,7 @@ phase. Phase 12 starts after both.
   unchanged, notifications unchanged; a resubmit overlapping a branch change of A, forced as in T031, in both orders:
   either the branch change is refused, or the request is created without a link. A head-office contact on a
   branch's quote still gets `404`: `IT/quote_requests/head-office-contact.test.ts` passes unchanged. (FR-009, FR-024)
-- [ ] T020 [Q] Branch guard in `party-commands.ts`, tests first in `party-commands.test.ts` and
+- [x] T020 [Q] Branch guard in `party-commands.ts`, tests first in `party-commands.test.ts` and
   `IT/quote_requests/change-parties.test.ts` [PG]: refused on a quote with a base and on a quote with derived quotes,
   whatever their status, both sides of a *Submit again* pair included; contact and payer changes pass; a quote the
   caller cannot see gives the `404` of an unknown id, never the refusal. Base and derived quotes are read **after**

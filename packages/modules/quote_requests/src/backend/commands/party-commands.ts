@@ -6,6 +6,7 @@ import {
   type AdminChangeQuoteRequestParties,
   type RfqPartiesChangedEvent,
 } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
 import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -188,6 +189,18 @@ export function makeChangeQuoteRequestPartiesCommand(
       }
 
       await lockUnchangedRow(em, quote);
+      // `specs/213-quote-base-document/` T020 (FR-009, Q-B) — a quote with a base, or with derived
+      // quotes whatever their status, keeps its buyer Organization: a link never crosses
+      // Organizations. Read after the row lock, in a statement of its own: creating a quote based
+      // on this one holds `for share` on this row, so its insert has committed, and is seen, by now.
+      // After the visibility check, so a quote the caller cannot see stays the `404` above.
+      if (branchChanges && (await hasChainLink(em, quote))) {
+        throw new HttpError(
+          409,
+          ERROR_CODES.RFQ_BASE_QUOTE_ORGANIZATION_FIXED,
+          'The buyer of a quote based on another one cannot be changed. Start a new quote instead.',
+        );
+      }
       const before = auditState(row, quote.version);
       const payload: Record<string, unknown> = { type: eventType };
       if (contactId !== row.customerAccountId) {
@@ -318,4 +331,21 @@ export function makeFillQuoteRequestPartiesCommand(
       };
     },
   };
+}
+
+/**
+ * `specs/213-quote-base-document/` — whether `quote` has a base quote or is the base of another.
+ * The derived side is read by `quote_requests_base_idx`, past the caller's tenant filter: a link to
+ * a quote the caller cannot see still fixes the branch, and nothing about it is answered.
+ */
+async function hasChainLink(em: EntityManager, quote: QuoteRequest): Promise<boolean> {
+  const rows = (await em
+    .getConnection()
+    .execute(
+      `select "base_quote_request_id" as "base",
+              exists (select 1 from "quote_requests" d where d."base_quote_request_id" = q."id") as "derived"
+         from "quote_requests" q where q."id" = ?`,
+      [quote.id],
+    )) as Array<{ base: string | null; derived: boolean }>;
+  return rows[0] !== undefined && (rows[0].base !== null || rows[0].derived);
 }

@@ -392,3 +392,6 @@ PR #2388 included). Spec id 213 is still free.
 - **T019's forced race** (a resubmit overlapping a branch change of A, in both orders) is not written yet: it
   needs the branch guard of T020 on the other side. The link, the empty choice, both sides seeing it at once, the
   source unchanged and the head-office contact's `404` are covered.
+- **T020's forced race** (a derivation against a branch change of A, in both orders, held by a lock) is not
+  written yet, nor T019's. The guard reads the chain after `lockUnchangedRow` in a statement of its own, and both
+  creations hold `for share` on A, which is the ordering the race tests are to prove.

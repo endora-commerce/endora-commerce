@@ -645,6 +645,7 @@ export const manifest = defineModuleManifest({
     // `specs/213-quote-base-document/` — the base-document chain. Minted by this feature;
     // owner and reason in `MINTED_ERROR_CODES`.
     { code: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH' },
+    { code: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED' },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries

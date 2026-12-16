@@ -44,6 +44,7 @@
   "errors.RFQ_CHANNEL_MISMATCH": "This quote was prepared for the “{salesChannelName}” sales channel, which has no online store to order from. Ask your sales representative to place the order.",
   "errors.RFQ_CHANNEL_MISMATCH.unnamed": "This quote was prepared for a sales channel that has no online store to order from. Ask your sales representative to place the order.",
   "errors.RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH": "The buyer of a quote based on another one cannot be changed. Start a new quote instead.",
+  "errors.RFQ_BASE_QUOTE_ORGANIZATION_FIXED": "The buyer of a quote based on another one cannot be changed. Start a new quote instead.",
   "nav.quoteRequests.label": "Quote requests",
   "organizationSales.title": "New quote request",
   "organizationSales.description": "Prepare a quote request for this organization.",
