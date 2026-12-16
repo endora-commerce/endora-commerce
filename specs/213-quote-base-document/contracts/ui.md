@@ -27,8 +27,9 @@ native `fieldset` with `input type="radio"` (the repo has none in admin-kit; do 
   real `<a>`, targets `min-h-11` on small screens (Fitts).
 - The choice on an unshared draft is `BaseQuoteChoice` in the same panel (§ 2). It saves on change with
   `PUT .../base-quote-choice` and `If-Match`; a `role="status"` line announces the result. After share it
-  is read-only text. When `baseQuoteOnShare` is `null` and a base exists, one sentence says the base is
-  already closed, with its status from `baseQuote.status`.
+  is read-only text. When `baseQuoteOnShare` is `null` and `baseQuote` is present and closed, one
+  sentence says the base is already closed, with its status from `baseQuote.status`. When
+  `baseQuoteOutOfReach`, there is no choice and the share confirmation states no outcome for the base.
 
 **Create screen, `RfqCreatePage.tsx`** (opened with `?baseQuoteId=`; data from `derivation-draft`)
 - Title becomes *New quote based on {id}*. Under `PageHeader` an info `Alert` names the base as a link and
@@ -74,7 +75,7 @@ out-of-reach flag, so the storefront never says a related quote exists.
 | Version conflict (`VERSION_CONFLICT`) | Detail choice save, share | detail is re-read, the radio shows the stored value, the envelope message is shown in the page Alert, focus moves to it |
 | Acceptance in the meantime (`RFQ_BASE_QUOTE_ACCEPTED`, `details.status`) | Share and Create and share | nothing changed; detail re-read; the confirm is asked again with the new status; the radio stays editable. On Create the quote exists as a draft and the operator lands on it with the refusal, as for any refused share |
 | Base closed meanwhile (`RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE`, `RFQ_ALREADY_SHARED`, `RFQ_NOT_QUOTED`) | Choice save | re-read; closed sentence or read-only text |
-| Out of reach | Detail, history | sentence only, no number, no count |
+| Out of reach | Detail, history, share confirmation | sentence only, no number, no count; no choice and no outcome in the confirmation |
 | Empty More menu | Detail | impossible by § 1 order; test with `document_templates` off, terminal status |
 | `RFQ_SUPERSEDED` on any action | Admin, storefront | envelope message, no retry button |
 | Choice saving | Detail | radios `aria-busy`, disabled until the call ends; one click at a time |
