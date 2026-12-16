@@ -341,3 +341,29 @@ components are used instead. The admin block starts with that check (T037).
 - **Q-C — Reference prices on B: A, captured** (R-08, T018).
 
 No question is open.
+
+## T001 — drift since `eecfc594df` (re-checked 2026-12-16, block A)
+
+Read with `git log eecfc594df..HEAD` on the paths of plan.md *Source Code* (the branch carries a newer master,
+PR #2388 included). Spec id 213 is still free.
+
+- **Product visibility rules (`specs/202-product-visibility-rules/`).** `QuoteRequestOperator` is now a union
+  tagged `kind: 'admin' | 'system'`; `quoteRequestCommandPort` resolves the operator first
+  (`command-port-operator.ts`) and a missing administrator id throws. Create and Modify call
+  `productVisibility.assertLinesInCategory` before the catalogue read, and `admin-product-visibility.ts` offers
+  `noFixedPriceLines`. R-08 already counted a product hidden by that check as *unavailable*, so the derivation
+  draft leaves such a line out through the same port. No design decision changes.
+- **R-02 re-run.** The files changed since `eecfc594df` that name a status literal are the ones already in the
+  table (`contracts/quote-requests.ts`, `RfqDetail.tsx`, `quote-request-admin-commands.ts`, `rfq-service.ts`,
+  `rfq-admin-service.ts`); none adds a reader that switches on the status. No new row.
+
+## Block A — build notes
+
+- **Error codes are declared with their first raise site**, not all in T004. `check:error-translations` refuses a
+  declared code that nothing raises, and the build must not ledger it (`UNRAISED_ERROR_CODES`). So
+  `RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH` lands with T018, `RFQ_BASE_QUOTE_ORGANIZATION_FIXED` with T020, and
+  `RFQ_SUPERSEDED`, `RFQ_BASE_QUOTE_ACCEPTED`, `RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE` with T022, T029 and T030 in block B,
+  each with its ERROR_CODES member, manifest declaration, `MINTED_ERROR_CODES` entry and the EN/PL sentence of
+  contracts/ui.md §6.
+- **`agreedUnitPrice` in the derivation draft is a number**, as in every quote reply and in the create body the
+  screen sends it back in; contracts/admin-api.md §1 wrote `string`.

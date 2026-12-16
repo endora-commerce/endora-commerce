@@ -19,7 +19,11 @@ export const QUOTE_LED_SEED_STAGES: ReadonlyArray<{ code: string; kind: CrmOppor
   { code: 'discarded', kind: 'closed' },
 ];
 
-/** The mapping each built-in trigger gets when it has none. `superseded` is not mapped. */
+/**
+ * The mapping each built-in trigger gets when it has none. `specs/213-quote-base-document/`
+ * (FR-033) maps the `superseded` trigger to the stage seeded under that code; an installation
+ * already seeded before it keeps the trigger unmapped (the seed mark makes seeding once-only).
+ */
 export const QUOTE_LED_SEED_MAPPINGS: Readonly<Record<BuiltInQuoteTrigger, string>> = {
   shared: 'shared',
   accepted: 'won',
@@ -27,6 +31,7 @@ export const QUOTE_LED_SEED_MAPPINGS: Readonly<Record<BuiltInQuoteTrigger, strin
   rejected: 'lost',
   canceled: 'lost',
   draft_discarded: 'discarded',
+  superseded: 'superseded',
   expired: 'expired',
 };
 

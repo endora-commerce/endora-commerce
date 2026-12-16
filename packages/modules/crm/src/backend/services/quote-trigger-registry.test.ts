@@ -4,14 +4,14 @@ import { QuoteTriggerRegistry } from './quote-trigger-registry.js';
 
 /**
  * `specs/209-quote-led-crm/` T029, contracts/events-and-ports.md §8 — the trigger registry: the
- * seven built-ins, a trigger another module registers, and the enumeration policy (an absent
+ * built-ins (eight since `specs/213-quote-base-document/`), a trigger another module registers, and the enumeration policy (an absent
  * owner's trigger is not listed).
  */
 describe('QuoteTriggerRegistry', () => {
   const present = new Set(['crm', 'acme']);
   const registry = () => new QuoteTriggerRegistry((moduleId) => present.has(moduleId));
 
-  it('lists the seven built-in triggers first, owned by crm, with their label keys', () => {
+  it('lists the built-in triggers first, owned by crm, with their label keys', () => {
     const listed = registry().list();
     expect(listed.map((trigger) => trigger.code)).toEqual([...BUILT_IN_QUOTE_TRIGGERS]);
     for (const trigger of listed) {

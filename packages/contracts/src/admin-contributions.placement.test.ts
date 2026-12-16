@@ -11,6 +11,7 @@ import {
   type OrganizationDetailSalesZoneProps,
   type OrganizationDetailZoneProps,
   type ProjectDetailZoneProps,
+  type QuoteRequestDetailSidebarZoneProps,
   type QuoteRequestDetailZoneProps,
 } from './admin-contributions.js';
 
@@ -48,8 +49,19 @@ describe('placement members of the zone enum', () => {
     expectTypeOf<AdminZoneProps<'organization.detail.sales'>>().toEqualTypeOf<OrganizationDetailSalesZoneProps>();
     expectTypeOf<OrganizationDetailSalesZoneProps>().toEqualTypeOf<{ readonly organizationId: string }>();
     expectTypeOf<AdminZoneProps<'order.detail.sidebar'>>().toEqualTypeOf<OrderDetailZoneProps>();
-    expectTypeOf<AdminZoneProps<'quote_request.detail.sidebar'>>().toEqualTypeOf<QuoteRequestDetailZoneProps>();
     expectTypeOf<AdminZoneProps<'opportunity.detail.sidebar'>>().toEqualTypeOf<OpportunityDetailZoneProps>();
+  });
+
+  it('213 — the quote sidebar alone also names the base quote, when the reader may read it (research R-10)', () => {
+    expectTypeOf<AdminZoneProps<'quote_request.detail.sidebar'>>().toEqualTypeOf<QuoteRequestDetailSidebarZoneProps>();
+    expectTypeOf<QuoteRequestDetailSidebarZoneProps>().toEqualTypeOf<{
+      readonly quoteRequestId: string;
+      readonly baseQuoteRequestId?: string;
+    }>();
+    expectTypeOf<AdminZoneProps<'quote_request.detail.after'>>().toEqualTypeOf<QuoteRequestDetailZoneProps>();
+    expectTypeOf<AdminZoneProps<'quote_request.detail.tabs'>>().toEqualTypeOf<QuoteRequestDetailZoneProps>();
+    const props: AdminZoneProps<'quote_request.detail.sidebar'> = { quoteRequestId: 'q' };
+    expect(props).toEqual({ quoteRequestId: 'q' });
   });
 });
 

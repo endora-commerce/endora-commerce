@@ -123,7 +123,8 @@ type RfqStatus =
   | 'Canceled'
   | 'Approved'
   | 'Completed'
-  | 'Expired';
+  | 'Expired'
+  | 'Superseded';
 
 /** The note that says why Approve, Convert and the PDF wait for the Modify draft (issue #1469). */
 const DRAFT_NOTE_ID = 'rfq-modify-unsaved-note';
@@ -298,6 +299,7 @@ const STATUS_VARIANT: Record<
   Completed: 'default',
   Canceled: 'destructive',
   Expired: 'secondary',
+  Superseded: 'secondary',
 };
 
 export function RfqDetail(): ReactNode {

@@ -2282,6 +2282,7 @@
   "rfq.status.createdFromAdmin": "Utworzone przez admina",
   "rfq.status.expired": "Wygasłe",
   "rfq.status.pending": "Oczekujące",
+  "rfq.status.superseded": "Zastąpione",
   "rfq.list.title": "Zapytania ofertowe",
   "rfqCreate.channelOption": "{code} · waluta {currency}",
   "rfqCreate.empty.salesChannels": "Brak kanałów sprzedaży",

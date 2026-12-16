@@ -14,13 +14,15 @@ function bundle(locale: 'en' | 'pl'): Record<string, string> {
 }
 
 describe('planQuoteLedSeed — research R-05', () => {
-  it('on a stock workflow: four stages added, won and lost recognised, seven mappings', () => {
+  it('on a stock workflow: four stages added, won and lost recognised, eight mappings', () => {
     const plan = planQuoteLedSeed({ stages: stock, mappedTriggers: new Set(), edges: new Set() });
     expect(plan.createStages.map((stage) => stage.code)).toEqual(['shared', 'expired', 'superseded', 'discarded']);
     expect(plan.recognised).toEqual(['won', 'lost']);
     expect(plan.kindMismatch).toEqual([]);
-    expect(plan.mappings).toHaveLength(7);
+    expect(plan.mappings).toHaveLength(8);
     expect(plan.mappings).toContainEqual({ triggerCode: 'accepted', opportunityStatusCode: 'won' });
+    // `specs/213-quote-base-document/` FR-033 — the eighth trigger is mapped to the stage seeded for it.
+    expect(plan.mappings).toContainEqual({ triggerCode: 'superseded', opportunityStatusCode: 'superseded' });
     expect(plan.mappings).toContainEqual({ triggerCode: 'draft_discarded', opportunityStatusCode: 'discarded' });
   });
 
@@ -47,10 +49,16 @@ describe('planQuoteLedSeed — research R-05', () => {
     expect(plan.edges.map((edge) => edge.toStatusCode)).not.toContain('expired');
   });
 
+  it('213 — a superseded stage of another kind leaves the superseded trigger unmapped', () => {
+    const plan = planQuoteLedSeed({ stages: [...stock, { code: 'superseded', kind: 'lost' }], mappedTriggers: new Set(), edges: new Set() });
+    expect(plan.kindMismatch).toEqual(['superseded']);
+    expect(plan.mappings.map((mapping) => mapping.triggerCode)).not.toContain('superseded');
+  });
+
   it('never overwrites a trigger an operator mapped', () => {
     const plan = planQuoteLedSeed({ stages: stock, mappedTriggers: new Set(['accepted']), edges: new Set() });
     expect(plan.mappings.map((mapping) => mapping.triggerCode)).not.toContain('accepted');
-    expect(plan.mappings).toHaveLength(6);
+    expect(plan.mappings).toHaveLength(7);
   });
 
   it.each(['en', 'pl'] as const)('names every seeded stage in %s, as the bundle does', (locale) => {

@@ -1461,6 +1461,16 @@ export interface QuoteRequestDetailZoneProps {
 }
 
 /**
+ * `quote_request.detail.sidebar` alone (`specs/213-quote-base-document/`, research
+ * R-10): beside the request's id, the id of the quote it is based on — passed
+ * only when the reader may read that quote, absent otherwise. The other two
+ * quote zones keep {@link QuoteRequestDetailZoneProps}.
+ */
+export interface QuoteRequestDetailSidebarZoneProps extends QuoteRequestDetailZoneProps {
+  readonly baseQuoteRequestId?: string;
+}
+
+/**
  * A zone mounted once per Opportunity, at the end of its detail screen.
  *
  * The Opportunity's own id and nothing else: a contribution reads what it
@@ -1698,7 +1708,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'order.detail.sidebar': OrderDetailZoneProps;
   'order.detail.tabs': OrderDetailZoneProps;
   'quote_request.detail.after': QuoteRequestDetailZoneProps;
-  'quote_request.detail.sidebar': QuoteRequestDetailZoneProps;
+  'quote_request.detail.sidebar': QuoteRequestDetailSidebarZoneProps;
   'quote_request.detail.tabs': QuoteRequestDetailZoneProps;
   'opportunity.detail.after': OpportunityDetailZoneProps;
   'opportunity.detail.sidebar': OpportunityDetailZoneProps;

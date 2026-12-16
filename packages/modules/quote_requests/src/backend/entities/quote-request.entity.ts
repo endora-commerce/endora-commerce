@@ -30,7 +30,9 @@ export type QuoteRequestStatus =
   | 'Canceled'
   | 'Approved'
   | 'Completed'
-  | 'Expired';
+  | 'Expired'
+  // `specs/213-quote-base-document/` (FR-050) — closed and final.
+  | 'Superseded';
 
 @OrgScoped()
 @Entity({ tableName: 'quote_requests' })

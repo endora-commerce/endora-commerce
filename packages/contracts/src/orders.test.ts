@@ -764,3 +764,11 @@ describe('PaidOrderDetail — the payer\'s read-only projection (FR-071, ports.m
     expectTypeOf<PaidOrderReadPort['find']>().returns.resolves.toEqualTypeOf<PaidOrderDetail | null>();
   });
 });
+
+describe('213 — a superseded quote refuses its basket (FR-054, research R-07)', () => {
+  it('the commitment refusal gains superseded, beside the three it had', async () => {
+    const { quoteCommitmentRefusalSchema } = await import('./orders.js');
+    expect(quoteCommitmentRefusalSchema.options).toEqual(['lapsed', 'withdrawn', 'unavailable', 'superseded']);
+    expect(quoteCommitmentRefusalSchema.parse('superseded')).toBe('superseded');
+  });
+});

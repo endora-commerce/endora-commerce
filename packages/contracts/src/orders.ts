@@ -581,8 +581,10 @@ export type OrderPreviewTotalRequest = z.infer<typeof orderPreviewTotalRequestSc
  * a state whose prices bind (re-opened, cancelled, expired); `unavailable`: the quote desk is
  * switched off, so nothing can confirm the prices. Placement refuses with
  * `410 QUOTE_VALIDITY_ENDED` and this value in `details.code`.
+ * `superseded` (`specs/213-quote-base-document/`, FR-054, research R-07): the quote was replaced
+ * by a newer one, derived from it.
  */
-export const quoteCommitmentRefusalSchema = z.enum(['lapsed', 'withdrawn', 'unavailable']);
+export const quoteCommitmentRefusalSchema = z.enum(['lapsed', 'withdrawn', 'unavailable', 'superseded']);
 export type QuoteCommitmentRefusal = z.infer<typeof quoteCommitmentRefusalSchema>;
 
 export const orderPreviewTotalResponseSchema = z.object({

@@ -2280,6 +2280,7 @@
   "rfq.status.createdFromAdmin": "Created from admin",
   "rfq.status.expired": "Expired",
   "rfq.status.pending": "Pending",
+  "rfq.status.superseded": "Superseded",
   "rfq.list.title": "Quote requests",
   "rfqCreate.channelOption": "{code} · currency {currency}",
   "rfqCreate.empty.salesChannels": "No sales channels",

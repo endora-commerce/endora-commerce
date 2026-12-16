@@ -211,6 +211,13 @@ describe('§4 workflow configuration', () => {
     });
     rejects(crm.SetValueCountingStatusesRequestSchema, { order: [], quoteRequest: ['approved'] });
   });
+
+  it('213 — Superseded is a quote status value, selectable among those that count', () => {
+    expect(crm.QUOTE_REQUEST_STATUS_VALUES).toContain('Superseded');
+    expect(crm.QUOTE_REQUEST_STATUS_VALUES).toHaveLength(7);
+    accepts(crm.SetValueCountingStatusesRequestSchema, { order: [], quoteRequest: ['Superseded'] });
+    accepts(crm.SetValueCountingStatusesRequestSchema, { order: [], quoteRequest: [...crm.QUOTE_REQUEST_STATUS_VALUES] });
+  });
 });
 
 describe('§5 assignment', () => {
@@ -1206,7 +1213,7 @@ describe('209 — webhook events v2 (events-and-ports.md §5; AQ-1 = A, SEC-1 = 
 });
 
 describe('209 — quote triggers (events-and-ports.md §7–§8)', () => {
-  it('names the seven built-in triggers', () => {
+  it('names the eight built-in triggers, superseded between draft_discarded and expired (213)', () => {
     expect(crm.BUILT_IN_QUOTE_TRIGGERS).toEqual([
       'shared',
       'accepted',
@@ -1214,6 +1221,7 @@ describe('209 — quote triggers (events-and-ports.md §7–§8)', () => {
       'rejected',
       'canceled',
       'draft_discarded',
+      'superseded',
       'expired',
     ]);
     for (const code of crm.BUILT_IN_QUOTE_TRIGGERS) accepts(crm.quoteTriggerCodeSchema, code);

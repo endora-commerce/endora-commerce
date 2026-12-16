@@ -46,19 +46,19 @@ phase. Phase 12 starts after both.
 
 ## Phase 1 — Gates and contracts
 
-- [ ] T001 [Q] Re-check drift: `git fetch`, then look for changes on `origin/master` since `eecfc594df` in
+- [x] T001 [Q] Re-check drift: `git fetch`, then look for changes on `origin/master` since `eecfc594df` in
   the files of plan.md *Source Code*; check that spec id 213 is still free. Note differences in
   research.md. Re-run the status search of R-02 and add any new reader to its table.
 - [ ] T002 [Q] **Merge gate (Q-A, decided).** A separate pull request marks `QuoteRequestStatus` and `RfqStatus` in
   `CT/quote-requests.ts` with the `@extensible` text of research R-01 (frozen once released), plus a changeset. This
   feature may be built now and **must not merge** before the tag that carries the marker. (FR-041)
-- [ ] T003 [Q] Failing tests in `CT/quote-requests.test.ts`, `CT/orders.test.ts`, `CT/crm.test.ts`:
+- [x] T003 [Q] Failing tests in `CT/quote-requests.test.ts`, `CT/orders.test.ts`, `CT/crm.test.ts`:
   `Superseded` parses and is not in `OPEN_QUOTE_REQUEST_STATUSES`; the create, share, choice and derivation
   draft shapes of contracts/admin-api.md and `RelatedQuote`, with a choice but no base refused and unknown keys
   refused where strict; `superseded` in `BUILT_IN_QUOTE_TRIGGERS`, `QUOTE_REQUEST_STATUS_VALUES` and
   `quoteCommitmentRefusalSchema`; `rfq.created_by_admin.v1` with and without a base. Change the sidebar zone's
   expected props in `CT/admin-contributions.placement.test.ts`. (FR-030, FR-041, FR-042, FR-050)
-- [ ] T004 [Q] Implement them: `CT/quote-requests.ts`, `CT/crm.ts`, `CT/orders.ts` (`quoteCommitmentRefusalSchema`);
+- [x] T004 [Q] Implement them: `CT/quote-requests.ts`, `CT/crm.ts`, `CT/orders.ts` (`quoteCommitmentRefusalSchema`);
   in `CT/admin-contributions.ts` a props type for the sidebar zone alone that extends `QuoteRequestDetailZoneProps`
   with `baseQuoteRequestId?`, since the other two zones share that type; and the error codes `RFQ_SUPERSEDED`,
   `RFQ_BASE_QUOTE_ACCEPTED`, `RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH`, `RFQ_BASE_QUOTE_ORGANIZATION_FIXED`,
@@ -66,7 +66,7 @@ phase. Phase 12 starts after both.
   existing `RFQ_*` messages live. **Not here**, because each needs its implementation to compile or to pass: the
   fields added to quote replies (T011), the history kinds and `relatedQuote` (T012, T013),
   `OrderQuoteSourcePort.lockForSupersession` (T026). (FR-030, FR-041, FR-045)
-- [ ] T005 [Q] Make everything that must list each status or trigger compile and pass, EN and PL.
+- [x] T005 [Q] Make everything that must list each status or trigger compile and pass, EN and PL.
   *Status*: `QR/src/backend/entities/quote-request.entity.ts`; `QR/src/admin/lib/labels.ts` with
   `packages/modules/_i18n/i18n/{en,pl}.json` (`rfq.status.superseded`); the local `RfqStatus` unions and badge
   variants in `QR/src/admin/pages/{RfqList,RfqDetail}.tsx` (the list assigns the published values to its own

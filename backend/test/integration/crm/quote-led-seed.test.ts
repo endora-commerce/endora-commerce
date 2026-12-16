@@ -54,7 +54,7 @@ describe('crm quote-led defaults — seeded once on the first switch-on', () => 
     expect(await sql(`select * from "crm_seed_marks"`)).toEqual([]);
   });
 
-  it('switching the mode on seeds the stock workflow: four new stages, seven mappings, the edges', async () => {
+  it('switching the mode on seeds the stock workflow: four new stages, eight mappings (213: superseded mapped), the edges', async () => {
     const before = await stages();
     await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
     // The settings event is best-effort; the call the sweep makes is idempotent.
@@ -85,6 +85,8 @@ describe('crm quote-led defaults — seeded once on the first switch-on', () => 
       { trigger_code: 'expired', opportunity_status_code: 'expired' },
       { trigger_code: 'rejected', opportunity_status_code: 'lost' },
       { trigger_code: 'shared', opportunity_status_code: 'shared' },
+      // `specs/213-quote-base-document/` FR-033 — a first switch-on maps the eighth trigger.
+      { trigger_code: 'superseded', opportunity_status_code: 'superseded' },
     ]);
     expect(await edges()).toEqual(
       expect.arrayContaining(['new>shared', 'negotiation>won', 'shared>won', 'shared>superseded', 'qualified>discarded']),
