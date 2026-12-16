@@ -1167,6 +1167,29 @@ export class CartService {
     );
   }
 
+  /**
+   * The caller's cart line `itemId` — the one lookup every route addressing a
+   * line by its id goes through (`updateItem`, `removeItem`, saving a line to a
+   * shopping list), so they all accept the same lines: a line of the caller's
+   * basket on the request's basket channel. Any other id, a malformed one
+   * included, answers `404 NOT_FOUND` "Cart item not found.".
+   */
+  async getCallerLine(actor: CartActor, itemId: string): Promise<CartItem> {
+    return (await this.#callerLine(this.emFactory(), actor, itemId)).item;
+  }
+
+  async #callerLine(
+    em: EntityManager,
+    actor: CartActor,
+    itemId: string,
+  ): Promise<{ item: CartItem; cart: Cart }> {
+    if (!isUuidShape(itemId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
+    const item = await em.findOne(CartItem, { id: itemId });
+    if (!item) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
+    const cart = this.#callerCartOfLine(await em.findOne(Cart, { id: item.cartId }), actor);
+    return { item, cart };
+  }
+
   async updateItem(
     actor: CartActor,
     itemId: string,
@@ -1175,10 +1198,7 @@ export class CartService {
     options: { language?: string } = {},
   ): Promise<{ cart: Cart; items: CartItem[] }> {
     const em = this.emFactory();
-    if (!isUuidShape(itemId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-    const item = await em.findOne(CartItem, { id: itemId });
-    if (!item) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-    const cart = this.#callerCartOfLine(await em.findOne(Cart, { id: item.cartId }), actor);
+    const { item, cart } = await this.#callerLine(em, actor, itemId);
 
     // Feature 155 — an edit to 0 removes the line and is never refused (FR-007).
     // Any other quantity is judged like an add, on the line's new quantity; a
@@ -1255,10 +1275,7 @@ export class CartService {
     itemId: string,
   ): Promise<{ cart: Cart; items: CartItem[] }> {
     const em = this.emFactory();
-    if (!isUuidShape(itemId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-    const item = await em.findOne(CartItem, { id: itemId });
-    if (!item) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-    const cart = this.#callerCartOfLine(await em.findOne(Cart, { id: item.cartId }), actor);
+    const { item, cart } = await this.#callerLine(em, actor, itemId);
     const removedProductId = item.productId;
     const removedVariantId = item.variantId ?? null;
     const removedQuantity = item.quantity;

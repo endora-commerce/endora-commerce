@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { TRANSACTIONAL_EMAILS_SETTING_CODES } from '../../manifest.js';
@@ -48,6 +49,15 @@ const notAnEmbed = (value: string) => ({
   zones: {},
 });
 
+/**
+ * Issue #2474 — the writes run as Commands. This suite is about what a write
+ * stores, not about its audit entry, so the Command runs straight on the
+ * suite's own EntityManager.
+ */
+function directCommandBus(em: EntityManager): Pick<CommandBus, 'run'> {
+  return { run: async <T>(command: Command<T>) => (await command.run({ em } as never)).result };
+}
+
 interface FakeEm {
   em: EntityManager;
   flushes: () => number;
@@ -88,13 +98,13 @@ describe.each([
     name: 'EmailBlockService.setContent',
     entity: EmailBlock,
     build: (em: EntityManager, withAssets = true) =>
-      new EmailBlockService(() => em, undefined, undefined, withAssets ? assets : undefined),
+      new EmailBlockService(() => em, directCommandBus(em), undefined, withAssets ? assets : undefined),
   },
   {
     name: 'EmailTemplateService.setContent',
     entity: EmailTemplate,
     build: (em: EntityManager, withAssets = true) =>
-      new EmailTemplateService(() => em, undefined, undefined, withAssets ? assets : undefined),
+      new EmailTemplateService(() => em, directCommandBus(em), undefined, withAssets ? assets : undefined),
   },
 ])('$name (issue #1354)', ({ entity, build }) => {
   const record = (assetId: string | null) => ({
@@ -171,6 +181,7 @@ describe('TransactionalEmailService.saveContent (issue #1354)', () => {
       branding: {} as unknown as BrandingService,
       embeds: {} as unknown as EmbedResolver,
       defaults: new EmailDefaultsRegistry(),
+      commandBus: directCommandBus(em),
       ...(withAssets ? { assets } : {}),
     });
   }
