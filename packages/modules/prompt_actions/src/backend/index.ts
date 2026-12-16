@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -59,7 +59,8 @@ import { PromptActionRequest } from './entities/prompt-action-request.entity.js'
 
 export interface PromptActionsCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  /** Runs the assistant's audited writes (issue #2474). */
+  readonly commandBus: CommandBus;
   readonly settingsReadPort: SettingsReadPort;
   readonly settingsChannelResolver: () => Promise<string>;
   readonly requireAdmin: RequireAdminFactory;
@@ -157,7 +158,7 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         ({
           emFactory,
-          auditLogService,
+          commandBus,
           promptActionToolRegistry,
           llmProviderFactory,
           promptActionsNow,
@@ -203,7 +204,7 @@ export function registerModule(ctx: ModuleContext): void {
             interpreter,
             executor: new PlanExecutorService(promptActionToolRegistry),
             visibilityFor,
-            auditLogService,
+            commandBus,
             bulkProgressReader,
             ...(promptActionsNow === undefined ? {} : { now: promptActionsNow }),
             ...(promptActionsTtlMinutes === undefined

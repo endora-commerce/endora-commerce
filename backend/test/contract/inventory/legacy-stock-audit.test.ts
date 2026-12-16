@@ -5,9 +5,12 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import type { CatalogCategoryReadPort, CatalogProductReadPort } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { StockLevel } from '../../helpers/package-entities.js';
+import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import {
   StockLevelService,
   type InventoryAdjustedEvent,
@@ -177,25 +180,30 @@ describe('legacy admin stock write (issues #122, #139)', () => {
   it('refuses an unknown warehouse at the delegate it now calls', async () => {
     // Feature 075, Phase C — the service reads `catalog` through its published
     // ports, so this resolves the container's registrations rather than
-    // becoming a second reader of the same rows.
+    // becoming a second reader of the same rows. Its write is the
+    // `stock_level.adjust` Command (issue #2474), so it takes the container's
+    // bus, and runs for an operator.
     const cradle = h.container.cradle as never as {
       catalogProductReadPort: CatalogProductReadPort;
       catalogCategoryReadPort: CatalogCategoryReadPort;
+      commandBus: CommandBus;
     };
     const service = new StockLevelService(
       () => h.em(),
       cradle.catalogProductReadPort,
       cradle.catalogCategoryReadPort,
-      h.eventBus,
+      cradle.commandBus,
     );
     const ghostWarehouseId = '00000000-0000-4000-8000-0000000f0140';
 
     await expect(
-      service.setOnHand({
-        productId: SEED_PRODUCT_101_ID,
-        warehouseId: ghostWarehouseId,
-        onHand: 3,
-      }),
+      withSystemScopeActingFor(TEST_ADMIN_ID, 'legacy stock test: an unknown warehouse at the delegate', () =>
+        service.setOnHand({
+          productId: SEED_PRODUCT_101_ID,
+          warehouseId: ghostWarehouseId,
+          onHand: 3,
+        }),
+      ),
     ).rejects.toMatchObject({ code: 'WAREHOUSE_NOT_FOUND' });
 
     const rows = await h.em().find(StockLevel, { warehouseId: ghostWarehouseId });

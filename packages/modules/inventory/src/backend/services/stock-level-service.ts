@@ -6,10 +6,8 @@ import type {
 } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { randomUUID } from 'crypto';
-import type { EventBus } from '@endora-commerce/platform/events';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
-import type { InventoryAuditContext } from '../plugin.js';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { makeAdjustStockLevelCommand } from '../commands/stock-level.commands.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 import type { VisibilityPredicate } from '@endora-commerce/contracts';
 import { NO_PRODUCT_PREDICATE, clauseSql, productClause } from './admin-product-visibility.js';
@@ -23,7 +21,6 @@ export interface InventoryAdjustedEvent {
   before: number;
   after: number;
 }
-import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse, DEFAULT_WAREHOUSE_ID } from '../entities/warehouse.entity.js';
 import { InventoryThreshold } from '../entities/inventory-threshold.entity.js';
 import {
@@ -93,6 +90,9 @@ export interface SetOnHandResult {
  * The setter is the single point that emits `inventory.adjusted.v1` so the
  * crossing detector (US4) and the restock fan-out (US6) can react. Reserved
  * counters stay driven by the order service.
+ *
+ * The setter is the `stock_level.adjust` Command (issue #2474): the write, its
+ * one audit entry and the event's dispatch on commit go through the Command Bus.
  */
 export class StockLevelService {
   constructor(
@@ -106,8 +106,8 @@ export class StockLevelService {
     private readonly catalogProducts: CatalogProductReadPort,
     /** `catalogCategoryReadPort`, owned by `catalog` — the threshold chain. */
     private readonly catalogCategories: CatalogCategoryReadPort,
-    private readonly eventBus?: EventBus,
-    private readonly auditLog?: AuditPort,
+    /** Issue #2474 — the bus `setOnHand` runs on. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
   ) {}
 
   /**
@@ -497,82 +497,27 @@ export class StockLevelService {
     }
   }
 
-  async setOnHand(
-    input: SetOnHandInput,
-    auditCtx?: InventoryAuditContext,
-  ): Promise<SetOnHandResult> {
-    const em = this.emFactory();
+  async setOnHand(input: SetOnHandInput): Promise<SetOnHandResult> {
+    // Outside the Command: the product is `catalog`'s, read through its port.
     const product = await this.catalogProducts.findById(input.productId);
     if (!product) throw new HttpError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
-
     if (!isUuidShape(input.warehouseId)) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
-    const warehouse = await em.findOne(Warehouse, { id: input.warehouseId });
-    if (!warehouse) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
 
-    const variantId = input.variantId ?? null;
-    let row = await em.findOne(StockLevel, {
-      productId: input.productId,
-      warehouseId: input.warehouseId,
-      variantId,
-    });
-    const before = row?.onHand ?? 0;
-    if (row) {
-      row.onHand = input.onHand;
-    } else {
-      row = em.create(StockLevel, {
+    const change = await this.commandBus.run(
+      makeAdjustStockLevelCommand({
         productId: input.productId,
+        productSku: product.sku,
         warehouseId: input.warehouseId,
-        ...(variantId ? { variantId } : {}),
+        variantId: input.variantId ?? null,
         onHand: input.onHand,
-      });
-    }
-    await em.persist(row).flush();
-
-    if (this.eventBus && before !== input.onHand) {
-      this.eventBus.emit('inventory.adjusted.v1', {
-        eventId: randomUUID(),
-        occurredAt: new Date().toISOString(),
-        productId: input.productId,
-        warehouseId: input.warehouseId,
-        variantId,
-        before,
-        after: input.onHand,
-      } as never);
-    }
-
-    // Feature 024 — audit stock adjustments so the dashboard surfaces
-    // them. Snapshot carries the SKU + warehouse code so the row stays
-    // readable after either reference is renamed.
-    if (this.auditLog && auditCtx && before !== input.onHand) {
-      await this.auditLog.record({
-        actorAdminUserId: auditCtx.actorAdminUserId,
-        ...(auditCtx.impersonatedCustomerAccountId !== undefined
-          ? { impersonatedCustomerAccountId: auditCtx.impersonatedCustomerAccountId }
-          : {}),
-        action: 'stock_level.adjust',
-        objectType: 'stock_level',
-        objectId: `${input.productId}:${input.warehouseId}`,
-        stateBefore: { onHand: before },
-        stateAfter: {
-          productId: input.productId,
-          productSku: product.sku,
-          warehouseId: input.warehouseId,
-          warehouseCode: warehouse.code,
-          onHand: input.onHand,
-          delta: input.onHand - before,
-        },
-        ...(auditCtx.ipAddress !== undefined ? { ipAddress: auditCtx.ipAddress } : {}),
-        ...(auditCtx.userAgent !== undefined ? { userAgent: auditCtx.userAgent } : {}),
-        ...(auditCtx.requestId !== undefined ? { requestId: auditCtx.requestId } : {}),
-      });
-    }
-
+      }),
+    );
     return {
-      before,
-      after: input.onHand,
-      productId: input.productId,
-      warehouseId: input.warehouseId,
-      variantId,
+      before: change.before,
+      after: change.after,
+      productId: change.productId,
+      warehouseId: change.warehouseId,
+      variantId: change.variantId,
     };
   }
 

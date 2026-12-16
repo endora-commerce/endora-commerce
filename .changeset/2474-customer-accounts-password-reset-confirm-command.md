@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-customer-accounts": patch
+---
+
+Redeeming a password-reset token (`customerPasswordResetPort.confirmReset`, behind `POST /api/v1/auth/password-reset/confirm`) runs as the `customer_account.password_reset` Command. The new password hash, the consumed token, the retired outstanding tokens and the one audit-log entry commit together, and the service no longer writes the entry by hand. The action name, the object, the empty actor, the recorded state (`{ via: 'reset_token' }`) and the request id are unchanged, and the entry still has no IP address or user agent. The token is checked and the new password hashed before the Command's transaction opens, so an unknown, consumed or expired token is still refused with 400 `TOKEN_INVALID_OR_EXPIRED` and records nothing; a token another redemption consumed after that check is refused with the same 400 on the Command's transaction. The account's sessions and pending logins still end after the commit. `confirmReset` now needs the Command Bus, the sixth `PasswordResetService` constructor argument, which the module's composition already passes.

@@ -1,9 +1,9 @@
-# Admin surfaces a module owns — permissions, the command palette, zone-panel saves, record-tab hosts and form extensions
+# Admin surfaces a module owns — permissions, the command palette, zone-panel saves, record-tab hosts, form extensions and breadcrumbs
 
 **Open this before adding or changing an admin permission code, a route gated by
 `requireAdmin(...)`, a command-palette action, an AppShell nav entry, a zone host or zone
-panel that writes, a tabbed record screen or a tab contributed to one, or a core admin form
-that adopts a declared form.** One of the bodies
+panel that writes, a tabbed record screen or a tab contributed to one, a core admin form
+that adopts a declared form, or a screen's own breadcrumb crumbs.** One of the bodies
 `AGENTS.md` routes to; it is the single home for these rules, so never restate them in
 `AGENTS.md` or in a tool-specific pointer file.
 
@@ -436,6 +436,31 @@ any field accepts one.
    `manifests:generate` with no diff, the permission inventory for any owner-declared
    `writePermission` code, and the owner's module page saying which fields accept what. For the
    product editor, `scripts/check-paid-admin-layers.sh` as `check-inventory.md` describes it.
+
+## Breadcrumbs — a screen names its record
+
+**The shell derives a screen's breadcrumb trail from the route, and a screen that shows one record
+appends that record's name with `useBreadcrumbTrail` (`@endora-commerce/admin-kit/components`).**
+Provenance: issue #2629. The derived trail comes from the host crumb table in `AppShell.tsx`, then
+from the longest nav entry whose `to` prefixes the path (`registryCrumbs`), then from the URL
+segments. None of those knows a record's name, and the last one shows its id.
+
+1. **Call it on every render, before any early return**, with the label empty until the record
+   has loaded: `useBreadcrumbTrail([{ label: record?.name ?? '' }])`. The shell renders an empty
+   label as "…", never as the id. The label is already translated: a crumb is a literal, not a key.
+2. **A screen nested under a record** links the record and names itself as the leaf:
+   `` [{ label: record?.name ?? '', href: `/organizations/${id}` }, { label: t('…') }] ``. The last
+   crumb is the current screen and renders unlinked whatever its `href`.
+3. **Put the route under its parent's path** (`/organizations/:id/relations`, not
+   `/relations/:id`). The derived part of the trail then comes from the parent's nav entry. A path
+   no route derives a trail for gets the screen's crumbs alone, in place of the URL segments.
+4. **Nothing to clean up.** The crumbs go when the screen unmounts, and the shell ignores a trail
+   set on another path, so a screen that stays mounted from one record to the next never shows
+   the previous name. Outside the shell (a screen rendered alone in a test) the hook does nothing.
+5. **Tests.** The shell's rendering is held by
+   `admin/test/components/AppShell.breadcrumb-trail.test.tsx`. A screen's own test provides
+   `BreadcrumbTrailContext` with a recording setter and asserts the crumbs it sets, as
+   `admin/test/modules/organizations/organization-detail-breadcrumb.test.tsx` does.
 
 ## The generated admin registry conflicts, and is regenerated rather than merged
 
