@@ -2,8 +2,8 @@
 
 **Feature Branch**: `feat/213-quote-base-document`
 **Created**: 2026-12-15
-**Status**: Draft (specify). Clarification open: see the `[NEEDS CLARIFICATION]` markers and
-*Open questions*. Not ready for planning.
+**Status**: Draft, clarified 2026-12-16 (*Clarifications*). No `[NEEDS CLARIFICATION]` marker is left;
+two non-blocking questions stand with working defaults (*Open questions*, Q10 and Q11).
 **Input**: A business that does not rework quotes: every material change of terms is a **new**
 Quote Request linked to the previous one through a *base document* reference, and both the sales
 representative and the customer must be able to follow that chain. User story: as a sales
@@ -11,11 +11,11 @@ representative I want to create a new quote based on a previous one and see, in 
 to the base quote, so that it is clear what was agreed before. Acceptance: given quote A, when the
 representative picks *New quote based on this one*, quote B is created with A's lines and base
 document = A; given quote B, when the customer or the representative opens its history, they see a
-link to A. Open in the request: should the base quote close once a quote is derived from it?
+link to A.
 
 ## Context
 
-Measured on `origin/master` `c1acdd624f` (2026-12-15). Module paths are relative to
+Measured on `origin/master` `eecfc594df` (2026-12-16). Module paths are relative to
 `packages/modules/`.
 
 - **What already ships and is not rebuilt here.** Quote history with actor, moment and what changed
@@ -40,11 +40,13 @@ Measured on `origin/master` `c1acdd624f` (2026-12-15). Module paths are relative
   no groups (`specs/159-quote-request-item-groups/` FR-026), no packaging and no proposed price;
   reference prices are captured afresh; the currency is the source's; the default party rule applies
   as for a new quote (`specs/199-quote-request-parties/` FR-011). The new request's `created` entry
-  carries the source's id (`sourceRfqId`) and a `re-submitted` entry names both. **The source is
-  not written**: nothing on it points forward. The admin history shows the source as the first 8
+  carries the source's id (`sourceRfqId`), a `re-submitted` entry names both, and
+  `rfq.resubmitted.v1` names both after commit. It works on a quote in any status the customer can
+  see, within their own Organization. **The source is not written**: nothing on it points forward. The admin history shows the source as the first 8
   characters of its id, as plain text, not a number and not a link
   (`quote_requests/src/admin/pages/RfqHistory.tsx`, `relatedRequest`); the storefront history shows
-  a *re-submitted* entry with no reference to the other request.
+  a *re-submitted* entry with no visible reference, though the customer API's event payload carries
+  the raw ids.
 - **An order's *Clone to quote*** (`orders/src/backend/services/order-clone-to-quote-service.ts`)
   creates a customer-owned request from an order's lines. Not a quote-to-quote relation.
 - **No admin action creates a Quote Request from another Quote Request.** The admin quote screen
@@ -59,14 +61,24 @@ Measured on `origin/master` `c1acdd624f` (2026-12-15). Module paths are relative
   validity, assignee, custom fields, Project link. A Quote Request has no file attachments of its own (the
   only attachment is its generated PDF on an e-mail).
 - **Permission.** Creating and handling quotes in the Admin UI is `rfqs:handle`.
-- **Quote-led CRM is not on master.** `specs/209-quote-led-crm/` (open upstream) adds a CRM mode
-  *one opportunity per quote*, quote triggers mapped to stages (209 FR-040 – FR-047), a stage kind
-  *closed (not lost)* (FR-053 – FR-056) and a seeded, **unmapped** stage *Superseded* (FR-049).
-  It explicitly leaves the trigger "superseded by a new quote derived from this one" and the
-  *new quote based on this one* action to a later feature (209 D-8, FR-047, User Story 6): this
-  one. 209 FR-010 gives every quote created in quote-led mode its own opportunity on every creation
-  path, which includes an operator's create in the Admin UI; 209 FR-043 never moves a closed
-  opportunity again.
+- **What a status blocks today.** Accept and reject need `Pending` or `Created from admin`; a basket
+  is seeded only from `Approved`; the operator's cancel and modify need `Pending` or
+  `Created from admin`, so an accepted quote cannot be cancelled. Order placement re-reads the quote
+  and refuses a basket at its agreed prices unless the quote is `Approved` or `Completed`
+  (`orders/src/backend/domain/quote-commitment.ts`). The expiry sweep touches only `Pending` and
+  `Created from admin`. An order completes its quote *after* the order commits, from any status
+  (`quote_requests/src/backend/services/order-completion-reactor.ts`).
+- **Sharing** is one Command under a lock on the quote's row, all or nothing, refusable by another
+  module, not reversible (`quote_requests/src/backend/commands/share-command.ts`). *Create and
+  share* is a create followed by that share; when the share is refused the quote stays a draft.
+- **Quote-led CRM is on master** (`specs/209-quote-led-crm/`), off by default. In that mode every new
+  quote gets its own opportunity on every creation path (209 FR-010) and quote triggers move it
+  through a mapping. Another module can add a trigger: `quoteTriggerRegistry.register` and
+  `opportunityCommandPort.applyQuoteTrigger` exist (209 FR-047). A trigger moves only opportunities
+  created in the mode (209 FR-048) and never a closed one (209 FR-043). The first switch-on seeds a
+  *Superseded* stage (closed, not lost) and the transitions to it, but no mapping, once (209 FR-049;
+  `crm/src/backend/domain/quote-led-seed.ts`). The periodic catch-up of missed triggers covers the
+  built-in triggers only. 209 leaves this feature's action and its trigger to a later feature (D-8).
 
 ## Vocabulary
 
@@ -75,17 +87,68 @@ Measured on `origin/master` `c1acdd624f` (2026-12-15). Module paths are relative
 | **Base quote** | The Quote Request a new one was derived from (A). |
 | **Derived quote** | A Quote Request created by *New quote based on this one* (B). It is a new document with its own number, status, revisions and history. |
 | **Base-document link** | The stored reference from a derived quote to its base quote. Set once, at creation; never edited by hand. |
+| **Superseded** | A new closed quote status: replaced by a derived quote; neither cancelled, expired nor lost. |
+| **Supersede choice** | Stored on a derived quote while it is a draft: *close the base quote when this one is shared* (preselected) or *keep the base quote open*. |
+| **Open quote** | `Created from admin`, `Pending` or `Approved`. Every other status is closed. |
 | **Chain** | The quotes connected by base-document links, read in either direction: a quote's base quote and its derived quotes. |
 
 ## Clarifications
 
-None yet. Open questions are listed under *Open questions* and marked in the text.
+### Session 2026-12-16
+
+- Q1: What happens to the base quote? → A: The representative decides when creating the derived
+  quote; preselected: supersede the base quote (closed, neither cancelled nor lost); they may keep
+  it open. It closes when the derived quote is **shared**, not when it is created; until then it
+  stays valid and orderable. A discarded draft closes nothing.
+- Q1a: What if the base quote is already converted, rejected, cancelled or expired at the share? →
+  A: It keeps its status; only the link is added.
+- Q2: Which quotes allow derivation? → A: Any status, shared or not; any number of derived quotes.
+- Q3: What is copied beyond the lines? → A: Agreed prices and discounts (not the customer's proposed
+  prices), groups, header note, custom-field values and the Project link. The assignee is the
+  deriving representative.
+- Q4: Who may derive? → A: Administrators only. A customer's "ask for changes" is a later feature.
+- Q5: What does the customer see on the base quote? → A: A link to the derived quote and a history
+  entry, once it is shared. No extra notice.
+- Q6: The customer's *Submit again*? → A: It sets the same base-document link, with links both ways.
+  It never closes the source; its pricing and copy rules stay as today.
+- Q7: When does the CRM trigger fire? → A: When the base quote is closed as superseded.
+- Q8: Default mapping of the trigger? → A: Only where quote-led mode has not been switched on yet.
+- Q9: Changing the buyer Organization of a derived draft? → A: Refused while it has a base quote.
+
+### Derived rules (product owner, 2026-12-16; the owner may veto)
+
+They follow from the answers, from existing behaviour or from repository conventions.
+
+- DR-1: *Superseded* is a new, seventh, final quote status. Reusing *Canceled* would report the
+  quote as cancelled, and as lost in the CRM (FR-050).
+- DR-2: An accepted but not yet ordered quote (`Approved`) counts as open, so it is superseded too:
+  it is the only orderable status, and Q1 says the quote is orderable only until the share (FR-051).
+- DR-3: If the customer accepts the base quote after the representative confirmed the share, the
+  share stops and asks again. A fresh acceptance is never closed silently (FR-055).
+- DR-4: An order already placed from the base quote wins: the quote is treated as completed and is
+  not superseded (FR-056).
+- DR-5: The supersede choice can be changed on the draft until it is shared, and the share
+  confirmation states it (FR-053).
+- DR-6: Superseding is final. If the derived quote is later cancelled, rejected or expires, the base
+  quote is not reopened; the representative derives a new quote from either (FR-057).
+- DR-7: With the CRM on but quote-led mode off, the derived quote does not join the base quote's
+  opportunity (FR-034).
+- DR-8: On the customer's side both history entries appear at the moment of the share, because the
+  customer never sees history from before it (192 FR-012) (FR-021, FR-022).
+- DR-9: A customer who may open the base quote but not the derived one still sees the status
+  *Superseded*, with no number or link (FR-023).
+- DR-10: Requests already resubmitted before this feature get the link from their recorded source
+  (FR-024).
+- DR-11: The Project link is made only if the representative may make it; otherwise the quote is
+  created without it and they are told, as in 207 FR-007 – FR-008 (FR-004).
+- Earlier defaults that stand: validity counts from the derived quote's own share (FR-005); parties
+  are prefilled under 199's rules (FR-004); nothing is stored until save (FR-002); unusable lines
+  are left out and named (FR-010).
 
 ## User Scenarios & Testing *(mandatory)*
 
-Stories 1 – 3 are the quote-side feature and do not depend on `specs/209-quote-led-crm/`. Story 4
-depends on 209 being merged and on quote-led mode being on; it is a separate slice that can ship
-later without reworking 1 – 3.
+Stories 1, 2, 3 and 5 are the quote side and work whatever the CRM's state. Story 4 adds only the CRM
+reaction and applies while quote-led mode is on.
 
 ### User Story 1 — The representative starts a new quote from an existing one (Priority: P1)
 
@@ -108,8 +171,8 @@ number, and A as its base document. A is unchanged.
    quote.
 2. **Given** that screen, **When** the representative saves (*Save* or *Create and share*),
    **Then** a new Quote Request B is created with its own number, base document = A, and the
-   content of the screen at save time; **and** A's status, lines, prices, validity and revision
-   number are unchanged (unless *Open question Q1* decides otherwise).
+   content of the screen at save time; **and** saving alone leaves A's status, lines, prices,
+   validity and revision number unchanged. (*Create and share* then shares B, User Story 5.)
 3. **Given** that screen, **When** the representative leaves it without saving, **Then** nothing is
    created and nothing is recorded on A.
 4. **Given** a representative who may not open A (outside their assignment scope or Organization
@@ -118,6 +181,13 @@ number, and A as its base document. A is unchanged.
 5. **Given** B was saved unshared, **Then** it behaves as any unshared quote: invisible to the
    customer, never expired automatically, shared with the existing *Share* action
    (192 FR-001 – FR-006, FR-020).
+6. **Given** A has agreed prices, discounts, customer-proposed prices, groups, a header note,
+   custom-field values and a Project link, **When** B is created unchanged, **Then** B has all of
+   them except the proposed prices, and its assignee is the deriving representative.
+7. **Given** A is cancelled, expired, completed, superseded or an unshared draft, or already has
+   derived quotes, **Then** the action is offered and works the same.
+8. **Given** B is an unshared draft with a base quote, **When** the representative changes its buyer
+   Organization, **Then** it is refused with a message to start a new quote; B is unchanged.
 
 ---
 
@@ -174,63 +244,106 @@ histories show the entries.
    as a link, and A's history shows that a newer quote B was made from it.
 4. **Given** a customer user who may open B but not A (another account's quote under an
    account-only view), **Then** B shows no link and no number of A.
-5. **Given** the customer's *Submit again* on a quote, **Then** it behaves as specified by
-   FR-024 `[NEEDS CLARIFICATION: Q6]`.
+5. **Given** the customer uses *Submit again* on A, in any status including *Superseded*, **Then**
+   the new request names A as its base quote, both show links to each other at once (on the
+   storefront and in the Admin UI), and A's status does not change.
 
 ---
 
-### User Story 4 — The base quote's sales opportunity closes as superseded (Priority: P2, depends on `specs/209-quote-led-crm/`)
+### User Story 4 — The base quote's sales opportunity closes as superseded (Priority: P2, quote-led mode)
 
-In quote-led mode every quote has its own opportunity. When a quote is superseded by a derived one,
-the base quote's opportunity should leave the open pipeline as *Superseded*, neither won nor lost,
-so that conversion is counted per quote and repeated renegotiation is visible. The derived quote gets
-its own opportunity, as every new quote does in that mode.
+In quote-led mode every quote has its own opportunity. When a quote is closed as superseded, its
+opportunity should leave the open pipeline as *Superseded*, neither won nor lost, so that conversion
+is counted per quote and repeated renegotiation is visible.
 
-**Why this priority**: Valuable for sales reporting, but it needs 209 on master, and the moment and
-condition of the trigger depend on *Open question Q1*.
+**Why this priority**: Valuable for sales reporting; the quote side works without it.
 
-**Independent Test**: With 209 merged and quote-led mode on, map the new trigger to *Superseded*.
-Derive B from A and perform the superseding event of FR-031. A's opportunity moves to *Superseded*
-(closed, not lost), is not counted as lost in CRM analytics; B has its own new opportunity.
+**Independent Test**: On an installation where quote-led mode was never on, switch it on. Share A,
+derive B, share B with the preselected choice. A's opportunity is in *Superseded*, not counted as
+lost; B has its own opportunity.
 
 **Acceptance Scenarios**:
 
 1. **Given** quote-led mode on, **When** B is derived from A and saved, **Then** B gets its own
-   opportunity through 209's creation path (209 FR-010); A's opportunity is not linked to B.
-2. **Given** quote-led mode on and the trigger *superseded by a derived quote* mapped to a stage,
-   **When** the superseding event of FR-031 happens to A, **Then** A's opportunity moves to that
-   stage as the system, with the trigger as the cause and B named in its history.
-3. **Given** the trigger is unmapped, **Then** it moves nothing (209 FR-042).
-4. **Given** A's opportunity is already closed (won, lost, closed), **Then** the trigger moves
-   nothing (209 FR-043).
-5. **Given** quote-led mode off, or the CRM module off, **Then** nothing in this story happens and
-   User Stories 1 – 3 behave unchanged.
+   opportunity (209 FR-010) and A's opportunity does not move.
+2. **Given** the trigger is mapped, **When** A is closed as superseded, **Then** A's open
+   opportunity moves to the mapped stage as the system, its history naming the trigger and quote A.
+3. **Given** the representative kept A open, or A was already closed when B was shared, **Then** the
+   trigger does not fire.
+4. **Given** the trigger is unmapped, **Then** A is still closed and its opportunity stays where it
+   was (209 FR-042).
+5. **Given** A's opportunity is already closed, for example *Won* because the customer accepted A,
+   **Then** it does not move (209 FR-043; Q10).
+6. **Given** quote-led mode had been switched on before this feature was installed, **Then** the
+   trigger is listed in the mapping, unmapped, and no existing mapping row changes.
+7. **Given** quote-led mode or the CRM off, **Then** A is closed as superseded all the same and the
+   CRM records nothing.
+
+---
+
+### User Story 5 — Sharing the new quote closes the one it replaces (Priority: P1)
+
+When the representative derives B from an open quote A, the create screen asks what happens to A.
+*Close A when this quote is shared* is preselected; *Keep A open* is the alternative. Nothing happens
+to A until B is shared. At that moment A becomes *Superseded* and the customer can no longer accept
+or order it.
+
+**Why this priority**: It is the default outcome of every derivation. Without it the customer could
+still order the old terms.
+
+**Independent Test**: With the CRM off, share A, derive B with the default choice, save. The customer
+can still accept A. Share B. A is *Superseded* for both sides, and accepting or ordering it is
+refused. Repeat with *Keep A open*: both quotes stay usable.
+
+**Acceptance Scenarios**:
+
+1. **Given** A is open, **When** the create screen opens for B, **Then** the choice is shown with
+   *Close A when this quote is shared* preselected. **Given** A is already closed, **Then** no choice
+   is shown.
+2. **Given** B is a draft set to close A, **When** the customer accepts, or orders from, A, **Then**
+   it works as today.
+3. **Given** B is a draft set to close A, **When** B is shared, **Then** B becomes visible and A
+   becomes *Superseded* together. If the share is refused for any reason, neither happens.
+4. **Given** *Keep A open*, **When** B is shared, **Then** A keeps its status and validity; the
+   customer can order from either quote.
+5. **Given** B is discarded without being shared, **Then** A is unaffected.
+6. **Given** A was completed, cancelled, rejected, expired or superseded before B is shared, **Then**
+   B is shared, A keeps its status, and the links appear.
+7. **Given** the customer accepted A after the representative opened the share confirmation, **When**
+   they confirm, **Then** the share is refused with a message saying so; they may confirm again or
+   choose to keep A open.
+8. **Given** the customer put A into a basket before B was shared, **When** they place the order
+   afterwards, **Then** it is refused at A's prices, as for any withdrawn quote.
+9. **Given** drafts B and C both set to close A, **When** B and then C are shared, **Then** B's share
+   closes A and C's adds only its link. B is not affected by C.
 
 ---
 
 ### Edge Cases
 
-- **Base quote in any status.** Which statuses of A allow derivation, and whether A may have
-  several derived quotes, is *Open question Q2*. Until answered, the spec assumes: every status,
-  shared or not, and any number of derived quotes (a tree, not only a line).
+- **The base quote is itself an unshared draft.** Derivation is allowed. If B's share closes it, it
+  becomes *Superseded* without ever having been visible; the customer sees no trace of it on B.
+- **The base quote has a revision awaiting the customer, or is being edited.** It is superseded like
+  any open quote; the pending acceptance ends, and a save based on the older version is refused as a
+  concurrent change.
+- **The base quote's validity date has passed but its status is still open.** It is superseded.
 - **Deriving from a derived quote.** Allowed: B may be the base of C. Each screen shows only its
   direct base and its direct derived quotes; the chain is walked link by link.
 - **A line's product is no longer available** to the representative (deleted, or not visible to the
   admin's role). That line is left out of the new quote and the screen tells the representative
   which lines were left out. An archived product is handled as the create screen handles it today.
-- **A's buyer Organization, contact or payer is no longer eligible.** The prefilled party is
-  dropped and the representative picks another under 199's rules; sharing is refused as today
+- **A's contact or payer is no longer eligible.** The prefilled party is dropped and the
+  representative picks another under 199's rules; the buyer Organization stays A's; sharing is refused as today
   (192 FR-027 for the customer account, 199 for the payer) while it is unresolved.
-- **The representative changes B's buyer Organization** on the create screen or later on the
-  unshared draft, which 199 FR-009 allows on any draft. A base-document link must never point to
-  another Organization's quote. `[NEEDS CLARIFICATION: Q9]`
+- **A line of A has no agreed price.** It is copied without one; B cannot be shared until it is
+  priced (192 FR-026).
 - **Organizations merged.** When A's and B's Organization is merged into another, the link follows
   both quotes (they move together under the existing merge reassignment).
 - **B is cancelled or discarded.** The link stays and both screens keep showing it, with B's status.
 - **Two representatives derive from A at the same time.** Two derived quotes exist; neither
-  derivation is refused because of the other.
+  derivation is refused because of the other. The first share set to close A closes it.
 - **Negotiation lock.** B takes its own Organization's / account's current negotiation policy, not
-  A's state at the time of A.
+  A's.
 
 ## Requirements *(mandatory)*
 
@@ -245,26 +358,31 @@ Derive B from A and perform the superseding event of FR-031. A's opportunity mov
   showing which quote is the base. Nothing is stored until the representative saves; leaving the
   screen creates nothing and records nothing on the base quote.
 - **FR-003**: Saving MUST create a new Quote Request through the same create path as any
-  operator-created quote (*Save* stores it unshared, *Create and share* shares it at once,
+  operator-created quote (*Save* stores it unshared, *Create and share* then shares it,
   192 FR-001, FR-020), with its own number and with its base-document link set to the base quote.
-  The link and the creation are one write: either both exist or neither does.
+  The link, the supersede choice and the creation are one write. When the share that follows
+  is refused, the quote stays a draft with its link and choice.
 - **FR-004**: The prefill MUST copy from the base quote the buyer Organization, contact, branch and
   payer (subject to 199's eligibility rules at the time of derivation), the currency, the sales
   channel, and every line with product, variant, packaging, quantity, the customer's line note, the
-  representative's line description and position, plus separators.
-  `[NEEDS CLARIFICATION: Q3 — which prices, groups, header note, custom-field values, assignee and
-  Project link are copied]`
+  representative's line description, agreed price, discount, group and position, plus separators,
+  the header note and the custom-field values the representative may write. The customer's proposed
+  prices MUST NOT be copied. The assignee MUST be the deriving representative. The base quote's
+  Project link MUST be made on the new quote through the Projects module's own link Command, under
+  its rules (207 FR-006 – FR-009); when it cannot be made, the quote is still created and the
+  representative is told.
 - **FR-005**: The derived quote MUST start with the store's default validity, counted from its own
   share (192 FR-030 – FR-032), never with the base quote's date.
 - **FR-006**: Reference prices on the derived quote MUST be captured at its creation, as on any new
   quote; never copied from the base quote.
-- **FR-007**: The base quote MUST NOT be written by the derivation except for the history entry of
-  FR-013 `[NEEDS CLARIFICATION: Q1 — the base quote's own fate]`.
-- **FR-008**: Which statuses of the base quote allow derivation, and whether one base may have
-  several derived quotes. `[NEEDS CLARIFICATION: Q2]`
-- **FR-009**: The base-document link MUST NOT be set, changed or removed by hand, by any actor, after
-  creation, and MUST NOT point to a quote of another Organization. What happens when the buyer
-  Organization of a derived draft is changed (199 FR-009) is `[NEEDS CLARIFICATION: Q9]`.
+- **FR-007**: Creating, editing or discarding an unshared derived quote MUST NOT change the base
+  quote, apart from the history entry of FR-013. Only a share may close it (FR-051).
+- **FR-008**: Derivation MUST be allowed from a quote in any status, shared or not, and any number of
+  times from the same quote.
+- **FR-009**: The base-document link MUST NOT be set, changed or removed by hand after creation, and
+  MUST NOT point to a quote of another Organization; the server checks both at creation. Changing the
+  buyer Organization of a derived quote, on the create screen or on the draft (199 FR-009), MUST be
+  refused with a message to start a new quote.
 - **FR-010**: Lines whose product the representative may no longer use MUST be left out of the
   prefill, and the screen MUST name them.
 
@@ -273,7 +391,7 @@ Derive B from A and perform the superseding event of FR-031. A's opportunity mov
 - **FR-011**: The admin screen of a derived quote MUST show its base quote by number and status as
   a link.
 - **FR-012**: The admin screen of a base quote MUST list its derived quotes by number and status,
-  each a link, newest first.
+  each a link, newest first. Requests made by *Submit again* are in the list.
 - **FR-013**: The derivation MUST add a history entry to the base quote ("quote B created based on
   this quote", with actor, moment and B as a link) and the derived quote's creation entry MUST name
   the base quote as a link. Both entries render in English and Polish like every history entry.
@@ -286,65 +404,112 @@ Derive B from A and perform the superseding event of FR-031. A's opportunity mov
   through any read of the base quote or any other quote: no link, number, count, status, history
   entry or notification (192 FR-003, FR-005, FR-012).
 - **FR-021**: Once a derived quote is shared, the customer's detail of the derived quote MUST show
-  its base quote by number as a link, and its history MUST name the base quote, provided the
-  customer user may open the base quote.
+  its base quote by number as a link, and the first entry of the history the customer sees MUST name
+  it, provided the customer user may open the base quote.
 - **FR-022**: Once a derived quote is shared, the customer's detail of the base quote MUST show the
   derived quote by number and status as a link, and the base quote's history MUST show the entry of
-  FR-013, from the moment of the share on, provided the customer user may open the derived quote.
-- **FR-023**: A quote the customer user may not open MUST NOT be shown by number, link or existence.
-- **FR-024**: The customer's existing *Submit again* (`resubmit`).
-  `[NEEDS CLARIFICATION: Q6 — does it set the same base-document link and show the same links,
-  or stay a separate relation as today]`
-- **FR-025**: Who may derive. In this feature only an administrator (FR-001); a customer-initiated
-  derivation is `[NEEDS CLARIFICATION: Q4]`.
+  FR-013, dated at the share, provided the customer user may open the derived quote.
+- **FR-023**: A quote the customer user may not open MUST NOT be identified to them by number, link or
+  id, in any customer read, including the ids in history payloads. A *Superseded* base quote still
+  shows its status.
+- **FR-024**: The customer's *Submit again* MUST set the base-document link to its source and show the
+  links of FR-011 – FR-013 and FR-021 – FR-022, at once, since the new request is never a draft. It
+  MUST NOT close the source or ask about it. What it copies, how it prices, its notifications and who
+  may use it MUST NOT change. Requests resubmitted before this feature MUST get the link from their
+  recorded source where that source still exists in the same Organization.
+- **FR-025**: Only an administrator may use *New quote based on this one* (FR-001). The storefront
+  offers no such action.
 
-**Superseded trigger — depends on `specs/209-quote-led-crm/` (User Story 4)**
+**Closing the base quote as superseded (User Story 5)**
 
-- **FR-030**: When 209 is present, a quote trigger *superseded by a derived quote* MUST be
-  registered through 209's extension point (209 FR-047); which module registers it is a plan
-  decision. It appears in the
-  trigger mapping and is applied like the built-in triggers.
-- **FR-031**: The trigger MUST fire for the base quote's opportunity once per base quote, at the
-  moment decided by Q1 `[NEEDS CLARIFICATION: Q1 / Q7 — on derivation, on the derived quote's
-  share, or only when the base quote is closed as superseded]`. It moves only an opportunity created
-  in quote-led mode (209 FR-048) and never a closed one (209 FR-043).
-- **FR-032**: A derived quote MUST get its own opportunity through 209's existing creation path
-  (209 FR-010); this feature adds no second mechanism and never links the derived quote to the base
-  quote's opportunity.
-- **FR-033**: Whether the new trigger is mapped to *Superseded* by default on installations where
-  quote-led mode was already switched on (209 FR-049 seeds once). `[NEEDS CLARIFICATION: Q8]`
-- **FR-034**: With 209 absent, the CRM off, or quote-led mode off, no trigger fires and
-  FR-001 – FR-025 behave identically.
+- **FR-050**: A Quote Request MUST have a further status, *Superseded*: closed and final, shown under
+  its own name (English and Polish) to the representative and the customer, on the quote, in both
+  quote lists and on the PDF. It MUST be selectable wherever a quote list or a setting offers quote
+  statuses. It is never counted as cancelled or expired, nor as open.
+- **FR-051**: When a derived quote whose choice is *close the base quote* is shared and the base quote
+  is open, the base quote MUST become *Superseded* in the same write as the share: both happen or
+  neither does. This MUST NOT depend on the CRM. A base quote that is already closed MUST keep its
+  status, and the share MUST proceed.
+- **FR-052**: When the base quote is open, the create screen MUST offer the choice with *close*
+  preselected. When it is closed, no choice is offered. The preselection MUST be decided in one
+  place, so that changing it needs no other rework; there is no setting for it.
+- **FR-053**: A representative who may edit the draft MUST be able to change the choice until the
+  quote is shared; afterwards it is fixed. The share confirmation MUST name the base quote and say
+  whether it will be closed, for *Share* and for *Create and share*.
+- **FR-054**: On a *Superseded* quote the server MUST refuse accept, reject, customer edit, modify,
+  share, approve, cancel, contact change, sending the PDF to the customer, and seeding a basket by the
+  customer or by the representative. Order placement MUST refuse a
+  basket that relies on its prices. Where the refusal is shown to a customer, it says the quote was
+  replaced by a newer one. Reading, PDF download, assignment, *New quote based on this one* and
+  *Submit again* stay available.
+- **FR-055**: If the base quote was accepted after the representative was shown the share
+  confirmation, a share that would close it MUST be refused with a message saying so and MUST change
+  nothing. They may confirm again or keep the base quote open. Other changes to the base quote in the
+  meantime do not stop the share; FR-051 applies to its status at that moment.
+- **FR-056**: Closing MUST be mutually exclusive with every other transition of the base quote
+  (accept, reject, revise, cancel, expiry); whichever commits second sees the first. A share MUST
+  treat a base quote that an order already names as completed, even when its status does not say so
+  yet: it is not superseded and the trigger of FR-030 does not fire.
+- **FR-057**: *Superseded* MUST NOT be undone, by hand or by what later happens to the derived quote.
+  The expiry sweep MUST leave it alone.
+- **FR-058**: The base quote's history MUST record the closure with the actor, the moment and the
+  derived quote, as one entry with FR-013's link for the customer. The closure MUST be audited as a
+  change of the base quote. No notification is sent about it
+  beyond the existing "quote prepared" one for the derived quote (Q11).
+- **FR-059**: The closure MUST be announced to other modules after commit, naming both quotes and the
+  Organization, whatever the CRM's state. It is not offered to outbound webhooks.
+
+**CRM reaction in quote-led mode (User Story 4)**
+
+- **FR-030**: The CRM's trigger mapping MUST offer a quote trigger *superseded by a derived quote*
+  (209 FR-047), with an English and a Polish name.
+- **FR-031**: The trigger MUST fire once for a quote, when it is closed as superseded (FR-051), and at
+  no other time. 209's rules apply unchanged: only opportunities created in the mode (209
+  FR-048), never a closed one (209 FR-043). A trigger that was missed, for example after a restart, MUST be applied later
+  from the quote's status, as 209 does for its built-in triggers.
+- **FR-032**: A derived quote MUST get its own opportunity through 209's creation path (209 FR-010)
+  and MUST never be linked to the base quote's opportunity.
+- **FR-033**: The first switch-on of quote-led mode MUST also map the trigger to *Superseded*. This
+  amends the one sentence of 209 FR-049 that seeds *Superseded* unmapped; its other rules stand
+  (nothing existing is changed). Where the mode was already switched on once, the
+  trigger MUST stay unmapped until an administrator maps it; the documentation MUST say so.
+- **FR-034**: With the CRM or quote-led mode off, no trigger fires and the quote side behaves
+  identically. With the CRM on and quote-led mode off, a derived quote is a new quote like any other:
+  it does not join the base quote's opportunity by itself, and the base quote's opportunity does not
+  move. A *Superseded* quote does not count towards an opportunity's value unless an administrator
+  selects that status among the statuses that count.
 
 **Cross-cutting**
 
-- **FR-040**: Every write (derivation, history entries) MUST run as an audited Command. The audit
+- **FR-040**: Every write (derivation, choice, closure, history entries) MUST run as an audited Command. The audit
   state records ids, numbers and codes only, never line content or prices
   (`specs/conventions/audit-state.md`); the base quote's id is an id and may be recorded.
-- **FR-041**: The published admin and customer quote reads MUST expose the base quote and the
-  derived quotes under the visibility rules of FR-014, FR-020 – FR-023. The change is additive.
-- **FR-042**: The derivation MUST be announced to other modules after commit, so that User Story 4
-  and later consumers need no change to this module's write path.
-- **FR-043**: No new permission code. The action uses `rfqs:handle`.
+- **FR-041**: The published admin and customer quote reads MUST expose the base quote, the
+  derived quotes and the new status under the visibility rules of FR-014, FR-020 – FR-023. Because a new status value reaches every reader of quote statuses, each
+  one in the repository MUST handle it, and the change is declared in the release notes.
+- **FR-042**: The published create event of a derived quote MUST let other modules learn its base
+  quote.
+- **FR-043**: No new permission code. The action and the choice use `rfqs:handle`.
 - **FR-044**: No new command-palette action: the action acts on the quote on screen, which the
   existing quote entries already reach (same reasoning as 207 FR-022).
 - **FR-045**: Every new user-facing string (action label, base / derived labels, history entries,
-  out-of-reach notice, left-out-lines notice, refusal messages) MUST exist in English and Polish,
+  status, choice, share confirmation, out-of-reach notice, left-out-lines notice, refusal messages) MUST exist in English and Polish,
   admin and storefront.
 - **FR-046**: With `quote_requests` off, nothing of this feature exists anywhere (action, links,
-  entries, API fields, trigger), per Principle XVII. With `crm` or quote-led mode off, only User
+  entries, choice, API fields, trigger), per Principle XVII; stored links and statuses are kept. With `crm` or quote-led mode off, only User
   Story 4 is absent. Each surface's off-state test MUST cover the new surface.
-- **FR-047**: The core MUST carry no deployment-specific wording or rule; the base quote's fate (Q1)
-  is a platform behaviour or a store setting, never an overlay assumption.
+- **FR-047**: The core MUST carry no deployment-specific wording or rule; the base quote's fate
+  is platform behaviour.
 
 ### Key Entities
 
 - **Quote Request** (existing): gains an optional base-document link to one other Quote Request of
-  the same Organization, set at creation and immutable. Its derived quotes are the Quote Requests
+  the same Organization, set at creation and immutable; a supersede choice, meaningful until it is
+  shared; and the status *Superseded*, reached only from an open status. Its derived quotes are the Quote Requests
   whose link points to it.
-- **Quote history entry** (existing): gains two kinds, "created based on" (on the derived quote) and
-  "derived quote created" (on the base quote), each naming the other quote.
-- **Quote trigger** (`specs/209-quote-led-crm/`, not on master): gains *superseded by a derived
+- **Quote history entry** (existing): gains "created based on" (on the derived quote), "derived quote
+  created" and "superseded" (on the base quote), each naming the other quote.
+- **Quote trigger** (`specs/209-quote-led-crm/`): gains *superseded by a derived
   quote*.
 
 ## Success Criteria *(mandatory)*
@@ -359,86 +524,47 @@ Derive B from A and perform the superseding event of FR-031. A's opportunity mov
   observable trace on the base quote (no number, link, count, entry or notification).
 - **SC-004**: In tests, a reader who may not open one quote of a pair never receives its number or
   link from any admin or customer read.
-- **SC-005**: With quote-led mode on and the trigger mapped, 100% of superseded base quotes'
-  opportunities end in the mapped stage and none is counted as lost (User Story 4).
-- **SC-006**: With `crm` off or quote-led mode off, the quote-side acceptance tests (User Stories
-  1 – 3) pass unchanged.
+- **SC-005**: With quote-led mode on and the trigger mapped, every superseded quote whose opportunity
+  was open ends in the mapped stage, and none is counted as lost (User Story 4).
+- **SC-006**: With `crm` off or quote-led mode off, the acceptance tests of User Stories 1, 2, 3 and 5
+  pass unchanged.
+- **SC-007**: In concurrency tests of a share against accept, order, expiry and another share, no run
+  ends with a derived quote shared and its base quote left open against the choice, or with an
+  ordered base quote shown as *Superseded*.
+- **SC-008**: After the share, no customer path (accept, basket, checkout) lets a superseded quote be
+  ordered at its agreed prices.
 
 ## Open questions
 
-Each with options and the product owner's recommendation. Answers come from the owner.
+Non-blocking: the specification uses option A of each until the owner answers.
 
-- **Q1 — The base quote's fate when a quote is derived from it.** (A) It stays as it is, valid and
-  orderable; only the links are added. (B) It is closed automatically as *superseded* (a new
-  closing outcome, neither cancelled nor lost) when the derived quote is shared. (C) The
-  representative decides at derivation (*keep the base quote open*, default, or *close it as
-  superseded*), optionally with a store default. *Recommendation: C.* It serves both ways of
-  working (both quotes stay orderable, or the old one is replaced), and it avoids two traps: under
-  A, closing the old quote by hand means *Cancel*, which 209 counts as lost; under A with an
-  automatic CRM trigger, the base quote's opportunity closes while the customer can still order the
-  base quote, and 209 FR-043 would then never record that win.
-- **Q2 — Which base quotes allow derivation, and how many derived quotes.** (A) Any status, shared or
-  not, any number of derived quotes. (B) Only open quotes (`Created from admin`, `Pending`,
-  `Approved`), any number. (C) Only a quote with no derived quote yet (a strict line).
-  *Recommendation: A.* Renegotiating an expired or rejected offer is the common case.
-- **Q3 — What the derived quote copies beyond FR-004.** Prices: (A) the base quote's agreed prices
-  and discounts as a starting point, the customer's proposed prices not copied; (B) no prices,
-  priced afresh like *Submit again*; (C) agreed and proposed prices. Groups: copy or not. Header
-  note, custom-field values, assignee (base quote's or the deriving representative), Project link.
-  *Recommendation: prices A; groups copied; header note copied; custom-field values copied;
-  assignee = the deriving representative; Project link copied through the Projects module's link
-  Command (207 FR-009).*
-- **Q4 — Who may derive.** (A) Only an administrator, in the Admin UI. (B) Also the customer, as an
-  *Ask for changes* action in their account that creates the derived quote. (C) The customer asks
-  for changes (a comment marks the quote as *being changed* and notifies the representative), and
-  the representative derives. *Recommendation: A in this feature; C as a separate later feature.*
-- **Q5 — What the customer sees on the base quote once a derived quote is shared.** (A) A link to
-  the derived quote and the history entry (FR-022). (B) Additionally a notice "replaced by a newer
-  quote" near the actions, while the base quote stays actionable. (C) Nothing on the base quote;
-  links only on the derived quote. *Recommendation: A; B only if Q1 keeps the base quote open.*
-- **Q6 — The customer's existing *Submit again*.** (A) It sets the same base-document link, so a
-  resubmitted request shows the same links both ways (replacing today's 8-character id). (B) It stays
-  a separate relation, unchanged. *Recommendation: A*: one mechanism, no parallel chain.
-- **Q7 — When the CRM trigger fires** (User Story 4). (A) When the derived quote is created.
-  (B) When the derived quote is shared. (C) Only when the base quote is closed as superseded (if Q1
-  = B or C). *Recommendation: follows Q1: C if Q1 = C; B if Q1 = B.* A draft that is later discarded
-  must not have closed the base quote's opportunity, because 209 never reopens it.
-- **Q8 — Default mapping of the new trigger.** (A) Mapped to *Superseded* on installations where
-  quote-led mode has not been switched on yet, and left unmapped elsewhere for an administrator to
-  map. (B) Mapped to an existing *Superseded* stage everywhere, once. (C) Never mapped by default.
-  *Recommendation: A*: 209 FR-049 never changes an existing mapping.
-- **Q9 — The buyer Organization of a derived draft is changed** (199 FR-009 allows it on any draft).
-  (A) Refused while the quote has a base quote, with a message to start a new quote instead.
-  (B) Allowed; the base-document link is dropped and the history records it. (C) Allowed only before
-  the first save, on the create screen. *Recommendation: A*: simplest, and the link can never cross
-  Organizations.
-
-### Product-owner defaults (not owner answers; open to veto)
-
-Written as firm requirements because the code base or a prior owner decision implies them; the owner
-may overturn any of them at clarify.
-
-- Validity starts fresh from the derived quote's own share (FR-005, from 192 FR-030 – FR-032).
-- Parties are prefilled from the base quote under 199's rules (FR-004).
-- History entries on both quotes, and the customer sees the base quote's entry only from the
-  derived quote's share (FR-013, FR-020 – FR-022).
-- Off-state: quote side works with the CRM or quote-led mode off (FR-034, FR-046).
-- A reader who may not open the other quote sees only that a related quote exists (FR-014), and
-  lines with an unusable product are left out and named (FR-010).
-- The action opens the create screen; nothing is stored until save (FR-002).
+- **Q10 — An accepted quote that is then superseded, in CRM figures.** In quote-led mode a customer's
+  acceptance moves A's opportunity to *Won* by default, and 209 never moves a closed opportunity. If
+  the accepted A is then superseded and B is accepted too, both count as won. (A) Leave it: 209 stays
+  unchanged, and an administrator who counts only orders as won can remap *accepted* to an open
+  stage. (B) Let this one trigger move a *Won* opportunity to *Superseded* while no order exists,
+  which amends 209 FR-043 and FR-046. (C) For an accepted A, preselect *Keep A open*.
+  *Recommendation: A.*
+- **Q11 — Telling the customer that the base quote was closed.** A cancelled or expired quote notifies
+  its customer today. (A) No notification; the customer is told about the derived quote and sees the
+  base quote's status. (B) Notify only a contact of the base quote who is not a recipient for the
+  derived one. (C) Always notify about both. *Recommendation: A*: the case behind B is rare, and C
+  sends two messages about one action.
 
 ## Out of Scope
 
 - Revisions within one quote, and the history of a revision (already shipped).
 - A customer-initiated change request ("ask for changes", *being changed* state, notification to the
-  representative), unless Q4 answers B.
+  representative): a separate later feature (Q4).
 - A view of the whole chain at once (a timeline across many quotes); each screen shows its direct
   base and direct derived quotes.
 - Merging quotes or moving lines between existing quotes.
 - Linking a quote to a base quote after creation, or unlinking one.
+- Reopening a superseded quote, and a setting for the preselected choice.
+- Order's *Clone to quote*: it sets no base-document link.
 - New CRM reports; the CRM counts closed-not-lost as 209 FR-054 says.
 - The base quote on the quote PDF, in notification e-mails (share, prepared) and as a column or
-  filter of the admin quote list. These surfaces are unchanged by this feature.
+  filter of the admin quote list. The list gains only the new status.
 
 ## Assumptions
 
@@ -449,5 +575,6 @@ may overturn any of them at clarify.
 - The base-document link is internal to one Organization; it never crosses tenants.
 - Quote numbers are shown wherever a quote is named; the 8-character id is not used for the new
   links.
-- User Story 4 is planned only after `specs/209-quote-led-crm/` is on master; User Stories 1 – 3
-  are plannable without it.
+- **Superseding by default is expected to be confirmed by the business after this specification.** If
+  it changes, only the preselected option changes (FR-052), with its tests and documentation; the rest
+  of the feature supports both choices.
