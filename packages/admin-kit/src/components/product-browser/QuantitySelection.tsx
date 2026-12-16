@@ -90,6 +90,18 @@ function useElementMap<E extends HTMLElement>(): [Map<string, E>, (id: string) =
   return [map, refFor];
 }
 
+/**
+ * Marks an element the picker is about to focus by script with `data-focus-ring` until it loses focus.
+ * A browser's `:focus-visible` does not match a script's focus that follows a pointer click (a scrim
+ * click, then *Keep selecting*), so the theme draws the ring for `[data-focus-ring]:focus` too.
+ */
+function withFocusRing(element: HTMLElement | null): HTMLElement | null {
+  if (element === null) return null;
+  element.setAttribute('data-focus-ring', '');
+  element.addEventListener('blur', () => element.removeAttribute('data-focus-ring'), { once: true });
+  return element;
+}
+
 export function useQuantitySelection(options: QuantitySelectionOptions): QuantitySelection {
   const { enabled, selection, setSelection, selectionViewOpen, showSelectionView, headingRef, containerRef } = options;
   // Raw quantity text per selected id; an id without an entry reads "1".
@@ -159,7 +171,8 @@ export function useQuantitySelection(options: QuantitySelectionOptions): Quantit
     const order = [...selection.keys()];
     const index = order.indexOf(row.id);
     const neighbour = order[index + 1] ?? order[index - 1];
-    pendingFocus.current = () => (neighbour !== undefined ? removes.get(neighbour) : headingRef.current);
+    pendingFocus.current = () =>
+      neighbour !== undefined ? removes.get(neighbour) : withFocusRing(headingRef.current);
     setSelection((prev) => {
       const next = new Map(prev);
       next.delete(row.id);
@@ -171,7 +184,9 @@ export function useQuantitySelection(options: QuantitySelectionOptions): Quantit
   const askDiscard = (): void => {
     const active = document.activeElement;
     discardReturnRef.current =
-      active instanceof HTMLElement && containerRef.current?.contains(active) === true ? active : headingRef.current;
+      active instanceof HTMLElement && containerRef.current?.contains(active) === true
+        ? active
+        : withFocusRing(headingRef.current);
     setDiscardAsked(true);
   };
 

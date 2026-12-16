@@ -555,6 +555,43 @@ describe('a refused filter', () => {
   });
 });
 
+// Review fix round 1 (finding 1) — a filter that reached the server's statement timeout is answered
+// `400 VALIDATION_FAILED` (not `FILTER_NOT_ALLOWED`: no key is refused). The list failed to load, so the
+// picker says so and offers Retry; the filter bar stays, so the filter can be narrowed.
+describe('a filter past the statement timeout', () => {
+  it('is a load failure with Retry, and the filter can still be changed', async () => {
+    attributeRows = ATTRS;
+    let timeouts = 0;
+    productsHook = (params): Promise<unknown> | undefined => {
+      if (!params.has('filter[attr.brand]')) return undefined;
+      timeouts += 1;
+      return Promise.reject(
+        new ApiError(400, {
+          error: {
+            code: 'VALIDATION_FAILED',
+            message: 'The attribute filter took too long to evaluate. Narrow it.',
+            details: [{ path: 'filter', issue: 'attribute_filter_too_broad' }],
+          },
+        } as never),
+      );
+    };
+    const user = userEvent.setup();
+    renderHarness(<Harness filters />);
+    const dialog = await openPicker(user);
+    await openFilters(user, dialog);
+    addTextFilter(dialog, 'Product', 'Brand', 'acme');
+    const alert = await within(dialog).findByRole('alert');
+    expect(within(alert).getByText('Products could not be loaded.')).toBeTruthy();
+    expect(within(dialog).queryByText(/previous results/)).toBeNull();
+    const before = timeouts;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(timeouts).toBe(before + 1));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove filter Brand: acme' }));
+    expect(await within(dialog).findByText('Prod 001')).toBeTruthy();
+  });
+});
+
 // ---------------------------------------------------------------- 8. filter limits
 
 describe('the filter limits the server enforces', () => {
@@ -724,6 +761,33 @@ describe('Keep selecting after a scrim click', () => {
     await user.keyboard('{Escape}');
     expect(await screen.findByRole('dialog', { name: 'Discard 1 selected product?' })).toBeTruthy();
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  // Review fix round 1 (finding 5) — the heading focus lands on there shows the ring: a script's focus after
+  // a pointer click does not match `:focus-visible`, so the picker marks it and the theme rings the mark too.
+  it('lands on the picker heading, which shows the focus ring while focused', async () => {
+    const user = userEvent.setup();
+    renderHarness(<Harness />);
+    await openPicker(user);
+    await user.click(check('Prod 001'));
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.click(document.querySelector('.b2b-scrim')!);
+    const question = await screen.findByRole('dialog', { name: 'Discard 1 selected product?' });
+    await user.click(within(question).getByRole('button', { name: 'Keep selecting' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Discard/ })).toBeNull());
+    const heading = within(picker()).getByRole('heading', { level: 2 });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(heading.classList.contains('b2b-drawer__title')).toBe(true);
+    expect(heading.hasAttribute('data-focus-ring')).toBe(true);
+
+    const theme = readFileSync(join(REPO_ROOT, 'packages/admin-kit/theme.css'), 'utf8');
+    const rule = /\.b2b-drawer__title:focus-visible,\s*\.b2b-drawer__title\[data-focus-ring\]:focus\s*\{([^}]*)\}/.exec(theme);
+    expect(rule, 'the heading ring rule in theme.css').not.toBeNull();
+    expect(rule![1]).toMatch(/outline:\s*2px solid var\(--ring-color\)/);
+
+    // The mark lasts only while the script's focus does.
+    await user.click(check('Prod 002'));
+    expect(heading.hasAttribute('data-focus-ring')).toBe(false);
   });
 
   it('after Esc or Cancel, focus goes back to the control that asked', async () => {
