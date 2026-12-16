@@ -46,6 +46,11 @@ export const rfqStatusSchema = z.enum([
   'Completed',
   'Expired',
 ]);
+/**
+ * The status of a quote request as the HTTP API answers it.
+ *
+ * @extensible unknown values: treat it as closed, neither open nor orderable.
+ */
 export type RfqStatus = z.infer<typeof rfqStatusSchema>;
 
 // ---------------------------------------------------------------------------
@@ -1486,6 +1491,8 @@ export type StorefrontQuoteRequestNegotiation = z.infer<typeof storefrontQuoteRe
  *
  * The capitalised, space-separated spellings are the persisted column values
  * (research §R3); do not tidy them.
+ *
+ * @extensible unknown values: treat it as closed, neither open nor orderable.
  */
 export type QuoteRequestStatus =
   | 'Created from admin'
