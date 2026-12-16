@@ -1529,8 +1529,8 @@ unavailable and says why, and the workflow screen offers order statuses only.
 
 Two settings make the CRM open an opportunity by itself. Both are **off** by
 default, and both are switched on the platform's **Settings** screen, in the
-*CRM* group. Their names there are in English only: the platform's settings
-have no translatable labels yet.
+*CRM* group. Their names, descriptions and the group's heading follow the
+administrator's language.
 
 | Setting | When it is on |
 | --- | --- |

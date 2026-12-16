@@ -1,15 +1,18 @@
 /**
- * Content resolver — feature 047 (R5/US1/US2).
+ * Content resolver — feature 047 (R5/US1/US2), issue #2457.
  *
  * Resolves the effective subject + content for an email definition at a given
- * scope and language: per-channel override -> global override -> module default,
- * each with a language fallback to the channel default language.
+ * scope and language. Language beats scope (`pickContentLanguage`): the
+ * reader's language across the per-channel override, the global override and
+ * the module default, then English across the same three, then the e-mail's
+ * first language. The language reported is the one that answered.
  */
 
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
 import type { TransactionalEmail } from '../entities/transactional-email.entity.js';
 import { TransactionalEmailContent } from '../entities/transactional-email-content.entity.js';
+import { pickContentLanguage } from './content-language.js';
 
 export type ContentSource = 'channel' | 'global' | 'default';
 
@@ -18,35 +21,38 @@ export interface ResolvedContent {
   content: PuckDataTree;
   source: ContentSource;
   version: number | null;
+  /** The language of the body that answered — not necessarily the one asked for. */
   language: string;
 }
 
 export interface ResolveOptions {
   salesChannelId: string | null;
   language: string;
-  /** Fallback language when the requested language has no content. */
+  /** The e-mail's first language: the last language asked when neither the reader's nor English answers. */
   fallbackLanguage?: string;
 }
 
-function envelopeTree(envelope: unknown, language: string): PuckDataTree | null {
-  if (!envelope || typeof envelope !== 'object') return null;
+function envelopeLanguages(envelope: unknown): Record<string, unknown> {
+  if (!envelope || typeof envelope !== 'object') return {};
   const langs = (envelope as { languages?: Record<string, unknown> }).languages;
-  if (!langs || typeof langs !== 'object') return null;
-  const tree = langs[language];
-  return tree && typeof tree === 'object' ? (tree as PuckDataTree) : null;
+  return langs && typeof langs === 'object' ? langs : {};
 }
 
-function defaultSubject(email: TransactionalEmail, language: string, fallback?: string): string {
+/** The languages the module default holds a content tree in. */
+function defaultLanguages(email: TransactionalEmail): string[] {
+  return Object.entries(envelopeLanguages(email.defaultContent))
+    .filter(([, tree]) => tree !== null && typeof tree === 'object')
+    .map(([language]) => language);
+}
+
+function defaultSubject(email: TransactionalEmail, language: string): string {
   const map = email.defaultSubject ?? {};
-  return map[language] ?? (fallback ? map[fallback] : undefined) ?? Object.values(map)[0] ?? '';
+  return map[language] ?? Object.values(map)[0] ?? '';
 }
 
-function defaultContent(email: TransactionalEmail, language: string, fallback?: string): PuckDataTree {
-  return (
-    envelopeTree(email.defaultContent, language) ??
-    (fallback ? envelopeTree(email.defaultContent, fallback) : null) ??
-    { root: { props: {} }, content: [] }
-  );
+function defaultContent(email: TransactionalEmail, language: string): PuckDataTree {
+  const tree = envelopeLanguages(email.defaultContent)[language];
+  return tree && typeof tree === 'object' ? (tree as PuckDataTree) : { root: { props: {} }, content: [] };
 }
 
 export class ContentResolver {
@@ -55,41 +61,42 @@ export class ContentResolver {
     email: TransactionalEmail,
     opts: ResolveOptions,
   ): Promise<ResolvedContent> {
-    const langs = [opts.language, ...(opts.fallbackLanguage ? [opts.fallbackLanguage] : [])];
+    const channelRows = opts.salesChannelId
+      ? await em.find(TransactionalEmailContent, { emailId: email.id, salesChannelId: opts.salesChannelId })
+      : [];
+    const globalRows = await em.find(TransactionalEmailContent, { emailId: email.id, salesChannelId: null });
 
-    // 1. Per-channel override (requested language, then fallback language).
-    if (opts.salesChannelId) {
-      for (const lang of langs) {
-        const row = await em.findOne(TransactionalEmailContent, {
-          emailId: email.id,
-          salesChannelId: opts.salesChannelId,
-          language: lang,
-        });
-        if (row) {
-          return { subject: row.subject, content: row.content as PuckDataTree, source: 'channel', version: row.version, language: lang };
-        }
-      }
+    const picked = pickContentLanguage<ContentSource>(
+      [
+        { scope: 'channel', languages: channelRows.map((row) => row.language) },
+        { scope: 'global', languages: globalRows.map((row) => row.language) },
+        { scope: 'default', languages: defaultLanguages(email) },
+      ],
+      opts.language,
+      opts.fallbackLanguage,
+    );
+
+    if (picked && picked.scope !== 'default') {
+      const rows = picked.scope === 'channel' ? channelRows : globalRows;
+      const row = rows.find((candidate) => candidate.language === picked.language)!;
+      return {
+        subject: row.subject,
+        content: row.content as PuckDataTree,
+        source: picked.scope,
+        version: row.version,
+        language: row.language,
+      };
     }
 
-    // 2. Global override (requested language, then fallback language).
-    for (const lang of langs) {
-      const row = await em.findOne(TransactionalEmailContent, {
-        emailId: email.id,
-        salesChannelId: null,
-        language: lang,
-      });
-      if (row) {
-        return { subject: row.subject, content: row.content as PuckDataTree, source: 'global', version: row.version, language: lang };
-      }
-    }
-
-    // 3. Module default.
+    // The module default — also when nothing fits at all, which a definition
+    // without a single content tree is the only way to reach.
+    const language = picked?.language ?? opts.fallbackLanguage ?? opts.language;
     return {
-      subject: defaultSubject(email, opts.language, opts.fallbackLanguage),
-      content: defaultContent(email, opts.language, opts.fallbackLanguage),
+      subject: defaultSubject(email, language),
+      content: defaultContent(email, language),
       source: 'default',
       version: null,
-      language: opts.language,
+      language,
     };
   }
 }

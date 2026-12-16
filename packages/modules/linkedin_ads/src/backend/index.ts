@@ -1,16 +1,12 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { FastifyRequest } from 'fastify';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import { LinkedInConfigService } from './services/linkedin-config.service.js';
-import {
-  LinkedInConversionMappingsService,
-  type LinkedInAuditContext,
-} from './services/conversion-mappings.service.js';
+import { LinkedInConversionMappingsService } from './services/conversion-mappings.service.js';
 import { registerLinkedInAdsAdminRoutes } from './routes.admin.js';
 import { registerLinkedInAdsStorefrontRoutes } from './routes.storefront.js';
 import { LinkedInConversionMapping } from './entities/linkedin-conversion-mapping.entity.js';
@@ -26,7 +22,10 @@ import { LinkedInConversionMapping } from './entities/linkedin-conversion-mappin
  * `ctx.subscribe` is `subscribeForModule`, so the subscription now stops with
  * the module.
  *
- * `auditLog` stops being optional here too — see the note in `meta_ads`.
+ * The mapping writes run as Commands on the required `commandBus` (issue
+ * #2474), which records each write's audit entry — the record of who altered
+ * the conversion mapping — and names the acting admin itself; the audit writer
+ * and the actor resolver this module once took are gone.
  *
  * The two modules are converted in one commit rather than one after the other.
  * They are the same forty lines twice over, both roots build them from adjacent
@@ -43,11 +42,9 @@ interface LinkedInAdsServices {
 
 export interface LinkedInAdsCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  readonly commandBus: CommandBus;
   readonly settingsReadPort: SettingsReadPort;
   readonly requireAdmin: RequireAdminFactory;
-  /** How this composition names the acting admin; `null` for a non-admin caller. */
-  readonly adminAuditActorResolver: (request: FastifyRequest) => LinkedInAuditContext;
   readonly linkedInAdsServices: LinkedInAdsServices;
 }
 
@@ -55,10 +52,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     linkedInAdsServices: ctx
       .asFunction(
-        ({
-          emFactory,
-          auditLogService,
-        }: LinkedInAdsCradle): LinkedInAdsServices => {
+        ({ emFactory, commandBus }: LinkedInAdsCradle): LinkedInAdsServices => {
           const revalidator = new StorefrontRevalidator({
             baseUrl: process.env['STOREFRONT_BASE_URL'],
             secret: process.env['REVALIDATE_SECRET'],
@@ -68,7 +62,7 @@ export function registerModule(ctx: ModuleContext): void {
           };
           const mappings = new LinkedInConversionMappingsService(
             emFactory,
-            auditLogService,
+            commandBus,
             invalidateConfig,
           );
           const configService = new LinkedInConfigService(
@@ -91,8 +85,7 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   ctx.routes(async (app) => {
-    const { linkedInAdsServices, requireAdmin, adminAuditActorResolver } =
-      ctx.cradle<LinkedInAdsCradle>();
+    const { linkedInAdsServices, requireAdmin } = ctx.cradle<LinkedInAdsCradle>();
     linkedInAdsServices.revalidator.setLogger(app.log);
     await registerLinkedInAdsStorefrontRoutes(app, {
       configService: linkedInAdsServices.configService,
@@ -100,7 +93,6 @@ export function registerModule(ctx: ModuleContext): void {
     await registerLinkedInAdsAdminRoutes(app, {
       mappings: linkedInAdsServices.mappings,
       requireAdmin,
-      resolveAuditContext: adminAuditActorResolver,
     });
   });
 }

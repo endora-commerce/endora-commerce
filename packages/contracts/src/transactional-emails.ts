@@ -102,6 +102,13 @@ export const transactionalEmailDetailSchema = z.object({
   description: z.string().nullable(),
   active: z.boolean(),
   languages: z.array(z.string()),
+  /**
+   * Issue #2457 — the tags this e-mail may be edited and stored under: its own
+   * `languages`, then every content language of a sales channel whose primary
+   * language is an enabled translation language, each once. A save under any
+   * other tag is refused with `422 VALIDATION_FAILED`.
+   */
+  editableLanguages: z.array(z.string()),
   variables: z.array(emailVariableDescriptorSchema),
   scope: z.object({ salesChannelId: z.string().nullable(), language: z.string() }),
   effective: resolvedEmailContentSchema,
@@ -482,10 +489,14 @@ export interface EmailDefaultsRegistryPort {
  *
  * **The scope a message renders in** (issue #1256). A caller that knows the
  * recipient's sales channel and language passes them, and the message is
- * rendered from that channel's content in that language — the per-channel
- * override, else the global one, else the module default, each falling back to
- * the e-mail's first language (`TransactionalEmailSender`'s own resolution).
- * The two are resolved independently:
+ * rendered for that channel in that language (`TransactionalEmailSender`'s own
+ * resolution, issue #2457). Language beats scope: the recipient's language —
+ * the exact tag, then a tag of the same primary language — across the
+ * per-channel override, the global one and the module default, skipped while
+ * that primary language is not an enabled translation language; then English
+ * across the same three; then the e-mail's first language. The message is
+ * written in the language of the body that answered. The two are resolved
+ * independently:
  *
  * - `salesChannelId` absent or `null`, or naming a channel that no longer
  *   resolves → the **system-default channel**, which always exists (D-47);
@@ -514,6 +525,10 @@ export interface TemplateEmailSendInput {
   meta?: Record<string, unknown> | undefined;
   /** The recipient's sales channel; absent or `null` = the system-default channel. */
   salesChannelId?: string | null | undefined;
-  /** The recipient's content language (BCP-47); absent or `null` = the channel's default language. */
+  /**
+   * The recipient's content language (BCP-47); absent or `null` = the channel's
+   * default language. Any tag: one whose primary language is not enabled reads
+   * the English body.
+   */
   language?: string | null | undefined;
 }

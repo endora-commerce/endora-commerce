@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   AdminUserRecord,
   CustomerAccountRecord,
@@ -11,7 +11,7 @@ import type {
   TransactionalSendOutcome,
   TranslateOptions,
 } from '@endora-commerce/contracts';
-import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { QuoteRequest } from '../../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../../entities/quote-request-event.entity.js';
 import { QuoteRequestNotification } from '../../entities/quote-request-notification.entity.js';
@@ -416,6 +416,40 @@ describe('customer_email (FR-020 – FR-022, FR-024, T042)', () => {
     const d = deps({ channels: { getById: vi.fn(async () => null), getSystemDefault: vi.fn() } });
     await createChannelAdapters(d.value).customer_email.deliver(context('expired', 'customer_email'));
     expect(d.sent[0]!.language).toBe('en-US');
+  });
+
+  describe("the channel's name follows the operator-text order (issue #2457)", () => {
+    let unregister: (() => void) | undefined;
+    afterEach(() => {
+      unregister?.();
+      unregister = undefined;
+    });
+
+    const nameIn = async (name: Record<string, string>, defaultLanguage: string): Promise<unknown> => {
+      const d = deps({
+        channels: {
+          getById: vi.fn(async (id: string) => ({ id, code: 'b2b', name, defaultLanguage, languages: [] }) as never),
+          getSystemDefault: vi.fn(),
+        },
+      });
+      await createChannelAdapters(d.value).customer_email.deliver(context('expired', 'customer_email'));
+      return (d.sent[0]!.variables['channel'] as Record<string, unknown>)['name'];
+    };
+
+    it('a name of the same primary language while that language is enabled', async () => {
+      unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+      expect(await nameIn({ 'de-AT': 'Laden Österreich', 'en-US': 'Shop' }, 'de-DE')).toBe('Laden Österreich');
+    });
+
+    it('the English name while the language is not enabled', async () => {
+      unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
+      expect(await nameIn({ 'de-DE': 'Laden', 'en-US': 'Shop' }, 'de-DE')).toBe('Shop');
+    });
+
+    it('the code, never a name in a third language', async () => {
+      unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+      expect(await nameIn({ 'fr-FR': 'Boutique' }, 'de-DE')).toBe('b2b');
+    });
   });
 
   it('names the actor, the reason, the previous number, the revision', async () => {

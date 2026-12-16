@@ -8,7 +8,7 @@ import {
   type ProjectLink,
   type ProjectRecordKind,
   type ProjectRecordLinkEvent,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -103,7 +103,7 @@ export class LinkService {
   constructor(private readonly deps: LinkServiceDeps) {}
 
   /** `GET /projects/:id/links` — oldest first, each as the reader may see its record, its status named in `language`. */
-  async list(projectId: string, language: SupportedLanguage): Promise<ProjectLink[]> {
+  async list(projectId: string, language: TranslationLanguage): Promise<ProjectLink[]> {
     const project = await this.deps.access.loadVisible(projectId);
     const rows = (await this.deps.emFactory().execute(
       `select ${LINK_COLUMNS} from "project_links" l where l."project_id" = ? order by l."linked_at", l."id"`,
@@ -113,7 +113,7 @@ export class LinkService {
   }
 
   /** `POST /projects/:id/links`. */
-  async add(projectId: string, body: CreateProjectLinkBody, language: SupportedLanguage): Promise<ProjectLink> {
+  async add(projectId: string, body: CreateProjectLinkBody, language: TranslationLanguage): Promise<ProjectLink> {
     const linkId = await this.link(projectId, body);
     const [rendered] = await this.#render(
       (await this.deps.emFactory().execute(`select ${LINK_COLUMNS} from "project_links" l where l."id" = ?`, [
@@ -295,7 +295,7 @@ export class LinkService {
    */
   async #render(
     rows: readonly LinkRow[],
-    language: SupportedLanguage,
+    language: TranslationLanguage,
     options: { listing?: boolean } = {},
   ): Promise<ProjectLink[]> {
     const views = new Map<string, LinkedRecordView>();
