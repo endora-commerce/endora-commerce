@@ -569,11 +569,12 @@ Assets cannot be stored: /app/backend/var/assets is not writable by this process
 
 Linia podaje też sposób naprawy. Dopóki nie zostanie zastosowany, każde przesłanie pliku kończy się
 błędem. Zwykle przyczyną jest wolumen `backend-assets` utworzony przez obraz starszy niż 0.115.0,
-który należy do `root`, podczas gdy backend działa teraz jako `node`. Przekaż go jednorazowo:
+który należy do `root`, podczas gdy backend działa teraz jako `node`. Przekaż go jednorazowo,
+w działającym kontenerze backendu:
 
 ```bash
-docker compose --env-file .env -f compose.prod.yml run --rm --no-deps --user root \
-  backend chown -R node:node /app/backend/var
+docker compose -p <project> ps backend        # nazwa kontenera
+docker exec -u root <backend container> chown -R node:node /app/backend/var
 ```
 
 Opisuje to nota aktualizacji 0.115.0 w części „Wolumen zasobów”.

@@ -27,9 +27,14 @@ export interface BootStorageCheckDeps {
   processIds?: () => { uid: number | undefined; gid: number | undefined };
 }
 
-/** The one-off hand-over of a volume an earlier image created as `root`. */
+/**
+ * The one-off hand-over of a volume an earlier image created as `root`, run in
+ * the backend container that is already up. Not `docker compose run`: without
+ * the deployment's `-p <project>` it creates fresh volumes and chowns those,
+ * and without its image tag it looks for `:latest` (review on #2639).
+ */
 export const ASSETS_VOLUME_HANDOVER_COMMAND =
-  'docker compose --env-file .env -f compose.prod.yml run --rm --no-deps --user root backend chown -R node:node /app/backend/var';
+  'docker exec -u root <backend container> chown -R node:node /app/backend/var';
 
 const defaultIds = () => ({ uid: process.getuid?.(), gid: process.getgid?.() });
 
@@ -71,6 +76,7 @@ function report(
       `(uid ${context.uid ?? 'unknown'}, gid ${context.gid ?? 'unknown'}): ${context.reason}. ` +
       'Uploads will fail until it is. If the volume was created by an image older than 0.115.0, ' +
       `hand it over once: ${ASSETS_VOLUME_HANDOVER_COMMAND} ` +
+      '(`docker compose -p <project> ps backend` names the container) ' +
       '(see the 0.115.0 upgrade note, "The assets volume"). ' +
       'Alternatively, point the assets.local.base_dir setting at a directory this process can write.',
   );

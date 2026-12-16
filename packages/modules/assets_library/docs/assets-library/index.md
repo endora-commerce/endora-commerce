@@ -632,11 +632,11 @@ Assets cannot be stored: /app/backend/var/assets is not writable by this process
 
 The line also carries the fix. Until it is applied every upload fails. The usual cause is a
 `backend-assets` volume created by an image older than 0.115.0, which belongs to `root` while the
-backend now runs as `node`. Hand it over once:
+backend now runs as `node`. Hand it over once, in the running backend container:
 
 ```bash
-docker compose --env-file .env -f compose.prod.yml run --rm --no-deps --user root \
-  backend chown -R node:node /app/backend/var
+docker compose -p <project> ps backend        # the container name
+docker exec -u root <backend container> chown -R node:node /app/backend/var
 ```
 
 The 0.115.0 upgrade note covers it under "The assets volume".
