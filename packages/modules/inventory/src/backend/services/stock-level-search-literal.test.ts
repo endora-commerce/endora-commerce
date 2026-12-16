@@ -48,7 +48,7 @@ function expectLiteral(strings: readonly string[]): void {
 describe('stock roster — the search text is matched as typed', () => {
   it('matches % and _ literally', async () => {
     const { em, strings } = recordingEm();
-    await new StockLevelService(() => em, {} as never, {} as never).listRoster({ q: TYPED });
+    await new StockLevelService(() => em, {} as never, {} as never, {} as never).listRoster({ q: TYPED });
     expectLiteral(strings);
   });
 });
