@@ -398,7 +398,8 @@ export function BulkOperationDetailPage(): ReactNode {
                         )}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
-                        {r.reason ?? r.details?.message ?? '—'}
+                        {/* The reason in words, as the bulk edit dialog says it — never the raw value (spec 202). */}
+                        {r.reason ? t(`productsList.bulkEdit.reason.${r.reason}`) : (r.details?.message ?? '—')}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {r.changedFields && r.changedFields.length > 0

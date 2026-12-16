@@ -373,6 +373,20 @@ export interface ProductAvailabilityScope {
   audience: ProductAudience;
   /** Default: the time of the call. */
   now?: Date;
+  /**
+   * `specs/202-product-visibility-rules/` FR-090, FR-091 — a sales-team path: also answer a product
+   * that is absent from the channel **only** because the channel's website rule leaves it out
+   * (`ProductRuleGovernancePort.excludedOnlyByRule`), judged as if it were on that channel: not
+   * deleted or archived, effective **channel** status active (the channel cell, else the global
+   * status; a per-language status is never read), inside its publication window and admitted by its
+   * audience as for a member. Absent, or `product_visibility_rules` off, or the channel governed by
+   * no rule: today's answer.
+   *
+   * Set only by the paths that place or keep an accepted quote's lines and by an administrator's
+   * order create, preview and clone to a quote request — never by a buyer's own add, a listing,
+   * search or a product page.
+   */
+  admitRuleExcluded?: true;
 }
 
 /** A product's availability across one channel, for whole-channel projections. */

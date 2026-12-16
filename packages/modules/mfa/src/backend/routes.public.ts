@@ -174,6 +174,10 @@ function registerVerifyRoute(
   app.post(cfg.path, { schema: { body: mfaVerifyRequestSchema }, config: { salesChannelAccess: 'open' } }, async (request, reply): Promise<MfaVerifyResponse> => {
     const body = mfaVerifyRequestSchema.parse(request.body);
     const objectType = cfg.subjectType === 'customer' ? 'customer_account' : 'admin_user';
+    // Issue #2502 — an entry a customer caused records no IP address; an
+    // administrator's own sign-in keeps theirs.
+    const entryAddress =
+      cfg.subjectType === 'admin' && request.ip ? { ipAddress: request.ip } : {};
     const knownDevice = readKnownDevice(request, cfg.subjectType);
     const result = await deps.loginService.verifyChallenge(body.challengeId, body.code, {
       ...(request.ip ? { ip: request.ip } : {}),
@@ -188,7 +192,7 @@ function registerVerifyRoute(
           action: 'mfa.second_step_locked',
           objectType,
           objectId: result.subject.subjectId,
-          ...(request.ip ? { ipAddress: request.ip } : {}),
+          ...entryAddress,
         });
         throw new HttpError(429, 'MFA_TOO_MANY_ATTEMPTS', 'Too many incorrect codes. Please sign in again.');
       }
@@ -202,7 +206,7 @@ function registerVerifyRoute(
         action: 'mfa.recovery_code_used',
         objectType,
         objectId: result.subject.subjectId,
-        ...(request.ip ? { ipAddress: request.ip } : {}),
+        ...entryAddress,
       });
     }
     // Feature 154 — the access rule, on the channel the sign-in was begun on.

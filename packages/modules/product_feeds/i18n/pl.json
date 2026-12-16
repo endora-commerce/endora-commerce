@@ -455,6 +455,8 @@
   "runs.counts.emitted": "W pliku",
   "runs.counts.skipped": "Pominięte",
   "runs.counts.warnings": "Ostrzeżenia",
+  "runs.counts.withheld": "Liczba ukryta",
+  "runs.counts.withheldNote": "Liczby są ukryte dla Twojej roli: obejmują produkty spoza Twojej widoczności produktów.",
   "runs.section.skips": "Dlaczego produkty zostały pominięte",
   "runs.section.warnings": "Ostrzeżenia",
   "runs.issues.export": "Pobierz pełną listę .csv",

@@ -36,6 +36,9 @@ export type { AdminMe, AuthProviderProps, LoginErrorReason } from './auth.js';
 // Issue #1450 (DS-22) — a slug, key or code proposed from the name.
 export { deriveKey, useDerivedKey } from './derive-key.js';
 export type { DerivedKeyField, DeriveKeyOptions, UseDerivedKeyOptions } from './derive-key.js';
+// `specs/202-product-visibility-rules/` — the order and quote line refusal, read once.
+export { productVisibilityLineRefusalOf, refusedLineKeys } from './product-visibility-refusal.js';
+export type { ProductVisibilityLineRefusal } from './product-visibility-refusal.js';
 export { defineEnumLabels } from './enum-labels.js';
 export type { EnumLabels, EnumTranslate } from './enum-labels.js';
 export { formatDate, formatDateTime } from './format.js';

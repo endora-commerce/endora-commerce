@@ -19,9 +19,11 @@ decides.
 | `REVALIDATE_SECRET` | the value the API holds under the same name; it is how the API asks this storefront to refresh a cached page | run time |
 | `STOREFRONT_COOKIE_SECRET` | this storefront's own key for its sealed second-factor enrolment cookies, shared with nothing; `endora new storefront` generates it. Required by `next start` before a buyer can enrol a second factor; `openssl rand -hex 32` | run time |
 | `PORT` | the port it is served on. Absent, 3000 | run time |
+| `STOREFRONT_GENERATOR_MARKER` | `off` stops every page naming the platform: the `<meta name="generator" content="Endora Commerce">` tag and the `X-Powered-By: Endora Commerce` header, neither with a version. Absent, both are sent | build time |
 
 Next.js writes every `NEXT_PUBLIC_*` value into the bundle when it builds, so changing one means
-`pnpm run build` again, not a restart. The other four are read when the server starts.
+`pnpm run build` again, not a restart; so does `STOREFRONT_GENERATOR_MARKER`, which `next.config.js`
+reads at build. The other four are read when the server starts.
 
 Two of them have to agree with the API's own `.env`: `REVALIDATE_SECRET` is the same value on
 both sides, and the API's `CORS_ALLOWED_ORIGINS` and `STOREFRONT_BASE_URL` name the address in

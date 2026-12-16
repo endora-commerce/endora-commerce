@@ -25,7 +25,6 @@
 const TRACKING = '#2474 — hand-written audit sites, per module';
 
 export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
-  'packages/modules/admin_users/src/backend/services/impersonation-service.ts:start': TRACKING,
   'packages/modules/assets_library/src/backend/services/assets-library.service.ts:#audit': TRACKING,
   'packages/modules/assets_library/src/backend/services/assets-library.service.ts:move': TRACKING,
   'packages/modules/assets_library/src/backend/services/assets-library.service.ts:moveMany': TRACKING,
@@ -76,16 +75,6 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/catalog/src/backend/services/catalog-bulk-update.service.ts:bulkUpdate': TRACKING,
   'packages/modules/catalog/src/backend/services/catalog-bulk-update.service.ts:recordSummaryAudit': TRACKING,
   'packages/modules/customer_accounts/src/backend/services/password-reset-service.ts:confirmReset': TRACKING,
-  'packages/modules/dictionaries/src/backend/services/country-service.ts:#audit': TRACKING,
-  'packages/modules/dictionaries/src/backend/services/country-service.ts:create': TRACKING,
-  'packages/modules/dictionaries/src/backend/services/country-service.ts:remove': TRACKING,
-  'packages/modules/dictionaries/src/backend/services/country-service.ts:setDefault': TRACKING,
-  'packages/modules/dictionaries/src/backend/services/country-service.ts:update': TRACKING,
-  'packages/modules/dictionaries/src/backend/services/language-country-service.ts:#audit': TRACKING,
-  'packages/modules/dictionaries/src/backend/services/language-country-service.ts:remove': TRACKING,
-  'packages/modules/dictionaries/src/backend/services/language-country-service.ts:upsert': TRACKING,
-  'packages/modules/dictionaries/src/backend/services/translation-service.ts:remove': TRACKING,
-  'packages/modules/dictionaries/src/backend/services/translation-service.ts:upsert': TRACKING,
   'packages/modules/inventory/src/backend/services/csv-stock-importer.ts:run': TRACKING,
   'packages/modules/inventory/src/backend/services/stock-level-service.ts:setOnHand': TRACKING,
   'packages/modules/inventory/src/backend/services/warehouse-channel-service.ts:#audit': TRACKING,

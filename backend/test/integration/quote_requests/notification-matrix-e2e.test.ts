@@ -8,6 +8,7 @@ import {
 } from '../../helpers/test-server.js';
 import { shareQuoteRequestForTest } from '../../helpers/quote-request-share.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import { Order } from '../../helpers/package-entities.js';
 import { ageQuoteRequest } from '../../helpers/quote-request-age.js';
 import {
@@ -318,16 +319,19 @@ describe('Quote request notification matrix, end to end (WP-12, T110)', () => {
   // --- operator-side changes ---------------------------------------------------------
 
   it('prepared: a request the representative raises on the buyer’s behalf, once shared, tells the customer side only', async () => {
-    const res = await h.app.inject({
-      method: 'POST',
-      url: '/api/v1/admin/quote-requests',
-      cookies: org.rep.cookies,
-      payload: {
-        organizationId: org.organizationId,
-        customerAccountId: org.requester.id,
-        items: [{ productId: SEED_PRODUCT_101_ID, quantity: 4, agreedUnitPrice: 10 }],
-      },
-    });
+    // FR-023: an unmapped rfqs:handle role is fail-closed while product_visibility_rules is on; the test server switches it on, the module ships off.
+    const res = await withModulesDeactivated(['product_visibility_rules'], () =>
+      h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/quote-requests',
+        cookies: org.rep.cookies,
+        payload: {
+          organizationId: org.organizationId,
+          customerAccountId: org.requester.id,
+          items: [{ productId: SEED_PRODUCT_101_ID, quantity: 4, agreedUnitPrice: 10 }],
+        },
+      }),
+    );
     expect(res.statusCode, res.body).toBe(201);
     // `specs/192-quote-request-draft-share/` — announced when the representative shares it.
     const id = (res.json() as { data: { id: string } }).data.id;

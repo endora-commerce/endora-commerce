@@ -195,6 +195,22 @@ describe('a representative scoped to Acme — a book (A3.1–A3.3, SC-006)', () 
   });
 });
 
+/**
+ * Arrive at a step of the create wizard: its heading is shown **and has taken focus**.
+ *
+ * The wizard hands focus to the step's heading one animation frame after a step
+ * changes (`PriceBookCreatePage`'s `go`). A test that clicks a field before that
+ * frame has run races it: when the frame lands just after the click, the heading
+ * takes focus from the member combobox, whose blur closes its listbox, and
+ * `findByRole('listbox')` then waits out its whole budget on a closed list. That
+ * happened only when the file ran warm and fast enough to beat the frame (CI), never
+ * alone. Waiting for the focus means no frame is pending when the next action starts.
+ */
+async function reachStep(name: string): Promise<void> {
+  const heading = await screen.findByRole('heading', { name });
+  await waitFor(() => expect(heading).toHaveFocus());
+}
+
 describe('a representative scoped to Acme — create, explain, base prices (FR-027, FR-028)', () => {
   it('creates only organization books, for organizations in scope', async () => {
     const user = userEvent.setup();
@@ -202,12 +218,12 @@ describe('a representative scoped to Acme — create, explain, base prices (FR-0
     await screen.findByRole('heading', { name: 'Step 1 of 5: Name and type' });
     await user.type(screen.getByLabelText('Name'), 'Acme spring terms');
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'Step 2 of 5: Currency' });
+    await reachStep('Step 2 of 5: Currency');
     await user.click(screen.getByRole('radio', { name: /^PLN/ }));
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'Step 3 of 5: Sales channels' });
+    await reachStep('Step 3 of 5: Sales channels');
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'Step 4 of 5: Audience' });
+    await reachStep('Step 4 of 5: Audience');
     expect(screen.getAllByRole('radio').map((r) => r.closest('label')?.textContent)).toEqual([expect.stringContaining('Organizations')]);
     await user.click(screen.getByRole('combobox', { name: 'Add an organization' }));
     const options = await within(await screen.findByRole('listbox')).findAllByRole('option');

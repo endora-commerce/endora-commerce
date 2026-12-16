@@ -54,6 +54,9 @@ function serviceFor(options: { bound: boolean; account: AccountState; accountOrg
         throw new Error('authenticating a key runs no Command');
       },
     },
+    // Spec 202: authenticate never consults the issuer restriction; an unrestricted one fills the slot.
+    { isRestricted: async () => false },
+    { warn: () => undefined },
   );
   return { service, row, lookups };
 }

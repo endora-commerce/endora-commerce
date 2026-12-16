@@ -37,6 +37,8 @@ const COMPUTED_ORDER_BY: Readonly<Record<string, string>> = {
     '`sortClause` ends every sort on `id` (#1760)',
   'packages/modules/customer_accounts/src/backend/services/customer-account-lifecycle-ports.ts':
     'both `orderBy` assignments end on `id` (#1760)',
+  'packages/modules/product_feeds/src/backend/routes.admin.ts':
+    'the run issues\' `orderBy` ends on `id` (spec 202, narrowed run issues)',
   'packages/modules/returns/src/backend/services/return-list-service.ts':
     'both branches of `orderBy` end on `id` (#1760)',
 };
