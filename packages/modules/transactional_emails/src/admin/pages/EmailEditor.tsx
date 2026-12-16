@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { UnsavedChangesHint, useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import {
+  UnsavedChangesHint,
+  contentLanguageName,
+  useConfirmDialog,
+  useUnsavedChangesGuard,
+} from '@endora-commerce/admin-kit/components';
 import { useParams, useNavigate } from 'react-router-dom';
 import type { Data } from '@puckeditor/core';
 import type {
@@ -38,6 +43,16 @@ function listActiveSalesChannels(): Promise<SalesChannelListResponse> {
 }
 
 const emptyData: Data = { root: { props: {} }, content: [] };
+
+/**
+ * The languages the picker offers (issue #2457): the ones the API says the
+ * e-mail may be edited in, and the one on screen should it not be among them —
+ * a select must be able to show its own value.
+ */
+function editableLanguagesOf(detail: TransactionalEmailDetail | null, current: string): string[] {
+  const offered = detail?.editableLanguages ?? [];
+  return current && !offered.includes(current) ? [...offered, current] : offered;
+}
 
 /**
  * The editor of one transactional e-mail, in the shell every Page Builder
@@ -251,9 +266,11 @@ export function EmailEditor(): React.ReactElement {
                   });
                 }}
               >
-                {(detail?.languages ?? []).map((l) => (
+                {/* Issue #2457 — every content language of a sales channel whose
+                    language is enabled, named in the admin's language. */}
+                {editableLanguagesOf(detail, language).map((l) => (
                   <option key={l} value={l}>
-                    {l}
+                    {contentLanguageName(l, adminLanguage)}
                   </option>
                 ))}
               </Select>
