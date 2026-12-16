@@ -14,6 +14,7 @@ import { defineModuleSettingsManifest } from '@endora-commerce/contracts';
 import { settingsManifest } from '../../../../packages/modules/settings/src/manifest.js';
 import { SettingsAdminService } from '../../../../packages/modules/settings/src/backend/services/settings-admin.service.js';
 import { SettingWriteValidatorRegistry } from '../../../../packages/modules/settings/src/backend/services/setting-write-validators.js';
+import { settingsTransactionBoundCommandBus } from '../../helpers/settings-command-bus.js';
 
 /**
  * Feature 078, D-95.2 — the seam, exercised with a **fake** validator.
@@ -72,7 +73,7 @@ describe('settings — contributed write validators', () => {
       () => db.em(),
       new EventBus(),
       noCache,
-      undefined,
+      settingsTransactionBoundCommandBus(() => db.em()),
       undefined,
       undefined,
       registry,

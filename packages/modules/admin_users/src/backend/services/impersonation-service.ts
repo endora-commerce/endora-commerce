@@ -32,6 +32,13 @@ import { impersonationStartAuditState } from './impersonation-audit-state.js';
  * reason or the Organization. The reason goes to `admin_impersonation_reasons`
  * in the same transaction as the entry, so neither row lands without the other.
  *
+ * Issue #2474: the start and the end are access events, recorded where they
+ * are decided, not Commands. Neither changes data beyond the session `auth`
+ * keeps, and the reason row is the start entry's own free text, kept out of
+ * the log — not business data. Both entries keep naming the impersonated
+ * customer in `impersonatedCustomerAccountId`, which the audit log's customer
+ * filter and recent activity read.
+ *
  * `specs/202-product-visibility-rules/` (FR-099, FR-100, P2) — an administrator whose product
  * visibility is restricted cannot start one: on the buyer routes the session
  * acts as the customer, with no administrator line check. `start` refuses
@@ -161,6 +168,7 @@ export class ImpersonationService {
               actorAdminUserId: admin.id,
               reason,
             });
+      // command-coverage-ignore: an access event, recorded where the start is decided; the session is minted by auth after commit, and the admin_impersonation_reasons row is this entry's own free text kept out of the log (#470, audit-state §3 valueChangeId), not business data.
       this.auditLog.recordWithin(tx, {
         actorAdminUserId: admin.id,
         impersonatedCustomerAccountId: target.id,
