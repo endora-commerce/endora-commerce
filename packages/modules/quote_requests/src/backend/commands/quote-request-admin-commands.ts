@@ -1029,9 +1029,10 @@ export function makeCreateOnBehalfCommand(
             groups: plan.after,
             // Spec 208 (data-model §1.6) — counts, never titles or descriptions.
             ...lineContentAuditCounts(separatorPlan.create, items),
-            // `specs/192-quote-request-draft-share/` (data-model §5).
+            // `specs/192-quote-request-draft-share/` (data-model §5). The validity in days is a
+            // value: a quote that has one names it, never the number (#470, owner ruling).
             sharedWithCustomer: rfq.sharedWithCustomer,
-            shareValidityDays: rfq.shareValidityDays ?? null,
+            ...((rfq.shareValidityDays ?? null) !== null ? { changedFields: ['shareValidityDays'] } : {}),
             // Feature 175 (FR-021) — the keys stored, never their values
             // (`specs/conventions/audit-state.md`, D-288).
             ...(Object.keys(rfq.customFieldValues ?? {}).length > 0

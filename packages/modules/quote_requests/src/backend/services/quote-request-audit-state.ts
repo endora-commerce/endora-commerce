@@ -7,8 +7,15 @@
  * structure**: status and decision codes, revision numbers, counts, ids of
  * global records and of its own basket, and the names of what changed. Its
  * custom-field values, a cancellation's reason, its line groups' names, the
- * addresses its PDF went to and the customer it belongs to (the tenant anchor)
- * stay out.
+ * addresses its PDF went to, its share validity in days and the customer it
+ * belongs to (the tenant anchor) stay out.
+ *
+ * Owner ruling (#470): a party write (`quote_request.change_parties`,
+ * `.fill_parties`) records the branch, the contact and the payer by id — ids of
+ * other records — with the version and the names of the parties it changed. No
+ * other Command records them. A carry records its source by type, id and
+ * document number, and each value it skipped by key and reason code, never the
+ * field's label.
  *
  * Those values already live in stores the module owns and reads under the
  * quote's own reach: the revisions (lines, prices, notes, groups), the history
@@ -57,8 +64,25 @@ export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // Price negotiation policy: a boolean and a code.
   'priceProposalsAllowed',
   'override',
-  // Issue #1824 — the integration a `quoteRequestCommandPort` caller named: a code.
+  // Issue #1824 — the integration a `quoteRequestCommandPort` caller named: a code
+  // (`aggregateCommandSourceSchema`), or the module id of a command hook that assigned.
   'source',
+  // The names of what changed: the parties of a party write, `shareValidityDays` of a
+  // create that set one (never the days).
+  'changedFields',
+  // `specs/192-quote-request-draft-share/` — the share: a boolean, a date and the version.
+  'sharedWithCustomer',
+  'expiresAt',
+  'version',
+  // `specs/199-quote-request-parties/` — the party writes only (owner ruling, #470): ids.
+  'organizationId',
+  'customerAccountId',
+  'payerOrganizationId',
+  // `quote_request.merge_reassign`: the merge and the other Organization by id, and the requests moved.
+  'mergeId',
+  'loserId',
+  'moved',
+  'ids',
 ]);
 
 /**
