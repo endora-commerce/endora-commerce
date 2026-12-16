@@ -1016,11 +1016,14 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   'commands/hooks/registry.ts': ['CommandHookRegistry'],
   // `specs/189-command-middleware/` D-296.15 — `buyerSelfServiceCallsFrom`, the
   // callers' calls; `composeTestServer` and the backend helpers are its consumers.
+  // Issue #2574 — `keepNetworkDetailsObjectTypesFrom`, the list a root hands its
+  // `CommandBus`; `composeTestServer` is its consumer.
   'kernel/lifecycle/command-hook-inputs.ts': [
     'buyerSelfServiceActionsFrom',
     'buyerSelfServiceCallsFrom',
     'commandMiddlewareFrom',
     'hookableActionsFrom',
+    'keepNetworkDetailsObjectTypesFrom',
     'moduleDependencyClosureFrom',
   ],
   // `specs/189-command-middleware/` P1 — the command-middleware registry, beside

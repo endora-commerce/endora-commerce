@@ -3,10 +3,10 @@ import { ERROR_CODES, type GenerateCouponsRequest, isUuidShape } from '@endora-c
 import { HttpError } from '@endora-commerce/platform/http';
 import { PromotionCoupon } from '../entities/promotion-coupon.entity.js';
 import type { CouponBatch } from '../entities/coupon-batch.entity.js';
-import { recordAuditFromContext, type CommandBus } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { makeCreateCouponCommand } from '../commands/create-coupon.command.js';
 import { makeGenerateCouponBatchCommand } from '../commands/generate-coupon-batch.command.js';
+import { makeSetCouponsActiveCommand } from '../commands/set-coupons-active.command.js';
 import { COUPON_BATCH_MAX } from './coupon-codes.js';
 
 export { COUPON_BATCH_MAX, buildCouponCode } from './coupon-codes.js';
@@ -24,29 +24,11 @@ export class CouponService {
      * Issue #1844 — the two coupon creates are Commands (Principle XIII) and
      * hookable (`PROMOTION_HOOKABLE_ACTIONS`), so they run through the bus,
      * which records their one audit entry and runs the hooks on their
-     * transaction. Only `run` is asked of it.
+     * transaction; the bulk (de)activation is one since issue #2474, not
+     * hookable. Only `run` is asked of it.
      */
     private readonly commandBus: Pick<CommandBus, 'run'>,
-    /** The co-transactional audit sink of the one write that is not a Command yet: `setActiveBulk`. */
-    private readonly auditLog?: AuditPort,
   ) {}
-
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, {
-        action,
-        objectType: 'promotion',
-        objectId,
-        stateBefore: null,
-        stateAfter,
-      });
-    }
-  }
 
   async listForPromotion(promotionId: string): Promise<PromotionCoupon[]> {
     if (!isUuidShape(promotionId)) return [];
@@ -64,6 +46,8 @@ export class CouponService {
   /**
    * Bulk activate/deactivate coupons by id, scoped to a promotion so an id from
    * another promotion can never be flipped. Returns the number of rows updated.
+   * The `coupon.set_active_bulk` Command, one for the whole selection; an empty
+   * selection runs none and records nothing.
    */
   async setActiveBulk(
     promotionId: string,
@@ -71,15 +55,7 @@ export class CouponService {
     isActive: boolean,
   ): Promise<number> {
     if (couponIds.length === 0) return 0;
-    const em = this.emFactory();
-    const coupons = await em.find(PromotionCoupon, {
-      id: { $in: couponIds },
-      promotionId,
-    });
-    for (const c of coupons) c.isActive = isActive;
-    this.#audit(em, 'coupon.set_active_bulk', promotionId, { isActive, count: coupons.length });
-    await em.flush();
-    return coupons.length;
+    return this.commandBus.run(makeSetCouponsActiveCommand({ promotionId, couponIds, isActive }));
   }
 
   /**

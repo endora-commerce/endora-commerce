@@ -21,6 +21,12 @@ import { CommandBus } from '@endora-commerce/platform/commands';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { makeSendDocumentCommand, type DocumentCommandDeps } from '../commands/document-template-commands.js';
+import { makePrepareCustomerBasketCommand } from '../commands/quote-request-admin-commands.js';
+import {
+  makeBuyerConvertToOrderCommand,
+  makeBuyerPatchDraftCommand,
+  makeBuyerRespondToRevisionCommand,
+} from '../commands/quote-request-buyer-commands.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { groupingShape, planLineGrouping } from './line-grouping.js';
 import { planSeparators } from './separator-placement.js';
@@ -388,5 +394,122 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     expectOnlyAllowedKeys(entries as never);
     expect(QUOTE_REQUEST_AUDIT_KEYS.has('separatorCount')).toBe(true);
     expect(QUOTE_REQUEST_AUDIT_KEYS.has('lineDescriptionCount')).toBe(true);
+  });
+});
+
+/**
+ * Issue #2474 — the buyer's draft edit, their answer to an offer and their conversion, and the
+ * operator's *Prepare customer basket*, as Commands through the real `CommandBus`: names, codes
+ * and counts only — never the header note, the reason or the customer.
+ */
+describe('quote_requests buyer and basket Commands carry names, never values (#2474)', () => {
+  const NOTE = 'S2474-NOTE';
+
+  /** The in-memory EntityManager, plus what the row lock and the draft guard read. */
+  class CommandEm extends FakeEm {
+    async execute(sql: string): Promise<Row[]> {
+      const quote = this.table('QuoteRequest')[0] as unknown as QuoteRequest;
+      return sql.includes('"version"') ? [{ version: quote.version }] : [{ awaiting: quote.awaitingCustomerRevisionAcceptance }];
+    }
+
+    async findOneOrFail(entity: { name: string }, where: Row): Promise<Row> {
+      const row = await this.findOne(entity, where);
+      if (!row) throw new Error(`${entity.name} not found`);
+      return row;
+    }
+
+    async find(): Promise<Row[]> {
+      return [];
+    }
+
+    async count(): Promise<number> {
+      return 0;
+    }
+
+    remove(): this {
+      return this;
+    }
+  }
+
+  function commandHarness() {
+    const h = harness();
+    const em = new CommandEm();
+    const commandBus = new CommandBus({ em } as never, {
+      recordWithin: (_em: unknown, input: RecordAuditInput) => {
+        h.entries.push(structuredClone(input));
+        return input as never;
+      },
+      record: async () => {
+        throw new Error('a Command records through recordWithin');
+      },
+    } as never, { run: async <T>(fn: () => Promise<T>) => fn(), emit: vi.fn() } as never);
+    const quote = seedQuote(em);
+    Object.assign(quote, { headerNote: null, awaitingCustomerRevisionAcceptance: true, currentRevisionNumber: 2 });
+    return { entries: h.entries, commandBus, quote };
+  }
+
+  const seeded = { cartId: randomUUID(), itemCount: 1, quoteLineCount: 2, consolidateLines: true };
+
+  it('quote_request.patch_draft — the revision number, never the header note', async () => {
+    const h = commandHarness();
+    h.quote.awaitingCustomerRevisionAcceptance = false;
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeBuyerPatchDraftCommand(
+          { negotiationPolicy: { assertProposalsAllowed: async () => undefined } },
+          {
+            quoteRequest: { id: h.quote.id, version: h.quote.version },
+            ownerCustomerAccountId: CUSTOMER,
+            proposals: undefined,
+            headerNote: NOTE,
+            rewrite: null,
+          },
+        ),
+      ),
+    );
+    expectNoAuditValues(h.entries, [...SENTINELS, NOTE]);
+    expect(h.entries.map((e) => [e.action, e.stateAfter])).toEqual([['quote_request.patch_draft', { currentRevisionNumber: 3 }]]);
+    expect(h.quote.headerNote).toBe(NOTE);
+    expectOnlyAllowedKeys(h.entries);
+  });
+
+  it.each(['accept', 'reject'] as const)('quote_request.respond_to_revision (%s) — the decision and status, never the reason', async (decision) => {
+    const h = commandHarness();
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeBuyerRespondToRevisionCommand(
+          { eventService: { append: async () => ({ id: randomUUID() }) as never }, notificationService: { record: async () => 0 } },
+          {
+            quoteRequest: { id: h.quote.id, version: h.quote.version },
+            customerAccountId: CUSTOMER,
+            decision,
+            reason: S.reason,
+            revisionNumber: 2,
+            now: new Date(),
+          },
+        ),
+      ),
+    );
+    expectNoAuditValues(h.entries, SENTINELS);
+    expect(h.entries.map((e) => [e.action, e.stateAfter])).toEqual([
+      ['quote_request.respond_to_revision', { decision, status: decision === 'accept' ? 'Approved' : 'Canceled', revisionNumber: 2 }],
+    ]);
+    expectOnlyAllowedKeys(h.entries);
+  });
+
+  it('quote_request.convert_to_order and .prepare_customer_basket — the basket, never the customer', async () => {
+    const h = commandHarness();
+    await asAdmin(async () => {
+      await h.commandBus.run(makeBuyerConvertToOrderCommand({ quoteRequestId: h.quote.id, seed: async () => seeded }));
+      await h.commandBus.run(
+        makePrepareCustomerBasketCommand({ quoteRequestId: h.quote.id, customerAccountId: CUSTOMER, seed: async () => seeded }),
+      );
+    });
+    expectNoAuditValues(h.entries, SENTINELS);
+    expect(h.entries.map((e) => [e.action, e.stateAfter])).toEqual([
+      ['quote_request.convert_to_order', seeded],
+      ['quote_request.prepare_customer_basket', seeded],
+    ]);
+    expectOnlyAllowedKeys(h.entries);
   });
 });
