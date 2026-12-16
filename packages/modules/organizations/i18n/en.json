@@ -688,5 +688,12 @@
   "joinRequests.decidedBy.system": "The system",
   "joinRequests.origin.registration": "Registration",
   "joinRequests.origin.port": "Integration",
-  "joinRequests.link.organizationDetail": "Join requests ({count})"
+  "joinRequests.link.organizationDetail": "Join requests ({count})",
+  "forms.field.fulfilmentStrategy": "Fulfilment strategy",
+  "forms.section.access": "Access",
+  "forms.section.address": "Address",
+  "forms.section.fulfilment": "Fulfilment strategy",
+  "forms.section.identity": "Identity",
+  "forms.section.notifications": "Contact & notifications",
+  "forms.section.parent": "Parent"
 }
