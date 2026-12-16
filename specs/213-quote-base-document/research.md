@@ -370,11 +370,15 @@ PR #2388 included). Spec id 213 is still free.
 - **T007's event type joins the entity with T012.** The migration widens `qre_event_type_check`; the
   `QuoteRequestEventType` member `superseded` is added where its readers (the history kinds, the customer
   projection) are, so that every exhaustive switch over it compiles in the same commit.
-- **T014 covers the detail, list, notification feed and count, and the refused-action bodies for a customer, and
-  the detail, history and list for an administrator.** Not yet covered by it: the PDF download (its bytes carry a
-  generation time, so a raw comparison needs a normaliser), the cart and checkout preview and the order detail
-  (each needs an Approved base and a placed order), the global search, and the audit-log half of R-04, which needs
-  the derivation's own writes (T018) and goes with T032.
+- **T014 covers**, for a customer: list, detail, notification feed and count, the refused accept, reject, convert and
+  draft-edit bodies, the basket and checkout preview holding an accepted base, and the detail of an order placed from
+  one. For an administrator out of reach of one side: detail, history, list, derivation draft, PDF download and global
+  search; and the audit log around a real derivation (refused without `audit_log:read`; the derivation's state names
+  its base by id, never by number). Each reply that can name a related quote has a positive control; the basket and
+  the preview name no quote at all, so their control is the base's agreed price and total. The PDF draws its text in
+  glyphs, so it is compared with the base's PDF without the link, its creation date and file id normalised, and a
+  renamed base is the control. Left to T032: the share refusals and the audit states of a choice change and a closure,
+  which need block B.
 - **The derived-quote ids are read past the tenant filter**, by one statement on `quote_requests_base_idx`: an
   administrator's entity manager is reach-filtered, so a derived quote out of reach was otherwise invisible to the
   "a related quote exists" flag. No row of that read is shown; each still goes through the reader's rule.

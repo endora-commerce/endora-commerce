@@ -140,7 +140,11 @@ phase. Phase 12 starts after both.
   related quote, it must find A's own number. A search that finds nothing there fails the test.
   The administrator file also covers the audit log (research R-04): without `audit_log:read` it is refused, and the states
   of both quotes hold ids and codes, never the other quote's number. These rows prove the readers; T017 and T032 prove
-  the writes. (SC-003, SC-004, FR-014, FR-020, FR-023)
+  the writes. The quote PDF has no customer route, so its download is in the administrator file; it draws text in
+  glyphs, so it is compared with the base's PDF without the link (creation date and file id normalised), and renaming
+  the base is its control. **Left to T032**, since each needs a share or a choice change, which block A does not
+  have: the share refusals of the administrator's surface, and the audit states of the choice change and the
+  closure. (SC-003, SC-004, FR-014, FR-020, FR-023)
 
 **Verification**: `VQ src/backend/services/base-quote-chain.test.ts src/backend/services/customer-projection.test.ts src/backend/services/history/history-projection.test.ts src/backend/history-bundle-coverage.test.ts`;
 `VB test/integration/quote_requests/base-quote-customer-visibility.test.ts test/integration/quote_requests/base-quote-admin-visibility.test.ts test/integration/quote_requests/history.test.ts test/contract/quote_requests/quote-request-response-schema.contract.test.ts`;

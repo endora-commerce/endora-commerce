@@ -15,13 +15,16 @@ import {
 /**
  * `specs/213-quote-base-document/` T014 (SC-004, FR-014, contracts/customer-api.md §5) — an
  * administrator out of reach of one quote of a pair learns only that a related quote exists: no
- * id, number, status, count or history entry of it, in the detail, the history, the list or the
- * global search. Only broken data puts a pair across Organizations (a link never crosses them), so
- * the rows are moved there directly. The audit-log half of R-04 needs the derivation's writes and
- * is T032's, beside them.
+ * id, number, status, count or history entry of it, in the detail, the history, the list, the PDF
+ * download or the global search. Only broken data puts a pair across Organizations (a link never
+ * crosses them), so the rows are moved there directly. The audit-log half of research R-04 is read
+ * around a real derivation: a reader without `audit_log:read` is refused, and the states hold the
+ * other quote's id, never its number.
  *
  * **Positive control**: the platform administrator, who reaches both, finds the other quote's id
- * and number in the same replies.
+ * and number in the same replies. The PDF draws its text in glyphs, so a search of its bytes finds
+ * nothing either way: it is compared with the base's PDF without the link instead, and the control
+ * is that renaming the base itself does change it.
  */
 describe('base quote chain — an administrator out of reach learns only that a related quote exists', () => {
   let h: BackendServerHandle;
@@ -34,6 +37,7 @@ describe('base quote chain — an administrator out of reach learns only that a 
   let ownAccount: string;
   let base: { id: string; businessId: string };
   let derived: { id: string; businessId: string };
+  const realDerivations: string[] = [];
 
   const sql = <T = unknown>(statement: string, params: unknown[] = []): Promise<T> =>
     h.em().fork().getConnection().execute(statement, params) as Promise<T>;
@@ -123,7 +127,10 @@ describe('base quote chain — an administrator out of reach learns only that a 
 
   afterAll(async () => {
     delete ADMIN_COOKIES[REP_SESSION];
-    await sql(`update "quote_requests" set "base_quote_request_id" = null where "id" = ?`, [derived.id]);
+    await sql(`update "quote_requests" set "base_quote_request_id" = null where "id" in (?${', ?'.repeat(realDerivations.length)})`, [
+      derived.id,
+      ...realDerivations,
+    ]);
     await teardownBackendServer(h);
   });
 
@@ -137,6 +144,8 @@ describe('base quote chain — an administrator out of reach learns only that a 
     detail: await body(`/api/v1/admin/quote-requests/${subject.id}`, as),
     history: await body(`/api/v1/admin/quote-requests/${subject.id}/history`, as),
     list: await body('/api/v1/admin/quote-requests?pageSize=200', as),
+    // The prefill of a quote based on this one names this quote only, never one related to it.
+    draft: await body(`/api/v1/admin/quote-requests/${subject.id}/derivation-draft`, as),
   });
 
   function expectNoTrace(bodies: Record<string, string>, quote: { id: string; businessId: string }): void {
@@ -155,6 +164,7 @@ describe('base quote chain — an administrator out of reach learns only that a 
       const detail = JSON.parse(bodies.detail) as { data: Record<string, unknown> };
       expect(detail.data).toMatchObject({ baseQuote: null, baseQuoteOutOfReach: true, baseQuoteOnShare: null });
       // Positive control: the platform administrator reaches both and is told the base.
+      expect(bodies.draft).toContain(derived.businessId);
       const platform = await replies(derived, PLATFORM);
       expect(platform.detail).toContain(base.id);
       expect(platform.detail).toContain(base.businessId);
@@ -174,6 +184,7 @@ describe('base quote chain — an administrator out of reach learns only that a 
       const history = JSON.parse(bodies.history) as { data: { entries: Array<{ kind: string; relatedQuote?: unknown }> } };
       expect(history.data.entries.map((entry) => entry.kind)).not.toContain('derived_quote_created');
       expect(history.data.entries.find((entry) => entry.kind === 'superseded')?.relatedQuote).toBeNull();
+      expect(bodies.draft).toContain(base.businessId);
       // Positive control: the platform administrator is told the derived quote, by id and number.
       const platform = await replies(base, PLATFORM);
       for (const reply of ['detail', 'history'] as const) {
@@ -191,5 +202,99 @@ describe('base quote chain — an administrator out of reach learns only that a 
     expect(onBase.detail).toContain(derived.businessId);
     expect(onBase.history).toContain(derived.businessId);
     expect(onDerived.detail).toContain(base.businessId);
+  });
+
+  /** The base's PDF as `as` downloads it, its creation date and file id removed: the only bytes two renders differ in. */
+  const pdf = async (as: Record<string, string>) => {
+    const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/quote-requests/${base.id}/pdf`, cookies: as });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.rawPayload
+      .toString('latin1')
+      .replace(/\(D:\d{14}Z\)/g, '(D:-)')
+      .replace(/\/ID \[<[0-9a-f]+> <[0-9a-f]+>\]/g, '/ID [-]');
+  };
+  const search = (as: Record<string, string>) => body('/api/v1/admin/global-search?q=Q213-&language=en', as);
+
+  it('the derived quote out of reach: the base’s PDF is the one without the link, and the global search names nothing of it', async () => {
+    await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [foreign, derived.id]);
+    try {
+      const linked = await pdf(REP);
+      await sql(`update "quote_requests" set "base_quote_request_id" = null where "id" = ?`, [derived.id]);
+      let unlinked: string;
+      try {
+        unlinked = await pdf(REP);
+      } finally {
+        await sql(`update "quote_requests" set "base_quote_request_id" = ? where "id" = ?`, [base.id, derived.id]);
+      }
+      expect(linked).toBe(unlinked);
+      expectNoTrace({ pdf: linked }, derived);
+      // Control: the comparison sees the base's own number.
+      await sql(`update "quote_requests" set "business_id" = ? where "id" = ?`, [`Q213-${randomUUID().slice(0, 8)}`, base.id]);
+      try {
+        expect(await pdf(REP)).not.toBe(linked);
+      } finally {
+        await sql(`update "quote_requests" set "business_id" = ? where "id" = ?`, [base.businessId, base.id]);
+      }
+
+      const found = await search(REP);
+      expect(found).toContain(base.businessId);
+      expectNoTrace({ search: found }, derived);
+      // Positive control: the platform administrator's search finds both.
+      const platform = await search(PLATFORM);
+      expect(platform).toContain(derived.id);
+      expect(platform).toContain(derived.businessId);
+    } finally {
+      await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [own, derived.id]);
+    }
+  });
+
+  it('the base out of reach: the global search names nothing of it', async () => {
+    await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [foreign, base.id]);
+    try {
+      const found = await search(REP);
+      expect(found).toContain(derived.businessId);
+      expectNoTrace({ search: found }, base);
+      expect(await search(PLATFORM)).toContain(base.businessId);
+    } finally {
+      await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [own, base.id]);
+    }
+  });
+
+  it('the audit log (research R-04): refused without audit_log:read; a derivation’s states name the other quote by id, never by number', async () => {
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/quote-requests',
+      cookies: PLATFORM,
+      payload: {
+        organizationId: own,
+        customerAccountId: ownAccount,
+        baseQuoteRequestId: base.id,
+        items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10 }],
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = (created.json() as { data: { id: string } }).data.id;
+    realDerivations.push(id);
+    const number = `Q213-${randomUUID().slice(0, 8)}`;
+    await sql(`update "quote_requests" set "business_id" = ? where "id" = ?`, [number, id]);
+    const auditOf = (objectId: string, as: Record<string, string>) =>
+      h.app.inject({ method: 'GET', url: `/api/v1/admin/audit-log?filter[objectId]=${objectId}`, cookies: as });
+
+    for (const objectId of [id, base.id]) {
+      const refused = await auditOf(objectId, REP);
+      expect(refused.statusCode, refused.body).toBe(403);
+      expect(refused.body).not.toContain(base.businessId);
+      expect(refused.body).not.toContain(number);
+    }
+    const ofDerivation = await auditOf(id, PLATFORM);
+    expect(ofDerivation.statusCode, ofDerivation.body).toBe(200);
+    const rows = (ofDerivation.json() as { data: Array<{ action: string; stateAfter: Record<string, unknown> | null }> }).data;
+    // Positive control: the derivation's state names its base, by id.
+    expect(rows.find((row) => row.action === 'quote_request.create_on_behalf')?.stateAfter).toMatchObject({ baseQuoteRequestId: base.id });
+    expect(ofDerivation.body).not.toContain(base.businessId);
+    const ofBase = await auditOf(base.id, PLATFORM);
+    expect(ofBase.statusCode, ofBase.body).toBe(200);
+    expect(ofBase.body).not.toContain(number);
+    expect(ofBase.body).not.toContain(id);
   });
 });
