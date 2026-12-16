@@ -56,6 +56,12 @@ import { DEFAULT_INDEX_TASK_TIMEOUT_SECONDS, SEARCH_SETTING_CODES } from '../../
 const MEMBERSHIP_PAGE_SIZE = 500;
 
 /**
+ * How many products one {@link SearchIndexer.syncProducts} call carries when a caller walks a
+ * longer list itself — the index-sync drain's batch (spec 202, research R-22 item 3).
+ */
+export const SYNC_BATCH_SIZE = 500;
+
+/**
  * The document fields a channel index may be sorted on — issue #287.
  *
  * Meilisearch refuses a sort on any field outside `sortableAttributes`, and
@@ -229,6 +235,15 @@ export class SearchIndexTaskFailed extends Error {
   readonly status: string;
   /** Meilisearch's own error code, e.g. `missing_document_id`. */
   readonly meilisearchCode: string | undefined;
+  /**
+   * Meilisearch's **whole** `error` object for the task — `message`, `code`, `type`, `link` and
+   * anything a later engine adds (spec 202, research R-22 item 7). Kept as it came: an operator
+   * reads it in the log, and the index-sync drain reads its `type` to tell a refused document
+   * (`invalid_request`) from an engine fault (`internal`, `system`, `auth`).
+   */
+  readonly meilisearchError: MeilisearchTaskError | null;
+  /** The index the task wrote to, when Meilisearch or the enqueued task named one. */
+  readonly indexUid: string | null;
 
   constructor(args: {
     taskUid: number;
@@ -236,6 +251,8 @@ export class SearchIndexTaskFailed extends Error {
     status: string;
     meilisearchCode?: string | undefined;
     detail?: string | undefined;
+    meilisearchError?: MeilisearchTaskError | null | undefined;
+    indexUid?: string | null | undefined;
   }) {
     super(
       `Meilisearch ${args.what} (task ${args.taskUid}) came back "${args.status}"` +
@@ -247,6 +264,20 @@ export class SearchIndexTaskFailed extends Error {
     this.what = args.what;
     this.status = args.status;
     this.meilisearchCode = args.meilisearchCode;
+    this.meilisearchError = args.meilisearchError ?? null;
+    this.indexUid = args.indexUid ?? null;
+  }
+}
+
+/**
+ * More than one task of one {@link SearchIndexer.syncProducts} batch failed. Every failure is kept
+ * in `errors` (in the order the tasks were enqueued), so the second one is logged as fully as the
+ * first rather than lost behind it.
+ */
+export class SearchIndexBatchFailed extends AggregateError {
+  constructor(errors: readonly unknown[], what: string) {
+    super([...errors], `${errors.length} Meilisearch tasks of ${what} failed`);
+    this.name = 'SearchIndexBatchFailed';
   }
 }
 
@@ -281,12 +312,64 @@ export class SearchIndexTaskStillRunning extends Error {
   }
 }
 
+/**
+ * Building one product's document threw — the product's own data is what the code could not
+ * project (spec 202, review checkpoint 4). Deterministic for that product: the index-sync drain
+ * bisects a batch that throws it and quarantines the product, as it does a document Meilisearch
+ * refused, rather than holding the whole batch back. The thrown error is the `cause`.
+ */
+export class SearchDocumentBuildFailed extends Error {
+  readonly productId: string;
+  readonly channelId: string;
+
+  constructor(args: { productId: string; channelId: string; cause: unknown }) {
+    super(
+      `Could not build the search document of product ${args.productId} for channel ${args.channelId}: ` +
+        (args.cause instanceof Error ? args.cause.message : String(args.cause)),
+      { cause: args.cause },
+    );
+    this.name = 'SearchDocumentBuildFailed';
+    this.productId = args.productId;
+    this.channelId = args.channelId;
+  }
+}
+
+/**
+ * The index-sync drain's lease was lost while this batch was being written, so the write stopped
+ * before its next enqueue (spec 202, review checkpoint 4): another pass may hold the lease now and
+ * be writing newer state for the same products. Not a failure of the engine or of a document.
+ */
+export class SearchIndexLeaseLost extends Error {
+  constructor() {
+    super('the index-sync lease was lost while the index was being written; nothing more was enqueued');
+    this.name = 'SearchIndexLeaseLost';
+  }
+}
+
+/** What a writer asks before each enqueue: whether the drain still holds its lease. */
+export interface SearchIndexWriteGuard {
+  isLeaseLost(): boolean;
+}
+
+function assertLeaseHeld(guard: SearchIndexWriteGuard | undefined): void {
+  if (guard?.isLeaseLost()) throw new SearchIndexLeaseLost();
+}
+
+/** Meilisearch's `error` object of a settled task, as the engine sent it. */
+export interface MeilisearchTaskError {
+  message?: string;
+  code?: string;
+  type?: string;
+  link?: string;
+  [key: string]: unknown;
+}
+
 /** The slice of the Meilisearch task client this module waits through. */
 interface TaskWaiter {
   waitForTask(
     taskUid: number,
     options: { timeout: number },
-  ): Promise<{ status: string; error?: { message?: string; code?: string } | null }>;
+  ): Promise<{ status: string; indexUid?: string | null; error?: MeilisearchTaskError | null }>;
 }
 
 /**
@@ -304,7 +387,7 @@ interface TaskWaiter {
  */
 export async function awaitIndexTask(
   tasks: TaskWaiter,
-  task: { taskUid: number },
+  task: { taskUid: number; indexUid?: string | null },
   what: string,
   timeoutMs: number,
   tolerate: readonly string[] = [],
@@ -336,6 +419,8 @@ export async function awaitIndexTask(
     status: settled.status,
     meilisearchCode: code,
     detail: settled.error?.message,
+    meilisearchError: settled.error ?? null,
+    indexUid: settled.indexUid ?? task.indexUid ?? null,
   });
 }
 
@@ -388,7 +473,7 @@ export class SearchIndexer {
    * {@link awaitIndexTask} for why the wait has one home and three outcomes.
    */
   private async awaitTask(
-    task: { taskUid: number },
+    task: { taskUid: number; indexUid?: string | null },
     what: string,
     tolerate: readonly string[] = [],
   ): Promise<void> {
@@ -406,7 +491,12 @@ export class SearchIndexer {
    * sortable settings, then push every product visible in that channel.
    * Returns counts so callers can log a summary.
    */
-  async reindexChannel(em: EntityManager, channel: SalesChannel, run: IndexingRun = newIndexingRun()): Promise<{
+  async reindexChannel(
+    em: EntityManager,
+    channel: SalesChannel,
+    run: IndexingRun = newIndexingRun(),
+    guard?: SearchIndexWriteGuard,
+  ): Promise<{
     indexUid: string;
     documentCount: number;
     searchableAttributes: string[];
@@ -454,6 +544,9 @@ export class SearchIndexer {
     // search. The offline reindex contract is "the index after this call
     // exactly mirrors Postgres for this channel". Event-driven incremental
     // reindex is a separate code path that can upsert without wiping.
+    // In place, not an index swap: the wipe and the push land on the live index, so once the
+    // index-sync lease is lost (spec 202, re-review W4) nothing more may be written.
+    assertLeaseHeld(guard);
     const wipeTask = await index.deleteAllDocuments();
     // O(the corpus being dropped). A wait that expires here is the worst of the
     // twelve: the documents are already gone and the push below never runs, so
@@ -471,6 +564,7 @@ export class SearchIndexer {
     // degraded to Postgres.
     const { searchable, filterable } = await this.attributeSettings();
     const sortable = sortableAttributesFor(languages);
+    assertLeaseHeld(guard);
     const settingsTasks = await Promise.all([
       index.updateSearchableAttributes(searchable),
       index.updateFilterableAttributes(filterable),
@@ -484,6 +578,7 @@ export class SearchIndexer {
     }
 
     if (documents.length > 0) {
+      assertLeaseHeld(guard);
       const task = await index.addDocuments(documents, { primaryKey: 'id' });
       // Wait for the task to settle so the documents are queryable when
       // this method returns. Production callers (event-driven reindex)
@@ -502,95 +597,156 @@ export class SearchIndexer {
   }
 
   /**
-   * Incremental upsert of a single product into every channel index that
-   * publishes it. Used by the event-driven subscriber. Performs no index
-   * wipe and no setting changes — just a per-channel `addDocuments` (Meili
-   * upsert semantics) for the channels the product currently belongs to,
-   * plus a `deleteDocument` from any channel index it was removed from.
+   * Reconcile every channel index against a batch of products (spec 202, research R-22 item 5) —
+   * the one write path of the queued index updates, and what {@link upsertProduct} and
+   * {@link deleteProduct} are for one id.
    *
-   * Returns the channel codes that were touched so callers can log a
-   * one-line summary.
+   * State-based: every document is built from what Postgres holds when the batch is read, nothing
+   * from an event, so a later batch of the same id writes a newer state and the last one read is
+   * the last one written (the drain runs one batch at a time and Meilisearch applies an index's
+   * tasks in enqueue order).
+   *
+   * Reads are batched — one product read, one category read, one override read, and per channel
+   * one membership read and (when the channel carries any of the batch) one availability read.
+   * Per channel it enqueues **one** `addDocuments` with the publishable members and **one**
+   * `deleteDocuments` with every other id of the batch: a non-member, a member on in no channel
+   * language (archived included), or an id `catalog` no longer answers — so a deleted product
+   * needs no path of its own. Every task of the batch is enqueued before any is awaited, and all
+   * are awaited (`allSettled`): a failure throws {@link SearchIndexTaskFailed}, or
+   * {@link SearchIndexBatchFailed} carrying each when more than one task failed.
+   *
+   * Returns the channel codes written and the document counts, for the caller's log line.
+   *
+   * `guard` — the drain's lease — is asked before **each** enqueue; once it answers "lost", the
+   * write stops with {@link SearchIndexLeaseLost} (review checkpoint 4): a pass that lost its lease
+   * must not enqueue state it read before another holder read newer.
    */
-  async upsertProduct(em: EntityManager, productId: string, run: IndexingRun = newIndexingRun()): Promise<string[]> {
-    const product = await this.products.findById(productId);
-    if (!product) return [];
+  async syncProducts(
+    em: EntityManager,
+    productIds: readonly string[],
+    run: IndexingRun = newIndexingRun(),
+    guard?: SearchIndexWriteGuard,
+  ): Promise<{ channels: string[]; written: number; deleted: number }> {
+    const ids = [...new Set(productIds)];
+    if (ids.length === 0) return { channels: [], written: 0, deleted: 0 };
 
+    const products = await this.products.findByIds(ids);
+    const foundIds = products.map((p) => p.id);
     const channels = await em.find(SalesChannel, {});
-    const linkedChannelIds = new Set(
-      (await this.channelMembership.listChannelsForEntity('product', productId)).map((c) => c.id),
-    );
 
     // Feature 068 — same activation filter as the full reindex.
-    const categoryRows = await this.categories.listAssignmentsForProducts([productId], {
-      activeOnly: true,
-    });
-    const categories = categoryRows.map((r) => ({ id: r.categoryId, slug: r.slug }));
+    const categoryRows =
+      foundIds.length > 0 ? await this.categories.listAssignmentsForProducts(foundIds, { activeOnly: true }) : [];
+    const categoriesByProduct = new Map<string, Array<{ id: string; slug: string }>>();
+    for (const row of categoryRows) {
+      const list = categoriesByProduct.get(row.productId) ?? [];
+      list.push({ id: row.categoryId, slug: row.slug });
+      categoriesByProduct.set(row.productId, list);
+    }
     // Feature 174 — the override rows and searchable attributes once; the texts per channel below.
     const allLanguages = [...new Set(channels.flatMap((channel) => indexLanguagesOf(channel)))];
-    const textInputs = await this.textInputs(em, allLanguages, [productId], run);
+    const textInputs = await this.textInputs(em, allLanguages, foundIds, run);
 
-    const touched: string[] = [];
+    const enqueued: Array<{ task: { taskUid: number; indexUid?: string | null }; what: string }> = [];
+    let written = 0;
+    let deleted = 0;
     for (const channel of channels) {
       const indexUid = indexUidFor(channel);
       const index = await this.ensureIndex(indexUid);
-      // Feature 163 — on in at least one language of this channel, as `catalog`
-      // answers it; a non-member is absent from the answer.
-      const availability = linkedChannelIds.has(channel.id)
-        ? (await this.availability.describeChannelAvailability([productId], channel.id)).get(productId)
-        : undefined;
-      if (availability !== undefined && isPublishableIn(availability)) {
-        const document = buildDocument(product, categories, availability, {
-          ...textInputs,
-          channelId: channel.id,
-          languages: indexLanguagesOf(channel),
-        });
-        const task = await index.addDocuments([document], { primaryKey: 'id' });
-        await this.awaitTask(task, `upsert of product ${productId} into ${indexUid}`);
-      } else {
-        // Either unlinked or no longer publishable — make sure the doc is gone.
-        const task = await index.deleteDocument(productId);
-        await this.awaitTask(task, `removal of product ${productId} from ${indexUid}`);
+      const memberIds =
+        foundIds.length > 0 ? await this.channelMembership.filterEntityIdsInChannel(channel.id, 'product', foundIds) : [];
+      const members = new Set(memberIds);
+      // Feature 163 — on in at least one language of this channel, as `catalog` answers it.
+      const availability =
+        memberIds.length > 0
+          ? await this.availability.describeChannelAvailability(memberIds, channel.id)
+          : new Map<string, ChannelAvailability>();
+      const languages = indexLanguagesOf(channel);
+      const documents: IndexedDocument[] = [];
+      for (const product of products) {
+        const productAvailability = availability.get(product.id);
+        if (!members.has(product.id) || !isPublishableIn(productAvailability)) continue;
+        try {
+          documents.push(
+            buildDocument(product, categoriesByProduct.get(product.id) ?? [], productAvailability!, {
+              ...textInputs,
+              channelId: channel.id,
+              languages,
+            }),
+          );
+        } catch (cause) {
+          throw new SearchDocumentBuildFailed({ productId: product.id, channelId: channel.id, cause });
+        }
       }
-      touched.push(channel.code);
+      const kept = new Set(documents.map((d) => d.id));
+      const removed = ids.filter((id) => !kept.has(id));
+      if (documents.length > 0) {
+        if (guard?.isLeaseLost()) throw new SearchIndexLeaseLost();
+        enqueued.push({
+          task: { ...(await index.addDocuments(documents, { primaryKey: 'id' })), indexUid },
+          what: `${documents.length}-document upsert into ${indexUid}`,
+        });
+        written += documents.length;
+      }
+      if (removed.length > 0) {
+        if (guard?.isLeaseLost()) throw new SearchIndexLeaseLost();
+        enqueued.push({
+          task: { ...(await index.deleteDocuments(removed)), indexUid },
+          what: `${removed.length}-document removal from ${indexUid}`,
+        });
+        deleted += removed.length;
+      }
     }
-    return touched;
+
+    // Every task of the batch, awaited together; none is left un-awaited behind a failed one.
+    const outcomes = await Promise.allSettled(enqueued.map(({ task, what }) => this.awaitTask(task, what)));
+    const failures = outcomes.flatMap((o) => (o.status === 'rejected' ? [o.reason as unknown] : []));
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new SearchIndexBatchFailed(failures, `a ${ids.length}-product sync`);
+    return { channels: channels.map((c) => c.code), written, deleted };
   }
 
   /**
-   * Feature 068 — re-index every product assigned to a category or any of its
-   * descendants. Called on `category.updated.v1`: a renamed or deactivated
-   * category changes the `categorySlugs` projection of its products, and a
-   * stale projection keeps a hidden category working as a PLP filter.
-   *
-   * The subtree walk and the de-duplication both belong to `catalog`, which
-   * owns `categories` and `product_categories`; this module used to run the
-   * recursive query itself. Returns the number of products re-indexed.
+   * One product into every channel index that publishes it, and out of every other one —
+   * {@link syncProducts} of one id. Returns the codes of the channels reconciled — every channel,
+   * since a product `catalog` no longer answers is deleted from each.
+   */
+  async upsertProduct(em: EntityManager, productId: string, run: IndexingRun = newIndexingRun()): Promise<string[]> {
+    return (await this.syncProducts(em, [productId], run)).channels;
+  }
+
+  /**
+   * Feature 068 — the products assigned to a category or any of its descendants: a renamed or
+   * deactivated category changes the `categorySlugs` projection of each, and a stale projection
+   * keeps a hidden category working as a PLP filter. `search` marks them for the index-sync drain
+   * on `category.updated.v1` (spec 202, R-22). The subtree walk and the de-duplication belong to
+   * `catalog`, which owns `categories` and `product_categories`.
+   */
+  async categorySubtreeProductIds(categoryId: string): Promise<string[]> {
+    return [...new Set(await this.categories.listProductIdsInSubtree(categoryId))];
+  }
+
+  /**
+   * Feature 068 — re-index every product of a category subtree at once, through
+   * {@link syncProducts} in batches. Returns the number of products the subtree named.
    */
   async reindexCategorySubtree(em: EntityManager, categoryId: string): Promise<number> {
     const productIds = await this.categories.listProductIdsInSubtree(categoryId);
-    // One run for the whole subtree: the option labels are read once, not once per product.
+    // One run for the whole subtree: the option labels are read once, not once per batch.
     const run = newIndexingRun();
-    for (const productId of productIds) {
-      await this.upsertProduct(em, productId, run);
+    const unique = [...new Set(productIds)];
+    for (let i = 0; i < unique.length; i += SYNC_BATCH_SIZE) {
+      await this.syncProducts(em, unique.slice(i, i + SYNC_BATCH_SIZE), run);
     }
     return productIds.length;
   }
 
   /**
-   * Drop a product from every channel index. Called on
-   * `product.archived.v1` and on hard delete.
+   * Drop a product from every channel index — {@link syncProducts} of one id, which deletes it
+   * wherever it is not publishable (archived, deleted, off). Returns the channel codes written.
    */
   async deleteProduct(em: EntityManager, productId: string): Promise<string[]> {
-    const channels = await em.find(SalesChannel, {});
-    const touched: string[] = [];
-    for (const channel of channels) {
-      const indexUid = indexUidFor(channel);
-      const index = await this.ensureIndex(indexUid);
-      const task = await index.deleteDocument(productId);
-      await this.awaitTask(task, `deletion of product ${productId} from ${indexUid}`);
-      touched.push(channel.code);
-    }
-    return touched;
+    return (await this.syncProducts(em, [productId])).channels;
   }
 
   /**
@@ -604,7 +760,7 @@ export class SearchIndexer {
    * reindex — the documents already carry the field. `createdAt` does not: a
    * field that was never written has to be reindexed in.
    */
-  async refreshAttributeSettings(em: EntityManager): Promise<string[]> {
+  async refreshAttributeSettings(em: EntityManager, guard?: SearchIndexWriteGuard): Promise<string[]> {
     const channels = await em.find(SalesChannel, {});
     // Feature 174 — the searchable set is fixed (`texts`, `sku`, `attributes`); which attribute
     // a query searches is the query's `attributesToSearchOn`, so a flipped `isSearchable` on a
@@ -614,6 +770,7 @@ export class SearchIndexer {
     for (const channel of channels) {
       const indexUid = indexUidFor(channel);
       const index = await this.ensureIndex(indexUid);
+      assertLeaseHeld(guard);
       const searchableTask = await index.updateSearchableAttributes(searchable);
       const filterableTask = await index.updateFilterableAttributes(filterable);
       const sortableTask = await index.updateSortableAttributes(sortableAttributesFor(indexLanguagesOf(channel)));
@@ -644,7 +801,7 @@ export class SearchIndexer {
    * reindex the release note asks for. A channel with no index yet is left to
    * its first reindex, which writes every setting.
    */
-  async ensureQuerySettings(em: EntityManager): Promise<string[]> {
+  async ensureQuerySettings(em: EntityManager, guard?: SearchIndexWriteGuard): Promise<string[]> {
     const channels = await em.find(SalesChannel, {});
     const wanted = await this.attributeSettings();
     const run = newIndexingRun();
@@ -671,11 +828,12 @@ export class SearchIndexer {
       // Feature 174 (`contracts/search-index.md` §2) — a pre-174 index has no `texts` in its
       // documents: reindex the channel, which writes every setting with the documents.
       if (pending.reindex) {
-        await this.reindexChannel(em, channel, run);
+        await this.reindexChannel(em, channel, run, guard);
         touched.push(channel.code);
         continue;
       }
       if (pending.filterable) {
+        assertLeaseHeld(guard);
         const task = await index.updateFilterableAttributes(pending.filterable);
         await this.awaitTask(task, `filterable attributes for ${indexUid}`);
         touched.push(channel.code);
@@ -684,7 +842,7 @@ export class SearchIndexer {
     return touched;
   }
 
-  async reindexAllChannels(em: EntityManager): Promise<
+  async reindexAllChannels(em: EntityManager, guard?: SearchIndexWriteGuard): Promise<
     Array<{ channelCode: string; indexUid: string; documentCount: number }>
   > {
     const channels = await em.find(SalesChannel, {});
@@ -692,7 +850,7 @@ export class SearchIndexer {
     // One run for every channel: the option labels are read once, not per channel per language.
     const run = newIndexingRun();
     for (const channel of channels) {
-      const summary = await this.reindexChannel(em, channel, run);
+      const summary = await this.reindexChannel(em, channel, run, guard);
       results.push({
         channelCode: channel.code,
         indexUid: summary.indexUid,

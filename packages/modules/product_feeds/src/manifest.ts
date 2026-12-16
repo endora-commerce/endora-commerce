@@ -267,6 +267,28 @@ export const manifest = defineModuleManifest({
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   /**
+   * `specs/202-product-visibility-rules/` D27 (FR-087; threat model TM-22) — an administrator
+   * whose product visibility is restricted may not create, duplicate or download a product feed,
+   * rotate its token or save its delivery settings. Non-binding: `product_visibility_rules` is
+   * deactivatable and off by default, and `product_feeds` must not become undeactivatable with it
+   * or require it.
+   */
+  nonBindingDependencies: [
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'Product feeds are created, duplicated, rotated, downloaded and delivered as today; no administrator is refused for their product visibility',
+      reason:
+        'Spec 202 (FR-087): a feed file holds every product of its selection with prices, whatever the ' +
+        'administrator may see, so feed create, duplicate, token rotate, both file downloads and the delivery ' +
+        'target update refuse an administrator whose role is mapped to a visibility category or fail-closed. ' +
+        'Presence is probed in front of the port (`index.ts`, the shared `createDegradingAdminProductVisibility` ' +
+        'shell); absent reads as the system scope, so nobody is refused, and a call made while present is never caught.',
+    },
+  ],
+  /**
    * Issue #631 (#86) — the feed form's three state refusals, which were `400
    * VALIDATION_FAILED` with an English `field: message` literal the envelope
    * never replaces. They are this module's first declared codes: the five older

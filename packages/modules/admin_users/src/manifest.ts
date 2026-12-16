@@ -124,6 +124,21 @@ export const manifest = defineModuleManifest({
    */
   nonBindingDependencies: [
     {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent: 'every administrator may start an impersonation as today, and /admin/me carries no restriction',
+      reason:
+        'Spec 202 (FR-099, FR-102; research R-25 decision 3): on the buyer routes an impersonation ' +
+        'acts as the customer, with no administrator line check, so `ImpersonationService` refuses ' +
+        'to start one for an administrator whose role is mapped to a visibility category or ' +
+        'fail-closed, and `GET /admin/me` flags such an administrator for the Admin UI. ' +
+        '`product_visibility_rules` reaches this module transitively, so the edge cannot be a ' +
+        'dependency. Presence is probed in front of the port (`index.ts`, the shared ' +
+        '`createDegradingAdminProductVisibility` shell); absent reads as the system scope, so ' +
+        'nobody is refused, and a call made while present is never caught by the refusal.',
+    },
+    {
       moduleId: 'assets_library',
       name: 'assetReadPort',
       kind: 'degrades-without',

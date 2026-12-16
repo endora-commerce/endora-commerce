@@ -53,6 +53,11 @@ describe('sales channel lifecycle writes are Commands (#2474)', () => {
       new SalesChannelAttributionRegistry(),
       testChannelBridges(),
       transactionBoundCommandBus(() => db.em(), audit, eventBus),
+      undefined,
+      undefined,
+      undefined,
+      // Spec 202 — the system default is not governed, so product orphans may be rebound onto it.
+      { isGoverned: async () => null },
     );
   }
 

@@ -42,6 +42,7 @@ import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { expectHookableCommand, recordingCommandHooks, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { Product } from '../entities/product.entity.js';
+import { NO_PRODUCT_HIDDEN, SYSTEM_PRODUCT_SCOPE } from '../services/admin-product-visibility.js';
 import { CatalogAdminService } from '../services/catalog-admin.service.js';
 import { CatalogBulkUpdateService } from '../services/catalog-bulk-update.service.js';
 import { createCatalogProductCommandPort } from '../services/catalog-command-ports.js';
@@ -104,6 +105,10 @@ describe('catalog lists its hookable actions in its manifest (FR-114)', () => {
       { action: 'product.update', objectType: 'product', phases: ['beforeCommit', 'afterCommit'] },
       { action: 'product.scoped_values.save', objectType: 'product', phases: ['beforeCommit', 'afterCommit'] },
       { action: 'product.scoped_values.import', objectType: 'product', phases: ['beforeCommit', 'afterCommit'] },
+      // `specs/202-product-visibility-rules/` T049 — the other status writers, `beforeCommit` only.
+      { action: 'product.restore', objectType: 'product', phases: ['beforeCommit'] },
+      { action: 'product.bulk_update.undo', objectType: 'bulk_operation', phases: ['beforeCommit'] },
+      { action: 'product.scopes.update', objectType: 'product', phases: ['beforeCommit'] },
     ]);
   });
 });
@@ -176,7 +181,7 @@ describe('product.scoped_values.save (FR-112)', () => {
   };
 
   it('is a Command its ref may be hooked on', () => {
-    const command = scopedValuesSaveCommand({} as ScopedValuesCommandDeps, P1, body, undefined);
+    const command = scopedValuesSaveCommand({} as ScopedValuesCommandDeps, P1, body, undefined, NO_PRODUCT_HIDDEN);
     expectHookableCommand(command, PRODUCT.scopedValuesSave as HookableActionRef<unknown, OutboxData>, {
       result,
       sentinels: [SENTINEL],
@@ -233,7 +238,8 @@ describe('product.scoped_values.import (FR-112)', () => {
     });
     expect(command!.extensions).toEqual({ [HOOK_MODULE]: { a: 1 } });
     expect(command!.outboxData!(answer)).toEqual({ productId: P1, changedFields: ['name'] });
-    expect(command!.hookData!(answer)).toEqual({ productId: P1, scopes: [] });
+    // `products` is `specs/202-product-visibility-rules/` T049's status data, beside this ref's keys.
+    expect(command!.hookData!(answer)).toEqual({ productId: P1, scopes: [], products: [] });
   });
 });
 
@@ -397,7 +403,7 @@ describe('a bulk edit writes product.bulk_update.item, which no hook can attach 
   it('runs one product.bulk_update.item per product and no hookable action; a product.update hook does not run', async () => {
     const recording = recordingCommandHooks();
     const h = harness([{ moduleId: HOOK_MODULE, entries: [recording.on(PRODUCT.update)] }]);
-    const result = await asAdmin(() => h.bulk.bulkUpdate({ productIds: [P1, P2], fields: { visibility: 'logged_in_only' } }));
+    const result = await asAdmin(() => h.bulk.bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: [P1, P2], fields: { visibility: 'logged_in_only' } }));
     expect(result.summary).toMatchObject({ succeeded: 2, failed: 0 });
     expect(h.commands.map((command) => [command.action, command.objectId])).toEqual([
       [PRODUCT_BULK_UPDATE_ITEM_ACTION, P1],
@@ -419,7 +425,7 @@ describe('a bulk edit writes product.bulk_update.item, which no hook can attach 
       const p = payload as unknown as { productId: string; changedFields: string[] };
       announced.push({ productId: p.productId, changedFields: p.changedFields });
     });
-    await asAdmin(() => h.bulk.bulkUpdate({ productIds: [P1], fields: { visibility: 'logged_in_only' } }));
+    await asAdmin(() => h.bulk.bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: [P1], fields: { visibility: 'logged_in_only' } }));
     await asAdmin(() => h.port.update(P2, { visibility: 'logged_in_only' } as never));
 
     const [item, single] = h.commands;

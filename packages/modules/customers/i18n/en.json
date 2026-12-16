@@ -51,6 +51,7 @@
   "detail.action.passwordReset": "Reset password",
   "detail.action.resetMfa": "Reset two-step verification",
   "detail.action.impersonate": "Impersonate",
+  "detail.impersonate.restricted.hint": "Limited product visibility: this role cannot log in as a customer.",
   "detail.action.restore": "Restore",
   "detail.action.delete": "Delete",
   "detail.impersonate.title": "Impersonate {name}?",

@@ -29,4 +29,12 @@ export interface ProductBrowserItem {
    * reads as not archived.
    */
   archivedAt?: string | null | undefined;
+  /**
+   * `specs/202-product-visibility-rules/` (FR-043) — `true` when the admin list answered
+   * `noFixedPrice: true`: the requesting administrator is restricted to a visibility category
+   * and sees the product only because a "≥ 0" condition is met at price 0. Absent otherwise —
+   * for an unrestricted administrator, with the module off, and on a row a host built from a
+   * source that does not carry it. Shown only by a host passing `showNoFixedPriceMarker`.
+   */
+  noFixedPrice?: boolean | undefined;
 }

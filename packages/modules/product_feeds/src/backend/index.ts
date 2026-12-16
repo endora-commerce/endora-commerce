@@ -1,3 +1,4 @@
+import type { FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -6,6 +7,12 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort, deferRequireAdmin, parseEncryptionKeyList } from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import {
+  createDegradingAdminProductVisibility,
+  isRestrictedAdmin,
+  narrowsAdminProducts,
+  type AdminProductVisibilityPort,
+} from '@endora-commerce/contracts';
 import type {
   AdminNotificationRecordPort,
   AssetReadPort,
@@ -96,6 +103,11 @@ export interface ProductFeedsCradle {
   readonly commandBus: CommandBus;
   readonly eventBus: EventBus;
   readonly requireAdmin: RequireAdminFactory;
+  /**
+   * Who the acting admin is, from the production actor. Root-supplied, like the other request
+   * resolvers; read per request (spec 202, FR-087), never resolved at build.
+   */
+  readonly adminContextResolver: (req: FastifyRequest) => { adminUserId: string };
   readonly salesChannelMembershipPort: NonNullable<ProductFeedsModuleOptions['salesChannelMembership']>;
   readonly pricingService: NonNullable<ProductFeedsModuleOptions['pricingService']>;
   readonly taxService: NonNullable<ProductFeedsModuleOptions['taxService']>;
@@ -146,6 +158,15 @@ export interface ProductFeedsCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // `specs/202-product-visibility-rules/` D27 (FR-087; threat model TM-22) — the acting
+  // administrator's product visibility, through the `degrades-without` shell the manifest
+  // declares: the presence probe answers first, so with `product_visibility_rules` absent,
+  // disabled or switched off nobody is restricted and the port is never resolved. A failure while
+  // present is not caught. Read per call: a mapping change applies on the next request.
+  const productVisibility = createDegradingAdminProductVisibility({
+    isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+    port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+  });
   ctx.di.register({
     // Production contributes nothing and uses its shipped taxonomy + real targets.
     productFeedsTestOverrides: ctx
@@ -191,6 +212,21 @@ export function registerModule(ctx: ModuleContext): void {
               process.env['SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS'],
             ),
             requireAdmin: deferRequireAdmin(() => ctx.cradle<ProductFeedsCradle>().requireAdmin),
+            // Spec 202 (FR-087) — resolved per request, after `requireAdmin` admitted an
+            // administrator; neither the resolver nor the port is resolved at build.
+            resolveAdminUserId: (request) =>
+              ctx.cradle<ProductFeedsCradle>().adminContextResolver(request).adminUserId,
+            feedActorRestriction: {
+              isRestricted: (adminUserId) => isRestrictedAdmin(productVisibility, adminUserId),
+              // Spec 202 FR-106 / FR-107 — bound to the scope resolved now; `null` for a scope that
+              // narrows nothing, so the reads are today's. Not caught (TM-22).
+              narrowerFor: async (adminUserId) => {
+                const scope = await productVisibility.scopeFor(adminUserId);
+                if (!narrowsAdminProducts(scope)) return null;
+                return { visible: (ids) => productVisibility.filterVisible(scope, ids) };
+              },
+            },
+            log: ctx.log,
             salesChannelMembership: lazyPort<
               ProductFeedsCradle['salesChannelMembershipPort']
             >(ctx, 'salesChannelMembershipPort'),

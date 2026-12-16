@@ -309,7 +309,8 @@ językiem („Co 4 godziny, w minucie 0”), a najbliższe uruchomienie jest zaw
 
 Publiczny adres URL zawiera losowy token. Karta **Feed link** pokazuje go w całości, gdy tylko feed
 ma ważny token, razem z przyciskiem kopiowania, żebyś mógł skopiować go ponownie przy każdej zmianie
-konfiguracji u dostawcy.
+konfiguracji u dostawcy. Administrator z ograniczoną widocznością produktów widzi tylko jego
+początek (*Ograniczona widoczność produktów* niżej).
 
 Przechowywane są dwie rzeczy: skrót (hash) tokena, który jako jedyny jest porównywany przez publiczny
 endpoint, oraz sam token, zaszyfrowany kluczem `SETTINGS_SECRET_ENCRYPTION_KEY` — tym samym, którego
@@ -388,6 +389,121 @@ błędu**, a nie przy każdym uruchomieniu, więc feed zepsuty od doby nie zape�
 
 Administrator z dostępem tylko do odczytu widzi każdy ekran, a kontrolki zapisu są **widoczne, ale
 nieaktywne** i każda wyjaśnia dlaczego — nigdy nie są ukrywane.
+
+### Ograniczona widoczność produktów
+
+Gdy moduł reguł widoczności produktów (`product_visibility_rules`) jest obecny i włączony,
+administrator, którego rola jest przypisana do kategorii widoczności albo pozostała bez kategorii i
+przez to nie widzi żadnych produktów, jest **ograniczony**. Plik feedu zawiera każdy produkt jego
+wyboru, razem z cenami, niezależnie od kategorii tego administratora, więc odmawia mu się siedmiu
+akcji:
+
+| Akcja | Ścieżka | `details.code` | Komunikat |
+| --- | --- | --- | --- |
+| Utworzenie feedu | `POST /api/v1/admin/product-feeds` | `product_visibility_restricted_product_feed_create` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może tworzyć feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Zduplikowanie feedu | `POST /api/v1/admin/product-feeds/:id/duplicate` | `product_visibility_restricted_product_feed_duplicate` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może duplikować feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Wymiana linku | `POST /api/v1/admin/product-feeds/:id/token/rotate` | `product_visibility_restricted_product_feed_token_rotate` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może zastąpić linku feedu produktowego. Poproś administratora z pełną widocznością produktów.” |
+| Pobranie pliku — opublikowanego pliku lub pliku z generowania | `GET /api/v1/admin/product-feeds/:id/artefact`, `GET /api/v1/admin/product-feeds/:id/runs/:runId/artefact` | `product_visibility_restricted_product_feed_download` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może pobierać plików feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Zapisanie ustawień dostarczania | `PUT /api/v1/admin/product-feeds/:id/delivery` | `product_visibility_restricted_product_feed_delivery_update` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może zapisywać ustawień dostarczania feedu produktowego. Poproś administratora z pełną widocznością produktów.” |
+| Wygenerowanie feedu | `POST /api/v1/admin/product-feeds/:id/generate` | `product_visibility_restricted_product_feed_generate` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może generować feedów produktowych. Poproś administratora z pełną widocznością produktów.” |
+| Zmiana tego, co feed wybiera lub jakie ma ceny | `PATCH /api/v1/admin/product-feeds/:id` ze zmienionym polem wyboru (niżej) | `product_visibility_restricted_product_feed_selection_update` | „Twoja rola ma ograniczoną widoczność produktów, więc nie może zmieniać produktów ani cen, które zawiera feed produktowy. Poproś administratora z pełną widocznością produktów.” |
+
+Generowania i zmiany tego, co feed wybiera lub jakie ma ceny, odmawia się, ponieważ wynik
+generowania — jego liczniki, status, to, czy opublikowało plik, i to, czy nastąpiło dostarczenie —
+mówi administratorowi, który napisał wybór i go uruchomił, czy pasuje do niego produkt, którego nie
+widzi.
+
+**Pola wyboru** edycji to `selectionRule`, `salesChannelId`, `priceListId` (cennik),
+`currencyCode`, `pricePresentation`, `taxCountry`, `languageCode` i `feedTemplateId`: każde decyduje,
+jakie produkty zawiera plik lub jakie ceny niesie (język i szablon także, bo produkt, którego
+wymaganego pola, linku, obrazu lub mapowania kategorii nie da się wypełnić, jest pomijany). Nazwa,
+slug, harmonogram i **Włączony** nie są polami wyboru i ograniczony administrator nadal może je
+zmieniać. Pole liczy się jako zmienione tylko wtedy, gdy jego wartość różni się od zapisanej — waluta
+i kraj podatkowy pisane dowolną wielkością liter, pusty kraj podatkowy jako brak oraz reguła wyboru
+w dowolnej kolejności kluczy to ta sama wartość — więc zapisanie formularza ustawień z samą nową
+nazwą działa. Jedno zmienione pole wyboru powoduje odmowę całej edycji: nic nie jest zapisywane,
+nawet nowa nazwa wysłana razem z nim.
+
+Każda odpowiada `403 FORBIDDEN` z `details` równym dokładnie
+`{ "reason": "product_visibility_restricted", "code": <kod powyżej> }`, więc klient API odróżni ją
+od braku uprawnienia. Komunikat jest tłumaczony (angielski i polski) i nie wymienia żadnej
+kategorii, warunku ani produktu. Nic nie jest tworzone, zmieniane ani zwracane: żaden feed, token,
+publiczny adres URL ani plik, a zapisany link i cel dostarczania pozostają bez zmian.
+
+- Odmowa pada **po sprawdzeniu uprawnienia ścieżki** (`product_feeds:write`) i **przed
+  wyszukaniem feedu lub generowania oraz walidacją treści żądania**, więc odpowiedź jest taka sama
+  niezależnie od tego, czy feed lub generowanie istnieją, a treść, która nie przechodzi walidacji,
+  dostaje odmowę, a nie `400 VALIDATION_FAILED`. Wyjątkiem jest edycja: aby odróżnić zmianę od
+  ponownie wysłanej wartości, odczytuje zapisane pola wyboru feedu, i to tylko wtedy, gdy treść
+  żądania ograniczonego administratora zawiera któreś z nich. Edycja feedu, który nie istnieje,
+  odpowiada `404` jak dotąd. Porównanie jest powtarzane w trakcie zapisu, z feedem w postaci
+  zapisanej w tej chwili (zablokowanym do końca zapisu): jeśli w międzyczasie inny administrator
+  zmienił któreś pole wyboru, ponowne wysłanie starej wartości jest zmianą i dostaje odmowę, a
+  zmiana tamtego administratora zostaje.
+- Jest oceniana według roli administratora w chwili żądania; zmiana przypisania działa od
+  następnego żądania. Każda odmowa jest zapisywana w logu na poziomie `warn` z identyfikatorem
+  administratora i akcją.
+- **Bez odmowy**: edycja nazwy, sluga, harmonogramu lub **Włączony**, usunięcie, unieważnienie
+  linku, generowania, szablony, mapowania kategorii, a z dostarczania odczyt, lista prób, usunięcie
+  celu i **Test połączenia**, który sprawdza połączenie i nie dostarcza żadnych danych produktów.
+  Niektóre z nich odpowiadają ograniczonemu administratorowi inaczej, jak opisano niżej.
+- **Zaplanowane generowania trwają.** Harmonogram feedu działa w zakresie systemowym, niezależnie od
+  tego, kto ostatnio edytował feed; odmawia się tylko własnego *Generuj teraz* administratora.
+  Edycja **szablonu** feedu również nie jest odrzucana, choć zmienia to, jakie produkty pomija każdy
+  feed, który go używa; to otwarta kwestia dla właściciela.
+- **Nic, co istnieje, nie jest wycofywane.** Feedy, linki, zaplanowane generowania i cele
+  dostarczania utworzone, zanim rola została ograniczona, nadal działają, niezależnie od tego, kto
+  je utworzył; cel dostarczania ustawiony wcześniej nadal dostaje plik z każdego generowania.
+  Publiczny adres URL, który administrator uzyskał, zanim jego rola została ograniczona —
+  skopiował go wtedy albo dostał wtedy przy utworzeniu feedu lub wymianie linku — nadal daje się
+  odczytać przez publiczną ścieżkę, która nie sprawdza żadnego administratora. Żadna odpowiedź
+  panelu nie daje mu już działającego linku.
+- **Żadna kontrolka nie jest wyłączana.** Ekrany nadal oferują *Duplikuj*, *Zastąp link*, *Pobierz
+  plik*, *Zapisz ustawienia dostarczania*, *Generuj teraz* oraz edytory wyboru i cennika, a serwer
+  ich odmawia; ekran pokazuje komunikat odmowy. *Pobierz plik* to zwykły link, więc otwiera odmowę
+  jako stronę JSON. Formularz ustawień wysyła pole wyboru tylko wtedy, gdy zostało zmienione.
+- Administratorzy bez ograniczeń, a gdy `product_visibility_rules` jest nieobecny, wyłączony lub
+  przełączony na wyłączony — wszyscy, nie dostają odmowy.
+
+Poza odmowami ograniczony administrator mniej **odczytuje**. Nic z tego nie jest odmową, żadne
+uprawnienie się nie zmienia, a administratorzy bez ograniczeń dostają każdą odpowiedź jak dotąd:
+
+- **Link jest maskowany.** Lista feedów, szczegóły, edycja (`PATCH …/:id`) i unieważnienie linku
+  zwracają `token` feedu z `url` zbudowanym z początku tokena, po którym następuje `…` — postaci,
+  która niczego nie udostępnia — oraz z `urlIsLive: false`: w tym samym kształcie co link wydany,
+  zanim platforma potrafiła go zapisać w sposób odczytywalny. `prefix`, `rotatedAt` i `revokedAt`
+  są takie jak zapisane; unieważniony feed nadal zwraca `url: null`. Karta **Feed link** pokazuje
+  początek bez przycisku kopiowania i tekst napisany dla wcześnie wydanych linków, który każe
+  zastąpić link. Dla ograniczonego administratora ten tekst nie jest trafny, a *Zastąp link* jest
+  odrzucane; na razie jest to akceptowane. Sam link nadal działa dla dostawców, którzy go pobierają,
+  i nic nie jest unieważniane.
+- **Podglądy pokazują tylko produkty, które może widzieć.** Podgląd szablonu
+  (`POST /api/v1/admin/feed-previews/template`) odpowiada na ukryty produkt dokładnie tak jak na
+  identyfikator produktu, który nie istnieje (`404`, „Product not found.”), a na ukryty wariant
+  wskazany identyfikatorem — jak na identyfikator wariantu, który nie istnieje („Product variant not
+  found.”). Bez wskazanego wariantu nigdy nie wybiera ukrytego, a produkt bez widocznego wariantu
+  dostaje odpowiedź „nie znaleziono”. Podgląd wyboru (`POST /api/v1/admin/feed-previews/selection`)
+  liczy w `matchedCount` i pokazuje w próbce tylko widoczne produkty. Generowania feedu i jego plik
+  się nie zmieniają.
+- **Problemy generowania zawierają tylko jego widoczne produkty.** Lista problemów
+  (`GET …/:id/runs/:runId/issues`) i jej eksport CSV (`GET …/issues/export`) zachowują wiersze
+  produktów i wariantów, które administrator może widzieć, oraz wiersze, które nie wskazują
+  produktu. Wiersz ukrytego produktu lub wariantu albo takiego, który już nie istnieje, jest
+  pomijany. Filtry ważności i powodu oraz limit strony dotyczą wierszy, które zostają.
+- **Liczniki generowania są ukrywane.** Liczniki generowania są liczone na całym wyborze feedu, więc
+  odpowiadałyby za produkty, których administrator nie widzi. Dostaje liczniki rozważonych, wysłanych, pominiętych
+  i ostrzeżeń, przepełnienie listy problemów, liczbę pozycji i rozmiar pliku generowania, liczbę
+  opublikowanych pozycji feedu oraz opis generowania, które nie powiodło się z powodu zbyt wielu
+  pominiętych pozycji, jako `null`, a każda taka odpowiedź ma `countsWithheld: true`: lista feedów,
+  szczegóły, edycja i unieważnienie tokena, lista generowań i szczegóły generowania. Ekrany pokazują
+  ukryty licznik jako „—” i mówią dlaczego. Status generowania i to, czy opublikowało plik, są nadal
+  pokazywane. Administratorzy bez ograniczeń widzą liczniki jak dotąd.
+
+Błąd odczytu widoczności administratora kończy żądanie błędem (`5xx`); nigdy nie daje w odpowiedzi
+działającego linku ani niezawężonej listy.
+
+Strona modułu reguł widoczności produktów wymienia każdą powierzchnię panelu, którą zawęża, odrzuca
+lub akceptuje.
 
 ### Ustawienia
 

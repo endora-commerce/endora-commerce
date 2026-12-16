@@ -89,6 +89,24 @@ export const manifest = defineModuleManifest({
     'quote_requests',
     'settings',
   ],
+  // Spec `product-visibility-rules` FR-104 (D19) — the quick order on behalf of a customer reads
+  // the administrator's visibility category, and keeps working without the module that owns it.
+  nonBindingDependencies: [
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        "every administrator's quick-order build and import behave as before: nothing is narrowed or refused",
+      reason:
+        'Spec `product-visibility-rules` (FR-104, D19; FR-037, FR-041; research R-26 decision 2). The ' +
+        'admin build asks the port whether the administrator may put each line in the customer`s ' +
+        'basket or on a new quote request, and the port raises the refusal; the admin import asks ' +
+        'which pasted products and variants the administrator may see. `product_visibility_rules` ' +
+        'is deactivatable and off by default: presence is probed in front of the port (`index.ts`), ' +
+        'absent reads as the system scope, and a call made while present is never caught.',
+    },
+  ],
   // Feature 073 (Constitution XVII) — its own activation control at last.
   // Until T139 this module had no presence of its own: `shopping_lists` mounted
   // its routes, so `shopping_lists.enabled` switched both off together and
