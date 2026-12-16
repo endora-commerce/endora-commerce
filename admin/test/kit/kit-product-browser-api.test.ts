@@ -54,3 +54,31 @@ describe('buildProductBrowserPath — attributeFilters', () => {
     expect(path).not.toContain('a&b');
   });
 });
+
+/**
+ * Review fix round 1 (finding 7) — the exact query string the picker sends, pinned here and in
+ * `backend/test/contract/catalog/products-admin-list-filters.test.ts`, which proves the admin product
+ * list parses it to the same filters. admin-kit is not a dependency the backend suite can import, so
+ * the two suites share the literal: a change to either side reds one of them.
+ */
+describe('buildProductBrowserPath — the string the admin list parses (pinned in the backend suite)', () => {
+  it('several keys, several values, and a key and values that need encoding', () => {
+    expect(
+      buildProductBrowserPath({
+        page: 0,
+        pageSize: 25,
+        status: 'all',
+        type: null,
+        q: '',
+        attributeFilters: { t208qs_brand: ['Acme & Co', 'Zażółć 50%'], t208qs_size: ['L', 'x+y=z/?#'] },
+      }),
+    ).toBe(
+      `${PATH}?page=0&pageSize=25` +
+        '&filter%5Battr.t208qs_brand%5D=Acme+%26+Co&filter%5Battr.t208qs_brand%5D=Za%C5%BC%C3%B3%C5%82%C4%87+50%25' +
+        '&filter%5Battr.t208qs_size%5D=L&filter%5Battr.t208qs_size%5D=x%2By%3Dz%2F%3F%23',
+    );
+    expect(
+      buildProductBrowserPath({ page: 0, pageSize: 25, status: 'all', type: null, q: '', attributeFilters: { 'größe x': ['a b'] } }),
+    ).toBe(`${PATH}?page=0&pageSize=25&filter%5Battr.gr%C3%B6%C3%9Fe+x%5D=a+b`);
+  });
+});

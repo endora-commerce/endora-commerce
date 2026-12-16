@@ -617,5 +617,61 @@ describe('admin products list — category, channel and stock filters (issue #16
         expect(body.counts).toEqual(unfiltered.counts);
       });
     });
+
+    /**
+     * Review fix round 1 (finding 7) — the exact string the picker builds
+     * (`packages/admin-kit/src/components/product-browser/product-browser-api.ts`), pinned literally here
+     * and in `admin/test/kit/kit-product-browser-api.test.ts`: the backend suite cannot import admin-kit.
+     * The list must parse it to the same filters the structured `resolve-ids` body names.
+     */
+    describe('the query string the picker builds', () => {
+      const PICKER_QUERY =
+        'page=0&pageSize=25' +
+        '&filter%5Battr.t208qs_brand%5D=Acme+%26+Co&filter%5Battr.t208qs_brand%5D=Za%C5%BC%C3%B3%C5%82%C4%87+50%25' +
+        '&filter%5Battr.t208qs_size%5D=L&filter%5Battr.t208qs_size%5D=x%2By%3Dz%2F%3F%23';
+      const PICKER_FILTERS: Filters = [
+        { key: 't208qs_brand', values: ['Acme & Co', 'Zażółć 50%'] },
+        { key: 't208qs_size', values: ['L', 'x+y=z/?#'] },
+      ];
+      const PICKER_ODD_KEY_QUERY = 'page=0&pageSize=25&filter%5Battr.gr%C3%B6%C3%9Fe+x%5D=a+b';
+
+      beforeAll(async () => {
+        // Fixed keys, because the string is a literal: created once per database, then reused.
+        for (const key of ['t208qs_brand', 't208qs_size']) {
+          const res = await h.app.inject({
+            method: 'POST',
+            url: '/api/v1/admin/catalog/attributes',
+            ...admin,
+            payload: { key, label: { 'en-US': key }, labelDefault: key, valueType: 'string', isSearchable: false, isFilterable: true, isVariantAxis: false },
+          });
+          expect([201, 409], res.body).toContain(res.statusCode);
+        }
+        p['Q1'] = await seedProduct('Q1', { t208qs_brand: 'Acme & Co', t208qs_size: 'L' });
+        p['Q2'] = await seedProduct('Q2', { t208qs_brand: 'Zażółć 50%', t208qs_size: 'x+y=z/?#' });
+        p['Q3'] = await seedProduct('Q3', { t208qs_brand: 'Acme & Co', t208qs_size: 'M' });
+        p['Q4'] = await seedProduct('Q4', { t208qs_brand: 'Acme + Co', t208qs_size: 'L' });
+        p['Q5'] = await seedProduct('Q5', { t208qs_brand: 'Zażółć 50', t208qs_size: 'x y=z/?#' });
+      });
+
+      it('several keys, several values, and values that need encoding parse to the same filters', async () => {
+        const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/catalog/products?${PICKER_QUERY}&q=${ap}-Q`, ...admin });
+        expect(res.statusCode, res.body).toBe(200);
+        const body = res.json() as ListBody;
+        const want = [p['Q1']!, p['Q2']!].sort();
+        expect(ids(body)).toEqual(want);
+        expect(body.pagination.total).toBe(2);
+        const resolved = await resolveAttr({ attributeFilters: PICKER_FILTERS, q: `${ap}-Q` });
+        expect(resolved.statusCode, resolved.body).toBe(200);
+        expect([...(resolved.json() as { data: { productIds: string[] } }).data.productIds].sort()).toEqual(want);
+      });
+
+      it('a key that needs encoding is decoded: the refusal names it as typed', async () => {
+        const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/catalog/products?${PICKER_ODD_KEY_QUERY}`, ...admin });
+        expect(res.statusCode, res.body).toBe(400);
+        const error = (res.json() as { error: { code: string; details: Array<{ path: string }> } }).error;
+        expect(error.code).toBe(ERROR_CODES.FILTER_NOT_ALLOWED);
+        expect(error.details[0]!.path).toBe('filter[attr.größe x]');
+      });
+    });
   });
 });
