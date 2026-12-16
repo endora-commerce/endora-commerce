@@ -7838,6 +7838,15 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/accessory-suggestions": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/branch-search": {
       "get": {
         "responses": {

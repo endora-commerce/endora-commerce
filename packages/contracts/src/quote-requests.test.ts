@@ -1676,3 +1676,34 @@ describe('208 — the line catalogue (contracts/quote-line-api.md §3, R-7)', ()
     expect(qr.quoteLineCatalogEntrySchema.parse(qr.QUOTE_LINE_CATALOG_NEUTRAL_ENTRY)).toEqual(qr.QUOTE_LINE_CATALOG_NEUTRAL_ENTRY);
   });
 });
+
+describe('208 — accessory suggestions (contracts/quote-line-api.md §4, R-10)', () => {
+  const P = '0E8A3B2C-1111-4222-8333-ABCDEFABCDEF';
+  const A = '0e8a3b2c-6666-4222-8333-abcdefabcdef';
+
+  it('caps a request at 200 product ids', () => {
+    expect(qr.QUOTE_ACCESSORY_SUGGESTIONS_PRODUCTS_MAX).toBe(200);
+  });
+
+  it('the body: 1–200 product ids, lower-cased, strict', () => {
+    const schema = qr.quoteAccessorySuggestionsRequestSchema;
+    expect(schema.parse({ productIds: [P] })).toEqual({ productIds: [P.toLowerCase()] });
+    expect(schema.safeParse({ productIds: [] }).success).toBe(false);
+    expect(schema.safeParse({ productIds: Array.from({ length: 200 }, () => P) }).success).toBe(true);
+    expect(schema.safeParse({ productIds: Array.from({ length: 201 }, () => P) }).success).toBe(false);
+    expect(schema.safeParse({ productIds: ['nope'] }).success).toBe(false);
+    expect(schema.safeParse({ productIds: [P], extra: 1 }).success).toBe(false);
+    expect(schema.safeParse({}).success).toBe(false);
+  });
+
+  it('the reply: each suggestion names the product and who suggested it', () => {
+    const reply = {
+      suggestions: [{ product: { id: A, sku: 'ACC-1', name: 'Cable', slug: 'cable' }, suggestedBy: [P.toLowerCase()] }],
+    };
+    expect(qr.quoteAccessorySuggestionsSchema.parse(reply)).toEqual(reply);
+    expect(qr.quoteAccessorySuggestionsSchema.parse({ suggestions: [] })).toEqual({ suggestions: [] });
+    expect(
+      qr.quoteAccessorySuggestionsSchema.safeParse({ suggestions: [{ product: { id: A, sku: 'x', name: 'y' }, suggestedBy: [] }] }).success,
+    ).toBe(false);
+  });
+});

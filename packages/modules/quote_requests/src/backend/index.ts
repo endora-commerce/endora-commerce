@@ -60,6 +60,7 @@ import type { Redis } from 'ioredis';
 import { defaultValidityDaysFromSetting } from './services/operator-quote-sharing.js';
 import { createLineSettingsReaders, type LineSettingsReaders } from './services/line-settings.js';
 import { createLineCatalog } from './services/line-catalog.js';
+import { createAccessorySuggestions } from './services/accessory-suggestions.js';
 import { createLineSettingsValidator } from './services/line-settings-validator.js';
 import { QuoteRequestReadService } from './services/quote-request-read-port.js';
 import { QuoteRequestCustomFieldCarryReceiver } from './services/quote-request-custom-field-carry-receiver.js';
@@ -527,6 +528,12 @@ export function registerModule(ctx: ModuleContext): void {
               lineAttributeColumns: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.lineAttributeColumns(),
               kindAttribute: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.kindAttribute(),
             },
+          }),
+          // `specs/208-quote-line-editing/` T044/T045 (R-10) — accessory suggestions, through the same
+          // visibility shell: hidden sources are dropped before links are read, hidden targets left out.
+          accessorySuggestions: createAccessorySuggestions({
+            visibility: productVisibility,
+            catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
           }),
           // Feature 157 — the admin list's custom-field filters.
           customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),

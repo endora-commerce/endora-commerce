@@ -19,6 +19,8 @@ import {
   customFieldFiltersQueryParamSchema,
   ERROR_CODES,
   isCustomFieldFilterUnavailableFailure,
+  quoteAccessorySuggestionsRequestSchema,
+  quoteAccessorySuggestionsSchema,
   quoteLineCatalogRequestSchema,
   quoteLineCatalogSchema,
   updateQuoteRequestSavedViewRequestSchema,
@@ -28,6 +30,7 @@ import {
 import { savedViewActor } from './saved-view-actor.js';
 import { RfqAdminService, type AdminContext } from './services/rfq-admin-service.js';
 import type { LineCatalog } from './services/line-catalog.js';
+import type { AccessorySuggestions } from './services/accessory-suggestions.js';
 import type { QuoteRequestListViewService } from './services/quote-request-list-view-service.js';
 import { getResolvedChannel, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -46,6 +49,8 @@ export interface QuoteRequestsAdminDeps {
   statusName: (status: string, language: TranslationLanguage) => Promise<string>;
   /** `specs/208-quote-line-editing/` (R-7) — the line catalogue both line-catalog routes answer from. */
   lineCatalog: LineCatalog;
+  /** `specs/208-quote-line-editing/` (R-10) — the accessory suggestions route's read. */
+  accessorySuggestions: AccessorySuggestions;
 }
 
 /** The list's one query member with a schema: the custom-field filters (feature 157). */
@@ -67,7 +72,7 @@ export async function registerQuoteRequestsAdminRoutes(
   app: FastifyInstance,
   deps: QuoteRequestsAdminDeps,
 ): Promise<void> {
-  const { adminService, requireAdmin, resolveAdminContext, listViewService, statusName, lineCatalog } = deps;
+  const { adminService, requireAdmin, resolveAdminContext, listViewService, statusName, lineCatalog, accessorySuggestions } = deps;
   const guard = requireAdmin('rfqs:handle');
 
   // `specs/157-custom-fields-list-filters/` — the custom fields the list offers as filters.
@@ -180,6 +185,21 @@ export async function registerQuoteRequestsAdminRoutes(
         language: await request.responseLanguage(),
       });
       return { data: quoteLineCatalogSchema.parse(catalog) };
+    },
+  );
+
+  // `specs/208-quote-line-editing/` T044/T045 (R-10; contracts/quote-line-api.md §4; FR-017–019; S2,
+  // S10) — the accessories of a batch of products. Product ids from a body need `catalog:read` beside
+  // `rfqs:handle`; the guards are a `preHandler` array and the body is parsed in the handler, so an
+  // invalid body without the permission answers 403. The operator is the requesting administrator.
+  // Nothing is written.
+  app.post(
+    '/api/v1/admin/quote-requests/accessory-suggestions',
+    { preHandler: [guard, requireAdmin('catalog:read')] },
+    async (request) => {
+      const operator = RfqAdminService.operatorOf(await resolveAdminContext(request));
+      const body = quoteAccessorySuggestionsRequestSchema.parse(request.body);
+      return { data: quoteAccessorySuggestionsSchema.parse(await accessorySuggestions.suggest(operator, body.productIds)) };
     },
   );
 

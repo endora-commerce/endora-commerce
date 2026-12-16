@@ -676,6 +676,11 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
   - The service takes `operator: AdminLineCheckOperator` as its required first argument, calls `visibleLines`
     before any product, variant or gallery read, and passes on only the ids that visible lines name.
   - One shared constant is the neutral entry for hidden, unknown, deleted and archived.
+
+  *Built (recorded at stage 4):* attributes are read with **one** `catalogAttributeReadPort.listAll()` per
+  request and looked up through a `Map`; research R-7 named `getByIdOrKey` / `optionLabelIndex`, but
+  `getByIdOrKey` calls `listAll()` itself, so one call serves every column, the kind attribute and their option
+  labels.
 - [x] T041 [PG] [US2] Failing contract tests `CTT/quote_requests/line-catalog.test.ts`.
 
   **Setting the two settings.** They are `hidden`, so the generic settings routes answer 404. Create the
@@ -723,7 +728,7 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
 
 ### Phase 18 — Accessory suggestions (US4; FR-017–019). Needs phase 17 and C1 phase 13.
 
-- [ ] T043 [PG] [US4] First, failing contract tests and then the schemas `quoteAccessorySuggestions*` in
+- [x] T043 [PG] [US4] First, failing contract tests and then the schemas `quoteAccessorySuggestions*` in
   `CT/quote-requests.ts` (`contracts/quote-line-api.md` §4; moved out of PR 1). Then failing tests
   `CTT/quote_requests/accessory-suggestions.test.ts`:
   - two products sharing an accessory → it is listed once, with both in `suggestedBy`, ordered by the
@@ -739,9 +744,9 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
   - an invalid body and no `catalog:read` → 403 (S10).
 
   (The restricted-admin line-catalogue cases moved to T041.)
-- [ ] T044 [US4] Implement `QR/src/backend/services/accessory-suggestions.ts` and the route
+- [x] T044 [US4] Implement `QR/src/backend/services/accessory-suggestions.ts` and the route
   `POST /api/v1/admin/quote-requests/accessory-suggestions`.
-- [ ] T045 [US4] Apply `QR/src/backend/services/admin-product-visibility.ts` in two places:
+- [x] T045 [US4] Apply `QR/src/backend/services/admin-product-visibility.ts` in two places:
   - suggestion targets are filtered;
   - hidden **source** ids are dropped from the request before links are read (S2).
 
@@ -766,6 +771,11 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
   `quote_requests` depends on `catalog`.) While the two settings are `hidden` this admin test would pass
   for the wrong reason, so it is written with the un-hide, in H1 (T067/T068). The line-catalogue route
   cases of this task land with phase 17.
+
+  *Status (stage 4):* the row 4 cases are done — `208 — the accessory suggestions route is absent while off,
+  and restored after` (both axes) and `208 — accessory links stay editable in the catalogue while
+  quote_requests is off` (both axes), in `IT/quote_requests/off-state.test.ts`. The settings and validator and
+  the stored-data cases remain open with H1, so the box stays unticked.
 
   *Status:* the row 3 (line-catalogue) cases are done — `208 — both line-catalogue routes are absent while
   off, and restored after` in `IT/quote_requests/off-state.test.ts`, both axes, with phase 17. The

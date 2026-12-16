@@ -333,7 +333,10 @@ hook data, webhook or event carries lines (measured: hook data has `itemCount` o
 - A new service `QR/backend/services/line-catalog.ts` batches:
   - `catalogProductReadPort.findByIds`;
   - `listVariantsByProductIds`;
-  - `catalogAttributeReadPort.getByIdOrKey` / `optionLabelIndex`;
+  - `catalogAttributeReadPort.listAll()`, **once** per request, looked up through a `Map` (as built, stage 3).
+    This line used to name `getByIdOrKey` / `optionLabelIndex`: `getByIdOrKey` calls `listAll()` itself, so
+    one `listAll()` serves every column and the kind attribute with one read, and the option labels come off
+    the same views;
   - a new gallery port method `CatalogGalleryPort.primaryImageUrls(productIds, channelId, languageCode?)`,
     which wraps the existing `resolvePrimaryAssetUrls` chain thumbnail → base_image → first → legacy
     (`CAT/backend/services/primary-asset-url.ts` L62).
@@ -495,9 +498,13 @@ primitive, do not fork it). The cap stays `ADMIN_PRODUCT_SELECTION_MAX = 200`.
   body `{ productIds: uuid[] (1–200) }`. Reply
   `{ suggestions: [{ product: { id, sku, name, slug, status }, suggestedBy: productId[] }] }`, each
   accessory once, in the order of the first suggesting product then link position.
+- The reply's `product` is `{ id, sku, name, slug }` as `contracts/quote-line-api.md` §4 states (built, stage
+  4); the `status` in the shape above is not sent, since only `active` products are suggested.
 - Read through `listAccessoryLinksBySourceIds` + `findByIds`. Kept only when:
   - the target is `active`, not archived, not deleted;
-  - it is visible to the requesting admin, through `QR/backend/services/admin-product-visibility.ts` (T045).
+  - it is visible to the requesting admin, through `QR/backend/services/admin-product-visibility.ts` (T045):
+    `visibleLines` with no variant, the live check the write side's refusal is built on, for the requested
+    sources (before links are read) and for the targets.
 - Nothing is written. The admin `AccessorySuggestions` panel (`QR/admin/lines/AccessorySuggestions.tsx`):
   - shows "already on the quote" markers computed client-side from the current lines;
   - adds a chosen accessory with a quantity (default 1) after the line of the first suggesting product,

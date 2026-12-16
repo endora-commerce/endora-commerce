@@ -141,6 +141,15 @@ export const quoteLineCatalogSchema = z.object({
   without permission is 403, not 400. The GET loads the quote through `findVisibleForAdmin` before any
   catalogue read (S10).
 - Module off → 404/503 as every module route (`defineModuleRoutes`).
+- **Bound (stage 4).** The POST takes at most `QUOTE_LINE_CATALOG_LINES_MAX` (200) lines. The GET has no cap of
+  its own: it answers every line the quote holds, which is at most `REQUEST_LINE_ITEMS_MAX` (200) through any
+  write route, but may be more for rows written otherwise. Its cost does not grow in calls with the line count:
+  one `visibleLines` (one `checkLines` for a restricted admin), one `listAll`, one `findByIds`, one
+  `listVariantsByProductIds` and one `primaryImageUrls` per request, each with every id in one batch, so no
+  chunking is done. Measured at 251 lines (`CTT/quote_requests/line-catalog-many-lines.test.ts`): every line is
+  answered, and the port calls equal those of a one-line quote for a platform and a restricted administrator.
+  The service makes one `catalogAttributeReadPort.listAll()` call (not `getByIdOrKey`, which calls `listAll()`
+  itself, R-7).
 
 ## 4. Accessory suggestions (R-10)
 
@@ -158,3 +167,9 @@ POST /api/v1/admin/quote-requests/accessory-suggestions        guard rfqs:handle
   left out. Hidden **source** ids are dropped before links are read, so they yield nothing (Q-13, S2).
   An empty list is the "no suggestion" case.
 - Nothing is written, nothing is audited, and the route is not rate-limited beyond the admin default.
+- Guards are a `preHandler` array (`rfqs:handle`, then `catalog:read`), so an invalid body without permission is
+  403, not 400. The operator is the requesting administrator (`RfqAdminService.operatorOf`); a visibility read
+  that fails while `product_visibility_rules` is on answers 5xx; with that module off nothing is narrowed.
+- Visibility is `visibleLines` with `variantId: null`, once for the requested ids and once for the remaining
+  targets: at most four port calls per request (two visibility reads, `listAccessoryLinksBySourceIds`,
+  `findByIds`), whatever the batch. `name` is the product's Global name.

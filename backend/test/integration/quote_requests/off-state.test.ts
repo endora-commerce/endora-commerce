@@ -14,7 +14,7 @@ import {
   QuoteRequestOrgPolicy,
 } from '../../helpers/package-entities.js';
 import { QUOTE_REQUESTS_SETTING_CODES } from '../../../../packages/modules/quote_requests/src/manifest.js';
-import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import { SEED_PRODUCT_101_ID, SEED_PRODUCT_103_ID } from '../../helpers/seed-catalog.js';
 import {
   CUSTOMER_COOKIES,
   TEST_CUSTOMER_ID,
@@ -177,6 +177,54 @@ describe('quote_requests off-state, from a package (Constitution XVII)', () => {
         },
       ],
     });
+  });
+
+  /**
+   * `specs/208-quote-line-editing/` T046 (row 4; FR-031) — the accessory suggestions route answers as
+   * every module route does while `quote_requests` is off, on both axes, and is restored after.
+   */
+  it('208 — the accessory suggestions route is absent while off, and restored after', async () => {
+    await expectModuleAbsent(h, 'quote_requests', {
+      routes: [
+        {
+          method: 'POST',
+          url: '/api/v1/admin/quote-requests/accessory-suggestions',
+          cookies: admin,
+          payload: { productIds: [SEED_PRODUCT_101_ID] },
+        },
+      ],
+    });
+  });
+
+  /**
+   * `specs/208-quote-line-editing/` T046 (row 4; FR-031 edge case) — the catalogue's accessory links are
+   * `catalog`'s, so they stay readable and editable while `quote_requests` is off, on either axis.
+   */
+  it('208 — accessory links stay editable in the catalogue while quote_requests is off', async () => {
+    for (const axis of ['deactivated', 'platform-unavailable'] as const) {
+      await withModuleOff('quote_requests', axis, async () => {
+        const created = await h.app.inject({
+          method: 'POST',
+          url: `/api/v1/admin/catalog/products/${SEED_PRODUCT_101_ID}/links`,
+          cookies: admin,
+          payload: { links: [{ targetProductId: SEED_PRODUCT_103_ID, kind: 'accessory' }] },
+        });
+        expect(created.statusCode, `${axis}: ${created.body}`).toBe(201);
+        const linkId = (created.json() as { data: Array<{ id: string }> }).data[0]!.id;
+        const listed = await h.app.inject({
+          method: 'GET',
+          url: `/api/v1/admin/catalog/products/${SEED_PRODUCT_101_ID}/links?kind=accessory`,
+          cookies: admin,
+        });
+        expect((listed.json() as { data: Array<{ id: string }> }).data.map((l) => l.id)).toContain(linkId);
+        const removed = await h.app.inject({
+          method: 'DELETE',
+          url: `/api/v1/admin/catalog/products/${SEED_PRODUCT_101_ID}/links/${linkId}`,
+          cookies: admin,
+        });
+        expect(removed.statusCode, axis).toBe(204);
+      });
+    }
   });
 
   /**

@@ -2394,3 +2394,40 @@ export type QuoteLineCatalog = z.infer<typeof quoteLineCatalogSchema>;
 export function quoteLineCatalogKey(productId: string, variantId: string | null | undefined): string {
   return `${productId}:${variantId ?? '-'}`;
 }
+
+// ---------------------------------------------------------------------------
+// Spec 208 — accessory suggestions (contracts/quote-line-api.md §4, research R-10)
+// ---------------------------------------------------------------------------
+
+/** The most product ids `POST /api/v1/admin/quote-requests/accessory-suggestions` takes in one request. */
+export const QUOTE_ACCESSORY_SUGGESTIONS_PRODUCTS_MAX = 200;
+
+/**
+ * `POST /api/v1/admin/quote-requests/accessory-suggestions` (`rfqs:handle` and `catalog:read`) — the
+ * products whose accessories to suggest, typically the batch just added to a quote. Ids are lower-cased
+ * at parse. Nothing is written.
+ */
+export const quoteAccessorySuggestionsRequestSchema = z
+  .object({
+    productIds: z.array(canonicalUuidSchema).min(1).max(QUOTE_ACCESSORY_SUGGESTIONS_PRODUCTS_MAX),
+  })
+  .strict();
+export type QuoteAccessorySuggestionsRequest = z.infer<typeof quoteAccessorySuggestionsRequestSchema>;
+
+/**
+ * The reply: each accessory once, ordered by its first suggesting product's index in `productIds`, then
+ * by link position. Accessories that are inactive, archived, deleted or hidden from the administrator are
+ * left out, and a hidden source product suggests nothing. One level only: an accessory's own accessories
+ * are not listed. An empty list is the "no suggestion" case.
+ */
+export const quoteAccessorySuggestionsSchema = z.object({
+  suggestions: z.array(
+    z.object({
+      /** The accessory, with its Global name. */
+      product: z.object({ id: uuidSchema, sku: z.string(), name: z.string(), slug: z.string() }),
+      /** The requested products that link to it, in request order. */
+      suggestedBy: z.array(uuidSchema).min(1),
+    }),
+  ),
+});
+export type QuoteAccessorySuggestions = z.infer<typeof quoteAccessorySuggestionsSchema>;
