@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CUSTOMER_ITEM_KEYS, customerEventPayload, customerEventsOf, pickKeys } from './customer-projection.js';
+import { CUSTOMER_ITEM_KEYS, customerChainEvents, customerEventPayload, customerEventsOf, pickKeys } from './customer-projection.js';
 import { customerSeparators } from './quote-separators.js';
 
 /** Feature 153 (owner answer Q4) — a quote PDF's delivery is the administrators' record, never the customer's. */
@@ -146,5 +146,61 @@ describe('213 — related-quote ids in a customer payload (FR-023, research R-04
       type: 'created',
       sourceRfqId: SOURCE.toUpperCase(),
     });
+  });
+});
+
+describe('213 — the chain in the customer history (FR-021, FR-022, FR-058; T013)', () => {
+  const A = { id: '00000000-0000-4000-8000-0000000000b1', businessId: 'Q-A', status: 'Superseded' as const };
+  const B = { id: '00000000-0000-4000-8000-0000000000b2', businessId: 'Q-B', status: 'Pending' as const };
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 16, 10, minute)).toISOString();
+  const ev = (id: string, eventType: string, minute: number, payload: Record<string, unknown> = { type: eventType }) => ({
+    reply: { id, eventType, actorCustomerAccountId: null, actorRoleLabel: null, payload: { type: eventType }, revisionId: null, createdAt: at(minute) },
+    stored: payload,
+  });
+
+  it('the first entry the customer sees of B names A, when A is readable', () => {
+    const events = [ev('00000000-0000-4000-8000-0000000000e1', 'shared', 5), ev('00000000-0000-4000-8000-0000000000e2', 'modified', 6)];
+    const out = customerChainEvents(events, { base: A, derived: [], readable: new Map([[A.id, A]]), firstVisibleAt: new Date(at(5)) });
+    expect(out.map((event) => event.relatedQuote ?? null)).toEqual([A, null]);
+    const silent = customerChainEvents(events, { base: null, derived: [], readable: new Map(), firstVisibleAt: new Date(at(5)) });
+    expect(JSON.stringify(silent)).not.toContain(A.id);
+  });
+
+  it('projects B on A, dated at its share, after A’s own first visible moment (A shared after B)', () => {
+    const events = [ev('00000000-0000-4000-8000-0000000000e3', 'shared', 30)];
+    const out = customerChainEvents(events, {
+      base: null,
+      derived: [{ quote: B, visibleAt: new Date(at(10)) }],
+      readable: new Map([[B.id, B]]),
+      firstVisibleAt: new Date(at(30)),
+    });
+    expect(out.map((event) => [event.eventType, event.createdAt])).toEqual([
+      ['shared', at(30)],
+      ['derived-quote-created', at(30)],
+    ]);
+    expect(out[1]).toMatchObject({ id: B.id, relatedQuote: B, payload: { type: 'derived-quote-created' }, revisionId: null });
+  });
+
+  it('leaves the projected entry out when A’s closure names the same B, and the closure names B', () => {
+    const events = [
+      ev('00000000-0000-4000-8000-0000000000e4', 'created', 1),
+      ev('00000000-0000-4000-8000-0000000000e5', 'superseded', 20, { type: 'superseded', supersededByRfqId: B.id }),
+    ];
+    const out = customerChainEvents(events, {
+      base: null,
+      derived: [{ quote: B, visibleAt: new Date(at(20)) }],
+      readable: new Map([[B.id, B]]),
+      firstVisibleAt: new Date(at(1)),
+    });
+    expect(out.map((event) => event.eventType)).toEqual(['created', 'superseded']);
+    expect(out[1]!.relatedQuote).toEqual(B);
+    expect(out[1]!.payload).toEqual({ type: 'superseded' });
+  });
+
+  it('a closure whose B the customer may not open still says the quote was replaced, with no link', () => {
+    const events = [ev('00000000-0000-4000-8000-0000000000e6', 'superseded', 20, { type: 'superseded', supersededByRfqId: B.id })];
+    const out = customerChainEvents(events, { base: null, derived: [], readable: new Map(), firstVisibleAt: new Date(at(1)) });
+    expect(out).toEqual([{ ...events[0]!.reply, relatedQuote: null }]);
+    expect(JSON.stringify(out)).not.toContain(B.id);
   });
 });

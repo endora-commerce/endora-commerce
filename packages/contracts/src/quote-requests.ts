@@ -217,6 +217,12 @@ export const rfqEventTypeSchema = z.enum([
   // and never a fill.
   'parties-changed',
   'parties-filled',
+  // `specs/213-quote-base-document/` (data-model §3) — the share of a quote derived from this
+  // one closed it (`Superseded`). A customer reply never carries the derived quote's id.
+  'superseded',
+  // `specs/213-quote-base-document/` (customer-api.md §2) — customer replies only: a quote was
+  // created based on this one. Projected at read time, never stored; its id is the derived quote's.
+  'derived-quote-created',
 ]);
 export type RfqEventType = z.infer<typeof rfqEventTypeSchema>;
 
@@ -229,6 +235,12 @@ export const quoteRequestEventSchema = z.object({
   actorRoleLabel: z.string().nullable(),
   payload: z.record(z.string(), z.unknown()),
   revisionId: uuidSchema.nullable(),
+  /**
+   * `specs/213-quote-base-document/` (customer-api.md §2) — **customer replies**: the other quote
+   * of the chain this event names, resolved for this reader (`null` = not readable). Absent on an
+   * event that names none.
+   */
+  relatedQuote: relatedQuoteSchema.nullable().optional(),
   createdAt: isoDateTimeSchema,
 });
 export type QuoteRequestEvent = z.infer<typeof quoteRequestEventSchema>;
@@ -415,6 +427,11 @@ export const quoteRequestHistoryEntryKindSchema = z.enum([
   // was filled.
   'parties_changed',
   'parties_filled',
+  // `specs/213-quote-base-document/` (FR-013, FR-058) — a quote was created based on this one
+  // (projected at read time from the derived quote's row, never stored), and this quote was
+  // closed by the share of one derived from it.
+  'derived_quote_created',
+  'superseded',
 ]);
 export type QuoteRequestHistoryEntryKind = z.infer<typeof quoteRequestHistoryEntryKindSchema>;
 
@@ -494,8 +511,18 @@ export const quoteRequestHistoryEntrySchema = z.object({
   reason: z.string().nullable(),
   /** `modified` entries only; `[]` = a modification that changed nothing listable. */
   changes: z.array(quoteRequestHistoryChangeSchema).nullable(),
-  /** Resubmission source. */
+  /**
+   * Resubmission source. `specs/213-quote-base-document/` (admin-api.md §6) — `null` when the
+   * reader may not open that quote.
+   */
   relatedQuoteRequestId: uuidSchema.nullable(),
+  /**
+   * `specs/213-quote-base-document/` (admin-api.md §6) — the other quote of the chain this entry
+   * names, as the reader may see it: the base on a `created`, `created_by_admin`, `submitted` or
+   * `resubmitted` entry, the derived quote on `derived_quote_created` and `superseded`. `null` when
+   * the reader may not open it; absent on an older backend.
+   */
+  relatedQuote: relatedQuoteSchema.nullable().optional(),
   /** `specs/199-quote-request-parties/` T036 — `parties_changed` / `parties_filled` entries only. */
   parties: z.array(quoteRequestHistoryPartyChangeSchema).optional(),
   /** Completion. */

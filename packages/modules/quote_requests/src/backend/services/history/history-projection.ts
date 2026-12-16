@@ -27,6 +27,7 @@ import {
   type QuoteRequestHistoryEntry,
   type QuoteRequestHistoryEntryKind,
   type QuoteRequestHistoryPartyChange,
+  type RelatedQuote,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import type { QuoteRequestEventType } from '../../entities/quote-request-event.entity.js';
@@ -78,6 +79,32 @@ export interface HistoryDirectory {
    */
   parties?: ReadonlyMap<string, string>;
 }
+
+/**
+ * `specs/213-quote-base-document/` (FR-013, FR-014, research R-04) — the chain as the reader may
+ * see it, from `base-quote-chain.ts`. Nothing here decides visibility: a quote the reader may not
+ * open is simply not handed in.
+ */
+export interface HistoryChainInput {
+  /** The quote this one is based on, when the reader may open it. */
+  readonly base: RelatedQuote | null;
+  /** The readable quotes based on this one: each becomes a projected `derived_quote_created` entry. */
+  readonly derived: ReadonlyArray<{
+    readonly quote: RelatedQuote;
+    readonly createdAt: Date;
+    readonly actorAdminUserId: string | null;
+    readonly actorCustomerAccountId: string | null;
+  }>;
+  /** Every related quote the reader may open, by id. */
+  readonly readable: ReadonlyMap<string, RelatedQuote>;
+  /** The oldest moment of a truncated window; a projected entry before it is left out. `null` = all. */
+  readonly windowStart: Date | null;
+}
+
+const NO_CHAIN: HistoryChainInput = { base: null, derived: [], readable: new Map(), windowStart: null };
+
+/** The entries whose `relatedQuote` is the base: the creation of this quote, in its every form. */
+const CREATION_KINDS: ReadonlySet<QuoteRequestHistoryEntryKind> = new Set(['created', 'created_by_admin', 'submitted', 'resubmitted']);
 
 // ---------------------------------------------------------------------------
 // Directories — the explicit mappers (T9)
@@ -178,6 +205,7 @@ export function projectHistory(
   revisions: readonly HistoryRevisionInput[],
   directory: HistoryDirectory,
   deliveries: ReadonlyMap<string, readonly QuoteRequestDelivery[]> = new Map(),
+  chain: HistoryChainInput = NO_CHAIN,
 ): QuoteRequestHistoryEntry[] {
   const ordered = events
     .map((event, index) => ({ event, index }))
@@ -200,10 +228,55 @@ export function projectHistory(
     const group = pairKind !== null ? [first, next!] : [first];
     if (pairKind !== null) index += 1;
     entries.push(
-      toEntry(group, pairKind ?? singleKind(first), { revisionById, revisionByNumber, directory, deliveries }),
+      toEntry(group, pairKind ?? singleKind(first), { revisionById, revisionByNumber, directory, deliveries, chain }),
     );
   }
-  return entries;
+  return mergeProjected(entries, chain, directory);
+}
+
+/**
+ * `specs/213-quote-base-document/` (FR-013, research R-04) — "quote B created based on this quote",
+ * one per readable derived quote, computed from B's row (its creator and creation moment) and
+ * merged in time order; an entry before a truncated window's start stays out with the events it
+ * would sit among. The entry's ids are B's own: there is no stored event behind it.
+ */
+function mergeProjected(
+  entries: QuoteRequestHistoryEntry[],
+  chain: HistoryChainInput,
+  directory: HistoryDirectory,
+): QuoteRequestHistoryEntry[] {
+  const projected = chain.derived
+    .filter((derived) => chain.windowStart === null || derived.createdAt.getTime() >= chain.windowStart.getTime())
+    .map(
+      (derived): QuoteRequestHistoryEntry => ({
+        id: derived.quote.id,
+        eventIds: [derived.quote.id],
+        kind: 'derived_quote_created',
+        occurredAt: derived.createdAt.toISOString(),
+        actor: actorOf(
+          {
+            actorAdminUserId: derived.actorAdminUserId,
+            actorCustomerAccountId: derived.actorAdminUserId ? null : derived.actorCustomerAccountId,
+            actorRoleLabel: null,
+          },
+          directory,
+        ),
+        revisionNumber: null,
+        note: null,
+        reason: null,
+        changes: null,
+        relatedQuoteRequestId: null,
+        orderId: null,
+        delivery: null,
+        customFieldCarry: null,
+        relatedQuote: derived.quote,
+      }),
+    );
+  if (projected.length === 0) return entries;
+  // Stable: an event entry stays before a projected one of the same moment.
+  return [...entries.map((entry, index) => ({ entry, index })), ...projected.map((entry, index) => ({ entry, index: entries.length + index }))]
+    .sort((a, b) => Date.parse(a.entry.occurredAt) - Date.parse(b.entry.occurredAt) || a.index - b.index)
+    .map(({ entry }) => entry);
 }
 
 interface ProjectionContext {
@@ -211,6 +284,7 @@ interface ProjectionContext {
   revisionByNumber: ReadonlyMap<number, HistoryRevisionInput>;
   directory: HistoryDirectory;
   deliveries: ReadonlyMap<string, readonly QuoteRequestDelivery[]>;
+  chain: HistoryChainInput;
 }
 
 /** Research R8's pairing table; `null` = the two do not merge. */
@@ -269,6 +343,9 @@ function singleKind(event: HistoryEventInput): QuoteRequestHistoryEntryKind {
       return 'parties_changed';
     case 'parties-filled':
       return 'parties_filled';
+    // `specs/213-quote-base-document/` (FR-058) — closed by the share of a derived quote.
+    case 'superseded':
+      return 'superseded';
   }
 }
 
@@ -290,16 +367,28 @@ function toEntry(
     reason:
       kind === 'canceled' || kind === 'rejected_by_customer' ? firstString(group, 'reason') : null,
     changes: kind === 'modified' ? changesOf(first, ctx) : null,
+    // `specs/213-quote-base-document/` (admin-api.md §6) — the source's id only when readable.
     relatedQuoteRequestId:
       kind === 'resubmitted' || kind === 'created' || kind === 'submitted'
-        ? firstUuid(group, 'sourceRfqId')
+        ? readableId(firstUuid(group, 'sourceRfqId'), ctx.chain)
         : null,
     orderId: kind === 'completed' ? firstUuid(group, 'orderId') : null,
     delivery: kind === 'pdf_sent' ? deliveryOf(first) : null,
     customFieldCarry: kind === 'custom_field_carry_skipped' ? customFieldCarryOf(first) : null,
     ...(kind === 'parties_changed' || kind === 'parties_filled' ? { parties: partyChangesOf(first, ctx.directory) } : {}),
     ...(deliveries.length > 0 ? { deliveries } : {}),
+    ...(CREATION_KINDS.has(kind) ? { relatedQuote: ctx.chain.base } : {}),
+    ...(kind === 'superseded' ? { relatedQuote: readableQuote(firstUuid(group, 'supersededByRfqId'), ctx.chain) } : {}),
   };
+}
+
+/** `id` when the reader may open that quote, else `null`. */
+function readableId(id: string | null, chain: HistoryChainInput): string | null {
+  return readableQuote(id, chain)?.id === undefined ? null : id;
+}
+
+function readableQuote(id: string | null, chain: HistoryChainInput): RelatedQuote | null {
+  return id === null ? null : (chain.readable.get(id.toLowerCase()) ?? null);
 }
 
 const PARTIES = ['contact', 'branch', 'payer'] as const;
@@ -397,7 +486,10 @@ function deliveryOf(event: HistoryEventInput): NonNullable<QuoteRequestHistoryEn
 }
 
 /** H2 — the acting party, never the requester. */
-function actorOf(event: HistoryEventInput, directory: HistoryDirectory): QuoteRequestHistoryActor {
+function actorOf(
+  event: Pick<HistoryEventInput, 'actorAdminUserId' | 'actorCustomerAccountId' | 'actorRoleLabel'>,
+  directory: HistoryDirectory,
+): QuoteRequestHistoryActor {
   const recordedRole = event.actorRoleLabel ?? null;
   if (event.actorAdminUserId) {
     return {

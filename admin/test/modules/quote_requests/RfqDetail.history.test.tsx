@@ -207,6 +207,9 @@ const FULL: QuoteRequestHistory = {
     // detail lines are T036's).
     entry('parties_changed', REP),
     entry('parties_filled', REP),
+    // `specs/213-quote-base-document/` T012 — the projected derivation and the closure.
+    entry('derived_quote_created', REP),
+    entry('superseded', REP),
     // Feature 153 (owner answer Q4) — the quote PDF e-mailed.
     entry('pdf_sent', REP, {
       delivery: { recipients: ['buyer@example.com', 'two@example.com'], templateName: 'With discounts', language: 'pl-PL', message: XSS },

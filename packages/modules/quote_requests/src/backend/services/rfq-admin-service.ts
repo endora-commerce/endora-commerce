@@ -63,7 +63,7 @@ import { rfqAudience, type RfqEventBus, type RfqEvents } from './rfq-service.js'
 import type { RfqEventService } from './rfq-event-service.js';
 import type { RfqRevisionService } from './rfq-revision-service.js';
 import type { RfqNotificationService } from './rfq-notification-service.js';
-import type { QuoteReader } from './base-quote-chain.js';
+import { readQuoteChainWith, relatedQuoteIdsOf, toRelatedQuote, type QuoteReader } from './base-quote-chain.js';
 import { adminCanSeeOrganization, adminOrganizationReach } from './admin-org-visibility.js';
 import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
@@ -657,11 +657,23 @@ export class RfqAdminService {
 
     const deliveries = await this.#historyDeliveries(em, rfq.id, events.map((event) => event.id));
 
+    // `specs/213-quote-base-document/` T012 (FR-013, FR-014) — the chain as this administrator may
+    // see it: a related quote out of reach adds no entry and is named by no entry or payload.
+    const chain = await readQuoteChainWith(em, this.adminReader(ctx), rfq, relatedQuoteIdsOf(events));
+    const derived = chain.derivedRows.map((row) => ({
+      quote: toRelatedQuote(row),
+      createdAt: row.createdAt,
+      actorAdminUserId: row.createdByAdminUserId ?? null,
+      actorCustomerAccountId: row.createdByAdminUserId ? null : row.customerAccountId,
+    }));
+
     const adminIds = unique([
+      ...derived.map((entry) => entry.actorAdminUserId),
       ...events.map((event) => event.actorAdminUserId),
       ...deliveries.filter((d) => d.recipientKind === 'admin').map((d) => d.recipientId),
     ]);
     const customerIds = unique([
+      ...derived.map((entry) => entry.actorCustomerAccountId),
       ...events.filter((event) => !event.actorAdminUserId).map((event) => event.actorCustomerAccountId),
       ...deliveries.filter((d) => d.recipientKind === 'customer').map((d) => d.recipientId),
     ]);
@@ -713,6 +725,12 @@ export class RfqAdminService {
           parties: partyNames,
         },
         deliveriesByEvent(deliveries, { admins: adminDirectory, customers: customerDirectory }),
+        {
+          base: chain.baseQuote,
+          derived,
+          readable: chain.readable,
+          windowStart: truncated ? (events[0]?.createdAt ?? null) : null,
+        },
       ),
       truncated,
     };

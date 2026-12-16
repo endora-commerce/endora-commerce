@@ -2119,6 +2119,8 @@
   "rfq.detail.history.entry.shared": "Shared with the customer",
   "rfq.detail.history.entry.parties_changed": "Payer, buyer or contact changed",
   "rfq.detail.history.entry.parties_filled": "Payer set",
+  "rfq.detail.history.entry.derived_quote_created": "New quote created based on this quote",
+  "rfq.detail.history.entry.superseded": "Superseded by a newer quote",
   "rfq.detail.history.pdfSent.recipients": "To: {recipients}",
   "rfq.detail.history.pdfSent.template": "Template: {name}",
   "rfq.detail.history.pdfSent.builtIn": "Template: built-in layout",

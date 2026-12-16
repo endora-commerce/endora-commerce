@@ -121,13 +121,13 @@ phase. Phase 12 starts after both.
   `baseQuoteOnShare` is `null` and the four id keys of admin-api §5 are dropped from `events[].payload`. Extend
   `CTT/quote_requests/quote-request-response-schema.contract.test.ts` [PG]. (FR-011, FR-012, FR-014, FR-021, FR-022,
   FR-041)
-- [ ] T012 [Q] Admin history, tests first in `history-projection.test.ts`, and in `CT/quote-requests.test.ts`, which
+- [x] T012 [Q] Admin history, tests first in `history-projection.test.ts`, and in `CT/quote-requests.test.ts`, which
   counts the kinds: kinds `derived_quote_created` (projected) and `superseded`, `relatedQuote` on the creation and
   re-submission entries, projected entries merged in time order inside the existing window, no entry for an
   unreadable quote. An administrator out of reach gets the other quote's id, number and status from no history entry
   and no event payload. Sentences EN and PL in `QR/i18n/`; `history-bundle-coverage.test.ts` and
   `AT/quote_requests/RfqDetail.history.test.tsx`, which walk every kind, pass. (FR-013, FR-014, FR-045, FR-058)
-- [ ] T013 [Q] Customer history, tests first in `customer-projection.test.ts`: `sourceRfqId` and `newRfqId` are
+- [x] T013 [Q] Customer history, tests first in `customer-projection.test.ts`: `sourceRfqId` and `newRfqId` are
   dropped from the payload unless the reader may open the quote they name, `baseRfqId` and `supersededByRfqId` never
   enter it; the projected entry and its date; the first visible entry of B names A; the projected entry is left out
   when A's closure names the same B. Include A shared **after** B. "May open" is T010's rule: cover a head-office

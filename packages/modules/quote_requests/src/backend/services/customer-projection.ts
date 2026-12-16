@@ -1,3 +1,5 @@
+import type { RelatedQuote } from '@endora-commerce/contracts';
+
 /**
  * Feature 146 — the customer allow-list (threat model T7): the keys of a quote
  * request's items, events, event payloads and revision diffs that a customer
@@ -165,4 +167,71 @@ export function customerEventPayload(
     );
   }
   return out;
+}
+
+/** `specs/213-quote-base-document/` — the chain as this customer may see it (`base-quote-chain.ts`). */
+export interface CustomerChainInput {
+  /** The quote this one is based on, when this customer may open it. */
+  readonly base: RelatedQuote | null;
+  /** The derived quotes this customer may open (shared ones only), each with when it became visible. */
+  readonly derived: ReadonlyArray<{ readonly quote: RelatedQuote; readonly visibleAt: Date }>;
+  /** Every related quote this customer may open, by id. */
+  readonly readable: ReadonlyMap<string, unknown>;
+  /** When this quote's own history starts for the customer: its share, else its creation. */
+  readonly firstVisibleAt: Date;
+}
+
+interface CustomerReplyEvent {
+  readonly id: string;
+  readonly eventType: string;
+  readonly createdAt: string;
+  readonly payload: Record<string, unknown>;
+}
+
+/**
+ * `specs/213-quote-base-document/` T013 (FR-021, FR-022, FR-058, customer-api.md §2) — the
+ * customer's history with the chain: `events` are the reply's events (already filtered), each with
+ * its stored payload.
+ *
+ * - The first entry the customer sees names the base quote (`relatedQuote`), when readable.
+ * - A `superseded` entry names the quote that closed it when readable, and `null` otherwise: it
+ *   still says the quote was replaced.
+ * - Each readable derived quote adds a projected `derived-quote-created` entry, dated at the later
+ *   of its own visible moment and this quote's first visible one — unless this quote's closure
+ *   names the same derived quote, which already says it.
+ */
+export function customerChainEvents<E extends CustomerReplyEvent>(
+  events: ReadonlyArray<{ readonly reply: E; readonly stored: Record<string, unknown> }>,
+  chain: CustomerChainInput,
+): Array<E & { relatedQuote?: RelatedQuote | null }> {
+  const closedBy = new Set<string>();
+  const out: Array<E & { relatedQuote?: RelatedQuote | null }> = events.map(({ reply, stored }, index) => {
+    if (reply.eventType === 'superseded') {
+      const by = typeof stored['supersededByRfqId'] === 'string' ? stored['supersededByRfqId'].toLowerCase() : null;
+      if (by !== null) closedBy.add(by);
+      const seen = by === null ? undefined : chain.readable.get(by);
+      return { ...reply, relatedQuote: seen ? (seen as RelatedQuote) : null };
+    }
+    if (index === 0 && chain.base !== null) return { ...reply, relatedQuote: chain.base };
+    return reply;
+  });
+  const projected = chain.derived
+    .filter((derived) => !closedBy.has(derived.quote.id))
+    .map(
+      (derived) =>
+        ({
+          id: derived.quote.id,
+          eventType: 'derived-quote-created',
+          actorCustomerAccountId: null,
+          actorRoleLabel: null,
+          payload: { type: 'derived-quote-created' },
+          revisionId: null,
+          createdAt: new Date(Math.max(derived.visibleAt.getTime(), chain.firstVisibleAt.getTime())).toISOString(),
+          relatedQuote: derived.quote,
+        }) as unknown as E & { relatedQuote: RelatedQuote },
+    );
+  if (projected.length === 0) return out;
+  return [...out.map((event, index) => ({ event, index })), ...projected.map((event, index) => ({ event, index: out.length + index }))]
+    .sort((a, b) => Date.parse(a.event.createdAt) - Date.parse(b.event.createdAt) || a.index - b.index)
+    .map(({ event }) => event);
 }

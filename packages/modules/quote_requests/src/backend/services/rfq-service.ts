@@ -60,7 +60,7 @@ import { summarize } from './summarize.js';
 import { channelCurrency } from './line-currency.js';
 import type { PartyCandidatesService } from './party-candidates-service.js';
 import { contactEligibility } from './recipient-eligibility.js';
-import { readQuoteChainWith, relatedQuoteIdsOf, withReadableRelatedIds, type QuoteReader } from './base-quote-chain.js';
+import { readQuoteChainWith, relatedQuoteIdsOf, toRelatedQuote, withReadableRelatedIds, type QuoteReader } from './base-quote-chain.js';
 import {
   assertValidSuppliedReferences,
   referenceColumns,
@@ -83,6 +83,7 @@ import type { NegotiationPolicyService } from './negotiation-policy-service.js';
 import {
   CUSTOMER_EVENT_KEYS,
   CUSTOMER_ITEM_KEYS,
+  customerChainEvents,
   customerEventPayload,
   customerEventsOf,
   pickKeys,
@@ -1728,24 +1729,26 @@ export class RfqService {
       }),
       // `specs/192-quote-request-draft-share/` (FR-012) — a customer's history
       // of a quote an operator shared starts at the share.
-      events: (forAdmin ? events : customerEventsOf(events, rfq.sharedAt ?? null)).map((e) => {
-        const event = {
-          id: e.id,
-          eventType: e.eventType,
-          actorCustomerAccountId: e.actorCustomerAccountId ?? null,
-          actorRoleLabel: e.actorRoleLabel ?? null,
-          payload: e.payload,
-          revisionId: e.revisionId ?? null,
-          createdAt: e.createdAt.toISOString(),
-        };
-        if (forAdmin) {
-          return { ...event, payload: withReadableRelatedIds(e.payload, chain.readable), actorAdminUserId: e.actorAdminUserId ?? null };
-        }
-        return {
-          ...pickKeys(event, CUSTOMER_EVENT_KEYS),
-          payload: customerEventPayload(e.payload, chain.readable),
-        };
-      }),
+      events: forAdmin
+        ? events.map((e) => ({
+            ...eventReply(e),
+            // `specs/213-quote-base-document/` T011 — a related quote out of reach is named by no payload.
+            payload: withReadableRelatedIds(e.payload, chain.readable),
+            actorAdminUserId: e.actorAdminUserId ?? null,
+          }))
+        : // `specs/213-quote-base-document/` T013 — the chain as this customer may see it.
+          customerChainEvents(
+            customerEventsOf(events, rfq.sharedAt ?? null).map((e) => ({
+              reply: { ...pickKeys(eventReply(e), CUSTOMER_EVENT_KEYS), payload: customerEventPayload(e.payload, chain.readable) },
+              stored: e.payload,
+            })),
+            {
+              base: chain.baseQuote,
+              derived: chain.derivedRows.map((row) => ({ quote: toRelatedQuote(row), visibleAt: row.sharedAt ?? row.createdAt })),
+              readable: chain.readable,
+              firstVisibleAt: rfq.sharedAt ?? rfq.createdAt,
+            },
+          ),
       comparisonAgainstLastSeen: comparison,
       submittedAt: rfq.submittedAt?.toISOString() ?? null,
       approvedAt: rfq.approvedAt?.toISOString() ?? null,
@@ -1796,6 +1799,19 @@ export class RfqService {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** One stored event as both replies start from: the keys every reply carries (`specs/192-quote-request-draft-share/`). */
+function eventReply(e: QuoteRequestEvent) {
+  return {
+    id: e.id,
+    eventType: e.eventType,
+    actorCustomerAccountId: e.actorCustomerAccountId ?? null,
+    actorRoleLabel: e.actorRoleLabel ?? null,
+    payload: e.payload,
+    revisionId: e.revisionId ?? null,
+    createdAt: e.createdAt.toISOString(),
+  };
+}
 
 /** What `#customerMayOpen` looks up about the caller, once per batch (`specs/213-quote-base-document/`). */
 interface CustomerVisibilityMemo {

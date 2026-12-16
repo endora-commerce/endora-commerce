@@ -171,12 +171,17 @@ describe('projectHistory — pairing (research R8, FR-011)', () => {
   });
 
   it('created (with source) + re-submitted is one `resubmitted` entry naming the source', () => {
-    const entries = project([
-      event('created', { customer: A }, { sourceRfqId: SOURCE }),
-      event('re-submitted', { customer: A }, { sourceRfqId: SOURCE, newRfqId: uuid() }),
-    ]);
+    // `specs/213-quote-base-document/` (admin-api.md §6) — named when the reader may read it.
+    const source = { id: SOURCE, businessId: 'Q-S', status: 'Pending' as const };
+    const entries = projectHistory(
+      [event('created', { customer: A }, { sourceRfqId: SOURCE }), event('re-submitted', { customer: A }, { sourceRfqId: SOURCE, newRfqId: uuid() })],
+      [],
+      directory(),
+      new Map(),
+      { base: source, derived: [], readable: new Map([[SOURCE, source]]), windowStart: null },
+    );
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ kind: 'resubmitted', relatedQuoteRequestId: SOURCE });
+    expect(entries[0]).toMatchObject({ kind: 'resubmitted', relatedQuoteRequestId: SOURCE, relatedQuote: source });
   });
 
   it('admin created + the automatic note is one `created_by_admin` entry and the note is dropped', () => {
@@ -630,5 +635,82 @@ describe('partyIdsOf — ids split by party (199 security warn 1)', () => {
       event('modified', { admin: ADMIN }, { branch: { before: BRANCH_X, after: PAYER } }),
     ]);
     expect(ids).toEqual({ payers: [PAYER], branches: [BRANCH_X, BRANCH_Y], contacts: [A, B] });
+  });
+});
+
+describe('213 — the chain in the admin history (FR-013, FR-014, FR-058; T012)', () => {
+  const BASE = { id: 'c1000000-0000-4000-8000-000000000001', businessId: 'Q-1', status: 'Pending' as const };
+  const DERIVED = { id: 'c1000000-0000-4000-8000-000000000002', businessId: 'Q-2', status: 'Created from admin' as const };
+  const HIDDEN = 'c1000000-0000-4000-8000-000000000003';
+
+  it('projects one derived_quote_created entry per readable derived quote, merged in time order', () => {
+    const first = event('created', { admin: ADMIN });
+    const later = event('note-added', { admin: ADMIN }, { note: 'later' });
+    const entries = projectHistory([first, later], [], directory(), new Map(), {
+      base: null,
+      derived: [{ quote: DERIVED, createdAt: new Date(first.createdAt.getTime() + 500), actorAdminUserId: ADMIN, actorCustomerAccountId: null }],
+      readable: new Map([[DERIVED.id, DERIVED]]),
+      windowStart: null,
+    });
+    expect(entries.map((entry) => entry.kind)).toEqual(['created', 'derived_quote_created', 'note_added']);
+    const projected = entries[1]!;
+    expect(projected).toMatchObject({ relatedQuote: DERIVED, actor: { kind: 'admin', adminUserId: ADMIN } });
+    expect(projected.occurredAt).toBe(new Date(first.createdAt.getTime() + 500).toISOString());
+    expect(quoteRequestHistoryEntrySchema.parse(projected)).toEqual(projected);
+  });
+
+  it('leaves out a projected entry older than the window, and adds none for an unreadable quote', () => {
+    const only = event('note-added', { admin: ADMIN }, { note: 'x' });
+    const entries = projectHistory([only], [], directory(), new Map(), {
+      base: null,
+      derived: [{ quote: DERIVED, createdAt: new Date(only.createdAt.getTime() - 60_000), actorAdminUserId: ADMIN, actorCustomerAccountId: null }],
+      readable: new Map([[DERIVED.id, DERIVED]]),
+      windowStart: only.createdAt,
+    });
+    expect(entries.map((entry) => entry.kind)).toEqual(['note_added']);
+    // A derived quote the caller may not read is never handed in; nothing names it.
+    expect(JSON.stringify(projectHistory([only], [], directory()))).not.toContain(HIDDEN);
+  });
+
+  it('a superseded entry names the derived quote when readable, and only then', () => {
+    const closed = event('superseded', { admin: ADMIN }, { type: 'superseded', supersededByRfqId: DERIVED.id });
+    const readable = projectHistory([closed], [], directory(), new Map(), {
+      base: null,
+      derived: [],
+      readable: new Map([[DERIVED.id, DERIVED]]),
+      windowStart: null,
+    });
+    expect(readable[0]).toMatchObject({ kind: 'superseded', relatedQuote: DERIVED, relatedQuoteRequestId: null });
+    const hidden = projectHistory([event('superseded', { admin: ADMIN }, { type: 'superseded', supersededByRfqId: HIDDEN })], [], directory());
+    expect(hidden[0]).toMatchObject({ kind: 'superseded', relatedQuote: null, relatedQuoteRequestId: null });
+    expect(JSON.stringify(hidden)).not.toContain(HIDDEN);
+  });
+
+  it('the creation and re-submission entries of B name A when readable; the id is withheld otherwise', () => {
+    const created = event('created', { customer: A }, { type: 'created', sourceRfqId: BASE.id });
+    const resubmitted = event('re-submitted', { customer: A }, { type: 're-submitted', sourceRfqId: BASE.id, newRfqId: uuid() });
+    const seen = projectHistory([created, resubmitted], [], directory(), new Map(), {
+      base: BASE,
+      derived: [],
+      readable: new Map([[BASE.id, BASE]]),
+      windowStart: null,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ kind: 'resubmitted', relatedQuote: BASE, relatedQuoteRequestId: BASE.id });
+    const unseen = projectHistory([created, resubmitted], [], directory(), new Map(), {
+      base: null,
+      derived: [],
+      readable: new Map(),
+      windowStart: null,
+    });
+    expect(unseen[0]).toMatchObject({ kind: 'resubmitted', relatedQuote: null, relatedQuoteRequestId: null });
+    expect(JSON.stringify(unseen)).not.toContain(BASE.id);
+    const operator = projectHistory([event('created', { admin: ADMIN }, { type: 'created', baseRfqId: BASE.id })], [], directory(), new Map(), {
+      base: BASE,
+      derived: [],
+      readable: new Map([[BASE.id, BASE]]),
+      windowStart: null,
+    });
+    expect(operator[0]).toMatchObject({ kind: 'created', relatedQuote: BASE });
   });
 });

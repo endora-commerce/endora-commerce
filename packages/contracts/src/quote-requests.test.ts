@@ -279,8 +279,19 @@ describe('quote request history — entries and response', () => {
     for (const kind of quoteRequestHistoryEntryKindSchema.options) {
       expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind }).kind).toBe(kind);
     }
-    // 192 added `shared`; `specs/199-quote-request-parties/` added `parties_changed` and `parties_filled`.
-    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(17);
+    // 192 added `shared`; `specs/199-quote-request-parties/` added `parties_changed` and `parties_filled`;
+    // `specs/213-quote-base-document/` added `derived_quote_created` (projected) and `superseded`.
+    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(19);
+    expect(quoteRequestHistoryEntryKindSchema.options).toEqual(expect.arrayContaining(['derived_quote_created', 'superseded']));
+  });
+
+  it('213 — an entry may name its related quote, as its reader may see it', () => {
+    const related = { id: ID(40), businessId: 'Q-40', status: 'Superseded' };
+    expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind: 'derived_quote_created', relatedQuote: related }).relatedQuote).toEqual(related);
+    expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind: 'superseded', relatedQuote: null }).relatedQuote).toBeNull();
+    expect(quoteRequestHistoryEntrySchema.parse(ENTRY)).not.toHaveProperty('relatedQuote');
+    expect(quoteRequestHistoryEntrySchema.safeParse({ ...ENTRY, relatedQuote: { id: ID(40) } }).success).toBe(false);
+    expect(rfqEventTypeSchema.parse('superseded')).toBe('superseded');
   });
 
   it('refuses an unknown entry kind', () => {

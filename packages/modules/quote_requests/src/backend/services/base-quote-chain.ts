@@ -99,7 +99,7 @@ export async function readQuoteChain(
   reader: QuoteReader,
   rfq: Pick<QuoteRequest, 'id' | 'baseQuoteRequestId'>,
 ): Promise<QuoteChain> {
-  const { readable: _readable, baseOrganizationId: _base, ...chain } = await readQuoteChainWith(em, reader, rfq, []);
+  const { readable: _readable, baseOrganizationId: _base, derivedRows: _rows, ...chain } = await readQuoteChainWith(em, reader, rfq, []);
   return chain;
 }
 
@@ -110,7 +110,12 @@ export async function readQuoteChainWith(
   rfq: Pick<QuoteRequest, 'id' | 'baseQuoteRequestId'>,
   also: readonly string[],
 ): Promise<
-  QuoteChain & { readonly readable: ReadonlyMap<string, RelatedQuote>; readonly baseOrganizationId: string | null }
+  QuoteChain & {
+    readonly readable: ReadonlyMap<string, RelatedQuote>;
+    readonly baseOrganizationId: string | null;
+    /** The readable derived quotes' rows, newest first: who created each and when (the history's projected entry). */
+    readonly derivedRows: readonly QuoteRequest[];
+  }
 > {
   const derived = await em.find(QuoteRequest, { baseQuoteRequestId: rfq.id }, { orderBy: { createdAt: 'desc', id: 'desc' } });
   const baseId = rfq.baseQuoteRequestId ?? null;
@@ -129,5 +134,6 @@ export async function readQuoteChainWith(
     derivedQuotesOutOfReach: admin && derivedQuotes.length < derived.length,
     readable,
     baseOrganizationId: baseId === null ? null : (rows.get(baseId)?.organizationId ?? null),
+    derivedRows: derived.filter((row) => rows.has(row.id)),
   };
 }

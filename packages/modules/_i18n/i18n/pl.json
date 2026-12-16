@@ -2121,6 +2121,8 @@
   "rfq.detail.history.entry.shared": "Udostępniono klientowi",
   "rfq.detail.history.entry.parties_changed": "Zmieniono płatnika, nabywcę lub osobę kontaktową",
   "rfq.detail.history.entry.parties_filled": "Ustawiono płatnika",
+  "rfq.detail.history.entry.derived_quote_created": "Na bazie tej oferty utworzono nową ofertę",
+  "rfq.detail.history.entry.superseded": "Zastąpiona nowszą ofertą",
   "rfq.detail.history.pdfSent.recipients": "Do: {recipients}",
   "rfq.detail.history.pdfSent.template": "Szablon: {name}",
   "rfq.detail.history.pdfSent.builtIn": "Szablon: układ wbudowany",
