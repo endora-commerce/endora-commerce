@@ -26,12 +26,13 @@ const NOT_FOUND: CustomFieldCarryReceipt = Object.freeze({ outcome: 'not-found',
  * and nothing is written; nothing carried and nothing skipped writes no entry.
  *
  * **The row is held from the read to the write.** Every other writer of a
- * request takes it `for update` (`underRowLock`); this Command does the same
- * — the Command Bus's transaction is the lock's — and plans over the bag it
- * re-reads under the lock, so an administrator's concurrent edit is either
- * committed before the plan reads it or refused afterwards on the version this
- * carry bumped. Never `underRowLock` itself: there is no version the system
- * caller read, and a 409 here would be a carry lost with nobody to retry it.
+ * request is a Command that takes it `for update` in its own transaction
+ * (`lockUnchangedRow`); this Command does the same — the Command Bus's
+ * transaction is the lock's — and plans over the bag it re-reads under the
+ * lock, so an administrator's concurrent edit is either committed before the
+ * plan reads it or refused afterwards on the version this carry bumped. Never
+ * `lockUnchangedRow` itself: there is no version the system caller read, and a
+ * 409 here would be a carry lost with nobody to retry it.
  */
 export class QuoteRequestCustomFieldCarryReceiver implements CustomFieldCarryReceiverPort {
   constructor(
