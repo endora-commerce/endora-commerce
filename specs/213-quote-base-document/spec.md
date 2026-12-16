@@ -2,8 +2,8 @@
 
 **Feature Branch**: `feat/213-quote-base-document`
 **Created**: 2026-12-15
-**Status**: Draft, clarified 2026-12-16 (*Clarifications*). No `[NEEDS CLARIFICATION]` marker is left;
-two non-blocking questions stand with working defaults (*Open questions*, Q10 and Q11).
+**Status**: Draft, clarified 2026-12-16 (*Clarifications*). No question is open;
+Q1 – Q11 are answered and the derived rules accepted. Ready for planning.
 **Input**: A business that does not rework quotes: every material change of terms is a **new**
 Quote Request linked to the previous one through a *base document* reference, and both the sales
 representative and the customer must be able to follow that chain. User story: as a sales
@@ -115,7 +115,7 @@ Measured on `origin/master` `eecfc594df` (2026-12-16). Module paths are relative
 - Q8: Default mapping of the trigger? → A: Only where quote-led mode has not been switched on yet.
 - Q9: Changing the buyer Organization of a derived draft? → A: Refused while it has a base quote.
 
-### Derived rules (product owner, 2026-12-16; the owner may veto)
+### Derived rules (product owner; accepted by the owner, 2026-12-16)
 
 They follow from the answers, from existing behaviour or from repository conventions.
 
@@ -534,9 +534,9 @@ refused. Repeat with *Keep A open*: both quotes stay usable.
 - **SC-008**: After the share, no customer path (accept, basket, checkout) lets a superseded quote be
   ordered at its agreed prices.
 
-## Open questions
+## Late questions (answered 2026-12-16)
 
-Non-blocking: the specification uses option A of each until the owner answers.
+The owner chose option A for both; Q10 for now, so it may be revisited later.
 
 - **Q10 — An accepted quote that is then superseded, in CRM figures.** In quote-led mode a customer's
   acceptance moves A's opportunity to *Won* by default, and 209 never moves a closed opportunity. If
@@ -544,11 +544,11 @@ Non-blocking: the specification uses option A of each until the owner answers.
   unchanged, and an administrator who counts only orders as won can remap *accepted* to an open
   stage. (B) Let this one trigger move a *Won* opportunity to *Superseded* while no order exists,
   which amends 209 FR-043 and FR-046. (C) For an accepted A, preselect *Keep A open*.
-  *Recommendation: A.*
+  **Answer: A, for now.**
 - **Q11 — Telling the customer that the base quote was closed.** A cancelled or expired quote notifies
   its customer today. (A) No notification; the customer is told about the derived quote and sees the
   base quote's status. (B) Notify only a contact of the base quote who is not a recipient for the
-  derived one. (C) Always notify about both. *Recommendation: A*: the case behind B is rare, and C
+  derived one. (C) Always notify about both. **Answer: A**: the case behind B is rare, and C
   sends two messages about one action.
 
 ## Out of Scope

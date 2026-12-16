@@ -14,7 +14,7 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain — Q1 – Q9 answered; Q10 and Q11 are non-blocking with working defaults
+- [x] No [NEEDS CLARIFICATION] markers remain — Q1 – Q11 answered
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
