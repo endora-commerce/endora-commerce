@@ -84,7 +84,7 @@ phase. Phase 12 starts after both.
 
 ## Phase 2 — Schema and backfill
 
-- [ ] T006 [Q] [PG] Failing test `IT/quote_requests/base-quote-chain-migration.test.ts`: the three columns,
+- [x] T006 [Q] [PG] Failing test `IT/quote_requests/base-quote-chain-migration.test.ts`: the three columns,
   the index and every check of data-model §1–3; the backfill on: a valid resubmit, a deleted source, a source
   in another Organization, a source equal to the quote, a missing payload, a payload that is not an object,
   a malformed uuid, two events for one quote. It also asserts `version` and `updated_at` are unchanged, a
@@ -94,12 +94,12 @@ phase. Phase 12 starts after both.
   connection commits a resubmit, and another resubmit is open, and commits while the `alter` waits for it
   (`pg_locks`). Both end up linked. **Busy table**: a held lock fails `up()` after the timeout, nothing is
   changed, and a retry passes. (FR-024, FR-050)
-- [ ] T007 [Q] Scaffold with `migration:new` (data-model §4), write `up()` in its six steps and `down()`, list it in
+- [x] T007 [Q] Scaffold with `migration:new` (data-model §4), write `up()` in its six steps and `down()`, list it in
   `QR/src/migrations/index.ts`, map the columns in the entity and the event type in its entity, run
   `composer:generate` and commit what it writes. The two widened checks are re-added `not valid`; the update reads the
   temporary table, never `quote_request_events`; the second pass follows the last `alter`. The doc comment says what a
   lock timeout means and that the checks stay `not valid`. (FR-003, FR-024, FR-050)
-- [ ] T008 [Q] [PG] Extend `IT/quote_requests/organization-merge-participant.test.ts`: the link and the
+- [x] T008 [Q] [PG] Extend `IT/quote_requests/organization-merge-participant.test.ts`: the link and the
   choice survive a merge and both quotes move together. (Edge case: merged Organizations)
 
 **Verification**: `VB test/integration/quote_requests/base-quote-chain-migration.test.ts test/integration/quote_requests/organization-merge-participant.test.ts test/unit/db/migrations-registry.test.ts`.

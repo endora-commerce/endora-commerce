@@ -86,4 +86,12 @@ export const MIGRATOR_DRIVING_TESTS: readonly MigratorDrivingTest[] = [
       'apply, then walks install, status, both off-switches, both uninstalls, boot and migrate. ' +
       'The overlay module\'s lifecycle over its table is the thing under test.',
   },
+  {
+    path: 'test/integration/quote_requests/base-quote-chain-migration.test.ts',
+    reason:
+      'Spec 213 T006: reverts and re-applies the quote_requests base_quote_chain migration on ' +
+      'committed rows, statement by statement on one connection while others commit resubmits ' +
+      'and hold the table, to prove the backfill, the second pass, the lock timeout and down()\'s ' +
+      'refusal. The migration is the thing under test.',
+  },
 ];

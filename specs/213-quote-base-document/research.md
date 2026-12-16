@@ -367,3 +367,6 @@ PR #2388 included). Spec id 213 is still free.
   contracts/ui.md §6.
 - **`agreedUnitPrice` in the derivation draft is a number**, as in every quote reply and in the create body the
   screen sends it back in; contracts/admin-api.md §1 wrote `string`.
+- **T007's event type joins the entity with T012.** The migration widens `qre_event_type_check`; the
+  `QuoteRequestEventType` member `superseded` is added where its readers (the history kinds, the customer
+  projection) are, so that every exhaustive switch over it compiles in the same commit.

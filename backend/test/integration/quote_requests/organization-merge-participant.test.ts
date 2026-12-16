@@ -145,6 +145,37 @@ describe('Organization merge — the quote_requests participants', () => {
     expect(fresh.statusCode, fresh.body).toBe(200);
   });
 
+  it('213 — a base quote and its derived quote move together; the link and the choice survive', async () => {
+    const ids = await insertOrganizationPair(h);
+    const base = await quoteRequest(ids.loserId);
+    const derived = await quoteRequest(ids.loserId);
+    const resubmitted = await quoteRequest(ids.loserId);
+    await sql(`update "quote_requests" set "base_quote_request_id" = ?, "base_quote_on_share" = 'close' where "id" = ?`, [base, derived]);
+    await sql(`update "quote_requests" set "base_quote_request_id" = ? where "id" = ?`, [base, resubmitted]);
+
+    const outcome = await composedOrganizationParticipant(h, 'quote_requests', 'organization-records').applyBatch({
+      mergeId: randomUUID(),
+      hostType: 'organization',
+      ...ids,
+      hostContext: {},
+      batchSize: 500,
+    });
+    expect(outcome.moved).toBe(3);
+
+    expect(
+      await sql(
+        `select "id", "organization_id", "base_quote_request_id", "base_quote_on_share" from "quote_requests" where "id" in (?, ?, ?) order by "id"`,
+        [base, derived, resubmitted],
+      ),
+    ).toEqual(
+      [
+        { id: base, organization_id: ids.survivorId, base_quote_request_id: null, base_quote_on_share: null },
+        { id: derived, organization_id: ids.survivorId, base_quote_request_id: base, base_quote_on_share: 'close' },
+        { id: resubmitted, organization_id: ids.survivorId, base_quote_request_id: base, base_quote_on_share: null },
+      ].sort((a, b) => a.id.localeCompare(b.id)),
+    );
+  });
+
   it('fills the survivor’s missing negotiation policy from the loser’s (conformance)', async () => {
     const ids = await insertOrganizationPair(h);
     const outcome = await expectOrganizationParticipantConforms({
