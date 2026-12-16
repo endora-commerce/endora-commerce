@@ -154,6 +154,7 @@ export default async function CheckoutPage(_props: {
   if (cartResult === CART_UNAVAILABLE) return await localeRedirect('/cart');
   if (cartResult.newAnonCookie) await setAnonCartCookie(cartResult.newAnonCookie);
   const cart = cartResult.cart;
+  const mixedCurrencies = new Set(cart.items.map((item) => item.unitPrice.currency)).size > 1;
   const canTransact = me?.organization?.canTransact ?? true;
   const creditAvailable = creditLimit?.availableAmount ?? 0;
   const cartTotal = cart.subtotal.amount;
@@ -249,7 +250,7 @@ export default async function CheckoutPage(_props: {
   // longer honour (its validity ended, or it no longer applies). The cart view cannot tell: it
   // has no word of the quote's state. Without a preview there is no verdict, and placement's own
   // refusal reaches the buyer on the failure page in their language.
-  const { belowMinimumLines, quoteCommitmentRefusal } = await readCheckoutVerdict({
+  const { belowMinimumLines, quoteCommitmentRefusal, currencyMismatch } = await readCheckoutVerdict({
     session,
     ctx,
     cart,
@@ -259,7 +260,7 @@ export default async function CheckoutPage(_props: {
   const belowMinimumRows = checkoutBelowMinimumRows(belowMinimumLines, cart.items, locale);
   const placeOrderBlockReason = placeOrderBlock({
     canTransact,
-    deliveryMethodCount: deliveryMethods.length,
+    deliveryMethodCount: mixedCurrencies || currencyMismatch ? 0 : deliveryMethods.length,
     paymentMethodCount: paymentMethods.length,
     belowMinimum: !canPlaceOrder({ belowMinimumLines }),
     quoteEnded: quoteCommitmentRefusal !== null,
@@ -296,6 +297,12 @@ export default async function CheckoutPage(_props: {
         quoteRequestsPresent={modules.isPresent('quote_requests')}
       />
       <BelowMinimumSummary id={BELOW_MINIMUM_SUMMARY_ID} rows={belowMinimumRows} locale={locale} />
+      {mixedCurrencies || currencyMismatch || deliveryMethods.length === 0 ? (
+        <p role="alert" className="b2b-auth__hint">
+          {tr(mixedCurrencies ? 'commerce.checkout.currencyMixed' : currencyMismatch
+            ? 'commerce.checkout.currencyPreviewMismatch' : 'commerce.checkout.currencyNoDelivery')}
+        </p>
+      ) : null}
 
       {/* Issue #1250 — the coupon form sits after the checkout form, not inside it. */}
       <CouponScope action={couponAction}>
@@ -340,7 +347,7 @@ export default async function CheckoutPage(_props: {
             <textarea id="note" name="customerNote" rows={3} maxLength={4000} placeholder=" " />
           </div>
 
-          {creditLimit ? (
+          {creditLimit && !mixedCurrencies && !currencyMismatch ? (
             <div className="mt-[16px]">
               <CreditLimitWidget limit={creditLimit} locale={locale} />
               {creditAvailable < cartTotal ? (
@@ -378,15 +385,11 @@ export default async function CheckoutPage(_props: {
                   </td>
                 </tr>
               ))}
-              <tr>
-                <th colSpan={2} scope="row" className="text-right">
-                  {tr('commerce.common.subtotal')}
-                </th>
-                <th className="text-right">
-                  {formatMoney(cart.subtotal.amount, cart.subtotal.currency, locale)}
-                </th>
-              </tr>
-              {cart.discount ? (
+              {!mixedCurrencies && !currencyMismatch ? <tr>
+                <th colSpan={2} scope="row" className="text-right">{tr('commerce.common.subtotal')}</th>
+                <th className="text-right">{formatMoney(cart.subtotal.amount, cart.subtotal.currency, locale)}</th>
+              </tr> : null}
+              {!mixedCurrencies && !currencyMismatch && cart.discount ? (
                 <tr>
                   <th colSpan={2} scope="row" className="text-right">
                     {cart.discount.code
@@ -400,7 +403,7 @@ export default async function CheckoutPage(_props: {
               ) : null}
               {/* Issue #853: the review sums net amounts, so its last row is the
                   net total, not what the buyer pays. VAT and gross are a design task. */}
-              {cart.grandTotal ? (
+              {!mixedCurrencies && !currencyMismatch && cart.grandTotal ? (
                 <tr>
                   <th colSpan={2} scope="row" className="text-right">
                     <strong>{tr('commerce.checkout.netTotal')}</strong>
@@ -465,7 +468,9 @@ async function readCheckoutVerdict(input: {
 }): Promise<{
   belowMinimumLines: CheckoutBelowMinimumLine[];
   quoteCommitmentRefusal: QuoteCommitmentRefusal | null;
+  currencyMismatch: boolean;
 }> {
+  let currencyMismatch = false;
   if (input.deliveryMethodId !== null && input.paymentMethodId !== null) {
     // `specs/182-related-payers/` FR-117 — a cart bought for a payer on its terms is previewed
     // naming that payer, as placement will be.
@@ -478,11 +483,15 @@ async function readCheckoutVerdict(input: {
         ...(fixedPayer ? { payerOrganizationId: fixedPayer } : {}),
       },
       input.ctx,
-    ).catch(() => null);
+    ).catch((error: unknown) => {
+      currencyMismatch = error instanceof StorefrontApiError && error.code === 'ORDER_CURRENCY_MISMATCH';
+      return null;
+    });
     if (preview !== null) {
       return {
         belowMinimumLines: preview.belowMinimumLines ?? [],
         quoteCommitmentRefusal: preview.quoteCommitmentRefusal ?? null,
+        currencyMismatch: false,
       };
     }
   }
@@ -502,7 +511,7 @@ async function readCheckoutVerdict(input: {
       });
     }
   }
-  return { belowMinimumLines: lines, quoteCommitmentRefusal: null };
+  return { belowMinimumLines: lines, quoteCommitmentRefusal: null, currencyMismatch };
 }
 
 async function readJar(): Promise<CartCookieJar> {

@@ -31,6 +31,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | --- | --- | --- |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `organizations` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `carts` | no | degrades-without `cartReadPort` — The storefront delivery list uses the resolved channel default currency when carts is unavailable. Checkout cannot place an order without a basket. |
 | `shipments` | no | degrades-without `shipmentUsagePort` — Deleting a delivery method is refused, naming the shipments module. Every other surface — the catalog, the channel bindings, the storefront list, the writes — is unaffected. |
 
 ## Permissions

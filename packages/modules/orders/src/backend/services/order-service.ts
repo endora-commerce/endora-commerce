@@ -1631,6 +1631,8 @@ export class OrderService {
     if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
     const paymentMethod = await this.activePaymentMethod(req.paymentMethodId);
     if (!paymentMethod) throw paymentMethodNotActive(req.paymentMethodId);
+    assertQuoteBasketCurrency(deliveryMethod.currency, items);
+    const basketCurrency = items[0]!.currency;
     if (req.salesChannelId) {
       await assertMethodsOfferedInChannel(this.neighbours, {
         salesChannelId: req.salesChannelId,
@@ -1710,7 +1712,7 @@ export class OrderService {
       taxCountry,
       deliveryCost: deliveryMethod.cost,
       paymentSurcharge: paymentMethod.additionalPrice ?? '0',
-      currency: deliveryMethod.currency,
+      currency: basketCurrency,
       appliedPromotionCode: cart.appliedPromotionCode ?? null,
       salesChannelId: cart.salesChannelId ?? null,
       // FR-112 — on the payer's terms, promotions are evaluated for the payer.
@@ -2261,6 +2263,12 @@ export class OrderService {
           quoteSource.quoteRequest,
         );
         if (quoteCommitment !== null) throw quoteCommitmentEnded(quoteCommitment);
+        // Reject mixed lines before the minimum-value sum and price-drift check.
+        // The selected method supplies the diagnostic currency, not the order's currency.
+        const deliveryMethod = await this.activeDeliveryMethod(req.deliveryMethodId);
+        if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
+        assertQuoteBasketCurrency(deliveryMethod.currency, items);
+        const basketCurrency = items[0]!.currency;
         assertBasketMeetsMinimums(
           evaluateBasketMinimums(cart, items, catalogue, quoteSource.honoursExemptions),
           (productId) => this.#productName(productById, productId, namesAtOrder),
@@ -2320,7 +2328,7 @@ export class OrderService {
                 422,
                 ERROR_CODES.ORDER_BELOW_MINIMUM_VALUE,
                 `Order total ${cartSubtotal} is below the minimum ${minimum} for this sales channel.`,
-                { minimum, subtotal: cartSubtotal, currency: items[0]!.currency },
+                { minimum, subtotal: cartSubtotal, currency: basketCurrency },
               );
             }
           }
@@ -2365,8 +2373,6 @@ export class OrderService {
           });
         }
 
-        const deliveryMethod = await this.activeDeliveryMethod(req.deliveryMethodId);
-        if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
         const paymentMethod = await this.activePaymentMethod(req.paymentMethodId);
         if (!paymentMethod) throw paymentMethodNotActive(req.paymentMethodId);
         // Feature 034 (US4/FR-015) — re-validate the selected method's adapter at
@@ -2387,15 +2393,6 @@ export class OrderService {
           deliveryMethodId: deliveryMethod.id,
           paymentMethodId: paymentMethod.id,
         });
-
-        // `specs/199-quote-request-parties/` T038 (FR-024, research R-09) — a basket made from a
-        // quote is ordered in the quote's currency or not at all. The order's currency is the
-        // delivery method's, and the totals below sum the lines whatever theirs, so a quote's EUR
-        // lines under a PLN method would become a PLN order at EUR amounts. Refused inside the
-        // placement Command's write, before totals and before the first stock reservation, so the
-        // basket survives. Other baskets are unchanged (the broader defect is a public issue of its
-        // own).
-        if (isQuoteSourcedBasket(cart, items)) assertQuoteBasketCurrency(deliveryMethod.currency, items);
 
         // Reserve stock — feature 010 / US7 strategy-driven multi-warehouse
         // allocation (T079). Replaces the foundation 001 single-bucket
@@ -2626,7 +2623,7 @@ export class OrderService {
           taxCountry: billing.country ?? delivery.country ?? null,
           deliveryCost: deliveryMethod.cost,
           paymentSurcharge: paymentMethod.additionalPrice ?? '0',
-          currency: deliveryMethod.currency,
+          currency: basketCurrency,
           appliedPromotionCode: cart.appliedPromotionCode ?? null,
           salesChannelId: cart.salesChannelId ?? null,
           organizationId: promotionBuyer.organizationId,
@@ -3456,8 +3453,9 @@ export function isQuoteSourcedBasket(
 }
 
 /**
- * `specs/199-quote-request-parties/` T038 — `409 ORDER_CURRENCY_MISMATCH` when any line of a
- * quote-sourced basket is priced in a currency other than the order's (contracts/admin-api.md §8).
+ * `409 ORDER_CURRENCY_MISMATCH` when lines mix currencies or the selected delivery method
+ * differs from them. `orderCurrency` in the existing error details continues to name the
+ * selected method's currency; no basket currency is inferred for mixed lines.
  */
 export function assertQuoteBasketCurrency(orderCurrency: string, items: ReadonlyArray<{ readonly currency: string }>): void {
   const lineCurrencies = [...new Set(items.map((item) => item.currency))].sort();
@@ -3465,7 +3463,7 @@ export function assertQuoteBasketCurrency(orderCurrency: string, items: Readonly
   throw new HttpError(
     409,
     ERROR_CODES.ORDER_CURRENCY_MISMATCH,
-    'This basket holds prices agreed on a quote in another currency than the chosen delivery method. Choose a delivery method in the quote currency.',
+    'Basket prices and the selected delivery method must use one currency. Review the basket and choose a compatible delivery method.',
     { orderCurrency, lineCurrencies },
   );
 }

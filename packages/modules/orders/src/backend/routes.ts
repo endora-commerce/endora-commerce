@@ -54,7 +54,7 @@ import { getResolvedChannel, rethrowIfModuleDisabled } from '@endora-commerce/pl
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { orderTotalsMoney } from './services/order-money.js';
-import type { OrderService } from './services/order-service.js';
+import { assertQuoteBasketCurrency, type OrderService } from './services/order-service.js';
 import { assertMethodsOfferedInChannel } from './services/method-channel-gate.js';
 import {
   customerAudience,
@@ -946,7 +946,7 @@ export async function registerOrderRoutes(
         paymentMethodId: paymentMethod?.id,
       });
 
-      const currency = deliveryMethod?.currency ?? salesChannel.defaultCurrency;
+      const currency = salesChannel.defaultCurrency;
       const customerGroupId = customer.customerGroupId ?? organization?.customerGroupId ?? null;
 
       const lines: Array<{
@@ -1048,7 +1048,6 @@ export async function registerOrderRoutes(
                 organization: organization ?? null,
                 customerGroupId,
                 salesChannel,
-                currencyCode: currency,
               },
             })
           : new Map();
@@ -1091,6 +1090,14 @@ export async function registerOrderRoutes(
           unitPrice: unitPriceHalfUp(resolved.amount),
           currency: resolved.currency,
         });
+      }
+
+      // The working basket created by the admin form uses the channel's pricing
+      // context, not the selected delivery method's currency. Refuse a method
+      // that cannot carry those prices before summing any of the lines.
+      if (deliveryMethod) {
+        const priced = evaluated.filter((entry) => entry.code === null);
+        if (priced.length > 0) assertQuoteBasketCurrency(deliveryMethod.currency, priced);
       }
 
       // Step 5 (feature 155, FR-009, FR-035): the minimum, judged only over the

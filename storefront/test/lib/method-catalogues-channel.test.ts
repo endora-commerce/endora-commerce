@@ -32,7 +32,7 @@ vi.mock('next/headers', () => ({
 }));
 
 const originalFetch = globalThis.fetch;
-let sent: Array<{ path: string; headers: Record<string, string> }> = [];
+let sent: Array<{ path: string; headers: Record<string, string>; cache: RequestCache | undefined }> = [];
 
 beforeEach(() => {
   stamped.code = null;
@@ -44,6 +44,7 @@ beforeEach(() => {
         string,
         string
       >,
+      cache: (init as RequestInit).cache,
     });
     return new Response(JSON.stringify({ data: [] }), {
       status: 200,
@@ -63,6 +64,16 @@ describe('method catalogues carry the sales channel', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.path).toBe('/api/v1/delivery-methods');
     expect(sent[0]!.headers['X-Sales-Channel']).toBe('b2b-eu');
+  });
+
+  it('reads the signed-in buyer’s basket-specific delivery options without sharing a cached answer', async () => {
+    await listDeliveryMethods({ salesChannelCode: 'b2b-eu', viewerSession: 'buyer-session' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      path: '/api/v1/delivery-methods',
+      cache: 'no-store',
+      headers: { 'X-Sales-Channel': 'b2b-eu', Cookie: 'b2b_session=buyer-session' },
+    });
   });
 
   it('listPaymentMethods sends X-Sales-Channel', async () => {

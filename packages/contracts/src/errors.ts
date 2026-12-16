@@ -471,9 +471,11 @@ export const ERROR_CODES = {
   /** The order has no lines, so there is nothing to copy into a quote request. */
   ORDER_CLONE_NO_LINES: 'ORDER_CLONE_NO_LINES',
   /**
-   * 409 — `specs/199-quote-request-parties/` (FR-024): a basket made from a
-   * quote holds a line whose currency is not the order's currency, the
-   * delivery method's (`details.orderCurrency`, `lineCurrencies`).
+   * 409 — basket lines mix currencies or differ from the selected delivery
+   * method. Provisionally, for compatibility, `details.orderCurrency` names
+   * that method's currency (including when the basket is mixed);
+   * `lineCurrencies` lists the distinct line currencies. A placed order uses
+   * its homogeneous basket currency.
    */
   ORDER_CURRENCY_MISMATCH: 'ORDER_CURRENCY_MISMATCH',
   // The admin's order-status configuration and the external API intake (issue

@@ -1,11 +1,12 @@
-import { apiGet, type RequestContext } from './client';
+import { apiGet, apiGetForViewer, type RequestContext } from './client';
 import { apiGetAuthed } from './mutations';
 import { withModuleAbsence } from './module-absence';
 
 /**
  * Public method-listing bindings used by the checkout step (T157).
- * Both endpoints are anonymous: they describe what the buyer can choose,
- * not what the buyer has chosen.
+ * Delivery methods are read with the buyer's session when available: the
+ * backend filters against that customer's active basket. Payment methods keep
+ * their existing public read.
  *
  * ## Both take the request context, and it is required
  *
@@ -18,7 +19,7 @@ import { withModuleAbsence } from './module-absence';
  * storefront with the **default** channel's methods — a checkout offering
  * methods the order placed from it would then be refused for. The parameter is
  * required so that the header can be passed and cannot be forgotten, and the
- * context is handed to `apiGet` whole, the way the placement calls in
+ * context is handed to the transport whole, the way the placement calls in
  * `./orders` hand it to `apiMutate`: the listing and the order it leads to are
  * asked about the same request.
  */
@@ -75,7 +76,7 @@ export async function listDeliveryMethods(ctx: RequestContext): Promise<Delivery
 }
 
 async function fetchDeliveryMethods(ctx: RequestContext): Promise<DeliveryMethodSummary[]> {
-  const payload = await apiGet<{ data: DeliveryMethodSummary[] }>(
+  const payload = await apiGetForViewer<{ data: DeliveryMethodSummary[] }>(
     '/api/v1/delivery-methods',
     ctx,
   );

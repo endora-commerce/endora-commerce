@@ -46,6 +46,8 @@ import {
  */
 export interface DeliveryMethodsPublicDeps {
   emFactory: () => EntityManager;
+  /** Active customer basket currencies; null when no basket can be read. */
+  resolveBasketCurrencies: (request: FastifyRequest, channelId: string) => Promise<string[] | null>;
   /**
    * The bridge reads behind the catalogue's sales-channel filter. Required, not
    * optional: an absent one would be indistinguishable from "no method is
@@ -124,6 +126,13 @@ export async function registerDeliveryMethodsPublicRoutes(
     // mounted this route without the resolver — and that must stop the request
     // rather than list every method on it.
     const channel = getResolvedChannel(request);
+    const lineCurrencies = await deps.resolveBasketCurrencies(request, channel.id);
+    // An empty basket has no line currency yet: it will be priced in the
+    // resolved channel's default. A mixed basket has no valid order currency.
+    const currencies = new Set(lineCurrencies?.length ? lineCurrencies : [channel.defaultCurrency]);
+    rows = currencies.size === 1
+      ? rows.filter((method) => method.currency === [...currencies][0])
+      : [];
     const offered = await deliveryMethodIdsAvailableInChannel(
       deps.salesChannelMembership,
       channel.id,
