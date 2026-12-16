@@ -154,7 +154,7 @@ describe.skipIf(!shouldRun)('cart abandonment sweep — perf', () => {
 
     const emFactory = () => db.em();
     const auditLog = new AuditLogService(emFactory);
-    const cartAuditService = new CartAuditService(emFactory, auditLog);
+    const cartAuditService = new CartAuditService(auditLog);
     worker = new CartAbandonmentWorker({
       emFactory,
       cartAuditService,

@@ -15,7 +15,9 @@ import {
   type ProductDisplayModePort,
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError, SalesChannel } from '@endora-commerce/platform/kernel';
+import type { Command } from '@endora-commerce/platform/commands';
 import { Cart } from '../entities/cart.entity.js';
+import { CartAuditEntry } from '../entities/cart-audit-entry.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { CART_MAX_LINES, CartService, type CustomerContext } from './cart-service.js';
 
@@ -123,7 +125,8 @@ interface Rig {
     findById: ReturnType<typeof vi.fn>;
     listPackagingUnitsByProductIds: ReturnType<typeof vi.fn>;
   };
-  audits: unknown[];
+  /** The Commands the line writes ran, by action (issue #2474). */
+  audits: string[];
   availability: CatalogProductAvailabilityPort;
   channelReads: { getById: ReturnType<typeof vi.fn> };
 }
@@ -147,9 +150,12 @@ function rig(
   const items: Row[] = options.items ?? [];
   const writes = { flushes: 0, created: 0 };
   const products = options.products ?? PRODUCTS;
+  const history: Row[] = [];
+  const entityOf = new WeakMap<Row, unknown>();
   const tableOf = (entity: unknown): Row[] => {
     if (entity === Cart) return carts;
     if (entity === CartItem) return items;
+    if (entity === CartAuditEntry) return history;
     throw new Error(`carts queried an entity it does not own: ${String(entity)}`);
   };
   const em = {
@@ -165,12 +171,15 @@ function rig(
       writes.created += 1;
       const row: Row = { id: randomUUID(), ...data };
       if (entity === Cart) row['sourceQuoteRequestId'] ??= null;
+      // The entity's own default, which the cart's history reads by.
+      if (entity === CartAuditEntry) row['occurredAt'] ??= new Date();
+      entityOf.set(row, entity);
       return row;
     },
     // Returns the manager, as MikroORM's does, so `persist(row).flush()` is
     // this `persist` and this `flush`.
     persist: (row: Row): EntityManager => {
-      const table = 'cartId' in row ? items : carts;
+      const table = tableOf(entityOf.get(row) ?? ('cartId' in row ? CartItem : Cart));
       if (!table.includes(row)) table.push(row);
       return em;
     },
@@ -268,8 +277,15 @@ function rig(
   } as unknown as CatalogProductAvailabilityPort;
   // Asked only when no price list holds the product (issue #236).
   const displayModes: ProductDisplayModePort = { resolveDisplayMode: async () => 'gross_only' };
-  const audits: unknown[] = [];
-  const auditService = { record: async (entry: unknown) => void audits.push(entry) };
+  // The Command Bus: runs each Command on the rig's manager, its children
+  // through `ctx.run`, and records its action as the bus records its entry.
+  const audits: string[] = [];
+  const execute = async <T>(command: Command<T>): Promise<T> => {
+    const outcome = await command.run({ em, actor: {} as never, run: execute });
+    if (!outcome.skipAudit) audits.push(command.action);
+    return outcome.result;
+  };
+  const commandBus = { run: execute };
   const channelReads = {
     getById: vi.fn(async (id: string) => {
       const defaultLanguage = options.channelDefaultLanguages?.[id];
@@ -284,8 +300,7 @@ function rig(
     organizations,
     displayModes,
     availability,
-    undefined,
-    auditService as never,
+    commandBus,
     undefined,
     channelReads as never,
   );
@@ -611,7 +626,7 @@ describe('addItems — two passes with the cart (D1, FR-006a)', () => {
     ]);
     // The two B lines share (product, variant, unit) and so one cart line, as addItem bumps.
     expect(r.items.map((i) => [i.productId, i.quantity])).toEqual([[B, 3]]);
-    expect(r.audits).toHaveLength(2);
+    expect(r.audits).toEqual(['cart.line_added', 'cart.line_added']);
   });
 });
 

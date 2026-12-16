@@ -6,8 +6,8 @@ import {
   makeCartApprovalDecisionCommand,
   makeCartApprovalSubmitCommand,
 } from '../commands/cart-decision.commands.js';
+import { applyApprovalReArm } from '../commands/cart-line.commands.js';
 import { Cart } from '../entities/cart.entity.js';
-import type { CartApprovalStatus } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
   CatalogProductAvailabilityPort,
@@ -130,18 +130,10 @@ export class CartApprovalService {
       CatalogProductAvailabilityPort,
       'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
     >,
+    /** Runs the submission and the two decisions as Commands (issue #2474). */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     private readonly emailDispatch?: CartEmailDispatch,
-    /**
-     * Runs the submission and the two decisions as Commands (issue #2474).
-     * Required by those three; a rig that never reaches them may leave it out.
-     */
-    private readonly commandBus?: Pick<CommandBus, 'run'>,
   ) {}
-
-  #bus(): Pick<CommandBus, 'run'> {
-    if (!this.commandBus) throw new Error('CartApprovalService: this write needs the Command Bus');
-    return this.commandBus;
-  }
 
   /**
    * Fire-and-forget e-mail dispatch. Wraps each call so any throw is
@@ -274,7 +266,7 @@ export class CartApprovalService {
     // Issue #2474 — the transition, its history row and its one audit-log
     // entry commit together on the Command's transaction; the minimums above
     // read `catalog` and `orders` before it opens.
-    const submitted = await this.#bus().run(
+    const submitted = await this.commandBus.run(
       makeCartApprovalSubmitCommand({ cartId: cart.id, submitterId: actor.customerAccountId }),
     );
     await this.dispatch(() =>
@@ -295,7 +287,7 @@ export class CartApprovalService {
    * the basket as approved only while it still answers that fingerprint.
    */
   async approve(cartId: string, actor: ApproveActor): Promise<Cart> {
-    const cart = await this.#bus().run(
+    const cart = await this.commandBus.run(
       makeCartApprovalDecisionCommand({
         cartId,
         approver: actor,
@@ -311,7 +303,7 @@ export class CartApprovalService {
 
   /** A holder of `carts.approve` rejects a pending cart with a reason; checked as {@link approve}. */
   async reject(cartId: string, actor: ApproveActor, reason: string): Promise<Cart> {
-    const cart = await this.#bus().run(
+    const cart = await this.commandBus.run(
       makeCartApprovalDecisionCommand({
         cartId,
         approver: actor,
@@ -426,8 +418,7 @@ export class CartApprovalService {
    * removed, a coupon applied or removed, the lines replaced by a reorder or an
    * accepted quote, guest lines merged in at sign-in, the payer chosen or reset,
    * a line's stored price brought up to date — on a cart that is in, or past,
-   * approval. Called by CartService.{addItem,addItems,updateItem,removeItem,
-   * mergeAnonymousIntoCustomer}, CartCouponService.{apply,clear},
+   * approval. Called by CartCouponService.{apply,clear},
    * `cartWritePort.replaceItemsForCustomer`, CartBuyingForService.{set,
    * resetIfUnusable} and `cartPlacementApplyPort.refreshLinePrices`, on the
    * caller's own entity manager
@@ -446,30 +437,22 @@ export class CartApprovalService {
    *
    * Idempotent within one unit of work: once moved, the cart no longer matches,
    * so a batch that writes several lines records one transition.
+   *
+   * CartService's line writes run as Commands (issue #2474) and do not come
+   * here: they run the same transition ({@link applyApprovalReArm}) as the child
+   * Command `cart.approval_resubmission_required`.
    */
   reArmWithin(em: EntityManager, cart: Cart, actor: { customerAccountId?: string }): void {
-    const from = cart.approvalStatus;
-    let to: CartApprovalStatus;
-    if (from === 'approved') {
-      to = 'pending';
-      cart.submittedForApprovalAt = new Date();
-      // What the approval covered no longer describes the basket.
-      cart.approvedContentsFingerprint = null;
-    } else if (from === 'pending') {
-      to = 'not_required';
-      cart.submittedForApprovalAt = null;
-    } else {
-      return;
-    }
-    cart.approvalStatus = to;
+    const moved = applyApprovalReArm(cart);
+    if (!moved) return;
     this.cartAuditService.recordWithin(em, [
       {
         cartId: cart.id,
         actorType: 'customer',
         ...(actor.customerAccountId ? { actorId: actor.customerAccountId } : {}),
         action: 'approval_resubmission_required',
-        fromState: from,
-        toState: to,
+        fromState: moved.from,
+        toState: moved.to,
       },
     ]);
   }

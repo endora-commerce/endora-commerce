@@ -108,6 +108,8 @@ function world(
     create: (entity: unknown, data: Record<string, unknown>) => {
       const row: Row = { id: randomUUID(), ...data };
       if (entity === Cart) row['sourceQuoteRequestId'] ??= null;
+      // The entity's own default, which the cart's history reads by.
+      if (entity === CartAuditEntry) row['occurredAt'] ??= new Date();
       entityOf.set(row, entity);
       return row;
     },
@@ -253,7 +255,7 @@ describe('cart line writes run as Commands (issue #2474)', () => {
       expect.objectContaining({ action: 'line_added', actorType: 'customer', actorId: CUSTOMER.customerAccountId, metadata: { productId: P1, quantity: 2 } }),
     ]);
     expect(w.pricedInTransaction).toEqual([false]);
-    expect(w.items).toEqual([expect.objectContaining({ productId: P1, quantity: 2, unitPrice: '2.00' })]);
+    expect(w.items).toEqual([expect.objectContaining({ productId: P1, quantity: 2, unitPrice: '2.0000' })]);
   });
 
   it('the approval re-arm of an approved basket is a child Command, recorded before the line', async () => {
@@ -263,6 +265,9 @@ describe('cart line writes run as Commands (issue #2474)', () => {
     expect(actions(w)).toEqual(['cart.approval_resubmission_required', 'cart.line_added']);
     expect(w.entries[0]).toMatchObject({ stateBefore: { state: 'approved' }, stateAfter: { state: 'pending' } });
     expect(w.history.map((row) => row['action'])).toEqual(['approval_resubmission_required', 'line_added']);
+    // The history reads by time: the line's row is never before the re-arm's.
+    const [reArmRow, lineRow] = w.history as unknown as Array<{ occurredAt: Date }>;
+    expect(lineRow!.occurredAt.getTime()).toBeGreaterThan(reArmRow!.occurredAt.getTime());
     expect(w.carts[0]).toMatchObject({ approvalStatus: 'pending' });
   });
 
@@ -272,9 +277,19 @@ describe('cart line writes run as Commands (issue #2474)', () => {
       w.service.addItems(ACTOR, [{ productId: P1, quantity: 1 }, { productId: P2, quantity: 3 }], { onLineError: 'throw' }),
     );
 
-    // The re-arm happens once: the basket no longer matches after the first line.
-    expect(actions(w)).toEqual(['cart.approval_resubmission_required', 'cart.line_added', 'cart.line_added']);
-    expect(w.history).toHaveLength(3);
+    // Each line re-arms the basket as each line always did: the first takes it
+    // from `approved` to `pending`, the second withdraws that submission.
+    expect(actions(w)).toEqual([
+      'cart.approval_resubmission_required',
+      'cart.line_added',
+      'cart.approval_resubmission_required',
+      'cart.line_added',
+    ]);
+    expect(w.entries.filter((e) => e.action === 'cart.approval_resubmission_required').map((e) => [e.stateBefore, e.stateAfter])).toEqual([
+      [{ state: 'approved' }, { state: 'pending' }],
+      [{ state: 'pending' }, { state: 'not_required' }],
+    ]);
+    expect(w.history).toHaveLength(4);
     expect(w.writes.every((write) => write.endsWith(':in'))).toBe(true);
     expect(w.pricedInTransaction.every((open) => !open)).toBe(true);
   });
@@ -314,7 +329,7 @@ describe('cart line writes run as Commands (issue #2474)', () => {
     expect(outcome).toMatchObject({ outcome: 'merged', movedLineCount: 1, summedLineCount: 0 });
     expect(actions(w)).toEqual(['cart.approval_resubmission_required', 'cart.cart_merged_from_anon']);
     expect(w.history.at(-1)).toMatchObject({ action: 'cart_merged_from_anon', actorType: 'system' });
-    expect(moved).toMatchObject({ cartId: 'cart-1', unitPrice: '3.00' });
+    expect(moved).toMatchObject({ cartId: 'cart-1', unitPrice: '3.0000' });
     expect(guest).toMatchObject({ status: 'completed', anonymousCartToken: null });
     expect(w.pricedInTransaction).toEqual([false]);
   });
@@ -333,7 +348,7 @@ describe('a line another request changed between the price and the write (issue 
     });
     await asSystem(() => w.service.addItem(ACTOR, { productId: P1, quantity: 2 }));
 
-    expect(item).toMatchObject({ quantity: 6, unitPrice: '6.00' });
+    expect(item).toMatchObject({ quantity: 6, unitPrice: '6.0000' });
     expect(w.pricedInTransaction).toEqual([false, false]);
     expect(actions(w)).toEqual(['cart.line_added']);
   });
@@ -349,7 +364,7 @@ describe('a line another request changed between the price and the write (issue 
     });
     await asSystem(() => w.service.updateItem(ACTOR, item.id, 5));
 
-    expect(item).toMatchObject({ quantity: 5, unitPrice: '5.00' });
+    expect(item).toMatchObject({ quantity: 5, unitPrice: '5.0000' });
     expect(w.history[0]).toMatchObject({ metadata: { productId: P1, oldQuantity: 7, newQuantity: 5 } });
     expect(actions(w)).toEqual(['cart.line_qty_changed']);
   });

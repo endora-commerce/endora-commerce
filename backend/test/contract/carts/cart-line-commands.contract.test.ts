@@ -7,11 +7,12 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { seedCartOrganization, type CartFixtureOrganization } from '../../helpers/cart-approval-roles.js';
-import { CartAuditEntry } from '../../helpers/package-entities.js';
+import { Cart, CartAuditEntry, CartItem } from '../../helpers/package-entities.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
-import { TEST_ADMIN_ID, TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
+import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
+import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_CUSTOMER_RFQ_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 
 /**
  * Issue #2474 — a cart's line writes run as Commands. Over HTTP each line
@@ -31,7 +32,11 @@ import { TEST_ADMIN_ID, TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
  *    request's IP address and user agent;
  *  - an administrator creating an order for a customer — whose lines are
  *    written into a working basket — is `actorAdminUserId`, with the request's
- *    IP address and user agent. The hand-written entry named the customer.
+ *    IP address and user agent. The hand-written entry named the customer;
+ *  - the guest basket merged in at sign-in runs in a request that identifies
+ *    nobody yet: its entry names no actor, as before, and the approval re-arm
+ *    it causes now names none either (the hand-written entry named the
+ *    customer signing in). Neither records network details.
  *
  * Every Organization and cart here is this file's own, except the order
  * created for the harness customer, whose entries are found by its basket.
@@ -194,6 +199,49 @@ describe('cart line writes run as Commands (#2474)', () => {
       userAgent: USER_AGENT,
     });
     expect(entry?.ipAddress ?? null).not.toBeNull();
+  });
+
+  it('a guest basket merged into an approved basket at sign-in: the re-arm and the merge, with no actor and no network details', async () => {
+    const em = h.em().fork();
+    const channelId = await systemDefaultSalesChannelId(em);
+    const priors = await em.find(Cart, { customerAccountId: TEST_CUSTOMER_RFQ_ID, status: 'active' });
+    for (const prior of priors) await em.nativeDelete(CartItem, { cartId: prior.id });
+    await em.nativeDelete(Cart, { customerAccountId: TEST_CUSTOMER_RFQ_ID, status: 'active' });
+    const basket = em.create(Cart, {
+      customerAccountId: TEST_CUSTOMER_RFQ_ID,
+      organizationId: TEST_ORGANIZATION_ID,
+      status: 'active',
+      approvalStatus: 'approved',
+      salesChannelId: channelId,
+    });
+    await em.persist(basket).flush();
+
+    const anonToken = `anon-2474-merge-${Date.now()}`;
+    const add = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/cart/items',
+      payload: { productId: SEED_PRODUCT_101_ID, quantity: 1 },
+      cookies: { b2b_cart_anon: anonToken },
+    });
+    expect(add.statusCode, add.body).toBe(200);
+    const login = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/customer/login',
+      payload: { email: 'stub-customer-rfq@example.com', password: STUB_CUSTOMER_PASSWORD },
+      cookies: { b2b_cart_anon: anonToken },
+      headers: { 'user-agent': USER_AGENT },
+    });
+    expect(login.statusCode, login.body).toBe(200);
+    expect((login.json() as { data: { cartMerge?: { outcome: string } } }).data.cartMerge?.outcome).toBe('merged');
+
+    const none = { actorAdminUserId: null, actorCustomerAccountId: null, impersonatedCustomerAccountId: null, ipAddress: null, userAgent: null };
+    expect(await entriesOf(basket.id)).toEqual([
+      { action: 'cart.approval_resubmission_required', ...none, stateBefore: { state: 'approved' }, stateAfter: { state: 'pending' } },
+      { action: 'cart.cart_merged_from_anon', ...none, stateBefore: null, stateAfter: null },
+    ]);
+    expect(await historyOf(basket.id)).toEqual(['approval_resubmission_required', 'cart_merged_from_anon']);
+    await em.nativeDelete(CartItem, { cartId: basket.id });
+    await em.nativeDelete(Cart, { id: basket.id });
   });
 
   it('an administrator creates an order: its basket’s lines name the administrator, with the request’s IP address and user agent', async () => {

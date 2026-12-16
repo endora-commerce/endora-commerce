@@ -84,7 +84,7 @@ describe('carts audit state carries names, never values (#470)', () => {
       create: (_entity: unknown, data: Record<string, unknown>) => ({ id: randomUUID(), ...data }),
       persist: () => undefined,
     } as unknown as EntityManager;
-    const service = new CartAuditService(() => em, port);
+    const service = new CartAuditService(port);
     const cartId = randomUUID();
 
     service.recordWithin(
