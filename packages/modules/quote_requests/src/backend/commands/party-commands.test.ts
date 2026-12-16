@@ -134,16 +134,11 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
       revisionId: 'rev-1',
     });
     expect(r.deps.notificationService.record).not.toHaveBeenCalled();
-    // Issue #470 (owner ruling) — the party ids and the version, and the names of what changed.
+    // Issue #470 (`audit-state.md` §2) — the payer by id, the version and the names of what
+    // changed; never the quote's own branch or contact.
     expect({ before: out.before, after: out.after }).toEqual({
-      before: { customerAccountId: BRANCH_MEMBER, organizationId: BRANCH, payerOrganizationId: ROOT, version: 3 },
-      after: {
-        customerAccountId: OTHER_MEMBER,
-        organizationId: BRANCH,
-        payerOrganizationId: ROOT,
-        version: 4,
-        changedFields: ['customerAccountId'],
-      },
+      before: { payerOrganizationId: ROOT, version: 3 },
+      after: { payerOrganizationId: ROOT, version: 4, changedFields: ['customerAccountId'] },
     });
   });
 
@@ -186,6 +181,11 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
     const out = await r.command.run(r.ctx);
     expect(out.after).toMatchObject({ changedFields: ['customerAccountId', 'organizationId'] });
     expect(out.before).not.toHaveProperty('changedFields');
+    for (const state of [out.before, out.after]) {
+      expect(state).not.toHaveProperty('organizationId');
+      expect(state).not.toHaveProperty('customerAccountId');
+    }
+    expect(JSON.stringify([out.before, out.after])).not.toMatch(new RegExp(`${BRANCH}|${OTHER_BRANCH}|${BRANCH_MEMBER}|${OTHER_BRANCH_MEMBER}`));
   });
 
   it('a branch change whose assignee does not reach the new branch is refused RFQ_ASSIGNEE_NOT_ELIGIBLE (fix round item 8)', async () => {
@@ -347,8 +347,8 @@ describe('quote_request.fill_parties (T041)', () => {
     expect(r.em.execute).toHaveBeenCalledTimes(1);
     expect(outcome).toMatchObject({ before: { payerOrganizationId: null, version: 5 }, after: { payerOrganizationId: ROOT, version: 6 } });
     // Issue #470 (owner ruling) — and the name of what it filled.
-    expect(outcome.after).toMatchObject({ changedFields: ['payerOrganizationId'] });
-    expect(outcome.before).not.toHaveProperty('changedFields');
+    expect(outcome.after).toEqual({ payerOrganizationId: ROOT, version: 6, changedFields: ['payerOrganizationId'] });
+    expect(outcome.before).toEqual({ payerOrganizationId: null, version: 5 });
   });
 
   it('a payer already set writes nothing and reads no candidates (idempotent)', async () => {

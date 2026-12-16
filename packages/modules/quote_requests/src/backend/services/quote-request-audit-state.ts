@@ -10,12 +10,12 @@
  * addresses its PDF went to, its share validity in days and the customer it
  * belongs to (the tenant anchor) stay out.
  *
- * Owner ruling (#470): a party write (`quote_request.change_parties`,
- * `.fill_parties`) records the branch, the contact and the payer by id — ids of
- * other records — with the version and the names of the parties it changed. No
- * other Command records them. A carry records its source by type, id and
- * document number, and each value it skipped by key and reason code, never the
- * field's label.
+ * A party write (`quote_request.change_parties`, `.fill_parties`) records the
+ * payer by id, the version and the names of the parties it changed: a move of
+ * the branch or the contact is `changedFields: ['organizationId']` /
+ * `['customerAccountId']`, never the ids (§2). A carry records its source by
+ * type, id and document number, and each value it skipped by key and reason
+ * code, never the field's label.
  *
  * Those values already live in stores the module owns and reads under the
  * quote's own reach: the revisions (lines, prices, notes, groups), the history
@@ -74,9 +74,8 @@ export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'sharedWithCustomer',
   'expiresAt',
   'version',
-  // `specs/199-quote-request-parties/` — the party writes only (owner ruling, #470): ids.
-  'organizationId',
-  'customerAccountId',
+  // `specs/199-quote-request-parties/` — the payer, another record, by id. The branch and the
+  // contact are the quote's tenant anchor and are named in `changedFields` only.
   'payerOrganizationId',
   // `quote_request.merge_reassign`: the merge and the other Organization by id, and the requests moved.
   'mergeId',

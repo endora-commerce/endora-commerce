@@ -23,9 +23,10 @@ import { makeQuoteRequestMergeReassignCommand } from '../../../../packages/modul
  * what changed — and never the request's notes, line notes, descriptions, prices, reasons,
  * custom-field values, its share validity in days, or its Organization and customer account.
  *
- * Owner ruling (#470): `quote_request.change_parties` and `.fill_parties` keep the party ids —
- * branch, contact and payer, ids of other records — with the version, and name what changed in
- * `changedFields`. Their entries are held to every other sentinel.
+ * `quote_request.change_parties` and `.fill_parties` record the payer by id — another record —
+ * the version and `changedFields`; the quote's own branch and contact are named there, never
+ * recorded (§2). The payer preset of the test Organization is that Organization, so their
+ * entries are held to every sentinel but its id, and to the absence of both anchor keys.
  *
  * Every Command is run here against the database, through the routes, `quoteRequestCommandPort`,
  * the module's CLI or the composed Command Bus, with the values it could record seeded as
@@ -106,8 +107,18 @@ describe('quote_requests — the audit log carries names, never values (D-288, #
   const seen = new Set<string>();
   /** Every sentinel, the request's tenant anchor included. */
   const sentinels: AuditSentinel[] = [...Object.values(S), DESIRED, AGREED, TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID];
-  /** The party writes keep the party ids (owner ruling); every other sentinel still applies. */
-  const partySentinels: AuditSentinel[] = [...Object.values(S), DESIRED, AGREED];
+  /** The party writes name the payer, here the test Organization itself; every other sentinel applies. */
+  const partySentinels: AuditSentinel[] = [...Object.values(S), DESIRED, AGREED, TEST_CUSTOMER_ID];
+
+  /** Neither side of any entry carries the quote's own Organization or customer account (§2). */
+  function expectNoAnchorKeys(entries: readonly Entry[]): void {
+    for (const entry of entries) {
+      for (const state of [entry.stateBefore, entry.stateAfter]) {
+        expect(state ?? {}, entry.action).not.toHaveProperty('organizationId');
+        expect(state ?? {}, entry.action).not.toHaveProperty('customerAccountId');
+      }
+    }
+  }
 
   const ok = async <R extends { statusCode: number; body: string }>(run: Promise<R>): Promise<R> => {
     const res = await run;
@@ -135,6 +146,7 @@ describe('quote_requests — the audit log carries names, never values (D-288, #
     expect(entries.length, 'no audit entry to classify').toBeGreaterThan(0);
     expect(topLevelKeys(entries).filter((key) => !QUOTE_REQUEST_AUDIT_KEYS.has(key))).toEqual([]);
     expect(numbersOf(entries)).not.toContain(VALIDITY);
+    expectNoAnchorKeys(entries);
   }
 
   async function account(organizationId: string, email = `470-${randomUUID().slice(0, 8)}@audit-state.example`): Promise<string> {
@@ -290,9 +302,10 @@ describe('quote_requests — the audit log carries names, never values (D-288, #
     const parties = entries.filter((e) => e.action === 'quote_request.change_parties');
     const rest = entries.filter((e) => e.action !== 'quote_request.change_parties');
     expectClean(rest);
-    // Owner ruling (#470): the party ids stay; nothing else of the request is in the entry.
-    expectNoAuditValues(parties, partySentinels);
+    // §2: the contact change is named; neither the old nor the new contact is recorded.
+    expectNoAuditValues(parties, [...partySentinels, contact]);
     expect(topLevelKeys(parties).filter((key) => !QUOTE_REQUEST_AUDIT_KEYS.has(key))).toEqual([]);
+    expectNoAnchorKeys(entries);
 
     const created = only(entries, 'quote_request.create_on_behalf').stateAfter!;
     expect(created).toMatchObject({ status: 'Created from admin', itemCount: 1, sharedWithCustomer: false, changedFields: ['shareValidityDays'] });
@@ -300,11 +313,7 @@ describe('quote_requests — the audit log carries names, never values (D-288, #
     expect(only(entries, 'quote_request.custom_fields.update').stateAfter).toEqual({ changedCustomFields: ['qr_risk'], source: 'erp' });
     expect(only(entries, 'quote_request.set_document_template').stateAfter).toEqual({ documentTemplateId: templateId });
     expect(only(entries, 'quote_request.assign').stateAfter).toEqual({ assignedAdminUserId: TEST_ADMIN_ID });
-    expect(only(entries, 'quote_request.change_parties').stateAfter).toMatchObject({
-      customerAccountId: contact,
-      organizationId: TEST_ORGANIZATION_ID,
-      changedFields: ['customerAccountId'],
-    });
+    expect(only(entries, 'quote_request.change_parties').stateAfter).toMatchObject({ changedFields: ['customerAccountId'] });
     const shared = only(entries, 'quote_request.share');
     expect(shared.stateBefore).toMatchObject({ sharedWithCustomer: false });
     expect(shared.stateAfter).toMatchObject({ sharedWithCustomer: true });
@@ -331,6 +340,7 @@ describe('quote_requests — the audit log carries names, never values (D-288, #
     const entries = (await entriesOf(quote.id)).filter((e) => e.action === 'quote_request.fill_parties');
     expectNoAuditValues(entries, partySentinels);
     expect(topLevelKeys(entries).filter((key) => !QUOTE_REQUEST_AUDIT_KEYS.has(key))).toEqual([]);
+    expectNoAnchorKeys(entries);
     expect(only(entries, 'quote_request.fill_parties').stateAfter).toMatchObject({
       payerOrganizationId: TEST_ORGANIZATION_ID,
       changedFields: ['payerOrganizationId'],

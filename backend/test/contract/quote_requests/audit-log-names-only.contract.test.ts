@@ -71,6 +71,8 @@ describe('quote request entries in the platform audit log (#470)', () => {
     expectNoAuditValues(rows, ['S470', 4704.47, 4707.47, TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID]);
     const keys = new Set(rows.flatMap((row) => [...Object.keys(row.stateBefore ?? {}), ...Object.keys(row.stateAfter ?? {})]));
     expect([...keys].filter((key) => !QUOTE_REQUEST_AUDIT_KEYS.has(key))).toEqual([]);
+    // §2 — the quote's own Organization and customer account are never a key of its entries.
+    expect([...keys].filter((key) => key === 'organizationId' || key === 'customerAccountId')).toEqual([]);
     const create = rows.find((row) => row.action === 'quote_request.create_on_behalf')!.stateAfter!;
     // The share validity is named, never recorded as a number of days.
     expect(create).toMatchObject({ sharedWithCustomer: false, changedFields: ['shareValidityDays'] });

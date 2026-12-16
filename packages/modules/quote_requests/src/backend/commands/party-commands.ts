@@ -76,17 +76,13 @@ export function isBranchMember(facts: { readonly relation: 'branch' | 'head_offi
 }
 
 /**
- * The audit state: the party ids and the version — structure, never values
- * (`specs/conventions/audit-state.md`). Owner ruling (#470): the branch, the contact and the
- * payer are ids of other records and stay in the entry of a party write, and only there.
+ * The audit state: the payer by id and the version — structure, never values
+ * (`specs/conventions/audit-state.md`). The branch and the contact are the quote's own tenant
+ * anchor (§2), so a change of either is named in `changedFields`, never recorded by id. The
+ * payer is another record, named by id.
  */
 function auditState(row: PartyRow, version: number): Record<string, unknown> {
-  return {
-    organizationId: row.organizationId,
-    customerAccountId: row.customerAccountId,
-    payerOrganizationId: row.payerOrganizationId,
-    version,
-  };
+  return { payerOrganizationId: row.payerOrganizationId, version };
 }
 
 const PARTY_FIELDS = ['customerAccountId', 'organizationId', 'payerOrganizationId'] as const;

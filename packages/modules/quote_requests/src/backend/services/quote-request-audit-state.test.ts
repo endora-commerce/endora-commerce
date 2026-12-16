@@ -33,10 +33,10 @@ const RECORDED_KEYS: Readonly<Record<string, readonly string[]>> = {
   'quote_request.custom_fields.update': ['changedCustomFields', 'source'],
   'quote_request.custom_fields.carry': ['changedCustomFields', 'customFieldCarry'],
   'quote_request.share': ['sharedWithCustomer', 'expiresAt', 'version'],
-  // Owner ruling (#470): the party ids are ids of other records, kept with the version and the
-  // names of what changed.
-  'quote_request.change_parties': ['organizationId', 'customerAccountId', 'payerOrganizationId', 'version', 'changedFields', 'source'],
-  'quote_request.fill_parties': ['organizationId', 'customerAccountId', 'payerOrganizationId', 'version', 'changedFields'],
+  // The payer (another record) by id, the version and the names of what changed; the quote's
+  // own branch and contact are named, never recorded (§2).
+  'quote_request.change_parties': ['payerOrganizationId', 'version', 'changedFields', 'source'],
+  'quote_request.fill_parties': ['payerOrganizationId', 'version', 'changedFields'],
   'quote_request.patch_draft': ['currentRevisionNumber'],
   'quote_request.respond_to_revision': ['decision', 'status', 'revisionNumber'],
   'quote_request.convert_to_order': ['cartId', 'itemCount', 'quoteLineCount', 'consolidateLines'],
@@ -50,6 +50,9 @@ const RECORDED_KEYS: Readonly<Record<string, readonly string[]>> = {
 
 /** The value-carrying fields of a Quote Request and its rows, as their entities and bodies name them. */
 const VALUE_FIELDS = [
+  // The tenant anchor (§2): a move between tenants is `changedFields: ['organizationId']`.
+  'organizationId',
+  'customerAccountId',
   // Money and quantities.
   'agreedUnitPrice',
   'desiredUnitPrice',
@@ -94,10 +97,15 @@ describe('quote_requests audit-log keys (#470)', () => {
     expect(VALUE_FIELDS.filter((key) => QUOTE_REQUEST_AUDIT_KEYS.has(key))).toEqual([]);
   });
 
-  it('records the party ids only for the party writes (owner ruling)', () => {
-    const anchors = ['organizationId', 'customerAccountId', 'payerOrganizationId'];
+  it('no Command records the quote’s own Organization or customer account (§2)', () => {
+    const anchors = ['organizationId', 'customerAccountId'];
+    expect(Object.entries(RECORDED_KEYS).filter(([, keys]) => keys.some((key) => anchors.includes(key)))).toEqual([]);
+    for (const key of anchors) expect(QUOTE_REQUEST_AUDIT_KEYS.has(key), key).toBe(false);
+  });
+
+  it('records the payer by id only for the party writes', () => {
     const writers = Object.entries(RECORDED_KEYS)
-      .filter(([, keys]) => keys.some((key) => anchors.includes(key)))
+      .filter(([, keys]) => keys.includes('payerOrganizationId'))
       .map(([action]) => action)
       .sort();
     expect(writers).toEqual(['quote_request.change_parties', 'quote_request.fill_parties']);
