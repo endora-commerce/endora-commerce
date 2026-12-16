@@ -4,10 +4,12 @@ import {
   MERGE_CONFLICT_UNRESOLVABLE,
   type ErrorCode,
   type MergeCoverageResult,
+  type MergeViewer,
   type RecordMergeChoice,
   type RecordMergeHostType,
   type RecordMergePreview,
   type RecordMergeRecord,
+  type RecordMergeRecordView,
   type RecordMergeState,
 } from '@endora-commerce/contracts';
 import { HttpError } from '../../http/error-envelope.js';
@@ -47,8 +49,24 @@ export interface RecordMergeService {
   hostContextWithin(em: EntityManager, mergeId: string): Promise<Readonly<Record<string, unknown>>>;
   get(mergeId: string): Promise<RecordMergeRecord | null>;
   list(filter: { readonly hostType: RecordMergeHostType; readonly state?: RecordMergeState; readonly recordId?: string }): Promise<RecordMergeRecord[]>;
-  /** The host's preview, every present participant's, the lock check and the completeness twin. Writes nothing. */
-  preview(hostType: RecordMergeHostType, survivorId: string, loserId: string): Promise<RecordMergePreview>;
+  /**
+   * The host's preview, every present participant's, the lock check and the completeness twin. Writes nothing.
+   * Issue #2071 — `viewer` is handed to the participants only (never the host), which may narrow
+   * their counts to what it sees; without one every count is a total.
+   */
+  preview(
+    hostType: RecordMergeHostType,
+    survivorId: string,
+    loserId: string,
+    options?: { readonly viewer?: MergeViewer },
+  ): Promise<RecordMergePreview>;
+  /**
+   * Issue #2071 — the records as `viewer` may read them: a step whose present participant answers
+   * `countsNarrowedFor(viewer)` with `true` is named without its `movedCount`, with
+   * `narrowed: true`. Each participant is asked once per call. Every other step, and a record no
+   * participant narrows, is answered as stored. Reads nothing of the merge.
+   */
+  narrowForViewer(records: readonly RecordMergeRecord[], viewer: MergeViewer): Promise<RecordMergeRecordView[]>;
   /** After the host's Command committed: refresh, announce, enqueue. Never throws for a lost announcement. */
   announce(mergeId: string): Promise<void>;
   isFrozen(hostType: RecordMergeHostType, id: string): boolean;
@@ -230,7 +248,12 @@ export class PlatformRecordMergeService implements RecordMergeService {
     return merges.map((merge) => toRecordMergeRecord(merge, steps.filter((step) => step.mergeId === merge.id)));
   }
 
-  async preview(hostType: RecordMergeHostType, survivorId: string, loserId: string): Promise<RecordMergePreview> {
+  async preview(
+    hostType: RecordMergeHostType,
+    survivorId: string,
+    loserId: string,
+    options: { readonly viewer?: MergeViewer } = {},
+  ): Promise<RecordMergePreview> {
     const host = this.deps.registry.hostOf(hostType);
     if (host === undefined) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, `No module hosts merges of ${hostType}.`);
@@ -271,13 +294,21 @@ export class PlatformRecordMergeService implements RecordMergeService {
       for (const participant of this.deps.registry.participantsOf(hostType)) {
         // Principle XVII: a module that is off is neither called nor shown.
         if (!this.deps.isPresent(participant.moduleId)) continue;
-        const answer = await participant.participant.preview({ hostType, survivorId, loserId, hostContext: {} });
+        // Issue #2071 — the viewer reaches participants only, and no key at all when there is none.
+        const answer = await participant.participant.preview({
+          hostType,
+          survivorId,
+          loserId,
+          hostContext: {},
+          ...(options.viewer !== undefined ? { viewer: { adminUserId: options.viewer.adminUserId } } : {}),
+        });
         participants.push({
           moduleId: participant.moduleId,
           key: participant.key,
           phase: participant.phase,
           counts: { ...answer.counts },
           ...(answer.deletedCounts ? { deletedCounts: { ...answer.deletedCounts } } : {}),
+          ...(answer.narrowed === true ? { narrowed: true as const } : {}),
           conflicts: answer.conflicts.map((c) => ({ code: c.code, resolution: c.resolution, ...(c.details ? { details: { ...c.details } } : {}) })),
           warnings: answer.warnings.map((w) => ({ code: w.code, ...(w.details ? { details: { ...w.details } } : {}) })),
         });
@@ -313,6 +344,41 @@ export class PlatformRecordMergeService implements RecordMergeService {
       participants,
       incomplete,
     };
+  }
+
+  async narrowForViewer(records: readonly RecordMergeRecord[], viewer: MergeViewer): Promise<RecordMergeRecordView[]> {
+    const narrows = new Map<string, Promise<boolean>>();
+    const narrowsFor = (record: RecordMergeRecord, step: RecordMergeRecord['steps'][number]): Promise<boolean> => {
+      const participant = this.deps.registry
+        .participantsOf(record.hostType)
+        .find((candidate) => candidate.moduleId === step.moduleId && candidate.key === step.key);
+      const ask = participant?.participant.countsNarrowedFor;
+      // Principle XVII: a module that is off is not called; its step is answered as stored.
+      if (participant === undefined || ask === undefined || !this.deps.isPresent(participant.moduleId)) return Promise.resolve(false);
+      const cacheKey = `${record.hostType}:${participant.moduleId}:${participant.key}`;
+      let answer = narrows.get(cacheKey);
+      if (answer === undefined) {
+        answer = ask.call(participant.participant, { adminUserId: viewer.adminUserId });
+        narrows.set(cacheKey, answer);
+      }
+      return answer;
+    };
+    const out: RecordMergeRecordView[] = [];
+    for (const record of records) {
+      let changed = false;
+      const steps: RecordMergeRecordView['steps'] = [];
+      for (const step of record.steps) {
+        if (!(await narrowsFor(record, step))) {
+          steps.push(step);
+          continue;
+        }
+        const { movedCount: _counted, ...named } = step;
+        steps.push({ ...named, narrowed: true });
+        changed = true;
+      }
+      out.push(changed ? { ...record, steps } : record);
+    }
+    return out;
   }
 
   async announce(mergeId: string): Promise<void> {

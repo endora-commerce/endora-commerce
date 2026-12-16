@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
   expectOrganizationParticipantConforms,
@@ -8,6 +9,10 @@ import {
 } from '../../helpers/organization-merge-conformance.js';
 import { CatalogMergeParticipant } from '../../../../packages/modules/catalog/src/backend/merge/organization-merge-participant.js';
 import { replaceAllowedOrganization } from '../../../../packages/modules/catalog/src/backend/commands/product-merge-reassign.command.js';
+import { createCatalogAdminProductVisibility } from '../../../../packages/modules/catalog/src/backend/services/admin-product-visibility.js';
+import { setupCatalogVisibilityFixture } from '../../helpers/catalog-visibility-fixture.js';
+import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
+import { scopePort } from '../product_visibility_rules/fixtures.js';
 
 /**
  * `specs/192-organization-merge/` T064 — the `catalog` participant of an
@@ -96,4 +101,62 @@ describe('Organization merge — the catalog participant', () => {
     ]);
     expect([...refreshed].sort()).toEqual([...seeded].sort());
   });
+
+  // Issue #2071 (spec 202) — a restricted administrator's preview counts only the products they
+  // see; the system's and an unrestricted administrator's count every one; the batch then moves
+  // every row, hidden ones included, and the re-count the runner makes reaches 0.
+  it('counts only visible products for a restricted viewer, and still moves every row', async () => {
+    const fx = await setupCatalogVisibilityFixture(h);
+    const touched = [fx.visible.id, fx.hidden.id];
+    const before = await sql<Array<{ id: string; allowed_organization_ids: string[] }>>(
+      `select "id", "allowed_organization_ids" from "products" where "id" = any(string_to_array(?, ',')::uuid[])`,
+      [touched.join(',')],
+    );
+    try {
+      const ids = await insertOrganizationPair(h);
+      for (const id of touched) {
+        await sql(`update "products" set "allowed_organization_ids" = ?::jsonb where "id" = ?`, [JSON.stringify([ids.loserId]), id]);
+      }
+      await scope(fx.hidden.id, [ids.loserId]);
+      const bus = (h.container.cradle as unknown as { commandBus: CommandBus }).commandBus;
+      const participant = new CatalogMergeParticipant({
+        emFactory: () => h.em(),
+        commandBus: bus,
+        visibility: createCatalogAdminProductVisibility({ isPresent: () => true, port: () => scopePort(h) }),
+      });
+      const base = { hostType: 'organization' as const, survivorId: ids.survivorId, loserId: ids.loserId, hostContext: {} };
+
+      const restricted = await participant.preview({ ...base, viewer: { adminUserId: fx.restricted.adminUserId } });
+      expect(restricted.counts).toEqual({ 'Product.allowedOrganizationIds': 1, 'ProductChannelScope.allowedOrganizationIds': 0 });
+      expect(restricted.narrowed).toBe(true);
+      const none = await participant.preview({ ...base, viewer: { adminUserId: fx.noCategory.adminUserId } });
+      expect(none.counts).toEqual({ 'Product.allowedOrganizationIds': 0, 'ProductChannelScope.allowedOrganizationIds': 0 });
+      expect(none.narrowed).toBe(true);
+
+      const totals = { 'Product.allowedOrganizationIds': 2, 'ProductChannelScope.allowedOrganizationIds': 1 };
+      const system = await participant.preview(base);
+      expect(system.counts).toEqual(totals);
+      expect('narrowed' in system).toBe(false);
+      const unrestricted = await participant.preview({ ...base, viewer: { adminUserId: TEST_ADMIN_ID } });
+      expect(unrestricted).toEqual(system);
+
+      let moved = 0;
+      for (let batch = 0; batch < 10; batch += 1) {
+        const step = await withSystemScope('test: catalog merge batch', () =>
+          participant.applyBatch({ ...base, mergeId: randomUUID(), batchSize: 2 }),
+        );
+        if (step.moved === 0) break;
+        moved += step.moved;
+      }
+      expect(moved).toBe(3);
+      const residue = await participant.preview(base);
+      expect(residue.counts).toEqual({ 'Product.allowedOrganizationIds': 0, 'ProductChannelScope.allowedOrganizationIds': 0 });
+    } finally {
+      for (const row of before) {
+        await sql(`update "products" set "allowed_organization_ids" = ?::jsonb where "id" = ?`, [JSON.stringify(row.allowed_organization_ids), row.id]);
+      }
+      await sql(`delete from "product_channel_scopes" where "product_id" = ?`, [fx.hidden.id]);
+      await fx.teardown();
+    }
+  }, 5 * 60_000);
 });

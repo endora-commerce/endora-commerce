@@ -157,7 +157,6 @@ export async function registerTransactionalEmailsAdminRoutes(
       code,
       { salesChannelId: q.salesChannelId ?? null, language: q.language },
       { subject: body.subject, content: body.content as PuckDataTree, ...(body.expectedVersion !== undefined ? { expectedVersion: body.expectedVersion } : {}) },
-      { adminUserId: resolveAdminUserId(request) },
     );
     return { data };
   });
@@ -165,11 +164,7 @@ export async function registerTransactionalEmailsAdminRoutes(
   app.delete(`${base}/:code/content`, { preHandler: requireAdmin(WRITE) }, async (request) => {
     const { code } = request.params as { code: string };
     const q = putEmailContentQuerySchema.parse(request.query);
-    const data = await service.resetContent(
-      code,
-      { salesChannelId: q.salesChannelId ?? null, language: q.language },
-      { adminUserId: resolveAdminUserId(request) },
-    );
+    const data = await service.resetContent(code, { salesChannelId: q.salesChannelId ?? null, language: q.language });
     return { data };
   });
 

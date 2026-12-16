@@ -3,6 +3,7 @@
 // e-mail's own languages, and a save under any other tag is refused.
 
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
@@ -41,6 +42,15 @@ const CHANNELS = [
   { defaultLanguage: 'de-DE', languages: ['de-DE', 'de-AT'] },
 ];
 
+/**
+ * Issue #2474 — the writes run as Commands. This suite is about what a write
+ * stores, not about its audit entry, so the Command runs straight on the
+ * suite's own EntityManager.
+ */
+function directCommandBus(em: EntityManager): Pick<CommandBus, 'run'> {
+  return { run: async <T>(command: Command<T>) => (await command.run({ em } as never)).result };
+}
+
 function harness(): { service: TransactionalEmailService; flushes: () => number } {
   let flushes = 0;
   const em = {
@@ -67,6 +77,7 @@ function harness(): { service: TransactionalEmailService; flushes: () => number 
     branding: {} as unknown as BrandingService,
     embeds: {} as unknown as EmbedResolver,
     defaults: new EmailDefaultsRegistry(),
+    commandBus: directCommandBus(em),
     salesChannels: async () => CHANNELS,
   });
   return { service, flushes: () => flushes };
