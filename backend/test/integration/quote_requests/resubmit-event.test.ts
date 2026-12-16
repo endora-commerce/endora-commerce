@@ -91,6 +91,25 @@ describe('rfq.resubmitted.v1', () => {
     }
   });
 
+  it('213 — links the new request to its source, with no choice, visible both ways at once; the source is unchanged', async () => {
+    const source = await rejectedQuote();
+    const sql = (statement: string, params: unknown[]) => h.em().fork().getConnection().execute(statement, params);
+    const before = await sql(`select * from "quote_requests" where "id" = ?`, [source]);
+    const res = await resubmit(source);
+    expect(res.statusCode, res.body).toBe(201);
+    const id = (res.json() as { data: { id: string } }).data.id;
+    expect(await sql(`select "base_quote_request_id", "base_quote_on_share" from "quote_requests" where "id" = ?`, [id])).toEqual([
+      { base_quote_request_id: source, base_quote_on_share: null },
+    ]);
+    expect(await sql(`select * from "quote_requests" where "id" = ?`, [source])).toEqual(before);
+    const onNew = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${id}`, cookies: CUSTOMER });
+    expect((onNew.json() as { data: { baseQuote: { id: string } | null } }).data.baseQuote?.id).toBe(source);
+    const onSource = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${source}`, cookies: CUSTOMER });
+    expect((onSource.json() as { data: { derivedQuotes: Array<{ id: string }> } }).data.derivedQuotes.map((quote) => quote.id)).toContain(id);
+    const admin = await h.app.inject({ method: 'GET', url: `/api/v1/admin/quote-requests/${source}`, cookies: { b2b_session: 'stub-admin-session' } });
+    expect((admin.json() as { data: { derivedQuotes: Array<{ id: string }> } }).data.derivedQuotes.map((quote) => quote.id)).toContain(id);
+  });
+
   it('a refused resubmit announces nothing', async () => {
     const { seen, stop } = listen(RFQ_RESUBMITTED_EVENT);
     try {

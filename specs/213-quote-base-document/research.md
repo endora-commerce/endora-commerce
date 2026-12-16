@@ -389,3 +389,6 @@ PR #2388 included). Spec id 213 is still free.
   with a base, and the full footprint helper over the customer replies (it compares A's row, lines, revisions,
   events, notifications and outbox rows). The base line's variant, label and packaging are copied from A's row
   directly; `line-carry-over.ts` pairs lines of one quote and has no entry point for a line of another.
+- **T019's forced race** (a resubmit overlapping a branch change of A, in both orders) is not written yet: it
+  needs the branch guard of T020 on the other side. The link, the empty choice, both sides seeing it at once, the
+  source unchanged and the head-office contact's `404` are covered.

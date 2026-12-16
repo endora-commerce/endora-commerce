@@ -110,6 +110,9 @@ function harness(
       return em;
     },
     flush: async () => undefined,
+    // `specs/213-quote-base-document/` T019 — the resubmit's source, read for its Organization: not
+    // in this world, so the new request is created without a link, as for a source moved away.
+    findOne: async () => null,
   };
   em['transactional'] = async <T>(fn: (inner: EntityManager) => Promise<T>): Promise<T> => {
     pending = { requests: [], items: [], audits: [], outbox: [], notifications: [] };
