@@ -25,12 +25,6 @@
 const TRACKING = '#2474 — hand-written audit sites, per module';
 
 export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
-  'packages/modules/admin_users/src/backend/services/admin-user-service.ts:#audit': TRACKING,
-  'packages/modules/admin_users/src/backend/services/admin-user-service.ts:resetPassword': TRACKING,
-  'packages/modules/admin_users/src/backend/services/admin-user-service.ts:restoreFromCli': TRACKING,
-  'packages/modules/admin_users/src/backend/services/admin-user-service.ts:softDelete': TRACKING,
-  'packages/modules/admin_users/src/backend/services/admin-user-service.ts:updateSelf': TRACKING,
-  'packages/modules/admin_users/src/backend/services/impersonation-reason-erasure.ts:eraseImpersonationReasons': TRACKING,
   'packages/modules/admin_users/src/backend/services/impersonation-service.ts:start': TRACKING,
   'packages/modules/assets_library/src/backend/services/assets-library.service.ts:#audit': TRACKING,
   'packages/modules/assets_library/src/backend/services/assets-library.service.ts:move': TRACKING,
