@@ -32,6 +32,7 @@ import {
   type UpsellsResponse,
   type CouponDropReason,
   requestScopeLanguage,
+  isUuidShape,
 } from '@endora-commerce/contracts';
 import {
   availableRecords,
@@ -785,6 +786,10 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         );
       }
       const body = saveCartItemToListSchema.parse(request.body);
+      // A malformed id names no line; PostgreSQL would answer it with a 500.
+      if (!isUuidShape(request.params.itemId)) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
+      }
       const item = await emFactory().findOne(
         (await import('./entities/cart-item.entity.js')).CartItem,
         { id: request.params.itemId },
