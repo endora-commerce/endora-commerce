@@ -2,7 +2,7 @@
 
 Zod first, in `packages/contracts/src/quote-requests.ts`. Every route is guarded by `rfqs:handle` and
 absent while `quote_requests` is off. Codes marked *new* are added to `packages/contracts/src/errors.ts`
-with English and Polish messages.
+with English and Polish messages, whose text is in [ui.md](./ui.md) §6.
 
 ## 1. `GET /api/v1/admin/quote-requests/:id/derivation-draft` — new
 
@@ -46,8 +46,9 @@ moves before the next remaining line of its group.
 | `baseQuoteOnShare?: 'close' \| 'keep_open'` | absent with an open base: the default. With a closed base: stored as `null`, whatever was sent. Without a base: `400 VALIDATION_FAILED` |
 | `items[].baseLineId?: uuid` | must be a line of that base and of the same product, used once, else `400 VALIDATION_FAILED` |
 
-For a line with `baseLineId` the server copies variant, variant label, packaging and discount from A's
-line. A `variantId` sent on such a line must equal it. Other fields are the screen's.
+For a line with `baseLineId` the server copies variant, variant label and packaging from A's line. No discount is
+copied: it follows from the new line's own reference price. A `variantId` sent on such a line must equal it. Other
+fields are the screen's.
 
 Refusals, before anything is written: `422 RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH` (*new*): "The buyer of a
 quote based on another one cannot be changed. Start a new quote instead." The same fields are accepted by
@@ -63,16 +64,21 @@ Body `{ onShare: 'close' | 'keep_open' }`, strict. Honours `If-Match`. Answers t
 | `409 RFQ_ALREADY_SHARED` | B is shared |
 | `409 RFQ_NOT_QUOTED` | B is not an open draft |
 | `409 RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE` (*new*) | no base, or the base is closed |
+| `404 NOT_FOUND` | the base is out of the caller's reach: no choice exists for them, and its status is not told |
 | `409 VERSION_CONFLICT` | stale `If-Match` |
 
 ## 4. `POST /api/v1/admin/quote-requests/:id/share` — extended
 
 Body gains `confirmedBaseQuoteStatus?: RfqStatus`: A's status as the confirmation showed it.
 
-`409 RFQ_BASE_QUOTE_ACCEPTED` (*new*) when the choice is *close*, A is `Approved` at the lock, no order
-names it, and the confirmed status is anything but `Approved`. Nothing is changed. `details` carries the
-base's `status` only. Existing refusals keep their order and come first. A hook that vetoes the share
-leaves A as it was. `409 VERSION_CONFLICT` also answers a choice that became *close* while the share was starting.
+`409 RFQ_BASE_QUOTE_ACCEPTED` (*new*) when the choice is *close*, A is `Approved` at the lock, no order names it,
+and the confirmed status is anything but `Approved`. Nothing is changed. `details` carries the base's `status` only.
+
+A is closed, and `RFQ_BASE_QUOTE_ACCEPTED` can be answered, only when A and B share an Organization and the caller
+can see A, both judged under the row locks. Otherwise B is shared with its link, A is untouched, and neither the
+reply nor any refusal says anything about A; `confirmedBaseQuoteStatus` is ignored. Existing refusals keep their
+order and come first. A hook that vetoes the share leaves A as it was. `409 VERSION_CONFLICT` also answers a choice
+that became *close* while the share was starting. The share and the closure cannot be undone.
 
 ## 5. `GET /api/v1/admin/quote-requests/:id` — extended
 
@@ -86,7 +92,10 @@ derivedQuotes: RelatedQuote[]            // newest first, readable ones only
 derivedQuotesOutOfReach: boolean         // at least one exists; never how many
 ```
 
-`supersededAt: string | null` is added beside the other lifecycle dates. `status` may be `Superseded`
+`baseQuoteOnShare` is `null` when `baseQuoteOutOfReach` is `true` or the two
+quotes are of different Organizations, whatever is stored: the share would not close the base. In `events[].payload`,
+`sourceRfqId`, `newRfqId`, `baseRfqId` and `supersededByRfqId` are left out when the caller may not read the quote they
+name. `supersededAt: string | null` is added beside the other lifecycle dates. `status` may be `Superseded`
 here, in the list, in the list filter and in saved views. The list gains no chain field.
 
 ## 6. `GET /api/v1/admin/quote-requests/:id/history` — extended
@@ -97,10 +106,11 @@ Two kinds, `derived_quote_created` and `superseded`, and one optional field on e
 
 ## 7. Status refusals on a *Superseded* quote
 
-`409 RFQ_SUPERSEDED` (*new*) from modify, approve, cancel, share, change parties, send document and
-prepare basket, after the visibility check: an unreadable quote stays `404`. Assignment, custom fields, reading, PDF download, derivation draft: unchanged.
-`PATCH …/parties` on a quote with a base, or with derived quotes, that names another Organization:
-`409 RFQ_BASE_QUOTE_ORGANIZATION_FIXED` (*new*); contact and payer changes still pass.
+`409 RFQ_SUPERSEDED` (*new*) from modify, approve, cancel, share, change parties, send document and prepare basket,
+after the visibility check: an unreadable quote stays `404`. Assignment, custom fields, reading, PDF download,
+derivation draft: unchanged. `PATCH …/parties` on a quote with a base, or with derived quotes, that names another
+Organization: `409 RFQ_BASE_QUOTE_ORGANIZATION_FIXED` (*new*), after the visibility check, so a quote the caller
+cannot see stays `404`. Contact and payer changes still pass.
 
 ## 8. CRM and Projects
 

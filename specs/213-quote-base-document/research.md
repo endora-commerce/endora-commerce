@@ -15,17 +15,17 @@ there only when the release measured against already shipped the type marked
 release are refused by construction. So the change is a contract break as things stand, whatever the
 TypeScript in this repository says.
 
-**Decision (recommended, owner question Q-A).** Ship the marker alone in `0.116.0`, which is still
+**Decision (Q-A, decided by the owner 2026-12-16).** Ship the marker alone in `0.116.0`, which is still
 open on `master`, as a small pull request; merge this feature after the `v0.116.0` tag. The marker
 text: `@extensible unknown values: treat it as closed, neither open nor orderable.` The handling is frozen
-once a release carries it, so the owner approves the wording with Q-A.
+once a release carries it.
 It goes on `QuoteRequestStatus`, and on `RfqStatus` for symmetry. Phase 1 of `tasks.md` holds this
 gate; building on the branch may start before the tag, merging may not.
 
 **Alternatives.**
-- *A sanctioned break* (D-293.7): needs an owner `D-nnn`, an upgrade-note section in both languages and
-  an entry per broken port method in `backend/scripts/ledgers/contract-surface-breaks.ts`. The fallback if
-  the feature must ship in `0.116.0`. The ruling asks why it cannot wait; there is no such reason today.
+- *A sanctioned break* (D-293.7): needs an owner `D-nnn`, an upgrade-note section in both languages and an entry per
+  broken port method in `backend/scripts/ledgers/contract-surface-breaks.ts`. Rejected: the ruling asks why it
+  cannot wait, and there is no such reason.
 - *A new alias beside a legacy projection*, as 209 did for the CRM stage kind: `status` would keep six
   values and show a superseded quote as `Canceled` or `Expired`. Rejected: FR-050 says it is never
   counted as either, and FR-041 says published reads expose the new status.
@@ -92,9 +92,7 @@ quotes' rows; nothing is written on A when B is created. Only the closure is sto
 (`ADMIN_ONLY_EVENT_TYPES`), so a new type is visible unless someone remembers it; it needs a live join
 to B to decide visibility anyway; and it needs an event backfill.
 
-**A deviation of wording.** FR-007 and FR-013 speak of an entry added to A, and FR-040 lists "history
-entries" among audited writes. The derivation is audited as B's create Command; A's
-entry is a projection of that row, not a write. Reported to the product owner as a reading.
+FR-013 allows the entry to be computed on read. The derivation is audited as B's create Command.
 
 **Existing leak, closed here.** `CUSTOMER_PAYLOAD_KEYS` (`services/customer-projection.ts`) passes
 `sourceRfqId` and `newRfqId` to every customer reader, readable or not. That breaks FR-023. The two
@@ -102,19 +100,28 @@ keys are sent only when that customer may read the quote they name, and the entr
 `relatedQuote` beside them. Dropping the keys altogether would break a published reply (Principle II). No
 storefront file reads them.
 
+**The administrator's side has the same leak.** `serializeFull` sends an administrator each event's stored payload as
+it is. `sourceRfqId`, `newRfqId`, `baseRfqId` and `supersededByRfqId` are dropped there too when the administrator may
+not read the quote they name (FR-014).
+
+**The audit log is not filtered.** Its states hold the other quote's id, as FR-040 and
+`specs/conventions/audit-state.md` allow: an id is an opaque reference. The log is one global table behind
+`audit_log:read`, without Organization reach, so a holder already sees the other quote's own rows. Without that
+permission nobody reads it, and no quote screen shows it. The states never hold the other quote's number or status.
+
 ## R-05 — Who may see a related quote
 
-**Decision.** One service, `QR/src/backend/services/base-quote-chain.ts`, is the only place that turns a
-link into something shown. It takes a reader (administrator or customer context) and answers through the
-**existing** rules: `findVisibleForAdmin` and `findVisibleForCustomer`, in batch form. Unreadable for a
-customer: silence. Unreadable for an administrator: a boolean, never a count, id or number.
-`serializeFull`'s `includeFullActorIdentity: boolean` becomes that reader, so a projection cannot be
-built without saying for whom.
+**Decision.** One service, `QR/src/backend/services/base-quote-chain.ts`, is the only place that turns a link into
+something shown. It takes a reader (administrator or customer context) and answers through the **existing** rules:
+`findVisibleForAdmin` and `findVisibleForCustomer`, in batch form. The customer form is the detail page's variant
+(`contactAcrossSubtree: true`, as `getForCustomer` calls it) and includes `sharedWithCustomer`. The default variant
+would hide a link from a head-office contact who can open the quote. Unreadable for a customer: silence. Unreadable
+for an administrator: a boolean, never a count, id or number. `serializeFull`'s `includeFullActorIdentity: boolean`
+becomes that reader, so a projection cannot be built without saying for whom.
 
-**An administrator can be out of reach of one side.** Reach is per Organization, and both quotes start in
-one. But `quote_request.change_parties` may move A to another branch (`party-commands.ts` L142–187);
-FR-009 forbids that only for B. See Q-B. The marker of FR-014 stays and is tested either way, because a
-role change between reads can produce it.
+**An administrator can be out of reach of one side only in broken data.** Reach is per Organization, both quotes
+start in one, and neither may leave it (FR-009, Q-B), while a merge moves both. The marker of FR-014 and the share
+rule of R-06 stay as a second line, for a row written by an import or by hand.
 
 **Rejected.** Comparing Organization ids in the serializer: it misses the own-quotes-only account, the
 head-office contact and the unshared rule, and would be a second copy of them.
@@ -133,7 +140,19 @@ head-office contact and the unshared rule, and would be a second copy of them.
    If the choice is now *close* but step 1 read *keep open*, the orders lock of step 2 is not held. Taking it
    now would invert the order, so the share is refused `409 VERSION_CONFLICT`; the caller reads again and repeats.
    The opposite flip needs nothing: the fresh choice applies and A is left open.
-4. Run the existing share checks on B in today's order, then judge A, then write B, then A.
+4. Run the existing share checks on B in today's order.
+5. **May this administrator close A?** Only when A and B are of the same Organization, read from the locked rows, and
+   the administrator can see A. Otherwise B is shared with its link only, A is not touched, and a warning names both
+   ids. This is decided before A's status is looked at, so no refusal can depend on it.
+6. Judge A's status, then write B, then A.
+
+**What that administrator is told.** Before the share: the out-of-reach sentence, no choice and no outcome
+(`baseQuoteOnShare` is `null`). After it: the same sentence, and B is shared. The reply never says that A was left
+open, since that would say it had been open.
+
+**Undo.** Neither the share nor the closure is reversible: they declare no revert records, so nothing offers an undo. A
+share sends e-mail, and superseding is final (FR-057, DR-6). No Command of this module is reversible today, so no undo of
+an earlier change can reopen A either.
 
 | Race with | What serialises it | Result |
 | --- | --- | --- |
@@ -150,10 +169,11 @@ head-office contact and the unshared rule, and would be a second copy of them.
 Placement takes no quote row lock, so it cannot wait on a share while the share waits on it.
 
 **Placement must lock every quote it relies on.** Today only the cart's mark is locked
-(`#vouchedQuoteRequestSource`), while `#quoteCommitmentRefusal` judges every line's quote unlocked. A
-share could commit between that read and the order. Placement will take the same advisory lock for all
-relied-on quote ids, sorted, before reading any. Required by SC-008; it changes a hot path in `orders`,
-so it is its own phase.
+(`#vouchedQuoteRequestSource`), while `#quoteCommitmentRefusal` judges every line's quote unlocked. A share could
+commit between that read and the order. Placement will take **one** sorted, distinct set of locks: the mark and
+every relied-on quote, before reading any. The mark's own lock is removed from `#vouchedQuoteRequestSource`: taken
+first and alone, it would break the order, and two baskets with crossed marks and lines could deadlock. Required by
+SC-008; it changes a hot path in `orders`, so it is its own phase.
 
 **The completion reactor** writes `Completed` from any status without a row lock. It gains
 `lockUnchangedRow` and refuses to move a *Superseded* quote, logging the order and the quote in full. The
@@ -170,21 +190,22 @@ serializable transaction: retries around a hookable Command whose hooks may have
 
 ## R-07 — What a *Superseded* quote refuses, and how it says so
 
-**Decision.** One guard, `assertNotSuperseded(quote, audience)`, in each refused path of FR-054, answers `409 RFQ_SUPERSEDED`: "This quote was replaced by a newer one". It names no quote. It runs **after** the visibility check, so a caller who may not see the
-quote still gets `404`, and before the status and version checks, so the reason given is the right one.
-Order placement and preview add `superseded` to `quoteCommitmentRefusalSchema`.
+**Decision.** One guard, `assertNotSuperseded(quote, audience)`, in each refused path of FR-054, answers `409
+RFQ_SUPERSEDED`: "This quote was replaced by a newer one". It names no quote. It runs **after** the visibility
+check, so a caller who may not see the quote still gets `404`, and before the status and version checks, so the
+reason given is the right one. Order placement and preview add `superseded` to `quoteCommitmentRefusalSchema`.
 
-**Why widen that set too.** `IN_FORCE` already refuses such a basket as `withdrawn`, but FR-054 wants the
-customer told it was replaced, and the status is known at that point. The type is reached only by
-`orderPreviewTotalResponseSchema` and the error's `details.code`, both HTTP shapes. Checked: no interface
-in contracts or in a module's ports names either type, so it needs no marker. **Rejected:** rewording `withdrawn`, which also covers
-re-opened and cancelled quotes and would then be untrue for them.
+**Why widen that set too.** `IN_FORCE` already refuses such a basket as `withdrawn`, but FR-054 wants the customer
+told it was replaced, and the status is known at that point. The type is reached only by
+`orderPreviewTotalResponseSchema` and the error's `details.code`, both HTTP shapes. Checked: no interface in
+contracts or in a module's ports names either type, so it needs no marker. **Rejected:** rewording `withdrawn`,
+which also covers re-opened and cancelled quotes and would then be untrue for them.
 
 ## R-08 — Creating B: copying on the server, not trusting the screen
 
 **Decision.** A read endpoint builds the prefill; the existing create route stores what the screen sends.
-Each line may carry `baseLineId`. For such a line the server takes variant, variant label, packaging and
-discount from A's stored line; the screen sends product, quantity, price, note, description, grouping.
+Each line may carry `baseLineId`. For such a line the server takes variant, variant label and packaging from
+A's stored line; the screen sends product, quantity, price, note, description, grouping.
 
 **Checks in the create Command**, all before anything is written: the caller reads A through
 `findVisibleForAdmin`, else `404 NOT_FOUND` as for an unknown id; A's Organization equals the request's,
@@ -194,10 +215,11 @@ differs from A's line is refused the same way. `quoteRequestCommandPort.create` 
 checks no reader, by its own contract ("the caller is the gate"); the Organization and line checks apply
 there too.
 
-***Submit again* from another Organization.** A head-office contact can read a branch's quote, and the resubmit
-route does not refuse them; the new request belongs to **their** Organization. A link would then cross
-Organizations, against FR-009, while FR-024 says who may use the action must not change. The request is created
-as today, without a link. Same-Organization is judged under the lock on A, in the Command.
+***Submit again* stays within one Organization.** `resubmit` reads its source without the subtree option, so a
+head-office contact gets `404` on a branch's quote, and `head-office-contact.test.ts` asserts it. An earlier version
+of this section said otherwise and was wrong. FR-024 keeps that answer. What remains of DR-12 is a race: A moves to
+another Organization between that read and the insert. The Command therefore judges the Organization again under the
+lock on A, and creates the request without a link when it differs.
 
 **Packaging** follows `services/line-carry-over.ts`, which Modify already uses when a quantity changes.
 **Proposed prices** are never in the prefill reply, so the screen cannot send them back.
@@ -211,14 +233,11 @@ A's channel is offered only while it is an active channel of the Organization.
 `admin-product-visibility`, is left out and named by A's stored name. An archived product stays in the
 prefill and is refused at save as today (`409 PRODUCT_ARCHIVED`), so the representative sees which line.
 
-**Discount and reference price.** The stored `discount_percent` is a legacy column nothing writes today; it is
-copied as it is. The discount people see is computed from the reference price and the agreed price. FR-006
-forbids copying the reference price, so B's visible discount is measured against the price of the day B is
-created and **can differ from A's**, while FR-004 and User Story 1 #6 say the discount is copied. What is
-copied exactly is the agreed price. FR-006 says "captured at its creation, as on any new quote". The create-on-behalf
-path captures none today; only customer writes do (`resolveReferencePrices`). Read literally, the MUST
-wins: B's lines resolve a reference price, which is also what the PDF discount is computed from, so it
-is the only way a discount survives on B. Other operator quotes stay as they are. See Q-C.
+**Discount and reference price (Q-C, decided 2026-12-16).** The agreed price is copied exactly; the discount is not
+copied. The create-on-behalf path captures no reference price today; only customer writes do
+(`resolveReferencePrices`). B's lines resolve one at creation (FR-006), and the shown discount follows from it, so
+it may differ from A's (FR-004). The legacy `discount_percent` column is left empty, as on any new line. Other
+operator quotes stay as they are.
 
 **Rejected.** A "clone" endpoint that writes B at once: FR-002 stores nothing before the save. The screen
 sending variant and packaging itself: widens a published body with data the server already holds.
@@ -286,17 +305,17 @@ it when the body omits the choice.
 
 ## R-12 — Backfill for earlier *Submit again*
 
-**Decision.** In the schema migration, with the search done first: the pairs go to a temporary table
-**before** any `alter`, under ordinary read locks, and are applied by primary key after the `alter`s. Source id from `created` and `re-submitted` payloads, cast only
-inside a `case` that has matched the uuid pattern; joined to an existing quote of the same Organization,
-not itself; one row per quote by `distinct on`; only where the link is still null. It touches neither
-`version` nor `updated_at`. Cost: one scan of `quote_request_events` filtered by type, then primary-key
+**Decision.** In the schema migration, with the search done first: the pairs go to a temporary table **before** any
+`alter`, under ordinary read locks, and are applied by primary key after the `alter`s. Source id from `created` and
+`re-submitted` payloads, cast only inside a `case` that has matched the uuid pattern; joined to an existing quote of
+the same Organization, not itself; one row per quote by `distinct on`; only where the link is still null. It touches
+neither `version` nor `updated_at`. Cost: one scan of `quote_request_events` filtered by type, then primary-key
 joins; the casts are on the payload, never on an indexed column.
 
-**Trade-off.** The migrator runs all pending migrations in one transaction, so the exclusive locks on both
-tables last until it commits. Re-validating the two widened checks scans each table once under that lock
-anyway; with the search moved ahead, the backfill adds only keyed updates, one per resubmitted quote.
-**This is the database reviewer's first question**, with real row counts.
+**Trade-off.** The migrator runs all pending migrations in one transaction, so the exclusive locks on both tables last
+until it commits. So nothing under them may scan the events table: the widened checks are re-added `not valid`,
+the pairs come from the temporary table, and the second pass, for quotes written since the search, reads events by
+index. The reasons, and why no validation is owed, are in data-model.md §4.
 
 **Alternative.** An operator command in batches, like `parties-fill` (199): shorter locks, but the links are
 missing until someone runs it, and FR-024 does not make them optional. It is the fallback if the reviewer
@@ -313,15 +332,12 @@ it cannot yet show what FR-004 copies.
 read-only, note and description, separators as rows that can be removed. If 208 H3 lands first, its
 components are used instead. The admin block starts with that check (T037).
 
-## Questions for the owner
+## Questions for the owner — decided 2026-12-16
 
-- **Q-A — Release path for the new status.** (A) Marker in `0.116.0`, feature in the next release.
-  (B) Sanctioned break with a D-number. **Recommended: A** (R-01).
-- **Q-B — May a quote that has derived quotes move to another Organization?** FR-009 forbids it for B only.
-  (A) Forbid it for both, so the link never crosses Organizations. This also fixes the Organization
-  of every quote with a *Submit again* link, earlier ones included. (B) Allow it; the other side shows "a
-  related quote outside your reach", and B's share does not close A. **Recommended: A.** The tasks follow A;
-  B drops one guard and adds one branch to the share.
-- **Q-C — Reference prices on B.** (A) Capture them, as FR-006 says, though other operator quotes have none; B's shown
-  discount may then differ from A's.
-  (B) Capture none, like other operator quotes; B then shows no discount. **Recommended: A.**
+- **Q-A — Release path for the new status: A.** The marker ships in `0.116.0`, the feature in the next release. The merge
+  gate stays: the tag with the marker comes first (R-01, T002).
+- **Q-B — May a quote that has derived quotes move to another Organization? A: no**, like the derived quote (R-05,
+  T020). This includes every quote with a *Submit again* link, earlier ones too.
+- **Q-C — Reference prices on B: A, captured** (R-08, T018).
+
+No question is open.

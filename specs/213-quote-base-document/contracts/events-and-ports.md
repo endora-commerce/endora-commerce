@@ -32,8 +32,8 @@ non-deactivatable.
 `quote_requests` manifest, `acknowledgedDependencies`: `{ moduleId: 'orders', port:
 'orderQuoteSourcePort' }`, with the cycle reason the `orderReadPort` entry gives.
 
-`orders` placement calls the same internal helper with **every** relied-on quote id, sorted, before it
-reads any quote.
+`orders` placement calls the same internal helper **once**, with the distinct, sorted set of the cart's mark and every
+relied-on quote id, before it reads any quote. No other lock on a quote id is taken in placement.
 
 ## 3. `rfq.superseded.v1`
 

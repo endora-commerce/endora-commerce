@@ -2,7 +2,7 @@
 
 **Branch**: `feat/213-quote-base-document` | **Date**: 2026-12-16 | **Spec**: [spec.md](./spec.md)
 
-**Input**: `specs/213-quote-base-document/spec.md`, clarification exhausted (Q1–Q11 answered).
+**Input**: `specs/213-quote-base-document/spec.md`, clarification exhausted (Q1–Q11 and Q-A–Q-C answered).
 
 **Measured against**: `origin/master` `eecfc594df`. T001 re-runs the drift check.
 
@@ -23,8 +23,8 @@ A = the base quote, B = the quote derived from it.
 - **CRM.** `superseded` becomes the eighth built-in quote trigger, fed by a new event. The quote side does
   not know CRM exists.
 
-Three questions wait for the owner; all have a recommendation the plan follows (research.md, last
-section). **Q-A decides when this may merge.**
+The owner decided Q-A, Q-B and Q-C as recommended (research.md, last section). **Q-A sets a merge gate**: the release
+that announces the extensible status set must be tagged first.
 
 ## Technical Context
 
@@ -36,9 +36,10 @@ section). **Q-A decides when this may merge.**
 **Storage**: PostgreSQL. One `quote_requests` migration: 3 columns, 1 partial index, 2 new checks, 2
 widened checks, 1 backfill.
 
-**Testing**: vitest. Co-located in `packages/**/src`; `backend/test/{contract,integration}/{quote_requests,orders,crm,projects}`;
-`admin/test/modules`; `storefront/test`. Contract and integration need the test services and do not run on
-a pull request (`AGENTS.md`), so each phase names the ones to run by path.
+**Testing**: vitest. Co-located in `packages/**/src`;
+`backend/test/{contract,integration}/{quote_requests,orders,crm,projects}`; `admin/test/modules`; `storefront/test`.
+Contract and integration need the test services and do not run on a pull request (`AGENTS.md`), so each phase names
+the ones to run by path.
 
 **Target Platform**: Linux server; admin SPA; storefront SSR.
 
@@ -62,13 +63,13 @@ the others through their summary in `AGENTS.md`.
 | Principle | Result |
 | --- | --- |
 | I Modular architecture | Pass. New cross-module touch points are one port method, two event fields or names and one zone prop. `quote_requests` names neither CRM nor Projects |
-| II API-first | Pass **with a gate**: the status widens a published closed set. Compatible only after a release ships the marker (R-01, Q-A). Replies only gain fields; two ids in customer history are withheld when unreadable, which FR-023 requires |
+| II API-first | Pass **with a gate**: the status widens a published closed set. Compatible only after a release ships the marker (R-01, T002). Replies only gain fields; ids of a related quote in history payloads are withheld when unreadable, which FR-014 and FR-023 require |
 | III TDD | Pass. Each phase opens with failing tests |
 | IV YAGNI | Pass. No dependency, no new table, no setting for the default, no chain view |
 | VI, VIII Naming, English | Pass |
 | IX UI reuse | Pass. Existing create screen, detail header menu, badges, confirm |
 | X Queue consumers | Pass. No new worker; the expiry sweep and the CRM sweep are reused |
-| XI Tenant isolation | Pass. Same Organization is checked under lock at creation and kept by a guard (Q-B). Reads go through the existing visibility functions |
+| XI Tenant isolation | Pass. Same Organization is checked under lock at creation and kept by a guard on both quotes (Q-B), and checked again before A is closed. Reads go through the existing visibility functions |
 | XII Channel scoping | Pass. A's channel is offered only while active for the Organization |
 | XIII Command Bus | Pass. Two new Commands, three extended. A's projected history entry is not a write (R-04) |
 | XIV Custom fields | Pass. Values are copied through the existing write path with the administrator's rules |
@@ -105,7 +106,9 @@ The full reasoning and the alternatives are in [research.md](./research.md). Pri
 | Process dies after commit, before events | Both quotes are right. CRM catches up from the status. The *prepared* notification follows its own delivery queue, as today |
 | Project link refused | B exists; a warning is logged; the panel says B is not in the base's Project |
 | Reference price not resolved | B is created without it, as a customer request is today |
-| Migration meets a busy table | fails in 3 s and changes nothing |
+| Migration meets a busy table | fails in 3 s and changes nothing; run it again |
+| A process of the previous release still runs after the migration | not supported: its resubmits get no link and it cannot read the new status. The upgrade note says to stop it first |
+| A is out of the sharing administrator's reach, or of another Organization | B is shared with its link, A is untouched, a warning is logged, nothing about A is said |
 | Rollback of the release | `down()` refuses while a *Superseded* quote exists. Roll the code forward instead: older code does not know the status |
 
 Logs carry both quote ids, the Organization, the choice and A's status for every closure, refusal and
@@ -124,7 +127,8 @@ specs/213-quote-base-document/
 ├── contracts/
 │   ├── admin-api.md
 │   ├── customer-api.md
-│   └── events-and-ports.md
+│   ├── events-and-ports.md
+│   └── ui.md            layout, states and text of block C
 └── tasks.md
 ```
 
@@ -163,13 +167,11 @@ closing, CRM and Projects), C (admin, storefront, release). One builder for A an
 same backend files. In C the admin and the storefront are disjoint and may be built by two; the gain is
 about one phase, so one builder is the default.
 
-Reviews wanted **before code**: database (migration, lock order, the placement change), security
-(visibility, `baseLineId`), UI (the create screen, which today shows none of variant, packaging, note,
-description or separators).
+The database, security and UI reviews of this plan are done, and their findings are in the tasks.
 
 ## Risks
 
-1. **Merge date.** Without the marker in `0.116.0`, this feature waits one more release or needs a ruling.
+1. **Merge date.** Without the marker in `0.116.0`, this feature waits one more release.
 2. **Placement.** Locking every relied-on quote changes order placement for all quote baskets.
 3. **Overlap with `specs/208-quote-line-editing/`**, whose admin phases H1–H3 edit the same screens (R-13).
 4. **Suites not on pull requests.** The race and leak tests are integration tests; they must be run by path
@@ -187,4 +189,4 @@ No constitution violation and no new dependency. Two choices that cost something
 
 ## Handoff
 
-Next: `product-owner` runs analyze on spec, plan and tasks. Not implementation yet.
+Analyze and the three plan reviews are worked in. Block A may start; merging waits for T002.
