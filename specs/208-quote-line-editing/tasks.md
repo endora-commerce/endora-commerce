@@ -816,7 +816,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 25 — Attribute filter bar, product and variant attributes (US3; FR-011; Q-10)
 
-- [ ] T060 [US3] Failing tests:
+- [x] T060 [US3] Failing tests:
   - `AT/kit/kit-product-browser-filters.test.tsx`:
     - filterable attributes come from `/attributes/by-flag` and are shown in two groups, *Product* and
       *Variant* (by `isVariantAxis`);
@@ -829,7 +829,7 @@ standing in for the picker. R2 follows on the same branch (N-01).
     - filters are collapsed behind "Filters (n)"; the *Variant* group carries the help line "All variant
       filters must match the same variant" (U5);
   - `AT/kit/kit-product-browser-api.test.ts`: serialisation of `attributeFilters`.
-- [ ] T061 [US3] Implement `AK/product-browser/AttributeFilterBar.tsx` (new), wire it behind
+- [x] T061 [US3] Implement `AK/product-browser/AttributeFilterBar.tsx` (new), wire it behind
   `attributeFilters`, and extend `product-browser-api.ts`. Create
   `productBrowser.filters.{title,productGroup,variantGroup,yes,no,valuePlaceholder,clearAll,remove,noMatches}`
   in **both** `packages/modules/_i18n/i18n/en.json` and `pl.json` (A-15).

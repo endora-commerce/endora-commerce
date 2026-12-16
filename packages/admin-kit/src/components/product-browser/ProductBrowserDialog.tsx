@@ -27,9 +27,11 @@ import { ResponsiveTable, type ResponsiveColumn } from '../ResponsiveTable.js';
 import { useFocusTrap } from '../hooks/useFocusTrap.js';
 import {
   fetchProductBrowserPage,
+  refusedAttributeFilterKey,
   type ProductBrowserCounts,
   type ProductBrowserStatusFilter,
 } from './product-browser-api.js';
+import { AttributeFilterBar, attributeFilterQuery, type ProductBrowserAttributeFilter } from './AttributeFilterBar.js';
 import { NoFixedPriceMarker } from './NoFixedPriceMarker.js';
 import { parsePositiveInt, productDisplayName } from './product-line.js';
 import {
@@ -82,6 +84,9 @@ import type {
  *   quantity refuses the confirm, naming the products, and keeps the selection. Below `sm` the
  *   drawer takes the whole screen.
  * - `alreadyAddedSelectable` — a row in `alreadyAddedIds` keeps a marker and stays selectable.
+ * - `attributeFilters` — a filter bar on the attributes the catalogue marks filterable,
+ *   product- and variant-level, sent as `filter[attr.<key>]` and kept across pages. It needs
+ *   the catalog release whose admin product list accepts that filter.
  */
 export interface ProductBrowserDialogProps {
   open: boolean;
@@ -112,6 +117,12 @@ export interface ProductBrowserDialogProps {
    * line. Off: such a row is refused with the `alreadyAdded` reason, as before.
    */
   alreadyAddedSelectable?: boolean | undefined;
+  /**
+   * `specs/208-quote-line-editing/` (FR-011) — the attribute filter bar (`AttributeFilterBar`):
+   * filterable attributes in a *Product* and a *Variant* group, AND-ed with the search, the
+   * status tab and the type. A 400 `FILTER_NOT_ALLOWED` is shown without blocking the list.
+   */
+  attributeFilters?: boolean | undefined;
 }
 
 /**
@@ -192,6 +203,9 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   const [type, setType] = useState<ProductBrowserType | null>(null);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [attrFilters, setAttrFilters] = useState<readonly ProductBrowserAttributeFilter[]>([]);
+  // The key the last list request refused (`FILTER_NOT_ALLOWED`); `''` when it named none.
+  const [refusedFilterKey, setRefusedFilterKey] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState<PageSizeOption>(preferredPageSize);
   const [view, setView] = useState<'all' | 'selectedOnly'>('all');
@@ -252,26 +266,45 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
 
   // One request per filter/page state; a response that is not the latest is dropped —
   // the effect's own cleanup marks it superseded (or unmounted).
+  // A string, so an equal filter set does not ask again.
+  const attributeFilterKey = useMemo(() => JSON.stringify(attributeFilterQuery(attrFilters)), [attrFilters]);
   useEffect(() => {
     let cancelled = false;
     setLoad('loading');
-    fetchProductBrowserPage({ page, pageSize, status, type, q: debouncedQuery }).then(
+    const attributeFilters = JSON.parse(attributeFilterKey) as Record<string, string[]>;
+    fetchProductBrowserPage({
+      page,
+      pageSize,
+      status,
+      type,
+      q: debouncedQuery,
+      ...(Object.keys(attributeFilters).length > 0 ? { attributeFilters } : {}),
+    }).then(
       (result) => {
         if (cancelled) return;
         setRows(result.rows);
         setTotal(result.total);
         setCounts(result.counts);
+        setRefusedFilterKey(null);
         setLoad('ready');
       },
-      () => {
+      (error: unknown) => {
         if (cancelled) return;
+        // A refused attribute filter is not a failed list: the last answer stays on screen
+        // with the selection, and the bar names the filter to remove.
+        const refused = refusedAttributeFilterKey(error);
+        if (refused !== null) {
+          setRefusedFilterKey(refused);
+          setLoad('ready');
+          return;
+        }
         setLoad('error');
       },
     );
     return (): void => {
       cancelled = true;
     };
-  }, [page, pageSize, status, type, debouncedQuery, reloadToken]);
+  }, [page, pageSize, status, type, debouncedQuery, attributeFilterKey, reloadToken]);
 
   const alreadyAdded = useMemo(() => new Set(props.alreadyAddedIds), [props.alreadyAddedIds]);
   const selectedIds = useMemo(() => new Set(selection.keys()), [selection]);
@@ -420,6 +453,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
     setQuery('');
     setDebouncedQuery('');
     setType(null);
+    setAttrFilters([]);
     setPage(0);
     setView('all');
   };
@@ -583,7 +617,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
 
   const reviewing = view === 'selectedOnly';
   const shownColumns = !withQuantities ? columns : reviewing ? selectionColumns : [...columns, quantityColumn];
-  const filtered = debouncedQuery !== '' || type !== null;
+  const filtered = debouncedQuery !== '' || type !== null || attrFilters.length > 0;
   const tabItems: TabItem<ProductBrowserStatusFilter>[] = tabs.map((tab) => ({
     value: tab,
     label: t(TAB_LABEL_KEY[tab]),
@@ -634,7 +668,9 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
               filtered ? (
                 <EmptyState
                   variant="no-results"
-                  title={t('productBrowser.state.empty')}
+                  title={
+                    attrFilters.length > 0 ? t('productBrowser.filters.noMatches') : t('productBrowser.state.empty')
+                  }
                   onClearFilters={clearFilters}
                   focusAfterClear={searchRef}
                 />
@@ -718,6 +754,19 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
                 : t('productBrowser.filter.type', { value: t(TYPE_LABEL_KEY[type]) })}
             </button>
           </div>
+
+          {props.attributeFilters === true ? (
+            <AttributeFilterBar
+              value={attrFilters}
+              refusedKey={refusedFilterKey}
+              disabled={pending}
+              onChange={(next): void => {
+                setAttrFilters(next);
+                setPage(0);
+                setView('all');
+              }}
+            />
+          ) : null}
 
           {reviewing ? (
             listBody
