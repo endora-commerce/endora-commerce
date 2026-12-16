@@ -118,4 +118,17 @@ describe('PricingGeneration — cross-replica pricing cache invalidation', () =>
     await starting;
     expect(subscriber.subscribed).toEqual([PRICING_GENERATION_CHANNEL]);
   });
+  it("passes the writer's bump options to its after-commit step, announcing by default (spec 192 R-13)", async () => {
+    const afterBump = vi.fn(async () => undefined);
+    const bus = new FakeBus();
+    const generation = new PricingGeneration({ invalidateAll: vi.fn() }, bus, afterBump);
+    await generation.bump({ kind: 'all' });
+    await generation.bump({ kind: 'none' }, { announceCataloguePrices: false });
+    expect(afterBump.mock.calls).toEqual([
+      [{ kind: 'all' }, { announceCataloguePrices: true }],
+      [{ kind: 'none' }, { announceCataloguePrices: false }],
+    ]);
+    // A quiet bump still clears every other process's layer.
+    expect(bus.published).toHaveLength(2);
+  });
 });

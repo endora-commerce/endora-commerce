@@ -113,7 +113,7 @@ export async function listProducts(
   return apiGetForViewer<ListProductsResponse>(
     withQuery('/api/v1/catalog/products', params),
     ctx,
-    { revalidate: 60, tags: ['catalog:products'] },
+    { revalidate: 60, tags: [CATALOG_PRODUCT_STOREFRONT_CACHE_TAGS.listings] },
   );
 }
 

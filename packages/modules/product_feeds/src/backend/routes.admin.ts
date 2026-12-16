@@ -12,6 +12,7 @@ import {
   productSelectionPreviewRequestSchema,
   updateProductFeedRequestSchema,
   isUuidShape,
+  type CatalogProductReadPort,
   type FeedRunIssue as FeedRunIssueView,
   type FeedRunIssueListResponse,
 } from '@endora-commerce/contracts';
@@ -32,6 +33,12 @@ import {
 import { toFeedDto, toRunDto } from './services/feed-dto.js';
 import { artefactFilename } from './services/artefact-filename.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type {
+  ProductFeedRefusalPreHandler,
+  ProductFeedViewer,
+  RefuseRestrictedProductFeedAction,
+} from './product-visibility-refusal.js';
+import { collectVisibleIssues, keepVisibleIssues, RUN_ISSUE_WALK_PAGE } from './services/run-issue-visibility.js';
 
 /**
  * Admin HTTP surface for the Product Feed module — feature 067
@@ -68,9 +75,27 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 export interface ProductFeedsAdminRoutesDeps {
   requireAdmin: RequireAdminFactory;
+  /**
+   * Spec 202 (FR-087, TM-22) — refuses a restricted administrator create, duplicate, token rotate
+   * and both downloads. Placed second, after `requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION)`.
+   */
+  refuseRestricted: RefuseRestrictedProductFeedAction;
+  /**
+   * Spec 202 D32 (FR-110) — refuses a restricted administrator a `PATCH` that changes what the feed
+   * selects or prices, after comparing the body with the stored feed (`PRODUCT_FEED_SELECTION_FIELDS`).
+   */
+  refuseRestrictedSelectionChange: ProductFeedRefusalPreHandler;
+  /**
+   * Spec 202 (FR-105 – FR-107, TM-22) — the acting administrator's view: the token view of every
+   * feed answer (masked for a restricted administrator), and the narrower of the selection preview,
+   * the issue list and the issue export. Asked first in the handler; a failure is not caught.
+   */
+  viewer: ProductFeedViewer;
   emFactory: () => EntityManager;
   feeds: ProductFeedService;
   selection: ProductSelectionService;
+  /** Spec 202 FR-107 — whether an issue's product and variant still exist; read only to narrow. */
+  catalogProducts: Pick<CatalogProductReadPort, 'findByIds' | 'listVariantsByProductIds'>;
   artefactStore: ArtefactStorePort;
   tokenCache: FeedTokenCache;
   /** Enqueues the generation job. A no-op producer still answers 202 (FR-032). */
@@ -163,6 +188,8 @@ export async function registerProductFeedsAdminRoutes(
     '/api/v1/admin/feed-previews/selection',
     { preHandler: [deps.requireAdmin(PRODUCT_FEEDS_READ_PERMISSION), deps.requireAdmin('catalog:read')] },
     async (request, reply) => {
+      // Spec 202 FR-106 — first, before the body and any read: a failure is a 5xx (TM-22).
+      const narrower = await deps.viewer.narrowerFor(request);
       const body = parse(productSelectionPreviewRequestSchema, request.body ?? {});
       const channel = await deps
         .emFactory()
@@ -181,8 +208,8 @@ export async function registerProductFeedsAdminRoutes(
       };
       try {
         const [matchedCount, sample] = await Promise.all([
-          deps.selection.countProductIds(scope),
-          deps.selection.sampleProducts(scope, PREVIEW_SAMPLE_SIZE),
+          deps.selection.countProductIds(scope, narrower),
+          deps.selection.sampleProducts(scope, PREVIEW_SAMPLE_SIZE, narrower),
         ]);
         return reply.send({
           data: {
@@ -215,36 +242,53 @@ export async function registerProductFeedsAdminRoutes(
   // Feeds
   // ---------------------------------------------------------------------------
 
+  // Spec 202 FR-105 / FR-109 — every feed answer asks the viewer first in the handler, once per
+  // request, before the params, the body and any read or write; a failure is a 5xx, never the live
+  // link or the counts.
   app.get('/api/v1/admin/product-feeds', read, async (request, reply) => {
+    const view = await deps.viewer.feedViewFor(request);
     const query = parse(listQuerySchema, request.query ?? {});
     const rows = await deps.feeds.listRows(query.limit);
     return reply.send({
-      data: rows.map((row) => toFeedDto(row, deps.feeds)),
+      data: rows.map((row) => toFeedDto(row, deps.feeds, view.link, view.counts)),
       pagination: { cursor: null, hasMore: false, limit: query.limit },
     });
   });
 
-  app.post('/api/v1/admin/product-feeds', write, async (request, reply) => {
-    const body = parse(createProductFeedRequestSchema, request.body ?? {});
-    const created = await deps.feeds.create(body);
-    const row = await deps.feeds.row(created.feed.id);
-    return reply.status(201).send({
-      data: {
-        feed: toFeedDto(row, deps.feeds),
-        issuedToken: {
-          token: created.token.token,
-          url: deps.feeds.publicUrlFor(created.feed, created.token.token),
-          prefix: created.token.prefix,
-          rotatedAt: created.token.rotatedAt.toISOString(),
+  // Spec 202 (FR-087, P2, TM-22) — the write permission first (the marked admin guard), then
+  // the restricted-visibility refusal, both before the params, the body and the feed are read.
+  app.post(
+    '/api/v1/admin/product-feeds',
+    {
+      preHandler: [
+        deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION),
+        deps.refuseRestricted('product_visibility_restricted_product_feed_create'),
+      ],
+    },
+    async (request, reply) => {
+      const view = await deps.viewer.feedViewFor(request);
+      const body = parse(createProductFeedRequestSchema, request.body ?? {});
+      const created = await deps.feeds.create(body);
+      const row = await deps.feeds.row(created.feed.id);
+      return reply.status(201).send({
+        data: {
+          feed: toFeedDto(row, deps.feeds, view.link, view.counts),
+          issuedToken: {
+            token: created.token.token,
+            url: deps.feeds.publicUrlFor(created.feed, created.token.token),
+            prefix: created.token.prefix,
+            rotatedAt: created.token.rotatedAt.toISOString(),
+          },
         },
-      },
-    });
-  });
+      });
+    },
+  );
 
   app.get('/api/v1/admin/product-feeds/:id', read, async (request, reply) => {
+    const view = await deps.viewer.feedViewFor(request);
     const { id } = parse(idParamsSchema, request.params);
     const row = await deps.feeds.row(id);
-    return reply.send({ data: toFeedDto(row, deps.feeds) });
+    return reply.send({ data: toFeedDto(row, deps.feeds, view.link, view.counts) });
   });
 
   // Issue #414 — the books the settings tab offers to pin the feed to. They
@@ -259,31 +303,55 @@ export async function registerProductFeedsAdminRoutes(
     },
   );
 
-  app.patch('/api/v1/admin/product-feeds/:id', write, async (request, reply) => {
-    const { id } = parse(idParamsSchema, request.params);
-    const body = parse(updateProductFeedRequestSchema, request.body ?? {});
-    await deps.feeds.update(id, body);
-    const row = await deps.feeds.row(id);
-    return reply.send({ data: toFeedDto(row, deps.feeds) });
-  });
+  // Spec 202 D32 (FR-110, TM-22) — the write permission first (the marked admin guard), then the
+  // selection refusal: for a restricted administrator whose body changes a selection field, compared
+  // with the stored feed, nothing is parsed or written. A rename, a schedule or enabled change and a
+  // body re-sending the stored values reach the handler, whose write re-checks the locked row.
+  app.patch(
+    '/api/v1/admin/product-feeds/:id',
+    { preHandler: [deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION), deps.refuseRestrictedSelectionChange] },
+    async (request, reply) => {
+      // Before the write: a read failure writes nothing.
+      const view = await deps.viewer.feedViewFor(request);
+      const { id } = parse(idParamsSchema, request.params);
+      const body = parse(updateProductFeedRequestSchema, request.body ?? {});
+      // D32 (maintainer ruling 2026-12-15) — the authoritative check: for a restricted
+      // administrator, `update` re-compares the body with the row it locks inside the write.
+      await deps.feeds.update(id, body, { selectionWrite: view.selectionWrite });
+      const row = await deps.feeds.row(id);
+      return reply.send({ data: toFeedDto(row, deps.feeds, view.link, view.counts) });
+    },
+  );
 
-  app.post('/api/v1/admin/product-feeds/:id/duplicate', write, async (request, reply) => {
-    const { id } = parse(idParamsSchema, request.params);
-    const body = parse(duplicateFeedBodySchema, request.body ?? {});
-    const created = await deps.feeds.duplicate(id, body);
-    const row = await deps.feeds.row(created.feed.id);
-    return reply.status(201).send({
-      data: {
-        feed: toFeedDto(row, deps.feeds),
-        issuedToken: {
-          token: created.token.token,
-          url: deps.feeds.publicUrlFor(created.feed, created.token.token),
-          prefix: created.token.prefix,
-          rotatedAt: created.token.rotatedAt.toISOString(),
+  // Spec 202 (FR-087, P2, TM-22) — the write permission first (the marked admin guard), then
+  // the restricted-visibility refusal, both before the params, the body and the feed are read.
+  app.post(
+    '/api/v1/admin/product-feeds/:id/duplicate',
+    {
+      preHandler: [
+        deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION),
+        deps.refuseRestricted('product_visibility_restricted_product_feed_duplicate'),
+      ],
+    },
+    async (request, reply) => {
+      const view = await deps.viewer.feedViewFor(request);
+      const { id } = parse(idParamsSchema, request.params);
+      const body = parse(duplicateFeedBodySchema, request.body ?? {});
+      const created = await deps.feeds.duplicate(id, body);
+      const row = await deps.feeds.row(created.feed.id);
+      return reply.status(201).send({
+        data: {
+          feed: toFeedDto(row, deps.feeds, view.link, view.counts),
+          issuedToken: {
+            token: created.token.token,
+            url: deps.feeds.publicUrlFor(created.feed, created.token.token),
+            prefix: created.token.prefix,
+            rotatedAt: created.token.rotatedAt.toISOString(),
+          },
         },
-      },
-    });
-  });
+      });
+    },
+  );
 
   app.delete('/api/v1/admin/product-feeds/:id', write, async (request, reply) => {
     const { id } = parse(idParamsSchema, request.params);
@@ -293,41 +361,70 @@ export async function registerProductFeedsAdminRoutes(
     return reply.status(204).send();
   });
 
-  app.post('/api/v1/admin/product-feeds/:id/generate', write, async (request, reply) => {
-    const { id } = parse(idParamsSchema, request.params);
-    const run = await deps.feeds.startManualRun(id);
-    // Producer only: the work never runs inside the request (Principle X).
-    await deps.enqueueRun({ productFeedId: id, feedRunId: run.id });
-    return reply.status(202).send({ data: { runId: run.id, status: 'queued' } });
-  });
+  // Spec 202 D32 (FR-110, P2, TM-22) — the write permission first (the marked admin guard), then
+  // the restricted-visibility refusal, both before the params and the feed are read: the answer is
+  // the same whether the feed exists, is disabled or has an unbound template. Scheduled runs do not
+  // pass through here and run in the system scope.
+  app.post(
+    '/api/v1/admin/product-feeds/:id/generate',
+    {
+      preHandler: [
+        deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION),
+        deps.refuseRestricted('product_visibility_restricted_product_feed_generate'),
+      ],
+    },
+    async (request, reply) => {
+      const { id } = parse(idParamsSchema, request.params);
+      const run = await deps.feeds.startManualRun(id);
+      // Producer only: the work never runs inside the request (Principle X).
+      await deps.enqueueRun({ productFeedId: id, feedRunId: run.id });
+      return reply.status(202).send({ data: { runId: run.id, status: 'queued' } });
+    },
+  );
 
-  app.post('/api/v1/admin/product-feeds/:id/token/rotate', write, async (request, reply) => {
-    const { id } = parse(idParamsSchema, request.params);
-    const rotated = await deps.feeds.rotateToken(id);
-    if (rotated.previousTokenHash) await deps.tokenCache.drop(rotated.previousTokenHash);
-    return reply.send({
-      data: {
-        token: rotated.token,
-        url: deps.feeds.publicUrlFor(rotated.feed, rotated.token),
-        prefix: rotated.prefix,
-        rotatedAt: rotated.rotatedAt.toISOString(),
-      },
-    });
-  });
+  // Spec 202 (FR-087, P2, TM-22) — the write permission first (the marked admin guard), then
+  // the restricted-visibility refusal, both before the params, the body and the feed are read.
+  app.post(
+    '/api/v1/admin/product-feeds/:id/token/rotate',
+    {
+      preHandler: [
+        deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION),
+        deps.refuseRestricted('product_visibility_restricted_product_feed_token_rotate'),
+      ],
+    },
+    async (request, reply) => {
+      const { id } = parse(idParamsSchema, request.params);
+      const rotated = await deps.feeds.rotateToken(id);
+      if (rotated.previousTokenHash) await deps.tokenCache.drop(rotated.previousTokenHash);
+      return reply.send({
+        data: {
+          token: rotated.token,
+          url: deps.feeds.publicUrlFor(rotated.feed, rotated.token),
+          prefix: rotated.prefix,
+          rotatedAt: rotated.rotatedAt.toISOString(),
+        },
+      });
+    },
+  );
 
   app.post('/api/v1/admin/product-feeds/:id/token/revoke', write, async (request, reply) => {
+    // Before the write: a read failure revokes nothing.
+    const view = await deps.viewer.feedViewFor(request);
     const { id } = parse(idParamsSchema, request.params);
     const revoked = await deps.feeds.revokeToken(id);
     if (revoked.previousTokenHash) await deps.tokenCache.drop(revoked.previousTokenHash);
     const row = await deps.feeds.row(id);
-    return reply.send({ data: toFeedDto(row, deps.feeds) });
+    return reply.send({ data: toFeedDto(row, deps.feeds, view.link, view.counts) });
   });
 
   // ---------------------------------------------------------------------------
   // Runs and the published artefact
   // ---------------------------------------------------------------------------
 
+  // Spec 202 FR-109 (D31) — the run reads ask whether the caller may see the recorded counts, first
+  // in the handler; a failure is a 5xx, never the counts.
   app.get('/api/v1/admin/product-feeds/:id/runs', read, async (request, reply) => {
+    const counts = await deps.viewer.countsViewFor(request);
     const { id } = parse(idParamsSchema, request.params);
     const query = parse(listQuerySchema, request.query ?? {});
     const em = deps.emFactory();
@@ -340,13 +437,14 @@ export async function registerProductFeedsAdminRoutes(
     const artefacts = await em.find(FeedArtefact, { productFeedId: id });
     return reply.send({
       data: runs.map((run) =>
-        toRunDto(run, artefacts.find((a) => a.id === run.artefactId) ?? null, feed),
+        toRunDto(run, artefacts.find((a) => a.id === run.artefactId) ?? null, feed, counts),
       ),
       pagination: { cursor: null, hasMore: false, limit: query.limit },
     });
   });
 
   app.get('/api/v1/admin/product-feeds/:id/runs/:runId', read, async (request, reply) => {
+    const counts = await deps.viewer.countsViewFor(request);
     const { id, runId } = parse(runParamsSchema, request.params);
     const em = deps.emFactory();
     if (!isUuidShape(runId) || !isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Feed run not found.');
@@ -357,7 +455,7 @@ export async function registerProductFeedsAdminRoutes(
       : null;
     const feed = await deps.feeds.getOrFail(id);
     return reply.send({
-      data: { ...toRunDto(run, artefact, feed), templateSnapshot: run.templateSnapshot ?? null },
+      data: { ...toRunDto(run, artefact, feed, counts), templateSnapshot: run.templateSnapshot ?? null },
     });
   });
 
@@ -368,22 +466,36 @@ export async function registerProductFeedsAdminRoutes(
   // were 61 products left out" without being handed the priced catalogue. The
   // export is `:write`, because a CSV of every SKU in the selection is the same
   // disclosure as the artefact by another route.
+  //
+  // Spec 202 FR-107 (D30) — both are narrowed for an administrator whose product
+  // visibility is restricted: the rows of products they cannot see, or that no
+  // longer exist, are left out; feed-level rows stay. The filters and the limit
+  // apply to what is left. The run's counts are withheld on the run reads instead (FR-109, D31).
   // ---------------------------------------------------------------------------
 
   app.get<{ Reply: FeedRunIssueListResponse }>('/api/v1/admin/product-feeds/:id/runs/:runId/issues', read, async (request, reply) => {
+    // First, before the params and any read: a failure is a 5xx (TM-22).
+    const narrower = await deps.viewer.narrowerFor(request);
     const { id, runId } = parse(runParamsSchema, request.params);
     const query = parse(issueQuerySchema, request.query ?? {});
     const em = deps.emFactory();
     await requireRun(em, id, runId);
-    const issues = await em.find(
-      FeedRunIssue,
-      {
-        feedRunId: runId,
-        ...(query.severity ? { severity: query.severity } : {}),
-        ...(query.reason ? { reason: query.reason } : {}),
-      },
-      { orderBy: { reason: 'asc', createdAt: 'asc', id: 'asc' }, limit: query.limit },
-    );
+    const where = {
+      feedRunId: runId,
+      ...(query.severity ? { severity: query.severity } : {}),
+      ...(query.reason ? { reason: query.reason } : {}),
+    };
+    const orderBy = { reason: 'asc', createdAt: 'asc', id: 'asc' } as const;
+    // Unnarrowed: today's single statement, byte for byte (SC-003).
+    const issues =
+      narrower === null
+        ? await em.find(FeedRunIssue, where, { orderBy, limit: query.limit })
+        : await collectVisibleIssues<FeedRunIssue>({
+            fetchPage: (offset, limit) => em.find(FeedRunIssue, where, { orderBy, limit, offset }),
+            keep: (page) => keepVisibleIssues(page, narrower, deps.catalogProducts),
+            limit: query.limit,
+            pageSize: RUN_ISSUE_WALK_PAGE,
+          });
     return reply.send({
       data: issues.map(toIssueDto),
       pagination: { cursor: null, hasMore: false, limit: query.limit },
@@ -394,10 +506,16 @@ export async function registerProductFeedsAdminRoutes(
     '/api/v1/admin/product-feeds/:id/runs/:runId/issues/export',
     write,
     async (request, reply) => {
+      // First, before the params, any read and every header: a failure here is a 5xx
+      // envelope (TM-22). The narrowing reads of each page run after the headers;
+      // a failure there aborts the transfer (below), so the file is visibly cut.
+      const narrower = await deps.viewer.narrowerFor(request);
       const { id, runId } = parse(runParamsSchema, request.params);
       const em = deps.emFactory();
       const feed = await deps.feeds.getOrFail(id);
       await requireRun(em, id, runId);
+      const narrow =
+        narrower === null ? null : (page: FeedRunIssue[]) => keepVisibleIssues(page, narrower, deps.catalogProducts);
       reply
         .header('Content-Type', 'text/csv; charset=utf-8')
         .header('Cache-Control', 'private, no-store')
@@ -408,7 +526,19 @@ export async function registerProductFeedsAdminRoutes(
       // Streamed, and read in keyset pages: the cap bounds what is *recorded*,
       // not what an export may be asked for, and a thousand-row string built in
       // memory here would be the one place this module buffers.
-      return reply.send(Readable.from(streamIssueCsv(em, runId)));
+      //
+      // Spec 202 T166 — a page read or a narrowing read that fails once the headers
+      // are out cannot become an error envelope. It is logged with the run, and the
+      // response is destroyed, so the client sees an aborted transfer (no final
+      // chunk), never a clean end of a shorter file.
+      const csv = abortOnFailure(streamIssueCsv(em, runId, narrow), (error) => {
+        request.log.error(
+          { err: error, productFeedId: id, feedRunId: runId, narrowed: narrow !== null },
+          'product_feeds: the run issue export failed after its headers were sent; the transfer is aborted',
+        );
+        if (reply.raw.headersSent) reply.raw.destroy();
+      });
+      return reply.send(Readable.from(csv));
     },
   );
 
@@ -416,34 +546,56 @@ export async function registerProductFeedsAdminRoutes(
   // Artefact downloads (FR-051) — `:write`, because a feed file carries prices
   // ---------------------------------------------------------------------------
 
-  app.get('/api/v1/admin/product-feeds/:id/runs/:runId/artefact', write, async (request, reply) => {
-    const { id, runId } = parse(runParamsSchema, request.params);
-    const em = deps.emFactory();
-    const feed = await deps.feeds.getOrFail(id);
-    const run = await requireRun(em, id, runId);
-    const artefact = run.artefactId
-      ? await em.findOne(FeedArtefact, { id: run.artefactId, productFeedId: id })
-      : null;
-    if (!artefact) {
-      // A skipped, failed or purged run has no file. A plain not-found beats
-      // silently streaming the currently published one, which would tell the
-      // operator this run produced something it did not.
-      throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This run produced no file.');
-    }
-    return sendArtefact(reply, feed.slug, artefact);
-  });
+  // Spec 202 (FR-087, P2, TM-22) — the write permission first (the marked admin guard), then
+  // the restricted-visibility refusal, both before the params, the body and the feed are read.
+  app.get(
+    '/api/v1/admin/product-feeds/:id/runs/:runId/artefact',
+    {
+      preHandler: [
+        deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION),
+        deps.refuseRestricted('product_visibility_restricted_product_feed_download'),
+      ],
+    },
+    async (request, reply) => {
+      const { id, runId } = parse(runParamsSchema, request.params);
+      const em = deps.emFactory();
+      const feed = await deps.feeds.getOrFail(id);
+      const run = await requireRun(em, id, runId);
+      const artefact = run.artefactId
+        ? await em.findOne(FeedArtefact, { id: run.artefactId, productFeedId: id })
+        : null;
+      if (!artefact) {
+        // A skipped, failed or purged run has no file. A plain not-found beats
+        // silently streaming the currently published one, which would tell the
+        // operator this run produced something it did not.
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This run produced no file.');
+      }
+      return sendArtefact(reply, feed.slug, artefact);
+    },
+  );
 
-  app.get('/api/v1/admin/product-feeds/:id/artefact', write, async (request, reply) => {
-    const { id } = parse(idParamsSchema, request.params);
-    const feed = await deps.feeds.getOrFail(id);
-    const artefact = feed.publishedArtefactId
-      ? await deps.emFactory().findOne(FeedArtefact, { id: feed.publishedArtefactId })
-      : null;
-    if (!artefact) {
-      throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This feed has no published file yet.');
-    }
-    return sendArtefact(reply, feed.slug, artefact);
-  });
+  // Spec 202 (FR-087, P2, TM-22) — the write permission first (the marked admin guard), then
+  // the restricted-visibility refusal, both before the params, the body and the feed are read.
+  app.get(
+    '/api/v1/admin/product-feeds/:id/artefact',
+    {
+      preHandler: [
+        deps.requireAdmin(PRODUCT_FEEDS_WRITE_PERMISSION),
+        deps.refuseRestricted('product_visibility_restricted_product_feed_download'),
+      ],
+    },
+    async (request, reply) => {
+      const { id } = parse(idParamsSchema, request.params);
+      const feed = await deps.feeds.getOrFail(id);
+      const artefact = feed.publishedArtefactId
+        ? await deps.emFactory().findOne(FeedArtefact, { id: feed.publishedArtefactId })
+        : null;
+      if (!artefact) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This feed has no published file yet.');
+      }
+      return sendArtefact(reply, feed.slug, artefact);
+    },
+  );
 
   /** Shared by both download routes so their headers cannot drift apart. */
   async function sendArtefact(
@@ -492,14 +644,35 @@ function toIssueDto(issue: FeedRunIssue): FeedRunIssueView {
 const ISSUE_EXPORT_PAGE = 500;
 
 /**
+ * Passes `source` through; a failure is handed to `onFailure` first and then rethrown, so the
+ * stream errors as it did and the caller decides what the client sees.
+ */
+export async function* abortOnFailure<T>(source: AsyncGenerator<T>, onFailure: (error: unknown) => void): AsyncGenerator<T> {
+  try {
+    yield* source;
+  } catch (error) {
+    onFailure(error);
+    throw error;
+  }
+}
+
+/**
  * The full recorded issue list as CSV, one keyset page at a time, each cell through the
  * shared `csvCell` so a spreadsheet never reads an SKU or a detail as a formula.
  *
  * `em.clear()` per page for the same reason the generation pipeline does it:
  * without it MikroORM's identity map turns a streamed export into an in-memory
  * one at exactly the size where it matters.
+ *
+ * Spec 202 FR-107 — `narrow` (required; `null` narrows nothing) keeps the rows of
+ * each keyset page the acting administrator may see. The cursor and the end of
+ * the export follow the rows read, so a page it empties does not end the export.
  */
-export async function* streamIssueCsv(em: EntityManager, runId: string): AsyncGenerator<string> {
+export async function* streamIssueCsv(
+  em: EntityManager,
+  runId: string,
+  narrow: ((page: FeedRunIssue[]) => Promise<FeedRunIssue[]>) | null,
+): AsyncGenerator<string> {
   yield 'severity,reason,sku,productId,variantId,outputName,detail\n';
   let cursor: string | null = null;
   for (;;) {
@@ -509,7 +682,8 @@ export async function* streamIssueCsv(em: EntityManager, runId: string): AsyncGe
       { orderBy: { id: 'asc' }, limit: ISSUE_EXPORT_PAGE },
     );
     if (page.length === 0) return;
-    for (const issue of page) {
+    const rows = narrow === null ? page : await narrow(page);
+    for (const issue of rows) {
       yield [
         csvCell(issue.severity),
         csvCell(issue.reason),

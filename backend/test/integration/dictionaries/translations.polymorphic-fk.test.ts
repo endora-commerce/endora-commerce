@@ -4,6 +4,7 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 import { dictionaryReadPortsFor, runDictionarySeedReconcilerFor } from '../../helpers/dictionary-services.js';
 import { TranslationService } from '../../../../packages/modules/dictionaries/src/backend/services/translation-service.js';
+import { dictionariesTransactionBoundCommandBus } from '../../helpers/dictionaries-command-bus.js';
 
 describe('TranslationService — polymorphic parent invariant', () => {
   let db: TestDb;
@@ -23,6 +24,7 @@ describe('TranslationService — polymorphic parent invariant', () => {
     em = await db.beginTx();
     service = new TranslationService(
       () => em,
+      dictionariesTransactionBoundCommandBus(() => em),
       dictionaryReadPortsFor(() => em).currencies,
       dictionaryReadPortsFor(() => em).languages,
     );

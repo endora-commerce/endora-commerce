@@ -665,3 +665,32 @@ describe('OrderCreatePage — Browse products and the quick search (US1)', () =>
     );
   });
 });
+
+/**
+ * `specs/202-product-visibility-rules/` T086 (FR-037, US1-14, RQ-2 C) — the "no fixed price"
+ * marker belongs to the quote screens only. Order create does not ask the kit for it, so a
+ * restricted administrator's list answer carrying `noFixedPrice: true` shows nothing here: not
+ * in the browser, not in the quick search, not on the line.
+ */
+describe('OrderCreatePage — no "no fixed price" marker (US1-14)', () => {
+  it('shows the marker nowhere, though the list answers the flag', async () => {
+    catalog = CATALOG.map((row) => (row.id === 'a02' ? { ...row, noFixedPrice: true } : row));
+    const user = userEvent.setup();
+    await renderPage();
+
+    const dialog = await openPicker(user);
+    expect(within(dialog).getByText('Widget 02')).toBeInTheDocument();
+    expect(within(dialog).queryByText(CORE['productBrowser.marker.noFixedPrice'] ?? 'no fixed price')).toBeNull();
+    await user.click(rowCheckbox(dialog, 'Widget 02'));
+    await user.click(within(dialog).getByRole('button', { name: 'Add 1' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(lineNames()).toEqual(['Widget 02']);
+
+    const quick = screen.getByRole('combobox', { name: CORE['orderCreate.items.quickSearch']! });
+    await user.type(quick, 'Widget 02');
+    await screen.findByRole('option', { name: /Widget 02/ });
+
+    expect(screen.queryByText('no fixed price')).toBeNull();
+    expect(document.body.textContent).not.toContain('no fixed price');
+  });
+});

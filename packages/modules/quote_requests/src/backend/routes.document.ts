@@ -13,6 +13,7 @@ import {
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { QuoteRequestDocumentService } from './document/document-service.js';
 import type { AdminContextResolver } from './routes.admin.js';
+import { RfqAdminService } from './services/rfq-admin-service.js';
 
 /**
  * The quote PDF's four admin routes
@@ -113,7 +114,7 @@ export async function registerQuoteRequestDocumentRoutes(
       const { id } = params.parse(request.params);
       const body = quoteRequestPdfSendRequestSchema.parse(request.body);
       reply.header('Cache-Control', NO_STORE);
-      return { data: await service.send(ctx, id, body) };
+      return { data: await service.send(RfqAdminService.operatorOf(ctx), id, body) };
     },
   );
 }

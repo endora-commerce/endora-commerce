@@ -78,6 +78,8 @@ import { UrlKeyResolutionService } from './services/url-key-resolution.service.j
 import type { ResolveSeoProductMeta } from './services/catalog-query.service.js';
 import type { ReadSeoProductScoped } from './services/scoped-values-read.service.js';
 import { registerCatalogAdminRoutes } from './routes.admin.js';
+import type { CatalogAdminProductVisibility } from './services/admin-product-visibility.js';
+import { createCatalogRequestVisibility, installHiddenProductGuard } from './hidden-product-guard.js';
 import { registerCatalogApiKeyRoutes } from './routes.api-key.js';
 import { registerCatalogExternalRoutes } from './routes.external.js';
 import {
@@ -85,6 +87,7 @@ import {
   type ResolveAvailabilityPort,
 } from './services/catalog-org-price-decorator.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { GovernedChannelsSource } from './services/governed-pending.js';
 
 /**
  * Composition root for the catalog module. Wires the ORM's per-request EM into
@@ -121,6 +124,11 @@ export interface CatalogModuleOptions {
   schemaExtensionReads?: Pick<SchemaExtensionReads, 'attach'>;
   /** Audit-log writer; if provided, mutations land an AuditLogEntry. */
   auditLogService?: AuditPort;
+  /**
+   * Spec 202 — the acting administrator's id, for the visibility scope; refuses (401) a caller
+   * that is not an administrator. Optional with {@link CatalogModuleOptions.adminProductVisibility}.
+   */
+  resolveAdminUserId?: (req: FastifyRequest) => string;
   /** Resolver for who's acting — used for audit attribution. */
   resolveAdminAuditContext?: (req: FastifyRequest) => {
     actorAdminUserId: string;
@@ -247,6 +255,17 @@ export interface CatalogModuleOptions {
    * answers 503 rather than being ignored.
    */
   stockFilter?: CatalogStockFilterSource;
+  /**
+   * Spec 202 (R-7, TM-3, TM-5) — `product_visibility_rules`' admin scope, the owner's absence
+   * decided in front of its port. Optional so fixtures keep composing the module: without it
+   * every admin read is the system scope, and a narrowed scope reaching a service refuses.
+   */
+  adminProductVisibility?: CatalogAdminProductVisibility;
+  /**
+   * Spec 202 T070 (FR-093) — the governed channels a scoped write may name for a product not on
+   * them yet (values stored pending admission). Presence-probed by the wiring; absent = none.
+   */
+  governedChannels?: GovernedChannelsSource;
   /**
    * Feature 022 / 163 / 174 — the platform's languages: read by the value
    * resolver, the scope overview (the active languages of a product in no
@@ -447,6 +466,7 @@ export function catalogModule(options: CatalogModuleOptions) {
       options.assets,
       options.copySeoProductMeta,
       options.stockFilter,
+      options.adminProductVisibility,
     );
     // Feature 163 — scoped values per channel and channel × language. Needs the
     // membership accessor for FR-014 and the C4 warning, like the overrides.
@@ -458,6 +478,7 @@ export function catalogModule(options: CatalogModuleOptions) {
           options.commandBus,
           options.organizations,
           completenessGate,
+          options.governedChannels,
         )
       : undefined;
     const bulkUpdateService = new CatalogBulkUpdateService(
@@ -486,6 +507,7 @@ export function catalogModule(options: CatalogModuleOptions) {
       ...(options.mailer ? { mailer: options.mailer } : {}),
       ...(options.adminUsers ? { adminUsers: options.adminUsers } : {}),
       ...(options.permissionChecker ? { permissionChecker: options.permissionChecker } : {}),
+      ...(options.adminProductVisibility ? { visibility: options.adminProductVisibility } : {}),
       ...(options.reindexSearchIndexes
         ? { reindexRunner: options.reindexSearchIndexes }
         : {}),
@@ -656,7 +678,7 @@ export function catalogModule(options: CatalogModuleOptions) {
       : undefined;
     // Feature 163 / 174 (T039) — URL keys at G, C and C×L, and their redirects: the one key writer.
     const urlKeyService = options.salesChannelMembership
-      ? new UrlKeyService(options.emFactory, options.salesChannelMembership, options.commandBus)
+      ? new UrlKeyService(options.emFactory, options.salesChannelMembership, options.commandBus, undefined, options.governedChannels)
       : undefined;
     // Feature 174 — the editor's scoped-values read and save (one Command per save).
     const scopedValuesService =
@@ -666,6 +688,7 @@ export function catalogModule(options: CatalogModuleOptions) {
             {
               membership: options.salesChannelMembership,
               listAttributes: () => attributeReadService.listAll(),
+              ...(options.governedChannels ? { governedChannels: options.governedChannels } : {}),
               ...(options.languageService ? { languages: options.languageService } : {}),
               ...(options.assets ? { assets: options.assets } : {}),
               ...(options.organizations ? { organizations: options.organizations } : {}),
@@ -680,7 +703,7 @@ export function catalogModule(options: CatalogModuleOptions) {
                           em,
                           input.productId,
                           [{ scope: input.scope, op: input.cell.op.op === 'set' ? { op: 'set', key: String(input.cell.op.value) } : { op: 'inherit' } }],
-                          { mode: 'interactive', confirmTakeover: input.confirmTakeover },
+                          { mode: 'interactive', confirmTakeover: input.confirmTakeover, hidden: input.hidden },
                         )
                         .then((effects) => ({ before: effects.before, after: effects.after })),
                   }
@@ -698,8 +721,22 @@ export function catalogModule(options: CatalogModuleOptions) {
         ? new ProductContentService(options.emFactory, options.commandBus, attributeReadService, options.assets)
         : undefined;
 
+    // Spec 202 (R-7, TM-5) — the hidden-product guard, on this plugin's own scope: after schema
+    // validation, before any route-level preHandler and the API interceptor dispatcher.
+    const requestVisibility = createCatalogRequestVisibility({
+      visibility: options.adminProductVisibility,
+      resolveAdminUserId: options.resolveAdminUserId,
+      emFactory: options.emFactory,
+    });
+    installHiddenProductGuard(app, {
+      visibility: options.adminProductVisibility,
+      requestVisibility,
+      emFactory: options.emFactory,
+    });
+
     await registerCatalogAdminRoutes(app, {
       adminService,
+      requestVisibility,
       categoryAdminService,
       ...(productContentService ? { productContentService } : {}),
       attributeSetService,

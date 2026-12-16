@@ -1,3 +1,4 @@
+import type { HiddenProducts } from './admin-product-visibility.js';
 import type { EntityManager } from '@mikro-orm/postgresql';
 
 import {
@@ -208,17 +209,21 @@ export class ProductLinkService {
     return w.result;
   }
 
+  /** Spec 202 (FR-080) — a target hidden from the caller (`hidden`) is left out. */
   async listForAdmin(
     sourceProductId: string,
-    kind?: ProductLinkKind,
+    kind: ProductLinkKind | undefined,
+    hidden: HiddenProducts,
   ): Promise<ProductLinkRow[]> {
     const em = this.emFactory();
     if (!isUuidShape(sourceProductId)) return [];
     const where: Record<string, unknown> = { sourceProductId };
     if (kind) where['kind'] = kind;
-    const rows = await em.find(ProductLink, where, {
+    const all = await em.find(ProductLink, where, {
       orderBy: { position: 'asc', id: 'asc' },
     });
+    const hiddenTargets = await hidden([...new Set(all.map((r) => r.targetProductId))]);
+    const rows = all.filter((r) => !hiddenTargets.has(r.targetProductId));
     return rows.map((r) => ({
       id: r.id,
       sourceProductId: r.sourceProductId,
@@ -228,9 +233,11 @@ export class ProductLinkService {
     }));
   }
 
+  /** Spec 202 (FR-080) — a target hidden from the caller (`hidden`) is a target not found. */
   async bulkCreate(
     sourceProductId: string,
     inputs: CreateLinkInput[],
+    hidden: HiddenProducts,
   ): Promise<ProductLinkRow[]> {
     const em = this.emFactory();
     // 1) Source must exist and not be archived/deleted (404 PRODUCT_NOT_FOUND).
@@ -266,7 +273,8 @@ export class ProductLinkService {
     // findIn keeps it to one query.
     const targetIds = [...new Set(inputs.map((i) => i.targetProductId))];
     const targets = await em.find(Product, { id: { $in: targetIds } });
-    const foundIds = new Set(targets.filter((t) => !t.deletedAt).map((t) => t.id));
+    const hiddenTargets = await hidden(targetIds);
+    const foundIds = new Set(targets.filter((t) => !t.deletedAt && !hiddenTargets.has(t.id)).map((t) => t.id));
     for (const id of targetIds) {
       if (!foundIds.has(id)) {
         throw new HttpError(
@@ -331,7 +339,8 @@ export class ProductLinkService {
     }));
   }
 
-  async removeLink(sourceProductId: string, linkId: string): Promise<void> {
+  /** Spec 202 (FR-080) — a link to a target hidden from the caller (`hidden`) is a link not found. */
+  async removeLink(sourceProductId: string, linkId: string, hidden: HiddenProducts): Promise<void> {
     await this.#audited('product_link.delete', linkId, async (em) => {
       if (!isUuidShape(linkId) || !isUuidShape(sourceProductId)) {
         throw new HttpError(
@@ -341,7 +350,7 @@ export class ProductLinkService {
         );
       }
       const link = await em.findOne(ProductLink, { id: linkId, sourceProductId });
-      if (!link) {
+      if (!link || (await hidden([link.targetProductId])).has(link.targetProductId)) {
         throw new HttpError(
           404,
           ERROR_CODES.PRODUCT_LINK_NOT_FOUND,
@@ -478,11 +487,15 @@ export class ProductLinkService {
     sourceProductId: string,
     kind: ProductLinkKind,
     linkIds: string[],
+    /** Spec 202 (FR-080) — a link to a target hidden from the caller is not part of the set. */
+    hidden: HiddenProducts,
   ): Promise<void> {
     await this.#audited('product_link.reorder', sourceProductId, async (em) => {
       // Fetch all links of this (source, kind) so we can validate the input
       // covers exactly that set.
-      const rows = await em.find(ProductLink, { sourceProductId, kind });
+      const all = await em.find(ProductLink, { sourceProductId, kind });
+      const hiddenTargets = await hidden([...new Set(all.map((r) => r.targetProductId))]);
+      const rows = all.filter((r) => !hiddenTargets.has(r.targetProductId));
       const byId = new Map(rows.map((r) => [r.id, r]));
       for (const id of linkIds) {
         if (!byId.has(id)) {

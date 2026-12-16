@@ -68,11 +68,13 @@ pnpm run worker
 # In a checkout of the Endora Commerce repository:
 BACKEND_ROLE=api pnpm --filter backend run start
 pnpm --filter backend run worker          # production (built)
-pnpm --filter backend run worker:dev      # development (tsx watch)
+pnpm --filter backend run worker:dev      # development (watch)
 ```
 
-An instance has no watch-mode worker: `pnpm run dev` runs the API with the workers co-located,
-which is what a development machine needs. An instance scaffolded before its root declared
+`worker:dev` runs the worker in the same watch loop as `pnpm --filter backend run dev`
+(`backend/scripts/dev.mjs`: esbuild in watch mode and `node --watch`). It exists only in a checkout
+of the repository: an instance has no watch-mode worker, and its `pnpm run dev` runs the API with
+the workers co-located, which is what a development machine needs. An instance scaffolded before its root declared
 `worker` has no `pnpm run worker`; `pnpm -C backend run worker` is the same command there.
 
 Scale the worker tier **horizontally** by starting more worker processes (or
