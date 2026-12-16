@@ -74,7 +74,6 @@ export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/catalog/src/backend/routes.admin.ts:registerCatalogAdminRoutes': TRACKING,
   'packages/modules/catalog/src/backend/services/catalog-bulk-update.service.ts:bulkUpdate': TRACKING,
   'packages/modules/catalog/src/backend/services/catalog-bulk-update.service.ts:recordSummaryAudit': TRACKING,
-  'packages/modules/customer_accounts/src/backend/services/password-reset-service.ts:confirmReset': TRACKING,
   'packages/modules/mfa/src/backend/routes.admin.ts:POST /api/v1/admin/customers/:customerId/mfa/reset': TRACKING,
   'packages/modules/mfa/src/backend/routes.admin.ts:POST /api/v1/admin/mfa/reset-bulk': TRACKING,
   'packages/modules/mfa/src/backend/routes.public.ts:registerMfaPublicRoutes': TRACKING,
