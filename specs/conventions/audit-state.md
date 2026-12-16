@@ -96,9 +96,9 @@ A reversible Command keeps its pre-state in its own operation row (`RevertRecord
 ### 5. Platform-global records
 
 Catalog, settings, dictionaries and the other platform-global records are outside this rule and
-may record values. That includes what such a record says when it is quoted in a tenant
-record's entry: a custom-field **definition's** label in a carry's `skipped[].label` is the
-definition's (global) text, not a value of the record being audited. A global module that writes **about** a tenant-scoped record follows this rule
+may record values — a non-secret setting's value, a promotion's code. That includes what such a
+record says when it is quoted in a tenant record's entry: the quoted text is the global record's,
+not a value of the record being audited. A global module that writes **about** a tenant-scoped record follows this rule
 for that write. A platform-global record that may be bound to one Organization — an API key, a
 webhook, a promotion — is operator configuration and is outside this rule too: the binding does not
 make it a tenant-scoped record.
