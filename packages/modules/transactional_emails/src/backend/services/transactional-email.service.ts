@@ -44,6 +44,7 @@ import { TransactionalEmail } from '../entities/transactional-email.entity.js';
 import { TransactionalEmailContent } from '../entities/transactional-email-content.entity.js';
 import type { ContentResolver} from './content-resolver.js';
 import { type ResolvedContent } from './content-resolver.js';
+import { editableContentLanguages, type ChannelContentLanguages } from './content-language.js';
 import { assertEmailAssetsLinkable, type EmailAssetVisibility } from './linkable-assets.js';
 import type { BrandingService} from './branding.service.js';
 import { type ResolvedBranding } from './branding.service.js';
@@ -126,6 +127,12 @@ export interface TransactionalEmailServiceDeps {
    * bodies already held. Absent: a save that adds an id fails closed.
    */
   assets?: EmailAssetVisibility;
+  /**
+   * Issue #2457 (ruling Q1) — every sales channel's content languages, read per
+   * call, which with the e-mail's own languages are the tags it may be edited
+   * and stored under. Absent: the e-mail's own languages alone.
+   */
+  salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>;
 }
 
 export class TransactionalEmailService implements TransactionalEmailSender {
@@ -142,6 +149,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
   private readonly emailSafeNames: EmailSafeNames;
   private readonly translator: AdminI18nTranslatePort | undefined;
   private readonly assets: EmailAssetVisibility | undefined;
+  private readonly salesChannels: (() => Promise<ReadonlyArray<ChannelContentLanguages>>) | undefined;
 
   constructor(deps: TransactionalEmailServiceDeps) {
     this.emFactory = deps.emFactory;
@@ -157,6 +165,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     this.emailSafeNames = deps.emailSafeNames ?? FIRST_PARTY_EMAIL_NAMES;
     this.translator = deps.translator;
     this.assets = deps.assets;
+    this.salesChannels = deps.salesChannels;
   }
 
   // --- Sending (port) -----------------------------------------------------
@@ -481,6 +490,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       description: declared.description,
       active: email.active,
       languages: email.languages,
+      editableLanguages: await this.editableLanguagesOf(email),
       variables: await this.localizedVariables(email, lang),
       scope: { salesChannelId, language: lang },
       effective,
@@ -490,6 +500,16 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       deactivatable: declared.deactivatable,
       nonDeactivatableReason: declared.nonDeactivatableReason,
     };
+  }
+
+  /**
+   * Issue #2457 (ruling Q1) — the tags this e-mail may be edited and stored
+   * under: its own languages, then every content language of a sales channel,
+   * each while its primary language is an enabled translation language.
+   */
+  private async editableLanguagesOf(email: Pick<TransactionalEmail, 'languages'>): Promise<string[]> {
+    const channels = this.salesChannels ? await this.salesChannels() : [];
+    return editableContentLanguages(email.languages, channels);
   }
 
   // --- Admin: save / reset -----------------------------------------------
@@ -518,6 +538,13 @@ export class TransactionalEmailService implements TransactionalEmailSender {
 
     const em = this.emFactory();
     const email = await this.loadEmailOrThrow(em, code);
+    if (!(await this.editableLanguagesOf(email)).includes(scope.language)) {
+      throw new HttpError(
+        422,
+        ERROR_CODES.VALIDATION_FAILED,
+        `Language "${scope.language}" is not a content language of any sales channel whose language is enabled.`,
+      );
+    }
     // What the e-mail already stores is every body it holds — each channel's
     // and language's, and the declared default — so a channel override started
     // from the platform-wide body keeps the images that body already has.

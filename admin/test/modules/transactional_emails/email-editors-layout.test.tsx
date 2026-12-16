@@ -97,6 +97,7 @@ const detail = {
   description: null,
   active: true,
   languages: ['en-US', 'pl-PL'],
+  editableLanguages: ['en-US', 'pl-PL', 'de-DE', 'de-AT'],
   variables: [],
   scope: { salesChannelId: null, language: 'en-US' },
   effective: { subject: 'Your order {{var order.businessId}}', content, source: 'default' },
@@ -214,6 +215,18 @@ describe('EmailEditor in the shared editor shell', () => {
     expect(scope.options[0]?.textContent).toBe(copy('scope.global'));
     // By the channel's name, not its code (#1536, CONTENT-19).
     expect(scope.options[1]?.textContent).toBe('Web shop');
+  });
+
+  it('offers every language the e-mail may be edited in, by name (issue #2457)', async () => {
+    await open();
+
+    const language = screen.getByLabelText(copy('editor.language')) as HTMLSelectElement;
+    expect(Array.from(language.options).map((option) => option.value)).toEqual(['en-US', 'pl-PL', 'de-DE', 'de-AT']);
+    const names = new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' });
+    expect(Array.from(language.options).map((option) => option.textContent)).toEqual(
+      ['en-US', 'pl-PL', 'de-DE', 'de-AT'].map((code) => names.of(code)),
+    );
+    expect(language.options[3]?.textContent).not.toBe('de-AT');
   });
 
   it('says where the content comes from in words, not as the API code (#1536)', async () => {

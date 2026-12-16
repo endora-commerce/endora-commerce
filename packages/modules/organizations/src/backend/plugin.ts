@@ -16,7 +16,7 @@ import type {
   EmailMailerPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
-  SupportedLanguage,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { OrganizationModerationService } from './services/organization-moderation-service.js';
@@ -120,10 +120,11 @@ export interface OrganizationsModuleOptions {
   customerAccountRoles: CustomerAccountRoleCommandPort;
   /**
    * The language the template invitation e-mail is sent in — the
-   * system-default sales channel's, as `templateEmailPort` resolves it — for
-   * the role label it shows (#667, FR-008).
+   * system-default sales channel's, as `templateEmailPort` resolves it, reduced
+   * to an enabled translation language (issue #2457) — for the role label it
+   * shows (#667, FR-008).
    */
-  resolveEmailLanguage: () => Promise<SupportedLanguage>;
+  resolveEmailLanguage: () => Promise<TranslationLanguage>;
   emFactory: () => EntityManager;
   eventBus: EventBus;
   requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
