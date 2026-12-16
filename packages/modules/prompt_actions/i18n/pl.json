@@ -48,5 +48,6 @@
   "settingLabels.prompt_actions.bulk_limit.name": "Limit operacji zbiorczej",
   "settingLabels.prompt_actions.bulk_limit.description": "Najwięcej rekordów, które może zmienić jedno polecenie. Większe plany są blokowane.",
   "module.name": "Polecenia w języku naturalnym",
-  "module.description": "Tryb poleceń w języku naturalnym w palecie poleceń: model LLM interpretuje polecenie operatora, pokazuje plan i wykonuje go przez istniejące usługi modułów po wyraźnym potwierdzeniu."
+  "module.description": "Tryb poleceń w języku naturalnym w palecie poleceń: model LLM interpretuje polecenie operatora, pokazuje plan i wykonuje go przez istniejące usługi modułów po wyraźnym potwierdzeniu.",
+  "activity.verb.prompt_action.complete": "zakończył zbiorczą akcję asystenta"
 }

@@ -7,8 +7,13 @@ import {
   type ToolContext,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import {
+  makePromptActionCompleteCommand,
+  makePromptActionExecuteCommand,
+  makePromptActionRefusedCommand,
+} from '../commands/prompt-action-commands.js';
 import { PromptActionRequest } from '../entities/prompt-action-request.entity.js';
 import type { InterpreterService, StoredConversation } from './interpreter.service.js';
 import { PermissionRevoked, type PlanExecutorService } from './plan-executor.service.js';
@@ -19,8 +24,15 @@ import { PermissionRevoked, type PlanExecutorService } from './plan-executor.ser
  * Owns the `prompt_action_requests` state machine: submit (interpretation in
  * the request path), idempotent confirm with lazy 10-minute expiry, cancel,
  * the single clarify round-trip, owner-scoped reads, and the seen-marker
- * queries behind the FR-018 completion notice. All state-changing audit rows
- * (`prompt_action.execute`, `prompt_action.refused`) are recorded here.
+ * queries behind the FR-018 completion notice.
+ *
+ * Three writes are audited, each as a Command whose entry the Command Bus
+ * records on the write's own transaction (issue #2474):
+ * `prompt_action.execute`, `prompt_action.complete` and
+ * `prompt_action.refused`. The LLM call, the plan execution and confirm's claim
+ * run before them, outside any transaction. The other transitions — submit,
+ * clarify, cancel, the seen-marker, expiry, a failed or unsupported outcome —
+ * are request-queue state and write no entry.
  */
 
 export interface OperatorVisibilityFactory {
@@ -34,7 +46,8 @@ export interface PromptRequestServiceDeps {
   emFactory: () => EntityManager;
   interpreter: InterpreterService;
   executor: PlanExecutorService;
-  auditLogService?: AuditPort;
+  /** Runs the audited writes: execute, complete, refused. */
+  commandBus: Pick<CommandBus, 'run'>;
   visibilityFor: OperatorVisibilityFactory;
   /**
    * US2: reads live progress for a delegated bulk operation from whichever
@@ -162,6 +175,7 @@ export class PromptRequestService {
       auditCtx: op.auditCtx,
     };
 
+    // The LLM call: outside any transaction, before the outcome is written.
     const outcome = await this.deps.interpreter.interpret({
       prompt: row.prompt,
       toolCtx,
@@ -170,6 +184,19 @@ export class PromptRequestService {
       clarificationAnswer: opts.answerText ?? null,
     });
 
+    if (outcome.kind === 'refused') {
+      await this.deps.commandBus.run(
+        makePromptActionRefusedCommand(row, {
+          phase: 'interpretation',
+          error: outcome.detail,
+          finishedAt: this.now(),
+        }),
+      );
+      await em.refresh(row);
+      return;
+    }
+
+    // Every other outcome is request-queue state, written without an entry.
     switch (outcome.kind) {
       case 'plan':
         row.status = 'awaiting_confirmation';
@@ -197,12 +224,6 @@ export class PromptRequestService {
         row.status = 'unsupported';
         row.error = outcome.detail;
         row.finishedAt = this.now();
-        break;
-      case 'refused':
-        row.status = 'refused';
-        row.error = outcome.detail;
-        row.finishedAt = this.now();
-        await this.auditRefusal(row, op, 'interpretation');
         break;
       case 'blocked_bulk_limit':
         row.status = 'unsupported';
@@ -274,30 +295,25 @@ export class PromptRequestService {
       auditCtx: op.auditCtx,
     };
 
+    let execution: Awaited<ReturnType<PlanExecutorService['execute']>>;
     try {
-      const { result, bulkOperationId } = await this.deps.executor.execute(
+      // The plan runs through the contributing modules' own services, each
+      // with its own Commands — outside this module's transaction.
+      execution = await this.deps.executor.execute(
         row.plan!,
         toolCtx,
         this.deps.visibilityFor(op.adminUserId),
       );
-      row.result = result;
-      if (bulkOperationId) {
-        // Delegated bulk work: stays `executing`; GET folds live progress in.
-        row.bulkOperationId = bulkOperationId;
-      } else {
-        row.status = result.outcome;
-        row.finishedAt = this.now();
-      }
-      await em.flush();
-      await this.auditExecution(row, op);
-      return row;
     } catch (err) {
       if (err instanceof PermissionRevoked) {
-        row.status = 'refused';
-        row.error = err.message;
-        row.finishedAt = this.now();
-        await em.flush();
-        await this.auditRefusal(row, op, 'execution');
+        await this.deps.commandBus.run(
+          makePromptActionRefusedCommand(row, {
+            phase: 'execution',
+            error: err.message,
+            finishedAt: this.now(),
+          }),
+        );
+        await em.refresh(row);
         throw new HttpError(403, ERROR_CODES.PROMPT_PERMISSION_REVOKED, err.message);
       }
       row.status = 'failed';
@@ -306,6 +322,18 @@ export class PromptRequestService {
       await em.flush();
       throw err;
     }
+
+    // Delegated bulk work stays `executing`; GET folds live progress in and
+    // records the completion.
+    await this.deps.commandBus.run(
+      makePromptActionExecuteCommand(row, {
+        result: execution.result,
+        bulkOperationId: execution.bulkOperationId ?? null,
+        finishedAt: this.now(),
+      }),
+    );
+    await em.refresh(row);
+    return row;
   }
 
   // --------------------------------------------------------------------
@@ -337,9 +365,20 @@ export class PromptRequestService {
       const snapshot = await this.deps.bulkProgressReader(row.bulkOperationId);
       if (snapshot) this.foldBulkProgress(row, snapshot);
       if (row.status !== 'executing') {
-        row.finishedAt = row.finishedAt ?? this.now();
-        await em.flush();
-        await this.auditExecution(row, op);
+        // The fold ran outside any transaction; the Command's conditional
+        // update on `status = 'executing'` is the claim, so of two polls that
+        // fold the same finished run only one writes it and records it. Either
+        // way the row is re-read as committed.
+        await this.deps.commandBus.run(
+          makePromptActionCompleteCommand(row, {
+            status: row.status,
+            result: row.result,
+            error: snapshot?.error ?? null,
+            bulkOperationId: row.bulkOperationId,
+            finishedAt: row.finishedAt ?? this.now(),
+          }),
+        );
+        await em.refresh(row);
       }
     }
     return row;
@@ -430,46 +469,5 @@ export class PromptRequestService {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Prompt request not found.');
     }
     return row;
-  }
-
-  private async auditExecution(row: PromptActionRequest, op: OperatorContext): Promise<void> {
-    if (!this.deps.auditLogService) return;
-    await this.deps.auditLogService.record({
-      actorAdminUserId: op.adminUserId,
-      action: 'prompt_action.execute',
-      objectType: 'prompt_action_request',
-      objectId: row.id,
-      stateAfter: {
-        prompt: row.prompt,
-        provider: row.provider,
-        model: row.model,
-        operations: row.plan?.operations.map((o) => ({
-          toolId: o.toolId,
-          params: o.params,
-          headline: o.preview.headline,
-        })),
-        outcome: row.result?.outcome ?? row.status,
-        bulkOperationId: row.bulkOperationId,
-      },
-      ...(op.auditCtx.ipAddress !== undefined ? { ipAddress: op.auditCtx.ipAddress } : {}),
-      ...(op.auditCtx.userAgent !== undefined ? { userAgent: op.auditCtx.userAgent } : {}),
-      ...(op.auditCtx.requestId !== undefined ? { requestId: op.auditCtx.requestId } : {}),
-    });
-  }
-
-  private async auditRefusal(
-    row: PromptActionRequest,
-    op: OperatorContext,
-    phase: 'interpretation' | 'execution',
-  ): Promise<void> {
-    if (!this.deps.auditLogService) return;
-    await this.deps.auditLogService.record({
-      actorAdminUserId: op.adminUserId,
-      action: 'prompt_action.refused',
-      objectType: 'prompt_action_request',
-      objectId: row.id,
-      stateAfter: { prompt: row.prompt, phase, detail: row.error },
-      ...(op.auditCtx.requestId !== undefined ? { requestId: op.auditCtx.requestId } : {}),
-    });
   }
 }

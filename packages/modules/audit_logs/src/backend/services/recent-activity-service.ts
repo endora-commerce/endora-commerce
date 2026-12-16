@@ -341,8 +341,9 @@ function resolveTarget(
       return { targetDisplayName: display, targetUrl: url };
     }
     case 'prompt_action_request': {
-      // Feature 043 — prompt-assistant execution summary. The snapshot
-      // carries the original prompt; surface a trimmed form of it.
+      // Feature 043 — prompt-assistant entries. Since issue #2474 they record
+      // names only, so a new entry carries no prompt and is titled
+      // 'prompt action'; an entry written before keeps its trimmed prompt.
       const prompt = pickStr(after, 'prompt');
       const display = prompt
         ? prompt.length > 80

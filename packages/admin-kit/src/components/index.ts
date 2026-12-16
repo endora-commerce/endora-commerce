@@ -166,6 +166,9 @@ export { SEARCH_DEBOUNCE_MS, useDebouncedValue } from './hooks/useDebouncedValue
 export { useRemovalFocus } from './hooks/useRemovalFocus.js';
 export type { RemovalFocus } from './hooks/useRemovalFocus.js';
 export { useViewportTier } from './hooks/useViewportTier.js';
+// Issue #2629 — a screen appends its own crumbs (e.g. the record's name) to the shell's breadcrumb trail.
+export { BreadcrumbTrailContext, useBreadcrumbTrail } from './hooks/useBreadcrumbTrail.js';
+export type { PageCrumb, PageCrumbTrail, PageCrumbTrailSetter } from './hooks/useBreadcrumbTrail.js';
 export type { ViewportTier } from './hooks/useViewportTier.js';
 export { MethodAvailabilityCaption, MethodAvailabilityCell, MethodNotOfferedNotice } from './payment-method-availability/MethodAvailabilityCell.js';
 // Feature 161 — the editable grid (`specs/161-price-book-editor/research.md` R4).
