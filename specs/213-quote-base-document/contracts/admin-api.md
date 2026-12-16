@@ -24,7 +24,7 @@ The prefill of the create screen. Reads only; nothing is stored or recorded.
     baseLineId: string, productId: string, productName: string,
     variantId: string | null, variantLabel: string | null,
     packagingUnitName: string | null, packagingUnitBaseQuantity: number | null,
-    quantity: number, agreedUnitPrice: string | null,
+    quantity: number, agreedUnitPrice: number | null,   // a number, as in every quote reply and the create body
     lineNote: string | null, lineDescription: string | null,
     groupKey: string | null,
   }>,                                    // display order

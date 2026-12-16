@@ -77,7 +77,15 @@ describe('creating a quote based on another one', () => {
          from "quote_request_items" where "quote_request_id" = ?`,
       [id],
     )) as Array<Record<string, unknown>>;
-    expect(line).toMatchObject({ variant_label: 'Blue', packaging_unit_name: 'Box', base_quantity: 10, discount_percent: null, agreed: 12.5 });
+    expect(line).toMatchObject({
+      variant_label: 'Blue',
+      packaging_unit_name: 'Box',
+      base_quantity: 10,
+      discount_percent: null,
+      agreed: 12.5,
+      // Q-C: the reference price is captured at creation, as for a customer's request.
+      captured: true,
+    });
     const [created] = (await sql(`select "payload" from "quote_request_events" where "quote_request_id" = ? and "event_type" = 'created'`, [id])) as Array<{
       payload: Record<string, unknown>;
     }>;
@@ -228,5 +236,31 @@ describe('creating a quote based on another one', () => {
       await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [TEST_ORGANIZATION_ID, base]);
     }
     expect(await count()).toBe(total);
+  });
+
+  it('validity: the default of any new quote, never the base’s', async () => {
+    const plain = await create({
+      organizationId: TEST_ORGANIZATION_ID,
+      customerAccountId: TEST_CUSTOMER_ID,
+      items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 5 }],
+    });
+    expect(plain.statusCode, plain.body).toBe(201);
+    const validityOf = async (id: string) =>
+      ((await sql(`select "share_validity_days" from "quote_requests" where "id" = ?`, [id])) as Array<{ share_validity_days: number | null }>)[0]!
+        .share_validity_days;
+    const ordinary = await validityOf((plain.json() as { data: { id: string } }).data.id);
+    const [{ share_validity_days: stored }] = (await sql(`select "share_validity_days" from "quote_requests" where "id" = ?`, [base])) as [
+      { share_validity_days: number | null },
+    ];
+    // A carries a validity no new quote would get.
+    await sql(`update "quote_requests" set "share_validity_days" = 97 where "id" = ?`, [base]);
+    try {
+      const derived = await create(body());
+      expect(derived.statusCode, derived.body).toBe(201);
+      expect(await validityOf((derived.json() as { data: { id: string } }).data.id)).toBe(ordinary);
+      expect(ordinary).not.toBe(97);
+    } finally {
+      await sql(`update "quote_requests" set "share_validity_days" = ? where "id" = ?`, [stored, base]);
+    }
   });
 });
