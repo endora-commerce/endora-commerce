@@ -24,7 +24,6 @@ import {
   type TransactionalSendOutcome,
 } from '@endora-commerce/contracts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
-import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
 import {
   ORDER_LABEL_KEYS,
   type OrderSummaryColumnLabels,
@@ -39,13 +38,14 @@ import type {
   EmailDeliveryReason,
   EmailMailerPort,
 } from '@endora-commerce/contracts';
-import { messageLanguageOf, type AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { TransactionalEmail } from '../entities/transactional-email.entity.js';
 import { TransactionalEmailContent } from '../entities/transactional-email-content.entity.js';
 import type { ContentResolver} from './content-resolver.js';
 import { type ResolvedContent } from './content-resolver.js';
 import { editableContentLanguages, type ChannelContentLanguages } from './content-language.js';
-import { assertEmailAssetsLinkable, type EmailAssetVisibility } from './linkable-assets.js';
+import type { EmailAssetVisibility } from './linkable-assets.js';
 import type { BrandingService} from './branding.service.js';
 import { type ResolvedBranding } from './branding.service.js';
 import type { EmbedResolver } from './embed-resolver.js';
@@ -56,6 +56,7 @@ import {
   type EmailSafeNames,
 } from './email-safe-components.js';
 import { renderTransactionalEmail } from './render-transactional-email.js';
+import { makeResetEmailContentCommand, makeSaveEmailContentCommand } from '../commands/email-content.commands.js';
 
 
 /**
@@ -105,7 +106,11 @@ export interface TransactionalEmailServiceDeps {
    * send, which is the same tolerance the recorder itself states.
    */
   deliveryRecorder?: EmailDeliveryRecorder;
-  auditLog?: AuditPort;
+  /**
+   * Issue #2474 — runs the `transactional_email.content.*` Commands, which
+   * record a body's save or reset and its one audit entry together.
+   */
+  commandBus: Pick<CommandBus, 'run'>;
   /**
    * The e-mail block renderers the composed modules contributed (feature 141),
    * read on every render so a module switched off — or back on — changes the
@@ -143,7 +148,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
   private readonly defaults: EmailDefaultsRegistry;
   private readonly mailer: EmailMailerPort | undefined;
   private readonly deliveryRecorder: EmailDeliveryRecorder | undefined;
-  private readonly auditLog: AuditPort | undefined;
+  private readonly commandBus: Pick<CommandBus, 'run'>;
   private readonly blockRenderers: (() => EmailBlockRenderers) | undefined;
   private readonly onBlockFailure: EmailBlockFailureReporter | undefined;
   private readonly emailSafeNames: EmailSafeNames;
@@ -159,7 +164,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     this.defaults = deps.defaults;
     this.mailer = deps.mailer;
     this.deliveryRecorder = deps.deliveryRecorder;
-    this.auditLog = deps.auditLog;
+    this.commandBus = deps.commandBus;
     this.blockRenderers = deps.blockRenderers;
     this.onBlockFailure = deps.onBlockFailure;
     this.emailSafeNames = deps.emailSafeNames ?? FIRST_PARTY_EMAIL_NAMES;
@@ -525,80 +530,39 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     }
   }
 
+  /**
+   * Runs `transactional_email.content.saved`. An empty subject and a tree
+   * holding a non-email-safe component are refused before the Command opens a
+   * transaction; the rest of the refusals roll it back.
+   */
   async saveContent(
     code: string,
     scope: { salesChannelId: string | null; language: string },
     input: SaveContentInput,
-    actor: { adminUserId?: string | null } = {},
   ): Promise<ResolvedEmailContent> {
     if (!input.subject.trim()) {
       throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'Subject is required.');
     }
     this.validateContent(input.content);
-
-    const em = this.emFactory();
-    const email = await this.loadEmailOrThrow(em, code);
-    if (!(await this.editableLanguagesOf(email)).includes(scope.language)) {
-      throw new HttpError(
-        422,
-        ERROR_CODES.VALIDATION_FAILED,
-        `Language "${scope.language}" is not a content language of any sales channel whose language is enabled.`,
-      );
-    }
-    // What the e-mail already stores is every body it holds — each channel's
-    // and language's, and the declared default — so a channel override started
-    // from the platform-wide body keeps the images that body already has.
-    const stored = await em.find(TransactionalEmailContent, { emailId: email.id });
-    await assertEmailAssetsLinkable(this.assets, input.content, [
-      email.defaultContent,
-      ...stored.map((body) => body.content),
-    ]);
-    // Stored as the sent e-mail renders it, so the builder canvas reads the same markup.
-    const content = cleanEmailBuilderContent(input.content);
-    let row = await em.findOne(TransactionalEmailContent, {
-      emailId: email.id,
-      salesChannelId: scope.salesChannelId,
-      language: scope.language,
-    });
-    if (row) {
-      if (input.expectedVersion !== undefined && input.expectedVersion !== row.version) {
-        throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Email content was modified by someone else.');
-      }
-      row.subject = input.subject;
-      row.content = content;
-      row.version += 1;
-    } else {
-      row = em.create(TransactionalEmailContent, {
-        emailId: email.id,
-        salesChannelId: scope.salesChannelId,
-        language: scope.language,
-        subject: input.subject,
-        content,
-        version: 1,
-      });
-    }
-    await em.flush();
-    await this.audit(actor, 'transactional_email.content.saved', email.code, { scope });
-
-    return { subject: row.subject, content: row.content as PuckDataTree, source: scope.salesChannelId ? 'channel' : 'global', version: row.version };
+    return this.commandBus.run(
+      makeSaveEmailContentCommand(code, scope, input, {
+        editableLanguagesOf: (email) => this.editableLanguagesOf(email),
+        assets: this.assets,
+      }),
+    );
   }
 
+  /**
+   * Runs `transactional_email.content.reset`, then answers with what the scope
+   * inherits. A scope with no stored body writes and records nothing.
+   */
   async resetContent(
     code: string,
     scope: { salesChannelId: string | null; language: string },
-    actor: { adminUserId?: string | null } = {},
   ): Promise<ResolvedEmailContent> {
+    await this.commandBus.run(makeResetEmailContentCommand(code, scope));
     const em = this.emFactory();
     const email = await this.loadEmailOrThrow(em, code);
-    const row = await em.findOne(TransactionalEmailContent, {
-      emailId: email.id,
-      salesChannelId: scope.salesChannelId,
-      language: scope.language,
-    });
-    if (row) {
-      await em.remove(row).flush();
-      await this.audit(actor, 'transactional_email.content.reset', email.code, { scope });
-    }
     const fallbackLanguage = email.languages[0];
     const resolved = await this.contentResolver.resolve(em, email, {
       salesChannelId: scope.salesChannelId,
@@ -722,26 +686,6 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       cur[leaf] = raw;
     }
     return ctx;
-  }
-
-  private async audit(
-    actor: { adminUserId?: string | null },
-    action: string,
-    objectId: string,
-    meta: Record<string, unknown>,
-  ): Promise<void> {
-    if (!this.auditLog) return;
-    try {
-      await this.auditLog.record({
-        actorAdminUserId: actor.adminUserId ?? null,
-        action,
-        objectType: 'transactional_email',
-        objectId,
-        stateAfter: meta,
-      });
-    } catch {
-      // Audit is best-effort; never block the operation.
-    }
   }
 }
 

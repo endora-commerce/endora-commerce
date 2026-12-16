@@ -46,6 +46,8 @@ function serviceWithoutMailer(): TransactionalEmailService {
     branding: new BrandingService(fakeSettings),
     embeds: new EmbedResolver(),
     defaults: new EmailDefaultsRegistry(),
+    // Issue #2474 — this suite sends and reads only; a Command reaching the bus is a defect.
+    commandBus: { run: () => Promise.reject(new Error('no write in this suite')) },
   });
 }
 
