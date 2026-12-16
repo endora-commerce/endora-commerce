@@ -94,7 +94,8 @@ update quote_requests q
 ```
 
 A missing source, a missing or malformed payload, another Organization and a second run all change
-nothing. `version` and `updated_at` are not written: `updated_at` drives the inactivity expiry.
+nothing. `version` and `updated_at` are not written: nobody edited these quotes, and both are in the customer's reply.
+Expiry is not affected either way: it counts from the latest history row, and the backfill writes none.
 
 `down()`: first count rows with status `Superseded` and events of type `superseded`; throw naming both
 counts before any change. Then drop index, checks and columns and restore the narrower checks. The links
@@ -107,7 +108,7 @@ Order matters: the event scan runs before the exclusive locks, and every `alter`
 | Command | Object | Writes | Audit state |
 | --- | --- | --- | --- |
 | `quote_request.create_on_behalf` (extended) | B | link and choice with the insert | `baseQuoteRequestId`, `baseQuoteOnShare` |
-| `quote_request.resubmit` (extended) | B | link | `baseQuoteRequestId` |
+| `quote_request.resubmit` (extended) | B | link, when A is of the same Organization | `baseQuoteRequestId` |
 | `quote_request.set_base_quote_choice` (new) | B | choice, version | the code before and after |
 | `quote_request.share` (extended) | B | as today; runs the next one | as today |
 | `quote_request.supersede` (new, child of share) | A | status, `superseded_at`, flag, version, event | status before and after, `supersededByQuoteRequestId` |

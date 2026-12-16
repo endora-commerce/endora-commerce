@@ -7,7 +7,7 @@
 | `QuoteRequestStatus` | marked `@extensible` (release N), then gains `'Superseded'` (release N+1) | yes in that order only, research R-01 |
 | `OrderQuoteSourcePort` | new method, §2 | yes, additive |
 | `AdminCreateQuoteRequest` (input of `quoteRequestCommandPort.create`) | three optional fields | yes, supplied by the caller |
-| `AdminZonePropsMap['quote_request.detail.sidebar']` | optional `baseQuoteRequestId` | yes, additive |
+| `AdminZonePropsMap['quote_request.detail.sidebar']` | its own props type, extending the shared one with optional `baseQuoteRequestId` | yes, additive |
 | `QuoteRequestRecord` | **no new field**; the doc says the base is not on it | — |
 | `BUILT_IN_QUOTE_TRIGGERS` | gains `'superseded'` | a value, not a surface entry; changeset names it |
 

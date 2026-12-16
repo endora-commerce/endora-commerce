@@ -25,7 +25,8 @@ The list route gains only the status value.
 ## 3. Refusals on a *Superseded* quote
 
 `409 RFQ_SUPERSEDED` from accept, reject, draft edit and convert to basket: "This quote was replaced by a
-newer one." / "Ta oferta została zastąpiona nowszą." *Submit again* stays available.
+newer one." / "Ta oferta została zastąpiona nowszą." A quote the user may not open stays `404`. *Submit again* stays
+available.
 
 Order placement and preview: `quoteCommitmentRefusal: 'superseded'`, and
 `410 QUOTE_VALIDITY_ENDED` with `details.code = 'superseded'`.

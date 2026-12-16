@@ -56,24 +56,35 @@ phase. Phase 12 starts after both.
   add the D-number, the upgrade-note section (EN, PL) and one ledger entry per reported port method to
   `backend/scripts/ledgers/contract-surface-breaks.ts`. (FR-041)
 - [ ] T003 [Q] Failing tests in `CT/quote-requests.test.ts`, `CT/orders.test.ts`, `CT/crm.test.ts`:
-  `Superseded` parses and is not in `OPEN_QUOTE_REQUEST_STATUSES`; the create, share, choice, derivation
-  draft and related-quote shapes of contracts/admin-api.md, with a choice but no base refused and unknown
-  keys refused where strict; `superseded` in `BUILT_IN_QUOTE_TRIGGERS` and
-  `QUOTE_REQUEST_STATUS_VALUES`; `rfq.created_by_admin.v1` with and without a base. (FR-030, FR-041, FR-042, FR-050)
+  `Superseded` parses and is not in `OPEN_QUOTE_REQUEST_STATUSES`; the create, share, choice and derivation
+  draft shapes of contracts/admin-api.md and `RelatedQuote`, with a choice but no base refused and unknown keys
+  refused where strict; `superseded` in `BUILT_IN_QUOTE_TRIGGERS`, `QUOTE_REQUEST_STATUS_VALUES` and
+  `quoteCommitmentRefusalSchema`; `rfq.created_by_admin.v1` with and without a base. Change the sidebar zone's
+  expected props in `CT/admin-contributions.placement.test.ts`. (FR-030, FR-041, FR-042, FR-050)
 - [ ] T004 [Q] Implement them: `CT/quote-requests.ts`, `CT/crm.ts`, `CT/orders.ts`
-  (`quoteCommitmentRefusalSchema`, `OrderQuoteSourcePort.lockForSupersession`),
-  `CT/admin-contributions.ts` (`QuoteRequestDetailZoneProps.baseQuoteRequestId?`), and the error codes
+  (`quoteCommitmentRefusalSchema`); in `CT/admin-contributions.ts` a props type for the sidebar zone alone that
+  extends `QuoteRequestDetailZoneProps` with `baseQuoteRequestId?`, since the other two zones share that type;
+  and the error codes
   `RFQ_SUPERSEDED`, `RFQ_BASE_QUOTE_ACCEPTED`, `RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH`,
   `RFQ_BASE_QUOTE_ORGANIZATION_FIXED`, `RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE` in `CT/errors.ts` with EN and PL
-  messages where the existing `RFQ_*` messages live. (FR-030, FR-041, FR-045)
-- [ ] T005 [Q] Make every exhaustive status map compile, label included, EN and PL:
-  `QR/src/backend/entities/quote-request.entity.ts`, `QR/src/admin/lib/labels.ts` with
-  `packages/modules/_i18n/i18n/{en,pl}.json` (`rfq.status.superseded`),
-  `packages/modules/customers/src/admin/lib/labels.ts` with its bundles, `links.quote.status.superseded`
-  in `packages/modules/crm/i18n/{en,pl}.json`. Extend `QR/src/admin/lib/labels.test.ts`. (FR-041, FR-045, FR-050)
+  messages where the existing `RFQ_*` messages live. **Not here**, because each needs its implementation to
+  compile or to pass: the fields added to quote replies (T011), the history kinds and `relatedQuote` (T012, T013),
+  `OrderQuoteSourcePort.lockForSupersession` (T026). (FR-030, FR-041, FR-045)
+- [ ] T005 [Q] Make everything that must list each status or trigger compile and pass, EN and PL.
+  *Status*: `QR/src/backend/entities/quote-request.entity.ts`; `QR/src/admin/lib/labels.ts` with
+  `packages/modules/_i18n/i18n/{en,pl}.json` (`rfq.status.superseded`); the local `RfqStatus` unions and badge
+  variants in `QR/src/admin/pages/{RfqList,RfqDetail}.tsx` (the list assigns the published values to its own
+  union); `packages/modules/customers/src/admin/lib/labels.ts` with its bundles; `links.quote.status.superseded`
+  in `packages/modules/crm/i18n/{en,pl}.json`. *Trigger*, both `Record`s over the built-ins in
+  `packages/modules/crm/src/backend/domain/`: `quote-trigger-sentences.ts` and `quote-led-seed.ts` (mapped to the
+  `superseded` stage), with `quoteLed.trigger.superseded.{label,reason}` in the CRM bundles. Change first the tests
+  that count seven: `quote-led-seed.test.ts` and [PG] `IT/crm/quote-led-seed.test.ts`. The trigger is listed and
+  seeded here; nothing fires it before T034. (FR-030, FR-033, FR-041, FR-045, FR-050)
 
-**Verification**: `pnpm --filter @endora-commerce/contracts exec vitest run --maxWorkers=2 src/quote-requests.test.ts src/orders.test.ts src/crm.test.ts`;
-`VQ src/admin/lib/labels.test.ts`; `pnpm -r run typecheck`.
+**Verification**: `pnpm --filter @endora-commerce/contracts exec vitest run --maxWorkers=2 src/quote-requests.test.ts src/orders.test.ts src/crm.test.ts src/admin-contributions.test.ts src/admin-contributions.placement.test.ts`;
+`VQ src/admin/lib/labels.test.ts`;
+`pnpm --filter @endora-commerce/mod-crm exec vitest run --maxWorkers=2 src/backend/domain src/backend/services/quote-trigger-registry.test.ts src/admin/index.test.ts`;
+`VB test/integration/crm/quote-led-seed.test.ts test/contract/crm/quote-trigger-mappings.contract.test.ts`; `pnpm -r run typecheck`.
 
 ## Phase 2 — Schema and backfill
 
@@ -98,12 +109,14 @@ phase. Phase 12 starts after both.
 - [ ] T010 [Q] Implement `base-quote-chain.ts` over batch forms of `findVisibleForAdmin` and
   `findVisibleForCustomer`. It holds no visibility rule of its own. (FR-014, FR-020, FR-023)
 - [ ] T011 [Q] In `rfq-service.ts`, replace `serializeFull`'s `includeFullActorIdentity` with the reader; fill
-  the fields of admin-api §5 and customer-api §1. Cover `answeredInWrite`, which runs inside a Command.
+  the fields of admin-api §5 and customer-api §1, declared in `CT/quote-requests.ts` in this task. Cover `answeredInWrite`, which runs inside a Command.
   Extend `CTT/quote_requests/quote-request-response-schema.contract.test.ts` [PG]. (FR-011, FR-012, FR-021, FR-022, FR-041)
-- [ ] T012 [Q] Admin history, tests first in `history-projection.test.ts`: kinds `derived_quote_created`
+- [ ] T012 [Q] Admin history, tests first in `history-projection.test.ts`, and in `CT/quote-requests.test.ts`, which
+  counts the kinds: kinds `derived_quote_created`
   (projected) and `superseded`, `relatedQuote` on the creation and re-submission entries, projected entries
   merged in time order inside the existing window, no entry for an unreadable quote. Sentences EN and PL in
-  `QR/i18n/`; `history-bundle-coverage.test.ts` passes. (FR-013, FR-014, FR-045, FR-058)
+  `QR/i18n/`; `history-bundle-coverage.test.ts` and `AT/quote_requests/RfqDetail.history.test.tsx`, which walk every kind,
+  pass. (FR-013, FR-014, FR-045, FR-058)
 - [ ] T013 [Q] Customer history, tests first in `customer-projection.test.ts`: `sourceRfqId` and `newRfqId`
   are dropped from the payload unless the reader may open the quote they name, `baseRfqId` and `supersededByRfqId` never enter it; the projected entry and
   its date; the first visible entry of B names A; the projected entry is left out when A's closure names
@@ -111,10 +124,14 @@ phase. Phase 12 starts after both.
 - [ ] T014 [Q] [PG] Leak tests, two files, rows inserted directly:
   `IT/quote_requests/base-quote-customer-visibility.test.ts` and
   `IT/quote_requests/base-quote-admin-visibility.test.ts`, over every reply listed in
-  contracts/customer-api.md §5. Compare raw bodies. (SC-003, SC-004, FR-014, FR-020, FR-023)
+  contracts/customer-api.md §5. Compare raw bodies. **Positive control**: the same search, on the same fixture with
+  B shared and readable, must find B's id and number in A's detail and history; for the replies that never name a
+  related quote, it must find A's own number. A search that finds nothing there fails the test.
+  (SC-003, SC-004, FR-014, FR-020, FR-023)
 
 **Verification**: `VQ src/backend/services/base-quote-chain.test.ts src/backend/services/customer-projection.test.ts src/backend/services/history/history-projection.test.ts src/backend/history-bundle-coverage.test.ts`;
-`VB test/integration/quote_requests/base-quote-customer-visibility.test.ts test/integration/quote_requests/base-quote-admin-visibility.test.ts test/integration/quote_requests/history.test.ts test/contract/quote_requests/quote-request-response-schema.contract.test.ts`.
+`VB test/integration/quote_requests/base-quote-customer-visibility.test.ts test/integration/quote_requests/base-quote-admin-visibility.test.ts test/integration/quote_requests/history.test.ts test/contract/quote_requests/quote-request-response-schema.contract.test.ts`;
+`VA test/modules/quote_requests/RfqDetail.history.test.tsx`; the contracts command of phase 1.
 
 ## Phase 4 — Deriving
 
@@ -135,9 +152,13 @@ phase. Phase 12 starts after both.
 - [ ] T018 [Q] Implement in `quote-request-admin-commands.ts`: `for share` on A, the checks, the copy through
   `line-carry-over.ts`, `resolveReferencePrices`, the event field, the audit ids. Extend
   `quote-request-audit-sentinels.test.ts`. (FR-003 – FR-006, FR-009, FR-040, FR-042)
-- [ ] T019 [Q] [PG] *Submit again* writes the link and nothing else new. Extend
-  `IT/quote_requests/resubmit-event.test.ts`: link set, choice `null`, links visible to both sides at once,
-  source unchanged, notifications unchanged. (FR-024)
+- [ ] T019 [Q] [PG] *Submit again* writes the link and nothing else new. In the Command, not in the service that
+  reads the source before it: take the same `for share` lock on A as T018 and read its Organization under it. The
+  link is written only when that is the new request's Organization; otherwise the request is created as today,
+  without a link (research R-08). Extend `IT/quote_requests/resubmit-event.test.ts`: link set, choice `null`, links
+  visible to both sides at once, source unchanged, notifications unchanged; a head-office contact resubmitting a
+  branch's quote gets no link; a resubmit overlapping a branch change of A, forced as in T031, in both orders:
+  either the branch change is refused or the link is absent. (FR-009, FR-024)
 - [ ] T020 [Q] Branch guard in `party-commands.ts`, tests first in `party-commands.test.ts` and
   `IT/quote_requests/change-parties.test.ts` [PG]: refused on a quote with a base and, by Q-B, on a quote
   with derived quotes; contact and payer changes pass; a derivation racing a branch change leaves both quotes
@@ -159,18 +180,22 @@ re-run. Findings are closed before phase 5.
 
 - [ ] T021 [Q] [PG] Failing test `IT/quote_requests/superseded-refusals.test.ts`, one case per verb of FR-054:
   accept, reject, customer edit, modify, share, approve, cancel, change parties, send PDF, customer and
-  representative basket give `409 RFQ_SUPERSEDED` and change nothing. Reading, PDF download, assignment, derivation
-  and *Submit again* work. The expiry sweep leaves it. (FR-054, FR-057, SC-008)
-- [ ] T022 [Q] Implement `assertNotSuperseded` and call it first in each path, `assertApprovedForBasket` and
-  the PDF send included. (FR-054)
+  representative basket give `409 RFQ_SUPERSEDED` and change nothing. For **every** one of them, a caller who may
+  not see the quote gets the `404` of an unknown id, byte for byte. Reading, PDF download, assignment, derivation
+  and *Submit again* work. The expiry sweep leaves it. (FR-014, FR-023, FR-054, FR-057, SC-008)
+- [ ] T022 [Q] Implement `assertNotSuperseded` and call it in each path **after** the visibility check and before any
+  status or version check, on the row as locked; `assertApprovedForBasket` and the PDF send included.
+  (FR-014, FR-023, FR-054)
 - [ ] T023 [Q] Status name everywhere a server writes it, tests first beside each: `admin-search-provider.ts`,
-  `quote-request-status-name.ts`, `document/texts.ts`. The list filter and saved views accept it; open
-  counts exclude it (`routes.sales-reps.ts`, read port). (FR-050)
+  `quote-request-status-name.ts`, `document/texts.ts` (`document/data-builder.test.ts`: *Superseded* / *Zastąpione*
+  on the PDF). The list filter and saved views accept it: extend `CTT/quote_requests/admin-list-paging.test.ts` and
+  `list-views.test.ts` [PG]. Open counts exclude it: extend `quote-request-read-port.test.ts` and
+  `CTT/organizations/sales-reps.test.ts` [PG]. (FR-050)
 - [ ] T024 [Q] `order-completion-reactor.ts`, test first: takes the row lock; leaves a *Superseded* quote alone and
   logs the quote and the order. (FR-056, FR-057)
 
-**Verification**: `VB test/integration/quote_requests/superseded-refusals.test.ts test/contract/quote_requests/pdf-send.test.ts test/integration/quote_requests/admin-prepare-customer-basket.test.ts test/integration/quote_requests/expiry-sweep.test.ts`;
-`VQ src/backend/services/order-completion-reactor.test.ts src/backend/admin-search-provider.test.ts src/backend/services/quote-request-status-name.test.ts`.
+**Verification**: `VB test/integration/quote_requests/superseded-refusals.test.ts test/contract/quote_requests/pdf-send.test.ts test/integration/quote_requests/admin-prepare-customer-basket.test.ts test/integration/quote_requests/expiry-sweep.test.ts test/contract/quote_requests/admin-list-paging.test.ts test/contract/quote_requests/list-views.test.ts test/contract/organizations/sales-reps.test.ts`;
+`VQ src/backend/services/order-completion-reactor.test.ts src/backend/admin-search-provider.test.ts src/backend/services/quote-request-status-name.test.ts src/backend/document src/backend/services/quote-request-read-port.test.ts`.
 
 ## Phase 6 — Orders: one lock for placing and closing
 
@@ -179,16 +204,16 @@ re-run. Findings are closed before phase 5.
   transaction; a basket relying on two quotes locks both in id order and two such placements do not
   deadlock; a basket whose **line** relies on a superseded quote is refused although its cart mark names
   another. (FR-056, SC-007, SC-008)
-- [ ] T026 [Q] Implement the port in `orders/src/backend/index.ts` and `order-service.ts`, sharing one lock
-  helper with placement; placement locks every relied-on quote, sorted, before reading any. Add the
-  `acknowledgedDependencies` entry to `QR/src/manifest.ts`; run `manifests:generate` and `composer:generate`.
-  (FR-054, FR-056)
+- [ ] T026 [Q] Declare `OrderQuoteSourcePort.lockForSupersession` in `CT/orders.ts` and implement it in
+  `orders/src/backend/index.ts` and `order-service.ts` in the same task, with every typed stub of the port in
+  `packages/modules/carts` and `backend/test`; one lock helper shared with placement; placement locks every
+  relied-on quote, sorted, before reading any. (FR-054, FR-056)
 - [ ] T027 [Q] `domain/quote-commitment.ts`, test first: *Superseded* answers `superseded`, in placement and
   preview. (FR-054)
 
 **Verification**: `VB test/integration/orders/quote-supersession-lock.test.ts`; the existing quote placement
 tests, found with `egrep -rl "QUOTE_VALIDITY_ENDED|sourceQuoteRequestId" backend/test/{contract,integration}/orders`;
-`pnpm --filter @endora-commerce/mod-orders exec vitest run --maxWorkers=2 src/backend/domain`; `VB test/unit/db/module-graph.test.ts`.
+`pnpm --filter @endora-commerce/mod-orders exec vitest run --maxWorkers=2 src/backend/domain`; `pnpm -r run typecheck`.
 
 ## Phase 7 — Sharing B closes A
 
@@ -199,31 +224,47 @@ tests, found with `egrep -rl "QUOTE_VALIDITY_ENDED|sourceQuoteRequestId" backend
   confirmed; an order naming an `Approved` A counts as completed; no extra notification; event emitted once,
   after commit, and not offered to webhooks; works with CRM off. (FR-051, FR-055 – FR-059, SC-006)
 - [ ] T029 [Q] Implement `commands/supersede-command.ts` and extend `share-command.ts` in the lock order of
-  research R-06. Audit entry and sentinel test for A. (FR-051, FR-055 – FR-059, FR-040)
+  research R-06. When the choice read under the row lock is *close* and the orders lock was not taken in step 2,
+  refuse `409 VERSION_CONFLICT` and change nothing. Add the `acknowledgedDependencies` entry for
+  `orderQuoteSourcePort` to `QR/src/manifest.ts`; run `manifests:generate` and `composer:generate`. Audit entry for
+  A, and its case in `quote-request-audit-sentinels.test.ts`. (FR-051, FR-053, FR-055 – FR-059, FR-040)
 - [ ] T030 [Q] [PG] `quote_request.set_base_quote_choice` and its route, tests first in
   `CTT/quote_requests/base-quote-choice.contract.test.ts`: every refusal of admin-api §3, no revision, no history
-  entry, audited. (FR-053, FR-040)
-- [ ] T031 [Q] [PG] Race tests `IT/quote_requests/supersede-races.test.ts`, each pair started together and
-  repeated in both orders: share against accept, reject, modify, cancel, expiry sweep, order placement,
-  a late completion reactor, another draft's share, and a chain B→A with A→Z. Assert the end state, not the
-  winner, and no deadlock error. (FR-056, SC-007)
+  entry, audited, with its case in `quote-request-audit-sentinels.test.ts`. (FR-053, FR-040)
+- [ ] T031 [Q] [PG] Race tests `IT/quote_requests/supersede-races.test.ts`.
+  **Forcing the overlap.** Starting two calls together proves nothing. Either a third transaction holds the
+  contended lock, both calls are started, the test waits until `pg_locks` shows both waiting, then releases it; or
+  a `beforeCommit` hook on `quote_request.share` holds the share open while the other call runs, until `pg_locks`
+  shows it waiting. The test fails if the wait is never seen. The expiry sweep skips locked rows, so it is run to
+  its end while the share is held, and must leave A alone.
+  **Cases**, each in both orders: share against accept, reject, modify, cancel, expiry sweep, order placement, a
+  late completion reactor, another draft's share, and a chain B→A with A→Z.
+  **Setup for placement and the reactor**: A is `Approved` with a basket converted from it, and the share confirms
+  `Approved`; otherwise the share is refused for FR-055 and the test passes without a race. Assert first that this
+  share alone supersedes A. For the accept case A awaits the customer and the share confirms that earlier status.
+  **Choice flip**: B starts at *keep open*; a test transaction holds B's row and
+  writes *close* in it; the share starts, reads *keep open* and waits on that row; the test commits. Expect `VERSION_CONFLICT`, B unshared, A unchanged; a second share then closes A.
+  **Proof.** For each case remove the lock or the ordering it names, see the test fail, put it back, and list the
+  case and the failure in the pull request. A case that still passes is rewritten.
+  Assert the end state and no deadlock error. (FR-053, FR-056, SC-007)
 - [ ] T032 [Q] [PG] Re-run the leak tests of T014 with real shares and closures; extend them with a closed A
   whose B is unreadable, and with the share refusal's body. (SC-003, SC-004, FR-058)
 
 **Verification**: `VB test/integration/quote_requests/supersede-on-share.test.ts test/integration/quote_requests/supersede-races.test.ts test/contract/quote_requests/base-quote-choice.contract.test.ts test/integration/quote_requests/base-quote-customer-visibility.test.ts test/integration/quote_requests/base-quote-admin-visibility.test.ts test/integration/quote_requests/share.test.ts test/integration/quote_requests/share-hook-veto.test.ts`;
-`VQ src/backend/commands/share-command.test.ts`.
+`VQ src/backend/commands/share-command.test.ts src/backend/services/quote-request-audit-sentinels.test.ts`;
+`VB test/unit/db/module-graph.test.ts`; `pnpm --filter backend run check:port-dependencies`.
 
 ## Phase 8 — CRM and Projects
 
 - [ ] T033 [Q] Failing tests: `quote-triggers.test.ts` (event kind; what a *Superseded* record owes, with and
-  without `approvedAt`), `quote-led-seed.test.ts`, `quote-trigger-sentences.test.ts`, and [PG]
+  without `approvedAt`) and [PG]
   `IT/crm/quote-superseded-trigger.test.ts`: A moves to the mapped stage and is not lost; B has its own
   opportunity; nothing moves when unmapped, kept open, already closed or won; a dropped event is caught up
   by the sweep, once; first switch-on maps it, an older installation keeps it unmapped; value not counted
   unless selected; CRM off and mode off. (FR-030 – FR-034, SC-005)
-- [ ] T034 [Q] Implement in `packages/modules/crm/src/backend/{index.ts,domain/quote-triggers.ts,domain/quote-led-seed.ts,domain/quote-trigger-sentences.ts}`
-  and the `.label` and `.reason` keys, EN and PL. Correct the comments that count seven triggers or six
-  statuses. (FR-030 – FR-034)
+- [ ] T034 [Q] Implement in `packages/modules/crm/src/backend/{index.ts,domain/quote-triggers.ts}`: the event kind,
+  the subscription with the value recalculation, and the catch-up. Sentences, labels and the seed are T005's.
+  Correct the comments that count seven triggers or six statuses. (FR-030 – FR-034)
 - [ ] T035 [Q] Failing tests: `quote-request-origin-link-service.test.ts` and [PG]
   `IT/projects/quote-request-base-project.test.ts`: B joins A's Project as the creating administrator; an
   explicit Project origin wins; each 207 refusal leaves B created and logs one warning; A without a
@@ -344,21 +385,21 @@ Do not ship it without phase 11: a customer would meet a status the storefront c
 | FR-006 | T017, T018 | | FR-045 | T004, T005, T012, T039, T043, T046 |
 | FR-007 | T017 | | FR-046 | T048 |
 | FR-008 | T015, T017 | | FR-047 | review at each checkpoint |
-| FR-009 | T017, T018, T020, T038, T039 | | FR-050 | T003, T005–T007, T023, T042, T044–T046 |
+| FR-009 | T017–T020, T038, T039 | | FR-050 | T003, T005–T007, T023, T042, T044–T046 |
 | FR-010 | T015, T016, T038, T039 | | FR-051 | T028, T029 |
 | FR-011 | T009, T011, T041, T042 | | FR-052 | T016, T040 |
-| FR-012 | T009, T011, T041, T042 | | FR-053 | T030, T040, T041, T043 |
+| FR-012 | T009, T011, T041, T042 | | FR-053 | T029–T031, T040, T041, T043 |
 | FR-013 | T012, T043 | | FR-054 | T021, T022, T026, T027, T041, T045, T047 |
-| FR-014 | T009, T010, T012, T014, T041, T042 | | FR-055 | T028, T029, T040, T041 |
+| FR-014 | T009, T010, T012, T014, T021, T022, T041, T042 | | FR-055 | T028, T029, T040, T041 |
 | FR-020 | T009, T010, T014 | | FR-056 | T024–T026, T028, T029, T031 |
 | FR-021 | T009, T011, T013, T045, T046 | | FR-057 | T021, T024, T028, T029 |
 | FR-022 | T009, T011, T013, T045, T046 | | FR-058 | T012, T013, T028, T029, T032, T043 |
-| FR-023 | T009, T010, T013, T014, T045 | | FR-059 | T028, T029 |
+| FR-023 | T009, T010, T013, T014, T021, T022, T045 | | FR-059 | T028, T029 |
 | FR-024 | T006, T007, T019 | | SC-001 | T017, T051 |
 | FR-025 | T045 | | SC-002 | T051 |
-| FR-030 | T003, T004, T033, T034 | | SC-003 | T014, T032 |
+| FR-030 | T003–T005, T033, T034 | | SC-003 | T014, T032 |
 | FR-031 | T033, T034 | | SC-004 | T014, T032 |
 | FR-032 | T033, T034 | | SC-005 | T033, T051 |
-| FR-033 | T033, T034, T049 | | SC-006 | T028, T048, T051 |
+| FR-033 | T005, T033, T034, T049 | | SC-006 | T028, T048, T051 |
 | FR-034 | T033, T034, T048 | | SC-007 | T025, T031 |
 | | | | SC-008 | T021, T025, T047 |

@@ -80,8 +80,11 @@ quotes' rows; nothing is written on A when B is created. Only the closure is sto
 - Visibility is decided from B's live state on each read, so an unshared B cannot leave an entry, an id,
   or a gap in A's history (FR-020, SC-003).
 - Requests resubmitted before this feature get A's entry with no event backfill (FR-024).
-- A's row, `version` and `updated_at` stay untouched. `version` would refuse a colleague's save;
-  `updated_at` drives the inactivity expiry (FR-007).
+- A's expiry clock is not restarted. The sweep counts inactivity from the quote's **latest history row**
+  (`LAST_ACTIVITY` in `rfq-expiry-worker.ts`), not from `updated_at`, so a stored entry would postpone A's
+  expiry, which FR-007 forbids.
+- A's row stays untouched: a new `version` would refuse a colleague's save, and the customer's reply carries
+  `version` and `updatedAt`, so a change would betray an unshared B.
 - Actor and moment are on B: `created_by_admin_user_id` or the submitting account, `created_at`,
   `shared_at`.
 
@@ -127,6 +130,9 @@ head-office contact and the unshared rule, and would be a second copy of them.
    `orders.source_quote_request_id:<A>` through a new method of `orderQuoteSourcePort`, on this
    transaction, and learn whether an order names A.
 3. Lock both quote rows `for update` in ascending id order, in one statement.
+   If the choice is now *close* but step 1 read *keep open*, the orders lock of step 2 is not held. Taking it
+   now would invert the order, so the share is refused `409 VERSION_CONFLICT`; the caller reads again and repeats.
+   The opposite flip needs nothing: the fresh choice applies and A is left open.
 4. Run the existing share checks on B in today's order, then judge A, then write B, then A.
 
 | Race with | What serialises it | Result |
@@ -139,7 +145,7 @@ head-office contact and the unshared rule, and would be a second copy of them.
 | another draft's share on the same A | the advisory lock, then the row lock | the second finds A closed and only links |
 | a chain, B→A and A→Z shared together | all advisory locks before all row locks, rows in id order | no cycle |
 | organization merge | it locks rows `order by id … for update` | same order |
-| create of B from A | `for share` on A's row while B is inserted | same-Organization check holds at commit |
+| create of B from A, *Submit again* included, against a branch change of A | `for share` on A's row while B is inserted | same-Organization check holds at commit |
 
 Placement takes no quote row lock, so it cannot wait on a share while the share waits on it.
 
@@ -164,8 +170,8 @@ serializable transaction: retries around a hookable Command whose hooks may have
 
 ## R-07 — What a *Superseded* quote refuses, and how it says so
 
-**Decision.** One guard, `assertNotSuperseded(quote, audience)`, first in each refused path of FR-054,
-answers `409 RFQ_SUPERSEDED`: "This quote was replaced by a newer one". It names no quote.
+**Decision.** One guard, `assertNotSuperseded(quote, audience)`, in each refused path of FR-054, answers `409 RFQ_SUPERSEDED`: "This quote was replaced by a newer one". It names no quote. It runs **after** the visibility check, so a caller who may not see the
+quote still gets `404`, and before the status and version checks, so the reason given is the right one.
 Order placement and preview add `superseded` to `quoteCommitmentRefusalSchema`.
 
 **Why widen that set too.** `IN_FORCE` already refuses such a basket as `withdrawn`, but FR-054 wants the
@@ -187,6 +193,11 @@ else `422 RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH`; every `baseLineId` belongs to *
 differs from A's line is refused the same way. `quoteRequestCommandPort.create` takes the same body and
 checks no reader, by its own contract ("the caller is the gate"); the Organization and line checks apply
 there too.
+
+***Submit again* from another Organization.** A head-office contact can read a branch's quote, and the resubmit
+route does not refuse them; the new request belongs to **their** Organization. A link would then cross
+Organizations, against FR-009, while FR-024 says who may use the action must not change. The request is created
+as today, without a link. Same-Organization is judged under the lock on A, in the Command.
 
 **Packaging** follows `services/line-carry-over.ts`, which Modify already uses when a quantity changes.
 **Proposed prices** are never in the prefill reply, so the screen cannot send them back.

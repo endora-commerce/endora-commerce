@@ -72,7 +72,7 @@ Body gains `confirmedBaseQuoteStatus?: RfqStatus`: A's status as the confirmatio
 `409 RFQ_BASE_QUOTE_ACCEPTED` (*new*) when the choice is *close*, A is `Approved` at the lock, no order
 names it, and the confirmed status is anything but `Approved`. Nothing is changed. `details` carries the
 base's `status` only. Existing refusals keep their order and come first. A hook that vetoes the share
-leaves A as it was.
+leaves A as it was. `409 VERSION_CONFLICT` also answers a choice that became *close* while the share was starting.
 
 ## 5. `GET /api/v1/admin/quote-requests/:id` — extended
 
@@ -98,7 +98,7 @@ Two kinds, `derived_quote_created` and `superseded`, and one optional field on e
 ## 7. Status refusals on a *Superseded* quote
 
 `409 RFQ_SUPERSEDED` (*new*) from modify, approve, cancel, share, change parties, send document and
-prepare basket. Assignment, custom fields, reading, PDF download, derivation draft: unchanged.
+prepare basket, after the visibility check: an unreadable quote stays `404`. Assignment, custom fields, reading, PDF download, derivation draft: unchanged.
 `PATCH …/parties` on a quote with a base, or with derived quotes, that names another Organization:
 `409 RFQ_BASE_QUOTE_ORGANIZATION_FIXED` (*new*); contact and payer changes still pass.
 
