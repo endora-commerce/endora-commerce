@@ -26,6 +26,7 @@ const ON_B = { salesChannelId: 'channel-b' };
 
 /** A stored link, as `mfa_social_identities` holds it. */
 interface StoredLink {
+  id?: string;
   subjectType: 'customer' | 'admin';
   subjectId: string;
   provider: string;
@@ -46,8 +47,10 @@ function harness(
   const persisted: unknown[] = [];
   const audited: unknown[] = [];
   const em = {
-    findOne: async (_entity: unknown, where: { provider?: string; providerSubject?: string }) =>
-      stored && where.provider === stored.provider && where.providerSubject === stored.providerSubject
+    findOne: async (_entity: unknown, where: { id?: string; provider?: string; providerSubject?: string }) =>
+      stored &&
+      ((where.id !== undefined && where.id === stored.id) ||
+        (where.provider === stored.provider && where.providerSubject === stored.providerSubject))
         ? stored
         : null,
     create: (entity: new () => object, data: object) => Object.assign(new entity(), data),
@@ -197,6 +200,7 @@ describe('SocialIdentityService.signInCustomer — the started-on channel (featu
 
 describe('SocialIdentityService.signInCustomer — the stored link decides', () => {
   const LINKED: StoredLink = {
+    id: 'link-1',
     subjectType: 'customer',
     subjectId: 'c1',
     provider: 'google',
@@ -215,6 +219,8 @@ describe('SocialIdentityService.signInCustomer — the stored link decides', () 
     expect(resolveCustomerByEmail).not.toHaveBeenCalled();
     expect(persisted).toEqual([]);
     expect(link.lastUsedAt).toBeInstanceOf(Date);
+    // The provider reported another address: the link takes it, through its Command.
+    expect(link.email).toBe(IDENTITY.email);
   });
 
   it('signs a linked identity in when the provider does not mark the e-mail verified', async () => {

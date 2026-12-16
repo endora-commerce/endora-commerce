@@ -1,7 +1,10 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { MfaSocialIdentity } from '../entities/mfa-social-identity.entity.js';
-import { makeSocialSignInLinkCommand } from '../commands/mfa-social-identity.commands.js';
+import {
+  makeSocialLinkRefreshedCommand,
+  makeSocialSignInLinkCommand,
+} from '../commands/mfa-social-identity.commands.js';
 import type { OAuthIdentity } from './oauth-provider-service.js';
 import type { CustomerChannelAccess } from './customer-channel-access.js';
 
@@ -40,8 +43,9 @@ import type { CustomerChannelAccess } from './customer-channel-access.js';
  * (`commands/mfa-social-identity.commands.ts`), which records the sign-in's one
  * audit entry: `mfa.social_linked` for an administrator, on every sign-in, and
  * `mfa.social_account_created` for the link of a customer account the sign-in
- * created. A sign-in through a link a customer already holds records nothing,
- * as before.
+ * created. A sign-in through a link a customer already holds records
+ * `mfa.social_link_refreshed` when the provider reports another e-mail address,
+ * and nothing when only the time of use changes.
  */
 export interface SocialAccountMatch {
   id: string;
@@ -131,7 +135,13 @@ export class SocialIdentityService {
       const linked = await this.deps.resolveCustomerById(link.subjectId);
       if (!linked) return { ok: false, reason: 'no_account' };
       if (linked.blocked) return { ok: false, reason: 'blocked' };
-      await this.#touchLink(em, link, identity);
+      if (identity.email && identity.email !== link.email) {
+        await this.commandBus.run(
+          makeSocialLinkRefreshedCommand({ subjectType: 'customer', subjectId: linked.id }, link.id, identity.email),
+        );
+      } else {
+        await this.#touchLink(em, link);
+      }
       return { ok: true, subjectId: linked.id, organizationId: linked.organizationId ?? null };
     }
 
@@ -180,14 +190,13 @@ export class SocialIdentityService {
   }
 
   /**
-   * A customer signing in through the identity they linked: the e-mail address
-   * the provider reports now and the time of use are brought up to date.
+   * A customer signing in through the identity they linked, with the e-mail
+   * address the link already holds: only the time of use moves.
    */
-  async #touchLink(em: EntityManager, link: MfaSocialIdentity, identity: OAuthIdentity): Promise<void> {
+  async #touchLink(em: EntityManager, link: MfaSocialIdentity): Promise<void> {
     // command-coverage-ignore: last-used bookkeeping on a link the account
-    // holder made, at their own sign-in; the link itself is unchanged, and this
-    // sign-in records no entry, as it never has.
-    if (identity.email) link.email = identity.email;
+    // holder made, at their own sign-in; nothing else of the link changes, and
+    // this sign-in records no entry, as it never has.
     link.lastUsedAt = new Date();
     await em.flush();
   }
