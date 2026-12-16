@@ -148,7 +148,7 @@ export function StaffAnnouncementsPage(): ReactNode {
       header: t('list.column.title'),
       primary: true,
       render: (row) => (
-        <Link to={`/staff-announcements/${row.id}`} className="font-medium text-primary hover:underline">
+        <Link to={`/staff-announcements/${row.id}`} className="inline-block min-w-40 font-medium text-primary [overflow-wrap:anywhere] hover:underline">
           {row.title}
         </Link>
       ),

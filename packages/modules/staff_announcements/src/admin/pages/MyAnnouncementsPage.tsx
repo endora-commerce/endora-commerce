@@ -91,7 +91,7 @@ export function MyAnnouncementsPage(): ReactNode {
       render: (row) => (
         <Link
           to={`/my-announcements/${row.id}`}
-          className={`text-primary hover:underline ${row.firstReadAt === null ? 'font-semibold' : 'font-medium'}`}
+          className={`inline-block min-w-40 text-primary [overflow-wrap:anywhere] hover:underline ${row.firstReadAt === null ? 'font-semibold' : 'font-medium'}`}
         >
           {row.title}
         </Link>

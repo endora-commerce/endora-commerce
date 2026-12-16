@@ -98,6 +98,7 @@
   "editor.error.required.title": "Enter a title.",
   "editor.error.required.body": "Enter the text of the announcement.",
   "editor.error.required.audience": "Choose who receives it.",
+  "editor.error.required.roles": "Select at least one role.",
   "editor.error.roleMissing": "A chosen role no longer exists. Choose the recipients again.",
   "editor.error.incomplete": "Fill in the marked fields before publishing.",
   "editor.error.conflict": "Someone changed this draft in the meantime. Reload it to see the current version; your unsaved changes will be lost.",

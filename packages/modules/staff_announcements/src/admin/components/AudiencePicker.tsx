@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { AlertCircle } from 'lucide-react';
 import type { StaffAnnouncementAudienceOptions } from '@endora-commerce/contracts';
 import { Checkbox, FormField, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -33,6 +34,7 @@ export function AudiencePicker(props: AudiencePickerProps): ReactNode {
   const t = useTranslation('staff_announcements');
   const name = useId();
   const rolesGroup = useId();
+  const rolesError = useId();
   // A `group` field passes no `aria-invalid` down. The refused choice carries it,
   // because a refused submit focuses the first invalid control.
   const invalid = props.error ? true : undefined;
@@ -43,7 +45,7 @@ export function AudiencePicker(props: AudiencePickerProps): ReactNode {
     props.onRoleIdsChange(on ? [...props.roleIds, id] : props.roleIds.filter((roleId) => roleId !== id));
 
   return (
-    <FormField label={t('field.audience')} group required error={props.error}>
+    <FormField label={t('field.audience')} group required error={props.mode === 'roles' ? undefined : props.error}>
       {() => (
         <div className="space-y-2">
           <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md py-1 sm:min-h-9">
@@ -76,10 +78,24 @@ export function AudiencePicker(props: AudiencePickerProps): ReactNode {
               disabled={props.disabled}
               aria-invalid={props.mode === 'roles' ? invalid : undefined}
               aria-controls={rolesGroup}
+              aria-describedby={props.mode === 'roles' && props.error ? rolesError : undefined}
               onChange={(): void => props.onModeChange('roles')}
             />
             <span className="text-sm font-medium">{t('field.audience.roles')}</span>
           </label>
+          {/* Above the list, not in the field's own error line under it: a long list
+              would push the message behind the sticky action bar. Mounted while
+              empty, so a screen reader announces the message when it arrives. */}
+          {props.mode === 'roles' ? (
+            <div id={rolesError} aria-live="polite" className="ml-7">
+              {props.error ? (
+                <p className="flex items-start gap-1 text-xs font-medium text-destructive">
+                  <AlertCircle aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+                  <span>{props.error}</span>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           {props.mode === 'roles' ? (
             <div
               id={rolesGroup}

@@ -175,7 +175,7 @@ export function StaffAnnouncementEditorPage(props: StaffAnnouncementEditorPagePr
       if (fields.title) messages.title = t('editor.error.required.title');
       if (fields.body) messages.body = t('editor.error.required.body');
       if (fields.audience) {
-        messages.audience = t(fields.audience === 'role_missing' ? 'editor.error.roleMissing' : 'editor.error.required.audience');
+        messages.audience = fields.audience === 'role_missing' ? t('editor.error.roleMissing') : audienceRequired();
       }
       setFieldErrors(messages);
       setFormError({ kind: 'message', text: t('editor.error.incomplete') });
@@ -221,11 +221,14 @@ export function StaffAnnouncementEditorPage(props: StaffAnnouncementEditorPagePr
     return true;
   };
 
+  const audienceRequired = (): string =>
+    t(draft.mode === 'roles' ? 'editor.error.required.roles' : 'editor.error.required.audience');
+
   const missingFields = (): Partial<Record<Field, string>> => {
     const missing: Partial<Record<Field, string>> = {};
     if (draft.title.trim() === '') missing.title = t('editor.error.required.title');
     if (draft.body.trim() === '') missing.body = t('editor.error.required.body');
-    if (audienceOf(draft).length === 0) missing.audience = t('editor.error.required.audience');
+    if (audienceOf(draft).length === 0) missing.audience = audienceRequired();
     return missing;
   };
 

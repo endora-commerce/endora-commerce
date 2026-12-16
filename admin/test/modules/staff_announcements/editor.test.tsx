@@ -221,6 +221,12 @@ describe('StaffAnnouncementEditorPage — a draft', () => {
     const roles = screen.getByRole('radio', { name: en('field.audience.roles') });
     await waitFor(() => expect(roles).toHaveFocus());
     expect(roles).toHaveAttribute('aria-invalid', 'true');
+    // The message sits above the role list, where the sticky action bar cannot cover it.
+    expect(roles).toHaveAccessibleDescription(en('editor.error.required.roles'));
+    const message = screen.getByText(en('editor.error.required.roles'));
+    const list = screen.getByRole('group', { name: en('field.audience.roleList') });
+    expect(message.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText(en('editor.error.required.audience'))).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: new RegExp(en('field.audience.everyone')) })).not.toHaveAttribute('aria-invalid', 'true');
     expect(postSpy).not.toHaveBeenCalled();
   });
