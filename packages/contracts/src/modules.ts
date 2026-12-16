@@ -2334,6 +2334,12 @@ export interface ModuleLifecycleRegistryEntry {
   origin?: 'core' | 'package' | 'overlay';
 }
 
+/** The two axes that determine whether a module's contribution is effective. */
+export interface ModulePresenceProbe {
+  isPlatformAvailable(moduleId: string): boolean;
+  isActivated(moduleId: string): boolean;
+}
+
 /**
  * What a participant is told when **another** module is installed.
  *
@@ -2371,8 +2377,10 @@ export interface ModuleInstalledEvent<EM = unknown, R = unknown, C = unknown, S 
   commandBus?: C;
   /** The kernel's channel-resolution capability, when available. */
   salesChannelResolutionPort?: S;
-  /** The post-operation module locations, when available. */
+  /** The module locations projected after this operation, when available. */
   moduleEntries?: readonly ModuleLifecycleRegistryEntry[];
+  /** Presence projected after this install, including both presence axes. */
+  modulePresenceProbe?: ModulePresenceProbe;
 }
 
 /**
@@ -2399,8 +2407,12 @@ export interface ModuleHardUninstalledEvent<EM = unknown, R = unknown, S = unkno
   redis?: R;
   /** The kernel's channel-resolution capability, when available. */
   salesChannelResolutionPort?: S;
-  /** The post-operation module locations, when available. */
+  /** The module locations projected after this operation, when available. */
   moduleEntries?: readonly ModuleLifecycleRegistryEntry[];
+  /** The removed location, retained so overlays can be removed from projections. */
+  removedModuleEntry?: ModuleLifecycleRegistryEntry;
+  /** Presence projected after this hard uninstall, including both presence axes. */
+  modulePresenceProbe?: ModulePresenceProbe;
 }
 
 /**

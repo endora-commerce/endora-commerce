@@ -9,6 +9,7 @@ import type {
   ModuleInstallHook,
   ModuleLifecycleRegistryEntry,
   ModuleLifecycleLogger,
+  ModulePresenceProbe,
   ModuleUninstallHook,
   RegistryState,
   ModuleListItem,
@@ -41,6 +42,7 @@ import type {
 import { moduleDependencyCycles } from './dep-graph.js';
 import type { MigrationOwnership } from './migration-ownership.js';
 import type { SalesChannelResolutionPort } from '../../kernel/ports/sales-channel.js';
+import { effectiveState } from '../../kernel/lifecycle/effective-state.js';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -105,6 +107,14 @@ export interface OrchestratorDeps {
    * hands to install/uninstall hooks — never a structural copy of it (#84).
    */
   log?: ModuleLifecycleLogger;
+}
+
+function lifecyclePresenceProbe(moduleId: string, platformAvailable: boolean): ModulePresenceProbe {
+  return {
+    isPlatformAvailable: (candidate) =>
+      candidate === moduleId ? platformAvailable : (effectiveState.presence(candidate)?.platformAvailable ?? false),
+    isActivated: (candidate) => effectiveState.presence(candidate)?.operatorActivated ?? true,
+  };
 }
 
 export interface InstallResult {
@@ -357,6 +367,7 @@ export class ModuleLifecycleOrchestrator {
               commandBus: this.deps.commandBus,
               salesChannelResolutionPort: this.deps.salesChannelResolutionPort,
               moduleEntries: this.lifecycleEntries(),
+              modulePresenceProbe: lifecyclePresenceProbe(moduleId, true),
             });
           }
         }
@@ -620,6 +631,16 @@ export class ModuleLifecycleOrchestrator {
             redis: this.deps.redis,
             salesChannelResolutionPort: this.deps.salesChannelResolutionPort,
             moduleEntries: this.lifecycleEntries(moduleId),
+            ...(entry
+              ? {
+                  removedModuleEntry: {
+                    manifest: entry.manifest,
+                    modulePath: dirname(entry.filePath),
+                    ...(entry.origin === undefined ? {} : { origin: entry.origin }),
+                  },
+                }
+              : {}),
+            modulePresenceProbe: lifecyclePresenceProbe(moduleId, false),
           });
         }
       } else {

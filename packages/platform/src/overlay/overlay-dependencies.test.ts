@@ -178,6 +178,8 @@ function orchestratorOver(rows: Row[]): {
       redis: new Lock() as never,
       em: () => store as never,
       auditLog: { record: async (entry: Record<string, unknown>) => void audit.push(entry) } as never,
+      commandBus: { run: async () => undefined } as never,
+      salesChannelResolutionPort: { listAll: async () => [] } as never,
       registry,
       migrationOwnership: {
         migrationNamesFor: () => [],
