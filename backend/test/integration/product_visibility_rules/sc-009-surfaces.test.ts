@@ -253,7 +253,7 @@ describe('SC-009 — no surface of FR-080 – FR-085 gives a restricted administ
       );
       return row!.state_after;
     };
-    const catalogStep = (record: { steps: Array<{ moduleId: string; movedCount?: number; narrowed?: true }> }) =>
+    const catalogStep = (record: { steps: Array<{ moduleId: string; state?: string; movedCount?: number; narrowed?: true }> }) =>
       record.steps.find((step) => step.moduleId === 'catalog')!;
     try {
       const pair = await insertOrganizationPair(h);
