@@ -153,7 +153,7 @@ export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
                     <button
                       type="button"
                       className={cn(
-                        'inline-flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
+                        'inline-flex size-5 items-center justify-center rounded-full pointer-coarse:size-8 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
                         COARSE_POINTER_ICON_HIT_AREA,
                       )}
                       aria-label={t('productBrowser.filters.remove', {

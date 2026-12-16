@@ -838,13 +838,13 @@ standing in for the picker. R2 follows on the same branch (N-01).
 
 ### Phase 26 — Spanning rows in `LineGroupsEditor` (US5; FR-022)
 
-- [ ] T062 [US5] Failing tests in the kit's `LineGroupsEditor` test file (find it with
+- [x] T062 [US5] Failing tests in the kit's `LineGroupsEditor` test file (find it with
   `grep -rl LineGroupsEditor admin/test/kit`; create `AT/kit/kit-line-groups-spanning.test.tsx` if none).
   A line with `isSpanning`:
   - renders as one row in table layout;
   - drags, keyboard-moves and *Move to group*s like a line;
   - is announced with the caller's label.
-- [ ] T063 [US5] Implement the optional `isSpanning` in `AK/line-groups/LineGroupsEditor.tsx`.
+- [x] T063 [US5] Implement the optional `isSpanning` in `AK/line-groups/LineGroupsEditor.tsx`.
 
 **Verification**: T062; `pnpm --filter admin exec vitest run test/modules/quote_requests/RfqDetail.groups.test.tsx test/modules/quote_requests/RfqCreatePage.groups.test.tsx` (unmodified, green).
 
