@@ -49,10 +49,15 @@ missing permissions are reported plainly, and nothing changes.
   strictly as data — a product named like an instruction cannot change the
   assistant's behavior.
 - Every execution writes audit entries: a `prompt_action.execute` summary
-  (with the original prompt, provider and model) plus the underlying
-  modules' own audit rows (e.g. `stock_level.adjust`). Permission refusals
-  are audited as `prompt_action.refused`. Executions also appear on the
-  dashboard's Recent activity card.
+  plus the underlying modules' own audit rows (e.g. `stock_level.adjust`).
+  When the work is handed to a bulk run, its completion is recorded once as
+  `prompt_action.complete`. Refusals, by the model or because a permission
+  was withdrawn before execution, are recorded as `prompt_action.refused`.
+  These entries name what changed — the status, the changed fields, the
+  number of operations, the tools, the provider and the model — and never
+  record the prompt, an operation's values or the refusal message; those
+  stay on the request. Executions and completions also appear on the
+  dashboard's Recent activity card, titled "prompt action".
 
 ## Configuration (platform administrator)
 
