@@ -908,7 +908,7 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
 
 ### Phase 24 — Quantities and selection view (US3; FR-012–014, FR-016)
 
-- [ ] T058 [US3] Failing tests:
+- [x] T058 [US3] Failing tests:
   - `AT/kit/kit-product-browser.test.tsx`:
     - with `quantities`, each selected row has a quantity input defaulting to 1, kept across pages and
       filter changes;
@@ -925,7 +925,7 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
     - without `quantities` the dialog behaves exactly as today;
   - `AT/kit/kit-product-browser-selectability.test.ts`: `alreadyAddedSelectable` keeps the marker and
     allows selection.
-- [ ] T059 [US3] Implement in `AK/product-browser/{ProductBrowserDialog.tsx,types.ts,selectability.ts}`.
+- [x] T059 [US3] Implement in `AK/product-browser/{ProductBrowserDialog.tsx,types.ts,selectability.ts}`.
   The selection stores the whole `ProductBrowserItem`, never a field-by-field copy, and the selection
   view reuses the product cell that already renders the marker.
   Create `productBrowser.{quantity,quantityInvalid,selectionView,alreadyAddedMarker}` in **both**
@@ -936,7 +936,7 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
 
 ### Phase 25 — Attribute filter bar, product and variant attributes (US3; FR-011; Q-10)
 
-- [ ] T060 [US3] Failing tests:
+- [x] T060 [US3] Failing tests:
   - `AT/kit/kit-product-browser-filters.test.tsx`:
     - filterable attributes come from `/attributes/by-flag` and are shown in two groups, *Product* and
       *Variant* (by `isVariantAxis`);
@@ -949,7 +949,7 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
     - filters are collapsed behind "Filters (n)"; the *Variant* group carries the help line "All variant
       filters must match the same variant" (U5);
   - `AT/kit/kit-product-browser-api.test.ts`: serialisation of `attributeFilters`.
-- [ ] T061 [US3] Implement `AK/product-browser/AttributeFilterBar.tsx` (new), wire it behind
+- [x] T061 [US3] Implement `AK/product-browser/AttributeFilterBar.tsx` (new), wire it behind
   `attributeFilters`, and extend `product-browser-api.ts`. Create
   `productBrowser.filters.{title,productGroup,variantGroup,yes,no,valuePlaceholder,clearAll,remove,noMatches}`
   in **both** `packages/modules/_i18n/i18n/en.json` and `pl.json` (A-15).
@@ -958,13 +958,13 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
 
 ### Phase 26 — Spanning rows in `LineGroupsEditor` (US5; FR-022)
 
-- [ ] T062 [US5] Failing tests in the kit's `LineGroupsEditor` test file (find it with
+- [x] T062 [US5] Failing tests in the kit's `LineGroupsEditor` test file (find it with
   `grep -rl LineGroupsEditor admin/test/kit`; create `AT/kit/kit-line-groups-spanning.test.tsx` if none).
   A line with `isSpanning`:
   - renders as one row in table layout;
   - drags, keyboard-moves and *Move to group*s like a line;
   - is announced with the caller's label.
-- [ ] T063 [US5] Implement the optional `isSpanning` in `AK/line-groups/LineGroupsEditor.tsx`.
+- [x] T063 [US5] Implement the optional `isSpanning` in `AK/line-groups/LineGroupsEditor.tsx`.
 
 **Verification**: T062; `pnpm --filter admin exec vitest run test/modules/quote_requests/RfqDetail.groups.test.tsx test/modules/quote_requests/RfqCreatePage.groups.test.tsx` (unmodified, green).
 

@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-i18n": minor
+---
+
+The `core` bundle gains the product browser's quantity, selection-view and already-added keys, in en and pl (`specs/208-quote-line-editing/`): `productBrowser.quantity`, `productBrowser.quantity.row`, `productBrowser.quantityInvalid`, `productBrowser.quantityInvalid.field`, `productBrowser.selectionView`, `productBrowser.selectionView.remove`, `productBrowser.selectionView.actions`, `productBrowser.alreadyAddedMarker`, `productBrowser.quantityInvalid.more`, `productBrowser.action.adding`, the plural groups `productBrowser.action.confirmProducts.{one,few,many,other}` and `productBrowser.discard.title.{one,few,many,other}`, the discard question's `productBrowser.discard.{message,keep,confirm}`, and the attribute filter bar's `productBrowser.filters.{title,productGroup,variantGroup,variantHelp,attribute,value,choose,yes,no,valuePlaceholder,numberInvalid,add,active,chip,remove,clearAll,noMatches,notAllowed,notAllowedUnknown,loading,loadError,empty,stale}` and `productBrowser.filters.limit.{keys,values,total}`. They are used by `@endora-commerce/admin-kit`'s `ProductBrowserDialog` of the same release.
