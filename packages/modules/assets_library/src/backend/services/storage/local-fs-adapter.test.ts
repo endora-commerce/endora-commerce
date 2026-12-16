@@ -43,18 +43,62 @@ describe('LocalFsStorageAdapter.selfCheck', () => {
     await expect(adapter.selfCheck()).resolves.toEqual({ ok: true });
   });
 
-  it('returns ok=false when the base directory does not exist', async () => {
+  // Issue #2619 — a missing base directory is created, the way `put` would
+  // have created it, rather than reported; what the check answers is whether
+  // a file can be written there.
+  it('creates a missing base directory and returns ok=true', async () => {
+    const missingDir = join(baseDir, 'does-not-exist', 'nested');
     const missing = new LocalFsStorageAdapter({
-      baseDir: join(baseDir, 'does-not-exist'),
+      baseDir: missingDir,
       publicUrlBase: 'http://localhost:3001',
       publicApiBaseUrl: API_ORIGIN,
       privateUrlTtlSec: 300,
       signer: HmacSigner.fromEnv(KEY_HEX),
     });
-    const r = await missing.selfCheck();
-    expect(r.ok).toBe(false);
-    expect(r.reason).toBeDefined();
+    await expect(missing.selfCheck()).resolves.toEqual({ ok: true });
+    expect((await stat(missingDir)).isDirectory()).toBe(true);
+    // The probe file does not stay behind.
+    expect(await readdir(missingDir)).toEqual([]);
   });
+
+  it('returns ok=false, naming the path, when the base path is a file', async () => {
+    const filePath = join(baseDir, 'a-file');
+    await fsPromises.writeFile(filePath, 'x');
+    const onFile = new LocalFsStorageAdapter({
+      baseDir: filePath,
+      publicUrlBase: 'http://localhost:3001',
+      publicApiBaseUrl: API_ORIGIN,
+      privateUrlTtlSec: 300,
+      signer: HmacSigner.fromEnv(KEY_HEX),
+    });
+    const r = await onFile.selfCheck();
+    expect(r.ok).toBe(false);
+    expect(r.reason).toContain(filePath);
+  });
+
+  // root writes through a 0555 directory, so the case means nothing as root.
+  it.skipIf(process.getuid?.() === 0)(
+    'returns ok=false, naming the path, when the directory cannot be written',
+    async () => {
+      const readOnly = join(baseDir, 'read-only');
+      await fsPromises.mkdir(readOnly);
+      await fsPromises.chmod(readOnly, 0o555);
+      try {
+        const locked = new LocalFsStorageAdapter({
+          baseDir: readOnly,
+          publicUrlBase: 'http://localhost:3001',
+          publicApiBaseUrl: API_ORIGIN,
+          privateUrlTtlSec: 300,
+          signer: HmacSigner.fromEnv(KEY_HEX),
+        });
+        const r = await locked.selfCheck();
+        expect(r.ok).toBe(false);
+        expect(r.reason).toContain(readOnly);
+      } finally {
+        await fsPromises.chmod(readOnly, 0o755);
+      }
+    },
+  );
 });
 
 describe('LocalFsStorageAdapter.newLocator', () => {

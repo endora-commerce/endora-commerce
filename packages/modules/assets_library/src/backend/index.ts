@@ -33,6 +33,7 @@ import { AssetPermalinkRelease } from './entities/asset-permalink-release.entity
 import { startAssetRetentionSweep } from './workers/retention-sweep-worker.js';
 import { createRetentionDaysValidator } from './services/storage/retention-days-validator.js';
 import type { Redis } from 'ioredis';
+import { runBootStorageCheck } from './services/storage/boot-storage-check.js';
 
 /**
  * `assets_library` — the module whose permission gate defaulted to open
@@ -199,6 +200,21 @@ export function registerModule(ctx: ModuleContext): void {
     lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
       createRetentionDaysValidator(),
     );
+  });
+
+  /**
+   * Issue #2619 — whether the local assets directory can be written, checked
+   * once per process start (API and worker). A work hook, so it asks first
+   * whether this module is present. It only ever logs: a deployment that
+   * cannot store new files still serves the rest, and a throwing boot hook
+   * would stop the process.
+   */
+  ctx.onBoot(async () => {
+    if (!effectiveState.isPresent('assets_library')) return;
+    await runBootStorageCheck({
+      getActive: () => ctx.cradle<AssetsLibraryCradle>().assetsLibrary.handle.adapters.getActive(),
+      log: ctx.log,
+    });
   });
 
   // ---------------------------------------------------------------------------
