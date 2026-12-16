@@ -272,12 +272,6 @@ function customerName(account: CustomerAccountRecord | null): string {
   return [account.firstName, account.lastName].filter(Boolean).join(' ').trim() || account.email;
 }
 
-/** An Admin UI language preference as an e-mail language: Polish for Polish, English for everything else. */
-export function operatorEmailLanguage(preferredLanguage: string | null): 'en-US' | 'pl-PL' {
-  const primary = preferredLanguage?.split('-', 1)[0]?.trim().toLowerCase();
-  return primary === 'pl' ? 'pl-PL' : 'en-US';
-}
-
 /**
  * A channel's name in the e-mail's `language`, in the operator-text order (issue
  * #2457, `pickOperatorText`): the exact tag, then a name of the same primary
@@ -413,7 +407,9 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
       async deliver(context) {
         const admin = await handler(context.record.recipientId);
         if (!admin || !admin.email) return { status: 'skipped_no_recipient' };
-        const language = operatorEmailLanguage(admin.preferredLanguage);
+        // The administrator's saved admin language while it is enabled, else
+        // English — none saved included (issue #2457).
+        const language = messageLanguageOf(admin.preferredLanguage);
         const known = await facts(context, await channelOf(context.rfq), language);
         const lineCount = await context.em.count(QuoteRequestItem, { quoteRequestId: context.rfq.id });
         // The bell entry's address, made absolute on `ADMIN_BASE_URL` — or no

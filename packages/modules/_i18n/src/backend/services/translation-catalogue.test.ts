@@ -62,15 +62,29 @@ function override(row: Partial<CatalogueOverrideRow> & Pick<CatalogueOverrideRow
 
 function catalogue(
   overrides: CatalogueOverrideRow[] = [],
-  options: { present?: (namespace: string) => boolean; enabled?: string[] } = {},
+  options: {
+    present?: (namespace: string) => boolean;
+    enabled?: string[];
+    overlay?: Record<string, Record<string, TranslationBundleEntries>>;
+    /** language → namespace → key → overlay module id. */
+    overlayOwners?: Record<string, Record<string, Record<string, string>>>;
+  } = {},
 ): { catalogue: TranslationCatalogue; filters: CatalogueOverrideFilter[] } {
   const filters: CatalogueOverrideFilter[] = [];
+  const overlay = options.overlay ?? OVERLAY;
   return {
     filters,
     catalogue: new TranslationCatalogue({
       snapshot: async (language) => ({
         bundles: new Map(Object.entries(BUNDLES[language] ?? {})),
-        overlay: new Map(Object.entries(OVERLAY[language] ?? {})),
+        overlay: new Map(Object.entries(overlay[language] ?? {})),
+        ...(options.overlayOwners?.[language] === undefined
+          ? {}
+          : {
+              overlayOwners: new Map(
+                Object.entries(options.overlayOwners[language]!).map(([namespace, keys]) => [namespace, keys]),
+              ),
+            }),
       }),
       isPresent: options.present ?? ((namespace) => namespace !== 'returns'),
       enabledLanguages: () => options.enabled ?? ['en', 'pl', 'de'],
@@ -129,6 +143,8 @@ describe('TranslationCatalogue.list — rows (T030, FR-020)', () => {
       'items.count': 'module',
       'link.help': 'overlay',
     });
+    // No writer map: the id is omitted, and the screen keeps the unnamed badge.
+    expect(page.items.find((row) => row.key === 'link.help')!.overlayModuleIds).toBeUndefined();
   });
 
   it('answers the shown languages, every enabled one when none is named', async () => {
@@ -183,6 +199,87 @@ describe('TranslationCatalogue.list — rows (T030, FR-020)', () => {
     const title = page.items.find((row) => row.key === 'detail.title')!;
     expect(title.perLanguage['pl']!.effective).toEqual({ other: 'Zamówienie' });
     expect(title.perLanguage['pl']!.override?.status).toBe('incompatible');
+  });
+});
+
+describe('TranslationCatalogue — the overlay module that wrote the text (issue #2479)', () => {
+  const owners = { pl: { orders: { 'link.help': 'acme_wording' } } };
+
+  it('names that module on the inheritance and on the row', async () => {
+    const { catalogue: c } = catalogue([], { overlayOwners: owners });
+    const page = await c.list(query({ languages: ['pl'] }));
+    const help = page.items.find((row) => row.key === 'link.help')!;
+    expect(help.source).toBe('overlay');
+    expect(help.overlayModuleIds).toEqual(['acme_wording']);
+    expect(help.perLanguage['pl']!.inheritedFrom).toEqual({
+      layer: 'overlay',
+      language: 'pl',
+      moduleId: 'acme_wording',
+    });
+    const entry = (await c.entry({ surface: 'platform', namespace: 'orders', key: 'link.help', scope: 'instance' }))!;
+    expect(entry.perLanguage['pl']!.chain.find((step) => step.layer === 'overlay')).toMatchObject({
+      language: 'pl',
+      moduleId: 'acme_wording',
+    });
+  });
+
+  it('lists every writer when different languages are written by different overlays', async () => {
+    const { catalogue: c } = catalogue([], {
+      overlay: {
+        pl: { orders: { 'link.help': 'Pomoc A' } },
+        de: { orders: { 'link.help': 'Hilfe B' } },
+      },
+      overlayOwners: {
+        pl: { orders: { 'link.help': 'ovl_b' } },
+        de: { orders: { 'link.help': 'ovl_a' } },
+      },
+    });
+    const page = await c.list(query({ languages: ['pl', 'de'] }));
+    const help = page.items.find((row) => row.key === 'link.help')!;
+    expect(help.overlayModuleIds).toEqual(['ovl_a', 'ovl_b']);
+    expect(help.perLanguage['pl']!.inheritedFrom).toEqual({ layer: 'overlay', language: 'pl', moduleId: 'ovl_b' });
+    expect(help.perLanguage['de']!.inheritedFrom).toEqual({ layer: 'overlay', language: 'de', moduleId: 'ovl_a' });
+  });
+
+  it('keeps the writers on the row when the inherited text is an instance override', async () => {
+    const { catalogue: c } = catalogue(
+      [override({ key: 'link.help', language: 'pl', forms: { other: 'Instancja <b>pomoc</b> dla {name}' } })],
+      { overlayOwners: owners },
+    );
+    const page = await c.list(query({ languages: ['pl'], scope: CH }));
+    const help = page.items.find((row) => row.key === 'link.help')!;
+    expect(help.perLanguage['pl']!.inheritedFrom).toEqual({ layer: 'instance', language: 'pl' });
+    expect(help.overlayModuleIds).toEqual(['acme_wording']);
+    expect(help.source).toBe('overlay');
+  });
+
+  it('omits moduleId on a plural group written by more than one overlay, and lists both', async () => {
+    const { catalogue: c } = catalogue([], {
+      overlay: {
+        pl: {
+          orders: {
+            'items.count.one': 'a',
+            'items.count.few': 'b',
+            'items.count.many': 'c',
+            'items.count.other': 'd',
+          },
+        },
+      },
+      overlayOwners: {
+        pl: {
+          orders: {
+            'items.count.one': 'ovl_a',
+            'items.count.few': 'ovl_a',
+            'items.count.many': 'ovl_b',
+            'items.count.other': 'ovl_b',
+          },
+        },
+      },
+    });
+    const page = await c.list(query({ languages: ['pl'] }));
+    const group = page.items.find((row) => row.key === 'items.count')!;
+    expect(group.perLanguage['pl']!.inheritedFrom).toEqual({ layer: 'overlay', language: 'pl' });
+    expect(group.overlayModuleIds).toEqual(['ovl_a', 'ovl_b']);
   });
 });
 

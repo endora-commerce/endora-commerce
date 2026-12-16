@@ -13,11 +13,11 @@
  * that record through the audit port directly are held to the same sentinels
  * through their state builders.
  */
-import { AssertionError } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { TransactionalEmailSendInput } from '@endora-commerce/contracts';
 import { CommandBus } from '@endora-commerce/platform/commands';
+import { expectNoAuditValues, type AuditSentinel } from '@endora-commerce/test-kit/audit';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { makeSendDocumentCommand, type DocumentCommandDeps } from '../commands/document-template-commands.js';
@@ -39,49 +39,8 @@ import {
 } from './quote-request-audit-state.js';
 import { QuoteRequestCustomFieldCarryReceiver } from './quote-request-custom-field-carry-receiver.js';
 
-// ---------------------------------------------------------------------------
-// The sentinel assertion. A local copy of `expectNoAuditValues` from
-// `@endora-commerce/test-kit/audit` (#1004): this branch is not stacked on it.
-// Replace this block with the import once #1004 has merged.
-// ---------------------------------------------------------------------------
-type Sentinel = string | number;
+type Sentinel = AuditSentinel;
 type AuditState = Pick<RecordAuditInput, 'action' | 'stateBefore' | 'stateAfter'>;
-
-function leaksOf(entries: readonly AuditState[], sentinels: readonly Sentinel[]): string[] {
-  const leaks: string[] = [];
-  const hit = (text: string, sentinel: Sentinel) =>
-    typeof sentinel === 'number' ? text.includes(String(sentinel)) : text.toLowerCase().includes(sentinel.toLowerCase());
-  const walk = (value: unknown, path: string): void => {
-    if (value === null || value === undefined || value instanceof Date) return;
-    if (Array.isArray(value)) return value.forEach((item, index) => walk(item, `${path}[${index}]`));
-    if (typeof value === 'object') {
-      for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-        for (const sentinel of sentinels) if (typeof sentinel === 'string' && hit(key, sentinel)) leaks.push(`${path}{${key}}`);
-        walk(child, `${path}.${key}`);
-      }
-      return;
-    }
-    for (const sentinel of sentinels) {
-      if (typeof value === 'number' ? value === sentinel : hit(String(value), sentinel)) {
-        leaks.push(`${path} = ${JSON.stringify(value)}`);
-      }
-    }
-  };
-  entries.forEach((entry, index) => {
-    walk(entry.stateBefore, `[${index}] ${entry.action} stateBefore`);
-    walk(entry.stateAfter, `[${index}] ${entry.action} stateAfter`);
-  });
-  return leaks;
-}
-
-function expectNoAuditValues(entries: readonly AuditState[], sentinels: readonly Sentinel[]): void {
-  if (entries.length === 0) throw new AssertionError({ message: 'no audit entry to inspect' });
-  const leaks = leaksOf(entries, sentinels);
-  if (leaks.length > 0) {
-    throw new AssertionError({ message: `the audit log carries tenant-scoped values:\n  ${leaks.join('\n  ')}` });
-  }
-}
-// ---------------------------------------------------------------------------
 
 const ADMIN = '00000000-0000-4000-8000-0000000004a1';
 const ORG = randomUUID();
@@ -98,6 +57,7 @@ const S = {
   // Spec 208 (T019) — a description and a separator title.
   description: 'S470-DESC',
   title: 'S470-TITLE',
+  label: 'S470-LABEL',
   email: 's470@example.test',
   emailFailed: 's470-failed@example.test',
 } as const;
@@ -203,7 +163,8 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
         }) => ({
           values: { ...targetValues, channel: sourceValues.channel },
           carried: ['channel'],
-          skipped: [{ key: 'risk', reason: 'target_not_empty' as never }],
+          // The definition's label rides on the receipt and the history event, never on the entry (#470).
+          skipped: [{ key: 'risk', reason: 'target_not_empty' as never, label: { labelDefault: S.label, labels: { pl: S.label } } }],
         }),
       } as never,
     });
@@ -224,6 +185,15 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
       customFieldCarry: { carried: ['channel'], skipped: [{ key: 'risk' }], source: { reference: 'OPP-000470' } },
     });
     expect(quote.customFieldValues).toEqual({ risk: S.customField, channel: S.carried });
+    // Owner ruling (#470): the source by type, id and document number; each skip by key and reason code.
+    expect((h.entries[0]?.stateAfter as { customFieldCarry: unknown }).customFieldCarry).toEqual({
+      source: { entityType: 'opportunity', recordId: OPPORTUNITY, reference: 'OPP-000470' },
+      carried: ['channel'],
+      skipped: [{ key: 'risk', reason: 'target_not_empty' }],
+    });
+    expect(receipt.skipped).toEqual([
+      { key: 'risk', reason: 'target_not_empty', label: { labelDefault: S.label, labels: { pl: S.label } } },
+    ]);
     expectOnlyAllowedKeys(h.entries);
   });
 

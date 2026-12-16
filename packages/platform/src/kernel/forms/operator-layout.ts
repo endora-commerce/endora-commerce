@@ -192,6 +192,11 @@ export function operatorLayoutForms(
 type DetailField = FormLayoutDetail['fields'][number];
 type CodeValues = DetailField['code'][number]['values'];
 
+/** A declaration `labelKey` as code text. Host labels are not overrides. */
+function declaredLabel(moduleId: string, labelKey: string | undefined): EffectiveText | undefined {
+  return labelKey === undefined ? undefined : { source: 'code', module: moduleId, key: labelKey };
+}
+
 function codeValues(sealed: SealedOverride, kinds: readonly FieldOverrideKind[]): CodeValues {
   const { override } = sealed;
   const text = (key: string | undefined): EffectiveText | undefined => (key === undefined ? undefined : { source: 'code', module: sealed.moduleId, key });
@@ -240,9 +245,10 @@ function coreField(
     // Also a hide or read-only a present module has since made unfillable (D-300.12).
     if (kinds.some((kind) => !accepts.includes(kind)) || (row.hidden && field.required) || ((row.hidden || row.readOnly) && required)) status = 'no-longer-accepted';
   }
+  const label = declaredLabel(set.ownerModuleId, field.labelKey);
   return {
     key,
-    core: { section, required: field.required },
+    core: { section, required: field.required, ...(label === undefined ? {} : { label }) },
     code: layers.map(({ sealed, kinds }) => ({
       module: sealed.moduleId,
       origin: sealed.origin,
@@ -329,7 +335,10 @@ export function operatorLayoutDetail(
     fieldSet: form.fieldSet,
     mode: form.mode,
     ownerPresent: present,
-    sections: form.sections.map((section) => ({ key: section.key, keys: [...section.keys] })),
+    sections: form.sections.map((section) => {
+      const label = declaredLabel(form.moduleId, section.labelKey);
+      return { key: section.key, keys: [...section.keys], ...(label === undefined ? {} : { label }) };
+    }),
     fields: [...fields, ...members, ...orphaned],
     slots,
   };

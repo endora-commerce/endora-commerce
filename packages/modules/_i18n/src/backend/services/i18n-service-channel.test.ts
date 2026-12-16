@@ -38,6 +38,7 @@ function snapshotOf(language: string, parts: Partial<Omit<TranslationSnapshot, '
     overrideRevision: 0,
     bundles: new Map(),
     overlay: new Map(),
+    overlayOwners: new Map(),
     instance: new Map(),
     ...parts,
   };

@@ -22,7 +22,8 @@ import {
 } from '../api.js';
 import {
   editableCategories,
-  inheritanceLabelKey,
+  inheritanceBadgeText,
+  overlaySourceBadgeTexts,
   inheritedForms,
   initialForms,
   insertTag,
@@ -525,7 +526,13 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
               </p>
               <div className="flex flex-wrap gap-1">
                 {entry.shape === 'plural' ? <Badge variant="secondary">{t('translations.shape.plural')}</Badge> : null}
-                {entry.source === 'overlay' ? <Badge variant="secondary">{t('translations.source.overlay')}</Badge> : null}
+                {entry.source === 'overlay'
+                  ? overlaySourceBadgeTexts(t, entry.overlayModuleIds).map((label) => (
+                      <Badge key={label} variant="secondary">
+                        {label}
+                      </Badge>
+                    ))
+                  : null}
               </div>
             </div>
 
@@ -613,7 +620,7 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
               <section className="space-y-1 text-sm">
                 <h3 className="flex flex-wrap items-center gap-2 font-medium">
                   {t('translations.editor.inherits')}
-                  <Badge variant="outline">{t(inheritanceLabelKey(inherited, language))}</Badge>
+                  <Badge variant="outline">{inheritanceBadgeText(t, inherited, language)}</Badge>
                 </h3>
                 <FormsText t={t} entry={entry} forms={inherited.forms} />
                 {override && sameForms(forms, inherited.forms, categories) ? (
