@@ -246,6 +246,11 @@ export const manifest = defineModuleManifest({
     },
   ],
   permissions: [{ code: 'customers:impersonate', label: 'Impersonate customers' }],
+  // Issue #2574 — an `admin_user` entry written in a request that identifies
+  // nobody (an administrator's own sign-in or password-reset paths) keeps the
+  // request's IP address and user agent; an administrator is a platform-global
+  // principal (`specs/conventions/audit-state.md` §7).
+  keepNetworkDetailsObjectTypes: ['admin_user'],
   /**
    * The last three are raised by `AdminUserService`, about this module's own
    * row: `ADMIN_USER_ROLE_REQUIRED` when a create or an edit would leave an

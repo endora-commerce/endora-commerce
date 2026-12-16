@@ -26,6 +26,9 @@ export async function eraseImpersonationReasons(
     emFactory().transactional(async (tx) => {
       const deleted = await tx.nativeDelete(ImpersonationReason, { customerAccountId });
       if (deleted > 0) {
+        // command-coverage-ignore: system-initiated — `customer_account.anonymized.v1` is
+        // announced only by the customers retention sweep, so there is no operator and no
+        // Command in scope; the row records how many reasons went, with no actor.
         auditLog.recordWithin(tx, {
           action: 'impersonation.reasons_erase',
           objectType: 'customer_account',
