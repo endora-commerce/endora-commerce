@@ -4,7 +4,9 @@ import {
   type AddToCartResult,
   nextAddToCartToken,
 } from '../../../../lib/cartAddState';
+import { type OneClickResult } from '../../../../lib/oneClickState';
 import { Breadcrumbs } from '../../../../components/Breadcrumbs';
+import { OneClickBuyButton } from '../../../../components/OneClickBuyButton';
 import { ProductGallery } from '../../../../components/ProductGallery';
 import { GallerySwitcher } from '../../../../components/GallerySwitcher';
 import { AttachmentsList } from '../../../../components/AttachmentsList';
@@ -471,15 +473,12 @@ export default async function ProductPage({
                   {/* FR-051 — only when eligibility answers enabled: the backend judges the
                       member's `quick_order.one_click` and `carts.order_without_approval` first. */}
                   {oneClickEnabled && price ? (
-                    <form action={oneClickAction} style={{ display: 'inline-flex', gap: 8 }}>
-                      <input type="hidden" name="productId" value={product.id} />
-                      {selectedVariantId ? (
-                        <input type="hidden" name="variantId" value={selectedVariantId} />
-                      ) : null}
-                      <button type="submit" className="b2b-cta">
-                        {t('commerce.pdp.oneClick')}
-                      </button>
-                    </form>
+                    <OneClickBuyButton
+                      productId={product.id}
+                      {...(selectedVariantId ? { variantId: selectedVariantId } : {})}
+                      label={t('commerce.pdp.oneClick')}
+                      oneClickAction={oneClickAction}
+                    />
                   ) : oneClickNeedsDefaults && price ? (
                     <p className="muted">
                       {t('commerce.pdp.oneClickSetup')}{' '}
@@ -630,14 +629,29 @@ async function failureLocale(): Promise<string | undefined> {
  * buyer's defaults and routes by the payment `nextAction`: a gateway redirect
  * goes to the payment URL; otherwise (bank transfer / no payment step) we land
  * on the order/success page.
+ *
+ * Issue #2626 — a refusal returns an error state for `useActionState` so the
+ * buyer stays on the PDP (same pattern as {@link addToCartAction}); success
+ * still redirects. Guests still go to `/login`.
  */
-async function oneClickAction(formData: FormData): Promise<void> {
+async function oneClickAction(
+  _prevState: OneClickResult,
+  formData: FormData,
+): Promise<OneClickResult> {
   'use server';
   const session = await getSessionCookie();
-  if (!session) return await localeRedirect('/login');
+  if (!session) {
+    await localeRedirect('/login');
+    return _prevState;
+  }
   const productId = ((formData.get('productId') as string) ?? '').trim();
   const variantId = ((formData.get('variantId') as string) ?? '').trim();
-  if (!productId) return await localeRedirect('/cart?error=MISSING_PRODUCT');
+  if (!productId) {
+    return {
+      status: 'error',
+      message: cartActionFailure(null, await failureLocale(), 'product.oneClickFailed'),
+    };
+  }
 
   let result;
   try {
@@ -651,14 +665,17 @@ async function oneClickAction(formData: FormData): Promise<void> {
       ctx,
     );
   } catch (err) {
-    // Issue #745 — `/cart?error=` carries a code, never a sentence; the cart page words it.
-    // Issue #791 — a minimum or credit-limit refusal also carries its figures, as typed values.
-    return await localeRedirect(`/cart?error=${CART_ERRORS.failureCode(err, 'ONE_CLICK_FAILED')}${errorFiguresQuery(err)}`);
+    return {
+      status: 'error',
+      message: cartActionFailure(err, await failureLocale(), 'product.oneClickFailed'),
+    };
   }
   if (result!.nextAction?.kind === 'redirect_to_gateway' && result!.nextAction.url) {
-    return await localeRedirect(result!.nextAction.url);
+    await localeRedirect(result!.nextAction.url);
+    return _prevState;
   }
-  return await localeRedirect(`/orders/${result!.order.id}`);
+  await localeRedirect(`/orders/${result!.order.id}`);
+  return _prevState;
 }
 
 async function addGroupedToCartAction(formData: FormData): Promise<void> {
