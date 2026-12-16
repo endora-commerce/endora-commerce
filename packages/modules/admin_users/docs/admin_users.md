@@ -181,6 +181,13 @@ Both password writes are recorded in the audit log as `admin_user.change_passwor
 carries the password or its hash. A self-service request that also changes the name records an
 `admin_user.update` entry beside it.
 
+Creating an account, editing it, setting its password and deleting it each run as a Command, so
+the audit entry is committed in the same transaction as the write and names whoever was in scope:
+the operator, the administrator editing their own account, or no administrator for
+`admin_users create`. A self-service request that changes the name and the password commits both
+entries together. An entry an administrator caused also records the request's IP address and user
+agent; the command-line restore records neither, as it runs outside any request.
+
 ## Repeated wrong passwords and codes are throttled
 
 A password or a second-factor code for an administrator account can be tried

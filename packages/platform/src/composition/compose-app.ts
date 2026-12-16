@@ -113,6 +113,7 @@ import {
   hookableActionsFrom,
   moduleDependencyClosureFrom,
   buyerSelfServiceActionsFrom,
+  keepNetworkDetailsObjectTypesFrom,
   buyerSelfServiceCallsFrom,
 } from '../kernel/lifecycle/command-hook-inputs.js';
 import { platformLogger } from '../kernel/logging.js';
@@ -844,6 +845,9 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     middleware: commandMiddlewareRegistry,
     erasureGrants: erasureGrantRegistry,
     buyerSelfServiceGrants: buyerSelfServiceGrantRegistry,
+    // Issue #2574 — the object types whose entries keep their network columns
+    // in a request that identifies nobody, from the composed manifests.
+    keepNetworkDetailsObjectTypes: keepNetworkDetailsObjectTypesFrom(resolvedRegistry.map((entry) => entry.manifest)),
   });
 
   // `specs/192-organization-merge/` — the record merge: the registry every

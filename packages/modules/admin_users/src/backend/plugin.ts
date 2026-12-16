@@ -48,8 +48,9 @@ export interface AdminModuleOptions {
   authSessionPort: AuthSessionPort;
   auditLogService: AuditPort;
   /**
-   * What an account's create and update run through, so their history entry
-   * records the role assigned before and after (Constitution XIII).
+   * What every write to an account runs through — its create, update,
+   * password writes and deletion — so each is recorded by the bus
+   * (Constitution XIII).
    */
   commandBus: Pick<CommandBus, 'run'>;
   /** `admin_roles` — the effective permission codes of one admin user. */
@@ -170,7 +171,6 @@ export function adminModule(
     options.emFactory,
     options.adminRolePort,
     options.authSessionPort,
-    options.auditLogService,
     options.getMfaLoginPort,
     options.assetExists,
     options.getMfaAdminEnforcementPort,
