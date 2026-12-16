@@ -88,6 +88,8 @@ function serviceOver(i18n: AdminI18nTranslatePort | null = translator, email = r
     branding: { resolve: async () => ({ logoUrl: '', accentColor: '#000000' }) } as unknown as BrandingService,
     embeds: { resolve: async () => ({ blocks: {}, templates: {} }) } as unknown as EmbedResolver,
     defaults,
+    // Issue #2474 — this suite writes nothing, so a Command reaching the bus is a defect.
+    commandBus: { run: () => Promise.reject(new Error('no write in this suite')) },
     ...(i18n ? { translator: i18n } : {}),
   });
 }
