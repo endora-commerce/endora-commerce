@@ -620,7 +620,7 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
 
 ### Phase 17 — Line catalogue (US2, US6; FR-005, FR-007, FR-009, FR-010, FR-026, FR-027). Needs T009, D1, C1 phase 14.
 
-- [ ] T039 [US2] [US6] First, failing contract tests and then the schemas `quoteLineCatalog*` and
+- [x] T039 [US2] [US6] First, failing contract tests and then the schemas `quoteLineCatalog*` and
   `QUOTE_LINE_CATALOG_LINES_MAX` in `CT/quote-requests.ts` (`contracts/quote-line-api.md` §3; moved
   out of PR 1). Then failing unit tests `QR/src/backend/services/line-catalog.test.ts`, with port fakes:
   - the sku is the variant's, else the product's; the variant's own value wins;
@@ -646,7 +646,7 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
   `true`, port never resolved; unrestricted → all `true`, `checkLines` never asked; restricted → the
   port's `visible` per line, in order; ids reach the port in lower case; an `admin` operator with an empty
   id throws; a port failure while present rejects.
-- [ ] T040 [US2] [US6] Implement `QR/src/backend/services/line-catalog.ts` (R-7) over
+- [x] T040 [US2] [US6] Implement `QR/src/backend/services/line-catalog.ts` (R-7) over
   `line-attribute-values.ts` (T009).
   - Add `visibleLines(operator, lines): Promise<ReadonlyArray<boolean>>` to `QuoteLineVisibility`
     (`QR/src/backend/services/admin-product-visibility.ts`), over `lineCheckScope` and the shell's
@@ -654,7 +654,7 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
   - The service takes `operator: AdminLineCheckOperator` as its required first argument, calls `visibleLines`
     before any product, variant or gallery read, and passes on only the ids that visible lines name.
   - One shared constant is the neutral entry for hidden, unknown, deleted and archived.
-- [ ] T041 [PG] [US2] Failing contract tests `CTT/quote_requests/line-catalog.test.ts`.
+- [x] T041 [PG] [US2] Failing contract tests `CTT/quote_requests/line-catalog.test.ts`.
 
   **Setting the two settings.** They are `hidden`, so the generic settings routes answer 404. Create the
   attributes first (the write validator checks them), then write through the settings admin service, as
@@ -685,7 +685,7 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
   - `product_visibility_rules` off, on each axis: the restricted admin's reply equals the platform
     administrator's, and no port method is called;
   - present but `resolveScope` throws → 5xx from both routes, never an unfiltered reply.
-- [ ] T042 [US2] Add both routes in `QR/src/backend/routes.admin.ts` (guards as a `preHandler` array, as
+- [x] T042 [US2] Add both routes in `QR/src/backend/routes.admin.ts` (guards as a `preHandler` array, as
   `packages/modules/settings/src/backend/routes.admin.ts` L321/L341, S10), inside the module's route
   registration, with the compositions in `QR/src/backend/index.ts` / `plugin.ts`.
   - **Operator.** Both routes resolve it as `GET :id` does:
@@ -744,6 +744,11 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
   `quote_requests` depends on `catalog`.) While the two settings are `hidden` this admin test would pass
   for the wrong reason, so it is written with the un-hide, in H1 (T067/T068). The line-catalogue route
   cases of this task land with phase 17.
+
+  *Status:* the row 3 (line-catalogue) cases are done — `208 — both line-catalogue routes are absent while
+  off, and restored after` in `IT/quote_requests/off-state.test.ts`, both axes, with phase 17. The
+  suggestions route (row 4), the settings and validator, the stored data and the accessory-link cases
+  remain open, so the box stays unticked.
 
 **Verification**: T046 [PG]. Its admin test runs in H1.
 

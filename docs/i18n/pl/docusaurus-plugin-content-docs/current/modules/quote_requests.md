@@ -55,6 +55,8 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `GET /api/v1/admin/quote-requests` | administrator | Jedna strona listy, zawężonej do przypisań opiekuna handlowego. Serwer stosuje `assignmentScope`, `organizationId`, `status`, `q` (numer zapytania, nazwa organizacji lub klienta albo pełny identyfikator), `sharing` (`unshared` lub `shared`; brak = oba), `sort` (`updatedAt` lub `total`, `asc` / `desc`) i stronicowanie (`page`, `pageSize` do 200, domyślnie 25); `pagination` podaje `page`, `pageSize` i `total`. |
 | `GET /api/v1/admin/quote-requests/:id` | administrator | Szczegóły z pełną tożsamością wykonawców w dzienniku zdarzeń oraz, dla każdej pozycji, ceną referencyjną i propozycją klienta — zob. *Cena referencyjna*. |
 | `GET /api/v1/admin/quote-requests/:id/history` | administrator | Historia zapytania w postaci czytelnych wpisów — zob. *Historia*. |
+| `GET /api/v1/admin/quote-requests/:id/line-catalog` | administrator | Dane identyfikujące pozycje oferty (kod produktu, miniatura, komórki atrybutów, rodzaj) — zob. *Katalog pozycji*. |
+| `POST /api/v1/admin/quote-requests/line-catalog` | administrator | To samo dla pozycji jeszcze niezapisanych, od 1 do 200 w jednym żądaniu. Wymaga także `catalog:read`. |
 | `POST /api/v1/admin/quote-requests` | administrator | Utworzenie w imieniu klienta → status `Created from admin`, oferta nieudostępniona. Pozycje mogą pozostać bez ceny. |
 | `GET /api/v1/admin/quote-requests/create-defaults` | administrator | `{ validityDays }` — domyślna ważność, z którą startuje nowa oferta (`null` = bez terminu). |
 | `POST /api/v1/admin/quote-requests/:id/share` | administrator | Udostępnienie nieudostępnionej oferty jej klientowi — zob. *Oferty nieudostępnione i udostępnianie*. Opcjonalny `If-Match`. |
@@ -695,6 +697,47 @@ zadeklarowaną w `groups` treści żądania. `separators` bez `items` daje `400`
 separatorem tej oferty — każdy pod własną ścieżką `separators.<i>.<klucz>`. Każda odpowiedź
 podaje przy pozycji `lineDescription`, a na najwyższym poziomie `separators` (`{ id, title,
 groupId, lineIndex, ordinal }`); odpowiedź dla klienta pomija separatory grupy bez pozycji.
+
+## Katalog pozycji {#line-catalogue}
+
+To, co identyfikuje pozycję oferty dla opiekuna handlowego — **kod produktu** (wariantu, a gdy
+go brak — produktu), **miniatura** (główny obraz produktu: miniatura z galerii, w jej braku obraz
+bazowy, w jego braku pierwszy obraz), **komórki atrybutów** wybranych w
+`quote_requests.line_attribute_columns` oraz **rodzaj** pozycji (jej opcja atrybutu
+`quote_requests.kind_attribute`) — jest odczytywane na bieżąco z katalogu i nigdy nie jest
+zapisywane w ofercie. Odpowiadają na to dwie ścieżki administracyjne; **żaden ekran panelu
+jeszcze z nich nie korzysta**.
+
+- `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:handle`) — pozycje zapisanej oferty.
+  Oferta jest wczytywana według tej samej reguły zasięgu co jej szczegóły, więc oferta spoza
+  zasięgu administratora daje `404`, tak samo jak nieznana. Uprawnienie do katalogu nie jest
+  potrzebne: każdy administrator, który może otworzyć ofertę, widzi, co identyfikuje jej pozycje.
+- `POST /api/v1/admin/quote-requests/line-catalog` (`rfqs:handle` **oraz** `catalog:read`) —
+  pozycje jeszcze niezapisane: `{ salesChannelId?, lines: [{ productId, variantId }] }`, od 1 do
+  200 pozycji, `variantId` równe `null` dla produktu bez wariantu; nieznany klucz daje `400`.
+  Uprawnienia są sprawdzane przed treścią żądania, więc niepoprawna treść bez `catalog:read`
+  daje `403`.
+
+Obie odpowiadają `{ columns, kind, entries }`. `columns` to skonfigurowane atrybuty, które
+nadal istnieją, w wybranej kolejności, z etykietami w języku administratora. `kind` to atrybut
+rodzaju wraz z opcjami albo `null`, gdy żaden nie jest wybrany, został usunięty lub nie jest już
+atrybutem jednokrotnego wyboru. `entries` ma klucze `<productId>:<variantId lub ->`
+(identyfikatory małymi literami) i podaje dla każdej pozycji `exists`, `sku`, `thumbnailUrl`,
+`values` (dla każdej kolumny wartość jako tekst w języku administratora: opcje przez etykietę,
+kilka wartości rozdzielonych `, `, tak/nie; `null`, gdy brak) oraz `kindValue` (`null`, gdy
+produkt pozycji nie ma bieżącej opcji atrybutu rodzaju). Miniatura jest ustalana w kanale
+sprzedaży oferty (`GET`) albo w `salesChannelId` z treści żądania (`POST`), a w ich braku w
+kanale domyślnym.
+
+**Widoczność.** Przy włączonym module *Reguły widoczności produktów* obie ścieżki zwracają tylko
+to, co administrator może zobaczyć: pozycja, której nie mógłby dodać do oferty — produkt spoza
+jego kategorii widoczności, wariant spoza niej, nawet gdy produkt jest widoczny dzięki innemu
+wariantowi, oraz każda pozycja dla roli bez kategorii — dostaje **neutralny wpis**
+`{ exists: false, sku: null, thumbnailUrl: null, values: {}, kindValue: null }`, dokładnie taki
+jak produkt nieznany, usunięty lub zarchiwizowany, więc odpowiedź nigdy ich nie rozróżnia.
+`columns` i `kind` nie są zawężane. Przy wyłączonym module nic nie jest zawężane; gdy moduł jest
+włączony, a jego reguł nie da się odczytać, obie ścieżki odpowiadają `5xx` zamiast odpowiedzi
+bez filtra.
 
 ## Minimalne ilości zamówienia i jednostki opakowania
 

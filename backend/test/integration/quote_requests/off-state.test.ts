@@ -149,6 +149,37 @@ describe('quote_requests off-state, from a package (Constitution XVII)', () => {
   });
 
   /**
+   * `specs/208-quote-line-editing/` T046 (row 3; FR-031) — both line-catalogue routes answer as
+   * never installed while the module is off, on either axis, and answer again after. Probed on a
+   * real quote and a valid body, so the positive control before and after is a 200.
+   */
+  it('208 — both line-catalogue routes are absent while off, and restored after', async () => {
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/quote-requests',
+      cookies: admin,
+      payload: {
+        organizationId: TEST_ORGANIZATION_ID,
+        customerAccountId: TEST_CUSTOMER_ID,
+        items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }],
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = (created.json() as { data: { id: string } }).data.id;
+    await expectModuleAbsent(h, 'quote_requests', {
+      routes: [
+        { url: `/api/v1/admin/quote-requests/${id}/line-catalog`, cookies: admin },
+        {
+          method: 'POST',
+          url: '/api/v1/admin/quote-requests/line-catalog',
+          cookies: admin,
+          payload: { lines: [{ productId: SEED_PRODUCT_101_ID, variantId: null }] },
+        },
+      ],
+    });
+  });
+
+  /**
    * `specs/205-quote-conversion-line-consolidation/` T012 (spec edge case *Module off*;
    * `specs/conventions/module-activation.md` rule 6) — while the module is off both conversions
    * are absent and the line consolidation setting is not editable; switched on before, its value

@@ -1618,3 +1618,61 @@ describe('208 — the representative description and separators (contracts/quote
     expect(quoteRequestDocumentDataSchema.shape.separators.parse(separators)).toEqual(separators);
   });
 });
+
+describe('208 — the line catalogue (contracts/quote-line-api.md §3, R-7)', () => {
+  const P = '0E8A3B2C-1111-4222-8333-ABCDEFABCDEF';
+  const V = '0E8A3B2C-4444-4222-8333-ABCDEFABCDEF';
+  const C = '0e8a3b2c-5555-4222-8333-abcdefabcdef';
+
+  it('caps a batch at 200 lines', () => {
+    expect(qr.QUOTE_LINE_CATALOG_LINES_MAX).toBe(200);
+  });
+
+  it('the POST body: 1–200 lines, ids lower-cased, an optional channel, strict', () => {
+    const schema = qr.quoteLineCatalogRequestSchema;
+    const parsed = schema.parse({ salesChannelId: C, lines: [{ productId: P, variantId: V }, { productId: P, variantId: null }] });
+    expect(parsed).toEqual({
+      salesChannelId: C,
+      lines: [
+        { productId: P.toLowerCase(), variantId: V.toLowerCase() },
+        { productId: P.toLowerCase(), variantId: null },
+      ],
+    });
+    expect(schema.parse({ lines: [{ productId: P, variantId: null }] }).salesChannelId).toBeUndefined();
+    expect(schema.safeParse({ lines: [] }).success).toBe(false);
+    const line = { productId: P, variantId: null };
+    expect(schema.safeParse({ lines: Array.from({ length: 200 }, () => line) }).success).toBe(true);
+    expect(schema.safeParse({ lines: Array.from({ length: 201 }, () => line) }).success).toBe(false);
+    expect(schema.safeParse({ lines: [line], extra: 1 }).success).toBe(false);
+    expect(schema.safeParse({ lines: [{ ...line, quantity: 1 }] }).success).toBe(false);
+    expect(schema.safeParse({ lines: [{ productId: 'nope', variantId: null }] }).success).toBe(false);
+    // `variantId` is named on every line: `null` for a product without a variant.
+    expect(schema.safeParse({ lines: [{ productId: P }] }).success).toBe(false);
+  });
+
+  it('the entry key: `${productId}:${variantId ?? "-"}`', () => {
+    expect(qr.quoteLineCatalogKey(P.toLowerCase(), null)).toBe(`${P.toLowerCase()}:-`);
+    expect(qr.quoteLineCatalogKey(P.toLowerCase(), V.toLowerCase())).toBe(`${P.toLowerCase()}:${V.toLowerCase()}`);
+  });
+
+  it('the reply: columns, kind (nullable) and entries keyed by line', () => {
+    const reply = {
+      columns: [{ key: 'color', label: 'Colour' }],
+      kind: { key: 'kind', label: 'Kind', options: [{ value: 'lamp', label: 'Lamp' }] },
+      entries: {
+        [`${C}:-`]: { exists: true, sku: 'SKU-1', thumbnailUrl: '/a.jpg', values: { color: 'Red', size: null }, kindValue: 'lamp' },
+        [`${P.toLowerCase()}:-`]: { exists: false, sku: null, thumbnailUrl: null, values: {}, kindValue: null },
+      },
+    };
+    expect(qr.quoteLineCatalogSchema.parse(reply)).toEqual(reply);
+    expect(qr.quoteLineCatalogSchema.parse({ ...reply, kind: null }).kind).toBeNull();
+    expect(qr.quoteLineCatalogSchema.safeParse({ ...reply, kind: undefined }).success).toBe(false);
+    expect(qr.quoteLineCatalogEntrySchema.safeParse({ exists: true, sku: null, thumbnailUrl: null, values: {} }).success).toBe(false);
+  });
+
+  it('the neutral entry is one shared value and parses', () => {
+    expect(qr.QUOTE_LINE_CATALOG_NEUTRAL_ENTRY).toEqual({ exists: false, sku: null, thumbnailUrl: null, values: {}, kindValue: null });
+    expect(Object.isFrozen(qr.QUOTE_LINE_CATALOG_NEUTRAL_ENTRY)).toBe(true);
+    expect(qr.quoteLineCatalogEntrySchema.parse(qr.QUOTE_LINE_CATALOG_NEUTRAL_ENTRY)).toEqual(qr.QUOTE_LINE_CATALOG_NEUTRAL_ENTRY);
+  });
+});

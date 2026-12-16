@@ -57,6 +57,8 @@ answered an error makes one quote request, not two.
 | `GET /api/v1/admin/quote-requests` | admin | One page of the list, scoped by sales-rep assignment. The server applies `assignmentScope`, `organizationId`, `status`, `q` (business id, organization or customer name, or a whole id), `sharing` (`unshared` or `shared`; absent = both), `sort` (`updatedAt` or `total`, `asc` / `desc`) and the page (`page`, `pageSize` up to 200, default 25); `pagination` carries `page`, `pageSize` and `total`. |
 | `GET /api/v1/admin/quote-requests/:id` | admin | Detail with full actor identity in the event log, and per line the reference price and the customer's proposal — see *Reference price*. |
 | `GET /api/v1/admin/quote-requests/:id/history` | admin | The request's history as readable entries — see *History*. |
+| `GET /api/v1/admin/quote-requests/:id/line-catalog` | admin | The identification data of the quote's lines (product code, thumbnail, attribute cells, kind) — see *Line catalogue*. |
+| `POST /api/v1/admin/quote-requests/line-catalog` | admin | The same for lines not saved yet, 1–200 per request. Needs `catalog:read` as well. |
 | `POST /api/v1/admin/quote-requests` | admin | Create on customer's behalf → status `Created from admin`, unshared. Lines may be left without a price. |
 | `GET /api/v1/admin/quote-requests/create-defaults` | admin | `{ validityDays }` — the default validity a new quote starts with (`null` = no deadline). |
 | `POST /api/v1/admin/quote-requests/:id/share` | admin | Share an unshared quote with its customer — see *Unshared quotes and sharing*. Optional `If-Match`. |
@@ -750,6 +752,44 @@ so does a `lineIndex` past its section, a `groupKey` naming no group, and an `id
 separator of this quote — each at its own `separators.<i>.<key>` path. Every reply carries per
 line `lineDescription` and the top-level `separators` (`{ id, title, groupId, lineIndex,
 ordinal }`); the customer reply leaves out the separators of a group with no line.
+
+## Line catalogue {#line-catalogue}
+
+What identifies a quote line for the representative — its **product code** (the variant's, else
+the product's), a **thumbnail** (the product's primary image: the gallery's thumbnail, else its
+base image, else its first image), the **attribute cells** chosen in
+`quote_requests.line_attribute_columns` and the line's **kind** (its option of the
+`quote_requests.kind_attribute` attribute) — is read live from the catalogue, never stored on
+the quote. Two admin routes answer it; **no admin screen uses them yet**.
+
+- `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:handle`) — the saved quote's lines.
+  The quote is loaded with the same reach rule as its detail, so a quote outside the
+  administrator's reach answers `404`, as an unknown one does. No catalogue permission is needed:
+  every administrator who may open the quote sees what identifies its lines.
+- `POST /api/v1/admin/quote-requests/line-catalog` (`rfqs:handle` **and** `catalog:read`) — lines
+  not saved yet: `{ salesChannelId?, lines: [{ productId, variantId }] }`, 1 to 200 lines,
+  `variantId` `null` for a product without a variant; an unknown key answers `400`. The
+  permissions are checked before the body, so an invalid body without `catalog:read` answers
+  `403`.
+
+Both answer `{ columns, kind, entries }`. `columns` are the configured attributes that still
+exist, in the chosen order, with their labels in the admin's language. `kind` is the kind
+attribute with its options, or `null` when none is chosen, it was deleted, or it is no longer
+single-select. `entries` is keyed `<productId>:<variantId or ->` (ids in lower case) and holds
+per line `exists`, `sku`, `thumbnailUrl`, `values` (per column, the value as text in the
+admin's language: options by label, several values joined with `, `, yes/no; `null` for none)
+and `kindValue` (`null` when the line's product has no current option of the kind attribute).
+The thumbnail is resolved in the quote's sales channel (`GET`), or the body's `salesChannelId`
+(`POST`), else the default channel.
+
+**Visibility.** With *Product visibility rules* on, both routes answer only what the requesting
+administrator may see: a line the administrator could not add to a quote — a product outside
+their visibility category, a variant outside it even when the product is visible through
+another variant, and every line for a role with no category — answers the **neutral entry**
+`{ exists: false, sku: null, thumbnailUrl: null, values: {}, kindValue: null }`, exactly as an
+unknown, deleted or archived product does, so the reply never tells them apart. `columns` and
+`kind` are not narrowed. With the module off nothing is narrowed; while it is on and its rules
+cannot be read, both routes answer `5xx` rather than an unfiltered reply.
 
 ## Order minimums and packaging units
 
