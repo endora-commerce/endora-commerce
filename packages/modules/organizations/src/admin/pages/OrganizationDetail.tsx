@@ -55,6 +55,7 @@ import {
   SaveSessionActions,
   SaveSessionSummary,
   customFieldErrorsOf,
+  useBreadcrumbTrail,
   useDeclaredForm,
   type FulfilmentStrategyValue,
 } from '@endora-commerce/admin-kit/components';
@@ -346,6 +347,8 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     }
   });
   const org = resource.data;
+  // Issue #2629 — the breadcrumb names the organization ("…" until it has loaded).
+  useBreadcrumbTrail([{ label: org?.name ?? '' }]);
   const reread = resource.refresh;
   const loadError =
     resource.error === null
