@@ -916,10 +916,58 @@ export type ProductStockFilter = z.infer<typeof productStockFilterSchema>;
  *   MODULE_DISABLED` while `inventory` is off, never ignored; the list answers
  *   `stockFilterAvailable: false` beside its page so a client does not offer it.
  */
+/** `specs/208-quote-line-editing/` R-8 — at most this many attribute keys per admin list request. */
+export const ADMIN_PRODUCT_ATTRIBUTE_FILTER_KEYS_MAX = 10;
+/** At most this many values for one attribute key. */
+export const ADMIN_PRODUCT_ATTRIBUTE_FILTER_VALUES_MAX = 20;
+/** At most this many values across every key of one request (S8). */
+export const ADMIN_PRODUCT_ATTRIBUTE_FILTER_TERMS_MAX = 50;
+
+/**
+ * `specs/208-quote-line-editing/` R-8 (Q-10, Q-12) — the admin list's attribute filter, as one entry per
+ * attribute key: OR within an entry's `values`, AND across entries and with every other filter.
+ *
+ * The key must name an attribute with `isFilterable = true` (else `400 FILTER_NOT_ALLOWED`, path
+ * `filter[attr.<key>]`) and each value must fit the attribute's type (a number parses, a boolean is
+ * `true`/`false`, a select or multiselect value is one of its options; else `400 VALIDATION_FAILED`).
+ * An attribute with `isVariantAxis = true` is matched on the product's live variants, every such key on
+ * one and the same variant; any other on the product's own values.
+ *
+ * On `GET /api/v1/admin/catalog/products` it is sent as repeatable `filter[attr.<key>]=<value>` query
+ * parameters; in the `resolve-ids` body as this list. A list rather than a record, so a key such as
+ * `__proto__` is refused by name instead of being dropped by an object parse — an ignored filter would
+ * hand "select all matching" more products than the list shows.
+ */
+export const adminProductAttributeFiltersSchema = z
+  .array(
+    z
+      .object({
+        key: z.string().min(1).max(200),
+        values: z.array(z.string().min(1).max(200)).min(1).max(ADMIN_PRODUCT_ATTRIBUTE_FILTER_VALUES_MAX),
+      })
+      .strict(),
+  )
+  .max(ADMIN_PRODUCT_ATTRIBUTE_FILTER_KEYS_MAX)
+  .superRefine((entries, ctx) => {
+    const seen = new Set<string>();
+    let terms = 0;
+    entries.forEach((entry, i) => {
+      if (seen.has(entry.key)) ctx.addIssue({ code: 'custom', path: [i, 'key'], message: 'Each attribute key may be named once.' });
+      seen.add(entry.key);
+      terms += entry.values.length;
+    });
+    if (terms > ADMIN_PRODUCT_ATTRIBUTE_FILTER_TERMS_MAX) {
+      ctx.addIssue({ code: 'custom', path: [], message: `At most ${ADMIN_PRODUCT_ATTRIBUTE_FILTER_TERMS_MAX} attribute values per request.` });
+    }
+  });
+export type AdminProductAttributeFilters = z.infer<typeof adminProductAttributeFiltersSchema>;
+
 export const adminProductListFiltersSchema = z.object({
   categoryId: uuidSchema.optional(),
   salesChannelId: uuidSchema.optional(),
   stock: productStockFilterSchema.optional(),
+  /** Spec 208 — {@link adminProductAttributeFiltersSchema}. */
+  attributeFilters: adminProductAttributeFiltersSchema.optional(),
 });
 export type AdminProductListFilters = z.infer<typeof adminProductListFiltersSchema>;
 

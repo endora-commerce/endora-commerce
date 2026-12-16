@@ -15,6 +15,8 @@ import {
   type ScopeWarning,
   resolveProductIdsRequestSchema,
   adminProductListFiltersSchema,
+  adminProductAttributeFiltersSchema,
+  type AdminProductAttributeFilters,
   createAttributeRequestSchema,
   createAttributeSetRequestSchema,
   createCategoryRequestSchema,
@@ -744,9 +746,11 @@ export async function registerCatalogAdminRoutes(
           field,
         });
       }
+      const attributeFilters = parseAdminAttributeFilters(request.query);
       const scope = await requestVisibility.scopeOf(request);
       const listVisibility = adminProductListVisibility(scope);
       const result = await adminService.listProducts(scope, {
+        ...(attributeFilters ? { attributeFilters } : {}),
         archived,
         ...(status ? { status } : {}),
         ...(type ? { type } : {}),
@@ -801,6 +805,8 @@ export async function registerCatalogAdminRoutes(
         ...(body.categoryId ? { categoryId: body.categoryId } : {}),
         ...(body.salesChannelId ? { salesChannelId: body.salesChannelId } : {}),
         ...(body.stock ? { stock: body.stock } : {}),
+        // Spec 208 (R-8) — the list's attribute filter, applied by the same clause.
+        ...(body.attributeFilters?.length ? { attributeFilters: body.attributeFilters } : {}),
       });
       return { data: result };
     },
@@ -1211,6 +1217,16 @@ export async function registerCatalogAdminRoutes(
             label: r.label,
             labelDefault: r.labelDefault,
             valueType: r.valueType,
+            // Spec 208 (`contracts/catalog.md` §3) — additive: the admin list attribute filter groups on
+            // the variant axis and offers a choice attribute's options.
+            isVariantAxis: r.isVariantAxis,
+            ...(r.valueType === 'select' || r.valueType === 'multiselect' || r.valueType === 'enum'
+              ? {
+                  options: [...r.options]
+                    .sort((a, b) => a.sortOrder - b.sortOrder)
+                    .map((o) => ({ value: o.value, label: o.label, labelDefault: o.labelDefault })),
+                }
+              : {}),
           })),
         },
       };
@@ -2298,4 +2314,32 @@ function serializeAdminCategory(c: Category) {
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
   };
+}
+
+/**
+ * `specs/208-quote-line-editing/` R-8 — the admin list's repeatable `filter[attr.<key>]=<value>` query
+ * parameters, as {@link adminProductAttributeFiltersSchema} entries in the order the keys arrive. The
+ * keys are read off the parameter names (`filter[attr.__proto__]` is a plain string key here), and the
+ * caps (keys, values per key, terms in total) are refused with `400 VALIDATION_FAILED`. Whether a key is
+ * filterable, and whether each value fits its type, is the service's to check.
+ */
+function parseAdminAttributeFilters(query: unknown): AdminProductAttributeFilters | undefined {
+  const entries: Array<{ key: string; values: string[] }> = [];
+  for (const [name, raw] of Object.entries((query ?? {}) as Record<string, unknown>)) {
+    const match = /^filter\[attr\.(.+)\]$/.exec(name);
+    if (!match || match[1] === undefined) continue;
+    const values = (Array.isArray(raw) ? raw : [raw]).map((v) => String(v));
+    entries.push({ key: match[1], values });
+  }
+  if (entries.length === 0) return undefined;
+  const parsed = adminProductAttributeFiltersSchema.safeParse(entries);
+  if (!parsed.success) {
+    throw new HttpError(
+      400,
+      ERROR_CODES.VALIDATION_FAILED,
+      `Invalid attribute filter: ${parsed.error.issues[0]?.message ?? 'malformed'}.`,
+      { field: 'filter[attr]' },
+    );
+  }
+  return parsed.data;
 }

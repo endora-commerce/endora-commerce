@@ -510,7 +510,7 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
 
 ### Phase 15 — Admin list attribute filter, product- and variant-level (US3; FR-011, FR-015; Q-10, Q-12)
 
-- [ ] T033 [PG] [US3] Failing tests: extend `CTT/catalog/products-admin-list-filters.test.ts`.
+- [x] T033 [PG] [US3] Failing tests: extend `CTT/catalog/products-admin-list-filters.test.ts`.
   - **Product-level:**
     - one key with one value; one key with two values (OR); two keys (AND);
     - a multiselect product matches a value in its array;
@@ -527,7 +527,9 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
   - **Mixed:**
     - a product-level key plus two variant-level keys AND together;
     - combined with `status`, `type`, `q`, `archived=only`;
-    - `pagination.total` and `counts` equal the rows.
+    - `pagination.total` equals the rows. `counts` ignore the attribute filter, as they ignore every
+      other filter of the list (the search included): they stay narrowed by visibility only (corrected at
+      build, stage 4; `contracts/catalog.md` §3).
   - **Refusals:**
     - a non-filterable key → 400 `FILTER_NOT_ALLOWED` with path `filter[attr.<key>]`;
     - more than 10 keys or more than 20 values → 400;
@@ -537,10 +539,12 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
     `size=L`, and the totals agree.
   - **Hidden variant** (S1, 202 FR-040): P4 is visible but its only L variant is hidden from the admin
     → P4 is **not** listed for `size=L`. The same filter through `resolveProductIds` ("select all
-    matching") and through `counts` with the restricted admin returns the same set.
+    matching") with the restricted admin returns the same set, and `counts` equal the unfiltered ones.
+  - **Narrowed** (stage 4): a restricted admin's request with an attribute filter and nothing else counts
+    as narrowed and never takes the `visibilityOnly` path (total = the filtered rows, not the badge sum).
   - **Key edge cases** (S8): an attribute key containing a dot, and the key `__proto__`, are looked up
     exactly (400 when not filterable, never a prototype hit); more than 50 value terms in total → 400.
-- [ ] T034 [PG] [US3] Scaffold the two migrations of `data-model.md` §2.2 (plain `create index if not
+- [x] T034 [PG] [US3] Scaffold the two migrations of `data-model.md` §2.2 (plain `create index if not
   exists`, no `concurrently`; each header copies the note of
   `packages/modules/analytics/src/migrations/20260912T125655_analytics_events_tenant_scope_indexes.ts`:
   the build runs inside the one `allOrNothing` migrate transaction and holds its SHARE lock for the
@@ -553,7 +557,20 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
     that 202's visibility predicate is applied as a filter on top of the GIN bitmap without turning it
     into a sequential scan (F7).
   - If the bar is missed, stop and report before changing the query shape.
-- [ ] T035 [US3] Implement `filter[attr.<key>]`:
+
+  *Measured (stage 4, 2026-12-16)* on a clone of the migrated test template: 50 000 products (30 000
+  configurable with five variants each, 150 000 variants, 2 % soft-deleted, 2 % of products archived), both
+  GIN indexes, the statements exactly as the service builds them (literals inlined), planning + execution
+  over five runs after one warm-up. Worst run: (a) page 2.2 ms, count 7.4 ms; (b) page 4.8 ms, count 58 ms;
+  (c) page 51 ms; (d) count 72 ms; (c) and (d) for a restricted admin (202 predicates on products and the
+  variant `EXISTS`) 57 ms and 49 ms. **No sequential scan of `product_variants`** in any plan: (b)'s count
+  builds a BitmapOr over `product_variants_variant_attribute_values_gin` into a hash semi join; the pages and
+  (c)/(d) probe `product_variants_parent_product_id_index` per candidate product. (a) uses the products GIN
+  BitmapAnd for the count and `products_created_at_index` for the page. (c)/(d) scan `products`
+  sequentially for the `q` `LIKE '%…%'`, which has no index today, with 202's predicates applied as index
+  probes on `product_catalogue_prices_pkey` / `variant_catalogue_prices_pkey`. `archived` only drops or
+  flips the `archived_at` clause. The seed script is not committed.
+- [x] T035 [US3] Implement `filter[attr.<key>]`:
   - in `CAT/src/backend/routes.admin.ts` (L657–740);
   - in `adminProductListFiltersSchema` (`CT/catalog.ts`);
   - in `CatalogAdminService.#adminListFilters` (`catalog-admin.service.ts` L2032), shared by

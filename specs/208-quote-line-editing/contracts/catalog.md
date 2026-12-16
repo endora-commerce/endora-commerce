@@ -83,16 +83,32 @@ filter[attr.<key>]=<value>      repeatable; OR within a key, AND across keys and
   - number: JSON number and decimal string;
   - boolean: JSON boolean and string.
 - Product- and variant-level predicates are AND-ed. A product is listed once.
-- `pagination.total` and `counts` honour the filter. `resolveProductIds` (bulk "select all matching")
-  shares it.
+- `pagination.total` and the page honour the filter, and `resolveProductIds` (bulk "select all matching")
+  shares it. **`counts` (the tab badges) do not**: they ignore every filter of the list today, the search
+  included (`#productListCounts(em, visible)`), and stay narrowed by the admin's visibility only (corrected
+  at build, stage 4).
+- A request with an attribute filter counts as `narrowed`, and never takes the `visibilityOnly` shortcut
+  of `listProducts`, which sums the total from the badge rows (they ignore the filter).
+- `POST …/products/resolve-ids` takes the filter in its body as
+  `attributeFilters: [{ key, values: string[] }]` (`adminProductAttributeFiltersSchema`, part of
+  `adminProductListFiltersSchema`), at most 10 entries, 20 values each, 50 in total, a key named once. A
+  list, not a record: an object parse silently drops a key such as `__proto__`, and an ignored filter would
+  hand "select all matching" more products than the list shows.
 - The admin visibility rules (202, merged) apply as to any request of this route, and the variant
   `EXISTS` ANDs 202's variant-qualification predicate (202 FR-040), so a hidden variant cannot make its
-  product match (S1). `resolveProductIds` and `counts` use the same predicate.
+  product match (S1). `resolveProductIds` uses the same predicate; `counts` take the product visibility
+  clause only, as above.
 - Attribute lookup is exact (a `Map` of `listAll()`; a dotted key or `__proto__` is never a prototype
-  hit). There are at most 50 value terms per request in total, and the list and counts queries run
-  under `set local statement_timeout = '5s'`. All values are bound parameters (S8).
-- `GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable` already returns `isVariantAxis`
-  (`routes.admin.ts` L1122–1130). The filter bar groups on it, so no change is needed there.
+  hit). There are at most 50 value terms per request in total, and the list's page and total statements
+  (and `resolveProductIds`') run with `statement_timeout = '5s'`, set with `set_config(…, true)` inside a
+  transaction of their own (a savepoint inside a caller's) and put back after. All values are bound
+  parameters (S8).
+- `GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable` returned `id`, `key`, `label`,
+  `labelDefault` and `valueType` only (this line used to say it already returned `isVariantAxis`; it did
+  not). Stage 4 adds, additively, `isVariantAxis` on every row and
+  `options: [{ value, label, labelDefault }]` (in option order) on `select`, `multiselect` and `enum` rows
+  (`CTT/catalog/attributes-by-flag-variant-axis-options.test.ts`). The filter bar groups on the first and
+  offers the second.
 - `ProductBrowserQuery` (`AK/product-browser/product-browser-api.ts`) gains
   `attributeFilters?: Record<string, string[]>`, serialised as above. Level is the server's business;
   the client does not send it.
