@@ -384,9 +384,10 @@ PR #2388 included). Spec id 213 is still free.
   "a related quote exists" flag. No row of that read is shown; each still goes through the reader's rule.
 - **T015 covers** the copied fields, no proposed price or validity in the body, a deleted product left out and
   named, a separator re-anchored, every status shared or not with its default choice, one `404` for unknown,
-  malformed and out-of-reach ids, `403` without `rfqs:handle`, and nothing written. **Not yet covered**: a contact,
-  payer or channel that is no longer eligible becoming `null` (an inactive channel needs a second channel fixture),
-  a product hidden by `product_visibility_rules`, and an archived product kept. The service handles each.
+  malformed and out-of-reach ids, `403` without `rfqs:handle`, and nothing written; a blocked contact, a payer that is
+  no longer a candidate and a deactivated channel each offered as `null`, and each kept while usable; an archived
+  product kept; a product hidden from a restricted administrator by `product_visibility_rules` left out and named for
+  them, and kept for the platform administrator.
 - **"Custom-field values the caller may write"** is A's stored bag as an administrator reads it; the create
   Command validates it with the administrator's rules (`validateAndMerge`) as for any operator quote.
 - **T017 does not yet cover** the currency rule of R-08 on another channel, `quoteRequestCommandPort.create`

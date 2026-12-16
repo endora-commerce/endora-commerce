@@ -4,9 +4,12 @@ import { adminQuoteRequestDerivationDraftSchema } from '@endora-commerce/contrac
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-catalog.js';
 import { ADMIN_COOKIES, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
-import { AdminRole, AdminUser, Organization, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
+import { AdminRole, AdminUser, CustomerAccount, Organization, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
 import { deepStrict, disagreements } from '../../helpers/strict-schema.js';
 import { ensureAdminWithRole } from '../../helpers/admin-search-fixtures.js';
+import { ensureSalesChannel } from '../../helpers/sales-channel-fixtures.js';
+import { addOrganizationChannels } from '../../helpers/sales-channel-access.js';
+import { setupVisibilityLinesFixture } from '../../helpers/visibility-lines-fixture.js';
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
 const NONE_ID = '00000000-0000-4000-8000-0000002130c1';
@@ -19,8 +22,10 @@ const QR = '/api/v1/admin/quote-requests';
 /**
  * `specs/213-quote-base-document/` T015 (FR-001, FR-002, FR-004, FR-008, FR-010, FR-043,
  * contracts/admin-api.md §1) — `GET …/:id/derivation-draft`, the prefill of a quote based on another.
- * It copies what the base carries, never a proposed price, leaves out a line whose product is gone
- * and names it, answers an unknown and an out-of-reach id alike, and writes nothing.
+ * It copies what the base carries, never a proposed price; offers no contact, payer or channel that
+ * is no longer usable; leaves out a line whose product is gone or hidden from the caller by product
+ * visibility rules and names it, keeps an archived one; answers an unknown and an out-of-reach id
+ * alike, and writes nothing.
  */
 describe('GET /api/v1/admin/quote-requests/:id/derivation-draft', () => {
   let h: BackendServerHandle;
@@ -185,4 +190,83 @@ describe('GET /api/v1/admin/quote-requests/:id/derivation-draft', () => {
     await draft(base);
     expect(await snapshot()).toEqual(before);
   });
+
+  it('a contact, payer or channel no longer usable is offered as null; each usable one is kept', async () => {
+    const em = h.em().fork();
+    const contact = em.create(CustomerAccount, {
+      organizationId: TEST_ORGANIZATION_ID,
+      email: `213-draft-contact-${randomUUID().slice(0, 8)}@scope.local`,
+      passwordHash: 'x',
+      firstName: '213',
+      lastName: 'contact',
+    });
+    await em.persist(contact).flush();
+    const channel = await ensureSalesChannel(em, `s213-draft-${String(Date.now()).slice(-6)}`);
+    await addOrganizationChannels(h, TEST_ORGANIZATION_ID, [channel.code]);
+    const [stored] = await sql<Array<{ customer_account_id: string; payer_organization_id: string | null; sales_channel_id: string | null }>>(
+      `select "customer_account_id", "payer_organization_id", "sales_channel_id" from "quote_requests" where "id" = ?`,
+      [base],
+    );
+    const offered = async () =>
+      ((await draft(base)).json() as { data: { customerAccountId: string | null; payerOrganizationId: string | null; salesChannelId: string | null } })
+        .data;
+    await sql(`update "quote_requests" set "customer_account_id" = ?, "payer_organization_id" = ?, "sales_channel_id" = ? where "id" = ?`, [
+      contact.id,
+      TEST_ORGANIZATION_ID,
+      channel.id,
+      base,
+    ]);
+    try {
+      // Usable: the live contact, the branch paying for itself, an active channel of the Organization.
+      expect(await offered()).toMatchObject({ customerAccountId: contact.id, payerOrganizationId: TEST_ORGANIZATION_ID, salesChannelId: channel.id });
+
+      await sql(`update "customer_accounts" set "blocked_at" = now() where "id" = ?`, [contact.id]);
+      await sql(`update "quote_requests" set "payer_organization_id" = ? where "id" = ?`, [elsewhere, base]);
+      await sql(`update "sales_channels" set "active" = false, "status" = 'inactive' where "id" = ?`, [channel.id]);
+      const data = await offered();
+      expect(data).toMatchObject({ customerAccountId: null, payerOrganizationId: null, salesChannelId: null });
+      // The Organization is the base's whatever else is offered.
+      expect((await draft(base)).json()).toMatchObject({ data: { organizationId: TEST_ORGANIZATION_ID } });
+    } finally {
+      await sql(`update "sales_channels" set "active" = true, "status" = 'active' where "id" = ?`, [channel.id]);
+      await sql(`update "quote_requests" set "customer_account_id" = ?, "payer_organization_id" = ?, "sales_channel_id" = ? where "id" = ?`, [
+        stored!.customer_account_id,
+        stored!.payer_organization_id,
+        stored!.sales_channel_id,
+        base,
+      ]);
+    }
+  });
+
+  it('keeps a line whose product is archived; the save refuses it later, as today', async () => {
+    const [product] = await sql<Array<{ archived_at: Date | null }>>(`select "archived_at" from "products" where "id" = ?`, [SEED_PRODUCT_102_ID]);
+    await sql(`update "products" set "archived_at" = now() where "id" = ?`, [SEED_PRODUCT_102_ID]);
+    try {
+      const data = (await draft(base)).json() as { data: { lines: Array<{ productId: string }>; leftOutLines: unknown[] } };
+      expect(data.data.lines.map((line) => line.productId)).toEqual([SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID]);
+      expect(data.data.leftOutLines).toEqual([]);
+    } finally {
+      await sql(`update "products" set "archived_at" = ? where "id" = ?`, [product!.archived_at, SEED_PRODUCT_102_ID]);
+    }
+  });
+
+  it('leaves out and names a line hidden from the caller by product visibility rules; the platform administrator keeps it', async () => {
+    const fx = await setupVisibilityLinesFixture(h);
+    try {
+      const [hidden] = await sql<Array<{ product_name: string }>>(
+        `select "product_name" from "quote_request_items" where "quote_request_id" = ? and "product_id" = ?`,
+        [base, SEED_PRODUCT_102_ID],
+      );
+      const res = await draft(base, fx.restricted.cookies);
+      expect(res.statusCode, res.body).toBe(200);
+      const data = (res.json() as { data: { lines: Array<{ productId: string }>; leftOutLines: unknown[] } }).data;
+      expect(data.lines.map((line) => line.productId)).toEqual([SEED_PRODUCT_101_ID]);
+      expect(data.leftOutLines).toEqual([{ productName: hidden!.product_name, variantLabel: null }]);
+      const unrestricted = (await draft(base)).json() as { data: { lines: Array<{ productId: string }>; leftOutLines: unknown[] } };
+      expect(unrestricted.data.lines.map((line) => line.productId)).toEqual([SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID]);
+      expect(unrestricted.data.leftOutLines).toEqual([]);
+    } finally {
+      await fx.teardown();
+    }
+  }, 5 * 60_000);
 });
