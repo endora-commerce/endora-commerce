@@ -2231,6 +2231,15 @@ export class CatalogAdminService {
   }
 
   /**
+   * Spec 208 (review, fix round 1) — the attribute filter checked on its own, for a scope that sees no
+   * product: the same `400` anyone else gets for the same filter, and nothing read about products (every
+   * variant counts as hidden, so no clause is built over them).
+   */
+  async #validateAttributeFilters(options: AdminProductListQuery): Promise<void> {
+    await attributeFilterClause(options.attributeFilters, () => this.#requireAttributeRead().listAll(), () => false);
+  }
+
+  /**
    * The admin list's filters as one clause, shared by {@link listProducts} and
    * {@link resolveProductIds} so "select all matching" resolves exactly the rows
    * the list shows (issue #1624 — the selection once ignored the category).
@@ -2247,15 +2256,6 @@ export class CatalogAdminService {
    *   in the statement like the channel subquery. With `inventory` off the
    *   port's gate throws and the request answers 503: never ignored.
    */
-  /**
-   * Spec 208 (review, fix round 1) — the attribute filter checked on its own, for a scope that sees no
-   * product: the same `400` anyone else gets for the same filter, and nothing read about products (every
-   * variant counts as hidden, so no clause is built over them).
-   */
-  async #validateAttributeFilters(options: AdminProductListQuery): Promise<void> {
-    await attributeFilterClause(options.attributeFilters, () => this.#requireAttributeRead().listAll(), () => false);
-  }
-
   async #adminListFilters(
     em: EntityManager,
     scope: AdminProductReadScope,
