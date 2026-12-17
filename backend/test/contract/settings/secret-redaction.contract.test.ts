@@ -13,6 +13,7 @@ import {
 } from '../../helpers/test-server.js';
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { SettingsAdminService } from '../../../../packages/modules/settings/src/backend/services/settings-admin.service.js';
+import { settingsTransactionBoundCommandBus } from '../../helpers/settings-command-bus.js';
 import { Setting } from '@endora-commerce/platform/kernel';
 import { SettingValue } from '@endora-commerce/platform/kernel';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
@@ -333,7 +334,7 @@ describe('settings secret redaction (T005)', () => {
       h.em,
       h.eventBus,
       h.settings.cache,
-      undefined,
+      settingsTransactionBoundCommandBus(h.em),
       undefined,
     );
     let thrown: unknown;

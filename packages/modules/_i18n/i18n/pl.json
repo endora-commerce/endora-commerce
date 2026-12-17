@@ -2254,6 +2254,7 @@
   "rfq.detail.reference.none": "brak ceny",
   "rfq.detail.reference.perBaseUnit": "za jednostkę podstawową",
   "rfq.detail.sections.buyerNote": "Uwagi kupującego",
+  "rfq.detail.sections.noteForCustomer": "Notatka dla klienta",
   "rfq.detail.sections.customer": "Klient",
   "rfq.detail.sections.items": "Pozycje",
   "rfq.detail.sections.organization": "Organizacja",

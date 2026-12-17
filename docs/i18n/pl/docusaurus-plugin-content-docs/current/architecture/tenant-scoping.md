@@ -198,7 +198,8 @@ punkt wejścia, aktora i impersonację. Wiersz liczy każde wystąpienie:
 |---|---|
 | `object_type`, `object_id` | `organization` i jej identyfikator dla zakresu przypiętego do organizacji; w pozostałych przypadkach `tenant_scope` i `system` |
 | `actor_admin_user_id`, `impersonated_customer_account_id` | administrator, który spowodował dostęp, i klient, w którego imieniu działał, jeśli taki jest |
-| `request_id`, `ip_address`, `user_agent` | ustawiane, gdy wszystkie wystąpienia w wierszu pochodzą z jednego żądania |
+| `request_id` | ustawiane, gdy wszystkie wystąpienia w wierszu pochodzą z jednego żądania |
+| `ip_address`, `user_agent` | ustawiane, gdy wszystkie wystąpienia w wierszu pochodzą z jednego żądania, a dostępu nie spowodował klient ani żądanie, które nikogo nie identyfikuje: żądanie administratora, także w trakcie impersonacji, i klucza API je zachowuje; sesja klienta i żądanie anonimowe pozostawiają obie puste, jak w każdym innym wpisie dziennika audytu |
 | `acted_at` | pierwsze wystąpienie |
 | `state_after` | `scope`, `reason`, `organizationId`, `module`, `entryPoint`, `occurrences`, `firstAt`, `lastAt`, do 20 identyfikatorów `requestIds` oraz `actor`: rodzaj i identyfikator aktora, a także `context`, czyli uzasadnienie zakresu, w którym wywołujący już działał, na przykład `actor:anonymous` dla anonimowego żądania sklepu. Wiersz startu procesu zawiera dodatkowo `breakdown` (zob. niżej) |
 

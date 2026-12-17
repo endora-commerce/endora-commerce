@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { MergeStepInput } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
+import type { ProductVisibilityClause } from '../services/admin-product-visibility.js';
 
 /**
  * `catalog.product.merge_reassign` (`specs/192-organization-merge/` T064,
@@ -19,21 +20,36 @@ import type { Command } from '@endora-commerce/platform/commands';
  */
 const NAMES = (loserId: string): string => JSON.stringify([loserId]);
 
-/** Allow-lists still naming the loser, per `Entity.property` — the preview's counts. */
-export async function productMergeCounts(em: EntityManager, loserId: string): Promise<Record<string, number>> {
+/**
+ * Allow-lists still naming the loser, per `Entity.property` — the preview's counts.
+ *
+ * Issue #2071 — `clauseFor` narrows them to the products a viewer sees: it is asked for a clause
+ * over a product id column (`"products"."id"`, then `"product_channel_scopes"."product_id"`).
+ * Absent or `null`, the statements are the ones they always were (the runner's re-count, the
+ * system's preview); `false` counts none without asking the database.
+ */
+export async function productMergeCounts(
+  em: EntityManager,
+  loserId: string,
+  clauseFor?: (productIdColumn: string) => ProductVisibilityClause,
+): Promise<Record<string, number>> {
+  const count = async (table: 'products' | 'product_channel_scopes', productIdColumn: string): Promise<number> => {
+    const clause = clauseFor ? clauseFor(productIdColumn) : null;
+    if (clause === false) return 0;
+    const narrowing = clause === null ? '' : ` and coalesce((${clause.sql}), false)`;
+    const rows = await em.execute<Array<{ count: number }>>(
+      `select count(*)::int as "count" from "${table}" where "allowed_organization_ids" @> ?::jsonb${narrowing}`,
+      [NAMES(loserId), ...(clause === null ? [] : clause.params)],
+    );
+    return Number(rows[0]?.count ?? 0);
+  };
   const [products, scopes] = await Promise.all([
-    em.execute<Array<{ count: number }>>(
-      `select count(*)::int as "count" from "products" where "allowed_organization_ids" @> ?::jsonb`,
-      [NAMES(loserId)],
-    ),
-    em.execute<Array<{ count: number }>>(
-      `select count(*)::int as "count" from "product_channel_scopes" where "allowed_organization_ids" @> ?::jsonb`,
-      [NAMES(loserId)],
-    ),
+    count('products', '"products"."id"'),
+    count('product_channel_scopes', '"product_channel_scopes"."product_id"'),
   ]);
   return {
-    'Product.allowedOrganizationIds': Number(products[0]?.count ?? 0),
-    'ProductChannelScope.allowedOrganizationIds': Number(scopes[0]?.count ?? 0),
+    'Product.allowedOrganizationIds': products,
+    'ProductChannelScope.allowedOrganizationIds': scopes,
   };
 }
 

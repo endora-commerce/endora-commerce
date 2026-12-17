@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { PUBLIC_API_BASE_URL_VAR, absoluteHttpUrlProblem, environmentRefusal } from './lib/env.mjs';
 import { ENFORCED_CONTENT_POLICY, reportOnlyContentPolicy } from './lib/content-policy.mjs';
+import { GENERATOR_MARKER_VAR, generatorMarker } from './lib/generator-marker.mjs';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -64,6 +65,17 @@ function requireBuildEnvironment() {
 }
 
 requireBuildEnvironment();
+
+/**
+ * `X-Powered-By: Endora Commerce`, with no version, unless the deployment
+ * switched the marker off (`./lib/generator-marker.mjs`).
+ *
+ * @returns {Array<{ key: string, value: string }>}
+ */
+function poweredBy() {
+  const name = generatorMarker(process.env[GENERATOR_MARKER_VAR]);
+  return name === null ? [] : [{ key: 'X-Powered-By', value: name }];
+}
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -143,7 +155,13 @@ const nextConfig = {
    */
   experimental: { cpus: 2, webpackBuildWorker: true },
   reactStrictMode: true,
+  // Next's own `X-Powered-By: Next.js` stays off; the storefront sends its own,
+  // naming the platform (`./lib/generator-marker.mjs`, issue #2623).
   poweredByHeader: false,
+  // The marker switch, as this build saw it, for the root layout's generator
+  // tag: Next inlines it, so the tag follows the same build-time value as the
+  // header below and the two cannot disagree on a running shop.
+  env: { [GENERATOR_MARKER_VAR]: process.env[GENERATOR_MARKER_VAR] ?? '' },
   // Self-contained production server (`.next/standalone/storefront/server.js`)
   // for a slim Docker runtime image — no full node_modules at runtime.
   output: 'standalone',
@@ -197,6 +215,7 @@ const nextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Frame-Options', value: 'DENY' },
+          ...poweredBy(),
           // `lib/content-policy.mjs` says why one policy is enforced and the full one only reported.
           { key: 'Content-Security-Policy', value: ENFORCED_CONTENT_POLICY },
           {

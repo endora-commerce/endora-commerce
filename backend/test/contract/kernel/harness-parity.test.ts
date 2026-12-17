@@ -555,6 +555,25 @@ describe('T075 — a converted module costs no test-helper edit', () => {
     }
   });
 
+  it('the harness discovers installed packages from the root its ORM reads (#2248)', () => {
+    // Production discovers both halves of an installed package — the columns
+    // the ORM merges and the manifest the composition reads — from one process
+    // environment. The harness takes its deployment from the caller, so it
+    // builds its own environment; that environment has to carry the process's
+    // `ENDORA_INSTANCE_ROOT`, or the ORM sees an installed package's columns and
+    // the composition never sees its manifest, permissions or module.
+    const code = codeOnly(harness);
+    expect(code).toContain('harnessCompositionEnv(options.deployment, process.env)');
+    for (const discovery of [
+      'resolvedManifestEntries',
+      'loadOverlayModuleEntries',
+      'loadDivergenceDeclaration',
+      'loadPackageModuleEntries',
+    ]) {
+      expect(code, `${discovery} reads another environment`).toContain(`${discovery}(compositionEnv)`);
+    }
+  });
+
   it('every generated entry is composed exactly once', () => {
     // `composeModules` is called once in each root, and never a second time
     // with a hand-picked subset, which is how a root would start choosing its

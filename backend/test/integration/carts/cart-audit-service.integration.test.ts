@@ -14,9 +14,12 @@ import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 
 
 /**
- * T019 (feature 027) — Cart audit writer lands two rows per record() call,
- * always in the same transaction (partial commit is structurally
- * impossible). Tests against real PostgreSQL.
+ * T019 (feature 027) — Cart audit writer lands two rows per landing, on the
+ * caller's manager, so they commit in the caller's one flush (partial commit is
+ * structurally impossible). Tests against real PostgreSQL.
+ *
+ * Issue #2474 removed the flushing `record()`, whose callers all run as
+ * Commands now; {@link record} below is `recordWithin` and the flush.
  */
 
 describe('CartAuditService — dual-landing audit writer', () => {
@@ -35,12 +38,18 @@ describe('CartAuditService — dual-landing audit writer', () => {
     const em = db.em();
     const emFactory = () => em;
     auditLog = new AuditLogService(emFactory);
-    cartAudit = new CartAuditService(emFactory, auditLog);
+    cartAudit = new CartAuditService(auditLog);
   });
 
   afterEach(async () => {
     await db.rollbackTx();
   });
+
+  async function record(input: Parameters<CartAuditService['recordWithin']>[1][number]): Promise<void> {
+    const em = db.em();
+    cartAudit.recordWithin(em, [input]);
+    await em.flush();
+  }
 
   afterAll(async () => {
     await db.close();
@@ -54,7 +63,7 @@ describe('CartAuditService — dual-landing audit writer', () => {
     });
     await em.persist(cart).flush();
 
-    await cartAudit.record({
+    await record({
       cartId: cart.id,
       actorType: 'customer',
       actorId: '00000000-0000-4000-8000-000000000c11',
@@ -90,7 +99,7 @@ describe('CartAuditService — dual-landing audit writer', () => {
     });
     await em.persist(cart).flush();
 
-    await cartAudit.record({
+    await record({
       cartId: cart.id,
       actorType: 'platform_admin',
       actorId: '00000000-0000-4000-8000-0000000000b1',
@@ -117,7 +126,7 @@ describe('CartAuditService — dual-landing audit writer', () => {
     });
     await em.persist(cart).flush();
 
-    await cartAudit.record({
+    await record({
       cartId: cart.id,
       actorType: 'sweep',
       action: 'abandonment_swept',
@@ -145,7 +154,7 @@ describe('CartAuditService — dual-landing audit writer', () => {
     const customer = '00000000-0000-4000-8000-000000470c11';
 
     for (const action of CART_AUDIT_ACTIONS) {
-      await cartAudit.record({
+      await record({
         cartId: cart.id,
         actorType: 'customer',
         actorId: customer,

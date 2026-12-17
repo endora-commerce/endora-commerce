@@ -12,7 +12,6 @@ import type {
   PermissionReadPort,
   SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import {
@@ -33,6 +32,7 @@ import { AssetPermalinkRelease } from './entities/asset-permalink-release.entity
 import { startAssetRetentionSweep } from './workers/retention-sweep-worker.js';
 import { createRetentionDaysValidator } from './services/storage/retention-days-validator.js';
 import type { Redis } from 'ioredis';
+import { runBootStorageCheck } from './services/storage/boot-storage-check.js';
 
 /**
  * `assets_library` — the module whose permission gate defaulted to open
@@ -67,7 +67,7 @@ type AssetsLibraryResult = ReturnType<typeof assetsLibraryModule>;
 
 export interface AssetsLibraryCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  /** Runs every asset and folder write as a Command, which records its audit entry (issue #2474). */
   readonly commandBus: CommandBus;
   /** The host's in-process bus — where a committed asset write is announced (issue #363). */
   readonly eventBus: EventBus<Record<string, EventBase>>;
@@ -82,7 +82,7 @@ export interface AssetsLibraryCradle {
 export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     assetsLibrary: ctx
-      .asFunction(({ emFactory, auditLogService, commandBus }: AssetsLibraryCradle) =>
+      .asFunction(({ emFactory, commandBus }: AssetsLibraryCradle) =>
         assetsLibraryModule({
           emFactory,
           // Issue #333 — every `assets.*` setting through the platform's read,
@@ -104,7 +104,6 @@ export function registerModule(ctx: ModuleContext): void {
           // goes away. This indirection is what the gate being non-optional
           // buys — there is one guard, and it is always the live one.
           requireAdmin: deferRequireAdmin(() => ctx.cradle<AssetsLibraryCradle>().requireAdmin),
-          auditLog: auditLogService,
           commandBus,
           logError: (message, context) => ctx.log.error(context, message),
           // Who replaced an asset's previous version (feature 156, research
@@ -199,6 +198,21 @@ export function registerModule(ctx: ModuleContext): void {
     lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
       createRetentionDaysValidator(),
     );
+  });
+
+  /**
+   * Issue #2619 — whether the local assets directory can be written, checked
+   * once per process start (API and worker). A work hook, so it asks first
+   * whether this module is present. It only ever logs: a deployment that
+   * cannot store new files still serves the rest, and a throwing boot hook
+   * would stop the process.
+   */
+  ctx.onBoot(async () => {
+    if (!effectiveState.isPresent('assets_library')) return;
+    await runBootStorageCheck({
+      getActive: () => ctx.cradle<AssetsLibraryCradle>().assetsLibrary.handle.adapters.getActive(),
+      log: ctx.log,
+    });
   });
 
   // ---------------------------------------------------------------------------

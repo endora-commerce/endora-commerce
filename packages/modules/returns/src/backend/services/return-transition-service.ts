@@ -1,11 +1,16 @@
 import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { ReturnCase } from '../entities/return-case.entity.js';
-import { RETURN_STATUS_AUTHORIZED, RETURN_STATUS_REJECTED, RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
+import {
+  RETURN_STATUS_AUTHORIZED,
+  RETURN_STATUS_REJECTED,
+  RETURN_STATUS_RESOLVED,
+  type ReturnStatusGraph,
+} from '../domain/return-status-graph.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { RmaNumberGenerator } from './rma-number-generator.js';
 import type { ReturnEmailResult } from './return-email-notifier.js';
@@ -65,13 +70,51 @@ export interface ReturnStatusEntryEffects {
   enqueueNotification?: (job: ReturnsNotificationJob) => Promise<void>;
 }
 
+/** What {@link ReturnTransitionService.apply} accepts beyond the case, the target and the actor. */
+export interface ReturnTransitionOptions {
+  reason?: string | null;
+  mutate?: (rc: ReturnCase, em: EntityManager) => void | Promise<void>;
+  sideEffects?: ReturnTransitionSideEffects;
+  /**
+   * `specs/180-off-platform-complaints/` research R-19 (D-5): a case without a
+   * platform order settled outside the platform enters `resolved` from any open
+   * status after authorization — the shipped graph has no `authorized → resolved`
+   * edge, and adding one would let any case be resolved by a plain transition. Only
+   * `ReturnSettlementService`'s outside settlement passes it, and only for
+   * `resolved`; the before-guards, the events, the audit and the status effects
+   * still run.
+   */
+  viaOutsideSettlement?: boolean;
+}
+
+/**
+ * A transition judged and announced, not yet written
+ * ({@link ReturnTransitionService.prepare}): `command` is the write, and
+ * `afterCommit` what follows it once committed — the `.after` events and the
+ * entered status's e-mail. A caller that writes more in the same unit of work
+ * (the settlement) runs `command` as a child of its own Command.
+ */
+export type PreparedReturnTransition =
+  | { readonly kind: 'unchanged'; readonly returnCase: ReturnCase }
+  | {
+      readonly kind: 'transition';
+      readonly command: Command<ReturnCase>;
+      readonly afterCommit: (rc: ReturnCase) => Promise<void>;
+    };
+
 /**
  * ReturnTransitionService — feature 046 (US3).
  *
  * Applies a status transition against the configurable graph and emits the four
  * templated business events. The `.before` events run through a veto-capable
  * guard registry; the `.after` events fire on the EventBus once the write has
- * flushed. Mirrors `OrderTransitionService`.
+ * committed. Mirrors `OrderTransitionService`.
+ *
+ * The write is the Command `return.status_changed` (issue #2474, Constitution
+ * XIII): the case's new status, what entering it does, the caller's `mutate` and
+ * `sideEffects`, and the one audit entry commit together, and the Command Bus
+ * names the actor from the request — an administrator, or the customer
+ * withdrawing their own case (`specs/conventions/audit-state.md` §7).
  */
 export class ReturnTransitionService {
   private readonly guards: GuardEntry[] = [];
@@ -80,7 +123,7 @@ export class ReturnTransitionService {
     private readonly emFactory: () => EntityManager,
     private readonly events: EventBus,
     private readonly graphService: ReturnStatusGraphService,
-    private readonly auditLog?: AuditPort,
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     private readonly entryEffects: ReturnStatusEntryEffects = {},
   ) {}
 
@@ -103,43 +146,43 @@ export class ReturnTransitionService {
     returnCaseId: string,
     to: string,
     actor: ReturnStatusActor,
-    opts?: {
-      reason?: string | null;
-      mutate?: (rc: ReturnCase, em: EntityManager) => void | Promise<void>;
-      sideEffects?: ReturnTransitionSideEffects;
-      /**
-       * `specs/180-off-platform-complaints/` research R-19 (D-5): a case without a
-       * platform order settled outside the platform enters `resolved` from any open
-       * status after authorization — the shipped graph has no `authorized → resolved`
-       * edge, and adding one would let any case be resolved by a plain transition. Only
-       * `ReturnSettlementService`'s outside settlement passes it, and only for
-       * `resolved`; the before-guards, the events, the audit and the status effects
-       * still run.
-       */
-      viaOutsideSettlement?: boolean;
-    },
+    opts?: ReturnTransitionOptions,
   ): Promise<ReturnCase> {
+    const prepared = await this.prepare(returnCaseId, to, actor, opts);
+    if (prepared.kind === 'unchanged') return prepared.returnCase;
+    const rc = await this.commandBus.run(prepared.command);
+    await prepared.afterCommit(rc);
+    return rc;
+  }
+
+  /**
+   * Judge the transition and announce it — the graph check, the before-guards and
+   * the `.before` events, as {@link apply} does first — and hand back the write as
+   * a Command that has not run. A case already in `to` is `unchanged`: there is
+   * nothing to write and nothing is recorded.
+   */
+  async prepare(
+    returnCaseId: string,
+    to: string,
+    actor: ReturnStatusActor,
+    opts?: ReturnTransitionOptions,
+  ): Promise<PreparedReturnTransition> {
     const em = this.emFactory();
-    if (!isUuidShape(returnCaseId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
+    if (!isUuidShape(returnCaseId)) throw caseNotFound();
     const rc = await em.findOne(ReturnCase, { id: returnCaseId });
-    if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
+    if (!rc) throw caseNotFound();
 
     const from = rc.statusCode;
-    if (from === to) return rc;
+    if (from === to) return { kind: 'unchanged', returnCase: rc };
 
     const graph = await this.graphService.loadGraph();
     if (!graph.has(to)) {
       throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `Unknown return status "${to}".`);
     }
     const outside = opts?.viaOutsideSettlement === true && to === RETURN_STATUS_RESOLVED && !graph.isTerminal(from);
-    if (!outside && !graph.canTransition(from, to)) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.INVALID_TRANSITION,
-        `Cannot transition from "${from}" to "${to}".`,
-      );
-    }
+    if (!outside && !graph.canTransition(from, to)) throw cannotTransition(from, to);
 
+    const reason = opts?.reason ?? null;
     const event: ReturnStatusEvent = {
       eventId: randomUUID(),
       occurredAt: new Date().toISOString(),
@@ -150,7 +193,7 @@ export class ReturnTransitionService {
       from,
       to,
       actor,
-      reason: opts?.reason ?? null,
+      reason,
     };
 
     await this.runBeforeGuards(event);
@@ -158,40 +201,52 @@ export class ReturnTransitionService {
       this.events.emit(name, event);
     }
 
-    if (opts?.mutate) await opts.mutate(rc, em);
-    await this.enter(rc, to, actor, em, opts?.reason ?? null);
-    rc.statusCode = to;
-    // `specs/181-guest-complaints/` research R-9 (owner ruling 3): a case *closes* when
-    // it enters a terminal status, recorded in this flush. A terminal status has no exit,
-    // so this is written once; the guest link's expiry and data retention count from it.
-    if (graph.isTerminal(to)) rc.closedAt = new Date();
-    await em.flush();
-    if (opts?.sideEffects) await opts.sideEffects({ returnCase: rc, from, to, em });
-
-    emitReturnStatusAfter(this.events, event);
-
-    // Audit the status change (FR-041); best-effort, never blocks the transition.
-    if (this.auditLog) {
-      try {
-        await this.auditLog.record({
-          actorAdminUserId: actor.kind === 'admin' ? (actor.adminUserId ?? null) : null,
-          impersonatedCustomerAccountId:
-            actor.kind === 'customer' ? (actor.customerAccountId ?? null) : null,
-          action: 'return.status_changed',
-          objectType: 'return_case',
-          objectId: rc.id,
-          stateBefore: { statusCode: from },
+    const command: Command<ReturnCase> = {
+      action: 'return.status_changed',
+      objectType: 'return_case',
+      objectId: rc.id,
+      run: async ({ em: tx }) => {
+        // Read again on the Command's transaction: the case this writes is the one
+        // the transaction holds, still in the status the transition was judged from.
+        const target = await tx.findOne(ReturnCase, { id: rc.id });
+        if (!target) throw caseNotFound();
+        if (target.statusCode !== from) throw cannotTransition(target.statusCode, to);
+        if (opts?.mutate) await opts.mutate(target, tx);
+        await this.enter(target, to, actor, tx, reason);
+        target.statusCode = to;
+        // `specs/181-guest-complaints/` research R-9 (owner ruling 3): a case *closes* when
+        // it enters a terminal status, recorded in this flush. A terminal status has no exit,
+        // so this is written once; the guest link's expiry and data retention count from it.
+        if (graph.isTerminal(to)) target.closedAt = new Date();
+        await tx.flush();
+        if (opts?.sideEffects) await opts.sideEffects({ returnCase: target, from, to, em: tx });
+        return {
+          result: target,
+          before: { statusCode: from },
           // That there was a reason, never its text (#470, D-288): free text is the
           // Organization's, and the audit log is read without its reach.
-          stateAfter: { statusCode: to, hasReason: Boolean(opts?.reason) },
-        });
-      } catch {
-        // ignore audit failures
-      }
-    }
+          after: { statusCode: to, hasReason: Boolean(reason) },
+        };
+      },
+    };
 
-    // The dedicated e-mail of the entered status, after the write (FR-A32: the
-    // only e-mail of this transition). Never undoes it.
+    return { kind: 'transition', command, afterCommit: (target) => this.afterCommit(target, event, graph, actor) };
+  }
+
+  /**
+   * What follows a committed transition: the `.after` events, then the dedicated
+   * e-mail of the entered status (FR-A32: the only e-mail of this transition).
+   * Never undoes the write.
+   */
+  private async afterCommit(
+    rc: ReturnCase,
+    event: ReturnStatusEvent,
+    graph: ReturnStatusGraph,
+    actor: ReturnStatusActor,
+  ): Promise<void> {
+    emitReturnStatusAfter(this.events, event);
+
+    const to = event.to;
     if (to === RETURN_STATUS_AUTHORIZED) {
       await this.notifySafely(rc, 'return_authorized', () => this.entryEffects.notifier?.authorized(rc));
     } else if (to === RETURN_STATUS_REJECTED) {
@@ -207,8 +262,6 @@ export class ReturnTransitionService {
         eventId: event.eventId,
       });
     }
-
-    return rc;
   }
 
   /**
@@ -278,4 +331,12 @@ export class ReturnTransitionService {
       }
     }
   }
+}
+
+function caseNotFound(): HttpError {
+  return new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
+}
+
+function cannotTransition(from: string, to: string): HttpError {
+  return new HttpError(409, ERROR_CODES.INVALID_TRANSITION, `Cannot transition from "${from}" to "${to}".`);
 }

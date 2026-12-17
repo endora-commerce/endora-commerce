@@ -1721,6 +1721,7 @@ export function registerModule(ctx: ModuleContext): void {
         for (const productId of productIds) cradle().catalogProductPageRevalidation.productChanged(productId);
       },
       warn: (message, error) => ctx.log.warn({ err: error }, message),
+      visibility: adminProductVisibility,
     }),
   );
 }

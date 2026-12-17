@@ -2252,6 +2252,7 @@
   "rfq.detail.reference.none": "no price",
   "rfq.detail.reference.perBaseUnit": "per base unit",
   "rfq.detail.sections.buyerNote": "Buyer note",
+  "rfq.detail.sections.noteForCustomer": "Note for the customer",
   "rfq.detail.sections.customer": "Customer",
   "rfq.detail.sections.items": "Line items",
   "rfq.detail.sections.organization": "Organization",

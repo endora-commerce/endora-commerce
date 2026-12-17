@@ -15,6 +15,11 @@ describe('inventory prompt tools — required permissions', () => {
     },
     catalogProducts: {} as CatalogProductReadPort,
     catalogCategories: {} as CatalogCategoryReadPort,
+    commandBus: {
+      run: async () => {
+        throw new Error('not written by this test');
+      },
+    },
   });
   const permissionOf = (id: string): string | undefined =>
     tools.find((tool) => tool.id === id)?.requiredPermission;

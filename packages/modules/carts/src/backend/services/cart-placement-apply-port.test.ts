@@ -48,7 +48,7 @@ function harness(opts: { approvalStatus: CartApprovalStatus; currentUnitPrice: s
   const approval = new CartApprovalService(
     (() => em) as unknown as () => EntityManager,
     { recordWithin: (_em: unknown, rows: Array<Record<string, unknown>>) => recorded.push(...rows) } as unknown as CartAuditService,
-    ...([{}, {}, {}, {}, {}] as unknown as [never, never, never, never, never]),
+    ...([{}, {}, {}, {}, {}, {}] as unknown as [never, never, never, never, never, never]),
   );
   const linePricing = {
     contextFor: async () => ({}),

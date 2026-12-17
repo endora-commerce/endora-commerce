@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AdminUserReadPort, OrganizationMergeRecord, OrganizationMergeView } from '@endora-commerce/contracts';
+import type { AdminUserReadPort, OrganizationMergeView, RecordMergeRecordView } from '@endora-commerce/contracts';
 import { Organization } from '../entities/organization.entity.js';
 
 /**
@@ -36,7 +36,7 @@ export async function adminDisplayNames(
  * shows the id.
  */
 export async function organizationMergeViews(
-  records: readonly OrganizationMergeRecord[],
+  records: readonly RecordMergeRecordView[],
   resolve: {
     readonly organizationNames: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>;
     readonly adminNames: (ids: readonly string[]) => Promise<ReadonlyMap<string, string>>;

@@ -49,7 +49,8 @@ function folders(em: ReturnType<typeof fakeEm>, hidden: readonly string[], regis
   return new FoldersService(() => em as unknown as EntityManager, registry, {
     hiddenAmong: async (ids) => new Set(ids.filter((id) => hidden.includes(id))),
     exclusionFor: async () => [...hidden],
-  });
+    // Every write is a Command (issue #2474): its body runs over the stubbed manager.
+  }, { run: async (command) => (await command.run({ em } as never)).result });
 }
 
 const row = (id: string): Row => ({ id, folderId: FOLDER, deletedAt: null });
