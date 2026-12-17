@@ -648,13 +648,22 @@ describe('213 — the chain in the admin history (FR-013, FR-014, FR-058; T012)'
     const later = event('note-added', { admin: ADMIN }, { note: 'later' });
     const entries = projectHistory([first, later], [], directory(), new Map(), {
       base: null,
-      derived: [{ quote: DERIVED, createdAt: new Date(first.createdAt.getTime() + 500), actorAdminUserId: ADMIN, actorCustomerAccountId: null }],
+      derived: [
+        {
+          quote: DERIVED,
+          createdAt: new Date(first.createdAt.getTime() + 500),
+          actorAdminUserId: ADMIN,
+          actorCustomerAccountId: null,
+          actorRoleLabel: 'Sales representative',
+        },
+      ],
       readable: new Map([[DERIVED.id, DERIVED]]),
       windowStart: null,
     });
     expect(entries.map((entry) => entry.kind)).toEqual(['created', 'derived_quote_created', 'note_added']);
     const projected = entries[1]!;
-    expect(projected).toMatchObject({ relatedQuote: DERIVED, actor: { kind: 'admin', adminUserId: ADMIN } });
+    // The role the creating administrator had, as every other admin entry names it (final review, note 10).
+    expect(projected.actor).toEqual(entries[0]!.actor);
     expect(projected.occurredAt).toBe(new Date(first.createdAt.getTime() + 500).toISOString());
     expect(quoteRequestHistoryEntrySchema.parse(projected)).toEqual(projected);
   });

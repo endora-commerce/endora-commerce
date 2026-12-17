@@ -99,6 +99,8 @@ export interface HistoryChainInput {
     readonly createdAt: Date;
     readonly actorAdminUserId: string | null;
     readonly actorCustomerAccountId: string | null;
+    /** The role the creator acted under, from the derived quote's creation event, as every admin entry shows. */
+    readonly actorRoleLabel?: string | null;
   }>;
   /** Every related quote the reader may open, by id. */
   readonly readable: ReadonlyMap<string, RelatedQuote>;
@@ -262,7 +264,7 @@ function mergeProjected(
           {
             actorAdminUserId: derived.actorAdminUserId,
             actorCustomerAccountId: derived.actorAdminUserId ? null : derived.actorCustomerAccountId,
-            actorRoleLabel: null,
+            actorRoleLabel: derived.actorRoleLabel ?? null,
           },
           directory,
         ),

@@ -58,6 +58,7 @@ import {
   type QuoteRequestOperator,
 } from '../commands/quote-request-admin-commands.js';
 import { QuoteRequest, type QuoteRequestStatus } from '../entities/quote-request.entity.js';
+import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { QuoteRequestNotification } from '../entities/quote-request-notification.entity.js';
 import type { AssigneeEligibility } from './assignee-eligibility.js';
@@ -673,11 +674,22 @@ export class RfqAdminService {
     // `specs/213-quote-base-document/` T012 (FR-013, FR-014) — the chain as this administrator may
     // see it: a related quote out of reach adds no entry and is named by no entry or payload.
     const chain = await readQuoteChainWith(em, this.adminReader(ctx), rfq, relatedQuoteIdsOf(events));
+    // The role each derived quote's creator acted under, from its creation event (one read for all).
+    const derivedCreations =
+      chain.derivedRows.length === 0
+        ? []
+        : await em.find(
+            QuoteRequestEvent,
+            { quoteRequestId: { $in: chain.derivedRows.map((row) => row.id) }, eventType: 'created' },
+            { fields: ['quoteRequestId', 'actorRoleLabel'] },
+          );
+    const derivedRoles = new Map(derivedCreations.map((event) => [event.quoteRequestId, event.actorRoleLabel ?? null]));
     const derived = chain.derivedRows.map((row) => ({
       quote: toRelatedQuote(row),
       createdAt: row.createdAt,
       actorAdminUserId: row.createdByAdminUserId ?? null,
       actorCustomerAccountId: row.createdByAdminUserId ? null : row.customerAccountId,
+      actorRoleLabel: derivedRoles.get(row.id) ?? null,
     }));
 
     const adminIds = unique([
