@@ -327,13 +327,13 @@ describe('quote_request.change_parties (contracts/admin-api.md §3)', () => {
  * notification; a set payer or a branch with no preset writes nothing.
  */
 describe('quote_request.fill_parties (T041)', () => {
-  function fillRig(options: { payer?: string | null; preset?: string | null } = {}) {
+  function fillRig(options: { payer?: string | null; preset?: string | null; status?: string } = {}) {
     const quote = Object.assign(new QuoteRequest(), {
       id: QUOTE,
       organizationId: BRANCH,
       customerAccountId: BRANCH_MEMBER,
       salesChannelId: CHANNEL,
-      status: 'Approved',
+      status: options.status ?? 'Approved',
       sharedWithCustomer: true,
       payerOrganizationId: options.payer === undefined ? null : options.payer,
       payerFixedAt: null,
@@ -396,6 +396,16 @@ describe('quote_request.fill_parties (T041)', () => {
     const outcome = await r.command.run(r.ctx);
     expect(outcome).toMatchObject({ result: { payerOrganizationId: null, skipped: 'branch_not_found' }, skipAudit: true });
     expect(r.deps.eventService.append).not.toHaveBeenCalled();
+  });
+
+  it('a Superseded quote keeps its empty payer: no entry, no version, no audit row (spec 213, FR-057)', async () => {
+    const r = fillRig({ status: 'Superseded' });
+    const outcome = await r.command.run(r.ctx);
+    expect(outcome).toMatchObject({ result: { payerOrganizationId: null, skipped: 'superseded' }, skipAudit: true });
+    expect(r.quote.payerOrganizationId).toBeNull();
+    expect(r.quote.version).toBe(5);
+    expect(r.deps.eventService.append).not.toHaveBeenCalled();
+    expect(r.em.execute).not.toHaveBeenCalled();
   });
 
   it('several payer links (no preset) leave the payer empty and write nothing', async () => {

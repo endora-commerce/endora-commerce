@@ -265,9 +265,11 @@ export type FillPartiesDeps = Pick<QuoteRequestAdminCommandDeps, 'eventService' 
 
 /**
  * Why a fill leaves a quote's payer as it is (checkpoint A review): a payer some other write set
- * meanwhile, a branch that no longer exists, or several payer links (no preset; the operator picks).
+ * meanwhile, a branch that no longer exists, several payer links (no preset; the operator picks),
+ * or a quote replaced by a newer one (`specs/213-quote-base-document/` FR-057: final, nothing more
+ * is written on it).
  */
-export type FillPartiesSkip = 'payer_set' | 'branch_not_found' | 'several_payer_links';
+export type FillPartiesSkip = 'payer_set' | 'branch_not_found' | 'several_payer_links' | 'superseded';
 
 /** What one fill did: the payer it set, or `null` and why it set none. */
 export interface FillPartiesResult {
@@ -304,6 +306,7 @@ export function makeFillQuoteRequestPartiesCommand(
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
       if (!quote) throw notFound();
+      if (quote.status === 'Superseded') return { result: nothing('superseded'), skipAudit: true };
       if ((quote.payerOrganizationId ?? null) !== null) return { result: nothing('payer_set'), skipAudit: true };
       const resolved = await deps.partyCandidates.resolve(quote.organizationId, quote.salesChannelId ?? null);
       if (resolved === null) return { result: nothing('branch_not_found'), skipAudit: true };

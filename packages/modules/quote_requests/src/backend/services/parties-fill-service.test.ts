@@ -15,6 +15,8 @@ const Q = (n: number) => ({
   businessId: `RFQ-${n}`,
   organizationId: `org-${n}`,
   salesChannelId: null,
+  // `specs/213-quote-base-document/` — the fourth quote was replaced by a newer one.
+  status: n === 4 ? 'Superseded' : 'Pending',
 });
 const QUOTES = [Q(1), Q(2), Q(3), Q(4)];
 
@@ -44,7 +46,7 @@ describe('PartiesFillService — failures and skip reasons (199 checkpoint A)', 
       ['RFQ-1', 'root', null],
       ['RFQ-2', null, 'several_payer_links'],
       ['RFQ-3', null, 'branch_not_found'],
-      ['RFQ-4', 'root', null],
+      ['RFQ-4', null, 'superseded'],
     ]);
     expect(report.failed).toEqual([]);
   });
