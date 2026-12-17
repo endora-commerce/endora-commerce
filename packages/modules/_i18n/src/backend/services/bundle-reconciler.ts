@@ -63,9 +63,9 @@ export interface I18nReconcileResult {
  * untouched, and its palette entries render raw keys.
  *
  * Where there **is** a caller, the answer is already the opposite one and stays
- * that way: `module:install` reconciles through
- * `orchestrator.ts`'s `i18nReconciler.install(...)`, outside this function,
- * where a `BundleLoadError` bubbles out and aborts the install transaction
+ * that way: `module:install` writes the bundles through this module's
+ * lifecycle participant (`manifest.ts`), outside this function, where a
+ * `BundleLoadError` bubbles out and aborts the install transaction
  * (FR-016). An operator installing a package with an unreadable bundle is told
  * at the moment they can still choose not to install it.
  *
