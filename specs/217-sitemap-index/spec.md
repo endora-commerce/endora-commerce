@@ -2,14 +2,17 @@
 
 **Feature Branch**: `feat/217-sitemap-index`
 **Created**: 2026-12-17
-**Status**: Draft — approved for design by the owner on 2026-12-17; owner questions recorded below
-with recommendations, and the design proceeds on the recommendations.
+**Status**: Draft — approved for design by the owner on 2026-12-17; **owner rulings OQ-1 – OQ-8
+recorded 2026-12-17** (§ *Owner rulings*), made on the owner's behalf: the owner asked for breaking
+changes to be made now, while adoption is low. The same rulings added the declared-registry and
+central-filter requirements (FR-028, FR-081, FR-082) and the off-state warnings (FR-073, FR-074).
 **Input**: GitHub issue #2667 ("Sitemap index per channel, split by type, without the 5 000-product
 cap"). Related: #2666 → `specs/213-url-redirects/` (redirect sources never in a sitemap),
 `specs/214-category-url-keys/` (category addresses per channel × language), #2680 (category
 visibility vs `sales_channel_categories`), #2689 (per-page robots `noindex`, future),
 `specs/215-product-reviews/` (no separate review URLs), `specs/216-seo-metadata-import-export/`
-(no sitemap effect), #2668 → spec 218 (filter-combination landing pages, future).
+(no sitemap effect), #2668 → spec 218 (filter-combination landing pages, future; contributes through
+the declared source registry of FR-081 without a change here).
 
 ## Context
 
@@ -104,6 +107,10 @@ the reason is removed.
    sitemap is generated, **Then** only the current effective address is listed (spec 214).
 9. **Given** the CMS page chosen as the home page, **When** the sitemap is generated, **Then** it is
    listed once, as the home address, never at its slug address.
+10. **Given** a module that contributes a new content type and does nothing about redirects, and a
+    public redirect rule over one of its live addresses, **When** the sitemap is generated, **Then**
+    that address is not listed — the redirect filter applies to every content type, not only to the
+    ones that existed when this feature shipped (FR-028).
 
 ---
 
@@ -131,8 +138,9 @@ and a product file during the rebuild.
    **Then** the answer says "temporarily unavailable, retry later" and a build starts; it is never
    an empty sitemap presented as complete.
 4. **Given** each URL entry, **Then** its last-modified time is the time the entity's own content
-   last changed, not the time of generation; an entry whose modification time is not known carries
-   none.
+   last changed, not the time of generation or of the request; an entry whose modification time is
+   not known carries none *(ruling OQ-5)*. **Given** a rebuild with no data change, **Then** no
+   entry's last-modified time moves.
 5. **Given** a change that is missed (for example a crash between a write and its notification),
    **Then** the sitemap is reconciled with the data within 6 hours regardless.
 
@@ -158,10 +166,14 @@ page head.
    its entries declare both language addresses (and `x-default` where the page head declares one),
    and the set equals the page head's alternates.
 2. **Given** a product live only in Polish, **Then** its entry declares no English alternate.
-3. **Given** a product with a main image, **Then** its entries name that image's public address
-   *(ruling OQ-4)*; a product without one names none.
+3. **Given** a product with a main image that an anonymous visitor can fetch, **Then** its entries
+   name that image's absolute public address *(ruling OQ-4)*; a product without a main image, or whose
+   main image is not publicly reachable, names none; no gallery image other than the main one is
+   ever named.
 4. **Given** two sales channels that sell the same product on different hosts, **Then** neither
    channel's sitemap declares the other channel's addresses as alternates.
+5. **Given** a product live in Polish and English, **Then** its two entries are in the same file of
+   the same type — no file is per language *(ruling OQ-1)*.
 
 ---
 
@@ -211,7 +223,10 @@ answering "not found" loses the merchant's Search Console history.
 3. **Given** a search engine that already knows `https://<host>/sitemap.xml`, **When** it fetches
    it after the upgrade, **Then** it receives the index (a valid sitemap index at the same address).
 4. **Given** an integration that fetches the backend's `GET /api/v1/catalog/sitemap.xml`, **Then**
-   it still answers `200` with a sitemap document for the request's channel *(ruling OQ-2)*.
+   it still answers `200` with a sitemap document for the request's channel — now the channel's
+   sitemap index without the storefront-pages file *(ruling OQ-2, breaking)*; **Given** a custom
+   storefront that proxied that address as a flat sitemap, **Then** the upgrade note tells it exactly
+   what to add so the files the index names resolve on its host.
 
 ---
 
@@ -223,6 +238,11 @@ answering "not found" loses the merchant's Search Console history.
    addresses answer "not found"), `robots.txt` names none, and the admin shows no sitemap surface
    *(ruling OQ-3)*; **Given** it is switched back on, **Then** the last built sitemap is served again
    and a rebuild is queued.
+5. **Given** an operator about to switch the SEO module off, **When** they read its description on
+   the platform modules screen (in English or Polish) or the module's documentation, **Then** they are
+   told that the sitemap and the `Sitemap:` line go with it, so search engines lose the shop's
+   sitemap-based discoverability — stated beside the existing warning that a `NOINDEX` channel becomes
+   indexable again.
 2. **Given** the Blog module is switched off, **Then** the index names no blog file from the next
    request on, and every other file is unchanged.
 3. **Given** the URL redirects module is switched off, **Then** the sitemap no longer omits any
@@ -280,8 +300,8 @@ answering "not found" loses the merchant's Search Console history.
 - **FR-013**: Every file MUST be served on the channel's own storefront host, at the root of that
   host, so every URL it lists is within the protocol's location rules.
 - **FR-014**: Each file's entry in the index MUST carry the time its content last changed.
-- **FR-015**: Files MUST NOT be split per language *(ruling OQ-1)*; an entity's language versions are
-  listed together.
+- **FR-015**: Files MUST NOT be split per language *(ruling OQ-1)*: a type is split only by count, and
+  an entity's language versions — with their `hreflang` alternates — are listed together, in one file.
 - **FR-016**: URL entries MUST NOT carry change-frequency or priority values *(ruling OQ-5)*.
 
 **What qualifies**
@@ -301,23 +321,36 @@ answering "not found" loses the merchant's Search Console history.
   addresses per language; tag pages and paginated listing pages are not listed *(ruling OQ-8)*.
 - **FR-024**: An address that a **public** URL redirect rule in force on the channel would redirect
   MUST NOT be listed; a live public page that is also a visitor-dependent rule's source MUST be listed
-  (spec 213 FR-038, ruling R2). No sitemap MAY reveal where a visitor-dependent rule sits.
+  (`specs/213-url-redirects/` FR-038, ruling R2). No sitemap MAY reveal where a visitor-dependent rule
+  sits.
 - **FR-025**: A channel closed to anonymous visitors, or whose default robots directive forbids
   indexing, MUST answer an index naming no file *(ruling OQ-7)*.
 - **FR-026**: The listing MUST be able to exclude an individual page marked "noindex" once per-page
   robots directives exist (#2689), without a change to the index, file or serving design.
 - **FR-027**: Every listed URL MUST be the page's canonical address on the channel's storefront host,
   under the language's path prefix (none for the unprefixed default language).
+- **FR-028**: The URL-source filters of `specs/213-url-redirects/` (no redirect source is listed;
+  only **public** rules are considered — FR-024), the channel gate (FR-025), the per-page indexability
+  step (FR-026) and de-duplication MUST be applied **centrally**, by the platform's sitemap pipeline,
+  to the entries of **every** content type, after the type's own answer and before rendering. No
+  content type applies them itself, none can bypass them, and a newly contributed type is filtered
+  with no code of its own.
 
 **Entry details**
 
-- **FR-030**: An entry's last-modified time MUST be the time the entity's own content last changed
-  as its owner records it; never the generation time. The storefront-pages file carries none.
+- **FR-030**: An entry's last-modified time MUST be the entity's real modification time as its owner
+  records it *(ruling OQ-5)*: never the generation time, the request time or any other "now", and
+  never substituted when unknown — an entry with no known time carries none. The storefront-pages file
+  carries none. A rebuild with no data change MUST NOT move any entry's time.
+- **FR-033**: Every content type MUST state where its entries' modification time comes from (for the
+  built-in types: products, categories, content pages, blog index, blog categories and blog posts),
+  and that source MUST be covered by a test of that type.
 - **FR-031**: Each entry of a page offered in more than one language on the channel MUST declare its
   language alternates — the same set, `x-default` included, that the page's head declares; alternates
   never cross sales channels.
-- **FR-032**: Each product entry MUST name the product's main public image, when it has one *(ruling
-  OQ-4)*; no other type carries image entries.
+- **FR-032**: Each product entry MUST name the product's **main** image only, as an **absolute** URL,
+  and only when that image is publicly reachable by an anonymous visitor *(ruling OQ-4)*; otherwise it
+  names none. No other gallery image is named, and no other built-in type carries image entries.
 
 **Freshness and generation**
 
@@ -344,8 +377,12 @@ answering "not found" loses the merchant's Search Console history.
 - **FR-053**: The backend's `GET /api/v1/catalog/sitemap.xml` MUST keep answering `200` for the
   request's channel, as the same index without the storefront-pages file, which only the storefront
   renders *(ruling OQ-2)*.
-- **FR-054**: The upgrade note MUST state the changed addresses' new meaning, what a custom
-  storefront must add to serve the files, and that resubmitting the sitemap is optional.
+- **FR-054**: The upgrade note MUST state the changed addresses' new meaning, that resubmitting the
+  sitemap is optional, and — marked **Breaking** — the custom-storefront case: a storefront that
+  proxied `GET /api/v1/catalog/sitemap.xml` as a flat sitemap now receives an index whose files live
+  at the root of its own host, and the note MUST say how to adapt (serve those file addresses by
+  proxying the backend's file route, or render the index itself from the backend's sitemap manifest)
+  *(ruling OQ-2)*.
 
 **Admin**
 
@@ -368,11 +405,26 @@ answering "not found" loses the merchant's Search Console history.
   index from the next request, without a rebuild of the other types.
 - **FR-072**: With the URL redirects module off, no address MAY be omitted on account of a redirect
   rule (FR-042 rebuilds).
+- **FR-073**: The SEO module's documentation, in English and Polish, MUST warn in its off-state
+  section, beside the existing warning that a `NOINDEX` channel becomes indexable again, that switching
+  the module off now also withdraws every channel's sitemap and `Sitemap:` line, which removes the
+  shop's sitemap-based discoverability *(ruling OQ-3)*.
+- **FR-074**: The SEO module's description on the platform modules screen (the activation control),
+  in English and Polish, MUST say the same: switching it off withdraws the sitemap and removes
+  discoverability *(ruling OQ-3)*.
 
 **Extensibility**
 
 - **FR-080**: A module that owns indexable pages MUST be able to contribute a content type to the
-  sitemap without a change to the SEO module beyond registering the events it announces changes with.
+  sitemap without **any** change to the SEO module, the shared sitemap contracts or the storefront.
+- **FR-081**: The content types of the sitemap MUST come from a **declared registry** to which each
+  owning module contributes its type — what it lists, and when its listing changed. There MUST be no
+  hand-kept list of types or of change announcements anywhere (not in the SEO module, the shared
+  contracts, the storefront or the admin); a contributed type appears in the index, is kept fresh, is
+  withheld while its module is off and is filtered (FR-028) with no edit outside its own module. Spec
+  218's landing pages and later types plug in this way.
+- **FR-082**: A contributed type's labels on the admin screen MAY be added later; until then the type
+  is shown by its code, and nothing else about it depends on a label.
 
 **Documentation**
 
@@ -388,8 +440,9 @@ answering "not found" loses the merchant's Search Console history.
   their count, its size, the time its content last changed, and the build it belongs to.
 - **Sitemap build state (per channel)**: which build is served, whether one is queued, running or
   failed, and when the last one completed.
-- **Sitemap source**: a module's description of one content type — how to enumerate its listable
-  pages on a channel and which change announcements affect it.
+- **Sitemap source**: a module's contribution of one content type to the declared registry — how to
+  enumerate its listable pages on a channel, and the notice it gives when what it lists has changed.
+  The registry is the only place types come from (FR-081).
 
 ## Success Criteria *(mandatory)*
 
@@ -433,39 +486,57 @@ answering "not found" loses the merchant's Search Console history.
 - Pinging search engines (the ping endpoints are retired by the major engines).
 - Fixing #2680 itself.
 
-## Questions for the owner
+## Owner rulings
 
-Each is decided on the recommendation and the dependent tasks are tagged `[OQ-n]`; an override
-changes only those tasks.
+Recorded 2026-12-17, made on the owner's behalf; the owner asked for breaking changes to be made now,
+while adoption is low. Each ruling keeps the alternatives that were considered. Tasks that implement a
+ruling keep their `[OQ-n]` tag in `tasks.md` for traceability; none is blocked.
 
-- **OQ-1 — Split files per language as well as per type?** Recommendation: **no**. Split by type and
-  chunk by count. Hreflang alternates work best when a page's language versions are listed together;
-  Search Console already reports per index file, and a per-language split multiplies files without a
-  crawling benefit. *Alternative*: `sitemap-products-pl-1.xml` etc., for per-language coverage
-  reports.
-- **OQ-2 — What does the backend's `GET /api/v1/catalog/sitemap.xml` answer?** Recommendation: **the
-  same index** the storefront serves for that channel (minus the storefront-pages file, which only the
-  storefront can render). A custom storefront that proxies it as a flat document must add the file
-  route (upgrade note, marked Breaking for custom storefronts). *Alternative*: keep it as a flat
-  document of the first 50 000 URLs — a second, capped implementation, which is what this feature
+- **OQ-1 — Split files per language as well as per type?** **Ruling: no** (as recommended). Split by
+  type and chunk by count; a page's language versions and their `hreflang` alternates are listed
+  together, in one file (FR-015). Hreflang alternates work best when a page's language versions are
+  listed together; Search Console already reports per index file, and a per-language split multiplies
+  files without a crawling benefit. *Alternative considered*: `sitemap-products-pl-1.xml` etc., for
+  per-language coverage reports.
+- **OQ-2 — What does the backend's `GET /api/v1/catalog/sitemap.xml` answer?** **Ruling: the same
+  index** the storefront serves for that channel, without the storefront-pages file, which only the
+  storefront can render (as recommended; FR-053). This is **breaking**: the upgrade note names the
+  custom-storefront proxy case and says how to adapt (FR-054). *Alternative considered*: keep it as a
+  flat document of the first 50 000 URLs — a second, capped implementation, which is what this feature
   removes.
-- **OQ-3 — With the SEO module off, is there any sitemap?** Recommendation: **no** — the addresses
-  answer "not found" and `robots.txt` names none (Principle XVII: the module that owns the sitemap is
-  off). Today the storefront's own sitemap survives SEO being off; the module description and upgrade
-  note say so. *Alternative*: the storefront keeps a fallback sitemap of its fixed pages only.
-- **OQ-4 — Image entries?** Recommendation: **the product's main image only**, on product entries
-  (the same image the product page offers to social previews). *Alternatives*: none at all; every
-  gallery image (costlier to read at 500 000 products, little added value).
-- **OQ-5 — Keep `<changefreq>` and `<priority>`?** Recommendation: **drop both**; the major engines
-  ignore them and they are invented values today. *Alternative*: keep the current fixed values.
-- **OQ-6 — Which categories are listed?** Recommendation: **members of the channel that the
-  storefront serves** (the intersection). It is today's backend rule plus reachability, it never lists
-  a page that does not open, and it stays right whichever way #2680 aligns the storefront.
-  *Alternative*: every category the storefront serves, as spec 214 OQ-2 lets the storefront do today
-  — would list categories the operator removed from the channel.
-- **OQ-7 — A channel whose default robots forbids indexing?** Recommendation: **an empty index and no
-  `Sitemap:` line**, like a closed channel. *Alternative*: list as normal and let the page directive
-  decide — a sitemap of pages that each say "do not index" is contradictory.
-- **OQ-8 — Which blog pages?** Recommendation: **the blog index, every blog category and every
-  published post** (today only the latest posts are listed); **not** tag pages or `?page=N` listing
-  pages. *Alternative*: include tag pages.
+- **OQ-3 — With the SEO module off, is there any sitemap?** **Ruling: no** (as recommended) — the
+  addresses answer "not found" and `robots.txt` names none (Principle XVII: the module that owns the
+  sitemap is off; FR-050, FR-070). Today the storefront's own sitemap survives SEO being off, so the
+  ruling adds two obligations: the module documentation warns, beside the existing `NOINDEX` warning,
+  that switching SEO off now also removes discoverability (FR-073, English and Polish), and the
+  module's description on the activation control says so (FR-074, English and Polish). *Alternative
+  considered*: the storefront keeps a fallback sitemap of its fixed pages only.
+- **OQ-4 — Image entries?** **Ruling: the product's main image only** (as recommended), with an
+  **absolute** URL, and only when the image is publicly reachable (FR-032). *Alternatives considered*:
+  none at all; every gallery image (costlier to read at 500 000 products, little added value).
+- **OQ-5 — Keep `<changefreq>` and `<priority>`?** **Ruling: drop both** (as recommended; FR-016); the
+  major engines ignore them and they are invented values today. **Keep `<lastmod>` and make it
+  truthful**: the entity's real modification time, never "now" (FR-030), with a stated data source and
+  a test for each content type (FR-033). *Alternative considered*: keep the current fixed values.
+- **OQ-6 — Which categories are listed?** **Ruling: the intersection** — members of the channel that
+  the storefront serves (FR-021). It is today's backend rule plus reachability, it never lists a page
+  that does not open, and it stays right whichever way #2680 aligns the storefront. *Alternative
+  considered*: every category the storefront serves, as `specs/214-category-url-keys/` OQ-2 lets the
+  storefront do today — would list categories the operator removed from the channel.
+- **OQ-7 — A channel whose default robots forbids indexing?** **Ruling: an empty index and no
+  `Sitemap:` line**, like a closed channel (FR-025, FR-050). *Alternative considered*: list as normal
+  and let the page directive decide — a sitemap of pages that each say "do not index" is contradictory.
+- **OQ-8 — Which blog pages?** **Ruling: the blog index, the blog categories and the published
+  posts**; **no** tag pages and **no** `?page=N` listing pages (FR-023). Today only the latest posts are
+  listed. *Alternative considered*: include tag pages.
+
+**Added with the rulings** (same date, same authority):
+
+- The sitemap's content types are a **declared registry**: a module contributes a source, and there is
+  no hand-kept list of types or change events anywhere, so spec 218's landing pages and later types plug
+  in without an edit to this feature's code (FR-080, FR-081, FR-082).
+- The URL-source filters of `specs/213-url-redirects/` (no redirect sources; public rules only) are
+  applied centrally to every source, never per source (FR-028).
+- The overlap with `specs/213-url-redirects/` tasks T060/T062 (both adapt the storefront's
+  `app/sitemap.ts`, which this feature deletes) is settled in `tasks.md` § *Coordination* and task
+  T055a; spec 213's files are not edited by this feature.

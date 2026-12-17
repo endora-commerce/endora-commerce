@@ -35,6 +35,11 @@
   on the storefront host and `GET /api/v1/catalog/sitemap.xml` on the backend are the addresses
   search engines and integrations already know (FR-052, FR-053), so they are requirements, not
   implementation choices. The file addresses, storage and generation mechanism are left to the plan.
-- The eight open choices are recorded under *Questions for the owner* with a recommendation each
-  (OQ-1 – OQ-8); the design proceeds on the recommendations and `tasks.md` tags the dependent tasks.
-- Validation passed on the first iteration.
+- The eight open choices OQ-1 – OQ-8 were ruled on 2026-12-17 (*Owner rulings*, made on the owner's
+  behalf; breaking changes accepted now, while adoption is low), each with the alternatives considered;
+  `tasks.md` keeps the `[OQ-n]` tags for traceability and no task is blocked.
+- Requirements added with the rulings — FR-028 (spec 213's URL-source filters applied centrally to
+  every source), FR-033 (a `lastmod` source and test per type), FR-073 / FR-074 (off-state warnings in
+  the docs and the activation description, English and Polish), FR-081 / FR-082 (declared source
+  registry, no hand-kept list) — each traces to a test task in `tasks.md` § *Traceability*.
+- Validation passed on the first iteration; re-validated after the rulings (2026-12-17).

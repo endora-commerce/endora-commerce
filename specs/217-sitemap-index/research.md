@@ -3,7 +3,11 @@
 Feature: `specs/217-sitemap-index/` · Issue #2667 · Measured against `origin/master` `38f7e4541a`.
 
 Every decision is written as **Decision → Rationale → Alternatives rejected**. Rulings OQ-1 – OQ-8
-are the owner questions of `spec.md`, decided on the recommendation.
+are the owner rulings recorded on 2026-12-17 (`spec.md` § *Owner rulings*, made on the owner's behalf;
+the owner asked for breaking changes now, while adoption is low). OQ-1 – OQ-5, OQ-7 and OQ-8 confirm
+the recommendations; OQ-6 rules the intersection; OQ-3, OQ-4 and OQ-5 add obligations folded in
+below (R-7, R-9, R-11). The same rulings tightened R-4 – R-6 (declared registry, central filters) and
+settled the overlap with `specs/213-url-redirects/` (R-18).
 
 ## What exists (read before deciding)
 
@@ -135,36 +139,70 @@ multi-hundred-megabyte transaction.
 - A part that grows past 2× the target, or a type whose parts fall below a quarter of the target on
   average, enqueues `build-channel` (re-pack) instead of splitting in place.
 - Channel-wide changes (FR-042) enqueue `build-channel` directly.
-- Events → marks, through the source registry (R-5): seo subscribes statically, in `backend.ts`, to
-  the published list `SITEMAP_SOURCE_CHANGE_EVENTS`; on each event it asks every **present** source
-  `dirtyFrom(event, payload)` → `{ salesChannelIds: string[] | null, entityIds: string[] | null } |
-  null`. `null` channel ids = every channel; `null` entity ids = the whole type.
-- Channel-wide events handled by seo itself: `sales_channels.identity_changed`,
-  `sales_channels.lifecycle_changed`, `settings.value_changed` for `sales_channels.storefront_url` and
-  `seo.default_robots`, `module.activation.changed` (any contributor or `url_redirects`), and 213's
-  `url_redirects.rules.changed.v1` / `url_redirects.map.compiled.v1`.
+- Events → marks, **reported by the contributor** through the source it registered (R-5): each
+  source is built around `createSitemapChangeRelay()`; the registry calls `source.connect(notify)` once
+  when it accepts the source; the contributor's own `ctx.subscribe` handlers — registered statically in
+  its own composition, on the events it already observes — call `notify({ salesChannelIds, entityIds })`
+  after a change. `null` channel ids = every channel; `null` entity ids = the whole type. `seo`'s
+  `notify` is a no-op while `seo` is not effectively present, never throws into the contributor's
+  subscriber, and otherwise writes the marks below. No list of event names exists anywhere (FR-081).
+- Channel-wide events handled by seo itself (these are crawler-policy inputs `seo` owns, not sources):
+  `sales_channels.identity_changed`, `sales_channels.lifecycle_changed`, `settings.value_changed` for
+  `sales_channels.storefront_url` and `seo.default_robots`, `module.activation.changed` for
+  `url_redirects` or for any module that **has registered a source** (the set is derived from the
+  registry at the time of the event, never written down), and 213's `url_redirects.rules.changed.v1` /
+  `url_redirects.map.compiled.v1`.
 - Redis is not durable and the in-process EventBus is not either; the 6-hour reconcile is the bound.
 
 **Rationale**: a large shop's ERP sync emits `product.updated.v1` continuously; re-rendering a
-10 000-URL part costs seconds, a full build minutes. Static subscription keeps `check:subscribe-seam`
-and the composition simple; a future source adds its event names to one published constant.
+10 000-URL part costs seconds, a full build minutes. The owner knows which of its writes change its
+pages (the product source already owns the field filter that used to be `seo`'s
+`SITEMAP_PRODUCT_FIELDS`). Subscriptions stay static and inside each module's own seam, so
+`check:subscribe-seam` holds without a ledger entry; the contributor's subscriber is gated on the
+contributor's presence, which is the right gate (an absent contributor's type is withheld anyway). A
+new type — spec 218's `landing` — brings its own subscriptions with its source and edits nothing in
+`seo` or the contracts.
 
 **Alternatives rejected**:
 - *`markAllStale()` on every change* (today): every product edit invalidates every channel.
-- *Dynamic subscription from the registered sources at boot*: depends on boot-hook ordering between
-  contributors and seo, and a registration outside `backend.ts` is what `check:subscribe-seam` exists
-  to refuse.
+- *A published constant of change events that `seo` subscribes to statically, plus a `dirtyFrom`
+  member per source* (this feature's first draft): a hand-kept list — spec 218 would have to edit this
+  feature's contract to be kept fresh, which the owner's rulings forbid (FR-081).
+- *Dynamic subscription by `seo` to the names the registered sources declare*: depends on boot-hook
+  ordering between contributors and seo, and a subscription made outside the module's composition is
+  what `check:subscribe-seam` exists to refuse.
+- *Event names declared in the contributor's manifest and read by `seo` at composition*: the platform
+  offers a module no read of other modules' manifests at registration; adding one is a kernel change
+  for a problem the relay solves inside the contribution.
 - *Contributors call a seo port on every write*: a cross-module call in every write path of three
-  modules, each a `degrades-without` edge.
+  modules, each a `degrades-without` edge. The relay is called from after-commit subscribers, not from
+  write paths, and needs no edge because it travels inside the contribution.
 - *Chunk by `updatedAt`*: every edit moves an entity between files.
 
-## R-5 — Sources are owned by the modules that own the pages: `seoSitemapSourceRegistry`
+## R-5 — Sources are owned by the modules that own the pages: a declared registry, `seoSitemapSourceRegistry`
 
 **Decision**: `seo` owns a contribution registry, `seoSitemapSourceRegistry` (container name, interface
 `SitemapSource` in `packages/contracts/src/seo-sitemap.ts`). Contributors push one source per type
 from a contribution-only boot hook and declare `nonBindingDependencies: [{ moduleId: 'seo', name:
 'seoSitemapSourceRegistry', kind: 'contributes-to', … }]`. The registry enumerates only sources whose
-contributing module is effectively present. Contributions:
+contributing module is effectively present.
+
+**The registry is the only declaration of what the sitemap holds** (owner ruling, 2026-12-17; FR-080,
+FR-081). Checked against the first draft of `contracts/sitemap-sources.md`, the registry met the
+requirement for *enumeration* but not for *freshness* and *presentation*: three hand-kept lists
+remained, and each is removed —
+
+| Hand-kept list in the first draft | Replaced by |
+| --- | --- |
+| `SITEMAP_SOURCE_CHANGE_EVENTS` in the contracts (spec 218 "appends") and `dirtyFrom` checked against it | the contributor reports its own changes through `connect(notify)` (R-4) |
+| index order "products, categories, cms, blog, then others" | alphabetical by type code, then part |
+| `image:` namespace "only in `products` files" | declared when an entry of the file carries an image |
+| `module.activation.changed` "for a contributor" | the contributor set derived from the registry |
+
+The admin card's `defineEnumLabels` map stays, as **copy** owned by the screen
+(`specs/conventions/module-i18n.md`: "a screen showing another module's records still owns the
+copy"); an unlabelled type is shown by its code (FR-082), so the map gates nothing. No build, serve,
+filter or admin code path branches on a type code; T007a holds that structurally. Contributions:
 
 | Contributor | Type | Built over |
 | --- | --- | --- |
@@ -174,16 +212,19 @@ contributing module is effectively present. Contributions:
 | `blog` | `blog` | blog index, categories and published posts of the channel, per language, under the channel's blog prefix (`blogPath`); only where the channel has blog routing (ruling OQ-8) |
 
 `seo` keeps: the channel scope (origin, languages, prefixes), the channel-level gates (closed,
-`noindex`), the redirect filter, the noindex hook, chunking, rendering, storage, serving.
+`noindex`), the redirect filter, the noindex hook, de-duplication, chunking, rendering, storage,
+serving — all applied to every registered source alike (R-6, FR-028).
 
 `catalog` (non-deactivatable) and `cms` stay in `seo`'s `dependencies` (the meta-tag resolver still
 binds them); `blog` gains no edge in either direction except `contributes-to`.
 
 **Rationale**: Principle I — the module that serves a page decides whether an anonymous visitor may
 open it. The category source can call spec 214's catalog-internal functions directly, which `seo`
-cannot. The registry gives FR-071 (a switched-off contributor's type disappears at once) and FR-080
-(spec 218 contributes `landing`) without a change in `seo`. Spec 213's `urlAddressSourceRegistry` is
-the precedent for the shape.
+cannot. The registry gives FR-071 (a switched-off contributor's type disappears at once) and FR-080 /
+FR-081 (spec 218 contributes `landing`, with its own change reporting, without a change in `seo`, the
+contracts, the storefront or the admin). Spec 213's `urlAddressSourceRegistry` is the precedent for the
+shape; it keeps a per-source `changeEvents` list that its owner subscribes to, which this feature does
+not copy for the reason in R-4.
 
 **Alternatives rejected**:
 - *Keep every read in `seo` through ports* (today): `seo` re-implements reachability for each type
@@ -192,9 +233,13 @@ the precedent for the shape.
 - *Reuse 213's `urlAddressSourceRegistry`*: owned by `url_redirects`, which is optional; `seo` would
   depend on it to list anything.
 
-## R-6 — What qualifies (the filter pipeline)
+## R-6 — What qualifies (the filter pipeline), applied centrally to every source
 
-**Decision**: a URL is listed iff all hold, applied in this order per rendered part:
+**Decision**: a URL is listed iff all hold, applied in this order per rendered part. Step 1 is the
+source's; **steps 2 – 5 are the pipeline's and run over every registered source's entries, with no
+per-type branch** (owner ruling 2026-12-17, FR-028): a source never filters redirects, never consults
+the channel's robots default and cannot opt out. Held by T019a with a fixture source that does
+nothing about redirects.
 1. **Source** — the owner's reachability for an anonymous visitor on the channel, now (FR-020 –
    FR-023; R-5 table). Products: exactly today's predicate (member, not archived/deleted, on in the
    language, inside the window, anonymous audience). Product visibility rules (spec 202) act through
@@ -215,16 +260,31 @@ the precedent for the shape.
 redirect filter as a step of the rewrite").
 
 **Alternatives rejected**: filtering by membership only for categories (lists inactive subtrees);
-every category the storefront serves without membership (OQ-6 alternative).
+every category the storefront serves without membership (OQ-6 alternative); *the redirect filter
+applied by each source* (213's storefront draft, T060/T062, filtered inside the one walker it had):
+every new type would have to remember it, and a type that forgets lists redirected addresses — the
+failure FR-028 exists to make impossible.
 
-## R-7 — `lastmod`
+## R-7 — `lastmod` (ruling OQ-5: kept, and truthful)
 
-**Decision**: entry `lastmod` = what the source returns as the entity's content modification time:
-products `max(product.updatedAt, the channel / channel × language scope rows' updatedAt where those
-rows carry one)`; categories `updatedAt` (including a key write, which 214 makes a category write);
-CMS `publishedAt ?? updatedAt` of the language's content; blog posts `updatedAt ?? publishedAt`,
-categories `updatedAt`, blog index = newest listed post's time. Never generation time; absent when
-unknown (the storefront file carries none). SEO metadata overrides and reviews do **not** move it
+**Decision**: entry `lastmod` = what the source returns as the entity's real modification time, from
+columns the owners already record (no new column; verified on the entities named):
+
+| Type | Data source |
+| --- | --- |
+| products | per language: max of `products.updated_at` (`Product.updatedAt`, `onUpdate`), the channel's `product_channel_scopes.updated_at`, the (channel, language) `product_channel_language_scopes.updated_at`, the effective `product_url_keys.updated_at` |
+| categories | `categories.updated_at`; with spec 214, max with the category's URL-key rows unless 214 makes every key write a category write |
+| cms | max of `cms_pages.updated_at` and `published_at` when ≤ now — the page has one time for every language (`translations` is JSON on the row) |
+| blog posts | max of `blog_posts.updated_at` and `published_at` when ≤ now (a scheduled post appears at `published_at` without a write) |
+| blog categories | `blog_categories.updated_at` |
+| blog index | the newest `lastModified` among the posts it lists; none when it lists none |
+| storefront pages | none |
+
+The first draft's `publishedAt ?? updatedAt` for CMS was wrong: an edit after publication would have
+kept the publication time. Never generation or request time; absent when unknown. A rebuild over
+unchanged data moves no entry's time (held by T017 with a frozen clock). A write that changes a page
+without moving any of these columns is a timestamp gap recorded in the PR and fixed in the owner,
+never papered over with "now". SEO metadata overrides and reviews do **not** move it
 (spec 216 R-12 "no sitemap effect"; spec 215 has no separate review URLs). File `lastmod` in the index
 = `content_changed_at`, moved only when the rendered bytes change.
 
@@ -232,7 +292,10 @@ unknown (the storefront file carries none). SEO metadata overrides and reviews d
 current storefront stamps "now" on almost everything.
 
 **Alternatives rejected**: file `lastmod` = max entry `lastmod` (misses removals); including SEO
-override and review times (contradicts 216; reviews are not a page of their own).
+override and review times (contradicts 216; reviews are not a page of their own); dropping `lastmod`
+with `changefreq` and `priority` (OQ-5 considered it: engines use an accurate `lastmod`, unlike the
+other two); stamping "now" where a time is missing (what today's storefront does, and why engines
+learn to ignore a site's `lastmod`).
 
 ## R-8 — Language alternates
 
@@ -253,10 +316,17 @@ exist; out of scope); alternates only in page heads (works, but the issue asks f
 
 ## R-9 — Images (ruling OQ-4)
 
-**Decision**: product entries carry one `<image:image><image:loc>` with the product's main image's
-public URL (the image the product page uses for its social preview when no override is set), absent
-when the product has none. No other type carries images. Only `image:loc` (the other image tags are
-deprecated by Google).
+**Decision**: product entries carry one `<image:image><image:loc>` with the product's **main** image
+(the image the product page uses for its social preview when no override is set), as an **absolute**
+URL, and only when that image is **publicly reachable** — served from a public delivery address an
+anonymous visitor can fetch, not a private or signed asset; otherwise none. No other gallery image and
+no other built-in type carries images. Only `image:loc` (the other image tags are deprecated by
+Google). The source produces the absolute URL with the same public-asset URL builder the product
+page's social preview uses, so the two cannot disagree; the renderer drops (and logs) any image value
+that is not an absolute `http(s)` URL rather than completing it.
+
+**Alternatives rejected** (OQ-4): no images at all; every gallery image (costlier to read at 500 000
+products, little added value); relative image paths (invalid in `image:loc`).
 
 ## R-10 — `robots.txt` and `llms.txt` per channel host
 
@@ -290,6 +360,14 @@ disagree).
   formerly omitted addresses return within 2 minutes (FR-072; 213: "the sitemaps MUST be as before").
 - `catalog` is non-deactivatable.
 
+- **Warnings** (ruling OQ-3): switching `seo` off now removes the shop's sitemap-based
+  discoverability, which it did not before. The module description the platform modules screen shows
+  beside the switch (`SEO/src/manifest.ts` `description` and `module.description` in
+  `SEO/i18n/{en,pl}.json`, rendered through `packages/platform/src/lifecycle/module-text.ts`) and the
+  documentation's *When the module is switched off* section (`SEO/docs/seo.md` and its Polish copy),
+  beside the existing "a channel set to `NOINDEX` becomes indexable again" warning, both say so
+  (FR-073, FR-074).
+
 **Alternatives rejected**: a storefront fallback sitemap while `seo` is off (OQ-3 alternative).
 
 ## R-12 — Performance at 500 000 products
@@ -311,10 +389,14 @@ paging of the bridge.
 - `https://<host>/sitemap.xml` keeps its address and becomes the index (valid at the same URL; search
   engines accept an index where a urlset was). No new address replaces an old one, so no redirect is
   needed. Resubmitting in Search Console is optional.
-- `GET /api/v1/catalog/sitemap.xml` answers the backend index for the request's channel (ruling OQ-2);
-  its children are absolute storefront URLs. A custom storefront that proxied it must add the file
-  route (`GET /api/v1/storefront/seo/sitemap/files/:name`) and the root-level rewrite; the upgrade note
-  is marked **Breaking** for custom storefronts and gives the code.
+- `GET /api/v1/catalog/sitemap.xml` answers the backend index for the request's channel, without
+  `sitemap-pages.xml` (ruling OQ-2, **breaking**; the owner asked for breaking changes now, while
+  adoption is low); its children are absolute storefront URLs. A custom storefront that proxied it as
+  a flat sitemap must also serve the files at its host root — by proxying the file route
+  (`GET /api/v1/storefront/seo/sitemap/files/:name`) behind a root-level rewrite, or by rendering the
+  index from `GET /api/v1/storefront/seo/sitemap` as the reference storefront does. The upgrade note is
+  marked **Breaking** for custom storefronts, names this proxy case and gives the code for both
+  (`contracts/storefront-sitemap-api.md` §3).
 - `sitemap_cache` is dropped by a `seo` migration (derived data; the first build replaces it).
 - Admin `POST …/regenerate` changes from synchronous to `202` + state; `GET …/xml` keeps answering the
   index and gains `?file=`. Admin routes are not a published contract for overlays, but the change is
@@ -369,3 +451,27 @@ operator's prefix). Its test and, if the tree's file count moved it out of band,
 XML is rendered by string templates with the existing escaping (as today); BullMQ, ioredis and
 MikroORM are in the stack. No setting is added: the part size is a constant, the image choice is
 ruling OQ-4, and the freshness bounds are requirements.
+
+## R-18 — The overlap with `specs/213-url-redirects/` tasks T060 / T062
+
+**Fact**: 213's T060 (failing `SF/test/seo/sitemap-redirects.test.ts`) and T062 (implement the filter
+in `SF/app/sitemap.ts`) adapt the storefront's own sitemap walker so it drops URLs matched by the
+**public** redirect map. This feature's PR-4 deletes `storefront/app/sitemap.ts` (R-1), which voids
+both tasks.
+
+**Decision**: the behaviour those tasks protect — redirect sources excluded, public rules only, a lazy
+rule's live source kept (213 ruling R2) — is carried by this feature's central filter (R-6 step 2,
+FR-028), applied to every source, and SC-006 parity then holds by construction. When 217's PR-4 is
+implemented (task T055a):
+- **if 213's T060/T062 have landed**, their behaviour is already carried by the central filter (T019,
+  T019a); `storefront/app/sitemap.ts` and `storefront/test/seo/sitemap-redirects.test.ts` are deleted
+  with the rest of the walker, and each still-meaningful assertion of T060 (public rules only; lazy
+  source kept; no map ⇒ nothing omitted) is checked to exist in T019 / T019a before the deletion;
+- **if they have not landed**, they are dropped: 213's storefront filter is never written, and the
+  PR description says so for 213's tracking.
+
+This feature does not edit 213's files; recording the outcome in 213's `tasks.md` is 213's to do.
+
+**Alternatives rejected**: implementing 213's T062 in the storefront first and deleting it in PR-4 (work
+written to be thrown away); keeping a storefront filter as a second line of defence (two filters that
+can disagree — exactly the parity defect SC-006 removes).

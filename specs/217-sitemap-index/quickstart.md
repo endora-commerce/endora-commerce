@@ -9,7 +9,8 @@ the demo catalogue.
    `sitemap-blog-1.xml` on the channel's storefront origin. Right after `setup` it may answer `503`
    with `Retry-After` until the first build finishes (watch the worker log).
 2. **Files** — fetch each `<loc>`; every file is a `<urlset>` with ≤ 10 000 `<url>`; product entries
-   carry `xhtml:link` for `pl` and `en` and one `image:loc`; no `changefreq`/`priority`.
+   carry `xhtml:link` for `pl` and `en` (in the same file) and at most one absolute `image:loc`; no
+   `changefreq`/`priority`; every `lastmod` is an entity's modification time, none is "now".
 3. **Parity** — `curl -s -H 'x-sales-channel: pl_retail' http://localhost:4000/api/v1/catalog/sitemap.xml`
    names the same entity files (without `sitemap-pages.xml`).
 4. **No cap** — `pnpm --filter backend exec vitest run test/perf/seo/sitemap-500k.test.ts` (needs
@@ -24,5 +25,6 @@ the demo catalogue.
 8. **Admin** — SEO screen → Sitemap card: state `built`, expand the row, preview a product file, press
    Rebuild and watch `queued → building → built`.
 9. **Off-state** — switch Blog off on `/platform/modules`: the next index has no blog file. Switch SEO
-   off: `/sitemap.xml` answers `404`, `robots.txt` names no sitemap, the card disappears. Switch it on:
-   the index is served again and a build is queued.
+   off: `/sitemap.xml` answers `404`, `robots.txt` names no sitemap, the card disappears — and the
+   module's description on `/platform/modules` (English and Polish) said so before you switched it.
+   Switch it on: the index is served again and a build is queued.

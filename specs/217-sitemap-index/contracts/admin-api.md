@@ -53,6 +53,8 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
 - Polls `GET …/status` every 5 s while a row is `queued` or `building`; stops on unmount.
 - States: loading skeleton, empty (no active channel), error with retry, per-row busy.
 - Every string under `seo.sitemap.*` in `packages/modules/seo/i18n/{en,pl}.json`; type labels through
-  `defineEnumLabels` (`products`, `categories`, `cms`, `blog`, unknown type ⇒ the raw type).
+  `defineEnumLabels` (`products`, `categories`, `cms`, `blog`). This map is copy, not a list of types
+  (FR-082): an unlabelled type — spec 218's `landing` before `seo` adds its label — is shown by its
+  code, and nothing else on the card depends on the map. The `type` is typed `string`, not a union.
 - Palette: `open-seo` keywords gain `sitemap index`, its `keywordsKey` bundle gains the Polish
   keywords.

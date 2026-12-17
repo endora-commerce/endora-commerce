@@ -43,7 +43,7 @@ One row per file of a generation.
 | `id` | uuid PK | |
 | `sales_channel_id` | uuid NOT NULL FK → `sitemap_channel_state(sales_channel_id)` ON DELETE CASCADE | |
 | `generation` | integer NOT NULL | |
-| `type` | varchar(24) NOT NULL | `^[a-z][a-z0-9]{1,23}$`; never `pages` (storefront-only) |
+| `type` | varchar(24) NOT NULL | `^[a-z][a-z0-9]{1,23}$`; never `pages` (storefront-only); no enumerated `CHECK` — the registry decides which types exist (FR-081) |
 | `part` | integer NOT NULL | ≥ 1 |
 | `first_key` | text NOT NULL | inclusive lower bound of the entity ids in the part; `''` for part 1 |
 | `url_count` | integer NOT NULL | ≤ 50 000 (`CHECK`) |
@@ -70,10 +70,20 @@ before the write; the `CHECK`s are the backstop.
 
 ## Contract types (`packages/contracts/src/seo-sitemap.ts`)
 
-`SitemapSource`, `SitemapSourceChannel`, `SitemapEntity`, `SitemapEntry`, `SitemapDirtyMark`,
-`SITEMAP_SOURCE_CHANGE_EVENTS`, `SITEMAP_TYPE_RE`, `SITEMAP_FILE_NAME_RE`, the public and admin Zod
-schemas, `renderSitemapIndex` — see `contracts/sitemap-sources.md` and
-`contracts/storefront-sitemap-api.md`.
+`SitemapSource`, `SitemapSourceChannel`, `SitemapEntity`, `SitemapEntry`, `SitemapChange`,
+`SitemapChangeNotify`, `createSitemapChangeRelay`, `SITEMAP_TYPE_RE`, `SITEMAP_FILE_NAME_RE`, the public
+and admin Zod schemas, `renderSitemapIndex` — see `contracts/sitemap-sources.md` and
+`contracts/storefront-sitemap-api.md`. The contracts hold **no** list of sitemap types and **no** list
+of change events (FR-081): `type` is a validated string, not a union.
+
+## Where `lastmod` comes from (ruling OQ-5, FR-033)
+
+No column is added: every built-in type's modification time is already recorded by its owner. The
+per-type data source is `contracts/sitemap-sources.md` §2 (`products`, `product_channel_scopes`,
+`product_channel_language_scopes`, `product_url_keys`, `categories`, `cms_pages`, `blog_posts`,
+`blog_categories` — each `updated_at`, plus `published_at` where a publication makes the page
+appear). `sitemap_file.content_changed_at` is the file-level time in the index and moves only when the
+rendered bytes change.
 
 ## Changes to other modules' data
 

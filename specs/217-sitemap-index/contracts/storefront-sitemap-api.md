@@ -30,7 +30,7 @@ export const sitemapManifestSchema = z.object({
 ```
 
 Files are those of the served generation whose type's source is present now (FR-071), ordered by
-type (products, categories, cms, blog, then others alphabetically) and part. `seo` off ⇒ `503
+type code alphabetically, then part — no list of types decides the order (FR-081). `seo` off ⇒ `503
 MODULE_DISABLED` (gate).
 
 ## 2. Backend — `GET /api/v1/storefront/seo/sitemap/files/:name` (new)
@@ -40,12 +40,18 @@ MODULE_DISABLED` (gate).
 <content_changed_at>`, `Cache-Control: public, max-age=3600`; `If-None-Match` ⇒ `304`. A name not in
 the served generation, or of an absent source ⇒ `404`. Never generates.
 
-## 3. Backend — `GET /api/v1/catalog/sitemap.xml` (existing, meaning changed — ruling OQ-2)
+## 3. Backend — `GET /api/v1/catalog/sitemap.xml` (existing, meaning changed — ruling OQ-2, **breaking**)
 
 `200` `<sitemapindex>` of §1's files (`renderSitemapIndex`); `none` ⇒ an empty `<sitemapindex/>`;
 `pending` ⇒ `503`, `Retry-After: 120`, `Cache-Control: no-store`. With no queue in the composition the
 `pending` case builds inline and answers the index (tests, single-process dev). Deprecated in favour
 of §1 (doc comment and changeset); not removed.
+
+**Breaking for a custom storefront that proxied this address as a flat sitemap** (ruling OQ-2): the
+`<loc>`s are now the channel's file addresses on its storefront host (`<origin>/sitemap-<type>-<n>.xml`).
+The upgrade note gives the two ways to adapt: (a) keep proxying this address as `/sitemap.xml` **and**
+serve `/sitemap-<type>-<n>.xml` at the host root by proxying §2 (the §5 rewrite and route handler,
+given as code); or (b) render the index from §1 and proxy §2, as the reference storefront does.
 
 ## 4. Backend — crawler files (existing, additive)
 
@@ -95,8 +101,12 @@ File:
 </urlset>
 ```
 
-- `xhtml:link` only when the entity has ≥ 2 entries; `hreflang="x-default"` only when the source
-  gave `xDefaultPath`. `image:` namespace declared only in `products` files.
+- All of an entity's language versions are in the same file (ruling OQ-1). `xhtml:link` only when
+  the entity has ≥ 2 entries after the central filters; `hreflang="x-default"` only when the source
+  gave `xDefaultPath`. The `image:` namespace is declared in a file exactly when one of its entries
+  carries an image — decided from the entries, never from the type name; among the built-in types only
+  `products` supplies images (ruling OQ-4: the main image, absolute, publicly reachable).
 - Every `loc`/`href` is the percent-encoded path joined to `origin`, then XML-escaped.
-- `lastmod` in W3C datetime, seconds precision, UTC.
+- `lastmod` in W3C datetime, seconds precision, UTC — the entry's `lastModified` exactly; absent when
+  it is `null`; never the build or request time (ruling OQ-5).
 - No `<changefreq>`, no `<priority>` (ruling OQ-5).
