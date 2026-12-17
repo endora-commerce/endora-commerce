@@ -945,15 +945,44 @@ function matchPattern(pattern: string, path: NormalizedPath): string[] | null {
       if (folded !== part) return null;
       continue;
     }
-    const before = part.slice(0, star);
-    const after = part.slice(star + 1);
-    if (folded.length < before.length + after.length || !folded.startsWith(before) || !folded.endsWith(after)) return null;
-    // The capture keeps the visitor's spelling, unless case folding changed the segment's length.
-    const source = preserved.length === folded.length ? preserved : folded;
-    captures.push(source.slice(before.length, source.length - after.length));
+    const capture = captureSegment(part.slice(0, star), part.slice(star + 1), folded, preserved);
+    if (capture === null) return null;
+    captures.push(capture);
   }
   if (doubleStar) captures.push(path.preserved.slice(fixed).join('/'));
   return captures;
+}
+
+/**
+ * One `*` of a pattern segment: `before` and `after` are its literal neighbours. Compared on the
+ * decoded text, so a literal never matches half of a percent-escape; the capture holds at least one
+ * character (review nit) and is cut at code-point boundaries of the visitor's spelling — mapped
+ * through each code point's own case folding — or, where that mapping does not reproduce the
+ * folded segment, of the folded spelling. It is never cut inside a percent-escape.
+ */
+function captureSegment(before: string, after: string, folded: string, preserved: string): string | null {
+  const foldedText = percentDecode(folded);
+  const beforeText = percentDecode(before);
+  const afterText = percentDecode(after);
+  if (foldedText === null || beforeText === null || afterText === null) return null;
+  const end = foldedText.length - afterText.length;
+  if (end - beforeText.length < 1 || !foldedText.startsWith(beforeText) || !foldedText.endsWith(afterText)) return null;
+  const preservedText = percentDecode(preserved);
+  if (preservedText !== null) {
+    let mapped = '';
+    let from = -1;
+    let to = -1;
+    let index = 0;
+    if (beforeText.length === 0) from = 0;
+    for (const cp of preservedText) {
+      mapped += folded === preserved ? cp : cp.toLowerCase();
+      index += cp.length;
+      if (mapped.length === beforeText.length && from < 0) from = index;
+      if (mapped.length === end && to < 0) to = index;
+    }
+    if (mapped === foldedText && from >= 0 && to > from) return percentEncodeSegment(preservedText.slice(from, to));
+  }
+  return percentEncodeSegment(foldedText.slice(beforeText.length, end));
 }
 
 function decide(map: CompiledRedirectMap, request: RedirectRequest, winner: Candidate): RedirectDecision | null {
@@ -1048,6 +1077,8 @@ export interface TrailingSlashRedirect {
  */
 export function trailingSlashRedirect(pathname: string, search: string): TrailingSlashRedirect | null {
   if (pathname.length < 2 || !pathname.endsWith('/')) return null;
+  // A location starting `//` or `/\\` is protocol-relative to a browser (review): never answered here.
+  if (pathname.startsWith('//') || pathname.startsWith('/\\')) return null;
   const location = `${pathname.slice(0, -1)}${search}`;
   return { status: 308, location, refresh: `0;url=${location}` };
 }
