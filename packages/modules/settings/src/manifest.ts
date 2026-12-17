@@ -397,7 +397,9 @@ export const manifest = defineModuleManifest({
   docs: { dir: 'docs' },
   permissions: [
     { code: 'settings:read', label: 'View settings' },
-    { code: 'settings:write', label: 'Edit settings' },
+    // Issue #177 (advisory, D-175) — an asset-valued setting (`*_asset_id`)
+    // is chosen with the assets library picker.
+    { code: 'settings:write', label: 'Edit settings', requires: ['assets.read'] },
   ],
   actions: [
     {

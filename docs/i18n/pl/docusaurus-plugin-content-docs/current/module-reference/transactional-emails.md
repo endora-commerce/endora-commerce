@@ -40,7 +40,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
 | `transactional_emails:read` | View transactional emails | — |
-| `transactional_emails:write` | Manage transactional emails, blocks, templates, and branding | — |
+| `transactional_emails:write` | Manage transactional emails, blocks, templates, and branding | `assets.read` |
 
 ## Paleta poleceń
 

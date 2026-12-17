@@ -42,7 +42,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | Code | Label | Also needs |
 | --- | --- | --- |
 | `newsletter:read` | View newsletter | — |
-| `newsletter:write` | Manage newsletter subscribers, campaigns, automations, and provider | — |
+| `newsletter:write` | Manage newsletter subscribers, campaigns, automations, and provider | `assets.read` |
 
 ## Command palette
 
