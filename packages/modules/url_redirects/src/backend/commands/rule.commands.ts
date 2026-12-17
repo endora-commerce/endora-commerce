@@ -41,6 +41,7 @@ export function ruleAuditState(row: UrlRedirectRule): Record<string, unknown> {
     languageCode: row.languageCode ?? null,
     matchType: row.matchType,
     sourcePath: row.sourcePath,
+    sourcePathFolded: row.sourcePathFolded,
     sourceQuery: row.sourceQuery ?? null,
     sourceQueryKey: row.sourceQueryKey,
     sourceDisplay: row.sourceDisplay,
@@ -68,6 +69,7 @@ const RESTORABLE = [
   'languageCode',
   'matchType',
   'sourcePath',
+  'sourcePathFolded',
   'sourceQuery',
   'sourceQueryKey',
   'sourceDisplay',
@@ -154,6 +156,7 @@ function assign(row: UrlRedirectRule, rule: NormalizedRule): void {
   row.languageCode = rule.languageCode;
   row.matchType = rule.matchType;
   row.sourcePath = rule.sourcePath;
+  row.sourcePathFolded = rule.sourcePathFolded;
   row.sourceQuery = rule.sourceQuery;
   row.sourceQueryKey = rule.sourceQueryKey;
   row.sourceDisplay = rule.sourceDisplay;
@@ -262,6 +265,7 @@ export function makeCreateRuleCommand(input: CreateRuleInput): Command<RuleWrite
       const row = em.create(UrlRedirectRule, {
         id,
         sourcePath: input.rule.sourcePath,
+        sourcePathFolded: input.rule.sourcePathFolded,
         sourceDisplay: input.rule.sourceDisplay,
         matchType: input.rule.matchType,
         statusCode: input.rule.statusCode,
@@ -440,6 +444,7 @@ export const ruleRevertHandlers: RevertHandlers = {
     const target = row ?? em.create(UrlRedirectRule, {
       id: rec.recordId,
       sourcePath: before['sourcePath'] as string,
+      sourcePathFolded: before['sourcePathFolded'] as string,
       sourceDisplay: before['sourceDisplay'] as string,
       matchType: before['matchType'] as UrlRedirectRule['matchType'],
       statusCode: before['statusCode'] as UrlRedirectRule['statusCode'],

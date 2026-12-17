@@ -20,6 +20,7 @@ import { UrlRedirectTestRun } from './entities/url-redirect-test-run.entity.js';
 import { registerUrlRedirectAdminRoutes } from './routes.admin.js';
 import { UrlAddressSourceRegistry } from './services/address-source-registry.js';
 import { createUrlRedirectSettingsValidator } from './services/host-list-validator.js';
+import { createCaseSensitivityValidator, type CaseVariantGroup } from './services/case-sensitivity-validator.js';
 import { RuleService } from './services/rule.service.js';
 import { RuleValidator, type RuleValidatorChannel } from './services/rule-validator.js';
 
@@ -86,6 +87,19 @@ export function registerModule(ctx: ModuleContext): void {
                 }
                 return out;
               },
+              findCaseVariants: async (key, excludeId) => {
+                const rows = await emFactory().find(UrlRedirectRule, {
+                  enabled: true,
+                  salesChannelId: key.salesChannelId,
+                  languageCode: key.languageCode,
+                  matchType: key.matchType,
+                  sourceQueryKey: key.sourceQueryKey,
+                  sourcePathFolded: key.sourcePathFolded,
+                  sourcePath: { $ne: key.sourcePath },
+                  ...(excludeId === null ? {} : { id: { $ne: excludeId } }),
+                });
+                return rows.map((row) => ({ id: row.id, sourcePath: row.sourcePath }));
+              },
             },
           }),
       )
@@ -127,6 +141,11 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const validators = lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry');
     validators.register(createUrlRedirectSettingsValidator());
+    validators.register(
+      createCaseSensitivityValidator({
+        variantGroups: (salesChannelId) => findCaseVariantGroups(ctx.cradle<UrlRedirectsCradle>().emFactory, salesChannelId),
+      }),
+    );
   });
 }
 
@@ -140,3 +159,34 @@ export const entities = [
   UrlRedirectTestResult,
   UrlRedirectKnownAddress,
 ];
+
+/**
+ * The case-variant groups among the enabled rules a channel holds — its own and the all-channels
+ * rules, each scope on its own (owner ruling OD-2). At most 50 groups: enough to act on.
+ */
+async function findCaseVariantGroups(emFactory: () => EntityManager, salesChannelId: string): Promise<CaseVariantGroup[]> {
+  const rows = (await emFactory().getConnection().execute(
+    `select "sales_channel_id", "language_code", "match_type", "source_query_key", "source_path_folded",
+            json_agg(json_build_object('id', "id", 'sourcePath', "source_path") order by "source_path") as "rules"
+       from "url_redirect_rules"
+      where "enabled" and ("sales_channel_id" = ? or "sales_channel_id" is null)
+      group by 1, 2, 3, 4, 5
+     having count(distinct "source_path") > 1
+      order by 5
+      limit 50`,
+    [salesChannelId],
+  )) as Array<{
+    sales_channel_id: string | null;
+    language_code: string | null;
+    match_type: 'exact' | 'prefix' | 'pattern';
+    source_path_folded: string;
+    rules: Array<{ id: string; sourcePath: string }>;
+  }>;
+  return rows.map((row) => ({
+    salesChannelId: row.sales_channel_id,
+    languageCode: row.language_code,
+    matchType: row.match_type,
+    sourcePathFolded: row.source_path_folded,
+    rules: row.rules,
+  }));
+}

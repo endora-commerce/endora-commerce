@@ -37,6 +37,7 @@ function normalized(overrides: Partial<NormalizedRule> = {}): NormalizedRule {
     languageCode: null,
     matchType: 'exact' as const,
     sourcePath: '/old-page',
+    sourcePathFolded: '/old-page',
     sourceQuery: null,
     sourceQueryKey: '',
     sourceDisplay: '/Old-Page',

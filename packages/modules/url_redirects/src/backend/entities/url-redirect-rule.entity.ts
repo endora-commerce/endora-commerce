@@ -12,9 +12,9 @@ import type { QueryPair } from '@endora-commerce/contracts';
  * channel. The constraints — the natural key unique through `naturalKeyHash`, the `check` that
  * recomputes it, and the target-kind checks — are raw SQL in the init migration.
  *
- * `sourcePath` is the normalised source **case-folded** (the natural key), whatever the channel's
- * `url_redirects.case_sensitive` setting says; `sourceDisplay` keeps the source as typed, and a
- * case-sensitive channel's compile re-normalises it.
+ * `sourcePath` is the normalised source **with its case kept** (the natural key; owner ruling
+ * OD-2), `sourcePathFolded` the same source case-folded — what a case-insensitive channel matches
+ * and where it refuses case variants; `sourceDisplay` keeps the source as typed.
  *
  * `hitCount` and `lastHitAt` are telemetry written by a raw statement that leaves `version` and
  * `updatedAt` alone (research R-15); nothing writes them through this entity.
@@ -60,6 +60,9 @@ export class UrlRedirectRule {
 
   @Property({ type: 'string', length: 2048 })
   sourcePath!: string;
+
+  @Property({ type: 'string', length: 2048 })
+  sourcePathFolded!: string;
 
   /** `match` query handling only: sorted, normalised `[key, value]` pairs. */
   @Property({ type: 'json', columnType: 'jsonb', nullable: true })

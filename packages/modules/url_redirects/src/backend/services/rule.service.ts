@@ -66,6 +66,7 @@ function graphRule(row: UrlRedirectRule): GraphRule {
     languageCode: row.languageCode ?? null,
     matchType: row.matchType,
     sourcePath: row.sourcePath,
+    sourcePathFolded: row.sourcePathFolded,
     sourceQuery: row.sourceQuery ?? null,
     queryHandling: row.queryHandling,
     keepRemainder: row.keepRemainder,
@@ -89,6 +90,7 @@ function draftOf(rule: NormalizedRule, id: string, createdAt: Date, version?: nu
     languageCode: rule.languageCode,
     matchType: rule.matchType,
     sourcePath: rule.sourcePath,
+    sourcePathFolded: rule.sourcePathFolded,
     sourceQuery: rule.sourceQuery,
     queryHandling: rule.queryHandling,
     keepRemainder: rule.keepRemainder,
@@ -270,6 +272,20 @@ export class RuleService {
     const check = async (em: EntityManager): Promise<void> => {
       const rows = await em.find(UrlRedirectRule, { id: { $in: [...body.ids] }, enabled: false });
       if (rows.length === 0) return;
+      // Case variants, among the stored rules and among the rules enabled together (owner ruling OD-2).
+      const keys = rows.map((row) => ({
+        id: row.id,
+        salesChannelId: row.salesChannelId ?? null,
+        languageCode: row.languageCode ?? null,
+        matchType: row.matchType,
+        sourcePath: row.sourcePath,
+        sourcePathFolded: row.sourcePathFolded,
+        sourceQueryKey: row.sourceQueryKey,
+      }));
+      for (const key of keys) {
+        const variant = await this.deps.validator.caseVariantIssue(key, key.id, undefined, keys);
+        if (variant !== null) throw refusalError(variant);
+      }
       const report = await this.graph(rows.map((row) => ({ ...graphRule(row), enabled: true })), em);
       throwFirstRefusal(graphRefusals(report, false, null));
     };
@@ -296,13 +312,14 @@ export class RuleService {
     const em = this.deps.emFactory();
     const rows = await em.find(UrlRedirectRule, { enabled: true, $or: [{ salesChannelId: channel.id }, { salesChannelId: null }] });
     const { hosts } = await this.deps.validator.allowedHosts(channels);
+    const caseSensitive = (await this.deps.validator.caseSensitivity([channel.id])).get(channel.id) === true;
     const map = buildRedirectMap(
-      { channelId: channel.id, revision: 0, caseSensitive: false, notFoundLog: false, allowedHosts: hosts, languages: [...channel.languages] },
+      { channelId: channel.id, revision: 0, caseSensitive, notFoundLog: false, allowedHosts: hosts, languages: [...channel.languages] },
       rows.map((row) => ({
         id: row.id,
         scope: row.salesChannelId == null ? ('all' as const) : ('channel' as const),
         matchType: row.matchType,
-        sourcePath: row.sourcePath,
+        sourcePath: caseSensitive ? row.sourcePath : row.sourcePathFolded,
         sourceQuery: row.sourceQuery ?? [],
         languageCode: row.languageCode ?? null,
         status: row.statusCode,
@@ -322,7 +339,7 @@ export class RuleService {
     const language = channel.prefixDefaultLanguage ? null : { code: channel.defaultLanguage, logicalPath: path, prefix: '' };
     const decision = matchRedirect(map, { rawPath: path, search, language });
     const matched = decision === null ? null : (rows.find((row) => row.id === decision.ruleId) ?? null);
-    const live = await this.isLive(channel, path);
+    const live = await this.isLive(channel, path, caseSensitive);
     return {
       rule: matched === null ? null : ((await this.respond([matched], viewer))[0] ?? null),
       decision:
@@ -409,10 +426,12 @@ export class RuleService {
   private async graph(drafts: readonly GraphRule[], em: EntityManager): Promise<GraphReport> {
     const channels = await this.deps.channels();
     const { hosts, channelByHost } = await this.deps.validator.allowedHosts(channels);
+    const sensitivity = await this.deps.validator.caseSensitivity(channels.map((c) => c.id));
     const graphChannels: GraphChannel[] = channels.map((c) => ({
       id: c.id,
       defaultLanguage: c.defaultLanguage,
       hosts: [...channelByHost.entries()].filter(([, channelId]) => channelId === c.id).map(([host]) => host),
+      caseSensitive: sensitivity.get(c.id) === true,
     }));
     const store: GraphRuleStore = {
       inForce: async (channelId) =>
@@ -448,9 +467,9 @@ export class RuleService {
     }
   }
 
-  private async isLive(channel: RuleValidatorChannel, rawPath: string): Promise<boolean> {
+  private async isLive(channel: RuleValidatorChannel, rawPath: string, caseSensitive: boolean): Promise<boolean> {
     if (channel.prefixDefaultLanguage) return false;
-    const normalized = normalizeRequestPath(rawPath, { caseSensitive: false });
+    const normalized = normalizeRequestPath(rawPath, { caseSensitive });
     if (normalized === null) return false;
     const logicalPath = joinSegments(normalized.folded);
     const key = addressClassKey(channel.defaultLanguage, logicalPath);

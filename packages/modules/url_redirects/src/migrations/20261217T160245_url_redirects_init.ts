@@ -15,6 +15,12 @@ import { Migration } from '@mikro-orm/migrations';
  * (`chr(10)`), not the NUL of the data model's first draft: PostgreSQL `text` cannot hold a NUL
  * character, and no part can hold a newline (sources are stored percent-encoded, channel ids are
  * uuids, language codes and match types are codes).
+ *
+ * **The source keeps its case** (owner ruling OD-2, 2026-12-17): `source_path` is normalised
+ * without case folding, and the natural key and its check are computed on it as stored — no
+ * `lower()` — so `/Foo` and `/foo` are two rules, which a case-sensitive channel needs.
+ * `source_path_folded` is the same source case-folded, indexed, for the service's refusal of case
+ * variants on a case-insensitive channel and the setting validator's listing of them.
  */
 export class Migration20261217T160245UrlRedirectsInit extends Migration {
   override async up(): Promise<void> {
@@ -40,6 +46,7 @@ export class Migration20261217T160245UrlRedirectsInit extends Migration {
         "language_code" varchar(16) null,
         "match_type" varchar(8) not null,
         "source_path" varchar(2048) not null,
+        "source_path_folded" varchar(2048) not null,
         "source_query" jsonb null,
         "source_query_key" varchar(512) not null default '',
         "source_display" varchar(2048) not null,
@@ -99,6 +106,9 @@ export class Migration20261217T160245UrlRedirectsInit extends Migration {
       );
     `);
     this.addSql('create index "url_redirect_rules_sales_channel_id_index" on "url_redirect_rules" ("sales_channel_id");');
+    this.addSql(
+      'create index "url_redirect_rules_source_path_folded_index" on "url_redirect_rules" ("match_type", "source_path_folded");',
+    );
     this.addSql(
       'create index "url_redirect_rules_target_entity_index" on "url_redirect_rules" ("target_entity_type", "target_entity_id");',
     );

@@ -19,7 +19,10 @@ export interface GraphRule {
   readonly salesChannelId: string | null;
   readonly languageCode: string | null;
   readonly matchType: 'exact' | 'prefix' | 'pattern';
+  /** Normalised with its case kept (owner ruling OD-2). */
   readonly sourcePath: string;
+  /** The same source case-folded: what a case-insensitive channel matches. */
+  readonly sourcePathFolded: string;
   readonly sourceQuery: readonly QueryPair[] | null;
   readonly queryHandling: 'ignore' | 'pass' | 'match';
   readonly keepRemainder: boolean;
@@ -40,6 +43,8 @@ export interface GraphChannel {
   readonly id: string;
   readonly defaultLanguage: string;
   readonly hosts: readonly string[];
+  /** `url_redirects.case_sensitive` on this channel (ruling Q4). */
+  readonly caseSensitive: boolean;
 }
 
 /**
@@ -133,9 +138,10 @@ type Status = 301 | 302 | 307 | 308 | 410;
  * every address it sends: an exact or pattern hop answers the bare address alone and ends the
  * chain there (review item 4). Loops are found on the bare address all the same.
  *
- * Simplifications, stated so the compile (which owns step 6) can be held to more: every path is
- * matched case-insensitively, and a language rule's target is matched as its logical path with no
- * language prefix.
+ * Each channel is matched with its own `url_redirects.case_sensitive` (ruling Q4).
+ *
+ * Simplification, stated so the compile (which owns step 6) can be held to more: a language rule's
+ * target is matched as its logical path with no language prefix.
  */
 export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphReport> {
   const drafts = new Map(input.changed.map((rule) => [rule.id, rule]));
@@ -166,11 +172,14 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   };
   let absolute: GraphRule[] | null = null;
   const absoluteTargets = async () => (absolute ??= overlay(await input.store.absoluteTargets(), null));
-  const mapOf = (channelId: string, rules: readonly GraphRule[]): CompiledRedirectMap =>
-    buildRedirectMap(
-      { channelId, revision: 0, caseSensitive: false, notFoundLog: false, allowedHosts: input.allowedHosts, languages: [] },
-      rules.map(descriptor(channelId)),
+  const channelById = new Map(input.channels.map((channel) => [channel.id, channel]));
+  const mapOf = (channelId: string, rules: readonly GraphRule[]): CompiledRedirectMap => {
+    const caseSensitive = channelById.get(channelId)?.caseSensitive === true;
+    return buildRedirectMap(
+      { channelId, revision: 0, caseSensitive, notFoundLog: false, allowedHosts: input.allowedHosts, languages: [] },
+      rules.map(descriptor(channelId, caseSensitive)),
     );
+  };
   const contextsOf = (rule: GraphRule) =>
     rule.salesChannelId === null ? input.channels : input.channels.filter((c) => c.id === rule.salesChannelId);
 
@@ -250,7 +259,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     }
     // No rule answers the target: is it a former key an owner keeps?
     if (input.classify !== undefined && walk.end.kind === 'location' && walk.end.channel.id === context.id && walk.end.absolute === false) {
-      const normalized = normalizeRequestPath(walk.end.path, { caseSensitive: false });
+      const normalized = normalizeRequestPath(walk.end.path, { caseSensitive: context.caseSensitive });
       if (normalized === null) continue;
       const logicalPath = joinSegments(normalized.folded);
       const languageCode = rule.languageCode ?? context.defaultLanguage;
@@ -378,12 +387,13 @@ function request(path: string, search: string, languageCode: string | null) {
   };
 }
 
-function descriptor(channelId: string) {
+/** A rule as the matcher reads it on a channel: its source folded unless the channel is case-sensitive. */
+function descriptor(channelId: string, caseSensitive: boolean) {
   return (rule: GraphRule): RedirectRuleDescriptor => ({
     id: rule.id,
     scope: rule.salesChannelId === channelId ? 'channel' : 'all',
     matchType: rule.matchType,
-    sourcePath: rule.sourcePath,
+    sourcePath: caseSensitive ? rule.sourcePath : rule.sourcePathFolded,
     sourceQuery: rule.sourceQuery ?? [],
     languageCode: rule.languageCode,
     status: rule.statusCode,

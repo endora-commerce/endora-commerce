@@ -139,7 +139,7 @@ describe('url_redirects rules API (213 T019)', () => {
     const rule = urlRedirectRuleSchema.parse(res.json().data);
     expect(rule).toMatchObject({
       statusCode: 301,
-      source: `/old-${tag}`,
+      source: `/Old-${tag}`, // normalised with its case kept (owner ruling OD-2)
       sourceDisplay: `/Old-${tag}/`,
       origin: 'manual',
       version: 1,
@@ -149,9 +149,13 @@ describe('url_redirects rules API (213 T019)', () => {
     const audits = await h.em().find(AuditLogEntry, { action: 'url_redirect.create', objectId: rule.id });
     expect(audits).toHaveLength(1);
 
-    const duplicate = await create(body(`/old-${tag}`));
+    const duplicate = await create(body(`/Old-${tag}`));
     expect(duplicate.statusCode).toBe(409);
     expect(duplicate.json().error).toMatchObject({ code: 'URL_REDIRECT_SOURCE_TAKEN', details: { ruleId: rule.id } });
+    // Another spelling of the same address is a case variant on this case-insensitive channel (OD-2).
+    const variant = await create(body(`/old-${tag}`));
+    expect(variant.statusCode).toBe(422);
+    expect(variant.json().error).toMatchObject({ code: 'URL_REDIRECT_SOURCE_CASE_VARIANT', details: { ruleId: rule.id } });
   });
 
   it('answers the §5 codes in the error envelope', async () => {
@@ -257,7 +261,7 @@ describe('url_redirects rules API (213 T019)', () => {
     const ok = urlRedirectValidateResponseSchema.parse(
       (await h.app.inject({ method: 'POST', url: `${BASE}/rules/validate`, cookies: READER, payload: body(`/Valid-${tag}`) })).json().data,
     );
-    expect(ok).toMatchObject({ refusals: [], normalizedSource: `/valid-${tag}` });
+    expect(ok).toMatchObject({ refusals: [], normalizedSource: `/Valid-${tag}` });
     expect(await h.em().count(AuditLogEntry, { action: { $like: 'url_redirect.%' } })).toBe(before);
     const listed = urlRedirectListResponseSchema.parse(
       (await h.app.inject({ method: 'GET', url: `${BASE}/rules?q=valid-${tag}`, cookies: READER })).json(),
