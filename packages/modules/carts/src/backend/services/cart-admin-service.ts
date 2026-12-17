@@ -63,6 +63,8 @@ export class CartAdminService {
     private readonly customerAccounts: CustomerAccountReadPort,
     private readonly organizations: OrganizationDetailsPort,
     private readonly catalogProducts: CatalogProductReadPort,
+    /** Runs `reject` as the `cart.admin_rejected` Command (issue #2474). */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     /** Feature 045 (T043) — when wired, the detail shows the real discount. */
     private readonly promotion?: AdminCartPromotionPort,
     /**
@@ -71,8 +73,6 @@ export class CartAdminService {
      * takes. Unwired, the lines carry no rate and the discount is the net one.
      */
     private readonly taxRates?: ProductTaxRateResolver,
-    /** Runs `reject` as the `cart.admin_rejected` Command (issue #2474). */
-    private readonly commandBus?: Pick<CommandBus, 'run'>,
   ) {}
 
   /**
@@ -424,7 +424,6 @@ export class CartAdminService {
     adminUserId: string,
     reason: string,
   ): Promise<AdminCartDetailResponse> {
-    if (!this.commandBus) throw new Error('CartAdminService: reject needs the Command Bus');
     if (!isUuidShape(cartId)) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
     }

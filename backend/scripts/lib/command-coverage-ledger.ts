@@ -26,16 +26,7 @@ const TRACKING = '#2474 — hand-written audit sites, per module';
 
 export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
   'packages/modules/carts/src/backend/services/cart-approval-service.ts:reArmWithin': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-audit-service.ts:record': TRACKING,
   'packages/modules/carts/src/backend/services/cart-audit-service.ts:recordWithin': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-service.ts:#getOrCreateForCustomerOn': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-service.ts:#recordLineAdded': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-service.ts:#restoreRejectedLinesInto': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-service.ts:addItem': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-service.ts:addItems': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-service.ts:mergeAnonymousIntoCustomer': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-service.ts:removeItem': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-service.ts:updateItem': TRACKING,
   'packages/modules/catalog/src/backend/routes.admin.ts:DELETE /api/v1/admin/catalog/attachment-types/:id': TRACKING,
   'packages/modules/catalog/src/backend/routes.admin.ts:DELETE /api/v1/admin/catalog/products/:id/bundle-slots/:slotId': TRACKING,
   'packages/modules/catalog/src/backend/routes.admin.ts:DELETE /api/v1/admin/catalog/products/:id/bundle-slots/:slotId/options/:optionId': TRACKING,

@@ -286,9 +286,11 @@ decided by the roles.
 - `CartAuditEntry` (typed per-cart feed; indexed on `(cart_id, occurred_at
   DESC)`). Every state transition also lands a row in the existing
   `audit_log_entries` table for the platform-wide audit timeline: written by
-  the Command Bus for the decisions that run as Commands (submitting for
-  approval, approving, rejecting, the administrator's rejection), and via
-  `AuditPort` for the rest.
+  the Command Bus for the writes that run as Commands (submitting for
+  approval, approving, rejecting, the administrator's rejection, every line
+  added, changed or removed, the guest basket merged in at sign-in, the
+  restore of a rejected basket's lines, and the approval re-arm those line
+  writes cause), and via `AuditPort` for the rest.
 
 ## Line prices
 
@@ -616,7 +618,9 @@ from a Quote Request, conversion from a Shopping List). Every row also
 lands in the platform-wide `audit_log_entries` table, in the same
 transaction: the Command Bus writes it for a cart sent for approval,
 approved, rejected by an approver or rejected by a platform administrator,
-and `CartAuditService` for the other actions. The audit-log entry carries the
+for every line added, changed or removed, for the guest basket merged in at
+sign-in and for the restore of a rejected basket's lines — one entry per line
+of a batch — and `CartAuditService` for the other actions. The audit-log entry carries the
 state codes only; the reason and the details stay on the cart's row here. So
 the carts table is the canonical
 denormalised view used by the Org-Admin and platform-admin "Cart history"

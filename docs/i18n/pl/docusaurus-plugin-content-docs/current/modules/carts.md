@@ -283,9 +283,11 @@ role.
   ofertowego).
 - `CartAuditEntry` (typowana historia zmian każdego koszyka; indeks na `(cart_id, occurred_at DESC)`).
   Każda zmiana stanu trafia też do istniejącej tabeli `audit_log_entries`, na wspólną oś czasu
-  audytu platformy: decyzje wykonywane jako polecenia (przekazanie do akceptacji, akceptacja,
-  odrzucenie, odrzucenie przez administratora) zapisuje tam Command Bus, a pozostałe zmiany
-  `AuditPort`.
+  audytu platformy: zmiany wykonywane jako polecenia (przekazanie do akceptacji, akceptacja,
+  odrzucenie, odrzucenie przez administratora, każde dodanie, zmiana i usunięcie pozycji,
+  scalenie koszyka gościa przy logowaniu, przywrócenie pozycji odrzuconego koszyka oraz ponowne
+  uzbrojenie akceptacji, które te zmiany pozycji wywołują) zapisuje tam Command Bus, a pozostałe
+  zmiany `AuditPort`.
 
 ## Ceny pozycji
 
@@ -583,7 +585,9 @@ ilości, zastosowanie, usunięcie lub odrzucenie kuponu, przekazanie do akceptac
 odrzucenie, oznaczenie jako porzucony, zamiana na zapytanie ofertowe i z niego, zamiana z listy
 zakupów). Każdy wiersz trafia też do wspólnej tabeli `audit_log_entries`, w tej samej transakcji:
 dla koszyka przekazanego do akceptacji, zaakceptowanego, odrzuconego przez akceptującego lub
-odrzuconego przez administratora platformy zapisuje go Command Bus, a dla pozostałych działań
+odrzuconego przez administratora platformy, dla każdej dodanej, zmienionej lub usuniętej pozycji,
+dla koszyka gościa scalonego przy logowaniu i dla przywrócenia pozycji odrzuconego koszyka — po
+jednym wpisie na każdą pozycję partii — zapisuje go Command Bus, a dla pozostałych działań
 `CartAuditService`. Wpis w dzienniku audytu zawiera tylko kody stanów; powód i szczegóły zostają w
 wierszu koszyka w tej tabeli. Dlatego tabela koszyków to kanoniczny, zdenormalizowany widok, z którego
 korzystają panele „Historia koszyka” administratora organizacji i administratora platformy.
