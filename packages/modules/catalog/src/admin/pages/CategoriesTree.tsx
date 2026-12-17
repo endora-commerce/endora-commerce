@@ -7,6 +7,7 @@ import {
   apiClient,
   cn,
   toAbsoluteAssetUrl,
+  useAdminName,
   useAuth,
   useDerivedKey,
   useSaveSession,
@@ -15,12 +16,13 @@ import {
   type SavePart,
 } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, EditorSection, InlineStatus, Input, Label, PageHeader, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { AssetPicker, CustomFieldValuesPanel, ImmediateBadge, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator, SaveSessionSummary, adminLanguageToLocale, customFieldErrorsOf, buildCategoryTree, flattenCategoryTree, offerContentLanguages, pickCategoryDisplayName, useChannelLanguages, useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { AssetPicker, CustomFieldValuesPanel, ImmediateBadge, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator, SaveSessionSummary, customFieldErrorsOf, buildCategoryTree, flattenCategoryTree, offerContentLanguages, useChannelLanguages, useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import type { CategoryTreePickerCategory, ChannelLanguagesState } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
 import type { EditorSaveSessionHandle } from '@endora-commerce/contracts';
 import { LocalizedNameFields } from '../components/LocalizedNameFields.js';
+import { contentLanguageFallback } from '../components/ContentLanguageNotes.js';
 
 interface AdminCategory {
   id: string;
@@ -171,10 +173,10 @@ function CategoriesTreeScreen({
   // editor to the content screen. Without one the screen can show nothing but
   // the sentence saying so, and a link to that is a dead end.
   const hasContentEditor = useAdminZone('category.content.editor', CONTENT_EDITOR_PROBE).length > 0;
-  const { language, tPlural } = useTranslationContext();
-  const locale = adminLanguageToLocale(language);
-  const label = (name: Record<string, string>, slug: string): string =>
-    pickCategoryDisplayName(name, slug, locale);
+  const { tPlural } = useTranslationContext();
+  // #2597 — a category's name in the admin language, any enabled one.
+  const adminName = useAdminName();
+  const label = (name: Record<string, string>, slug: string): string => adminName(name, slug);
   // #1507 — the languages a name is written in: the sales channels' together (ruling Q3).
   const channelLanguages = useChannelLanguages();
   const [categories, setCategories] = useState<AdminCategory[]>([]);
@@ -814,7 +816,7 @@ function CreateForm({
   const [names, setNames] = useState<Record<string, string>>({});
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, unknown>>({});
   // A new category stores nothing yet; the admin's own language is the fallback field.
-  const offer = offerContentLanguages(channelLanguages, [], [adminLanguageToLocale(language)]);
+  const offer = offerContentLanguages(channelLanguages, [], contentLanguageFallback([], language));
   // The slug follows the first name given, in the fields' order, until the operator edits it
   // (Tesler; DS-22, #1450).
   const firstName = offer.editable.map((code) => names[code] ?? '').find((value) => value !== '') ?? '';
@@ -943,7 +945,7 @@ function EditForm({
   const t = useTranslation('catalog');
   const tc = useTranslation('core');
   const { language, tPlural } = useTranslationContext();
-  const locale = adminLanguageToLocale(language);
+  const adminName = useAdminName();
   const fieldId = useId();
   const contributions = useAdminZone('category.editor.after', { categoryId: category.id, saveSession });
   const inert = changeCount === 0 || saving;
@@ -964,7 +966,7 @@ function EditForm({
       {summary}
       <LocalizedNameFields
         idBase={fieldId}
-        offer={offerContentLanguages(channelLanguages, Object.keys(category.name), [locale])}
+        offer={offerContentLanguages(channelLanguages, Object.keys(category.name), contentLanguageFallback(Object.keys(category.name), language))}
         values={draft.names}
         onChange={(code, value): void => onDraft({ names: { ...draft.names, [code]: value } })}
       />
@@ -984,7 +986,7 @@ function EditForm({
             .filter((c) => c.id !== category.id)
             .map((c) => (
               <option key={c.id} value={c.id}>
-                {pickCategoryDisplayName(c.name, c.slug, locale)} ({c.slug})
+                {adminName(c.name, c.slug)} ({c.slug})
               </option>
             ))}
         </Select>

@@ -222,8 +222,10 @@ describe('ProductContentPage (feature 172)', () => {
     });
     renderPage({});
     await waitFor(() => expect(screen.getByText('contentLanguages.failed')).toBeTruthy());
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['de-DE', 'en-US']);
-    await waitFor(() => expect(screen.getByTestId('editor-language').textContent).toBe('de-DE'));
+    // #2597 — the admin's own language as it is (`en`), not narrowed to a locale, and the
+    // screen opens on it.
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['de-DE', 'en']);
+    await waitFor(() => expect(screen.getByTestId('editor-language').textContent).toBe('en'));
   });
 
   it('saves every edited language in one PUT, and only on Save (FR-021, FR-025)', async () => {

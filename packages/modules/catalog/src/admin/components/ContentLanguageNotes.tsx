@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
 import { loadChannelLanguages, type ChannelLanguagesState, type ContentLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { preferredContentLanguage } from '@endora-commerce/admin-kit/lib';
 
 /**
  * The sales channels' languages for a content screen (category or product
@@ -13,6 +14,16 @@ export function readChannelLanguages(): Promise<ChannelLanguagesState> {
     (languages) => ({ languages, status: 'ready' as const }),
     () => ({ languages: [], status: 'failed' as const }),
   );
+}
+
+/**
+ * The field a per-language form falls back on while the channels' languages are
+ * unknown (#2597): a stored code of the admin's language when there is one, so
+ * the strip does not show `en` beside a stored `en-US`, else the admin language
+ * itself — any enabled one, never narrowed to `en` / `pl`.
+ */
+export function contentLanguageFallback(stored: readonly string[], adminLanguage: string): string[] {
+  return [preferredContentLanguage([...stored, adminLanguage], adminLanguage) ?? adminLanguage];
 }
 
 /** The languages a content screen's tab strip offers: the editable ones, then the flagged ones. */

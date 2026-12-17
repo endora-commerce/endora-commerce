@@ -57,8 +57,9 @@ const { AuthProvider } = await import('@endora-commerce/admin-kit/lib');
 
 /**
  * `<Combobox>` calls `useTranslation`, so every picker needs the translation
- * provider; `SalesChannelPicker` additionally reads the admin language, which is
- * a context with no fallback — `useAppLanguage` throws rather than defaulting.
+ * provider, which also carries the admin language `SalesChannelPicker` names
+ * channels in (#2597). The app-language context is set beside it, as `App.tsx`
+ * sets both.
  */
 function withLanguage(ui: ReactElement, language: 'en' | 'pl' = 'en'): ReactElement {
   const node = ((): ReactNode => ui)();
