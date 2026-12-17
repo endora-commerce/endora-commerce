@@ -30,9 +30,14 @@ import {
 import { CommandBus, type Command, type CommandHookEntry, type CommandOutcome } from '@endora-commerce/platform/commands';
 import { EventBus, type EventBase } from '@endora-commerce/platform/events';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
-import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
+import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
-import { expectHookableCommand, recordingCommandHooks, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import {
+  expectHookableCommand,
+  recordingCommandHooks,
+  sealedBuyerSelfServiceGrants,
+  sealedCommandHookRegistry,
+} from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { CustomerAccountCommandService } from '../services/customer-account-command-port.js';
@@ -40,10 +45,13 @@ import { toCustomerAccountRecord } from '../services/customer-account-ports.js';
 import { prepareCustomerAccountCreate } from './customer-account-create.command.js';
 import { makeSetCustomerCustomFieldValuesCommand } from './customer-account-lifecycle.commands.js';
 import { makeUpdateCustomerAccountProfileCommand } from './customer-account-profile.commands.js';
+import { makeRegisterSocialCommand } from './customer-account-register-social.command.js';
 
 const ADMIN = '00000000-0000-4000-8000-000001930a01';
 const ORG = '00000000-0000-4000-8000-000001930a02';
 const ROLE = '00000000-0000-4000-8000-000001930a03';
+const PERSONAL_ORG = '00000000-0000-4000-8000-000020230a01';
+const PERSONAL_ROLE = '00000000-0000-4000-8000-000020230a02';
 const HOOK_MODULE = 'acme_erp';
 
 /** Values an outbox row must never carry: an e-mail, a name, a custom-field value. */
@@ -85,8 +93,16 @@ class FakeEm {
 
   async flush(): Promise<void> {}
 
+  /** A transaction that throws takes its rows with it, as a rollback does. */
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
-    return fn(this);
+    const snapshot = new Map<string, Row[]>([...this.tables].map(([name, rows]) => [name, [...rows]]));
+    try {
+      return await fn(this);
+    } catch (err) {
+      this.tables.clear();
+      for (const [name, rows] of snapshot) this.tables.set(name, rows);
+      throw err;
+    }
   }
 
   fork(): this {
@@ -105,12 +121,29 @@ function harness(hooks: readonly HookRegistration[] = []) {
       return input as never;
     },
   };
+  // The module's own buyer-self-service actions, bound as a composition binds them.
+  const declared = (manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'customer_accounts', action }));
   const registry = sealedCommandHookRegistry({
     hookableActions: (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'customer_accounts', ...declaration })),
     moduleDependencies: { [HOOK_MODULE]: ['customer_accounts'] },
     hooks,
+    buyerSelfServiceActions: declared,
   });
-  const bus = new CommandBus({ em } as never, audit as never, new EventBus<Record<string, EventBase>>(), { hooks: registry });
+  const grants = sealedBuyerSelfServiceGrants(declared);
+  const bus = new CommandBus({ em } as never, audit as never, new EventBus<Record<string, EventBase>>(), {
+    hooks: registry,
+    buyerSelfServiceGrants: grants.registry,
+  });
+  // Issue #2023 — the self-registrations provision a personal Organization
+  // first, as their child; here it is a row the transaction can take back.
+  const personalOrganizations = {
+    // Issue #2146 — the personal-membership rule allows every create here.
+    assertMembershipAllowedWithin: async () => undefined,
+    provisionFor: async (_context: unknown, input: { customerAccountId: string }) => {
+      em.table('Organization').push({ id: PERSONAL_ORG, personalAccountId: input.customerAccountId });
+      return { id: PERSONAL_ORG, administratorRoleId: PERSONAL_ROLE };
+    },
+  } as unknown as PersonalOrganizationProvisionApi;
   const port = new CustomerAccountCommandService({
     commandBus: bus,
     emFactory: () => em as never,
@@ -123,14 +156,13 @@ function harness(hooks: readonly HookRegistration[] = []) {
       findRole: async () => null,
       predefinedRoleId: async () => ROLE,
     }),
-    // Issue #2146 — the personal-membership rule allows every create here.
-    personalOrganizations: { assertMembershipAllowedWithin: async () => undefined } as unknown as PersonalOrganizationProvisionApi,
+    personalOrganizations,
     sessions: { destroyAllForCustomer: async () => undefined },
     afterCommit: async (fn) => fn(),
     hash: async () => 'hashed',
   });
   const outbox = () => em.table('CommandOutboxEntry');
-  return { em, audits, bus, port, outbox };
+  return { em, audits, bus, port, outbox, personalOrganizations, socialGrant: grants.grantOf('customer_account.register_social') };
 }
 
 function seedAccount(em: FakeEm): CustomerAccount {
@@ -222,6 +254,107 @@ describe('customer_account.create is hookable', () => {
         changedCustomFields: [],
       },
     ]);
+  });
+});
+
+describe('the self-registrations run customer_account.create as a child (#2023)', () => {
+  const veto = (): CommandHookEntry => ({
+    id: 'veto-create',
+    on: ACCOUNTS.create,
+    phase: 'beforeCommit',
+    handler: async () => {
+      throw new Error('vetoed by acme_erp');
+    },
+  });
+
+  it('createStandalone: the create hook sees the new account in its personal Organization, and one outbox row is written', async () => {
+    const recording = recordingCommandHooks();
+    const h = harness([{ moduleId: HOOK_MODULE, entries: [recording.on(ACCOUNTS.create), afterCommitEntry(ACCOUNTS.create)] }]);
+
+    const created = await asAdmin(() =>
+      h.port.createStandalone({ email: S.email, password: 'correct horse battery staple', firstName: S.firstName, lastName: S.lastName }),
+    );
+
+    expect(recording.calls).toHaveLength(1);
+    // The registration is not hookable: the caller's extensions stay on the root.
+    expect(recording.calls[0]!.extension).toBeUndefined();
+    const data = recording.calls[0]!.data as CustomerAccountCreateHookData;
+    expect(data.customerAccount).toMatchObject({ id: created.id, email: S.email, organizationId: PERSONAL_ORG });
+    expect(h.outbox().map((row) => [row['action'], row['data']])).toEqual([
+      [
+        'customer_account.create',
+        {
+          customerAccountId: created.id,
+          organizationId: PERSONAL_ORG,
+          changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
+          changedCustomFields: [],
+        },
+      ],
+    ]);
+    expect(h.audits.map((entry) => entry.action).sort()).toEqual([
+      'customer_account.create',
+      'customer_account.register_standalone',
+    ]);
+  });
+
+  it('createStandalone: a create hook that refuses writes no account, no Organization, no entry and no outbox row', async () => {
+    const h = harness([{ moduleId: HOOK_MODULE, entries: [veto(), afterCommitEntry(ACCOUNTS.create)] }]);
+
+    await expect(
+      asAdmin(() =>
+        h.port.createStandalone({ email: S.email, password: 'correct horse battery staple', firstName: S.firstName, lastName: S.lastName }),
+      ),
+    ).rejects.toThrow('vetoed by acme_erp');
+
+    expect(h.em.table('CustomerAccount')).toEqual([]);
+    expect(h.em.table('Organization')).toEqual([]);
+    expect(h.audits).toEqual([]);
+    expect(h.outbox()).toEqual([]);
+  });
+
+  async function registerSocial(h: ReturnType<typeof harness>) {
+    const account = await prepareCustomerAccountCreate(
+      { email: S.email, password: 'random', firstName: '', lastName: '', emailVerified: true },
+      {
+        toRecord: (row) => toCustomerAccountRecord(row, false),
+        personalMembership: () => h.personalOrganizations,
+        hash: async () => 'hashed',
+      },
+      { passwordChosen: false },
+    );
+    return withSystemScope('customer_accounts unit test: federated sign-in', () =>
+      h.bus.run(
+        makeRegisterSocialCommand(
+          { personalOrganizations: h.personalOrganizations, buyerSelfService: h.socialGrant },
+          { account, email: S.email, salesChannelId: randomUUID() },
+        ),
+      ),
+    );
+  }
+
+  it('register_social: the create hook sees the new account, and one outbox row is written', async () => {
+    const recording = recordingCommandHooks();
+    const h = harness([{ moduleId: HOOK_MODULE, entries: [recording.on(ACCOUNTS.create), afterCommitEntry(ACCOUNTS.create)] }]);
+
+    const created = await registerSocial(h);
+
+    expect(recording.calls).toHaveLength(1);
+    const data = recording.calls[0]!.data as CustomerAccountCreateHookData;
+    expect(data.customerAccount).toMatchObject({ id: created.id, email: S.email, organizationId: PERSONAL_ORG });
+    expect(data.customerAccount.emailVerifiedAt).not.toBeNull();
+    expect(h.outbox().map((row) => row['action'])).toEqual(['customer_account.create']);
+    expect(h.audits.map((entry) => entry.action).sort()).toEqual(['customer_account.create', 'customer_account.register_social']);
+  });
+
+  it('register_social: a create hook that refuses writes no account, no Organization, no entry and no outbox row', async () => {
+    const h = harness([{ moduleId: HOOK_MODULE, entries: [veto(), afterCommitEntry(ACCOUNTS.create)] }]);
+
+    await expect(registerSocial(h)).rejects.toThrow('vetoed by acme_erp');
+
+    expect(h.em.table('CustomerAccount')).toEqual([]);
+    expect(h.em.table('Organization')).toEqual([]);
+    expect(h.audits).toEqual([]);
+    expect(h.outbox()).toEqual([]);
   });
 });
 
