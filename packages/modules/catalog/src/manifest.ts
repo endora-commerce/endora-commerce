@@ -637,6 +637,13 @@ export const manifest = defineModuleManifest({
    * and URL redirects, all rows of this module, and every raise site is one of
    * its admin writes. Each arrives with a token-free sentence in both bundles —
    * their `details` carry channel ids, keys and product names, never a `code`.
+   *
+   * **Three were minted by feature 214** (`specs/214-category-url-keys/`
+   * `contracts/admin-api.md` §3, §3a): `CATEGORY_URL_KEY_TAKEN`, `CATEGORY_URL_KEY_SHADOWS_REDIRECT`
+   * (raised once spec 213's rule read port exists) and `CATEGORY_NOT_FOUND`, D-121 T1 — category
+   * keys are rows of this module. Each arrives with a sentence in both bundles. The same
+   * feature gives `SCOPE_INVALID` the token `category`, carried in the category key writer's
+   * `details.code`, so a category refusal does not read as a product's.
    */
   errorCodes: [
     { code: 'ASSET_KIND_NOT_SUPPORTED' },
@@ -679,6 +686,11 @@ export const manifest = defineModuleManifest({
     { code: 'CATEGORY_HAS_CHILDREN' },
     { code: 'CATEGORY_MOVE_CYCLE' },
     { code: 'CATEGORY_SLUG_TAKEN' },
+    // Feature 214 — the category URL keys: a Channel or Channel × language key another category
+    // holds, and an unknown category on the routes that name one apart from the Global key's.
+    { code: 'CATEGORY_NOT_FOUND' },
+    { code: 'CATEGORY_URL_KEY_SHADOWS_REDIRECT' },
+    { code: 'CATEGORY_URL_KEY_TAKEN' },
     // Issue #1218 (#86) — a capability a stored content attribute holds off.
     { code: 'CONTENT_ATTRIBUTE_CAPABILITY_LOCKED' },
     { code: 'FIELD_IMMUTABLE' },
@@ -730,7 +742,9 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_TYPE_MISMATCH', tokens: ['variants_need_configurable'] },
     { code: 'PRODUCT_UNMANAGED_STOCK' },
     { code: 'SCOPE_INCOMPLETE' },
-    { code: 'SCOPE_INVALID' },
+    // Feature 214 — `category`: a category key write naming an unknown channel or a language the
+    // channel does not offer (the base sentence speaks of a product's channels).
+    { code: 'SCOPE_INVALID', tokens: ['category'] },
     { code: 'SCOPED_VALUE_INVALID' },
     { code: 'SELECTION_TOO_LARGE' },
     // Issue #624 (#86) — a grouped product naming itself as a child, and a

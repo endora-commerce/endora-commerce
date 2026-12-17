@@ -1,5 +1,6 @@
 import { z, type ZodType } from 'zod';
 import {
+  CATEGORY_CHANNEL_URL_KEYS_MAX,
   createCategoryRequestSchema,
   ERROR_CODES,
   thresholdTripleSchema,
@@ -46,6 +47,22 @@ import type { CategoryAdminService } from './category-admin.service.js';
 const moveInputSchema = z
   .object({ parentId: uuidSchema.nullable(), position: z.number().int().optional() })
   .strict();
+
+/**
+ * Feature 214 — `setUrlKeys`' writes: `channelId` `null` = the Global key, `key` `null` = inherit.
+ * The grammar, the scopes and the Global inherit are the writer's refusals.
+ */
+const urlKeyWritesSchema = z
+  .array(
+    z
+      .object({
+        channelId: uuidSchema.nullable(),
+        languageCode: z.string().min(1).max(16).nullable(),
+        key: z.string().max(1000).nullable(),
+      })
+      .strict(),
+  )
+  .max(CATEGORY_CHANNEL_URL_KEYS_MAX);
 
 /** An integer written as a string, as Postgres casts one into an `integer` column. */
 const INTEGER_STRING = /^\s*[+-]?\d+\s*$/;
@@ -175,10 +192,13 @@ export class CatalogCategoryCommandService implements CatalogCategoryCommandPort
   }
 
   async setUrlKeys(
-    _id: string,
-    _writes: readonly CategoryUrlKeyWrite[],
-    _options: AggregateCommandOptions = {},
+    id: string,
+    writes: readonly CategoryUrlKeyWrite[],
+    options: AggregateCommandOptions = {},
   ): Promise<{ outcomes: CategoryUrlKeyWriteOutcome[] }> {
-    throw new Error('setUrlKeys: not implemented yet');
+    const caller = callerOf(options);
+    const parsed = parseOrRefuse(urlKeyWritesSchema, writes);
+    const { outcomes } = await this.getService().setUrlKeys(id, parsed, caller);
+    return { outcomes };
   }
 }

@@ -1311,7 +1311,8 @@ export async function registerCatalogAdminRoutes(
       },
       async (request, reply) => {
         const body = createCategoryRequestSchema.parse(request.body);
-        const cat = await categoryService.create(body);
+        // Feature 214 — a refusal of a taken key names the holder in the response language.
+        const cat = await categoryService.create(body, {}, { language: await request.responseLanguage() });
         reply.status(201);
         return { data: serializeAdminCategory(cat) };
       },
@@ -1339,9 +1340,21 @@ export async function registerCatalogAdminRoutes(
           ...(body.customFieldValues !== undefined
             ? { customFieldValues: body.customFieldValues }
             : {}),
-        });
+          // Feature 214 — the Channel and Channel × language keys, through the one key writer.
+          ...(body.channelUrlKeys !== undefined ? { channelUrlKeys: body.channelUrlKeys } : {}),
+          ...(body.confirmRedirectShadows !== undefined ? { confirmRedirectShadows: body.confirmRedirectShadows } : {}),
+        }, {}, { language: await request.responseLanguage() });
         return { data: serializeAdminCategory(cat) };
       },
+    );
+
+    // Feature 214 (`contracts/admin-api.md` §2) — the category's URL keys: the Global key, its own
+    // Channel and Channel × language keys, the effective key at every sales channel × language
+    // with its source and storefront path, and what the upgrade renamed.
+    app.get<{ Params: { id: string } }>(
+      '/api/v1/admin/catalog/categories/:id/url-keys',
+      { preHandler: requireAdmin('catalog:read') },
+      async (request) => ({ data: await categoryService.readUrlKeys(request.params.id) }),
     );
 
     // Category page content — the Page Builder document rendered on the
