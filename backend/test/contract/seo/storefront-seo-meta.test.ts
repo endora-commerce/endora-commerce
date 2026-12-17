@@ -16,9 +16,12 @@ import {
  *   as *resolved* there, or `null` when no override holds it (the page keeps its own value);
  * - the language is `?language=` when named, else the request's `Accept-Language` matched against
  *   the sales channel's languages;
- * - a category that is not live and active, a CMS page that is not published and active, and a
- *   product are `404`: the read describes a page a shopper can open, and a product's metadata
- *   reaches its page through `catalog`;
+ * - only a page a shopper can open on the request's sales channel is described (PR #2710 review,
+ *   Constitution XII): a CMS page published and active **and** served on that channel, a category
+ *   live and active under live, active ancestors. Anything else — a page served only on another
+ *   channel, a published but inactive page, a category under an inactive parent — is `404`, as is
+ *   a product, whose metadata reaches its page through `catalog`;
+ * - a named language the channel does not serve is `404`, never taken as given;
  * - an admin save or delete of an override drops the storefront's cached read of that entity,
  *   by `SEO_META_STOREFRONT_CACHE_TAGS.entity` — the signal a bulk import reuses.
  *
@@ -34,10 +37,17 @@ describe('storefront SEO overrides for categories and CMS pages (#2688)', () => 
   const run = randomUUID().slice(0, 8);
   const admin = { cookies: { b2b_session: 'stub-admin-session' } };
   let channel: SalesChannel;
+  let otherChannel: SalesChannel;
   let categoryId: string;
   let inactiveCategoryId: string;
+  /** Active itself, under `inactiveCategoryId`. */
+  let hiddenChildCategoryId: string;
   let cmsPageId: string;
   let draftPageId: string;
+  /** Published and active, served only on `otherChannel`. */
+  let otherChannelPageId: string;
+  /** Published, served on `channel`, but inactive. */
+  let inactivePageId: string;
   let posted: string[] = [];
   const realFetch = globalThis.fetch;
   const originalEnv = { url: process.env['STOREFRONT_BASE_URL'], secret: process.env['REVALIDATE_SECRET'] };
@@ -46,18 +56,24 @@ describe('storefront SEO overrides for categories and CMS pages (#2688)', () => 
     return h.em().getConnection().execute(query, params);
   }
 
-  async function insertPage(id: string, status: 'published' | 'draft'): Promise<void> {
+  async function insertPage(
+    id: string,
+    status: 'published' | 'draft',
+    on: SalesChannel,
+    active = true,
+  ): Promise<void> {
     const now = new Date();
+    const slug = `sf-seo-${id.slice(0, 8)}-${run}`;
     await sql(
       `insert into cms_pages
         (id, path, status, title, body, published_at, archived_at, created_at, updated_at,
          name, slug, active, description, meta_title, meta_description, meta_keywords,
          content, languages, version, share_image_asset_id)
-       values (?, ?, ?, ?::jsonb, ?::jsonb, ?, null, ?, ?, ?, ?, true, null,
+       values (?, ?, ?, ?::jsonb, ?::jsonb, ?, null, ?, ?, ?, ?, ?, null,
          ?::jsonb, null, null, ?::jsonb, ?::jsonb, 1, null)`,
       [
         id,
-        `sf-seo-${status}-${run}`,
+        slug,
         status,
         JSON.stringify({ 'en-US': 'About' }),
         JSON.stringify({ 'en-US': '<p>Body</p>' }),
@@ -65,12 +81,32 @@ describe('storefront SEO overrides for categories and CMS pages (#2688)', () => 
         now,
         now,
         `About ${run}`,
-        `sf-seo-${status}-${run}`,
+        slug,
+        active,
         JSON.stringify({ 'en-US': 'About us' }),
         JSON.stringify({ schema_version: 1, languages: {} }),
         JSON.stringify(['en-US', 'pl-PL']),
       ],
     );
+    await sql(`insert into cms_page_sales_channels (page_id, sales_channel_id, slug) values (?, ?, ?)`, [
+      id,
+      on.id,
+      slug,
+    ]);
+  }
+
+  function makeChannel(code: string): SalesChannel {
+    return h.em().create(SalesChannel, {
+      code,
+      name: { 'en-US': code },
+      languages: ['en-US', 'pl-PL'],
+      defaultLanguage: 'en-US',
+      currencies: ['PLN'],
+      defaultCurrency: 'PLN',
+      active: true,
+      systemDefault: false,
+      status: 'active',
+    });
   }
 
   const read = (entityType: string, entityId: string, query = '', headers: Record<string, string> = {}) =>
@@ -95,19 +131,37 @@ describe('storefront SEO overrides for categories and CMS pages (#2688)', () => 
     });
 
     h = await setupBackendServer();
-    channel = await h.em().findOneOrFail(SalesChannel, { systemDefault: true });
+    // A channel of this suite's own, serving English and Polish, and a second one standing for a
+    // closed B2B channel whose pages the first must not describe.
+    channel = makeChannel(`sf-seo-${run}`);
+    otherChannel = makeChannel(`sf-seo-b2b-${run}`);
+    await h.em().persist([channel, otherChannel]).flush();
     categoryId = randomUUID();
     inactiveCategoryId = randomUUID();
+    hiddenChildCategoryId = randomUUID();
     await sql(
-      `insert into categories (id, name, slug, is_active, created_at, updated_at)
-       values (?, '{"en-US":"Valves"}'::jsonb, ?, true, now(), now()),
-              (?, '{"en-US":"Hidden"}'::jsonb, ?, false, now(), now())`,
-      [categoryId, `sf-seo-${run}`, inactiveCategoryId, `sf-seo-hidden-${run}`],
+      `insert into categories (id, name, slug, is_active, parent_category_id, created_at, updated_at)
+       values (?, '{"en-US":"Valves"}'::jsonb, ?, true, null, now(), now()),
+              (?, '{"en-US":"Hidden"}'::jsonb, ?, false, null, now(), now()),
+              (?, '{"en-US":"Hidden child"}'::jsonb, ?, true, ?, now(), now())`,
+      [
+        categoryId,
+        `sf-seo-${run}`,
+        inactiveCategoryId,
+        `sf-seo-hidden-${run}`,
+        hiddenChildCategoryId,
+        `sf-seo-hidden-child-${run}`,
+        inactiveCategoryId,
+      ],
     );
     cmsPageId = randomUUID();
     draftPageId = randomUUID();
-    await insertPage(cmsPageId, 'published');
-    await insertPage(draftPageId, 'draft');
+    otherChannelPageId = randomUUID();
+    inactivePageId = randomUUID();
+    await insertPage(cmsPageId, 'published', channel);
+    await insertPage(draftPageId, 'draft', channel);
+    await insertPage(otherChannelPageId, 'published', otherChannel);
+    await insertPage(inactivePageId, 'published', channel, false);
   });
 
   afterEach(() => {
@@ -121,10 +175,14 @@ describe('storefront SEO overrides for categories and CMS pages (#2688)', () => 
     if (originalEnv.secret === undefined) delete process.env['REVALIDATE_SECRET'];
     else process.env['REVALIDATE_SECRET'] = originalEnv.secret;
     if (h) {
-      const ids = [categoryId, inactiveCategoryId, cmsPageId, draftPageId];
-      await sql(`delete from seo_meta_overrides where entity_id in (?, ?, ?, ?)`, ids);
+      const pages = [cmsPageId, draftPageId, otherChannelPageId, inactivePageId];
+      const categories = [hiddenChildCategoryId, categoryId, inactiveCategoryId];
+      await sql(`delete from seo_meta_overrides where entity_id in (?, ?, ?, ?, ?, ?, ?)`, [...pages, ...categories]);
+      await sql(`delete from cms_page_sales_channels where page_id in (?, ?, ?, ?)`, pages);
+      await sql(`delete from cms_pages where id in (?, ?, ?, ?)`, pages);
+      await sql(`delete from categories where id = ?`, [hiddenChildCategoryId]);
       await sql(`delete from categories where id in (?, ?)`, [categoryId, inactiveCategoryId]);
-      await sql(`delete from cms_pages where id in (?, ?)`, [cmsPageId, draftPageId]);
+      await sql(`delete from sales_channels where id in (?, ?)`, [channel.id, otherChannel.id]);
       await teardownBackendServer(h);
     }
   });
@@ -232,8 +290,45 @@ describe('storefront SEO overrides for categories and CMS pages (#2688)', () => 
   it('describes only a page a shopper can open, and never a product', async () => {
     expect((await read('category', inactiveCategoryId, '?language=en-US')).statusCode).toBe(404);
     expect((await read('cms_page', draftPageId, '?language=en-US')).statusCode).toBe(404);
+    expect((await read('cms_page', inactivePageId, '?language=en-US')).statusCode).toBe(404);
     expect((await read('category', randomUUID(), '?language=en-US')).statusCode).toBe(404);
     expect((await read('category', 'not-a-uuid', '?language=en-US')).statusCode).toBe(404);
     expect((await read('product', randomUUID(), '?language=en-US')).statusCode).toBe(404);
+  });
+
+  // PR #2710 review, item 1 (Constitution XII) — the page exists, is published and active and has
+  // an override, but the request's channel does not serve it.
+  it('does not describe a page served only on another sales channel', async () => {
+    expect((await put('cms_page', otherChannelPageId, { locale: 'pl-PL', title: 'B2B only' })).statusCode).toBe(200);
+    const elsewhere = await read('cms_page', otherChannelPageId, '?language=pl-PL');
+    expect(elsewhere.statusCode, elsewhere.body).toBe(404);
+    expect(elsewhere.body).not.toContain('B2B only');
+    const own = await read('cms_page', otherChannelPageId, '?language=pl-PL', { 'x-sales-channel': otherChannel.code });
+    expect(own.statusCode, own.body).toBe(200);
+    expect(own.json().data.title).toBe('B2B only');
+  });
+
+  it('does not describe a published page that is inactive, even with an override', async () => {
+    expect((await put('cms_page', inactivePageId, { locale: 'pl-PL', title: 'Hidden page' })).statusCode).toBe(200);
+    const res = await read('cms_page', inactivePageId, '?language=pl-PL');
+    expect(res.statusCode, res.body).toBe(404);
+    expect(res.body).not.toContain('Hidden page');
+  });
+
+  // Item 2 — the storefront hides a category's whole branch below an inactive one.
+  it('does not describe an active category under an inactive parent', async () => {
+    expect((await put('category', hiddenChildCategoryId, { locale: 'pl-PL', title: 'Hidden child' })).statusCode).toBe(200);
+    const res = await read('category', hiddenChildCategoryId, '?language=pl-PL');
+    expect(res.statusCode, res.body).toBe(404);
+    expect(res.body).not.toContain('Hidden child');
+  });
+
+  // Item 3 — a named language resolves against the channel's languages.
+  it("resolves a named language to the channel's spelling, and refuses one the channel does not serve", async () => {
+    const base = await read('category', categoryId, '?language=pl');
+    expect(base.statusCode, base.body).toBe(200);
+    expect(base.json().data.language).toBe('pl-PL');
+    expect((await read('category', categoryId, '?language=de-DE')).statusCode).toBe(404);
+    expect((await read('cms_page', cmsPageId, '?language=xx-YY')).statusCode).toBe(404);
   });
 });
