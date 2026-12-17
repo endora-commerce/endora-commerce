@@ -12,7 +12,7 @@ import {
   type RedirectRuleDescriptor,
 } from './url-redirect-matcher.js';
 import {
-  MATCHER_VECTORS,
+  matcherVectors,
   NOT_FOUND_ADMISSIBLE_OPTIONS,
   NOT_FOUND_ADMISSIBLE_VECTORS,
   SOURCE_NORMALISATION_VECTORS,
@@ -20,6 +20,8 @@ import {
   vectorMap,
   vectorRule,
 } from './url-redirect-matcher.vectors.js';
+
+const MATCHER_VECTORS = matcherVectors();
 
 /** `specs/213-url-redirects/` T007 — the shared vectors and the matcher's properties. */
 describe('matchRedirect — shared vectors', () => {

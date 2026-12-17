@@ -15,7 +15,9 @@ import {
   urlRedirectRulesChangedEventSchema,
   type UrlAddressSource,
 } from './url-redirects.js';
-import { MATCHER_VECTORS } from './url-redirect-matcher.vectors.js';
+import { matcherVectors } from './url-redirect-matcher.vectors.js';
+
+const MATCHER_VECTORS = matcherVectors();
 
 /** `specs/213-url-redirects/` T009 — the schemas of `contracts/admin-api.md`, `storefront-map.md`, `events-and-ports.md`. */
 
