@@ -1,0 +1,192 @@
+# Implementation Plan: Category URL keys per sales channel and language
+
+**Branch**: `feat/214-category-url-keys` | **Date**: 2026-12-17 | **Spec**: [spec.md](./spec.md)
+**Input**: `specs/214-category-url-keys/spec.md`; issue #2670 (owner approval to build, 2026-12-17).
+**Measured against**: `origin/master` `d7693f88`; spec 213 at `origin/feat/213-url-redirects`
+`57bf65b1`. Every file cited was read at those commits.
+**Owner questions**: OQ-1 – OQ-4 (spec.md § *Questions for the owner*) are open; the plan proceeds
+on each recommendation, and tasks.md tags the dependent tasks `[OQ-n]`.
+
+## Summary
+
+Categories get the product's URL key model inside `catalog`: the existing `slug` becomes the
+**Global key** (now unique among live categories), and a new `category_url_keys` table holds
+**Channel** and **Channel × language** keys; the effective key is the narrowest (research R-1, R-3).
+Keys are flat — `/c/<key>`, one segment (R-2).
+
+- **Resolution** moves to a backend endpoint, `GET /api/v1/catalog/categories/resolve/:key`, the
+  product resolve's twin: effective key ⇒ the category; another current key ⇒ 308; a key of another
+  channel language ⇒ 307; else 404. The storefront category page uses it and renders by id (R-4).
+- **Emitters** use one seam, `categoryPath` / `categoryLogicalPath` in `@endora-commerce/contracts`.
+  Read shapes keep `slug` = Global key (it is an identifier for filters, search and stored links)
+  and **add** `urlKey` and `path`; `seo` and `megamenu` read effective keys through a new
+  `catalogCategoryReadPort.effectiveUrlKeys` (R-6).
+- **One writer**, `CategoryUrlKeyService.lockAndCheck`, for the admin create/update, the command
+  port's new `setUrlKeys`, and the categories file — advisory locks, invariants under the locks,
+  interactive vs integration mode (R-7).
+- **Former keys go through spec 213**: no category redirect table; a change of an effective address
+  emits `storefront_address.moved.v1` per channel and language, which `url_redirects` turns into
+  automatic "only when not found" rules targeting the category (R-5). Spec 213 keeps its category
+  emission and widens its trigger (contracts/ports-and-events.md §6).
+- **Upgrade**: one `catalog` migration creates the table, de-duplicates live slugs (the category the
+  storefront showed keeps its slug — [OQ-1]) and swaps the per-parent unique index for a global one.
+  Zero address change for every category that was reachable (R-8).
+- **Admin**: a section of the category panel, saved with it; **file**: `urlKey@<channel>` and
+  `urlKey@<channel>/<language>` columns with the product grammar (R-11, R-12).
+
+## Technical Context
+
+**Language/Version**: TypeScript 5.x strict, Node ≥ 22.22.2 (repo baseline).
+**Primary Dependencies**: existing only — Fastify, MikroORM (PostgreSQL), Zod, the Command Bus, React
+19 admin with `@endora-commerce/admin-kit`, Next.js 15 storefront. **No new dependency.**
+**Storage**: PostgreSQL — one new `catalog` table, `category_url_keys`; one index swap on
+`categories`; `btree_gist` already installed. No Redis structure added (megamenu's existing cache is
+invalidated, not extended).
+**Testing**: Vitest — co-located `catalog` tests (`packages/modules/catalog/src/**/*.test.ts`),
+`packages/contracts/src/category-url-keys.test.ts`, `import_export` adapter tests, `megamenu` and
+`seo` unit tests, backend contract/integration suites (`backend/test/{contract,integration}/catalog/`,
+`…/import_export/`, `…/seo/`, `…/megamenu/`), a migration test on a seeded database
+(`backend/test/integration/catalog/category-url-keys-migration.test.ts`), storefront tests
+(`storefront/test/…` for resolution, metadata, the emitter guard), one perf bench
+(`backend/test/perf/catalog/category-url-key-resolve.bench.ts`).
+**Target Platform**: backend API; storefront render runtime; admin SPA.
+**Project Type**: modular monorepo; no new module; touched: `packages/contracts`, `catalog`,
+`import_export`, `seo`, `megamenu`, `packages/cms-components`, `storefront`, docs.
+**Performance Goals**: resolve p95 < 20 ms backend at 20 000 categories × 5 channels × 4 languages;
+tree response ≤ +15 % bytes (SC-003); 5 000-row file with 4 key columns < 30 s (SC-006).
+**Constraints**: zero address change on upgrade for reachable categories (SC-001); no change of any
+existing field's meaning; no dependency on `seo` or `url_redirects` for current-key redirects.
+**Scale/Scope**: ~12 catalog files, 1 migration, 2 contracts files, 1 adapter, 2 small consumers
+(`seo`, `megamenu`), ~8 storefront files, 2 `cms-components` files, 1 admin panel section.
+
+## Constitution Check
+
+*Gate before Phase 0; re-checked after Phase 1 design — **passes**, no deviation to justify.*
+
+| Principle | Verdict | How |
+| --- | --- | --- |
+| I. Modular architecture (NN) | Pass | `catalog` owns keys, table, migration, resolve, i18n, tests. `seo`/`megamenu` read through `catalogCategoryReadPort` (already resolved by both); `import_export` through `catalogBulkImportPort`; spec 213 through an event and its own registry. No foreign internals imported. |
+| II. API-first | Pass | Zod schemas first in `packages/contracts/src/category-url-keys.ts` and `catalog.ts`; every change additive (contracts/*.md). |
+| III. TDD (NN) | Pass | tasks.md orders a failing test before every implementation task; every FR maps to a test (tasks.md § *Traceability*). |
+| IV. YAGNI, minimal deps | Pass | No dependency, no setting, no new module, no category redirect table, no `PUT` route, no hierarchical mode. |
+| V. TypeScript / VI. Naming (NN) / VIII. English (NN) | Pass | `category_url_keys`, `CategoryUrlKey`, `category.url_keys.updated.v1`, `category.url_keys.set`; migration named by the scaffolder; artefacts in English. |
+| VII. SEO | Pass | Per-language canonical and alternates, one sitemap URL per language on the effective key; pages stay SSR; redirects are 308/307 as for products. |
+| IX. UI reuse | Pass | admin-kit `EditorSection`, `Table`, `ScopedField` (the product editor's inherit control), `Input`, `Badge`; the existing panel and its save; no new primitive. |
+| X. Queue consumers | N/A | No long-running work: keys are written synchronously; the migration's de-dup is one statement set. |
+| XI. Multi-tenant (NN) | Pass | `@GlobalEntity()` channel-scoped configuration like `product_url_keys`; no organisation path exists or is needed (research R-15). |
+| XII. Channel scoping (NN) | Pass | Resolve reads the kernel-resolved request channel, fails closed; keys are rows of `catalog`'s own table keyed by channel; no bridge is read by hand ([OQ-2] keeps membership semantics unchanged). |
+| XIII. Command Bus auditing (NN) | Pass | Every key write is inside `category.create` / `category.update` / `category.url_keys.set` / `category.delete` / `catalog.categories.import`; before/after carry keys (data-model.md §6). The migration's data step is not a domain write (upgrade, documented). |
+| XIV. Entity-agnostic extensibility | Pass | Keys are a first-class address model, not a "field"; spec 213's open `entityType` is used, nothing hard-codes categories into `url_redirects`. |
+| XV. Untouched core / overlay | Pass | A deployment customises addresses by data (keys) or by an overlay registering its own 213 address source; nothing requires editing core. |
+| XVI. Command palette | Pass | No new screen; the category tree's existing palette action reaches the panel. |
+| XVII. Operator-toggleable (NN) | Pass | `catalog` is non-deactivatable; every consumer subscription is `ctx.subscribe` (gated); behaviour with `url_redirects`, `seo`, `megamenu`, `import_export`, `cms`, `search` off is specified and tested (research R-13). |
+
+Routed checklists applied: composition (port methods published in the existing registrations, no
+new edges; subscribers via `ctx.subscribe`), activation (off-state tests, R-13), migrations
+(scaffolded, registered, owner-only writes, R-8), admin surfaces (no new permission/palette/nav;
+the panel's one save), audit state (full values, platform-global), i18n (catalog bundle `en`+`pl`,
+backend-translated errors with codes), documentation (catalog module pages + `docs/i18n/pl/`
+copies, upgrade note), contract surface (additions only, R-16), release intent (a changeset per PR).
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/214-category-url-keys/
+├── spec.md
+├── plan.md
+├── research.md            # R-1 – R-18
+├── data-model.md
+├── quickstart.md
+├── contracts/
+│   ├── admin-api.md
+│   ├── storefront-api.md
+│   ├── ports-and-events.md   # incl. §6, the hand-off to spec 213
+│   └── csv-format.md
+├── checklists/requirements.md
+└── tasks.md
+```
+
+### Source code touched
+
+```text
+packages/contracts/src/
+├── category-url-keys.ts            # NEW: key schema, categoryPath, categoryLogicalPath, resolve + admin schemas, write outcome
+├── catalog.ts                      # CategoryNode + productDetail.categories (+urlKey, path); request schemas (+channelUrlKeys);
+│                                   # CatalogCategoryReadPort.effectiveUrlKeys; CatalogCategoryCommandPort.setUrlKeys;
+│                                   # CategoryImportRow (+id, urlKeys); categoryUrlKeysUpdatedEventSchema
+├── import-export.ts                # doc comment of fieldErrors widened to categories
+└── errors.ts                       # CATEGORY_URL_KEY_TAKEN, CATEGORY_NOT_FOUND
+packages/modules/catalog/
+├── src/migrations/<scaffolded>_catalog_category_url_keys.ts   # NEW
+├── src/backend/entities/category-url-key.entity.ts             # NEW
+├── src/backend/entities/category.entity.ts                     # doc comment
+├── src/backend/services/category-url-key.service.ts            # NEW: the one writer + read for the admin
+├── src/backend/services/category-storefront-paths.ts           # NEW (or 213's, same signature): reachable effective paths
+├── src/backend/services/category-url-key-resolution.service.ts # NEW: resolve
+├── src/backend/services/url-key.service.ts                     # lockUrlKeys gains a prefix parameter (no behaviour change)
+├── src/backend/services/catalog-query.service.ts               # tree + product categories carry urlKey/path
+├── src/backend/services/catalog-category-read.service.ts       # effectiveUrlKeys
+├── src/backend/services/catalog-category-command-port.ts       # setUrlKeys
+├── src/backend/services/catalog-bulk-import.service.ts         # id identity, urlKeys through the writer
+├── src/backend/commands/category.commands.ts                   # create/update/delete through the writer; category.url_keys.set; events
+├── src/backend/routes.public.ts, routes.admin.ts               # resolve; GET url-keys; channelUrlKeys on POST/PATCH
+├── src/backend/index.ts                                        # wiring; subscriber for category.url_keys.updated.v1
+├── src/manifest.ts                                             # error codes
+├── src/admin/pages/CategoriesTree.tsx (+ components/CategoryUrlKeysSection.tsx NEW)
+├── i18n/{en,pl}.json
+└── docs/catalog/url-keys-and-redirects.md, docs/catalog/category-server-side-writes.md, docs/catalog.md
+packages/modules/import_export/src/backend/services/adapters/categories.adapter.ts (+ test)
+packages/modules/import_export/docs/import_export.md
+packages/modules/seo/src/backend/services/sitemap-generator.service.ts, src/backend/index.ts
+packages/modules/megamenu/src/backend/services/category-tree.ts, cross-module-ports.ts, src/backend/index.ts
+packages/cms-components/src/components/CategoryList.tsx, CategoryGrid.tsx
+storefront/app/(catalog)/c/[slug]/page.tsx, resolution.ts (NEW), app/page.tsx, app/not-found.tsx,
+storefront/app/(catalog)/p/[slug]/page.tsx, app/sitemap.ts, lib/api/catalog.ts
+docs/docs/upgrading-an-instance/0.116.0.md (or the open release's page) + docs/i18n/pl copies
+```
+
+**Structure Decision**: extend `catalog` (research R-1); every other touch is a consumer switching to
+the new seam.
+
+## Delivery: phases → pull requests
+
+| PR | Ships | Depends on |
+| --- | --- | --- |
+| **PR-1** model, migration, writer, admin API | contracts, table + migration (de-dup, index swap), `CategoryUrlKeyService`, Commands through the writer, `GET …/url-keys`, `channelUrlKeys` on POST/PATCH, `setUrlKeys`, `effectiveUrlKeys`, events, error codes, docs fragment | — |
+| **PR-2** resolution and emitters | resolve endpoint, `urlKey`/`path` on reads, storefront page + resolution, every storefront and `cms-components` emitter, the emitter guard, `seo` sitemap, `megamenu` links + cache invalidation, perf bench | PR-1 — **must ship in the same release as PR-1** (PR-1 accepts narrower keys the storefront honours only after PR-2) |
+| **PR-3** admin section | the panel section, i18n, a11y | PR-1 (PR-2 for correct previews of storefront behaviour, not for code) |
+| **PR-4** categories file | adapter columns, id identity, conflict reporting | PR-1 |
+| **PR-5** address moves (spec 213 interplay) | move computation + `storefront_address.moved.v1` from every key-writing Command; 213 hand-off applied | PR-1 **and** spec 213 PR-1 (event schema); coordinated with spec 213 PR-7 (T084/T090) |
+| **PR-6** docs and upgrade note | catalog pages EN + PL, `import_export` page, upgrade note (data, uniqueness, API fields, storefront) | all |
+
+Each PR carries its own changeset and the docs fragment for what it ships; PR-6 completes and
+translates. Generated artefacts (`composer:generate`, `manifests:generate`, `pnpm install
+--lockfile-only`) are regenerated in every PR that adds a migration, an entity, an error code or a
+manifest field (PR-1; re-checked in the others).
+
+## Risks
+
+- **Duplicate slugs in production data** — handled by the deterministic rename ([OQ-1]); the upgrade
+  note gives the pre-upgrade query.
+- **Integrations relying on per-parent uniqueness** — now `409`; documented as the one behavioural
+  break (research R-8). The categories file reports it per row.
+- **PR-1 without PR-2 in a release** — narrower keys would be stored but not served; the PR table
+  forbids it, and PR-1's admin API documents the dependency.
+- **Spec 213 and 214 both editing the category Command** — resolved by §6 of
+  `contracts/ports-and-events.md` and PR-5's dependency; whichever lands second adapts.
+
+## Complexity Tracking
+
+No Constitution violation; nothing to justify. No new runtime dependency.
+
+## Handoff summary for `endora-commerce-dev`
+
+Build PR-1 → PR-2 (same release) → PR-3 / PR-4 in parallel → PR-5 when spec 213's PR-1 is on
+`master` → PR-6. Read first: research R-3 (invariants), R-4 (resolution order), R-5 (why no
+redirect table), R-6 (why `slug` keeps its meaning), R-7 (the writer), R-8 (migration). The product
+implementation is the reference for everything shaped alike: `url-key.service.ts`,
+`url-key-resolution.service.ts`, `storefront/app/(catalog)/p/[slug]/resolution.ts`,
+`products-csv-grammar.ts`. Owner questions OQ-1 – OQ-4 are open; build on the recommendations and
+keep the `[OQ-n]` tasks easy to revisit.

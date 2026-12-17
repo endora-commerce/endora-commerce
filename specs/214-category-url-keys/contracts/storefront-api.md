@@ -1,0 +1,78 @@
+# Contract: storefront resolution, read fields and the URL seam
+
+## 1. The URL seam (`packages/contracts/src/category-url-keys.ts`)
+
+```ts
+/** The unprefixed category path — what tree links carry and what the storefront localises. */
+export function categoryLogicalPath(key: string): string;        // `/c/${encodeURIComponent(key)}`
+
+/** The category path under the language's prefix — canonical, alternates, redirects, sitemaps. */
+export function categoryPath(input: { key: string; languageCode: string; channel: ChannelUrlFacts }): string;
+// = storefrontPagePath({ path: categoryLogicalPath(key), languageCode, channel })
+```
+
+The only two places a category URL is composed. A storefront unit test refuses a template literal
+building `/c/${…}` from a `slug` in `storefront/app`, `storefront/components` and
+`packages/cms-components/src/components`, except `link-href.ts` and `button-link.ts` (stored
+Global-key links, research R-6).
+
+## 2. `GET /api/v1/catalog/categories/resolve/:key` (storefront scope)
+
+Context: the request's resolved sales channel and language (as `…/products/resolve/:key`); an
+unresolved channel answers 404. `:key` is decoded and normalised (NFC, lower case); a key failing
+the grammar answers 404 without a database read.
+
+```ts
+categoryPagePathsSchema = z.object({
+  canonical: z.string(),                                         // categoryPath at (C, L)
+  alternates: z.array(z.object({ languageCode: z.string(), path: z.string() })), // every channel language
+  xDefault: z.string(),                                          // categoryLogicalPath(effective key at the default language)
+});
+categoryKeyResolutionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('category'), categoryId: uuidSchema, key: z.string(), globalKey: z.string(), paths: categoryPagePathsSchema }),
+  z.object({ kind: z.literal('redirect'), key: z.string(), languageCode: z.string(), path: z.string(), permanent: z.boolean() }),
+]);
+```
+
+Order (research R-4): effective key ⇒ `category`; another current key at (C, L) ⇒ `redirect`
+`permanent: true`; effective key at another language of C ⇒ `redirect` `permanent: false`, `path` the
+category's address at L; otherwise `404 CATEGORY_NOT_FOUND`. Unreachable category ⇒ the same 404.
+Independent of `seo` and `url_redirects`. Response is shared-cacheable per channel and language
+(no personal data); the storefront caches it under `catalog:categories`.
+
+## 3. Read fields added (never changed)
+
+| Shape | Field | Value |
+| --- | --- | --- |
+| `CategoryNode` (`GET /api/v1/catalog/categories`) | `slug` | **unchanged**: the Global key |
+| | `urlKey` (new, required in the schema, produced by every producer in the same PR) | effective key at the request's (C, L) |
+| | `path` (new) | `categoryLogicalPath(urlKey)` — unprefixed |
+| `productDetail.categories[]` | `slug` | unchanged: Global key |
+| | `urlKey`, `path` (new) | as above |
+| `ProductSummary.categorySlugs` | — | unchanged: Global keys (identifiers) |
+
+A consumer built before 214 keeps working: `slug` is still a valid address (it resolves, with one
+308 where a narrower key overrides it).
+
+## 4. The reference storefront
+
+- `storefront/app/(catalog)/c/[slug]/resolution.ts` (new, the product twin): `categoryForKey(key, ctx)`
+  calls §2; on `redirect` re-checks `^(\/[a-z]{2,3}(-[a-z0-9]{1,8})*)?\/c\/[^/\\?#]+(\?[^\\#]*)?$`, then
+  `permanentRedirect` (308) or `redirect` (307), carrying the request's query string (filters, sort,
+  cursor) over; a 404 ⇒ `notFound()`.
+- `page.tsx`: metadata canonical = `paths.canonical`, alternates = `paths.alternates` + `x-default`;
+  the node for name and product count is found **by id** in the tree; `listProducts({ categorySlug:
+  globalKey })`; `basePath` and pagination use `paths.canonical`'s logical form.
+- Links: home tiles (`app/page.tsx`), not-found tiles (`app/not-found.tsx`), product breadcrumbs
+  (`app/(catalog)/p/[slug]/page.tsx`), sitemap (`app/sitemap.ts`, the request language's path),
+  `CategoryList`/`CategoryGrid` (`packages/cms-components`) use `path`.
+- Page-builder links/buttons keep the Global key (`/c/<slug>`): one 308 where overridden.
+
+## 5. Backend emitters
+
+- `seo` sitemap: one URL per channel language, `categoryPath` over
+  `catalogCategoryReadPort.effectiveUrlKeys(memberIds, channelId)`; membership filtering as today.
+- `megamenu`: `localizedCategoryLink` takes the effective key map for the menu's channel and
+  language, from the same port, and builds `categoryLogicalPath(key)` (the storefront localises menu
+  URLs as today).
+- 213's catalog address source: `categoryStorefrontPaths` (ports-and-events.md §4).

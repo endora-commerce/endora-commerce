@@ -1,0 +1,447 @@
+# Research: Category URL keys per sales channel and language (feature 214)
+
+**Measured against**: `origin/master` `d7693f88` (2026-12-17), and `origin/feat/213-url-redirects`
+`57bf65b1` for spec 213 (read with `git show`, not checked out). Every file cited was read there.
+Each decision is **Decision → Rationale → Alternatives rejected**. Owner questions are `OQ-n`
+(spec.md § *Questions for the owner*); the design proceeds on each recommendation.
+
+## What exists today (grounding)
+
+| Fact | Where |
+| --- | --- |
+| A category has `name` per language and **one** `slug` (kebab-case, ≤ 160) | `packages/modules/catalog/src/backend/entities/category.entity.ts`, `createCategoryRequestSchema` in `packages/contracts/src/catalog.ts` |
+| Slug uniqueness is **per parent**, live rows only: `categories_parent_slug_unique` on `(coalesce(parent_category_id, 0-uuid), slug) where deleted_at is null` | `packages/platform/src/migrations/20260424T165847_core_foundation_init.ts:125` |
+| Storefront category page finds the node by walking the whole tree, first slug match wins; canonical and alternates are the same path under each language prefix | `storefront/app/(catalog)/c/[slug]/page.tsx` (`findCategory`, `localizedAlternates`) |
+| The storefront tree is **not** filtered by `sales_channel_categories`: every live, active category under active ancestors is in every channel's tree | `CatalogQueryService.getCategoryTree`, `packages/modules/catalog/src/backend/services/catalog-query.service.ts:2674` |
+| The backend sitemap **does** filter categories by membership, and lists one URL per channel language on the same slug | `packages/modules/seo/src/backend/services/sitemap-generator.service.ts:165-198` |
+| Listing narrowing by `filter[category]` = slug, `findOne(Category, { slug })` (ambiguous with duplicate slugs) | `catalog-query.service.ts` `#categoryTreeIds`; `storefront/lib/api/catalog.ts:104` |
+| Search indexes `categorySlugs` per product and filters on them | `packages/modules/search/src/backend/services/search-indexer.ts`, `search-query.service.ts` |
+| Page-builder links and buttons store a category **slug** and emit `/c/<slug>` | `packages/cms-components/src/utils/link-href.ts`, `components/button-link.ts`; list/grid blocks read the storefront tree (`CategoryList.tsx`, `CategoryGrid.tsx`) |
+| Megamenu builds `/c/<slug>` from `catalogCategoryReadPort.listAll`, caches resolved menus in Redis, and is **not** invalidated on category writes | `packages/modules/megamenu/src/backend/services/category-tree.ts:51`, `megamenu/src/backend/index.ts:256-290` |
+| Product keys: Global = `products.slug`, `product_url_keys (product_id, sales_channel_id, language_code null⇒Channel, key)`, exclusion constraint one product per (channel, key), one writer `UrlKeyService.lockAndCheck` with advisory locks, interactive vs integration mode | `product-url-key.entity.ts`, `url-key.service.ts`, migration `20261030T113904_catalog_scope_model_url_keys.ts` (installs `btree_gist`) |
+| Product resolution: effective key served; another current key ⇒ 308; former key ⇒ 308 only while `seo` on; key of another channel language ⇒ 307; unavailable ⇒ 404 | `url-key-resolution.service.ts`, `storefront/app/(catalog)/p/[slug]/resolution.ts` |
+| One URL seam per product: `productPath({ key, languageCode, channel })` over `storefrontPagePath` | `packages/contracts/src/product-url-keys.ts:73`, `storefront-language-path.ts` |
+| Categories file: columns `id` (export only), `slug`, `parent_slug`, `sort_order`, `name_en`, `is_active`; rows matched **by slug**; one Command for the file, all-or-nothing | `packages/modules/import_export/src/backend/services/adapters/categories.adapter.ts`, `catalog-bulk-import.service.ts:131` |
+| Products file grammar `<field>@<channel>` / `<field>@<channel>/<language>`, tokens `INHERIT`/`NULL`, key conflicts skipped and reported | `import_export/src/backend/services/adapters/products-csv-grammar.ts` |
+| Category Commands: `category.create/update/delete/content.update/inventory_thresholds.set`, shared by admin routes and `catalogCategoryCommandPort` | `packages/modules/catalog/src/backend/commands/category.commands.ts` |
+| `category.updated.v1` ⇒ storefront `catalog:categories` revalidation **and** search re-index of the subtree; content saves use a separate event to avoid the re-index | `catalog/src/backend/index.ts:1542-1557`, `search/src/backend/services/search-event-subscriber.ts:233` |
+| Spec 213: categories get **no** former-address table; a category slug change emits `storefront_address.moved.v1`; `url_redirects` makes "only when not found" 308 entity-target rules; `categoryStorefrontPaths(categoryIds, channel)` is the one catalog function for category addresses; T090 hands the decision to 214 | 213 `research.md` R-3, R-8, R-19; `contracts/events-and-ports.md` §1, §3; `tasks.md` T041, T084, T090 |
+
+---
+
+## R-1 — Extend `catalog`; one new table, the Global key stays on the category
+
+**Decision**: `catalog` owns category keys. A new table `category_url_keys` holds Channel and
+Channel × language keys (`language_code` null ⇒ Channel key), the exact shape of
+`product_url_keys`. The Global key stays `categories.slug`. No new module.
+
+**Rationale**: a category's address is the category's own data; `catalog` owns the category, its
+storefront resolution and the product precedent. Keeping the Global key in `slug` means every
+existing reader of `slug` — search documents, `filter[category]`, page-builder links, the categories
+file, `CatalogCategoryRecord`, megamenu — keeps reading the same value (US3). The product shape is
+already known to operators, the docs, the file grammar and the admin.
+
+**Alternatives rejected**:
+- *A `url_keys` module shared by products and categories*: moves the non-deactivatable product key
+  model out of its owner for a second entity; a module justified by code reuse, not domain.
+- *A `{ language: key }` JSON column on `categories`*: no channel scope (issue point 3), and
+  per-channel uniqueness cannot be a database constraint on JSON.
+- *Global key in a key row too (`sales_channel_id` null)*: a nullable channel breaks the exclusion
+  constraint's per-channel meaning and duplicates `slug`.
+
+## R-2 — Flat keys, unique per channel; no hierarchical paths
+
+**Decision**: `/c/<key>` is one segment. A key names at most one category per channel (R-3).
+Moving a category in the tree changes no address. `/c/<key>/<anything>` is not a category address
+and stays free for #2668.
+
+**Rationale**: the issue recommends it and the product model is flat; breadcrumbs already show the
+hierarchy. A hierarchical address makes every tree move a mass address change of a whole subtree
+(redirect churn through spec 213, sitemap churn) and every key change of a parent a change of every
+descendant's address. Magento's hierarchical `url_path` addresses are old addresses, which spec 213's
+prefix and pattern rules map in one hop (213 US5); they need not be the new addresses.
+
+**Alternatives rejected**:
+- *Hierarchical only (`/c/elektronarzedzia/akcesoria`)*: uniqueness per parent would survive, but
+  every move is a cascade of moves; resolution needs a path walk; two route shapes for #2668 to
+  avoid.
+- *Optional hierarchical mode per instance*: two resolution and emission paths, two test matrices,
+  and a mode switch that itself changes every address. YAGNI.
+
+## R-3 — Uniqueness rules and which channels a category is on
+
+**Decision** (the invariants the writer holds, FR-004):
+- **I-1** A key text is at most one live category's Channel or Channel × language key per sales
+  channel, across all that channel's languages (row against row: exclusion constraint
+  `category_url_keys_one_category_per_channel_key`).
+- **I-2** A Global key equals no other live category's Global key (unique index
+  `categories_slug_live_unique` on `slug where deleted_at is null`, replacing
+  `categories_parent_slug_unique`) and no other live category's Channel or Channel × language key
+  on any channel (writer check under the lock).
+- **I-3** A Channel or Channel × language key equals no other live category's Global key (writer
+  check under the lock).
+- **I-4** Keys are normalised (NFC, lower case) and must match the existing slug grammar
+  (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, ≤ 160).
+- Keys may be set on **every** sales channel, and for every language that channel offers; there is
+  no membership check ([OQ-2]).
+
+**Rationale**: the storefront serves every reachable category on every channel today, so a Global
+key is in use on every channel and must be unique everywhere; a Channel key is in use on one
+channel. I-3 is deliberately simpler than the product rule (where a Channel key may equal another
+product's slug if that slug is effective in no language of the channel): with I-3, at most one
+category holds a key text on a channel in any role, so resolution needs no tie-break and the admin
+message is always one holder. The cost — an operator cannot reuse a text that is another
+category's Global key — is small, because Global keys are the ones operators pick deliberately.
+Category, product, CMS and blog keys live under different first segments (`/c/`, `/p/`, `/<slug>`,
+the blog prefix), so no cross-entity check exists (FR-006).
+
+**Alternatives rejected**:
+- *Keep uniqueness per parent and resolve by tree order*: the defect in the issue.
+- *The product rule verbatim* (Global keys checked against Channel keys only "where effective")*:
+  needs a per-language effective-key computation of the holder inside every check and an extra
+  conflict kind for "becomes effective when an override is removed" — complexity for a case nobody
+  asked for.
+- *Membership-scoped keys (only channels in `sales_channel_categories`)*: the storefront ignores
+  membership, so a category not bound to channel C is still served there at its Global key, and a
+  Channel key of a bound category could collide with it. Making the storefront honour membership
+  would hide categories that shops show today — a behaviour change outside this feature ([OQ-2]).
+
+## R-4 — Resolution: a backend resolve endpoint, the page reads by id
+
+**Decision**: `GET /api/v1/catalog/categories/resolve/:key` (storefront scope, the request's
+resolved channel and language — the product resolve's context) answers, in order:
+1. the reachable category whose **effective** key at (C, L) is `key` → `{ kind: 'category',
+   categoryId, key, globalKey, paths }`;
+2. else a reachable category for which `key` is **another current key at (C, L)** — its Global key
+   overridden at L by a Channel or Channel × language key, or its Channel key overridden at L —
+   → `{ kind: 'redirect', key, languageCode, path, permanent: true }` (308);
+3. else a reachable category whose effective key at another language L′ of C is `key` →
+   the same with `permanent: false` (307), to its address at L;
+4. else `404 CATEGORY_NOT_FOUND`.
+
+"Reachable" is the tree's rule: live, active, every ancestor active (FR-008) — decided before any
+answer naming the category, so an unreachable category's key answers exactly the absent key's 404.
+`paths` is `{ canonical, alternates[], xDefault }` built with `categoryPath` (R-6): one alternate per
+channel language, `xDefault` the unprefixed address on the channel default language's effective key
+(the product rule of `specs/167-storefront-locale-path/`).
+
+The category page calls the resolve, `permanentRedirect`/`redirect`s on a redirect (re-checking the
+path shape, as `isProductPagePath` does), then renders by `categoryId`, and narrows the listing by
+`globalKey` (R-6).
+
+Steps 1–3 serve **current** keys only, so they need neither `seo` nor `url_redirects` (FR-009). A
+**former** key is spec 213's business (R-5): with no live category at the address, the storefront
+middleware's automatic rule answers before the page renders.
+
+**Rationale**: the product page's proven shape (`resolution.ts`), which keeps the redirect
+semantics, the open-redirect guard and the 404-not-410 rule in one backend place. One indexed
+lookup per step (R-14); no tree walk on the storefront.
+
+**Alternatives rejected**:
+- *Keep `findCategory` over the tree, matching `urlKey`*: the tree is cached per channel and
+  language for five minutes and carries only the effective key; steps 2–3 would need every
+  category's every key in every tree payload.
+- *Resolve in the storefront middleware from a published map*: spec 213's map is for rules; current
+  keys change on every operator save and would need their own map and freshness bound.
+
+## R-5 — A former key is kept through spec 213, not reserved by `catalog`
+
+**Decision**: categories get **no** former-key table. When a write changes a category's effective
+key at (C, L), the Command emits `storefront_address.moved.v1` with one move per changed (C, L)
+(`formerPath = /c/<old effective key>`, `currentPath = /c/<new effective key>`, logical paths).
+Spec 213's subscriber turns each into an automatic "only when not found" 308 rule targeting the
+category. A former key reserves nothing: another category may take it, and is then served (213
+Story 4 scenario 4). This is the path spec 213 T090 describes as the default — **the emission stays,
+and its trigger widens** from "the slug changed" to "an effective key changed" ([OQ-4]).
+
+**Rationale**:
+- The issue asks for it ("through #2666, targeting the category, not a path").
+- Spec 213 R-3 draws the line: *an entity whose key is reserved against its siblings keeps its own
+  former keys; an entity without reservation uses rules.* Reservation exists for products because a
+  product's former key is a search-ranked product address that the takeover flow protects. A
+  category address is re-used legitimately (a seasonal category, a restructured tree), and spec
+  213's "only when not found" rule gives exactly that: the redirect lives until a category takes the
+  address.
+- No new table, no takeover flow, no redirect list in the category panel, no `seo` gate, no
+  50-per-channel cap: the product machinery's cost buys nothing here.
+- The rule targets the category (entity target), so `a → b → c` never chains.
+
+**Consequences, accepted** ([OQ-4]): with `url_redirects` off a key change leaves no redirect (213
+R-7, "off means absent"); before spec 213's PR-7 ships, a key change leaves no redirect at all —
+exactly today's slug behaviour, so not a regression.
+
+**Alternatives rejected**:
+- *`category_url_redirects` with reservation, the product shape*: duplicates spec 213 for one
+  entity, needs a takeover flow and its admin UI, and would make spec 213 drop the category move
+  event and read former keys through `formerAddresses` (213 T090's other branch) — more code in
+  both specs for no visitor-visible gain.
+- *Both (catalog-owned former keys and rules)*: two answers to "why does `/c/x` redirect".
+
+## R-6 — Emitters: `slug` stays the Global key; `urlKey` and `path` are added
+
+**Decision**:
+- `packages/contracts/src/category-url-keys.ts` publishes `categoryLogicalPath(key)` = `/c/<encoded
+  key>` and `categoryPath({ key, languageCode, channel })` = `storefrontPagePath` over it — the
+  category twin of `productPath`, and the only place a category URL is composed.
+- Storefront reads add fields, never change one: `CategoryNode` gains `urlKey` (effective key at the
+  request's channel and language) and `path` (`categoryLogicalPath(urlKey)`, **unprefixed**: the
+  storefront localises tree links itself, as today); a product's `categories[]` gains the same two.
+  `slug` keeps the Global key everywhere (FR-012).
+- `filter[category]`, search's category filter and every stored reference (page-builder link,
+  button, e-mail link, `categorySlugs` in search documents) keep the **Global key** (FR-013,
+  FR-014). A stored link therefore lands in one permanent redirect where a narrower key overrides
+  the Global key — the product links' behaviour today.
+- Storefront emitters switch to `path`: the category page (via the resolve's `paths`), home page
+  tiles, not-found tiles, product breadcrumbs, the storefront sitemap, `CategoryList` and
+  `CategoryGrid` in `cms-components`. A storefront unit test refuses a template literal composing
+  `/c/${…slug}` under `storefront/app`, `storefront/components` and `packages/cms-components/src/components`
+  outside the two stored-link resolvers.
+- Backend emitters: `seo`'s sitemap and `megamenu` read effective keys through
+  `catalogCategoryReadPort.effectiveUrlKeys(categoryIds, channelId)` (R-16).
+
+**Rationale**: `slug` is used as an **identifier** by search, filters and stored content, and as a
+**URL** by the emitters. Products changed `slug`'s meaning on listings (feature 163) because no
+product filter used the slug; for categories, changing it would break search filtering, page-builder
+listing blocks (`categorySlug` props) and every headless consumer filtering by `slug`. Adding fields
+is compatible (Principle II); every emitter in the tree is enumerated in tasks.md and guarded by the
+test.
+
+**Alternatives rejected**:
+- *Change `slug` to the effective key (the product precedent)*: breaks `filter[category]` and
+  search for any category with a narrower key, silently.
+- *Accept effective keys in `filter[category]` too*: search would need catalog's key table to
+  translate; two meanings for one parameter.
+- *Rewrite stored page-builder links to effective keys on save*: links are per document, not per
+  channel and language; the Global key plus one redirect is the honest encoding.
+
+## R-7 — One writer: `CategoryUrlKeyService.lockAndCheck`
+
+**Decision**: a catalog service, `packages/modules/catalog/src/backend/services/category-url-key.service.ts`,
+is the only writer of `category_url_keys` and of `categories.slug` (create, update, import, port).
+On the caller's Command `em`: plan the rows and the Global key after the writes, lock every key it
+touches (`pg_advisory_xact_lock(hashtextextended('catalog.category-url-key:' || key, 0))`, sorted,
+`lock_timeout` 5 s — the product helper `lockUrlKeys` generalised by prefix), check I-1 – I-3 under
+the locks, write, flush (a residual `23P01`/`23505` is a taken key, never a 500), and return
+`{ changed, before, after, moves, issues }`. Modes as for products: `interactive` throws
+`409 CATEGORY_URL_KEY_TAKEN` (Channel/Channel × language) or `409 CATEGORY_SLUG_TAKEN` (Global — the
+existing code, kept for clients); `integration` skips and reports. The pure helpers `effectiveKeyAt`
+and `keysInChannel` of `url-key.service.ts` are reused (they are typed on `KeyRowLike`).
+
+A writer-ownership test (`category-url-key-writer-ownership.test.ts`, the T149 precedent) fails when
+any other file in `catalog` writes `category_url_keys` or assigns `Category.slug`.
+
+**Rationale**: the product writer's lessons (advisory locks in sorted order, constraint as backstop,
+one place for the rules) apply unchanged; reusing the product service itself is not possible — it
+is built around product membership, hidden products and governed channels.
+
+**Alternatives rejected**: *a generic writer for both entities* — a refactor of a stable,
+heavily-tested product service for a second caller with different rules (R-3); *rely on constraints
+only* — I-2 and I-3 span two tables and cannot be one constraint.
+
+## R-8 — Upgrade: data migration, zero URL change, and what is breaking
+
+**Decision**: one `catalog` migration (scaffolded with `migration:new -- --module catalog --name
+category_url_keys`; no number is chosen):
+1. creates `category_url_keys` with its constraints (data-model.md);
+2. **de-duplicates live slugs** ([OQ-1]): for each slug held by more than one live category, keeps it
+   on the category the storefront reached first — reachable (active with active ancestors) before
+   unreachable, then the depth-first order of `getCategoryTree` (`sort_order`, then `created_at`, then
+   `id` as the tie-break the tree never had) — and renames each other one to `<parent slug>-<slug>`
+   cut to 160 characters (trailing hyphen trimmed), else with `-2`, `-3` … appended until free
+   among all slugs; a root category takes `-2`, `-3` …;
+3. drops `categories_parent_slug_unique` and creates `categories_slug_live_unique` on `slug where
+   deleted_at is null`.
+
+`down` restores the per-parent index and drops the table; it does not restore renamed slugs (stated
+in the migration's doc block).
+
+**Zero URL change**: no Channel or Channel × language key exists after the upgrade, so every
+effective key is the slug, i.e. the address the storefront served. The only rows that change are
+categories that were unreachable at their own address.
+
+**Breaking change classification** — recorded in the upgrade note and the changesets:
+- **Data**: duplicate live slugs are renamed (only where they exist). *Breaking for those rows.*
+- **Behaviour**: a slug equal to another live category's slug under a different parent is now
+  refused `409 CATEGORY_SLUG_TAKEN` (admin, port, file). *Breaking for integrations that relied on
+  per-parent uniqueness* (Magento-style trees imported with name-derived slugs).
+- **API**: additive only — new response fields, new endpoints, a new port method, a new event.
+- **Storefront**: the reference storefront changes; a custom storefront keeps working unchanged
+  (Global keys still resolve) but must adopt the resolve endpoint and `path` to serve narrower keys.
+
+**Alternatives rejected**: *refuse the migration while duplicates exist* — blocks `migrate` on data
+the operator may not know about; *keep per-parent uniqueness for Global keys and make Global keys
+unique only on the storefront's first-match rule* — the defect itself; *rename by appending the id*
+— unreadable addresses.
+
+## R-9 — Events and cache invalidation
+
+**Decision**:
+- A key write emits **`category.url_keys.updated.v1` `{ categoryId }`** (new; schema in
+  `packages/contracts/src/catalog.ts` beside the other category events). A write that changes the
+  Global key emits `category.updated.v1` as well, because search documents carry the slug.
+- Subscribers (each `ctx.subscribe`, so gated on the subscriber's presence):
+  `catalog` → `catalogCategoryRevalidator.revalidate(['catalog:categories'])` (the storefront tree,
+  the resolve answers and category content share that tag); `megamenu` → its existing
+  `MegamenuInvalidator` drops every cached resolved menu (Redis) and posts its storefront tag — also
+  on `category.updated.v1`, `category.created.v1` and `category.deleted.v1`, closing today's gap where
+  a renamed category stayed in the cached menu; `seo` → `seoSitemapService.markAllStale()`.
+- `storefront_address.moved.v1` per changed effective (C, L) (R-5), chunked at 500 moves.
+
+**Rationale**: a Channel key change does not touch any product document, so re-indexing a subtree
+for it (`category.updated.v1`'s search consumer) would be waste — the reason `category.content.updated.v1`
+exists. Megamenu's Redis cache is shared by every API process, so dropping its keys is the whole
+invalidation; the storefront side is the revalidation tag, the existing pattern.
+
+**Alternatives rejected**: *reuse `category.updated.v1` for everything* — subtree re-index on every
+key edit; *a `changedFields` array on `category.updated.v1`* — changes the payload of an event
+consumers parse strictly (contract surface: domain events add fields under review; a new event is
+cleaner).
+
+## R-10 — `categoryStorefrontPaths`: the seam shared with spec 213
+
+**Decision**: catalog exports (internally) one function,
+
+```ts
+categoryStorefrontPaths(em, categoryIds, channel: { id; languages; defaultLanguage }):
+  Promise<Map<categoryId, Map<languageCode, logicalPath>>>
+```
+
+answering the effective logical path per channel language for every **reachable** category among
+the ids (unreachable ones absent). It is what the resolve answer's `paths`, the move computation
+(before/after of a write), spec 213's catalog address source (`compileAddresses`, `classifyPaths`)
+and `effectiveUrlKeys` are built on. Whichever of 214 PR-1 and 213 PR-2 lands first creates it at
+`packages/modules/catalog/src/backend/services/category-storefront-paths.ts` with this signature;
+the other uses it.
+
+**Rationale**: spec 213 T041 asks for exactly one such function so 214 changes it in one place; 214
+defines its signature so both specs agree before either is built.
+
+## R-11 — Admin: a section in the category panel, saved with it
+
+**Decision**: the category side panel of `CategoriesTree.tsx` keeps the slug field, relabelled
+**URL key**, and gains a collapsed section **Different address per sales channel or language** — a disclosure
+button (`aria-expanded`) over admin-kit's `EditorSection` and `Table`, each cell an admin-kit
+`ScopedField` (the product editor's "Use value from *parent scope*" control, feature 174) around an
+`Input`; no new primitive. Rows: each sales channel (Channel key cell), then each of its languages
+(Channel × language key cell); an inherited cell shows the inherited key read-only; each row shows the effective path with
+the language prefix and the source badge. Orphan rows (language no longer offered) show "No longer
+applies" with a remove action. Data: `GET /api/v1/admin/catalog/categories/:id/url-keys`; save:
+the panel's existing `PATCH /api/v1/admin/catalog/categories/:id` (and `POST` on create) gains an
+optional `channelUrlKeys` list — so one save is one Command, `category.update` (or
+`category.create`), whose before/after carry the keys. A `409` maps its `conflicts[]` to cells.
+
+No new permission (`catalog:read` reads, `catalog:write` writes), no new route in the shell, no
+palette action: the panel is reached from the category tree, which already has its palette entry
+(Principle XVI is met by the existing screen). Strings in `packages/modules/catalog/i18n/{en,pl}.json`.
+
+**Rationale**: the category panel is where the slug lives today; a separate screen would split one
+record's address across two saves (the "zone-panel editors save once" convention). The product
+editor's scope switcher is a whole-editor concept categories do not have.
+
+**Alternatives rejected**: *a scope switcher for categories* — a large UI change for one field;
+*a separate `PUT …/url-keys` from the panel* — two saves, two audit entries for one operator action.
+`PUT` is not added for API clients either: `PATCH` with `channelUrlKeys` covers it (YAGNI).
+
+## R-12 — Categories file and the command port
+
+**Decision**:
+- Columns `urlKey@<channel code>` and `urlKey@<channel code>/<language>`, the products grammar
+  (`products-csv-grammar.ts` patterns for channel code and language; unknown channel or language ⇒
+  file error naming the header). Cells: a key ⇒ set; `INHERIT` ⇒ remove the own key; empty ⇒ no
+  change; `NULL` ⇒ row error (a key is never null). Export writes one column per channel and per
+  channel language, own keys only.
+- Identity ([OQ-3]): a row with an `id` cell naming a live category is matched by id, and its `slug`
+  cell sets the Global key; otherwise by `slug`, as today. A bare `urlKey` header is an alias of
+  `slug`; both in one file ⇒ file error.
+- Conflicts: a taken scoped key is skipped and reported per row (`CATEGORY_URL_KEY_TAKEN`, key,
+  scope, holder id and name) — the row and the file still apply (integration mode). A taken Global
+  key on a **create** is a row error (a category cannot exist without one) and, as today, a row error
+  stops the whole file; on a rename it is skipped and reported.
+- `CategoryImportRow` gains optional `id` and `urlKeys`; `catalogBulkImportPort.importCategories`
+  passes them to the writer in integration mode inside the file's one Command.
+- `catalogCategoryCommandPort.setUrlKeys(id, writes, options)` — new method, one Command
+  `category.url_keys.set` per call, integration mode, answering `{ outcomes: CategoryUrlKeyWriteOutcome[] }`
+  (`{ written: true }` or `{ written: false, issue }`, the product outcome shape). `create`/`update`
+  keep their signatures; a slug in their input goes through the writer in interactive mode
+  (unchanged error for a taken slug).
+
+**Rationale**: the issue asks for the product grammar and conflict reporting; matching by `id` is the
+only way a file can rename a Global key. The import stays one Command, as today.
+
+**Alternatives rejected**: *per-row Commands (the products file)* — changes the categories file's
+all-or-nothing contract for unrelated columns; *integration mode taking over keys* — refused by the
+issue and the product rule.
+
+## R-13 — Off-state (Principle XVII)
+
+**Decision / statement**: `catalog` is non-deactivatable, so keys and current-key resolution are
+always present. The interplay with switchable modules:
+
+| Module off | Effect |
+| --- | --- |
+| `url_redirects` | Key changes still emit `storefront_address.moved.v1`; nothing consumes it, no rule is made, nothing is replayed when it comes back (213 R-7). A former key answers 404 unless it is still a current key (FR-009). |
+| `seo` | No effect on category keys or redirects (unlike product former keys). The backend sitemap is absent as today. |
+| `megamenu` | Its subscription is gated; no menu cache. |
+| `import_export` | No categories file; the port write still works. |
+| `cms` | Page-builder category blocks are absent; nothing else changes. |
+| `search` | `filter[category]` falls back to the catalog query, still by Global key. |
+
+Off-state tests: url_redirects off + key change ⇒ no rule, former Global key still 308 when it is
+still current, a fully replaced key ⇒ 404; seo off ⇒ category 307/308 unchanged; megamenu off ⇒ the
+key write succeeds and nothing posts a menu revalidation.
+
+## R-14 — Performance
+
+**Decision**: resolution step 1–2 is two indexed reads (`category_url_keys (sales_channel_id, key)`
+and `categories (slug) where deleted_at is null`), plus the holder's own rows for the channel
+(≤ 1 + languages) and its ancestor chain for reachability (bounded by the tree depth the reads already
+cap); step 3 reuses the step-1 rows. The tree read adds one query per request:
+`select category_id, language_code, key from category_url_keys where sales_channel_id = ?`
+(≤ categories × (languages + 1) rows, typically far fewer), joined in memory. The storefront caches
+the tree and resolve answers per channel and language under `catalog:categories` (300 s, flushed on
+write). Budget: SC-003; a perf test in `backend/test/perf/catalog/category-url-key-resolve.bench.ts`.
+
+**Alternatives rejected**: *a Redis map of all category keys per channel* — the database answer is
+already a few index lookups; another cache to invalidate is not justified at category volumes.
+
+## R-15 — Tenancy (XI) and channel scoping (XII)
+
+`category_url_keys` is `@GlobalEntity()`, like `categories` and `product_url_keys`: an address belongs
+to a sales channel, not an organisation. The resolve endpoint
+reads the channel from the request scope (the kernel's resolver) and fails closed — an unresolved
+channel answers 404. No bridge table is read (R-3, [OQ-2]); `sales_channel_categories` keeps its
+meaning for the backend sitemap. Audit state may carry key values: categories are platform-global
+(`specs/conventions/audit-state.md`).
+
+## R-16 — Contract surface
+
+- `CatalogCategoryReadPort.effectiveUrlKeys(categoryIds, channelId)` — a new method on an existing
+  container (`catalogCategoryReadPort`; interfaces are additive-only, the addition is compatible).
+  Applies no reachability beyond "live" (the product port's I8 note), documented.
+- `CatalogCategoryCommandPort.setUrlKeys(…)` — a new method, additive.
+- `CategoryImportRow` — new optional fields (write direction: compatible).
+- `CatalogCategoryRecord.slug` — unchanged meaning (Global key); doc comment updated.
+- HTTP: `CategoryNode` and `productDetail.categories[]` gain `urlKey` and `path`; new
+  `categoryKeyResolutionSchema`, `categoryPagePathsSchema`, admin `categoryUrlKeysResponseSchema` and
+  `channelUrlKeys` on the create/update request (optional). New error codes `CATEGORY_URL_KEY_TAKEN`
+  and `CATEGORY_NOT_FOUND` in `packages/contracts/src/errors.ts` (neither exists; `CATEGORY_SLUG_TAKEN`
+  does, `errors.ts:178`), declared in the catalog manifest's error list beside `CATEGORY_SLUG_TAKEN`
+  with English and Polish sentences.
+- Events: `category.url_keys.updated.v1` (new, internal; not pushed into `webhookEventRegistry`).
+
+No `@deprecated` is needed: nothing is removed or narrowed.
+
+## R-17 — Compatibility with the neighbours
+
+- **Spec 213**: R-5, R-10; the category business key in 213's CSV (`category slug path`) keeps
+  working and, since Global keys become unique, a bare Global key is enough (suggested to 213).
+- **#2673 / spec 216 (SEO metadata bulk)**: the `@<channel>/<language>` grammar of R-12 is the one
+  216 extends for meta titles and descriptions in the same file; nothing here claims a `meta*` column.
+- **#2668 / spec 218 (landing pages)**: `/c/<key>/…` stays unclaimed; landing pages register their own
+  address source and emit their own moves (213 R-19).
+- **#2667 (sitemap index)**: the backend sitemap emits one URL per channel language on the effective
+  key; an index or `xhtml:link` alternates build on that without touching keys.
+
+## R-18 — Settings
+
+None. The model has no tunable (no caps, no reservation period). Principle IV.
