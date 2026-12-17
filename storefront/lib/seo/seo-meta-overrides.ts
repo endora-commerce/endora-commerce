@@ -10,11 +10,16 @@ import type { StorefrontSeoMeta } from '@endora-commerce/contracts';
  * Only those five fields move. The rest of the sharing card (`og:url`, `og:locale`, its
  * alternates) stays the page's, and a page that declares a Twitter card shows on it what its Open
  * Graph card shows, as `cmsSocialMetadata` builds the two from one source.
+ *
+ * It takes and returns the head fields alone: each route still returns its metadata as an object
+ * literal naming `alternates.canonical`, which is what `check:storefront-indexability` reads.
  */
-export function withSeoMetaOverrides(metadata: Metadata, overrides: StorefrontSeoMeta | null): Metadata {
+export type SeoHead = Pick<Metadata, 'title' | 'description' | 'openGraph' | 'twitter'>;
+
+export function withSeoMetaOverrides(metadata: SeoHead, overrides: StorefrontSeoMeta | null): SeoHead {
   if (overrides === null) return metadata;
   const { title, description, ogTitle, ogDescription, ogImageUrl } = overrides;
-  const out: Metadata = { ...metadata };
+  const out: SeoHead = { ...metadata };
   if (title !== null) out.title = title;
   if (description !== null) out.description = description;
   if (ogTitle !== null || ogDescription !== null || ogImageUrl !== null) {

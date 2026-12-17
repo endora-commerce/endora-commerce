@@ -65,13 +65,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     localizedAlternates(canonicalPath(seo.route, { slug: node.slug })),
     getSeoMetaOverrides({ entityType: 'category', entityId: node.id }, ctx, modules),
   ]);
-  return withSeoMetaOverrides(
-    {
-      title: node.name,
-      alternates: { ...alternates, canonical: alternates.canonical },
-    },
-    overrides,
-  );
+  const head = withSeoMetaOverrides({ title: node.name }, overrides);
+  return {
+    title: head.title,
+    description: head.description,
+    openGraph: head.openGraph,
+    alternates: { ...alternates, canonical: alternates.canonical },
+  };
 }
 
 /**

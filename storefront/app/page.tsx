@@ -45,17 +45,23 @@ export async function generateMetadata(): Promise<Metadata> {
     ctx,
     modules,
   );
-  return withSeoMetaOverrides(
+  const head = withSeoMetaOverrides(
     {
       title: social.title,
       description: cmsPage.meta.description ?? undefined,
-      keywords: cmsPage.meta.keywords ?? undefined,
-      alternates: { ...alternates, canonical: alternates.canonical },
       openGraph: social.openGraph,
       twitter: social.twitter,
     },
     overrides,
   );
+  return {
+    title: head.title,
+    description: head.description,
+    keywords: cmsPage.meta.keywords ?? undefined,
+    alternates: { ...alternates, canonical: alternates.canonical },
+    openGraph: head.openGraph,
+    twitter: head.twitter,
+  };
 }
 
 interface CatTile {

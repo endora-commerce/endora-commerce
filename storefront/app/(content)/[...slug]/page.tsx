@@ -68,18 +68,24 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     ctx,
     modules,
   );
-  return withSeoMetaOverrides(
+  const head = withSeoMetaOverrides(
     {
       title: social.title,
       description: page.meta.description ?? undefined,
-      keywords: page.meta.keywords ?? undefined,
-      // Indexable (FR-010/FR-012). R24 + feature 167: each language at its own URL.
-      alternates: { canonical, ...(languages ? { languages } : {}) },
       openGraph: social.openGraph,
       twitter: social.twitter,
     },
     overrides,
   );
+  return {
+    title: head.title,
+    description: head.description,
+    keywords: page.meta.keywords ?? undefined,
+    // Indexable (FR-010/FR-012). R24 + feature 167: each language at its own URL.
+    alternates: { canonical, ...(languages ? { languages } : {}) },
+    openGraph: head.openGraph,
+    twitter: head.twitter,
+  };
 }
 
 export default async function CmsContentPage({ params, searchParams }: PageProps): Promise<ReactNode> {
