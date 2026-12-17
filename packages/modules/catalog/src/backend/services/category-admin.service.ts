@@ -18,18 +18,21 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus, RevertRecord, UndoResult } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
   makeCreateCategoryCommand,
   makeDeleteCategoryCommand,
+  makeDisableFormerSpellingCommand,
   makeSetCategoryContentCommand,
   makeSetCategoryInventoryThresholdsCommand,
   makeSetCategoryUrlKeysCommand,
+  makeUndoDisableFormerSpellingCommand,
   makeUpdateCategoryCommand,
   type CategoryCustomFieldPatchMerge,
+  type DisableFormerSpellingResult,
   type CategoryEventEmitter,
   type CategoryKeyWriteOptions,
   type SetCategoryUrlKeysResult,
@@ -262,6 +265,19 @@ export class CategoryAdminService {
    */
   async setUrlKeys(id: string, writes: readonly CategoryUrlKeyWrite[], caller?: CallerOptions): Promise<SetCategoryUrlKeysResult> {
     return this.#run(makeSetCategoryUrlKeysCommand({ urlKeys: this.#urlKeys, emit: this.#emit }, { categoryId: id, writes }), caller);
+  }
+
+  /**
+   * Feature 214 — `category.former_spelling.disable` (`POST …/:id/former-spellings/:renameId/disable`,
+   * `contracts/admin-api.md` §3a). The result carries the revert record its undo takes.
+   */
+  async disableFormerSpelling(id: string, renameId: string): Promise<DisableFormerSpellingResult> {
+    return this.#run(makeDisableFormerSpellingCommand({ categoryId: id, renameId }));
+  }
+
+  /** Feature 214 — the undo of {@link disableFormerSpelling}, from its revert record. */
+  async undoDisableFormerSpelling(id: string, revert: RevertRecord): Promise<UndoResult> {
+    return this.#run(makeUndoDisableFormerSpellingCommand({ categoryId: id, revert }));
   }
 
   /** Feature 214 — `GET …/categories/:id/url-keys` (`contracts/admin-api.md` §2). */

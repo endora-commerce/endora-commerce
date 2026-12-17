@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
  * Feature 214 (T016; research R-7, the `url-key-writer-ownership.test.ts` precedent) —
  * `CategoryUrlKeyService` is the **one** writer of `category_url_keys` and of `categories.slug`,
  * and the migration and the upgrade announcer are the only writers of
- * `category_upgrade_slug_renames`.
+ * `category_upgrade_slug_renames` — apart from the former-spelling Command, which flips the
+ * legacy-redirect flag of a row and never creates or deletes one.
  *
  * Walks `packages/modules/* /src` (tests excluded) and fails when a file other than the owner writes
  * one of the stores — SQL (`insert into` / `update` / `delete from` the tables, `update categories
@@ -35,6 +36,8 @@ const KEY_EXCEPTIONS: Record<string, string> = {
 const RECORD_EXCEPTIONS: Record<string, string> = {
   [MIGRATION]: 'creates the rows; nothing else ever does',
   [ANNOUNCER]: 'sets announcing_at / announced_at only (research R-22)',
+  'packages/modules/catalog/src/backend/commands/category.commands.ts':
+    'category.former_spelling.disable and its undo flip legacy_redirect / legacy_redirect_disabled_at only (ruling OQ-5, admin-api §3a)',
 };
 
 const KEY_WRITES: ReadonlyArray<[string, RegExp]> = [
@@ -49,6 +52,7 @@ const RECORD_WRITES: ReadonlyArray<[string, RegExp]> = [
   ['sql:category_upgrade_slug_renames', /\b(insert\s+into|update|delete\s+from)\s+"?category_upgrade_slug_renames"?/i],
   ['orm:create record row', /\.create\(\s*CategoryUpgradeSlugRename\b/],
   ['orm:remove record row', /\b(remove|nativeDelete|nativeUpdate)\(\s*CategoryUpgradeSlugRename\b/],
+  ['orm:record field =', /\.(legacyRedirect|legacyRedirectDisabledAt|announcingAt|announcedAt|oldSlug|newSlug|renamedAt)\s*=(?!=)/],
 ];
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -90,6 +94,7 @@ describe('214 T016 — CategoryUrlKeyService is the one category URL-key writer'
     expect(keySites.some((site) => site.file === OWNER)).toBe(true);
     expect(keySites.some((site) => site.file === MIGRATION)).toBe(true);
     expect(recordSites.some((site) => site.file === MIGRATION)).toBe(true);
+    expect(recordSites.some((site) => site.file.endsWith('category.commands.ts'))).toBe(true);
   });
 
   it('no file but the writer (and the excepted paths) writes category_url_keys or categories.slug', () => {

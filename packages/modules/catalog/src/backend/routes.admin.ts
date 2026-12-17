@@ -1357,6 +1357,17 @@ export async function registerCatalogAdminRoutes(
       async (request) => ({ data: await categoryService.readUrlKeys(request.params.id) }),
     );
 
+    // Feature 214 (ruling OQ-5, `contracts/admin-api.md` §3a) — switch off the 308 an upgrade-renamed
+    // category's old spelling answers. The record row is kept; no route creates or edits one.
+    app.post<{ Params: { id: string; renameId: string } }>(
+      '/api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable',
+      { preHandler: requireAdmin('catalog:write') },
+      async (request, reply) => {
+        await categoryService.disableFormerSpelling(request.params.id, request.params.renameId);
+        return reply.status(204).send();
+      },
+    );
+
     // Category page content — the Page Builder document rendered on the
     // storefront category page. A pair of its own rather than a key on the
     // PATCH above and a field on the list: the list is every category at once,

@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { CommandContext } from '@endora-commerce/platform/commands';
 import { Category } from '../entities/category.entity.js';
+import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import { CatalogCategoryCommandService } from '../services/catalog-category-command-port.js';
 import type { CategoryAdminService } from '../services/category-admin.service.js';
 import type { CategoryUrlKeyEffects, CategoryUrlKeyService } from '../services/category-url-key.service.js';
@@ -10,6 +11,8 @@ import { withCallerOptions } from './caller-options.js';
 import {
   makeCreateCategoryCommand,
   makeDeleteCategoryCommand,
+  makeDisableFormerSpellingCommand,
+  makeUndoDisableFormerSpellingCommand,
   makeSetCategoryUrlKeysCommand,
   makeSetCategoryInventoryThresholdsCommand,
   makeUpdateCategoryCommand,
@@ -452,6 +455,100 @@ describe('214 T017 — the Commands write keys through the one writer', () => {
       code: ERROR_CODES.NOT_FOUND,
     });
     expect(writer.lockAndCheck).not.toHaveBeenCalled();
+  });
+});
+
+describe('214 T071 — category.former_spelling.disable and its undo', () => {
+  const actor = { actorAdminUserId: 'admin-1', impersonatedCustomerAccountId: null, kind: 'admin' } as const;
+  const RENAME = '00000000-0000-4000-8000-0000000c0071';
+
+  function renameRow(overrides: Partial<CategoryUpgradeSlugRename> = {}): CategoryUpgradeSlugRename {
+    return Object.assign(new CategoryUpgradeSlugRename(), {
+      id: RENAME,
+      categoryId: ID,
+      oldSlug: 'Wiertarki_Pro',
+      newSlug: 'wiertarki-pro',
+      reason: 'grammar',
+      tie: false,
+      legacyRedirect: true,
+      legacyRedirectDisabledAt: null,
+      renamedAt: new Date('2026-12-17T00:00:00Z'),
+      ...overrides,
+    });
+  }
+
+  function contextWith(category: Category | null, rename: CategoryUpgradeSlugRename | null) {
+    const flush = vi.fn(async () => undefined);
+    const em = {
+      findOne: vi.fn(async (entity: unknown) => (entity === Category ? category : rename)),
+      flush,
+    } as unknown as EntityManager;
+    return { ctx: { em, actor } as CommandContext, flush };
+  }
+
+  it('switches the row off, never deletes it, records the flag before and after, and announces the key event', async () => {
+    const row = renameRow();
+    const { ctx, flush } = contextWith(categoryRow(), row);
+    const command = makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME });
+    expect(command.action).toBe('category.former_spelling.disable');
+    const outcome = await command.run(ctx);
+    expect(row.legacyRedirect).toBe(false);
+    expect(row.legacyRedirectDisabledAt).toBeInstanceOf(Date);
+    expect(flush).toHaveBeenCalled();
+    expect(outcome.before).toEqual({ renameId: RENAME, categoryId: ID, oldSlug: 'Wiertarki_Pro', legacyRedirect: true });
+    expect(outcome.after).toEqual({
+      renameId: RENAME,
+      categoryId: ID,
+      oldSlug: 'Wiertarki_Pro',
+      legacyRedirect: false,
+      disabledAt: row.legacyRedirectDisabledAt!.toISOString(),
+    });
+    expect(outcome.result.revert).toEqual({
+      recordId: RENAME,
+      before: { legacyRedirect: true, legacyRedirectDisabledAt: null },
+      after: { legacyRedirect: false, legacyRedirectDisabledAt: row.legacyRedirectDisabledAt!.toISOString() },
+    });
+    expect(command.event?.(outcome.result)).toMatchObject({ eventName: 'category.url_keys.updated.v1', payload: { categoryId: ID } });
+  });
+
+  it('refuses an unknown category 404 CATEGORY_NOT_FOUND, and an unknown, foreign or already-disabled row 404 NOT_FOUND', async () => {
+    await expect(makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(null, renameRow()).ctx)).rejects.toMatchObject({
+      statusCode: 404,
+      code: ERROR_CODES.CATEGORY_NOT_FOUND,
+    });
+    for (const rename of [null, renameRow({ legacyRedirect: false, legacyRedirectDisabledAt: new Date() })]) {
+      await expect(makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(categoryRow(), rename).ctx)).rejects.toMatchObject({
+        statusCode: 404,
+        code: ERROR_CODES.NOT_FOUND,
+      });
+    }
+    await expect(makeDisableFormerSpellingCommand({ categoryId: ID, renameId: 'nope' }).run(contextWith(categoryRow(), renameRow()).ctx)).rejects.toMatchObject({
+      statusCode: 404,
+      code: ERROR_CODES.NOT_FOUND,
+    });
+  });
+
+  it('undo restores the flag and clears the timestamp from the revert record, and announces the key event', async () => {
+    const row = renameRow();
+    const disabled = await makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(categoryRow(), row).ctx);
+    const undo = makeUndoDisableFormerSpellingCommand({ categoryId: ID, revert: disabled.result.revert });
+    const outcome = await undo.run(contextWith(categoryRow(), row).ctx);
+    expect(row.legacyRedirect).toBe(true);
+    expect(row.legacyRedirectDisabledAt).toBeNull();
+    expect(outcome.result.reverted).toEqual([RENAME]);
+    expect(undo.event?.(outcome.result)).toMatchObject({ eventName: 'category.url_keys.updated.v1', payload: { categoryId: ID } });
+  });
+
+  it('undo refuses a row changed since, and writes nothing', async () => {
+    const row = renameRow();
+    const disabled = await makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(categoryRow(), row).ctx);
+    row.legacyRedirectDisabledAt = new Date('2030-01-01T00:00:00Z');
+    const undo = makeUndoDisableFormerSpellingCommand({ categoryId: ID, revert: disabled.result.revert });
+    const outcome = await undo.run(contextWith(categoryRow(), row).ctx);
+    expect(outcome.result.conflicts).toEqual([{ recordId: RENAME, reason: 'changed_since_operation' }]);
+    expect(row.legacyRedirect).toBe(false);
+    expect(outcome.skipAudit).toBe(true);
+    expect(undo.event?.(outcome.result)).toBeUndefined();
   });
 });
 

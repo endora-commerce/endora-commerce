@@ -14,9 +14,10 @@ import {
   type UpdateCategoryRequest,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
+import { applyUndo, type Command, type CommandEvent, type RevertRecord, type UndoResult } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
+import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import type { CategoryEvents } from '../services/category-admin.service.js';
 import { CategoryUrlKeyService, type CategoryUrlKeyEffects } from '../services/category-url-key.service.js';
 import {
@@ -475,6 +476,103 @@ export function makeDeleteCategoryCommand(
       };
     },
     event: (cat) => categoryDeletedEvent(cat.id),
+  };
+}
+
+/** {@link makeDisableFormerSpellingCommand}'s result: the row, and the revert record its undo takes. */
+export interface DisableFormerSpellingResult {
+  readonly categoryId: string;
+  readonly renameId: string;
+  /** The pre-state, kept by the Command rather than read back from the audit entry (`audit-state.md`). */
+  readonly revert: RevertRecord;
+}
+
+/** The live category a former-spelling write names: `404 CATEGORY_NOT_FOUND` otherwise (`admin-api.md` §3a). */
+async function loadCategoryForFormerSpelling(em: EntityManager, categoryId: string): Promise<Category> {
+  const cat = isUuidShape(categoryId) ? await em.findOne(Category, { id: categoryId, deletedAt: null }) : null;
+  if (!cat) throw new HttpError(404, ERROR_CODES.CATEGORY_NOT_FOUND, 'Category not found.');
+  return cat;
+}
+
+const formerSpellingState = (row: CategoryUpgradeSlugRename) => ({
+  legacyRedirect: row.legacyRedirect,
+  legacyRedirectDisabledAt: row.legacyRedirectDisabledAt ? new Date(row.legacyRedirectDisabledAt).toISOString() : null,
+});
+
+/**
+ * Feature 214 (ruling OQ-5, research R-21 point 3, `contracts/admin-api.md` §3a) —
+ * `category.former_spelling.disable`: switches off the 308 an upgrade-renamed category's old
+ * spelling answers. Sets `legacy_redirect = false` and `legacy_redirect_disabled_at`; the row is
+ * never deleted — it is the migration's audit substitute. `404 CATEGORY_NOT_FOUND` for an unknown
+ * category, `404 NOT_FOUND` for a row that is not this category's or no longer redirects. The
+ * result carries the revert record {@link makeUndoDisableFormerSpellingCommand} takes. Emits
+ * `category.url_keys.updated.v1`, so the storefront drops its cached answer for that spelling.
+ */
+export function makeDisableFormerSpellingCommand(input: { categoryId: string; renameId: string }): Command<DisableFormerSpellingResult> {
+  const { categoryId, renameId } = input;
+  return {
+    action: 'category.former_spelling.disable',
+    objectType: 'category',
+    objectId: categoryId,
+    run: async ({ em }) => {
+      await loadCategoryForFormerSpelling(em, categoryId);
+      const row = isUuidShape(renameId) ? await em.findOne(CategoryUpgradeSlugRename, { id: renameId, categoryId }) : null;
+      if (!row || !row.legacyRedirect) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This former spelling of the category does not redirect.');
+      }
+      const before = formerSpellingState(row);
+      row.legacyRedirect = false;
+      row.legacyRedirectDisabledAt = new Date();
+      await em.flush();
+      const after = formerSpellingState(row);
+      const identity = { renameId, categoryId, oldSlug: row.oldSlug };
+      return {
+        result: { categoryId, renameId, revert: { recordId: renameId, before, after } },
+        before: { ...identity, legacyRedirect: true },
+        after: { ...identity, legacyRedirect: false, disabledAt: after.legacyRedirectDisabledAt },
+      };
+    },
+    event: () => categoryUrlKeysUpdatedEvent(categoryId),
+  };
+}
+
+/**
+ * Feature 214 — the undo of {@link makeDisableFormerSpellingCommand}, from the revert record that
+ * Command returned (never from its audit entry): sets the flag back and clears the timestamp when
+ * the row still carries what the disable wrote; a row changed since is a conflict and is left
+ * alone. Safe for the partial unique index: an old spelling has no other holder and can never be
+ * a key. Emits `category.url_keys.updated.v1` when it restored the row.
+ */
+export function makeUndoDisableFormerSpellingCommand(input: { categoryId: string; revert: RevertRecord }): Command<UndoResult> {
+  const { categoryId, revert } = input;
+  let restored = false;
+  return {
+    action: 'category.former_spelling.disable.undo',
+    objectType: 'category',
+    objectId: categoryId,
+    run: async ({ em }) => {
+      const rowOf = (rec: RevertRecord) => em.findOne(CategoryUpgradeSlugRename, { id: rec.recordId, categoryId });
+      const result = await applyUndo(em, [revert], {
+        readCurrent: async (_em, rec) => {
+          const row = await rowOf(rec);
+          return row ? formerSpellingState(row) : null;
+        },
+        restore: async (_em, rec) => {
+          const row = (await rowOf(rec))!;
+          row.legacyRedirect = rec.before['legacyRedirect'] === true;
+          row.legacyRedirectDisabledAt = null;
+          restored = true;
+        },
+      });
+      if (!restored) return { result, skipAudit: true };
+      await em.flush();
+      return {
+        result,
+        before: { renameId: revert.recordId, categoryId, legacyRedirect: false, disabledAt: revert.after['legacyRedirectDisabledAt'] ?? null },
+        after: { renameId: revert.recordId, categoryId, legacyRedirect: true },
+      };
+    },
+    event: () => (restored ? categoryUrlKeysUpdatedEvent(categoryId) : undefined),
   };
 }
 
