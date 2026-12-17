@@ -327,8 +327,9 @@ export class QuoteDocumentDataBuilder {
    * channel resolves it to, on its storefront — none without a storefront
    * address, none for a product the channel does not carry, and (issue #1932)
    * none for a product `organizationId` cannot open there: archived, switched
-   * off in the scope language, outside its window or its audience. No
-   * `admitRuleExcluded`: the buyer cannot open a page a website rule leaves out.
+   * off in the scope language, outside its window or its audience. A product
+   * a website rule leaves out of the channel is not admitted either: the
+   * buyer cannot open its page.
    */
   private async catalogueLinks(
     channel: ScopeChannel,
