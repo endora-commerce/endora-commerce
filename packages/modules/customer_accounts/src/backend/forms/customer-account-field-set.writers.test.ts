@@ -98,6 +98,10 @@ const NOT_A_FIELD_SET_WRITE: Readonly<Record<string, string>> = {
   'customer_account.change_password': 'writes passwordHash and passwordSetAt, and retires reset tokens (issue #2474)',
   'customer_account.password_reset': 'writes passwordHash and passwordSetAt, and consumes reset tokens (issue #2474)',
   'customer_account.attach_organization': 'writes organizationId and organizationRoleId (the deprecated attach, issue #2474)',
+  'customer_account.register_standalone':
+    'writes no account row; its child `customer_account.create`, a registered writer, writes the set (D-300.96)',
+  'customer_account.register_social':
+    'writes no account row; its child `customer_account.create`, a registered writer, writes the set (D-300.96)',
   'customer_group.upsert': 'a customer group, not an account',
   'customer_group.delete': 'a customer group, not an account',
 };

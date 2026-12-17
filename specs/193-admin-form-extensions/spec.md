@@ -3,13 +3,13 @@
 **Feature Branch**: `spec/193-admin-form-extensions`
 **Created**: 2026-11-27
 **Status**: Draft, ruled. The owner answered OQ-193-1 to OQ-193-6 on 2026-11-27, recorded as
-**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-39); the
+**D-300** (*Owner rulings* below). The architect rulings are in `research.md` (R-1 to R-40); the
 phase 2 rulings D-300.9 to D-300.16 (2026-11-27), the phase 3 to 9 rulings D-300.17 to D-300.67
 (2026-11-28 and 29), the phase 10 ruling D-300.68 (2026-12-01), D-300.69, D-300.70, D-300.81,
 D-300.82, D-300.83 to D-300.92 and D-300.93 (2026-12-02), the field-set rules ruling D-300.90
 (2026-12-02, issue #2115, R-36), the issue #2129 ruling D-300.94 (2026-12-02, R-38) and the
-import dry-run ruling D-300.95 (2026-12-03, issue #2156, R-39) are architect rulings too, recorded
-below. The owner's ruling on issue #2080 (D-300.71,
+import dry-run ruling D-300.95 (2026-12-03, issue #2156, R-39) and the self-registration ruling
+D-300.96 (2026-12-17, issue #2023, R-40) are architect rulings too, recorded below. The owner's ruling on issue #2080 (D-300.71,
 2026-11-30), its architect rulings D-300.72 to D-300.79 (2026-12-01) and the owner's answer to the
 question it raised, OQ-2080-1 (D-300.80, 2026-12-01), are recorded below. No question is open. The
 constitution amendments this feature drafted were approved by the owner: XV 4.6.0 on 2026-11-27,
@@ -1014,6 +1014,39 @@ reasoning and the rejected alternatives are in R-39.
   - **Stated limits.** The dry run still does not run other modules' `beforeCommit` hooks. It
     does not ask `admit` middleware. It does not check URL-key availability: a taken key is
     reported as `URL_KEY_TAKEN` on the real run only.
+
+### Issue #2023 architect ruling (D-300.96)
+
+*(2026-12-17, raised by issue #2023.)* This does not change an owner answer, so it needs none. The
+reasoning and the rejected alternatives are in R-40.
+
+- **D-300.96** *(architect ruling, issue #2023; amends D-300.33's WP-E3 consequence and R-26.8)*:
+  `customer_account.register_standalone` and `customer_account.register_social` write the account
+  through a child `customer_account.create`, as `organization.register` does, and are no longer
+  writers of the `customer_account` field set.
+  - **Order.** The caller prepares the creation outside the transaction (the password is hashed
+    there, and the account id assigned). The root then runs `organization.personal.provision` for
+    the prepared id, and then runs the prepared `customer_account.create` with the personal
+    Organization and its *Administrator* role, both as its children on its one transaction.
+    `register_standalone` keeps its own e-mail pre-check, so a taken address is refused `409`
+    before anything is provisioned.
+  - **Field rules.** The child is the registered writer, so the field-rule check runs on it. It
+    carries no `buyerSelfService` grant of its own and inherits the root's through the bus lineage,
+    so the callers bound are the same as before: the storefront registration and the federated
+    sign-in are skipped, a system `createStandalone` that does not declare the claim is bound.
+    The two registrations leave `customerAccountFieldSetRegistration.writers`, and
+    `customer_accounts` lists no `ruleCheckActions`. `buyerSelfServiceActions` is unchanged.
+  - **Hooks.** A module's `customer_account.create` hooks run on both registrations: a
+    `beforeCommit` refusal rolls back the account and its personal Organization, and each
+    present `afterCommit` handler gets an outbox row whose `organizationId` is the personal
+    Organization. The registrations stay not hookable; `createStandalone`'s `extensions` are not
+    forwarded to the child.
+  - **Audit-log entries.** The child records its `customer_account.create` entry beside the
+    root's, with the same request id. Only the root's entry carries `buyerSelfServiceCaller`
+    (issue #2250).
+  - **Password.** A preparation may say that no password was chosen (module-local,
+    `{ passwordChosen: false }`), and the federated sign-in's account keeps `passwordSetAt` null
+    (issue #222). The published `CustomerAccountCreatePreparation` is unchanged.
 
 ## User Scenarios & Testing *(mandatory)*
 

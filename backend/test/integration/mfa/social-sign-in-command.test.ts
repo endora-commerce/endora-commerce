@@ -99,11 +99,15 @@ describe('federated sign-in records its link through the Command Bus (#2474)', (
     expect(created).not.toBeNull();
 
     const rows = await entries({ objectId: created!.id });
-    expect(rows.map((row) => [row.action, row.objectType])).toEqual([
+    // Issue #2023 — the account row is written by the child
+    // `customer_account.create`; its entry and the registration's commit in one
+    // transaction, so the three are compared by action, not by order.
+    expect(rows.map((row) => [row.action, row.objectType]).sort()).toEqual([
+      ['customer_account.create', 'customer_account'],
       ['customer_account.register_social', 'customer_account'],
       ['mfa.social_account_created', 'customer_account'],
     ]);
-    const entry = rows[1]!;
+    const entry = rows.find((row) => row.action === 'mfa.social_account_created')!;
     expect(entry.ipAddress ?? null).toBeNull();
     expect(entry.userAgent ?? null).toBeNull();
     expect(Object.keys(entry.stateAfter ?? {}).sort()).toEqual(['changedFields', 'id', 'linkedAt', 'provider']);
