@@ -223,7 +223,7 @@ packages/modules/customer_accounts/{src/backend/…, src/migrations/, i18n/, doc
 packages/contracts/src/communication-consents.ts (PR R)
 packages/modules/import_export/src/backend/services/adapters/product-reviews.adapter.ts
 storefront/{lib/api/product-reviews.ts, lib/seo/product-reviews-json-ld.ts, components/reviews/,
-            app/(catalog)/p/[slug]/page.tsx, app/(account)/reviews/, app/consent/withdraw/ (PR R),
+            app/(catalog)/p/[slug]/page.tsx, app/(account)/account/reviews/ (serving `/account/reviews`, research R-32 D10), app/consent/withdraw/ (PR R),
             app/(account)/account/communication-consents/ (PR R), app/consent/withdraw/invalid/ (PR R, WL-1),
             app/(commerce)/checkout/page.tsx (one presence-gated section + one call)}
 backend/test/{contract,integration}/product_reviews/

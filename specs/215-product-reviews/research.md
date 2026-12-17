@@ -1225,6 +1225,15 @@ defence for no benefit).
 beside `(account)/account/notifications/`. `consent` joins `RESERVED_TOP_LEVEL_SEGMENTS` (it is a new
 top-level segment that T119 had not reserved), and stays out of `LANGUAGE_NEUTRAL_SEGMENTS`.
 
+**D10 — The same path correction for the reviews account page.** T080 and the plan placed the own-reviews
+page, which also carries PR E's *Review requests* toggle (T103), at `app/(account)/reviews/`; that serves
+`/reviews`, while T079, T082, T103 and `contracts/storefront-rendering.md` §5 all address
+`/account/reviews`. The directory moves to `storefront/app/(account)/account/reviews/`, the D9 fix.
+Indexability: at the old path `reviews` would have been a new top-level segment, owed an entry in
+`RESERVED_TOP_LEVEL_SEGMENTS` and reserving the slug `reviews` against CMS pages; under `account`
+(already reserved) it adds no segment and no reservation. The page keeps declaring
+`robots: { index: false }` as every account page does; nothing changes in the sitemap.
+
 **No new dependency, module, setting or permission.** One route in `customer_accounts`, one page and
 one pure helper in the storefront, eight message keys per language. No admin surface changes, so no
 permission code or palette action; nothing cached, so no invalidation; no tenant-scoped read beyond the

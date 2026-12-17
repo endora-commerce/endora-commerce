@@ -7,7 +7,8 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
 - Every surface below renders only when `modules.isPresent('product_reviews')`
   (`getServerContext()`); otherwise **nothing** is fetched and nothing rendered — no empty section,
   no placeholder (Principle XVII).
-- `storefront/app/(account)/reviews/layout.tsx` calls `requireModulePresent('product_reviews')`
+- `storefront/app/(account)/account/reviews/layout.tsx` (serving `/account/reviews`; amendment WL-1,
+  research R-32 D10) calls `requireModulePresent('product_reviews')`
   (not-found while off), and the account navigation entry in `storefront/app/(account)/layout.tsx`
   is conditioned on the same presence.
 - **No exception** (owner ruling S4). The e-mail withdrawal page `storefront/app/consent/withdraw/page.tsx`
@@ -109,7 +110,8 @@ export function withProductReviewsJsonLd(
 
 ## 5. Account
 
-- `/account/reviews` (route group `(account)`): own reviews with status, rejection reason label,
+- `/account/reviews` (`storefront/app/(account)/account/reviews/` — the route group adds no segment,
+  so the directory sits under the existing `account` segment; research R-32 D10): own reviews with status, rejection reason label,
   reply; edit (same form) and delete (confirm). PR C.
 - PR E adds the *Review requests* consent toggle on the same page: unticked unless a consent is
   active; switching on posts `{ source: 'account', textHash }` (the hash of the text shown, research
