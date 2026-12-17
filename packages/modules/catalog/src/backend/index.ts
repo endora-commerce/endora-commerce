@@ -72,7 +72,7 @@ import {
   type EntityExtensionReads,
   deferRequireAdmin,
 } from '@endora-commerce/platform/kernel';
-import { effectiveState } from '@endora-commerce/platform/kernel';
+import { effectiveState, enterSystemScope } from '@endora-commerce/platform/kernel';
 import { CATALOG_MERGE_PARTICIPATION_KEY, CatalogMergeParticipant } from './merge/organization-merge-participant.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -136,6 +136,15 @@ import {
   type TableMaintenanceProducer,
 } from './services/table-maintenance-queue.js';
 import { CategoryAdminService, type CategoryEventBus } from './services/category-admin.service.js';
+import { revalidateCategories, withCategoryRevalidationBatch } from './services/category-revalidation-batch.js';
+import {
+  CATEGORY_UPGRADE_ANNOUNCE_SCOPE_REASON,
+  CategoryUpgradeAnnouncer,
+  createCategoryUpgradeAnnounceQueue,
+  enqueueCategoryUpgradeAnnounce,
+  hasUnannouncedRenames,
+  startCategoryUpgradeAnnounce,
+} from './workers/category-upgrade-announce-worker.js';
 import { CatalogCategoryCommandService } from './services/catalog-category-command-port.js';
 import { AttributeSetService } from './services/attribute-set.service.js';
 import { GalleryService } from './services/gallery.service.js';
@@ -1545,7 +1554,7 @@ export function registerModule(ctx: ModuleContext): void {
    * category surface is gone at that point anyway.
    */
   ctx.subscribe('category.updated.v1', () => {
-    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
   });
 
   /**
@@ -1558,7 +1567,7 @@ export function registerModule(ctx: ModuleContext): void {
    * and a paragraph on a category page is on no product document.
    */
   ctx.subscribe('category.content.updated.v1', () => {
-    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
   });
 
   /**
@@ -1567,10 +1576,10 @@ export function registerModule(ctx: ModuleContext): void {
    * category's products on `category.deleted.v1` in its own subscription.
    */
   ctx.subscribe('category.created.v1', () => {
-    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
   });
   ctx.subscribe('category.deleted.v1', () => {
-    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
   });
 
   /**
@@ -1580,7 +1589,45 @@ export function registerModule(ctx: ModuleContext): void {
    * and the storefront's category reads are under the same tag. Internal: not offered to webhooks.
    */
   ctx.subscribe('category.url_keys.updated.v1', () => {
-    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
+  });
+
+  /** Feature 214 (research R-22) — the announcer of the upgrade's renames, its chunks under one revalidation each. */
+  const categoryUpgradeAnnouncer = (): CategoryUpgradeAnnouncer =>
+    new CategoryUpgradeAnnouncer({
+      emFactory: cradle().emFactory,
+      eventBus: cradle().eventBus,
+      batch: (fn) => withCategoryRevalidationBatch(cradle().catalogCategoryRevalidator, fn),
+    });
+
+  /**
+   * Feature 214 (research R-22) — boot only enqueues the upgrade's announcement: one `exists`
+   * select, and the one job with its fixed id when something is unannounced. Not awaited, so boot
+   * never waits on Redis; a failure is logged and the next boot asks again. Where the composition
+   * offers no queue connection (the shared test server) nothing is asked. Its own hook, apart from
+   * every contribution hook (the mixed-boot-hook rule); catalog is non-deactivatable.
+   */
+  ctx.onBoot(() => {
+    const { moduleQueueRedis, emFactory } = cradle();
+    if (moduleQueueRedis === undefined) return;
+    // The queue is opened only once the answer is yes: an upgraded instance boots with one select.
+    let queue: ReturnType<typeof createCategoryUpgradeAnnounceQueue> | undefined;
+    void enqueueCategoryUpgradeAnnounce({
+      hasUnannounced: () => hasUnannouncedRenames(emFactory()),
+      queue: {
+        add: (name, data, options) => {
+          queue = createCategoryUpgradeAnnounceQueue(moduleQueueRedis);
+          return queue.add(name, data, options);
+        },
+      },
+    })
+      .catch((error: unknown) => {
+        ctx.log.error(
+          { error: error instanceof Error ? error.message : String(error) },
+          'catalog: could not enqueue the category URL key upgrade announcement; the next boot asks again',
+        );
+      })
+      .finally(() => void queue?.close());
   });
 
   /**
@@ -1652,6 +1699,21 @@ export function registerModule(ctx: ModuleContext): void {
       sweep: new PublicationWindowSweep(c.emFactory, c.redis, (event) =>
         c.eventBus.emit('product.updated.v1', event),
       ),
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
+
+    // Feature 214 (research R-22) — the consumer of the upgrade's announcement, where the host says
+    // this process consumes queues; `ctx.worker` stops it with the module. The boot hook below only
+    // enqueues.
+    await startCategoryUpgradeAnnounce({
+      processRunsWorkers: c.processRunsWorkers,
+      moduleQueueRedis: c.moduleQueueRedis,
+      announcer: categoryUpgradeAnnouncer(),
+      scope: (fn) => enterSystemScope(CATEGORY_UPGRADE_ANNOUNCE_SCOPE_REASON, fn),
       log: ctx.log,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
       onClose: (close) => {

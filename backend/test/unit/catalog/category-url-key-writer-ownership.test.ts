@@ -94,6 +94,7 @@ describe('214 T016 — CategoryUrlKeyService is the one category URL-key writer'
     expect(keySites.some((site) => site.file === OWNER)).toBe(true);
     expect(keySites.some((site) => site.file === MIGRATION)).toBe(true);
     expect(recordSites.some((site) => site.file === MIGRATION)).toBe(true);
+    expect(recordSites.some((site) => site.file === ANNOUNCER)).toBe(true);
     expect(recordSites.some((site) => site.file.endsWith('category.commands.ts'))).toBe(true);
   });
 
@@ -106,7 +107,7 @@ describe('214 T016 — CategoryUrlKeyService is the one category URL-key writer'
   });
 
   it('every exception names a file that exists', () => {
-    for (const path of [...Object.keys(KEY_EXCEPTIONS), ...Object.keys(RECORD_EXCEPTIONS)].filter((p) => p !== ANNOUNCER)) {
+    for (const path of [...Object.keys(KEY_EXCEPTIONS), ...Object.keys(RECORD_EXCEPTIONS)]) {
       expect(statSync(join(ROOT, path)), path).toBeTruthy();
     }
   });
