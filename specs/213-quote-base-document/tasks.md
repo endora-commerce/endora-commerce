@@ -329,10 +329,11 @@ The tasks say what to build and prove, not how it reads.
 
 - [x] T037 [A] Check whether 208 phases H1–H3 have landed on `origin/master`. If so, use their line components and
   drop what they cover from T039. Record it in research R-13.
-- [ ] T038 [A] Failing tests `AT/quote_requests/RfqCreatePage.base-quote.test.tsx`: opened with `?baseQuoteId=`, the
+- [x] T038 [A] Failing tests `AT/quote_requests/RfqCreatePage.base-quote.test.tsx`: opened with `?baseQuoteId=`, the
   screen shows every prefilled field and names A as a link; left-out lines are named; dropped contact, payer and
   channel ask for a choice; the branch is locked with the reason; changing the channel to another currency clears
-  the copied prices and says so; replacing a line's product drops its `baseLineId`; leaving writes nothing; an
+  the copied prices and says so; replacing a line's product drops its `baseLineId` (no control for it yet: the create
+  screen gains product replacement with 208 H3, so this case is not testable before then); leaving writes nothing; an
   unknown base shows "not found". States of ui.md §2: while the base loads and after a failed load Save is disabled,
   and Retry loads it. An axe check of the screen with the base, and the whole form reachable by keyboard. (FR-002,
   FR-004, FR-009, FR-010)
