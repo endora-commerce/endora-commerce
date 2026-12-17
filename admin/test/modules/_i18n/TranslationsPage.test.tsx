@@ -9,7 +9,7 @@ import {
   renderWithSession,
 } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
-import { CHANNEL_ID, LANGUAGES, OTHER_CHANNEL_ID, SUMMARY, messageEntry, messageRow, orphanRow, pluralRow } from './fixtures';
+import { CHANNEL_ID, LANGUAGES, OTHER_CHANNEL_ID, SUMMARY, messageEntry, messageRow, orphanRow, pluralEntry, pluralRow } from './fixtures';
 
 /**
  * Spec 206 WP-4 (#2420), T041 and T045 — Settings → Translations, the list:
@@ -29,7 +29,6 @@ const listSpy = vi.fn();
 const entrySpy = vi.fn();
 const summarySpy = vi.fn();
 const languagesSpy = vi.fn();
-const moduleNamesSpy = vi.fn();
 const channelNameSpy = vi.fn();
 
 vi.mock('../../../../packages/modules/_i18n/src/admin/api', () => ({
@@ -37,7 +36,6 @@ vi.mock('../../../../packages/modules/_i18n/src/admin/api', () => ({
   getTranslationEntry: (...a: unknown[]) => entrySpy(...a),
   getTranslationSummary: (...a: unknown[]) => summarySpy(...a),
   listTranslationLanguages: (...a: unknown[]) => languagesSpy(...a),
-  listModuleNames: (...a: unknown[]) => moduleNamesSpy(...a),
   listSalesChannelNames: (...a: unknown[]) => channelNameSpy(...a),
   listTranslationScopeChannels: async () => [],
   putTranslationOverride: vi.fn(),
@@ -67,7 +65,7 @@ const { TranslationsPage } = await import('../../../../packages/modules/_i18n/sr
 
 const EN = shippedCoreBundle('en');
 
-function renderPage(permissions: readonly string[] = ['translations:read', 'translations:write', 'platform.modules.read']): ReturnType<typeof renderWithSession> {
+function renderPage(permissions: readonly string[] = ['translations:read', 'translations:write']): ReturnType<typeof renderWithSession> {
   return renderWithSession(
     <MemoryRouter initialEntries={['/settings/translations']}>
       <TranslationsPage />
@@ -90,9 +88,7 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     entrySpy.mockReset();
     summarySpy.mockReset();
     languagesSpy.mockReset();
-    moduleNamesSpy.mockReset();
     channelNameSpy.mockReset();
-    moduleNamesSpy.mockResolvedValue(new Map([['quote_requests', 'Quote requests'], ['carts', 'Carts']]));
     channelNameSpy.mockResolvedValue(new Map([[CHANNEL_ID, 'B2B'], [OTHER_CHANNEL_ID, 'B2C']]));
     listSpy.mockResolvedValue({ items: [messageRow(), pluralRow()], total: 2, page: 1, pageSize: 25 });
     summarySpy.mockResolvedValue(SUMMARY);
@@ -115,6 +111,47 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     expect(screen.getAllByText('Overlay text').length).toBeGreaterThan(0);
     // The first request: the admin's language is English, so Polish is the language edited.
     expect(lastQuery()).toMatchObject({ surface: 'platform', scope: 'instance', languages: ['en', 'pl'] });
+  });
+
+  it('names the overlay module that wrote a text, and keeps the old wording when the id is absent', async () => {
+    const row = pluralRow();
+    row.overlayModuleIds = ['example_overlay', 'ovl_b'];
+    row.perLanguage = {
+      ...row.perLanguage,
+      pl: {
+        ...row.perLanguage.pl!,
+        inheritedFrom: { layer: 'overlay', language: 'pl', moduleId: 'example_overlay' },
+      },
+    };
+    listSpy.mockResolvedValue({ items: [row], total: 1, page: 1, pageSize: 25 });
+    const entry = pluralEntry();
+    entry.source = 'overlay';
+    entry.overlayModuleIds = ['example_overlay', 'ovl_b'];
+    entry.perLanguage = {
+      ...entry.perLanguage,
+      pl: {
+        ...entry.perLanguage.pl!,
+        inheritedFrom: { layer: 'overlay', language: 'pl', moduleId: 'example_overlay' },
+        chain: [
+          {
+            layer: 'overlay',
+            language: 'pl',
+            forms: entry.perLanguage.pl!.effective!,
+            moduleId: 'example_overlay',
+          },
+        ],
+      },
+    };
+    entrySpy.mockResolvedValue(entry);
+    renderPage();
+    expect(await screen.findByText('Overlay example_overlay')).toBeTruthy();
+    expect(screen.getByText('Overlay ovl_b')).toBeTruthy();
+    expect(screen.getByText('Overlay text example_overlay')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit minicart.item_count' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Overlay example_overlay')).toBeTruthy();
+    expect(within(dialog).getByText('Overlay ovl_b')).toBeTruthy();
+    expect(within(dialog).getByText('Overlay text example_overlay')).toBeTruthy();
   });
 
   it('searches by key and text (FR-021)', async () => {
@@ -142,6 +179,16 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     await waitFor(() => expect(lastQuery()).toMatchObject({ filter: 'overridden' }));
     fireEvent.change(show, { target: { value: 'source:overlay' } });
     await waitFor(() => expect(lastQuery()).toMatchObject({ filter: 'source:overlay' }));
+  });
+
+  // Issue #2480 — the names come with the summary, which the screen's own read code serves.
+  it('names the modules for a role holding translations:read alone', async () => {
+    summarySpy.mockResolvedValue({ ...SUMMARY, moduleNames: { quote_requests: 'Zapytania ofertowe', carts: 'Koszyki' } });
+    renderPage(['translations:read']);
+    const filter = await screen.findByRole('combobox', { name: 'Module' });
+    await waitFor(() => expect(within(filter).getByRole('option', { name: 'Zapytania ofertowe' })).toBeTruthy());
+    expect(within(filter).getByRole('option', { name: 'Koszyki' })).toBeTruthy();
+    expect(within(filter).queryByRole('option', { name: 'quote_requests' })).toBeNull();
   });
 
   it('offers every translation language with its native label and completeness (FR-010, FR-012)', async () => {
@@ -210,9 +257,6 @@ describe('Settings → Translations — the list (spec 206 WP-4)', () => {
     renderPage(['translations:read']);
     expect(await screen.findByRole('button', { name: 'View actions.submit.label' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit actions.submit.label' })).toBeNull();
-    // Without platform.modules.read the module filter falls back to ids.
-    await waitFor(() => expect(screen.getByRole('option', { name: 'quote_requests' })).toBeTruthy());
-    expect(moduleNamesSpy).not.toHaveBeenCalled();
   });
 
   it('marks an empty cell as missing for a screen reader', async () => {

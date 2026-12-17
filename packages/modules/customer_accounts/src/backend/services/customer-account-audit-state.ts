@@ -72,10 +72,14 @@ const CREATED_FIELDS = ['email', 'firstName', 'lastName', 'organizationId', 'org
 /**
  * An account that came into being — `customer_account.create`,
  * `.register_standalone`, `.register_social`: the names of the fields it was
- * created with, its role by id and whether its address was confirmed.
+ * created with, its role by id and whether its address was confirmed. Read off
+ * the row, or — for a registration, whose child wrote it (issue #2023) — off the
+ * child's published record.
  */
 export function accountCreatedAuditState(
-  account: Pick<CustomerAccount, (typeof CREATED_FIELDS)[number] | 'emailVerifiedAt'>,
+  account: { readonly [K in (typeof CREATED_FIELDS)[number]]?: string | null } & {
+    readonly emailVerifiedAt?: Date | string | null;
+  },
 ): Record<string, unknown> {
   return {
     changedFields: CREATED_FIELDS.filter((key) => account[key] != null && account[key] !== '').sort(),

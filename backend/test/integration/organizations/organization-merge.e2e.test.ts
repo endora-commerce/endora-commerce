@@ -541,6 +541,18 @@ describe('Organization merge — end to end (T072)', () => {
     for (let n = 0; n < 2; n += 1) {
       await seedAnalyticsOpportunity(h.em().fork(), { organizationId: loserId, statuses: [['new', new Date().toISOString()]] });
     }
+    // crm, `specs/209-quote-led-crm/`: the loser as an Opportunity's payer, and a quote-led pairing
+    const paid = await seedAnalyticsOpportunity(h.em().fork(), {
+      organizationId: loserId,
+      statuses: [['new', new Date().toISOString()]],
+    });
+    await seedRows(h, [
+      [`update "crm_opportunities" set "payer_organization_id" = ? where "id" = ?`, [loserId, paid.id]],
+      [
+        `insert into "crm_quote_opportunities" ("id","quote_request_id","quote_business_id","organization_id","state","skip_reason","created_at","updated_at") values (?, ?, 'QR-E2E-PAIR', ?, 'skipped', 'mode_off', now(), now())`,
+        [id(), id(), loserId],
+      ],
+    ]);
     return { loserMembers: [loserAdmin, loserMember] };
   }
 
@@ -557,7 +569,12 @@ describe('Organization merge — end to end (T072)', () => {
     const picture: Record<string, unknown> = {};
     for (const col of columns) {
       const key = `${col.moduleId}:${col.label}${col.discriminator ? `[${col.discriminator.value}]` : ''}`;
-      picture[key] = { survivor: await referencing(col, survivorId), loser: await referencing(col, loserId) };
+      // The merge's own notifications are its run's history, not its outcome: an
+      // interrupted run also tells the operator it needed attention, so it
+      // records one more than the uninterrupted control (issue #2136). Every
+      // other notification about an Organization is compared.
+      const extra = col.label === 'AdminNotification.subjectId' ? `"kind" not like 'organization.merge.%'` : undefined;
+      picture[key] = { survivor: await referencing(col, survivorId, extra), loser: await referencing(col, loserId, extra) };
     }
     const [counter] = await sql<Array<{ count: number }>>(
       `select sum("count")::int as "count" from "promotion_usage_counters" where "scope_type" = 'organization' and "scope_key" like ?`,

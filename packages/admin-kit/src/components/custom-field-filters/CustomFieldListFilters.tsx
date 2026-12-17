@@ -6,6 +6,7 @@ import {
   type CustomFieldListFilterField,
 } from '@endora-commerce/contracts';
 import { Button } from '../../ui/button.js';
+import { DateInput } from '../../ui/date-input.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { MultiSelect } from '../../ui/multi-select.js';
@@ -368,25 +369,23 @@ function DateFilter({ id, label, filter, onChange, t }: ControlProps): ReactNode
       message={inverted ? { id: messageId, text: t('customFieldFilters.dateRangeInverted') } : null}
     >
       <RangeBound id={`${id}-from`} prefix={t('customFieldFilters.from')}>
-        <Input
+        <DateInput
           id={`${id}-from`}
-          type="date"
           aria-label={`${label}: ${t('customFieldFilters.from')}`}
           aria-invalid={inverted || undefined}
           aria-describedby={inverted ? messageId : undefined}
           value={draft.from}
-          onChange={(event): void => setDraft({ ...draft, from: event.target.value })}
+          onChange={(from): void => setDraft({ ...draft, from })}
         />
       </RangeBound>
       <RangeBound id={`${id}-to`} prefix={t('customFieldFilters.to')}>
-        <Input
+        <DateInput
           id={`${id}-to`}
-          type="date"
           aria-label={`${label}: ${t('customFieldFilters.to')}`}
           aria-invalid={inverted || undefined}
           aria-describedby={inverted ? messageId : undefined}
           value={draft.to}
-          onChange={(event): void => setDraft({ ...draft, to: event.target.value })}
+          onChange={(to): void => setDraft({ ...draft, to })}
         />
       </RangeBound>
     </RangeLayout>

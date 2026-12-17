@@ -1,8 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import {
+  makeCartApprovalDecisionCommand,
+  makeCartApprovalSubmitCommand,
+} from '../commands/cart-decision.commands.js';
+import { applyApprovalReArm } from '../commands/cart-line.commands.js';
 import { Cart } from '../entities/cart.entity.js';
-import type { CartApprovalStatus } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
   CatalogProductAvailabilityPort,
@@ -13,11 +18,10 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CartAuditService } from './cart-audit-service.js';
 import { assertCartMeetsMinimums, toCartMinimumItem } from './cart-minimums.js';
-import { availableRecords, basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
+import { availableRecords, basketNamesAt, basketScopeLanguage, quoteLineRecords, withBasketOrderRules } from './cart-availability.js';
 import { cartAudience } from './cart-service.js';
 import { readOrganizationCarts } from './organization-cart-reach.js';
 import { approvalSubmissionRequired } from './cart-approval-policy.js';
-import { approvedContentsFingerprint } from './cart-approval-contents.js';
 
 /**
  * Approval-workflow state machine (feature 027 US4).
@@ -48,6 +52,12 @@ import { approvedContentsFingerprint } from './cart-approval-contents.js';
  * The `org_admin` actor type on the cart's own audit rows names the deciding
  * member's side of the transition, as it always has; it is a value of this
  * module's audit vocabulary, not a role check.
+ *
+ * Submitting, approving and rejecting run as Commands (issue #2474,
+ * `commands/cart-decision.commands.ts`): the transition, the cart's history row
+ * and the one audit-log entry the Command Bus writes commit together. The
+ * cascade ({@link releasePendingApprovals}) and the re-arm ({@link reArmWithin})
+ * still write both rows through `CartAuditService`.
  */
 
 export interface ApproveActor {
@@ -120,6 +130,8 @@ export class CartApprovalService {
       CatalogProductAvailabilityPort,
       'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
     >,
+    /** Runs the submission and the two decisions as Commands (issue #2474). */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     private readonly emailDispatch?: CartEmailDispatch,
   ) {}
 
@@ -173,7 +185,8 @@ export class CartApprovalService {
     // Issue #619 — `basket` was loaded by the caller's entity manager, and
     // `emFactory` forks per call, so flushing this one wrote nothing for it:
     // the route answered `pending` while the row stayed `not_required`. Every
-    // check and the write below are made on this manager's own copy.
+    // check below is made on this manager's own copy, and the write on the
+    // Command's (issue #2474), which answers the cart it wrote.
     const cart = await em.findOne(Cart, { id: basket.id });
     if (!cart) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
@@ -210,18 +223,26 @@ export class CartApprovalService {
       language: options.language,
       // Feature 163 — available at the basket's (channel, L), judged on that
       // channel's minimums (FR-006, FR-100).
-      availableOnly: async (products) =>
-        withBasketOrderRules(
-          this.availability,
-          await availableRecords(this.availability, products, {
-            channelId: cart.salesChannelId,
-            languageCode: cart.salesChannelId ? basketScopeLanguage(cart.salesChannelId, options.language) : null,
-            audience: cartAudience({
-              customer: { ...actor, salesChannelId: cart.salesChannelId ?? '' },
-            }),
+      availableOnly: async (products) => {
+        const scope = {
+          channelId: cart.salesChannelId,
+          languageCode: cart.salesChannelId ? basketScopeLanguage(cart.salesChannelId, options.language) : null,
+          audience: cartAudience({
+            customer: { ...actor, salesChannelId: cart.salesChannelId ?? '' },
           }),
-          cart.salesChannelId,
-        ),
+        };
+        const available = await availableRecords(this.availability, products, scope);
+        // Spec 202 FR-090 — a line an accepted quote keeps is judged as the cart view judges it.
+        const quoteLines = await quoteLineRecords(
+          this.availability,
+          products,
+          available,
+          items,
+          cart.sourceQuoteRequestId,
+          scope,
+        );
+        return withBasketOrderRules(this.availability, [...available, ...quoteLines], cart.salesChannelId);
+      },
       // Feature 174 (FR-030) — a refusal names the product as the basket shows it.
       namesAt: (productIds) =>
         basketNamesAt(
@@ -242,25 +263,16 @@ export class CartApprovalService {
         }),
     });
 
-    cart.approvalStatus = 'pending';
-    cart.submittedForApprovalAt = new Date();
-    cart.lastActivityAt = new Date();
-    // The transition and its audit rows land in one flush (issue #152's rule).
-    this.cartAuditService.recordWithin(em, [
-      {
-        cartId: cart.id,
-        actorType: 'customer',
-        actorId: actor.customerAccountId,
-        action: 'approval_submitted',
-        fromState: 'not_required',
-        toState: 'pending',
-      },
-    ]);
-    await em.flush();
-    await this.dispatch(() =>
-      this.emailDispatch!.onSubmittedForApproval({ cart, submitter: actor }),
+    // Issue #2474 — the transition, its history row and its one audit-log
+    // entry commit together on the Command's transaction; the minimums above
+    // read `catalog` and `orders` before it opens.
+    const submitted = await this.commandBus.run(
+      makeCartApprovalSubmitCommand({ cartId: cart.id, submitterId: actor.customerAccountId }),
     );
-    return cart;
+    await this.dispatch(() =>
+      this.emailDispatch!.onSubmittedForApproval({ cart: submitted, submitter: actor }),
+    );
+    return submitted;
   }
 
   /**
@@ -275,28 +287,14 @@ export class CartApprovalService {
    * the basket as approved only while it still answers that fingerprint.
    */
   async approve(cartId: string, actor: ApproveActor): Promise<Cart> {
-    const em = this.emFactory();
-    const cart = await this.#organizationCart(em, cartId, actor);
-    if (cart.approvalStatus !== 'pending') {
-      throw notPending(cart);
-    }
-    refuseOwnCart(cart, actor);
-    const items = await em.find(CartItem, { cartId: cart.id });
-    cart.approvalStatus = 'approved';
-    cart.approvedAt = new Date();
-    cart.approvedByCustomerAccountId = actor.customerAccountId;
-    cart.approvedContentsFingerprint = approvedContentsFingerprint(cart, items);
-    this.cartAuditService.recordWithin(em, [
-      {
-        cartId: cart.id,
-        actorType: 'org_admin',
-        actorId: actor.customerAccountId,
-        action: 'approval_approved',
-        fromState: 'pending',
-        toState: 'approved',
-      },
-    ]);
-    await em.flush();
+    const cart = await this.commandBus.run(
+      makeCartApprovalDecisionCommand({
+        cartId,
+        approver: actor,
+        decision: { kind: 'approve' },
+        load: (em) => this.#organizationCart(em, cartId, actor),
+      }),
+    );
     await this.dispatch(() =>
       this.emailDispatch!.onApproved({ cart, approver: actor }),
     );
@@ -305,29 +303,14 @@ export class CartApprovalService {
 
   /** A holder of `carts.approve` rejects a pending cart with a reason; checked as {@link approve}. */
   async reject(cartId: string, actor: ApproveActor, reason: string): Promise<Cart> {
-    const em = this.emFactory();
-    const cart = await this.#organizationCart(em, cartId, actor);
-    if (cart.approvalStatus !== 'pending') {
-      throw notPending(cart);
-    }
-    refuseOwnCart(cart, actor);
-    cart.approvalStatus = 'rejected_by_org_admin';
-    cart.status = 'rejected';
-    cart.rejectedAt = new Date();
-    cart.rejectedByActor = `org_admin:${actor.customerAccountId}`;
-    cart.rejectedReason = reason;
-    this.cartAuditService.recordWithin(em, [
-      {
-        cartId: cart.id,
-        actorType: 'org_admin',
-        actorId: actor.customerAccountId,
-        action: 'approval_rejected',
-        fromState: 'pending',
-        toState: 'rejected_by_org_admin',
-        reason,
-      },
-    ]);
-    await em.flush();
+    const cart = await this.commandBus.run(
+      makeCartApprovalDecisionCommand({
+        cartId,
+        approver: actor,
+        decision: { kind: 'reject', reason },
+        load: (em) => this.#organizationCart(em, cartId, actor),
+      }),
+    );
     await this.dispatch(() =>
       this.emailDispatch!.onRejected({ cart, rejector: actor, reason }),
     );
@@ -425,6 +408,7 @@ export class CartApprovalService {
         metadata: { ...cause },
       };
     });
+    // command-coverage-ignore: system-initiated by the approval cascade — reached only from the `organization_role.permissions_changed.v1` and `customer_account.organization_role_changed.v1` subscribers after the role change committed, with no operator and no Command in scope; each row records one cart returned `pending` → `not_required` by the system (`actorType: 'system'`).
     this.cartAuditService.recordWithin(em, audits);
     await em.flush();
   }
@@ -434,8 +418,7 @@ export class CartApprovalService {
    * removed, a coupon applied or removed, the lines replaced by a reorder or an
    * accepted quote, guest lines merged in at sign-in, the payer chosen or reset,
    * a line's stored price brought up to date — on a cart that is in, or past,
-   * approval. Called by CartService.{addItem,addItems,updateItem,removeItem,
-   * mergeAnonymousIntoCustomer}, CartCouponService.{apply,clear},
+   * approval. Called by CartCouponService.{apply,clear},
    * `cartWritePort.replaceItemsForCustomer`, CartBuyingForService.{set,
    * resetIfUnusable} and `cartPlacementApplyPort.refreshLinePrices`, on the
    * caller's own entity manager
@@ -454,59 +437,23 @@ export class CartApprovalService {
    *
    * Idempotent within one unit of work: once moved, the cart no longer matches,
    * so a batch that writes several lines records one transition.
+   *
+   * CartService's line writes run as Commands (issue #2474) and do not come
+   * here: they run the same transition ({@link applyApprovalReArm}) as the child
+   * Command `cart.approval_resubmission_required`.
    */
   reArmWithin(em: EntityManager, cart: Cart, actor: { customerAccountId?: string }): void {
-    const from = cart.approvalStatus;
-    let to: CartApprovalStatus;
-    if (from === 'approved') {
-      to = 'pending';
-      cart.submittedForApprovalAt = new Date();
-      // What the approval covered no longer describes the basket.
-      cart.approvedContentsFingerprint = null;
-    } else if (from === 'pending') {
-      to = 'not_required';
-      cart.submittedForApprovalAt = null;
-    } else {
-      return;
-    }
-    cart.approvalStatus = to;
+    const moved = applyApprovalReArm(cart);
+    if (!moved) return;
     this.cartAuditService.recordWithin(em, [
       {
         cartId: cart.id,
         actorType: 'customer',
         ...(actor.customerAccountId ? { actorId: actor.customerAccountId } : {}),
         action: 'approval_resubmission_required',
-        fromState: from,
-        toState: to,
+        fromState: moved.from,
+        toState: moved.to,
       },
     ]);
   }
-}
-
-/**
- * `specs/170-organization-roles/` FR-032 (R-36) — nobody decides on their own
- * pending cart, whatever their role holds. Checked after {@link notPending}.
- */
-function refuseOwnCart(cart: Cart, actor: ApproveActor): void {
-  if (cart.customerAccountId !== null && cart.customerAccountId === actor.customerAccountId) {
-    throw new HttpError(
-      422,
-      ERROR_CODES.CART_APPROVAL_SELF_APPROVE,
-      'You cannot approve or reject your own cart.',
-      { cartId: cart.id },
-    );
-  }
-}
-
-/**
- * Issue #86 — approve and reject refuse a cart that is not awaiting approval
- * with a code of their own, the cart's approval state in `details`.
- */
-function notPending(cart: Cart): HttpError {
-  return new HttpError(
-    422,
-    ERROR_CODES.CART_APPROVAL_NOT_PENDING,
-    'This cart is not awaiting approval.',
-    { cartId: cart.id, approvalStatus: cart.approvalStatus },
-  );
 }

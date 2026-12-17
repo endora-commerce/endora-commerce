@@ -26,7 +26,7 @@ export default mergeConfig(
       environment: 'node',
       // Both roots the layout contract allows: co-located beside the source,
       // and the package-owned `test/unit/` tree it declares in §1.
-      include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+      include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'test/**/*.test.ts'],
     },
   }),
 );

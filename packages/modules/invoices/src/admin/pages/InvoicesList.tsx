@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Link } from 'react-router-dom';
 import { FileDown, FileText, Mail } from 'lucide-react';
 import { apiBaseUrl, apiClient, ApiError, formatDateTime, formatMoney, sendInvoiceEmailMessage } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, EmptyState, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, DateInput, EmptyState, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
   ListToolbar,
@@ -333,20 +333,18 @@ export function InvoicesList(): ReactNode {
               </div>
               <div className="space-y-1">
                 <Label htmlFor={`${filterId}-from`}>{t('invoices.fields.issuedFrom')}</Label>
-                <Input
+                <DateInput
                   id={`${filterId}-from`}
-                  type="date"
                   value={issuedFrom}
-                  onChange={(e): void => change(setIssuedFrom)(e.target.value)}
+                  onChange={(picked): void => change(setIssuedFrom)(picked)}
                 />
               </div>
               <div className="space-y-1">
                 <Label htmlFor={`${filterId}-to`}>{t('invoices.fields.issuedTo')}</Label>
-                <Input
+                <DateInput
                   id={`${filterId}-to`}
-                  type="date"
                   value={issuedTo}
-                  onChange={(e): void => change(setIssuedTo)(e.target.value)}
+                  onChange={(picked): void => change(setIssuedTo)(picked)}
                 />
               </div>
               <div className="space-y-1">

@@ -269,6 +269,17 @@ describe('US3 — ambiguity, refusal and failure handling (T049)', () => {
       objectId: body.data.id,
     });
     expect(audits).toHaveLength(1);
+    // Issue #2474 — the Command Bus records it: names only (audit-state.md
+    // §1/§2), never the prompt or the refusal detail, and the admin actor's
+    // network details (§7), which the hand-written entry left out.
+    expect(audits[0]!.stateAfter).toEqual({
+      status: 'refused',
+      phase: 'interpretation',
+      changedFields: ['error', 'finishedAt', 'status'],
+    });
+    expect(JSON.stringify(audits[0]!.stateAfter)).not.toContain('9999');
+    expect(audits[0]!.ipAddress ?? null).not.toBeNull();
+    expect(audits[0]!.userAgent ?? null).not.toBeNull();
     await stockUnchanged();
   });
 

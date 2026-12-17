@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   GENERIC_DOCUMENT_PAGE_DEFAULTS,
+  documentItemDividerSchema,
   isValidSectionPartition,
   type CreateDocumentTemplateBody,
   type DeleteDocumentTemplateBody,
@@ -149,6 +150,7 @@ export class DocumentTemplateService {
         sampleItems,
         sampleSummary: { ...(collection.summary?.(sample) ?? {}) },
         sampleSections: sampleSectionsOf(collection, sample, sampleItems.length),
+        sampleDividers: sampleDividersOf(collection, sample),
       });
     }
     return {
@@ -398,6 +400,23 @@ export function templateReaderOver(emFactory: () => EntityManager): TemplateRead
       return rows.map(toRow);
     },
   };
+}
+
+/**
+ * `specs/208-quote-line-editing/` — the sample's dividers for the editor's
+ * canvas: `[]` when the collection declares none or its host throws, as the
+ * renderer prints none then; a divider that does not parse is left out.
+ */
+function sampleDividersOf(collection: DocumentCollectionDeclaration, sample: unknown): DocumentCollectionDetail['sampleDividers'] {
+  if (!collection.dividers) return [];
+  try {
+    return collection
+      .dividers(sample)
+      .filter((divider) => documentItemDividerSchema.safeParse(divider).success)
+      .map((divider) => ({ ...divider }));
+  } catch {
+    return [];
+  }
 }
 
 /**

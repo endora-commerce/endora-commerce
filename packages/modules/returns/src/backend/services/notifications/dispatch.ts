@@ -10,7 +10,7 @@ import { caseReference } from '../../domain/case-reference.js';
 import type { GuestLinks } from '../guest/guest-tracking-link.js';
 import type { AdminBell, BellOutcome } from './admin-bell.js';
 import { customerMessageFor, trackingUrlOf, type AccountMessageCode, type GuestMessageCode } from './customer-message.js';
-import { caseLink, formatSubmittedAt, kindLabel, productList, statusNameIn } from './messages.js';
+import { caseLink, formatSubmittedAt, kindLabel, productList, statusNameIn, type ReturnsBundle } from './messages.js';
 import type { RecipientList } from './recipients.js';
 
 /**
@@ -114,6 +114,11 @@ export interface DispatchDeps {
    * "{name} (guest)" (181 FR-050). Absent or failing: the English sentence.
    */
   readonly translate?: (key: string, language: string, params: Record<string, string>) => Promise<string>;
+  /**
+   * This module's bundle read in an enabled translation language, for the kind
+   * label every case e-mail carries (issue #2457). Absent: the English label.
+   */
+  readonly bundle?: ReturnsBundle;
   readonly now?: () => Date;
   readonly storefrontBaseUrl: string | undefined;
   readonly adminBaseUrl: string | null;
@@ -223,7 +228,7 @@ export class ReturnsNotificationDispatch {
     ]);
     const common = {
       caseReference: caseReference(rc),
-      kindLabel: kindLabel(rc.kind, language),
+      kindLabel: await kindLabel(rc.kind, language, this.deps.bundle),
       productList: productList(rc.lines),
       submittedAt: formatSubmittedAt(rc.submittedAt, language, timeZone),
     };

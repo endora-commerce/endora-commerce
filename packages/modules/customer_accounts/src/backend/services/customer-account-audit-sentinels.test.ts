@@ -25,10 +25,12 @@ import { makeChangeCustomerAccountRoleCommand } from '../commands/customer-accou
 import type { CustomerAccountRoleCommandDeps, CustomerAccountRoleRow } from '../commands/customer-account-role-rules.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { manifest } from '../../manifest.js';
-import { CUSTOMER_ACCOUNT_AUDIT_KEYS, accountCreatedAuditState } from './customer-account-audit-state.js';
+import { prepareCustomerAccountCreate } from '../commands/customer-account-create.command.js';
+import { makeRegisterSocialCommand } from '../commands/customer-account-register-social.command.js';
+import { CUSTOMER_ACCOUNT_AUDIT_KEYS } from './customer-account-audit-state.js';
 import { CustomerAccountCommandService } from './customer-account-command-port.js';
 import { CustomerAccountLifecycleWriteService } from './customer-account-lifecycle-ports.js';
-import { CustomerAccountMemberWriteService } from './customer-account-ports.js';
+import { CustomerAccountMemberWriteService, toCustomerAccountRecord } from './customer-account-ports.js';
 import { createMembershipPort } from './membership-port.js';
 
 // ---------------------------------------------------------------------------
@@ -243,9 +245,10 @@ function harness() {
     commandBus: () => commandBus,
   });
   const lifecycle = new CustomerAccountLifecycleWriteService({ membership });
-  // The attach keeps its hand-written entry on the narrow port; it is
-  // deprecated in favour of `membershipPort.detachToPersonal`.
-  const members = new CustomerAccountMemberWriteService(() => em as never, noEnrolments, provision, audit as never);
+  // The attach on the narrow port, deprecated in favour of
+  // `membershipPort.detachToPersonal`, is the `customer_account.attach_organization`
+  // Command since issue #2474.
+  const members = new CustomerAccountMemberWriteService(commandBus as never, noEnrolments, provision);
   return {
     em,
     entries,
@@ -257,6 +260,9 @@ function harness() {
     registration: calls.grantOf('customers', 'customer_account.register_standalone'),
     /** What `organizations`' `ctx.buyerSelfServiceCallGrant('customer_account.create')` answers. */
     invitation: calls.grantOf('organizations', 'customer_account.create'),
+    /** What this module's `ctx.buyerSelfServiceGrant('customer_account.register_social')` answers. */
+    social: grants.grantOf('customer_account.register_social'),
+    provision,
   };
 }
 
@@ -341,12 +347,16 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
     );
 
     expectNoAuditValues(h.entries, SENTINELS);
-    expect(h.entries[0]?.action).toBe('customer_account.register_standalone');
-    expect(h.entries[0]?.stateAfter).toMatchObject({
-      changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
-    });
-    // Issue #2250 — no call grant, no caller.
-    expect(h.entries[0]?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
+    // Issue #2023 — the child `customer_account.create` writes the row and
+    // records its entry beside the registration's own.
+    expect(h.entries.map((e) => e.action).sort()).toEqual(['customer_account.create', 'customer_account.register_standalone']);
+    for (const entry of h.entries) {
+      expect(entry.stateAfter).toMatchObject({
+        changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
+      });
+      // Issue #2250 — no call grant, no caller.
+      expect(entry.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
+    }
     expectOnlyAllowedKeys(h.entries);
   });
 
@@ -361,11 +371,17 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
     );
 
     expectNoAuditValues(h.entries, SENTINELS);
-    expect(h.entries.map((e) => e.action)).toEqual(['customer_account.register_standalone']);
-    expect(h.entries[0]?.stateAfter).toMatchObject({
+    // Issue #2023 — the child entry carries no caller: it inherits the claim.
+    expect(h.entries.map((e) => e.action).sort()).toEqual(['customer_account.create', 'customer_account.register_standalone']);
+    expect(h.entries.find((e) => e.action === 'customer_account.register_standalone')?.stateAfter).toMatchObject({
       changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
       buyerSelfServiceCaller: 'customers',
     });
+    const child = h.entries.find((e) => e.action === 'customer_account.create');
+    expect(child?.stateAfter).toMatchObject({
+      changedFields: ['email', 'firstName', 'lastName', 'organizationId', 'organizationRoleId'],
+    });
+    expect(child?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
     expectOnlyAllowedKeys(h.entries);
   });
 
@@ -392,21 +408,30 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
     expectOnlyAllowedKeys(h.entries);
   });
 
-  it('customer_account.register_social — the same shape, from its builder', () => {
-    const account = Object.assign(new CustomerAccount(), {
-      id: randomUUID(),
-      email: S.email,
-      firstName: S.firstName,
-      lastName: S.lastName,
-      organizationId: ORG,
-      organizationRoleId: ROLE,
-      emailVerifiedAt: new Date(),
-    });
-    const entries = [{ action: 'customer_account.register_social', stateBefore: null, stateAfter: accountCreatedAuditState(account) }];
+  it('customer_account.register_social — no e-mail or tenant, beside its child customer_account.create (#2023)', async () => {
+    const h = harness();
+    const account = await prepareCustomerAccountCreate(
+      { email: S.email, password: 'S470-pass-word', firstName: '', lastName: '', emailVerified: true },
+      { toRecord: (row) => toCustomerAccountRecord(row, false), personalMembership: () => h.provision, hash: async () => 'hashed' },
+      { passwordChosen: false },
+    );
 
-    expectNoAuditValues(entries, SENTINELS);
-    expect(entries[0]?.stateAfter).toMatchObject({ emailVerified: true, organizationRoleId: ROLE });
-    expectOnlyAllowedKeys(entries);
+    await asVisitor(() =>
+      h.commandBus.run(
+        makeRegisterSocialCommand(
+          { personalOrganizations: h.provision, buyerSelfService: h.social },
+          { account, email: S.email, salesChannelId: randomUUID() },
+        ),
+      ),
+    );
+
+    expectNoAuditValues(h.entries, SENTINELS);
+    expect(h.entries.map((e) => e.action).sort()).toEqual(['customer_account.create', 'customer_account.register_social']);
+    for (const entry of h.entries) {
+      expect(entry.stateAfter).toMatchObject({ emailVerified: true, organizationRoleId: ROLE });
+      expect(entry.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
+    }
+    expectOnlyAllowedKeys(h.entries);
   });
 
   it('customer_account.create / .update_profile / .attach_organization — names only', async () => {

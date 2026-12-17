@@ -324,3 +324,191 @@ describe('EventBus dispatch — handlers subscribed or removed while it runs', (
     expect(handler).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * Issue #2500 — a shutdown stops the bus from starting new dispatches, waits
+ * for the ones already running with a bound, and only then lets the
+ * composition dispose its container. awilix 14 refuses uncached resolutions
+ * while a container disposes, so a handler still running at that point would
+ * lose its work.
+ */
+describe('EventBus.drain — shutdown', () => {
+  interface Pong extends EventBase {
+    readonly n: number;
+  }
+  const ping = (n: number): Ping => ({ eventId: `ping-${n}`, occurredAt: new Date(0).toISOString(), n });
+  const pong = (n: number): Pong => ({ eventId: `pong-${n}`, occurredAt: new Date(0).toISOString(), n });
+
+  function gate() {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { release, released };
+  }
+
+  function captureWarnings() {
+    const lines: Array<Record<string, unknown>> = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => {
+      lines.push(JSON.parse(String(line)) as Record<string, unknown>);
+    });
+    return { lines, restore: () => spy.mockRestore() };
+  }
+
+  it('resolves at once when nothing is in flight', async () => {
+    const bus = new EventBus<{ ping: Ping }>();
+    await expect(bus.drain()).resolves.toEqual({ drained: true, stillRunning: [] });
+  });
+
+  it('waits for a handler already running, and the rest of its dispatch, before resolving', async () => {
+    const bus = new EventBus<{ ping: Ping }>();
+    const log: string[] = [];
+    const first = gate();
+    bus.on('ping', async () => {
+      log.push('first:start');
+      await first.released;
+      log.push('first:done');
+    });
+    bus.on('ping', () => {
+      log.push('second');
+    });
+
+    bus.emit('ping', ping(1));
+    const drained = bus.drain();
+    let settled = false;
+    void drained.then(() => (settled = true));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+
+    first.release();
+    await expect(drained).resolves.toEqual({ drained: true, stillRunning: [] });
+    expect(log).toEqual(['first:start', 'first:done', 'second']);
+  });
+
+  it('does not run a dispatch that starts after the drain began, and logs it', async () => {
+    const warnings = captureWarnings();
+    try {
+      const bus = new EventBus<{ ping: Ping }>();
+      const handler = vi.fn();
+      bus.on('ping', handler, { subscriber: 'fixture' });
+
+      const drained = bus.drain();
+      bus.emit('ping', ping(1));
+      await bus.run(async () => {
+        bus.emit('ping', ping(2));
+      });
+      await drained;
+
+      expect(handler).not.toHaveBeenCalled();
+      expect(warnings.lines.filter((l) => l.msg === 'event dispatch refused: the bus is shutting down')).toEqual([
+        expect.objectContaining({ eventName: 'ping' }),
+        expect.objectContaining({ eventName: 'ping' }),
+      ]);
+    } finally {
+      warnings.restore();
+    }
+  });
+
+  it('does not run an event an in-flight handler emits during the drain', async () => {
+    const warnings = captureWarnings();
+    try {
+      const bus = new EventBus<{ ping: Ping; pong: Pong }>();
+      const first = gate();
+      const pongHandler = vi.fn();
+      bus.on('ping', async (payload) => {
+        await first.released;
+        bus.emit('pong', pong(payload.n));
+      });
+      bus.on('pong', pongHandler);
+
+      bus.emit('ping', ping(1));
+      const drained = bus.drain();
+      first.release();
+      await expect(drained).resolves.toEqual({ drained: true, stillRunning: [] });
+
+      expect(pongHandler).not.toHaveBeenCalled();
+      expect(warnings.lines).toContainEqual(
+        expect.objectContaining({ msg: 'event dispatch refused: the bus is shutting down', eventName: 'pong' }),
+      );
+    } finally {
+      warnings.restore();
+    }
+  });
+
+  it('stops waiting at the bound, names the handlers still running, and runs none after it', async () => {
+    const warnings = captureWarnings();
+    try {
+      const bus = new EventBus<{ ping: Ping }>();
+      const stuck = gate();
+      const later = vi.fn();
+      bus.on('ping', () => stuck.released, { subscriber: 'slow_module' });
+      bus.on('ping', later, { subscriber: 'later_module' });
+
+      bus.emit('ping', ping(1));
+      const result = await bus.drain({ timeoutMs: 20 });
+
+      expect(result).toEqual({
+        drained: false,
+        stillRunning: [{ eventName: 'ping', subscriber: 'slow_module' }],
+      });
+      expect(warnings.lines).toContainEqual(
+        expect.objectContaining({
+          msg: 'event handlers still running when the shutdown drain timed out',
+          timeoutMs: 20,
+          handlers: [{ eventName: 'ping', subscriber: 'slow_module' }],
+        }),
+      );
+
+      // The stuck handler finishes after the bound: the rest of its dispatch
+      // would start while the container disposes, so it does not run.
+      stuck.release();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(later).not.toHaveBeenCalled();
+      expect(warnings.lines).toContainEqual(
+        expect.objectContaining({
+          msg: 'event handler skipped: the bus has shut down',
+          eventName: 'ping',
+          subscriber: 'later_module',
+        }),
+      );
+    } finally {
+      warnings.restore();
+    }
+  });
+
+  it('names a handler subscribed without a subscriber label by its function name', async () => {
+    const warnings = captureWarnings();
+    try {
+      const bus = new EventBus<{ ping: Ping }>();
+      const stuck = gate();
+      bus.on('ping', async function recordPing() {
+        await stuck.released;
+      });
+      bus.emit('ping', ping(1));
+      const result = await bus.drain({ timeoutMs: 10 });
+      expect(result.stillRunning).toEqual([{ eventName: 'ping', subscriber: 'recordPing' }]);
+      stuck.release();
+    } finally {
+      warnings.restore();
+    }
+  });
+
+  it('can be called twice; the second call waits for the same in-flight handlers', async () => {
+    const bus = new EventBus<{ ping: Ping }>();
+    const first = gate();
+    const done = vi.fn();
+    bus.on('ping', async () => {
+      await first.released;
+      done();
+    });
+    bus.emit('ping', ping(1));
+    const a = bus.drain();
+    const b = bus.drain();
+    first.release();
+    await expect(Promise.all([a, b])).resolves.toEqual([
+      { drained: true, stillRunning: [] },
+      { drained: true, stillRunning: [] },
+    ]);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+});

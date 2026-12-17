@@ -85,6 +85,7 @@ export class RelatedPayerLink {
   @Property({ type: 'datetime', nullable: true })
   revokedAt: Date | null = null;
 
+  // merge-participation: no-host-reference — names the revoking customer account (buyer, payer) or admin user (operator); null for automation. The Organizations are organizationId / payerOrganizationId, declared re_point
   @Property({ type: 'string', length: 16, nullable: true })
   revokedByKind: RelatedPayerRevokedByKind | null = null;
 

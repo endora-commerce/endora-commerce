@@ -42,6 +42,7 @@ import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { expectHookableCommand, recordingCommandHooks, sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 import { Product } from '../entities/product.entity.js';
+import { NO_PRODUCT_HIDDEN, SYSTEM_PRODUCT_SCOPE } from '../services/admin-product-visibility.js';
 import { CatalogAdminService } from '../services/catalog-admin.service.js';
 import { CatalogBulkUpdateService } from '../services/catalog-bulk-update.service.js';
 import { createCatalogProductCommandPort } from '../services/catalog-command-ports.js';
@@ -60,6 +61,8 @@ const SET_ID = '00000000-0000-4000-8000-000000193006';
 /** Every value the outbox keeps out — a name, a description, a scoped text. */
 const SENTINEL = 'S193-';
 const HOOK_MODULE = 'acme_pim';
+/** Issue #2474 — a bulk edit's summary, its own Command after the per-product ones. */
+const BULK_SUMMARY = 'product.bulk_update';
 
 const asAdmin = <T>(fn: () => Promise<T>): Promise<T> =>
   withSystemScopeActingFor(ADMIN_ID, 'catalog unit test: hookable actions', fn);
@@ -104,6 +107,10 @@ describe('catalog lists its hookable actions in its manifest (FR-114)', () => {
       { action: 'product.update', objectType: 'product', phases: ['beforeCommit', 'afterCommit'] },
       { action: 'product.scoped_values.save', objectType: 'product', phases: ['beforeCommit', 'afterCommit'] },
       { action: 'product.scoped_values.import', objectType: 'product', phases: ['beforeCommit', 'afterCommit'] },
+      // `specs/202-product-visibility-rules/` T049 — the other status writers, `beforeCommit` only.
+      { action: 'product.restore', objectType: 'product', phases: ['beforeCommit'] },
+      { action: 'product.bulk_update.undo', objectType: 'bulk_operation', phases: ['beforeCommit'] },
+      { action: 'product.scopes.update', objectType: 'product', phases: ['beforeCommit'] },
     ]);
   });
 });
@@ -176,7 +183,7 @@ describe('product.scoped_values.save (FR-112)', () => {
   };
 
   it('is a Command its ref may be hooked on', () => {
-    const command = scopedValuesSaveCommand({} as ScopedValuesCommandDeps, P1, body, undefined);
+    const command = scopedValuesSaveCommand({} as ScopedValuesCommandDeps, P1, body, undefined, NO_PRODUCT_HIDDEN);
     expectHookableCommand(command, PRODUCT.scopedValuesSave as HookableActionRef<unknown, OutboxData>, {
       result,
       sentinels: [SENTINEL],
@@ -233,7 +240,8 @@ describe('product.scoped_values.import (FR-112)', () => {
     });
     expect(command!.extensions).toEqual({ [HOOK_MODULE]: { a: 1 } });
     expect(command!.outboxData!(answer)).toEqual({ productId: P1, changedFields: ['name'] });
-    expect(command!.hookData!(answer)).toEqual({ productId: P1, scopes: [] });
+    // `products` is `specs/202-product-visibility-rules/` T049's status data, beside this ref's keys.
+    expect(command!.hookData!(answer)).toEqual({ productId: P1, scopes: [], products: [] });
   });
 });
 
@@ -312,7 +320,10 @@ function harness(
     importDeps: () => ({}) as ScopedImportDeps,
   });
   const bulk = new CatalogBulkUpdateService(() => em as unknown as EntityManager, admin);
-  return { rows, audits, outbox, commands, admin, port, bulk, events };
+  /** A bulk edit composed with an audit-log writer of its own, to show it is never called. */
+  const bulkWith = (auditLog: AuditPort) =>
+    new CatalogBulkUpdateService(() => em as unknown as EntityManager, admin, undefined, auditLog);
+  return { rows, audits, outbox, commands, admin, port, bulk, bulkWith, events };
 }
 
 describe('product.update on a real bus (FR-112, FR-114)', () => {
@@ -397,11 +408,13 @@ describe('a bulk edit writes product.bulk_update.item, which no hook can attach 
   it('runs one product.bulk_update.item per product and no hookable action; a product.update hook does not run', async () => {
     const recording = recordingCommandHooks();
     const h = harness([{ moduleId: HOOK_MODULE, entries: [recording.on(PRODUCT.update)] }]);
-    const result = await asAdmin(() => h.bulk.bulkUpdate({ productIds: [P1, P2], fields: { visibility: 'logged_in_only' } }));
+    const result = await asAdmin(() => h.bulk.bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: [P1, P2], fields: { visibility: 'logged_in_only' } }));
     expect(result.summary).toMatchObject({ succeeded: 2, failed: 0 });
     expect(h.commands.map((command) => [command.action, command.objectId])).toEqual([
       [PRODUCT_BULK_UPDATE_ITEM_ACTION, P1],
       [PRODUCT_BULK_UPDATE_ITEM_ACTION, P2],
+      // Issue #2474 — the run's summary, its own Command after the per-product ones.
+      [BULK_SUMMARY, result.bulkOperationId],
     ]);
     expect(h.commands.some((command) => hookable.has(command.action))).toBe(false);
     expect(recording.calls).toEqual([]);
@@ -419,10 +432,11 @@ describe('a bulk edit writes product.bulk_update.item, which no hook can attach 
       const p = payload as unknown as { productId: string; changedFields: string[] };
       announced.push({ productId: p.productId, changedFields: p.changedFields });
     });
-    await asAdmin(() => h.bulk.bulkUpdate({ productIds: [P1], fields: { visibility: 'logged_in_only' } }));
+    await asAdmin(() => h.bulk.bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: [P1], fields: { visibility: 'logged_in_only' } }));
     await asAdmin(() => h.port.update(P2, { visibility: 'logged_in_only' } as never));
 
-    const [item, single] = h.commands;
+    // Issue #2474 — the run's `product.bulk_update` summary Command sits between the two.
+    const [item, single] = h.commands.filter((command) => command.action !== BULK_SUMMARY);
     expect([item!.action, single!.action]).toEqual([PRODUCT_BULK_UPDATE_ITEM_ACTION, 'product.update']);
     expect(item!.objectType).toBe('product');
     expect(item!.outboxData).toBeUndefined();
@@ -433,7 +447,7 @@ describe('a bulk edit writes product.bulk_update.item, which no hook can attach 
       { productId: P2, changedFields: ['visibility'] },
     ]);
 
-    const [itemEntry, singleEntry] = h.audits;
+    const [itemEntry, singleEntry] = h.audits.filter((entry) => entry['action'] !== BULK_SUMMARY);
     expect(itemEntry).toMatchObject({ action: PRODUCT_BULK_UPDATE_ITEM_ACTION, objectType: 'product', objectId: P1 });
     expect(singleEntry).toMatchObject({ action: 'product.update', objectType: 'product', objectId: P2 });
     const keys = (entry: Record<string, unknown> | undefined, side: string) => Object.keys((entry?.[side] ?? {}) as object).sort();
@@ -453,5 +467,49 @@ describe('a bulk edit writes product.bulk_update.item, which no hook can attach 
         hooks: [{ moduleId: HOOK_MODULE, entries: [recordingCommandHooks().on(undeclared)] }],
       }),
     ).toThrow(UndeclaredHookableActionError);
+  });
+});
+
+/**
+ * Issue #2474 — a bulk edit's summary entry is a Command of its own, run after the per-product
+ * Commands have each committed (feature 022: every product writes in its own transaction, and
+ * one failure rolls nothing else back). The bus records it, naming the operator the run acts
+ * for; the service writes no audit-log row by hand.
+ */
+describe('a bulk edit records its summary through the product.bulk_update Command (#2474)', () => {
+  it('runs the summary once, after the items, about the run, naming the operator; nothing is written by hand', async () => {
+    const h = harness([]);
+    const byHand: unknown[] = [];
+    const handWriter = {
+      record: async (entry: unknown) => void byHand.push(entry),
+      recordWithin: (_em: unknown, entry: unknown) => void byHand.push(entry),
+    } as unknown as AuditPort;
+    const result = await asAdmin(() =>
+      h.bulkWith(handWriter).bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: [P1, P2], fields: { visibility: 'logged_in_only' } }),
+    );
+    expect(byHand).toEqual([]);
+
+    const summaries = h.commands.filter((command) => command.action === BULK_SUMMARY);
+    expect(summaries).toHaveLength(1);
+    expect(h.commands.at(-1)).toBe(summaries[0]);
+    expect(summaries[0]).toMatchObject({ objectType: 'bulk_operation', objectId: result.bulkOperationId });
+    expect(Object.values(PRODUCT).map((ref) => ref.action)).not.toContain(BULK_SUMMARY);
+
+    const entries = h.audits.filter((entry) => entry['action'] === BULK_SUMMARY);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      objectType: 'bulk_operation',
+      objectId: result.bulkOperationId,
+      actorAdminUserId: ADMIN_ID,
+      stateBefore: null,
+    });
+    expect(entries[0]!['stateAfter']).toEqual({
+      selectionIds: [P1, P2],
+      touchedFields: ['visibility'],
+      categoryMode: null,
+      salesChannelMode: null,
+      resultsSummary: { succeeded: 2, skipped: 0, failed: 0, total: 2 },
+      perProductOutcomes: result.results,
+    });
   });
 });

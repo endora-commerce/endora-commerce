@@ -45,12 +45,11 @@ import { registerCustomerAccountAuditReferences } from './services/audit-referen
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-// Feature 075, Phase C — a pure function, so the kernel rather than `auth`.
-import { hashPassword } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from './entities/customer-account.entity.js';
 import { CustomerGroup } from './entities/customer-group.entity.js';
 import { PasswordResetToken } from './entities/password-reset-token.entity.js';
+import { prepareCustomerAccountCreate } from './commands/customer-account-create.command.js';
 import { makeRegisterSocialCommand } from './commands/customer-account-register-social.command.js';
 import { customerAccountFieldSetRegistration } from './forms/customer-account-field-set.js';
 import { registerCustomerGroupAdminRoutes } from './routes.admin.js';
@@ -81,7 +80,7 @@ import type { MembershipPort } from '@endora-commerce/contracts';
 import type { RecordMergeService } from '@endora-commerce/platform/kernel';
 import { createMembershipPort } from './services/membership-port.js';
 import { organizationFactsOver } from './commands/customer-account-role-rules.js';
-import { toOneCustomerAccountRecord } from './services/customer-account-ports.js';
+import { toCustomerAccountRecord, toOneCustomerAccountRecord } from './services/customer-account-ports.js';
 import {
   CUSTOMER_ACCOUNTS_MERGE_PARTICIPATION_KEY,
   CustomerAccountMergeParticipant,
@@ -368,13 +367,13 @@ export function registerModule(ctx: ModuleContext): void {
     'customerAccountMemberWritePort',
     ctx
       .asFunction(
-        ({ emFactory, auditLogService }: CustomerAccountsCradle) =>
+        ({ commandBus }: CustomerAccountsCradle) =>
           new CustomerAccountMemberWriteService(
-            emFactory,
+            // Issue #2474 — the attach is the `customer_account.attach_organization` Command.
+            commandBus,
             twoFactorEnrolments,
-            // Issue #2146 — asked on the direct write's own transaction, for every caller.
+            // Issue #2146 — asked on the Command's own transaction, for every caller.
             lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
-            auditLogService,
           ),
       )
       .singleton(),
@@ -579,7 +578,7 @@ export function registerModule(ctx: ModuleContext): void {
     'customerAuthService',
     ctx
       .asFunction(
-        ({ emFactory, auditLogService, customerAuthenticationThrottle, commandBus }: CustomerAccountsCradle) =>
+        ({ emFactory, customerAuthenticationThrottle, commandBus }: CustomerAccountsCradle) =>
           new CustomerAuthService(
             emFactory,
             // Feature 075, Phase C — `auth`'s **published** session surface,
@@ -595,7 +594,8 @@ export function registerModule(ctx: ModuleContext): void {
             // `if (mfaPort)` branch — the password-only fallback of feature 042
             // FR-033 — is what `undefined` selects.
             () => (effectiveState.isPresent('mfa') ? mfaLoginPort : undefined),
-            auditLogService,
+            // Issue #2474 — the password change is the `customer_account.change_password` Command.
+            commandBus,
             customerAuthenticationThrottle,
             // Feature 154 — kernel-provided and ungated, like the membership
             // port; resolved per call so the singleton holds no captured value.
@@ -625,7 +625,7 @@ export function registerModule(ctx: ModuleContext): void {
     'passwordResetService',
     ctx
       .asFunction(
-        ({ emFactory, auditLogService, customerAuthenticationThrottle }: CustomerAccountsCradle) =>
+        ({ emFactory, auditLogService, customerAuthenticationThrottle, commandBus }: CustomerAccountsCradle) =>
           new PasswordResetService(
             emFactory,
             lazyPort<AuthSessionPort>(ctx, 'authSessionPort'),
@@ -634,6 +634,7 @@ export function registerModule(ctx: ModuleContext): void {
             // never by catching the gate.
             () => (effectiveState.isPresent('mfa') ? mfaLoginPort : undefined),
             customerAuthenticationThrottle,
+            commandBus,
           ),
       )
       .singleton(),
@@ -783,31 +784,51 @@ export function registerModule(ctx: ModuleContext): void {
           if (!allowed) return null;
 
           const folded = normalizeEmailAddress(email);
-          const customerAccountId = randomUUID();
-          // No password was ever chosen for this account: it signs in through
-          // the provider. A random one keeps the column non-null without minting
-          // a credential anybody could guess — and issue #222 is the other half
-          // of that sentence: `passwordSetAt` stays null, so a reader can tell
-          // this account from one whose holder really has a password. Do not
-          // stamp it here.
-          const passwordHash = await hashPassword(randomUUID() + randomUUID());
           const provision = lazyPort<PersonalOrganizationProvisionApi>(
             ctx,
             'personalOrganizationProvisionApi',
           );
+          // Issue #2023 — the account is the registration's child
+          // `customer_account.create`, prepared (and its password hashed)
+          // before the transaction opens; its id is the one the personal
+          // organisation records as its account link. No password was ever
+          // chosen for this account: it signs in through the provider. A random
+          // one keeps the column non-null without minting a credential anybody
+          // could guess — and issue #222 is the other half of that sentence:
+          // `passwordChosen: false` keeps `passwordSetAt` null, so a reader can
+          // tell this account from one whose holder really has a password. The
+          // provider sends no name; the address is confirmed by the provider.
+          const account = await prepareCustomerAccountCreate(
+            {
+              email: folded,
+              password: randomUUID() + randomUUID(),
+              firstName: '',
+              lastName: '',
+              emailVerified: true,
+              // Issue #652 (D-292) — the language of the page the sign-in started on.
+              preferredLanguage: context.preferredLanguage ?? null,
+            },
+            {
+              // A brand-new account holds no second factor.
+              toRecord: (row) => toCustomerAccountRecord(row, false),
+              personalMembership: () => provision,
+            },
+            { passwordChosen: false },
+          );
           // `specs/193-admin-form-extensions/` D-300.10, D-300.31 — the federated
           // sign-in is one Command, `customer_account.register_social`: the
-          // personal organisation (`organization.personal.provision`, its child)
-          // and the account on its one transaction, recorded by its one entry.
-          // It is a buyer's own write under the anonymous system actor, so it
-          // says so, and a deployment's field rule does not refuse the visitor.
-          // The bus opens the event scope itself (issue #1926): the channel
-          // binding's access-cache drop follows the commit.
+          // personal organisation (`organization.personal.provision`) and the
+          // account (`customer_account.create`), its children, on its one
+          // transaction. It is a buyer's own write under the anonymous system
+          // actor, so it says so, its children inherit it, and a deployment's
+          // field rule does not refuse the visitor. The bus opens the event
+          // scope itself (issue #1926): the channel binding's access-cache drop
+          // follows the commit.
           return withSystemScope('mfa: auto-create customer from social login', async () =>
             cradle.commandBus.run(
               makeRegisterSocialCommand(
                 { personalOrganizations: provision, buyerSelfService: buyerSelfServiceGrants.registerSocial },
-                { customerAccountId, email: folded, passwordHash, salesChannelId, preferredLanguage: context.preferredLanguage ?? null },
+                { account, email: folded, salesChannelId },
               ),
             ),
           );

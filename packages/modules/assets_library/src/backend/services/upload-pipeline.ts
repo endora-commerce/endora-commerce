@@ -5,28 +5,28 @@
 //   2. Allocate a UUID, ask the active adapter for a sharded locator.
 //   3. Sniff the actual MIME from the first bytes via `file-type/stream`.
 //   4. Stream into adapter.put(); throw on any failure (no Asset row yet).
-//   5. Insert the Asset row in one transaction. On insert failure, call
-//      adapter.delete() to compensate (the orphan-sweep worker is the
-//      backstop for this rare path).
+//   5. Insert the Asset row as Command `asset.upload` (issue #2474), whose
+//      transaction holds the row and its one audit entry and never the
+//      bytes. On insert failure, call adapter.delete() to compensate (the
+//      orphan-sweep worker is the backstop for this rare path).
 //
 // Atomicity contract per FR-010: if the function throws, neither a row nor
 // a file survives. The compensating delete in step 5 closes the only
 // race-y window (post-put, pre-commit).
 
-import type { EntityManager } from '@mikro-orm/postgresql';
 import { fileTypeFromBuffer } from 'file-type';
 import { randomUUID } from 'node:crypto';
-import { Readable, Transform } from 'node:stream';
+import { pipeline, Readable, Transform } from 'node:stream';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 
-import { Asset } from '../entities/asset.entity.js';
+import type { Asset } from '../entities/asset.entity.js';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { AdapterRegistry } from './storage/adapter-registry.js';
 import type { AssetVisibility, StorageAdapter } from './storage/storage-adapter.js';
 import { isActiveDocument, isSvg, SVG_MIME } from './content-policy.js';
 import { cloudContentDisposition } from './asset-urls.js';
+import { makeUploadAssetCommand } from '../commands/asset.commands.js';
 
 
 /** The sentence a storage failure answers with: generic, whatever the adapter said. */
@@ -69,12 +69,11 @@ export interface UploadInput {
 }
 
 export interface UploadPipelineDeps {
-  emFactory: () => EntityManager;
   adapters: AdapterRegistry;
   /** Loader called once per upload; lets routes pre-resolve from settings. */
   loadPolicy: () => Promise<UploadPolicy>;
-  /** Feature 054 — audits the asset insert co-transactionally when provided. */
-  auditLog?: AuditPort;
+  /** Runs the insert as Command `asset.upload`, which records its one audit entry (issue #2474). */
+  commandBus: Pick<CommandBus, 'run'>;
 }
 
 const KIND_BY_MIME_PREFIX: Array<[string, Asset['kind']]> = [
@@ -248,7 +247,10 @@ export class UploadPipeline {
     // — MIME sniff via file-type/stream —
     // The library returns a wrapped stream we consume in place of the original;
     // the wrapper replays the head bytes so the adapter still gets the full file.
-    const { fileType, stream: sniffedStream } = await sniffMime(input.stream);
+    //
+    // A source that fails inside the head rejects right here with its own
+    // error; one that fails later is reported by `sourceError()` (below).
+    const { fileType, stream: sniffedStream, sourceError } = await sniffMime(input.stream);
     const sniffedMime = storedMimeFor(input, fileType?.mime);
 
     // Re-check allow-list using the *sniffed* MIME (defends against spoofed
@@ -281,19 +283,24 @@ export class UploadPipeline {
     const cap = usePolicyCap ? policyCapBytes : input.sizeCapBytes;
     let observedSize = 0;
     let capExceeded = false;
-    const countingStream = sniffedStream.pipe(
-      new Transform({
-        transform(chunk: Buffer, _enc, cb): void {
-          observedSize += chunk.length;
-          if (cap !== undefined && observedSize > cap) {
-            capExceeded = true;
-            cb(new SizeCapExceeded(`more than ${cap} bytes`));
-            return;
-          }
-          cb(null, chunk);
-        },
-      }),
-    );
+    const countingStream = new Transform({
+      transform(chunk: Buffer, _enc, cb): void {
+        observedSize += chunk.length;
+        if (cap !== undefined && observedSize > cap) {
+          capExceeded = true;
+          cb(new SizeCapExceeded(`more than ${cap} bytes`));
+          return;
+        }
+        cb(null, chunk);
+      },
+    });
+    // `pipeline`, not `.pipe` (issue #1423): an error on either side destroys
+    // the other with it, so a source failing after the sniff head fails the
+    // adapter's read instead of leaving it waiting for an end that never comes,
+    // and the source's error has a listener instead of being raised as
+    // uncaught. The outcome is read from `put` below; the callback only has to
+    // exist.
+    pipeline(sniffedStream, countingStream, () => undefined);
     // The cap can trip before the adapter attaches to the stream (the local
     // adapter creates its directory first). The error stays on the stream for
     // the adapter to read; this only keeps it from being reported as uncaught.
@@ -317,6 +324,10 @@ export class UploadPipeline {
             )
           : tooLarge(capMb, `File exceeds the ${capMb} MB a single storage request accepts.`);
       }
+      // The adapter failed because its input did: answer with the source's own
+      // error, exactly as a failure inside the sniff head does.
+      const failed = sourceError();
+      if (failed.failed) throw failed.error;
       throw storageUnavailable(err);
     }
 
@@ -361,33 +372,24 @@ export class UploadPipeline {
     });
 
     // — DB insert (compensating-delete on failure) —
-    const em = this.deps.emFactory();
+    // The file is already stored: the Command's transaction holds only the row
+    // and its audit entry. A file write that failed threw above, before any row.
     try {
-      const asset = em.create(Asset, {
-        id: assetId,
-        kind: mimeToKind(sniffedMime),
-        filename: input.filename,
-        mimeType: sniffedMime,
-        sizeBytes: String(staged.sizeBytes),
-        storageUrl: publicForm.url,
-        storageLocator: locator,
-        storageBackend: adapter.code,
-        visibility: input.visibility,
-        ...(input.folderId ? { folderId: input.folderId } : {}),
-        ...(input.label ? { label: input.label } : {}),
-      });
-      em.persist(asset);
-      if (this.deps.auditLog) {
-        recordAuditFromContext(this.deps.auditLog, em, {
-          action: 'asset.upload',
-          objectType: 'asset',
-          objectId: asset.id,
-          stateBefore: null,
-          stateAfter: { filename: asset.filename, kind: asset.kind, visibility: asset.visibility },
-        });
-      }
-      await em.flush();
-      return asset;
+      return await this.deps.commandBus.run(
+        makeUploadAssetCommand({
+          id: assetId,
+          kind: mimeToKind(sniffedMime),
+          filename: input.filename,
+          mimeType: sniffedMime,
+          sizeBytes: String(staged.sizeBytes),
+          storageUrl: publicForm.url,
+          storageLocator: locator,
+          storageBackend: adapter.code,
+          visibility: input.visibility,
+          folderId: input.folderId,
+          label: input.label,
+        }),
+      );
     } catch (insertErr) {
       // Compensating delete on storage. Best-effort; failure here is logged
       // and surfaced via `pendingCleanup` on the next worker tick.
@@ -411,9 +413,12 @@ export class UploadPipeline {
  * The 4100-byte head matches the longest prefix file-type's heuristics need
  * for any of its supported formats; bigger prefixes don't improve detection.
  */
-async function sniffMime(
-  source: NodeJS.ReadableStream,
-): Promise<{ fileType: { mime: string; ext: string } | undefined; stream: NodeJS.ReadableStream }> {
+async function sniffMime(source: NodeJS.ReadableStream): Promise<{
+  fileType: { mime: string; ext: string } | undefined;
+  stream: NodeJS.ReadableStream;
+  /** Whether the source failed while the replay was reading it, and with what. */
+  sourceError: () => { failed: false } | { failed: true; error: unknown };
+}> {
   const HEAD_BYTES = 4100;
   const headChunks: Buffer[] = [];
   let collected = 0;
@@ -444,11 +449,21 @@ async function sniffMime(
 
   // Replay: yield the head, then the leftover (if any), then drain the rest of
   // the iterator. We do not buffer beyond the head; the rest streams normally.
+  // A failure of the source is recorded here, where it is known to be the
+  // source's: once the replay is in a pipeline, a failure downstream destroys
+  // it too, so its `error` event alone cannot say which side failed.
+  let failure: { failed: false } | { failed: true; error: unknown } = { failed: false };
   async function* replay(): AsyncGenerator<Buffer> {
     if (head.length > 0) yield head;
     if (leftover && leftover.length > 0) yield leftover;
     while (true) {
-      const next = await iter.next();
+      let next: IteratorResult<Buffer | string>;
+      try {
+        next = await iter.next();
+      } catch (error) {
+        failure = { failed: true, error };
+        throw error;
+      }
       if (next.done) return;
       yield Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
     }
@@ -456,5 +471,6 @@ async function sniffMime(
   return {
     fileType: sniffed ? { mime: sniffed.mime, ext: sniffed.ext } : undefined,
     stream: Readable.from(replay()),
+    sourceError: () => failure,
   };
 }

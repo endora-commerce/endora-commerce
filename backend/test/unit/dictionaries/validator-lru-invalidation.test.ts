@@ -5,6 +5,7 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { CountryService } from '../../../../packages/modules/dictionaries/src/backend/services/country-service.js';
 import type { DictionaryValidator } from '../../../../packages/modules/dictionaries/src/backend/services/dictionary-validator.js';
 import { dictionaryValidatorFor, runDictionarySeedReconcilerFor } from '../../helpers/dictionary-services.js';
+import { dictionariesTransactionBoundCommandBus } from '../../helpers/dictionaries-command-bus.js';
 
 describe('DictionaryValidator LRU invalidation', () => {
   let db: TestDb;
@@ -24,7 +25,7 @@ describe('DictionaryValidator LRU invalidation', () => {
   beforeEach(async () => {
     em = await db.beginTx();
     validator = dictionaryValidatorFor(() => em);
-    countryService = new CountryService(() => em, async () => {
+    countryService = new CountryService(() => em, dictionariesTransactionBoundCommandBus(() => em), async () => {
       validator.invalidate();
     });
   });

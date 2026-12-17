@@ -1,6 +1,7 @@
 import {
   ERROR_CODES,
   QUICK_ORDER_BUILD_MAX_ITEMS,
+  type AdminLineCheckOperator,
   type CartBatchLineOutcome,
   type CartWritePort,
   type OrganizationPermissionPort,
@@ -11,6 +12,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError, effectiveState } from '@endora-commerce/platform/kernel';
+import type { QuickOrderProductVisibility } from './admin-product-visibility.js';
 
 /**
  * The module that owns each build target. Its presence is decided before
@@ -58,11 +60,22 @@ export interface QuickOrderBuildLineInput {
  * build to the basket's lines are judged in (`CartWritePort.addItems`'
  * `languageTag`, issue #1293).
  */
-export interface QuickOrderBuildOptions {
-  actor?: 'operator';
+export type QuickOrderBuildOptions = {
   language?: string | undefined;
   languageTag?: string | undefined;
-}
+} & (
+  | { actor?: undefined; lineCheck?: undefined }
+  | {
+      actor: 'operator';
+      /**
+       * Spec `product-visibility-rules` FR-104 (D19; security review 3a) — whose visibility
+       * category the operator's lines are checked against: the administrator the admin route
+       * names, `{ kind: 'admin', adminUserId }`. Required with `actor: 'operator'`: never
+       * inferred from the actor, and never the system scope by omission. A call without it throws.
+       */
+      lineCheck: AdminLineCheckOperator;
+    }
+);
 
 /**
  * QuickOrderBuildService (feature 039, US1). Turns a confirmed set of
@@ -92,6 +105,12 @@ export class QuickOrderBuildService {
      */
     private readonly isPresent: (moduleId: string) => boolean = (moduleId) =>
       effectiveState.isPresent(moduleId),
+    /**
+     * Spec `product-visibility-rules` FR-104 — the operator's line check, through this module's
+     * `degrades-without` shell over `adminProductVisibilityPort`. A service composed without it
+     * refuses an administrator's build rather than letting its lines through unchecked.
+     */
+    private readonly productVisibility?: QuickOrderProductVisibility,
   ) {}
 
   async build(
@@ -99,6 +118,13 @@ export class QuickOrderBuildService {
     input: { target: QuickOrderTarget; items: QuickOrderBuildLineInput[] },
     options: QuickOrderBuildOptions = {},
   ): Promise<QuickOrderBuildResponse> {
+    // Spec `product-visibility-rules` FR-104 (security review 3a) — an operator's build names the
+    // administrator its lines are checked for. Its absence is a programming error, raised before
+    // anything else is asked, so it can never read as "no check".
+    if (options.actor === 'operator' && !options.lineCheck) {
+      throw new Error('quick_order: an operator build was made without lineCheck, so its lines cannot be checked.');
+    }
+
     // Feature 194 (FR-008, Constitution XVII) — the target module's presence is
     // decided first, for the buyer and the operator alike. The buyer's create
     // permission below belongs to that module and does not exist while it is
@@ -145,10 +171,36 @@ export class QuickOrderBuildService {
       throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'No items to build.');
     }
 
+    // Spec `product-visibility-rules` FR-104 (D19, US5-14, US5-15; threat TM-21) — every line of
+    // an operator's build, for both targets, before the target module is asked, so a refusal
+    // writes nothing: no basket line and no quote request or business id. `items.<i>` is the
+    // request index. A line naming a product or variant that does not exist is not visible
+    // either, so a restricted administrator cannot tell it from a hidden one (D1, FR-033). The
+    // buyer's build is not checked (FR-097). Not caught: a scope that cannot be read answers 5xx.
+    if (options.actor === 'operator') {
+      await this.assertLinesInCategory(options.lineCheck, input.items);
+    }
+
     if (input.target === 'cart') {
       return this.buildCart(ctx, input.items, options);
     }
     return this.buildQuoteRequest(ctx, input.items, options);
+  }
+
+  private async assertLinesInCategory(
+    lineCheck: AdminLineCheckOperator,
+    items: readonly QuickOrderBuildLineInput[],
+  ): Promise<void> {
+    if (lineCheck.kind === 'system') return;
+    if (!this.productVisibility) {
+      throw new Error(
+        'quick_order: the admin product visibility check is not composed, so an administrator’s build lines cannot be checked.',
+      );
+    }
+    await this.productVisibility.assertLinesInCategory(
+      lineCheck,
+      items.map((item, index) => ({ productId: item.productId, variantId: item.variantId ?? null, path: `items.${index}` })),
+    );
   }
 
   /**

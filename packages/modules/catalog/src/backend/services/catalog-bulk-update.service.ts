@@ -11,10 +11,12 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { Command } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { CatalogAdminService} from './catalog-admin.service.js';
-import { type AdminAuditContext } from './catalog-admin.service.js';
 import { Product } from '../entities/product.entity.js';
+import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
+import type { AdminProductReadScope } from './admin-product-visibility.js';
 import type { ScopeWriteOptions } from './product-scopes.service.js';
 
 /**
@@ -25,13 +27,23 @@ import type { ScopeWriteOptions } from './product-scopes.service.js';
  *
  *  - Per-product atomicity (each product writes inside its own transaction).
  *  - No batch abort: a single failure does NOT roll back other products.
- *  - One summary `audit_logs` row per bulk operation; each product's write
+ *  - One summary audit entry per bulk operation, the `product.bulk_update` Command run
+ *    after every product's write (issue #2474); each product's write
  *    is the `product.bulk_update.item` Command
  *    (`CatalogAdminService.updateProductForBulkEdit`: the single-product
  *    `product.update` write under an action no module hook can attach to,
- *    `specs/193-admin-form-extensions/` D-300.8; issue #241), or the Archive /
- *    Restore Command for `fields.archived` (feature 163) — its own audit entry,
- *    none when it changed nothing.
+ *    `specs/193-admin-form-extensions/` D-300.8; issue #241), the Archive Command or the
+ *    bulk Restore Command (`product.bulk_update.restore`) for `fields.archived` (feature 163),
+ *    or the bulk scope Command (`product.bulk_update.scoped_status`) for `fields.scopedStatus` —
+ *    its own audit entry, none when it changed nothing. None of them is hookable (FR-113): the
+ *    run is reversible, so no module hook may act on it.
+ *  - Never switches on a product that is on a governed sales channel
+ *    (`specs/202-product-visibility-rules/` FR-059, owner 2026-11-30): its write is not hookable,
+ *    so the website rule could not take the product off the channel until it re-admits it — a
+ *    global status to active, a Restore of an active product, or a channel status to active on
+ *    that channel. Such a product fails as `governed_reactivation`; the operator changes it in the
+ *    product editor, whose write the rule does see. Governed is the kernel's answer, "nothing" while the
+ *    governing module is off (FR-073).
  */
 
 export interface BulkUpdateOutcome {
@@ -44,7 +56,8 @@ export interface BulkUpdateOutcome {
     | 'concurrent_modification'
     | 'product_not_found'
     | 'scope_invalid'
-    | 'completeness_gate';
+    | 'completeness_gate'
+    | 'governed_reactivation';
   details?: { code?: string; message?: string; attribute?: string };
   changedFields?: string[];
 }
@@ -82,22 +95,50 @@ export function scopedStatusPatch(field: BulkScopedStatus): PatchProductScopesRe
 
 /**
  * Feature 163 (FR-050–FR-052) — the scope write a bulk scoped-status edit runs per
- * product: `ProductScopesService.writeStatus`, the operator's audited Command
- * `product.scopes.update` (row lock, `409 VERSION_CONFLICT` on a residual race,
- * `product.updated.v1` `['scopedStatus']` after commit).
+ * product: `ProductScopesService.writeStatusForBulkEdit`, the operator's audited scope Command
+ * under `product.bulk_update.scoped_status`, which is not hookable (spec 193 FR-113) (row lock,
+ * `409 VERSION_CONFLICT` on a residual race, `product.updated.v1` `['scopedStatus']` after
+ * commit). `beforeWrite` is asked on the Command's em after the row lock, before any write.
  */
 export interface BulkScopedStatusWriter {
-  writeStatus(
+  writeStatusForBulkEdit(
     productId: string,
     request: PatchProductScopesRequest,
-    options?: ScopeWriteOptions,
+    options?: ScopeWriteOptions & { beforeWrite?: ((em: EntityManager) => Promise<void>) | undefined },
   ): Promise<{ changedFields: string[]; warnings: ScopeWarning[] }>;
+}
+
+/** The developer message of `PRODUCT_REACTIVATION_GOVERNED`; the admin shows its own translated reason. */
+function governedReactivationMessage(rule: string): string {
+  return (
+    `This product is on a sales channel whose products follow the rule "${rule}", so a bulk edit cannot switch it on. ` +
+    'Make this change in the product editor.'
+  );
 }
 
 const MAX_BATCH_SIZE = 200;
 const RECOMMENDED_SPLIT_INTO = 100;
 /** How often the async worker path is told how far the run has progressed. */
 const PROGRESS_REPORT_EVERY = 25;
+/**
+ * Spec 202 — how many products share one visibility read and one governed-channel read, ahead of
+ * their writes. The chunk read is the fast path: a product already hidden is skipped without
+ * opening a transaction. It is not FR-033's check — that is the per-product one each write makes
+ * on its own transaction (`#refuseHidden`, passed as `beforeWrite`), which catches a product hidden
+ * after its chunk was read.
+ */
+const PRE_CHECK_CHUNK = 25;
+
+/**
+ * Spec 202 — what a chunk's products were found to be before any of them is written: which are
+ * hidden from the caller, and, for a bulk channel status, which would be switched on at a governed
+ * channel they are on (or could not be judged: that product fails, closed).
+ */
+interface ChunkPreChecks {
+  readonly hidden: ReadonlySet<string>;
+  /** Keyed by the lower-case product id. */
+  readonly governedScoped: ReadonlyMap<string, { readonly governed: { channelId: string; rule: string } } | { readonly error: unknown }>;
+}
 
 export interface BulkUpdateProgress {
   processed: number;
@@ -126,7 +167,11 @@ export class CatalogBulkUpdateService {
     private readonly emFactory: () => EntityManager,
     private readonly catalogAdmin: CatalogAdminService,
     private readonly salesChannelMembership?: SalesChannelMembershipPort,
-    private readonly auditLog?: AuditPort,
+    /**
+     * Unused since issue #2474: the run's summary is a Command on the bus, which records its
+     * entry. Kept so the composition roots' signature does not move.
+     */
+    _auditLog?: AuditPort,
     /** Feature 163 (FR-050) — absent, a `scopedStatus` edit fails per product. */
     private readonly scopes?: BulkScopedStatusWriter,
   ) {}
@@ -141,7 +186,13 @@ export class CatalogBulkUpdateService {
    *
    * Per-product outcomes:
    *   - succeeded                          → all touched fields applied
-   *   - skipped, product_not_found         → product id missing in DB
+   *   - skipped, product_not_found         → product id missing in DB, or
+   *                                          hidden from `scope` (spec 202
+   *                                          FR-033) — at its chunk's read
+   *                                          or inside one of its writes. A
+   *                                          product refused at a later write
+   *                                          keeps its earlier writes, and its
+   *                                          `changedFields` names them (R9-N1)
    *   - skipped, attribute_not_in_set      → one of the requested
    *                                          attribute keys is not in
    *                                          the product's attribute set
@@ -149,8 +200,8 @@ export class CatalogBulkUpdateService {
    *   - failed,  validation_failed         → any other write rejection
    */
   async bulkUpdate(
+    scope: AdminProductReadScope,
     req: BulkUpdateProductsRequest,
-    auditCtx?: AdminAuditContext,
     opts?: BulkUpdateOptions,
   ): Promise<BulkUpdateResult> {
     // Issue #241 — fail closed: without the Command Bus every product write below
@@ -172,6 +223,10 @@ export class CatalogBulkUpdateService {
         { maxBatchSize: MAX_BATCH_SIZE, recommendedSplitInto: RECOMMENDED_SPLIT_INTO },
       );
     }
+
+    // Spec 202 T067 — a channel a website rule governs is refused before any write. The queued
+    // worker skips it: a channel governed since the enqueue fails per product (`onGoverned`).
+    if (!opts?.skipBatchLimit) await this.assertNoGovernedChannel(req.fields);
 
     // Pre-flight: every attributeValues key MUST be flagged mass_editable=true.
     // This is a client-side bug (the dialog should never offer a non-flagged
@@ -196,18 +251,22 @@ export class CatalogBulkUpdateService {
     let succeeded = 0;
     let skipped = 0;
     let failed = 0;
-    for (const productId of req.productIds) {
-      const outcome = await this.applyToOneProduct(productId, req, completeness);
-      results.push(outcome);
-      processed += 1;
-      if (outcome.status === 'succeeded') succeeded += 1;
-      else if (outcome.status === 'skipped') skipped += 1;
-      else failed += 1;
-      if (
-        opts?.onProgress &&
-        (processed % PROGRESS_REPORT_EVERY === 0 || processed === total)
-      ) {
-        await opts.onProgress({ processed, total, succeeded, skipped, failed });
+    for (let from = 0; from < total; from += PRE_CHECK_CHUNK) {
+      const chunk = req.productIds.slice(from, from + PRE_CHECK_CHUNK);
+      const checks = await this.preCheckChunk(scope, chunk, req.fields);
+      for (const productId of chunk) {
+        const outcome = await this.applyToOneProduct(scope, productId, req, completeness, checks);
+        results.push(outcome);
+        processed += 1;
+        if (outcome.status === 'succeeded') succeeded += 1;
+        else if (outcome.status === 'skipped') skipped += 1;
+        else failed += 1;
+        if (
+          opts?.onProgress &&
+          (processed % PROGRESS_REPORT_EVERY === 0 || processed === total)
+        ) {
+          await opts.onProgress({ processed, total, succeeded, skipped, failed });
+        }
       }
     }
 
@@ -218,7 +277,10 @@ export class CatalogBulkUpdateService {
       total: results.length,
     };
 
-    await this.recordSummaryAudit(bulkOperationId, req, results, summary, auditCtx);
+    // Issue #2474 — the run's summary is its own Command, after every product's write has
+    // committed on its own transaction (no batch abort): the bus records it for the operator
+    // the run acts for, inline or queued.
+    await this.catalogAdmin.runBulkEditSummary(bulkEditSummaryCommand(bulkOperationId, req, results, summary));
 
     return { bulkOperationId, summary, results };
   }
@@ -245,10 +307,71 @@ export class CatalogBulkUpdateService {
     }
   }
 
+  /**
+   * Spec 202 — the visibility and governed-channel reads of one chunk, one statement each rather
+   * than one per product. The in-transaction re-checks (the Restore's, the scope Command's) stay per
+   * product, on their own transaction.
+   */
+  private async preCheckChunk(
+    scope: AdminProductReadScope,
+    chunk: readonly string[],
+    fields: BulkUpdateProductsRequest['fields'],
+  ): Promise<ChunkPreChecks> {
+    // Spec 202 (FR-033, TM-3 (2)) — for the caller (or, in the worker, the requester) as of now. A
+    // failure to read the scope is not caught: the run fails rather than writing past it.
+    const hidden = await this.catalogAdmin.hiddenProductIds(scope, chunk);
+    const governedScoped = fields.scopedStatus
+      ? await this.governedScopedReactivations(chunk.filter(isUuidShape), fields.scopedStatus)
+      : new Map();
+    return { hidden, governedScoped };
+  }
+
+  /**
+   * {@link governedScopedReactivation} for a chunk: the product rows, their cells at the channel and
+   * their membership read once each, and whether the channel is governed asked once. A read that
+   * fails fails each product it was asked for (closed — nothing of it is written), never the run.
+   */
+  private async governedScopedReactivations(
+    productIds: readonly string[],
+    field: BulkScopedStatus,
+  ): Promise<ChunkPreChecks['governedScoped']> {
+    const answers = new Map<string, { governed: { channelId: string; rule: string } } | { error: unknown }>();
+    if (!this.salesChannelMembership || productIds.length === 0) return answers;
+    if (field.languageCode !== null || field.value === 'inactive') return answers;
+    let candidates: string[] = [];
+    try {
+      const em = this.emFactory();
+      const products = await em.find(Product, { id: { $in: [...new Set(productIds.map((id) => id.toLowerCase()))] } });
+      const cells = new Map(
+        (await em.find(ProductChannelScope, { productId: { $in: products.map((p) => p.id) }, salesChannelId: field.channelId })).map(
+          (cell) => [cell.productId.toLowerCase(), cell],
+        ),
+      );
+      candidates = products
+        .filter((product) => {
+          const after = field.value === 'inherit' ? product.status : field.value;
+          if (after !== 'active') return false;
+          return (cells.get(product.id.toLowerCase())?.status ?? product.status) !== 'active';
+        })
+        .map((product) => product.id.toLowerCase());
+      if (candidates.length === 0) return answers;
+      const members = await this.salesChannelMembership.filterEntityIdsInChannel(field.channelId, 'product', candidates);
+      candidates = members.map((id) => id.toLowerCase());
+      if (candidates.length === 0) return answers;
+      const governed = await this.salesChannelMembership.isGoverned('product', field.channelId);
+      if (governed) for (const id of candidates) answers.set(id, { governed: { channelId: field.channelId, rule: governed.ruleLabel } });
+    } catch (error) {
+      for (const id of candidates.length > 0 ? candidates : productIds.map((p) => p.toLowerCase())) answers.set(id, { error });
+    }
+    return answers;
+  }
+
   private async applyToOneProduct(
+    scope: AdminProductReadScope,
     productId: string,
     req: BulkUpdateProductsRequest,
     completeness: ScopeCompletenessGateMode | undefined,
+    checks: ChunkPreChecks,
   ): Promise<BulkUpdateOutcome> {
     const em = this.emFactory();
     if (!isUuidShape(productId)) {
@@ -258,27 +381,52 @@ export class CatalogBulkUpdateService {
     if (!product) {
       return { productId, status: 'skipped', reason: 'product_not_found' };
     }
+    // Spec 202 (FR-033, TM-3 (2)) — the chunk's read, just ahead of its writes, for the caller (or,
+    // in the worker, the requester) as of then: a product hidden from them is a product not found.
+    // This is the fast path only; FR-033's check is the one each write below makes on its own
+    // transaction (`beforeWrite`), for a product hidden since this read.
+    if (checks.hidden.has(productId)) {
+      return { productId, status: 'skipped', reason: 'product_not_found' };
+    }
+    const beforeWrite = (txEm?: EntityManager): Promise<void> => this.#refuseHidden(scope, productId, txEm);
 
     // Feature 163 (FR-053, research R30.3) — bulk Archive / Restore. `archived` is
     // alone in its request (the schema refuses it beside any other field), and each
-    // product runs the single-product Command — never `updateProduct` — so it gets
-    // its own `product.archive` / `product.restore` entry and its own events. A
+    // product runs its own Command — never `updateProduct` — so it gets its own
+    // `product.archive` / `product.bulk_update.restore` entry and its own events. A
     // product already in the requested state is `succeeded` with no change, no
-    // entry and no event (O-6).
+    // entry and no event (O-6). Spec 202 (FR-059) and `specs/193-admin-form-extensions/`
+    // (FR-113) — the restore is not hookable, so it refuses, inside its Command, a restore that
+    // would switch on a product on a governed channel.
     if (req.fields.archived !== undefined) {
       try {
         const { changed } = req.fields.archived
-          ? await this.catalogAdmin.archiveProduct(productId)
-          : await this.catalogAdmin.restoreProduct(productId);
+          ? await this.catalogAdmin.archiveProduct(productId, undefined, { beforeWrite })
+          : await this.catalogAdmin.restoreProductForBulkEdit(productId, {
+              beforeWrite,
+              beforeReactivation: (txEm) => this.refuseGovernedReactivation(txEm, productId),
+            });
         return { productId, status: 'succeeded', changedFields: changed ? ['archivedAt'] : [] };
       } catch (err) {
         return this.classifyPerProductError(productId, err);
       }
     }
 
+    // Spec 202 (FR-059, OQ-F) — a channel status to active on a governed channel the product is on,
+    // refused before anything of this product is written (the item Command below included). The
+    // scope Command asks again on its own transaction, after its row lock (`applyScopedStatus`).
+    const fields = req.fields;
+    if (fields.scopedStatus) {
+      // Read for the chunk (`preCheckChunk`), answered per product: a governor that cannot answer
+      // fails this product (closed — nothing of it is written), never the whole inline request or
+      // queued run.
+      const answer = checks.governedScoped.get(productId.toLowerCase());
+      if (answer && 'error' in answer) return this.classifyPerProductError(productId, answer.error);
+      if (answer) return this.governedReactivationOutcome(productId, answer.governed);
+    }
+
     // Partition attributeValues into those allowed for the product's set
     // and those that must be skipped. Build the partial UpdateProductRequest.
-    const fields = req.fields;
     const partial: Record<string, unknown> = {};
     let touchedAny = false;
     let attributeSkipReason: { attribute: string } | null = null;
@@ -372,7 +520,14 @@ export class CatalogBulkUpdateService {
         await this.catalogAdmin.updateProductForBulkEdit(
           productId,
           partial as unknown as Parameters<CatalogAdminService['updateProductForBulkEdit']>[1],
-          { completeness, warnings },
+          {
+            completeness,
+            warnings,
+            // Spec 202 (FR-033) — asked inside the item Command, first, on every write.
+            beforeWrite,
+            // Spec 202 (FR-059) — asked inside the item Command when it switches the product on.
+            beforeReactivation: (txEm) => this.refuseGovernedReactivation(txEm, productId),
+          },
         );
         // The service tracks changedFields internally; from the caller's
         // perspective we report the set of fields we *attempted* to write
@@ -391,12 +546,13 @@ export class CatalogBulkUpdateService {
           productId,
           fields.salesChannels.mode,
           fields.salesChannels.channelIds,
+          () => beforeWrite(),
         );
         if (changed) {
           changedFields = Array.from(new Set([...changedFields, 'salesChannels']));
         }
       } catch (err) {
-        return this.classifyPerProductError(productId, err);
+        return this.#keepCommitted(this.classifyPerProductError(productId, err), changedFields);
       }
     }
 
@@ -404,8 +560,8 @@ export class CatalogBulkUpdateService {
     // memberships so a run that also adds the channel writes into it. A scope the
     // product cannot hold skips the product (never adds it to the channel).
     if (fields.scopedStatus) {
-      const scoped = await this.applyScopedStatus(productId, fields.scopedStatus, completeness, warnings);
-      if (scoped.status !== 'succeeded') return scoped;
+      const scoped = await this.applyScopedStatus(productId, fields.scopedStatus, completeness, warnings, beforeWrite);
+      if (scoped.status !== 'succeeded') return this.#keepCommitted(scoped, changedFields);
       changedFields = Array.from(new Set([...changedFields, ...(scoped.changedFields ?? [])]));
     }
 
@@ -439,6 +595,8 @@ export class CatalogBulkUpdateService {
     field: BulkScopedStatus,
     completeness: ScopeCompletenessGateMode | undefined,
     warnings: ScopeWarning[],
+    /** Spec 202 (FR-033) — the per-write visibility check, asked first inside the scope Command. */
+    refuseHidden: (em: EntityManager) => Promise<void>,
   ): Promise<BulkUpdateOutcome> {
     if (!this.scopes) {
       return {
@@ -449,11 +607,20 @@ export class CatalogBulkUpdateService {
       };
     }
     try {
-      const written = await this.scopes.writeStatus(
-        productId,
-        scopedStatusPatch(field),
-        completeness ? { completeness } : {},
-      );
+      const written = await this.scopes.writeStatusForBulkEdit(productId, scopedStatusPatch(field), {
+        ...(completeness ? { completeness } : {}),
+        // Spec 202 (FR-059) — the scope write is not hookable (FR-113): the refusal runs inside it.
+        // FR-033 — the visibility check first, on the same transaction, so a hidden product is not
+        // found before its governance is asked.
+        beforeWrite: async (txEm) => {
+          await refuseHidden(txEm);
+          const product = await txEm.findOne(Product, { id: productId });
+          const governed = product ? await this.governedScopedReactivation(txEm, product, field, { inTransaction: true }) : null;
+          if (governed) {
+            throw new HttpError(409, ERROR_CODES.PRODUCT_REACTIVATION_GOVERNED, governedReactivationMessage(governed.rule), governed);
+          }
+        },
+      });
       warnings.push(...written.warnings);
       return { productId, status: 'succeeded', changedFields: written.changedFields };
     } catch (err) {
@@ -473,6 +640,33 @@ export class CatalogBulkUpdateService {
     }
   }
 
+  /**
+   * Spec 202 FR-033 — the per-write visibility check: `404 PRODUCT_NOT_FOUND` when `scope` hides
+   * the product, so the write refuses it exactly as a missing product and
+   * {@link classifyPerProductError} reports it `skipped`, `product_not_found`. `em` is the write's
+   * own, so the check runs on its transaction; absent (the sales-channel membership, which has no
+   * catalog transaction), a fresh read. A scope that narrows nothing (system, unrestricted, the
+   * module off) issues no statement. A failure to read is not caught (TM-3 (4)).
+   */
+  async #refuseHidden(scope: AdminProductReadScope, productId: string, em?: EntityManager): Promise<void> {
+    if (await this.catalogAdmin.isProductHidden(scope, productId, em)) {
+      throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
+    }
+  }
+
+  /**
+   * Spec 202 R9-N1 — a bulk edit of several kinds of field runs separate writes (the item Command,
+   * then the membership, then the scope Command), each committed on its own. A product a later
+   * write refuses as not found (hidden since, or deleted since) is `skipped`, `product_not_found`,
+   * and its earlier writes stay: its `changedFields` names them, so neither the result nor the
+   * run's summary audit entry reports a committed write as unwritten. Any other refusal is
+   * reported as before.
+   */
+  #keepCommitted(outcome: BulkUpdateOutcome, committed: readonly string[]): BulkUpdateOutcome {
+    if (outcome.status !== 'skipped' || outcome.reason !== 'product_not_found' || committed.length === 0) return outcome;
+    return { ...outcome, changedFields: [...committed] };
+  }
+
   private classifyPerProductError(productId: string, err: unknown): BulkUpdateOutcome {
     // The per-product tolerance is right — one product that fails validation
     // must not abandon the other 4 999 — but a presence answer is not per
@@ -482,6 +676,9 @@ export class CatalogBulkUpdateService {
     // here rather than at the two call sites so a third one inherits it.
     rethrowIfModuleDisabled(err);
     if (err instanceof HttpError) {
+      if (err.code === ERROR_CODES.PRODUCT_REACTIVATION_GOVERNED) {
+        return { productId, status: 'failed', reason: 'governed_reactivation', details: { code: err.code, message: err.message } };
+      }
       if (err.code === ERROR_CODES.PRODUCT_NOT_FOUND) {
         return { productId, status: 'skipped', reason: 'product_not_found' };
       }
@@ -549,60 +746,148 @@ export class CatalogBulkUpdateService {
     );
   }
 
+  /**
+   * Spec 202 T067 (FR-055, R-10) — the enqueue-time refusal: a request whose sales-channel edit
+   * names a channel a membership governor governs is `409 CHANNEL_MEMBERSHIP_GOVERNED` before
+   * anything is applied or queued. Details carry the channel and the rule's label, never a product
+   * (FR-082). The kernel answers "not governed" while the governing module is off (FR-073).
+   */
+  async assertNoGovernedChannel(fields: BulkUpdateProductsRequest['fields']): Promise<void> {
+    if (!fields.salesChannels || !this.salesChannelMembership) return;
+    for (const channelId of new Set(fields.salesChannels.channelIds)) {
+      const governed = await this.salesChannelMembership.isGoverned('product', channelId);
+      if (governed === null) continue;
+      throw new HttpError(
+        409,
+        ERROR_CODES.CHANNEL_MEMBERSHIP_GOVERNED,
+        `This sales channel's product membership follows the rule "${governed.ruleLabel}"; it cannot be changed by hand.`,
+        { channelId, rule: governed.ruleLabel },
+      );
+    }
+  }
+
+  /**
+   * Spec 202 (FR-059, owner 2026-11-30) — the governed sales channel `productId` is on, if any:
+   * a channel the product belongs to whose membership a governor (the website rule) decides. `null`
+   * without a membership port, and on every channel while the governing module is off (FR-073).
+   */
+  private async governedMemberChannel(
+    productId: string,
+    options: { em?: EntityManager; channelId?: string } = {},
+  ): Promise<{ channelId: string; rule: string } | null> {
+    if (!this.salesChannelMembership) return null;
+    const channels = await this.salesChannelMembership.listChannelsForEntity('product', productId);
+    for (const channel of channels) {
+      if (options.channelId !== undefined && channel.id !== options.channelId) continue;
+      const governed = await this.salesChannelMembership.isGoverned(
+        'product',
+        channel.id,
+        options.em ? { em: options.em } : {},
+      );
+      if (governed) return { channelId: channel.id, rule: governed.ruleLabel };
+    }
+    return null;
+  }
+
+  /** The item Command's `beforeReactivation`: refuses the write while the product is on a governed channel. */
+  private async refuseGovernedReactivation(em: EntityManager, productId: string): Promise<void> {
+    const governed = await this.governedMemberChannel(productId, { em });
+    if (!governed) return;
+    throw new HttpError(409, ERROR_CODES.PRODUCT_REACTIVATION_GOVERNED, governedReactivationMessage(governed.rule), governed);
+  }
+
+  /**
+   * A bulk channel status that switches the product on at a governed channel it is on (OQ-F): the
+   * channel row only (a language status never counts, H2 A), moving from not active to active —
+   * `inherit` resolves to the global status. A product not on the channel is not refused: its
+   * value is stored pending admission (FR-093).
+   */
+  private async governedScopedReactivation(
+    em: EntityManager,
+    product: Product,
+    field: BulkScopedStatus,
+    /** `true` inside the scope Command: the governance read runs on its transaction too. */
+    options: { inTransaction?: boolean } = {},
+  ): Promise<{ channelId: string; rule: string } | null> {
+    if (field.languageCode !== null || field.value === 'inactive') return null;
+    const after = field.value === 'inherit' ? product.status : field.value;
+    if (after !== 'active') return null;
+    const cell = await em.findOne(ProductChannelScope, { productId: product.id, salesChannelId: field.channelId });
+    if ((cell?.status ?? product.status) === 'active') return null;
+    return this.governedMemberChannel(product.id, {
+      channelId: field.channelId,
+      ...(options.inTransaction ? { em } : {}),
+    });
+  }
+
+  private governedReactivationOutcome(productId: string, governed: { rule: string }): BulkUpdateOutcome {
+    return {
+      productId,
+      status: 'failed',
+      reason: 'governed_reactivation',
+      details: { code: ERROR_CODES.PRODUCT_REACTIVATION_GOVERNED, message: governedReactivationMessage(governed.rule) },
+    };
+  }
+
+  /**
+   * The product's memberships, through `salesChannelMembershipPort`: one statement per pair, each
+   * committed on its own — no catalog transaction holds them. Spec 202 (FR-033, R9-N2): the
+   * visibility check (`beforeWrite`) is therefore a fresh read made **immediately before** the pair
+   * writes, once per product, not a check inside a transaction with them; a product hidden between
+   * that read and its pair writes is not caught here. Enlisting the pair writes in one catalog
+   * transaction would change their per-pair commit and cache-drop semantics (plan.md, *Review round
+   * 1, addendum 2*, FR-033, rejected (b)). Asked even when no pair changes, so a hidden product that
+   * is already where the edit puts it is not found rather than a no-op (as the archive's check).
+   */
   private async applySalesChannels(
     productId: string,
     mode: 'add' | 'replace',
     targetChannelIds: string[],
+    beforeWrite: () => Promise<void>,
   ): Promise<boolean> {
     const svc = this.salesChannelMembership!;
+    await beforeWrite();
     const current = await svc.listChannelsForEntity('product', productId);
     const currentIds = new Set(current.map((c) => c.id));
     const targetSet = new Set(targetChannelIds);
+    const toAdd = targetChannelIds.filter((id) => !currentIds.has(id));
+    const toRemove = mode === 'replace' ? [...currentIds].filter((id) => !targetSet.has(id)) : [];
     let changed = false;
-    if (mode === 'add') {
-      for (const id of targetChannelIds) {
-        if (!currentIds.has(id)) {
-          const r = await svc.addToChannel(id, 'product', productId);
-          if (r.changed) changed = true;
-        }
-      }
-    } else {
-      // replace
-      for (const id of targetChannelIds) {
-        if (!currentIds.has(id)) {
-          const r = await svc.addToChannel(id, 'product', productId);
-          if (r.changed) changed = true;
-        }
-      }
-      for (const id of currentIds) {
-        if (!targetSet.has(id)) {
-          const r = await svc.removeFromChannel(id, 'product', productId, {
-            fallbackToDefault: true,
-          });
-          if (r.changed) changed = true;
-        }
-      }
+    for (const id of toAdd) {
+      const r = await svc.addToChannel(id, 'product', productId, { onGoverned: 'refuse' });
+      if (r.changed) changed = true;
+    }
+    for (const id of toRemove) {
+      const r = await svc.removeFromChannel(id, 'product', productId, {
+        fallbackToDefault: true,
+        onGoverned: 'refuse',
+      });
+      if (r.changed) changed = true;
     }
     return changed;
   }
+}
 
-  private async recordSummaryAudit(
-    bulkOperationId: string,
-    req: BulkUpdateProductsRequest,
-    results: BulkUpdateOutcome[],
-    summary: BulkUpdateResult['summary'],
-    auditCtx?: AdminAuditContext,
-  ): Promise<void> {
-    if (!this.auditLog || !auditCtx) return;
-    await this.auditLog.record({
-      actorAdminUserId: auditCtx.actorAdminUserId,
-      ...(auditCtx.impersonatedCustomerAccountId !== undefined
-        ? { impersonatedCustomerAccountId: auditCtx.impersonatedCustomerAccountId }
-        : {}),
-      action: 'product.bulk_update',
-      objectType: 'bulk_operation',
-      objectId: bulkOperationId,
-      stateAfter: {
+/**
+ * Issue #2474 — a bulk edit's summary entry: `product.bulk_update` about the run, what it was
+ * asked to do and how each product came out. It writes nothing but the entry; the per-product
+ * Commands each recorded their own. Catalog records are platform-global, so the entry may name
+ * them (`specs/conventions/audit-state.md` §5). Never hookable (FR-113).
+ */
+function bulkEditSummaryCommand(
+  bulkOperationId: string,
+  req: BulkUpdateProductsRequest,
+  results: BulkUpdateOutcome[],
+  summary: BulkUpdateResult['summary'],
+): Command<void> {
+  return {
+    action: 'product.bulk_update',
+    objectType: 'bulk_operation',
+    objectId: bulkOperationId,
+    run: async () => ({
+      result: undefined,
+      before: null,
+      after: {
         selectionIds: req.productIds,
         touchedFields: Object.entries(req.fields)
           .filter(([, v]) => v !== undefined)
@@ -612,9 +897,6 @@ export class CatalogBulkUpdateService {
         resultsSummary: summary,
         perProductOutcomes: results,
       },
-      ...(auditCtx.ipAddress !== undefined ? { ipAddress: auditCtx.ipAddress } : {}),
-      ...(auditCtx.userAgent !== undefined ? { userAgent: auditCtx.userAgent } : {}),
-      ...(auditCtx.requestId !== undefined ? { requestId: auditCtx.requestId } : {}),
-    });
-  }
+    }),
+  };
 }

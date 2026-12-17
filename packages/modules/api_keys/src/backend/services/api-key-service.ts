@@ -1,7 +1,8 @@
-import { createHash, randomBytes } from 'crypto';
+import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  PRODUCT_VISIBILITY_RESTRICTED_REASON,
   permissionsNotHeld,
   type ApiKeyBinding,
   type CustomerAccountReadPort,
@@ -10,25 +11,38 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ApiKey } from '../entities/api-key.entity.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { SalesChannel, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import {
+  API_KEY_TOKEN_PREFIX,
+  makeCreateApiKeyCommand,
+  makeRevokeApiKeyCommand,
+  sha256Hex,
+  type ApiKeyCreateValues,
+} from '../commands/api-key.commands.js';
 
 /**
  * ApiKeyService (T227, extended by feature 062 — distributor binding).
  *
- * - create: generates a `sk_live_<random>` token, stores its sha256 hash, and
- *   returns the raw token + ApiKey row. Caller must show the token once.
- *   Refuses any scope the issuing administrator's own role does not hold
- *   (`API_KEY_SCOPE_NOT_HELD`); a holder of the wildcard may issue any.
- *   Validates the distributor binding rules B1–B5
+ * - create: runs `api_key.create`, which generates a `sk_live_<random>` token,
+ *   stores its sha256 hash, and returns the raw token + ApiKey row. Caller must
+ *   show the token once. Refuses any scope the issuing administrator's own role
+ *   does not hold (`API_KEY_SCOPE_NOT_HELD`); a holder of the wildcard may
+ *   issue any. Validates the distributor binding rules B1–B5
  *   (specs/062-distributor-api/contracts/api-key-binding.md §2).
- * - revoke: marks status='revoked', sets revokedAt.
+ *   Refuses, before any of that, an issuer whose product visibility is
+ *   restricted (spec 202 FR-098).
+ * - revoke: runs `api_key.revoke`, which marks status='revoked', sets revokedAt.
  * - authenticate: hashes the supplied bearer, looks up by hash, validates
  *   status + expiry and, for a bound key, that its service account is still
  *   active. Returns the resolved identity (incl. binding) or null.
  *   Used by the api-key auth gates and the ambient actor resolver.
+ *
+ * The two operator writes are Commands (issue #2474): the Command Bus runs each
+ * one and records its one audit entry in the write's own transaction.
+ * `authenticate` runs on every request that presents a key and stays off the
+ * bus — its only write is the last-used stamp.
  */
 
 export interface CreateApiKeyResult {
@@ -45,8 +59,6 @@ export interface AuthenticatedApiKey {
   salesChannelId: string | null;
   customerAccountId: string | null;
 }
-
-const TOKEN_PREFIX = 'sk_live_';
 
 type ValidationIssue = { path: string; issue: string };
 
@@ -72,33 +84,87 @@ export interface ApiKeyBindingPorts {
   customerAccounts: CustomerAccountReadPort;
 }
 
+/**
+ * `specs/202-product-visibility-rules/` (FR-098, FR-100; research R-25 decisions 2, 3) — whether an
+ * administrator's product visibility is restricted: their role is mapped to a
+ * category, or fail-closed. A key acts with the system scope, which the order
+ * and quote line checks do not narrow, so such an administrator may not issue
+ * one.
+ *
+ * The composition answers it from `product_visibility_rules` through the
+ * `degrades-without` shell: with that module absent, disabled or switched off
+ * nobody is restricted. Read per call, never cached (FR-100: a mapping change
+ * applies on the next request). A failure is not caught — a key is never
+ * minted for an issuer whose scope could not be read.
+ */
+export interface ApiKeyIssuerRestriction {
+  isRestricted(adminUserId: string): Promise<boolean>;
+}
+
 export class ApiKeyService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly bindingPorts: ApiKeyBindingPorts,
-    private readonly auditLog?: AuditPort,
+    /** Issue #2474 — runs the issue and revoke Commands, which record each write's audit entry. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
+    /**
+     * Required: a composition without it refuses to construct rather than
+     * issue keys nobody checked (spec 202, contracts/ports.md §7).
+     */
+    private readonly issuerRestriction: ApiKeyIssuerRestriction,
+    /** The module's logger — a refused issuer is reported on it. */
+    private readonly log: Pick<PlatformLogger, 'warn'>,
   ) {}
 
-  #audit(em: EntityManager, action: string, objectId: string, stateBefore: Record<string, unknown> | null, stateAfter: Record<string, unknown> | null): void {
-    if (this.auditLog) {
-      recordAuditFromContext(this.auditLog, em, { action, objectType: 'api_key', objectId, stateBefore, stateAfter });
-    }
-  }
-
+  /**
+   * Runs `api_key.create`. A scope the issuer does not hold is refused before
+   * it; the binding rules are judged inside it, on its own transaction. Either
+   * refusal writes and records nothing.
+   */
   async create(input: {
     name: string;
     scopes: string[];
     binding?: ApiKeyBinding;
     expiresAt?: Date;
-    createdByAdminUserId?: string;
     /**
-     * The issuing administrator's effective permission codes. A key acts with
-     * the scopes it is issued, so issuing one hands those scopes out — and the
-     * issuer may hand out only what their own role holds.
+     * The issuing administrator. Required since `specs/202-product-visibility-rules/` (FR-098): the
+     * issuer's product visibility is judged before anything else, and a key
+     * with no named issuer could not be judged — the system is never inferred
+     * from a missing id.
      */
-    grantorPermissions: readonly string[];
+    createdByAdminUserId: string;
+    /**
+     * Reads the issuing administrator's effective permission codes. A key acts
+     * with the scopes it is issued, so issuing one hands those scopes out — and
+     * the issuer may hand out only what their own role holds. Read only once
+     * the issuer is not refused for their product visibility, so the refusal is
+     * the first read after the route's permission check.
+     */
+    grantorPermissions: () => Promise<readonly string[]>;
   }): Promise<CreateApiKeyResult> {
-    const notHeld = permissionsNotHeld(input.scopes, input.grantorPermissions);
+    // Spec 202 (FR-098, FR-100, P2) — first: after the route's permission and
+    // body schema, before the issuer's permissions are read, before the scope
+    // ceiling and before the binding is looked up, so a refused issuer gets the
+    // same answer whatever scopes and binding they sent. The answer names no
+    // category; nothing is written or audited (a refusal writes nothing, as
+    // this route's other refusals), and no Command runs.
+    if (await this.issuerRestriction.isRestricted(input.createdByAdminUserId)) {
+      this.log.warn(
+        {
+          adminUserId: input.createdByAdminUserId,
+          action: 'api_key.create',
+          reason: PRODUCT_VISIBILITY_RESTRICTED_REASON,
+        },
+        'api key create refused: the administrator has restricted product visibility',
+      );
+      throw new HttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        'Your role has limited product visibility, so it cannot create API keys. Ask an administrator with full product visibility.',
+        { reason: PRODUCT_VISIBILITY_RESTRICTED_REASON, code: 'product_visibility_restricted_api_key_create' },
+      );
+    }
+    const notHeld = permissionsNotHeld(input.scopes, await input.grantorPermissions());
     if (notHeld.length > 0) {
       const scopes = notHeld.join(', ');
       throw new HttpError(
@@ -108,43 +174,20 @@ export class ApiKeyService {
         { scopes },
       );
     }
-    const em = this.emFactory();
-    await this.#validateCreate(em, input);
-
-    const raw = randomBytes(32).toString('base64url');
-    const bearerToken = `${TOKEN_PREFIX}${raw}`;
-    const apiKey = em.create(ApiKey, {
+    const values: ApiKeyCreateValues = {
       name: input.name,
-      keyHash: sha256Hex(bearerToken),
-      lastFour: bearerToken.slice(-4),
       scopes: input.scopes,
-      ...(input.binding
-        ? {
-            organizationId: input.binding.organizationId,
-            salesChannelId: input.binding.salesChannelId,
-            customerAccountId: input.binding.customerAccountId,
-          }
-        : {}),
+      ...(input.binding !== undefined ? { binding: input.binding } : {}),
       ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
-      ...(input.createdByAdminUserId !== undefined
-        ? { createdByAdminUserId: input.createdByAdminUserId }
-        : {}),
-    });
-    em.persist(apiKey);
-    this.#audit(em, 'api_key.create', apiKey.id, null, {
-      name: apiKey.name,
-      scopes: apiKey.scopes,
-      binding: input.binding
-        ? {
-            organizationId: input.binding.organizationId,
-            salesChannelId: input.binding.salesChannelId,
-            customerAccountId: input.binding.customerAccountId,
-          }
-        : null,
-      expiresAt: input.expiresAt?.toISOString() ?? null,
-    });
-    await em.flush();
-    return { apiKey, bearerToken };
+      createdByAdminUserId: input.createdByAdminUserId,
+    };
+    return this.commandBus.run(
+      makeCreateApiKeyCommand(
+        { validate: (em, checked) => this.#validateCreate(em, checked) },
+        values,
+        randomUUID(),
+      ),
+    );
   }
 
   /**
@@ -273,19 +316,10 @@ export class ApiKeyService {
     return em.find(ApiKey, {}, { orderBy: { createdAt: 'desc' } });
   }
 
+  /** Runs `api_key.revoke`. A malformed or unknown id is refused (404) and records nothing. */
   async revoke(apiKeyId: string): Promise<void> {
-    const em = this.emFactory();
-    if (!isUuidShape(apiKeyId)) {
-      throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'API key not found.');
-    }
-    const apiKey = await em.findOne(ApiKey, { id: apiKeyId });
-    if (!apiKey) {
-      throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'API key not found.');
-    }
-    apiKey.status = 'revoked';
-    apiKey.revokedAt = new Date();
-    this.#audit(em, 'api_key.revoke', apiKey.id, { name: apiKey.name }, null);
-    await em.flush();
+    if (!isUuidShape(apiKeyId)) throw notFound();
+    await this.commandBus.run(makeRevokeApiKeyCommand({ notFound }, apiKeyId));
   }
 
   /**
@@ -295,7 +329,7 @@ export class ApiKeyService {
   async authenticate(rawBearer: string): Promise<AuthenticatedApiKey | null> {
     // command-coverage-ignore: stamps last-used — high-volume auth bookkeeping,
     // not an audited domain-state mutation.
-    if (!rawBearer.startsWith(TOKEN_PREFIX)) return null;
+    if (!rawBearer.startsWith(API_KEY_TOKEN_PREFIX)) return null;
     const em = this.emFactory();
     const apiKey = await em.findOne(ApiKey, { keyHash: sha256Hex(rawBearer) });
     if (!apiKey || apiKey.status !== 'active') return null;
@@ -349,6 +383,6 @@ export class ApiKeyService {
   }
 }
 
-function sha256Hex(input: string): string {
-  return createHash('sha256').update(input, 'utf8').digest('hex');
+function notFound(): HttpError {
+  return new HttpError(404, ERROR_CODES.NOT_FOUND, 'API key not found.');
 }

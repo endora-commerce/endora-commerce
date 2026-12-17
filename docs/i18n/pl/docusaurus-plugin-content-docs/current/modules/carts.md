@@ -282,8 +282,12 @@ role.
   kolumnami `recomputed_*` oraz kolumnami `agreed_*` pozycji wypełnionej z zaakceptowanego zapytania
   ofertowego).
 - `CartAuditEntry` (typowana historia zmian każdego koszyka; indeks na `(cart_id, occurred_at DESC)`).
-  Każda zmiana stanu trafia też do istniejącej tabeli `audit_log_entries` przez `AuditPort`, na
-  wspólną oś czasu audytu platformy.
+  Każda zmiana stanu trafia też do istniejącej tabeli `audit_log_entries`, na wspólną oś czasu
+  audytu platformy: zmiany wykonywane jako polecenia (przekazanie do akceptacji, akceptacja,
+  odrzucenie, odrzucenie przez administratora, każde dodanie, zmiana i usunięcie pozycji,
+  scalenie koszyka gościa przy logowaniu, przywrócenie pozycji odrzuconego koszyka oraz ponowne
+  uzbrojenie akceptacji, które te zmiany pozycji wywołują) zapisuje tam Command Bus, a pozostałe
+  zmiany `AuditPort`.
 
 ## Ceny pozycji
 
@@ -452,6 +456,15 @@ bierze tylko koszyki, które nadal na to czekają.
   *Koszyki robocze*). Moduł zamówień odczytuje je przy składaniu zamówienia i
   rozstrzyga, czy zamówienie może zapisać to zapytanie. Opisana wyżej kopia z ponowną wyceną nie
   ustawia oznaczenia.
+
+  Pozycja zaakceptowanej oferty, której produkt tylko reguła witryny kanału sprzedaży trzyma poza
+  kanałem koszyka (moduł reguł widoczności produktów), zostaje. Widok koszyka pokazuje ją jako
+  dostępną i ocenia według jej minimów, ale nie podaje odnośnika do produktu (`productSlug: null`),
+  bo strona produktu nadal odpowiada 404. Wysłanie do akceptacji ocenia ją tak samo, a moduł
+  zamówień składa ją, dopóki oferta koszyka za nią poręcza. Pozycja spoza kanału z każdego innego
+  powodu — nieaktywna w nim, poza oknem publikacji, ograniczona do innej organizacji — jest jak
+  dotąd niedostępna. Opisana wyżej kopia z ponowną wyceną
+  (`POST /api/v1/cart/from-quote-request/:id`) nadal pomija taką pozycję jako `not_purchasable`.
 - **Lista zakupów → koszyk**: przekazywane do istniejącego `ShoppingListService.convertToCart`; moduł
   koszyków udostępnia port, który kompozycja do niego podłącza.
 
@@ -570,8 +583,13 @@ odczytu to zmiana na później.
 `cart_audit_entries` to **dziennik działań w każdym koszyku** (dodanie i usunięcie pozycji, zmiana
 ilości, zastosowanie, usunięcie lub odrzucenie kuponu, przekazanie do akceptacji, akceptacja,
 odrzucenie, oznaczenie jako porzucony, zamiana na zapytanie ofertowe i z niego, zamiana z listy
-zakupów). Każdy wiersz trafia też do wspólnej tabeli `audit_log_entries` przez
-`CartAuditService.record`, więc tabela koszyków to kanoniczny, zdenormalizowany widok, z którego
+zakupów). Każdy wiersz trafia też do wspólnej tabeli `audit_log_entries`, w tej samej transakcji:
+dla koszyka przekazanego do akceptacji, zaakceptowanego, odrzuconego przez akceptującego lub
+odrzuconego przez administratora platformy, dla każdej dodanej, zmienionej lub usuniętej pozycji,
+dla koszyka gościa scalonego przy logowaniu i dla przywrócenia pozycji odrzuconego koszyka — po
+jednym wpisie na każdą pozycję partii — zapisuje go Command Bus, a dla pozostałych działań
+`CartAuditService`. Wpis w dzienniku audytu zawiera tylko kody stanów; powód i szczegóły zostają w
+wierszu koszyka w tej tabeli. Dlatego tabela koszyków to kanoniczny, zdenormalizowany widok, z którego
 korzystają panele „Historia koszyka” administratora organizacji i administratora platformy.
 
 Zasady przechowywania:

@@ -12,7 +12,6 @@ import type {
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import type { EmailBlockRenderer } from '@endora-commerce/email-components/render/block-renderers';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { deferRequireAdmin, lazyPort } from '@endora-commerce/platform/kernel';
@@ -63,7 +62,6 @@ import { TransactionalEmail } from './entities/transactional-email.entity.js';
 /** What `transactional_emails` resolves from the container, and the names it owns. */
 export interface TransactionalEmailsCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
   readonly commandBus: CommandBus;
   readonly settingsReadPort: SettingsReadPort;
   readonly salesChannelResolutionPort: SalesChannelResolutionPort;
@@ -126,10 +124,9 @@ export function registerModule(ctx: ModuleContext): void {
 
     transactionalEmails: ctx
       .asFunction(
-        ({ emFactory, auditLogService, commandBus, resolvedModuleRegistry }: TransactionalEmailsCradle) =>
+        ({ emFactory, commandBus, resolvedModuleRegistry }: TransactionalEmailsCradle) =>
           transactionalEmailsModule({
             emFactory,
-            auditLog: auditLogService,
             commandBus,
             manifests: resolvedModuleRegistry.map((entry) => entry.manifest),
             defaultsRegistry: cradle().emailDefaultsRegistryInstance,
@@ -176,6 +173,11 @@ export function registerModule(ctx: ModuleContext): void {
             // id asks whether the caller may see it in the library.
             // `assets_library` is non-deactivatable and a declared dependency.
             assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+            // Issue #2457 — the content languages of every sales channel, read
+            // per call, bound the tags an e-mail may be edited in. Every channel,
+            // not only the active ones: switching a channel off does not take
+            // away the bodies an operator wrote for it.
+            salesChannels: () => cradle().salesChannelResolutionPort.listAll(),
             requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             resolveAdminUserId: (req: FastifyRequest) =>
               cradle().adminContextResolver(req).adminUserId,

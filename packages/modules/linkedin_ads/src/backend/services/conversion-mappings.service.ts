@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -9,35 +10,29 @@ import {
   type UpdateLinkedInConversionMapping,
   isUuidShape,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { LinkedInConversionMapping } from '../entities/linkedin-conversion-mapping.entity.js';
-
-/** Audit context resolved from the request at the route layer. */
-export interface LinkedInAuditContext {
-  actorAdminUserId: string | null;
-}
-
-export interface LinkedInAuditSink {
-  record(input: {
-    action: string;
-    objectType: string;
-    objectId: string;
-    actorAdminUserId?: string | null;
-    stateBefore?: Record<string, unknown>;
-    stateAfter?: Record<string, unknown>;
-  }): Promise<unknown>;
-}
+import {
+  makeCreateLinkedInConversionMappingCommand,
+  makeDeleteLinkedInConversionMappingCommand,
+  makeUpdateLinkedInConversionMappingCommand,
+  type LinkedInConversionMappingCommandDeps,
+} from '../commands/conversion-mapping.commands.js';
 
 /**
  * CRUD + storefront resolution for LinkedIn conversion mappings (feature 063,
  * US3). Boundary validation lives in the Zod schemas at the route; this service
- * owns the optimistic-version guard, persistence, and audit.
+ * owns the reads. Its writes are Commands (issue #2474): the Command Bus runs
+ * each one, under the optimistic-version guard, and records its one audit entry
+ * in the write's own transaction.
  */
 export class LinkedInConversionMappingsService {
   constructor(
     private readonly emFactory: () => EntityManager,
-    private readonly audit?: LinkedInAuditSink,
-    /** Fired after a create/update/delete so callers can invalidate caches. */
+    /** Issue #2474 — runs the mapping Commands, which record each write's audit entry. */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
+    /** Fired after a committed create/update/delete so callers can invalidate caches. */
     private readonly onChange?: () => void,
   ) {}
 
@@ -55,90 +50,45 @@ export class LinkedInConversionMappingsService {
     return this.toDto(row);
   }
 
-  async create(
-    input: CreateLinkedInConversionMapping,
-    ctx: LinkedInAuditContext,
-  ): Promise<LinkedInConversionMappingDto> {
-    const em = this.emFactory();
-    const row = em.create(LinkedInConversionMapping, {
-      salesChannelId: input.salesChannelId ?? null,
-      triggerAction: input.triggerAction,
-      conversionId: input.conversionId,
-      conversionRuleUrn: input.conversionRuleUrn ?? null,
-      enabled: input.enabled ?? true,
-    });
-    await em.persist(row).flush();
-    await this.audit?.record({
-      action: 'linkedin_ads.conversion_mapping.created',
-      objectType: 'linkedin_conversion_mapping',
-      objectId: row.id,
-      actorAdminUserId: ctx.actorAdminUserId,
-      stateAfter: { triggerAction: row.triggerAction, conversionId: row.conversionId },
-    });
+  /** Runs `linkedin_ads.conversion_mapping.created`. */
+  async create(input: CreateLinkedInConversionMapping): Promise<LinkedInConversionMappingDto> {
+    const row = await this.commandBus.run(
+      makeCreateLinkedInConversionMappingCommand(
+        {
+          salesChannelId: input.salesChannelId ?? null,
+          triggerAction: input.triggerAction,
+          conversionId: input.conversionId,
+          conversionRuleUrn: input.conversionRuleUrn ?? null,
+          enabled: input.enabled ?? true,
+        },
+        randomUUID(),
+      ),
+    );
     this.onChange?.();
     return this.toDto(row);
   }
 
+  /**
+   * Runs `linkedin_ads.conversion_mapping.updated`. A malformed or unknown id
+   * is refused (404) and a stale version (409); a refusal writes and records
+   * nothing.
+   */
   async update(
     id: string,
     input: UpdateLinkedInConversionMapping,
-    ctx: LinkedInAuditContext,
   ): Promise<LinkedInConversionMappingDto> {
-    const em = this.emFactory();
     if (!isUuidShape(id)) throw this.notFound(id);
-    const row = await em.findOne(LinkedInConversionMapping, { id });
-    if (!row) throw this.notFound(id);
-    if (row.version !== input.version) {
-      throw new HttpError(
-        409,
-        ERROR_CODES.VERSION_CONFLICT,
-        'Conversion mapping was modified concurrently.',
-      );
-    }
-    const before = {
-      triggerAction: row.triggerAction,
-      conversionId: row.conversionId,
-      enabled: row.enabled,
-    };
-
-    if (input.salesChannelId !== undefined) row.salesChannelId = input.salesChannelId;
-    if (input.triggerAction !== undefined) row.triggerAction = input.triggerAction;
-    if (input.conversionId !== undefined) row.conversionId = input.conversionId;
-    if (input.conversionRuleUrn !== undefined) row.conversionRuleUrn = input.conversionRuleUrn;
-    if (input.enabled !== undefined) row.enabled = input.enabled;
-    row.version += 1;
-    await em.persist(row).flush();
-
-    await this.audit?.record({
-      action: 'linkedin_ads.conversion_mapping.updated',
-      objectType: 'linkedin_conversion_mapping',
-      objectId: row.id,
-      actorAdminUserId: ctx.actorAdminUserId,
-      stateBefore: before,
-      stateAfter: {
-        triggerAction: row.triggerAction,
-        conversionId: row.conversionId,
-        enabled: row.enabled,
-      },
-    });
+    const row = await this.commandBus.run(
+      makeUpdateLinkedInConversionMappingCommand(this.commandDeps(), id, input),
+    );
     this.onChange?.();
     return this.toDto(row);
   }
 
-  async remove(id: string, ctx: LinkedInAuditContext): Promise<void> {
-    const em = this.emFactory();
+  /** Runs `linkedin_ads.conversion_mapping.deleted`. A malformed or unknown id is refused (404). */
+  async remove(id: string): Promise<void> {
     if (!isUuidShape(id)) throw this.notFound(id);
-    const row = await em.findOne(LinkedInConversionMapping, { id });
-    if (!row) throw this.notFound(id);
-    const before = { triggerAction: row.triggerAction, conversionId: row.conversionId };
-    await em.remove(row).flush();
-    await this.audit?.record({
-      action: 'linkedin_ads.conversion_mapping.deleted',
-      objectType: 'linkedin_conversion_mapping',
-      objectId: id,
-      actorAdminUserId: ctx.actorAdminUserId,
-      stateBefore: before,
-    });
+    await this.commandBus.run(makeDeleteLinkedInConversionMappingCommand(this.commandDeps(), id));
     this.onChange?.();
   }
 
@@ -179,6 +129,14 @@ export class LinkedInConversionMappingsService {
       { enabled: true, $or: [{ salesChannelId: null }, { salesChannelId }] },
       { orderBy: { createdAt: 'asc' } },
     );
+  }
+
+  private commandDeps(): LinkedInConversionMappingCommandDeps {
+    return {
+      notFound: (id) => this.notFound(id),
+      versionConflict: () =>
+        new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Conversion mapping was modified concurrently.'),
+    };
   }
 
   private notFound(id: string): HttpError {

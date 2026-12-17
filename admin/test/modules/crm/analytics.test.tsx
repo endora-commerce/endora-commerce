@@ -372,13 +372,21 @@ describe('the CRM analytics screen', () => {
       const before = requests('handling-time').length;
 
       await userEvent.clear(from);
-      await userEvent.type(from, '2026-04-10');
+      await userEvent.type(from, '04/10/2026');
       // 2026-04-10 … 2026-03-31: not a range.
       expect(await screen.findByText(en('analytics.filter.invalidRange'))).toBeInTheDocument();
       expect(requests('handling-time')).toHaveLength(before);
+      // One sentence for an inverted range (#1881): the page's, describing both days; the
+      // date fields add no bound error of their own, even once left.
+      await userEvent.tab();
+      const single = `${en('analytics.filter.invalidRange')} ${core('common.dateInput.format', { format: 'MM/DD/YYYY' })}`;
+      expect(from).toHaveAccessibleDescription(single);
+      expect(to).toHaveAccessibleDescription(single);
+      expect(screen.queryByText(core('common.dateInput.error.afterMax', { date: '03/31/2026' }))).toBeNull();
+      expect(screen.queryByText(core('common.dateInput.error.beforeMin', { date: '04/10/2026' }))).toBeNull();
 
       await userEvent.clear(to);
-      await userEvent.type(to, '2026-04-20');
+      await userEvent.type(to, '04/20/2026');
       await waitFor(() => expect(last('handling-time').get('to')).toBe('2026-04-20'));
       expect(last('handling-time').get('from')).toBe('2026-04-10');
       expect(screen.queryByText(en('analytics.filter.invalidRange'))).toBeNull();
@@ -484,5 +492,33 @@ describe('the CRM analytics screen', () => {
       await waitFor(() => expect(last('average-value').get('from')).toBe('2026-03-01'));
       expect(last('average-value').get('to')).toBe('2026-03-31');
     });
+  });
+});
+
+/** `specs/209-quote-led-crm/` T069, T069a — a quote's Opportunity in the top list. */
+describe('AnalyticsPage — a quote’s Opportunity in the top list', () => {
+  const QUOTE_ID = '00000000-0000-4000-8000-0000000009dd';
+  const quoted = (): OpportunitySummary[] => [
+    summary({ ...TOP[1]!, quoteRequest: { id: QUOTE_ID, businessId: 'Q-2026-0042' } }),
+  ];
+
+  it('reads the quote number and opens the quote for a reader who may', async () => {
+    answers['top-opportunities'] = () => Promise.resolve({ data: quoted(), timeZone: reportingZone });
+    renderCrm(<AnalyticsPage />, {
+      path: '/crm/analytics',
+      pattern: '/crm/analytics',
+      permissions: [...ANALYST, 'rfqs:handle'],
+    });
+    const top = card('analytics.top.title');
+    const link = await within(top).findByRole('link', { name: 'Q-2026-0042' });
+    expect(link.getAttribute('href')).toBe(`/quote-requests/${QUOTE_ID}`);
+  });
+
+  it('shows the quote number as plain text to one who may not (A-4)', async () => {
+    answers['top-opportunities'] = () => Promise.resolve({ data: quoted(), timeZone: reportingZone });
+    open();
+    const top = card('analytics.top.title');
+    expect(await within(top).findByText('Q-2026-0042')).toBeInTheDocument();
+    expect(within(top).queryByRole('link', { name: 'Q-2026-0042' })).not.toBeInTheDocument();
   });
 });

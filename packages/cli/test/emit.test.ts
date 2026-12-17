@@ -31,6 +31,15 @@ function codeOf(content: string): string {
   return content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 }
 
+/**
+ * An emitted tsconfig with its whole-line comments removed. Not {@link codeOf}:
+ * a glob such as `"src/admin/**\/*"` holds a `/**` that its block-comment
+ * pattern would take for the start of a comment.
+ */
+function optionsOf(content: string): string {
+  return content.replace(/^\s*\/\/.*$/gm, '');
+}
+
 function emit(extra: Partial<ScaffoldInput> = {}): Map<string, string> {
   const spec = buildScaffoldSpec({
     id: 'demo_widgets',
@@ -532,6 +541,24 @@ describe('the two build configurations', () => {
     expect(build).toContain('"rootDir": "./src"');
     expect(build).toContain('"noEmit": false');
     expect(build).toContain('"noEmitOnError": true');
+  });
+
+  it('names no outDir in the type-check program, which cannot emit (#2409)', () => {
+    // TypeScript 6 defaults an unset `rootDir` to the configuration's directory
+    // once `outDir` is set, and the active `paths` block reaches the sibling
+    // packages' sources: TS6059 on a program that writes nothing.
+    for (const spec of [FULL, HEADLESS]) {
+      expect(optionsOf(emit(spec).get('tsconfig.json')!)).not.toContain('"outDir"');
+    }
+  });
+
+  it('declares outDir beside rootDir in every configuration that emits (#2409)', () => {
+    for (const name of ['tsconfig.build.json', 'tsconfig.ui.json']) {
+      const config = optionsOf(files.get(name)!);
+      expect(config, name).toContain('"rootDir": "./src"');
+      expect(config, name).toContain('"outDir": "./dist"');
+    }
+    expect(optionsOf(emit(HEADLESS).get('tsconfig.build.json')!)).toContain('"outDir": "./dist"');
   });
 
   it('keeps test files out of the emit and in the type-check (issue #81)', () => {

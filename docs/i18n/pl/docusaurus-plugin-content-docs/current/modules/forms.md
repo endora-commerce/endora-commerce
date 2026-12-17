@@ -151,7 +151,8 @@ Karta *Wersje* pokazuje każdą opublikowaną wersję z datą i autorem.
 
 - **Powiadomienie dla sklepu** — do 10 adresów, które dostają e-mail o każdym nowym zgłoszeniu,
   z widocznymi odpowiedziami, nazwą formularza i stroną, z której go wysłano, w domyślnym języku
-  kanału sprzedaży zgłoszenia. Kanał sprzedaży może mieć **własną listę**, która zastępuje na nim
+  kanału sprzedaży zgłoszenia (po angielsku, jeśli ten język nie jest włączony na ekranie
+  Języki). Kanał sprzedaży może mieć **własną listę**, która zastępuje na nim
   listę domyślną; pusta lista nie wysyła tam nic. Odbiorców zapisuje się osobno i obowiązują od
   następnego zgłoszenia — bez publikowania. Nigdy nie pojawiają się w sklepie ani w publicznej
   definicji formularza.

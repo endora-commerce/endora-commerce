@@ -204,6 +204,9 @@ export const OWNED_MANIFEST_FIELDS: readonly string[] = [
   'ruleCheckActions',
   'buyerSelfServiceActions',
   'buyerSelfServiceCalls',
+  // Issue #2574 — the audit object types whose entries keep their network
+  // details in a request that identifies nobody; a module lists its own.
+  'keepNetworkDetailsObjectTypes',
 ];
 
 export type ContractSurfaceFindingKind =

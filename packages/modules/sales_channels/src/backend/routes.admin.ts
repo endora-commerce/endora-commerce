@@ -230,10 +230,7 @@ export async function registerSalesChannelsAdminRoutes(
     '/api/v1/admin/sales-channels/:code/deactivate',
     { preHandler: requireAdmin(SC_WRITE) },
     async (request, reply): Promise<SalesChannelDetail> => {
-      const channel = await salesChannelsService.deactivate(
-        request.params.code,
-        auditContext(request),
-      );
+      const channel = await salesChannelsService.deactivate(request.params.code);
       setEtag(reply, channel);
       return serializeDetail(channel);
     },
@@ -243,10 +240,7 @@ export async function registerSalesChannelsAdminRoutes(
     '/api/v1/admin/sales-channels/:code/activate',
     { preHandler: requireAdmin(SC_WRITE) },
     async (request, reply): Promise<SalesChannelDetail> => {
-      const channel = await salesChannelsService.activate(
-        request.params.code,
-        auditContext(request),
-      );
+      const channel = await salesChannelsService.activate(request.params.code);
       setEtag(reply, channel);
       return serializeDetail(channel);
     },
@@ -283,11 +277,9 @@ export async function registerSalesChannelsAdminRoutes(
     { preHandler: requireAdmin(SC_WRITE) },
     async (request, reply) => {
       const q = DeleteQuerySchema.parse(request.query ?? {});
-      await salesChannelsService.delete(
-        request.params.code,
-        { fallbackToDefault: q.fallbackToDefault ?? false },
-        auditContext(request),
-      );
+      await salesChannelsService.delete(request.params.code, {
+        fallbackToDefault: q.fallbackToDefault ?? false,
+      });
       reply.code(204);
       return reply.send();
     },
@@ -395,7 +387,8 @@ export async function registerSalesChannelsAdminRoutes(
         channel.id,
         entityType,
         request.params.entityId,
-        { actorAdminUserId: ctx.actorAdminUserId },
+        // A manual write: on a governed channel it is refused, never skipped.
+        { actorAdminUserId: ctx.actorAdminUserId, onGoverned: 'refuse' },
       );
       reply.code(result.changed ? 201 : 200);
       return {
@@ -424,6 +417,8 @@ export async function registerSalesChannelsAdminRoutes(
         {
           fallbackToDefault: q.fallbackToDefault ?? false,
           actorAdminUserId: ctx.actorAdminUserId,
+          // A manual write: on a governed channel it is refused, never skipped.
+          onGoverned: 'refuse',
         },
       );
       reply.code(200);

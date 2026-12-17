@@ -35,6 +35,11 @@ export type RequireCustomerGuard = (
 export interface CustomerActorView {
   customerAccountId: string;
   organizationId: string | null;
+  /**
+   * The administrator who opened this session on the customer's behalf, or
+   * `null` / absent for the customer's own session.
+   */
+  impersonatorAdminUserId?: string | null;
 }
 
 /**
@@ -187,6 +192,17 @@ export async function registerCustomersSelfRoutes(
     async (request, reply) => {
       const actor = resolveCustomerActor(request);
       const body = changePasswordRequestSchema.parse(request.body);
+      // The password is the account holder's to change, as on
+      // `POST /api/v1/me/password`. A session an administrator opened on the
+      // customer's behalf is refused before the current password is looked
+      // at, so it spends no attempt either.
+      if ((actor.impersonatorAdminUserId ?? null) !== null) {
+        throw new HttpError(
+          403,
+          ERROR_CODES.IMPERSONATION_NOT_PERMITTED,
+          'Only the account holder can change this. It cannot be changed from a session opened on their behalf.',
+        );
+      }
       await customerAuthService.changePassword(
         actor.customerAccountId,
         body.currentPassword,

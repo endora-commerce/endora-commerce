@@ -474,7 +474,13 @@ export function resetModuleWorkersForTesting(): void {
  */
 export function subscribeForModule<E, P>(
   moduleId: string,
-  bus: { on(event: E, handler: (payload: P) => void | Promise<void>): () => void },
+  bus: {
+    on(
+      event: E,
+      handler: (payload: P) => void | Promise<void>,
+      options?: { readonly subscriber?: string },
+    ): () => void;
+  },
   event: E,
   handler: (payload: P) => void | Promise<void>,
 ): () => void {
@@ -482,5 +488,6 @@ export function subscribeForModule<E, P>(
     if (!effectiveState.isPresent(moduleId)) return;
     await handler(payload);
   };
-  return bus.on(event, wrapped);
+  // The module id names the subscription in the shutdown drain's log (issue #2500).
+  return bus.on(event, wrapped, { subscriber: moduleId });
 }

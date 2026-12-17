@@ -9,6 +9,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { cliCommands } from '@endora-commerce/mod-admin-users';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
@@ -340,6 +341,7 @@ describe('administrator authentication throttle', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.objectType).toBe('admin_user');
     expect(rows[0]!.ipAddress).toBe(ATTACKER);
+    expect(rows[0]!.requestId).toEqual(expect.any(String));
     expect(rows[0]!.stateAfter).toMatchObject({
       factor: 'password',
       scope: 'address',
@@ -576,7 +578,8 @@ describe('administrator authentication throttle', () => {
     // The control: before the command, the device is admitted.
     expect((await login(operator.email, PASSWORD, '198.51.100.66', knownDevice)).statusCode).toBe(200);
 
-    // What the command does to an existing account, through the service it calls.
+    // What the command does to an existing account, through the service it
+    // calls, in the system scope the CLI dispatcher runs every module command in.
     const cradle = h.container.cradle as unknown as {
       adminUserService: {
         restoreFromCli(
@@ -585,12 +588,14 @@ describe('administrator authentication throttle', () => {
         ): Promise<unknown>;
       };
     };
-    await cradle.adminUserService.restoreFromCli(operator.id, {
-      password: 'set-from-the-command-line-789!',
-      firstName: 'Throttle',
-      lastName: 'Restored',
-      adminRoleId: PLATFORM_ADMIN_ROLE_ID,
-    });
+    await withSystemScope('test: admin_users create, run again', () =>
+      cradle.adminUserService.restoreFromCli(operator.id, {
+        password: 'set-from-the-command-line-789!',
+        firstName: 'Throttle',
+        lastName: 'Restored',
+        adminRoleId: PLATFORM_ADMIN_ROLE_ID,
+      }),
+    );
 
     const after = await login(
       operator.email,

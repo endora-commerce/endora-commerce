@@ -13,7 +13,20 @@ import {
   isUuidShape,
   LINE_QUANTITY_MAX,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import {
+  StaleCartLinePlan,
+  makeCartLineAddedCommand,
+  makeCartLineQuantityCommand,
+  makeCartLineRemovedCommand,
+  makeCartLinesRestoredCommand,
+  makeCartMergedFromAnonCommand,
+  type CartHistoryActor,
+  type CartLineAddPlan,
+  type CartLinePrice,
+  type CartMergeLinePlan,
+} from '../commands/cart-line.commands.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
@@ -28,15 +41,9 @@ import type {
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
-import type { CartApprovalService } from './cart-approval-service.js';
-import type { CartAuditService } from './cart-audit-service.js';
 import type { CartRecomputeCache } from './cart-recompute-cache.js';
 import { discardWorkingBasketOn } from './working-basket.js';
-import {
-  LINES_RESTORED_FROM_REJECTION,
-  rejectedBasketToRestore,
-  type RestoredFromRejection,
-} from './cart-previous-rejection.js';
+import { rejectedBasketToRestore, type RestoredFromRejection } from './cart-previous-rejection.js';
 import type { CartDroppedLine } from './cart-conversion-service.js';
 import {
   CartLinePricing,
@@ -130,6 +137,21 @@ function refuseLineQuantityPastBound(quantity: number): void {
 }
 
 /**
+ * Issue #2474 — how many times a line write is planned when the line keeps
+ * changing between its price and its write. Then the write is refused with
+ * `409 VERSION_CONFLICT`, and nothing is written.
+ */
+const LINE_WRITE_ATTEMPTS = 3;
+
+function lineWriteConflict(): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.VERSION_CONFLICT,
+    'The cart was changed by another request while this change was being made. Try again.',
+  );
+}
+
+/**
  * The smallest quantity a cart line may hold. Carried in the refusal's
  * `details.minimum`, which is what both bundle sentences name (issue #86).
  */
@@ -178,12 +200,13 @@ export class CartService {
    * used on.
    */
   /**
-   * `approvalService` and `auditService` are optional — when wired
-   * (production composition), any buyer-driven mutation on an
-   * `approved` cart re-arms approval to `pending` and a typed audit
-   * row is landed (line_added / line_qty_changed / line_removed).
-   * Foundation tests and legacy test rigs that don't wire either still
-   * construct the service without them; both hooks no-op when absent.
+   * Every line write runs as a Command (issue #2474): `cart.line_added` per
+   * line, `cart.line_qty_changed`, `cart.line_removed`,
+   * `cart.cart_merged_from_anon` and `cart.lines_restored_from_rejection`, each
+   * staging the cart's history row on its own transaction. A buyer's change to
+   * a cart in approval re-arms it there, as the child Command
+   * `cart.approval_resubmission_required`. `price_lists` and `catalog` are
+   * asked before a Command opens; see {@link #addLine}.
    */
   constructor(
     private readonly emFactory: () => EntityManager,
@@ -212,8 +235,8 @@ export class CartService {
      * #259 is about.
      */
     private readonly availability: CatalogProductAvailabilityPort,
-    private readonly approvalService?: CartApprovalService,
-    private readonly auditService?: CartAuditService,
+    /** Runs every line write as a Command (issue #2474). */
+    private readonly commandBus: Pick<CommandBus, 'run'>,
     private readonly recomputeCache?: CartRecomputeCache,
     /**
      * Feature 163, owner decision N2 = B — the kernel's channel accessor, read for one
@@ -249,35 +272,23 @@ export class CartService {
     }
   }
 
-  /**
-   * A basket seeded from an accepted Quote Request stops being that request's
-   * basket when its last line goes (`specs/143-crm-sales-opportunities/`,
-   * FR-101). Adding to it, removing from it and changing a quantity do not
-   * touch the mark, because they do not remove the agreement the remaining
-   * lines carry either: a line moved off its agreed quantity is priced from
-   * the list, and gets its agreed price back at the agreed quantity. Whether
-   * the order may still name the request is `orders`' judgement at placement.
-   * An emptied basket has no agreed line left, so whatever is put in it next is
-   * priced from the list and is an ordinary order.
-   */
-  async #forgetSourceWhenEmptied(em: EntityManager, cart: Cart): Promise<void> {
-    if (!cart.sourceQuoteRequestId) return;
-    if ((await em.count(CartItem, { cartId: cart.id })) > 0) return;
-    cart.sourceQuoteRequestId = null;
-    await em.flush();
+  /** Who a line write's history row names: the buyer, or the system for a guest. */
+  #historyActor(actor: CartActor): CartHistoryActor {
+    return actor.customer
+      ? { actorType: 'customer', actorId: actor.customer.customerAccountId }
+      : { actorType: 'system' };
   }
 
   /**
-   * The approval re-arm of a buyer's content change (issues #619, #649),
-   * staged on `em` beside the change so the caller's next flush writes both —
-   * see {@link CartApprovalService.reArmWithin}. A guest's basket has no
-   * approval to re-arm.
+   * The basket and its lines as the line writes committed them, read on a
+   * manager of their own: the one the write was planned on holds the cart as it
+   * was before its Commands ran.
    */
-  #reArmWithin(em: EntityManager, cart: Cart, actor: CartActor): void {
-    if (!this.approvalService || !actor.customer) return;
-    this.approvalService.reArmWithin(em, cart, {
-      customerAccountId: actor.customer.customerAccountId,
-    });
+  async #readBack(cartId: string): Promise<{ cart: Cart; items: CartItem[] }> {
+    const em = this.emFactory();
+    const cart = await em.findOne(Cart, { id: cartId });
+    if (!cart) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart not found.');
+    return { cart, items: await em.find(CartItem, { cartId }) };
   }
 
   /**
@@ -322,8 +333,8 @@ export class CartService {
    * is created, never on one that exists (the #169 rule), so it happens once.
    *
    * Each line goes through {@link addItems} as a line the member adds now:
-   * resolved, judged and priced afresh, with its `line_added` audit row. A line
-   * that cannot be added is skipped and named on the restore's own audit row,
+   * resolved, judged and priced afresh, on its own `cart.line_added` Command. A line
+   * that cannot be added is skipped and named on the restore's own history row,
    * which is what the rejection notice reads (`previousRejectionOf`). Variant
    * and packaging unit are kept; an agreed price and the coupon are not — the
    * member re-applies a coupon.
@@ -374,14 +385,9 @@ export class CartService {
       restoredLineCount: outcomes.length - skipped.length,
       skippedLines,
     };
-    if (!this.auditService) return true;
-    await this.auditService.record({
-      cartId: basket.id,
-      actorType: 'customer',
-      actorId: ctx.customerAccountId,
-      action: LINES_RESTORED_FROM_REJECTION,
-      metadata: { ...restored },
-    });
+    await this.commandBus.run(
+      makeCartLinesRestoredCommand({ cartId: basket.id, customerAccountId: ctx.customerAccountId, restored }),
+    );
     return true;
   }
 
@@ -550,13 +556,9 @@ export class CartService {
       productName: await this.#basketNameOf(product.id, cart.salesChannelId, actor, options.language),
     });
 
-    await this.#writeLine(em, cart, actor, input, resolved);
-
-    await this.#recordLineAdded(cart, actor, input);
+    await this.#addLine(cart, actor, input, resolved);
     await this.#invalidateRecomputeCache(cart.id);
-
-    const items = await em.find(CartItem, { cartId: cart.id });
-    return { cart, items };
+    return this.#readBack(cart.id);
   }
 
   /**
@@ -613,6 +615,13 @@ export class CartService {
       workingBasket?: boolean;
       keepRepeatedLines?: boolean;
       language?: string;
+      /**
+       * `specs/202-product-visibility-rules/` FR-091 — accept a line whose product only the
+       * channel's website rule leaves out (`ProductAvailabilityScope.admitRuleExcluded`). Reaches
+       * the one availability read of the batch, {@link #resolveLine}. `orders`' admin order create
+       * only.
+       */
+      admitRuleExcluded?: true;
     },
   ): Promise<{ cart: Cart; items: CartItem[]; outcomes: CartBatchLineOutcome[] }> {
     if (options.keepRepeatedLines && !options.workingBasket) {
@@ -638,7 +647,11 @@ export class CartService {
     const resolvedLines: Array<{ index: number; input: CartBatchLineInput; resolved: ResolvedCartLine }> = [];
     for (const [index, input] of lines.entries()) {
       try {
-        resolvedLines.push({ index, input, resolved: await this.#resolveLine(actor, input) });
+        resolvedLines.push({
+          index,
+          input,
+          resolved: await this.#resolveLine(actor, input, options.admitRuleExcluded ? { admitRuleExcluded: true } : {}),
+        });
       } catch (err) {
         // A presence answer is about the whole batch, never one line (issue #124).
         rethrowIfModuleDisabled(err);
@@ -704,14 +717,7 @@ export class CartService {
         continue;
       }
       try {
-        await this.#writeLine(
-          em,
-          cart,
-          actor,
-          input,
-          resolved,
-          kept ? { createdAt: new Date(seedBase + index) } : undefined,
-        );
+        await this.#addLine(cart, actor, input, resolved, kept ? { createdAt: new Date(seedBase + index) } : undefined);
       } catch (err) {
         // A working basket is removed whatever refused its line, a presence
         // answer included — which still travels, below.
@@ -728,15 +734,15 @@ export class CartService {
         continue;
       }
       added += 1;
-      await this.#recordLineAdded(cart, actor, input);
       outcomes.set(index, { index, status: 'added' });
     }
 
     // A working basket the write step refused a line of is the request's own
-    // and nobody else's: it goes, lines and audit rows with it, so a refused
-    // request leaves nothing behind (issue #169).
+    // and nobody else's: it goes, lines and history rows with it, so a refused
+    // request leaves nothing behind (issue #169). On a manager of its own: the
+    // lines' Commands moved the basket past the version `em` holds.
     if (failure !== null && options.workingBasket) {
-      await discardWorkingBasketOn(em, { cartId: cart.id });
+      await discardWorkingBasketOn(this.emFactory(), { cartId: cart.id });
       throw failure;
     }
     // The lines already written stay written, so the basket's bookkeeping
@@ -746,10 +752,8 @@ export class CartService {
     }
     if (failure !== null) throw failure;
 
-    const items = await em.find(CartItem, { cartId: cart.id });
     return {
-      cart,
-      items,
+      ...(await this.#readBack(cart.id)),
       outcomes: Array.from(outcomes.values()).sort((a, b) => a.index - b.index),
     };
   }
@@ -758,7 +762,7 @@ export class CartService {
    * The write step's pricing refusals, asked before a `workingBasket` batch
    * creates its basket (`'throw'` mode): every line to be written is priced at
    * the quantity its write will price it at — the running total of its
-   * `(product, variant, unit)` key, as `#writeLine` merges a repeated line into
+   * `(product, variant, unit)` key, as `#planLine` merges a repeated line into
    * the first. The basket being written is a fresh one, so there is no agreed
    * line to price at and no line cap to meet (a batch holds at most
    * `CART_MAX_LINES` lines). Refuses with exactly the refusal the write would
@@ -883,22 +887,63 @@ export class CartService {
   }
 
   /**
-   * The write of one resolved line, the minimum already decided: bump the line
-   * matching `(product, variant, unit)` or create one behind the line cap and the
-   * quote-only refusal, priced through `price_lists`. `separate` (a
-   * `keepRepeatedLines` batch) always creates a line, at the creation time given.
+   * The write of one resolved line, the minimum already decided, as the
+   * `cart.line_added` Command (issue #2474): planned — and priced through
+   * `price_lists` — by {@link #planLine} before the Command opens, then written
+   * by the Command, which locks the cart, re-reads the line and stages the
+   * history row and the approval re-arm on its transaction. A line another
+   * request changed in between is planned again from what is there now, at most
+   * {@link LINE_WRITE_ATTEMPTS} times; then `409 VERSION_CONFLICT`.
    */
-  async #writeLine(
-    em: EntityManager,
+  async #addLine(
     cart: Cart,
     actor: CartActor,
     input: CartLineInput,
     resolved: ResolvedCartLine,
     separate?: { createdAt: Date },
   ): Promise<void> {
-    // command-coverage-ignore: the ephemeral cart's own line write; its typed
-    // `line_added` audit row is recorded by the public caller (`addItem`,
-    // `addItems`) through `#recordLineAdded` once the write has succeeded.
+    for (let attempt = 0; attempt < LINE_WRITE_ATTEMPTS; attempt += 1) {
+      const plan = await this.#planLine(cart, actor, input, resolved, separate);
+      try {
+        await this.commandBus.run(
+          makeCartLineAddedCommand({
+            cartId: cart.id,
+            plan,
+            ...(actor.customer ? { customerAccountId: actor.customer.customerAccountId } : {}),
+            history: {
+              ...this.#historyActor(actor),
+              metadata: {
+                productId: input.productId,
+                ...(input.variantId ? { variantId: input.variantId } : {}),
+                quantity: input.quantity,
+              },
+            },
+          }),
+        );
+        return;
+      } catch (err) {
+        if (!(err instanceof StaleCartLinePlan)) throw err;
+      }
+    }
+    throw lineWriteConflict();
+  }
+
+  /**
+   * What adding one resolved line does to the basket as it is now, read on a
+   * manager of its own so a plan made again sees what another request wrote:
+   * bump the line matching `(product, variant, unit)` or create one behind the
+   * line cap and the quote-only refusal, priced through `price_lists`.
+   * `separate` (a `keepRepeatedLines` batch) always creates a line, at the
+   * creation time given. Writes nothing.
+   */
+  async #planLine(
+    cart: Cart,
+    actor: CartActor,
+    input: CartLineInput,
+    resolved: ResolvedCartLine,
+    separate?: { createdAt: Date },
+  ): Promise<CartLineAddPlan> {
+    const em = this.emFactory();
     const { product, packagingUnit, packagingUnitName, effectiveQuantity } = resolved;
     // If the same product+variant+packaging-unit is already in the cart, bump
     // quantity. A packaging-unit line and a single-piece line of the same
@@ -919,10 +964,12 @@ export class CartService {
       pricingOrganizationId: payerTermsOf(cart),
     });
     if (existing) {
+      // The quantity the plan is made from, taken before `price_lists` is asked.
+      const fromQuantity = existing.quantity;
       // The merged line is a line of a new quantity, so it takes the price for
       // that quantity — a quantity-tier bracket the old quantity reached does
       // not carry over, and an agreed price holds only at the agreed quantity.
-      const quantity = existing.quantity + effectiveQuantity;
+      const quantity = fromQuantity + effectiveQuantity;
       refuseLineQuantityPastBound(quantity);
       const price = await this.#orderablePriceOrRefuse(pricingCtx, {
         product,
@@ -930,14 +977,7 @@ export class CartService {
         quantity,
         agreed: agreementOf(existing),
       });
-      existing.quantity = quantity;
-      existing.unitPrice = price.unitPrice;
-      existing.currency = price.currency;
-      existing.priceSource = price.priceSource;
-      cart.lastActivityAt = new Date();
-      this.#reArmWithin(em, cart, actor);
-      await em.flush();
-      return;
+      return { kind: 'bump', itemId: existing.id, fromQuantity, quantity, price: linePrice(price) };
     }
     // Feature 027 FR-001: enforce the 200-line cap on the 201st distinct
     // (productId, variantId) pair. Foundation duplicate-summation above
@@ -958,48 +998,26 @@ export class CartService {
       variantId: input.variantId ?? null,
       quantity: effectiveQuantity,
     });
-    const item = em.create(CartItem, {
-      cartId: cart.id,
-      productId: product.id,
-      ...(input.variantId ? { variantId: input.variantId } : {}),
-      ...(packagingUnit
-        ? {
-            packagingUnitId: packagingUnit.id,
-            packagingUnitName: packagingUnitName ?? packagingUnit.name,
-            packagingUnitBaseQuantity: packagingUnit.baseQuantity,
-          }
-        : {}),
-      quantity: effectiveQuantity,
-      unitPrice: price.unitPrice,
-      currency: price.currency,
-      // Feature 160 (FR-030) — the tier that priced the line, written with it.
-      priceSource: price.priceSource,
-      ...(separate ? { createdAt: separate.createdAt } : {}),
-    });
-    em.persist(item);
-    cart.lastActivityAt = new Date();
-    this.#reArmWithin(em, cart, actor);
-    await em.flush();
-  }
-
-  /** The typed `line_added` audit row of one added line, when auditing is wired. */
-  async #recordLineAdded(
-    cart: Cart,
-    actor: CartActor,
-    input: CartLineInput,
-  ): Promise<void> {
-    if (!this.auditService) return;
-    await this.auditService.record({
-      cartId: cart.id,
-      actorType: actor.customer ? 'customer' : 'system',
-      ...(actor.customer ? { actorId: actor.customer.customerAccountId } : {}),
-      action: 'line_added',
-      metadata: {
-        productId: input.productId,
-        ...(input.variantId ? { variantId: input.variantId } : {}),
-        quantity: input.quantity,
+    return {
+      kind: 'create',
+      separate: separate !== undefined,
+      lineCap: CART_MAX_LINES,
+      fields: {
+        productId: product.id,
+        variantId: input.variantId ?? null,
+        packagingUnitId: packagingUnit?.id ?? null,
+        ...(packagingUnit
+          ? {
+              packagingUnitName: packagingUnitName ?? packagingUnit.name,
+              packagingUnitBaseQuantity: packagingUnit.baseQuantity,
+            }
+          : {}),
+        quantity: effectiveQuantity,
+        ...(separate ? { createdAt: separate.createdAt } : {}),
       },
-    });
+      // Feature 160 (FR-030) — the tier that priced the line, written with it.
+      price: linePrice(price),
+    };
   }
 
   /**
@@ -1013,6 +1031,8 @@ export class CartService {
   async #resolveLine(
     actor: CartActor,
     input: CartLineInput,
+    /** Spec 202 FR-091 — `addItems`' `admitRuleExcluded`; never set by the single add. */
+    judge: { admitRuleExcluded?: true } = {},
   ): Promise<ResolvedCartLine> {
     // Issue #86 — a refusal of its own, not `VALIDATION_FAILED`: the envelope
     // never replaces that code's message, so the sentence below was answered in
@@ -1058,6 +1078,7 @@ export class CartService {
       channelId,
       languageCode: scopeLanguage,
       audience: cartAudience(actor),
+      ...(judge.admitRuleExcluded ? { admitRuleExcluded: true as const } : {}),
     });
     if (!available.has(product.id)) throw notFound();
 
@@ -1153,6 +1174,36 @@ export class CartService {
     );
   }
 
+  /**
+   * The caller's cart line `itemId` — the one lookup every route addressing a
+   * line by its id goes through (`updateItem`, `removeItem`, saving a line to a
+   * shopping list), so they all accept the same lines: a line of the caller's
+   * basket on the request's basket channel. Any other id, a malformed one
+   * included, answers `404 NOT_FOUND` "Cart item not found.".
+   */
+  async getCallerLine(actor: CartActor, itemId: string): Promise<CartItem> {
+    return (await this.#callerLine(this.emFactory(), actor, itemId)).item;
+  }
+
+  async #callerLine(
+    em: EntityManager,
+    actor: CartActor,
+    itemId: string,
+  ): Promise<{ item: CartItem; cart: Cart }> {
+    if (!isUuidShape(itemId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
+    const item = await em.findOne(CartItem, { id: itemId });
+    if (!item) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
+    const cart = this.#callerCartOfLine(await em.findOne(Cart, { id: item.cartId }), actor);
+    return { item, cart };
+  }
+
+  /**
+   * A line set to `quantity`, or removed at 0, as the `cart.line_qty_changed` /
+   * `cart.line_removed` Command (issue #2474). The minimums and the price for
+   * the new quantity are asked before the Command opens; the Command re-reads
+   * the line under a lock, and a line another request changed in between is
+   * planned again, at most {@link LINE_WRITE_ATTEMPTS} times.
+   */
   async updateItem(
     actor: CartActor,
     itemId: string,
@@ -1160,13 +1211,46 @@ export class CartService {
     /** The request's language, which a minimum refusal names the product in (feature 155). */
     options: { language?: string } = {},
   ): Promise<{ cart: Cart; items: CartItem[] }> {
+    for (let attempt = 0; attempt < LINE_WRITE_ATTEMPTS; attempt += 1) {
+      const plan = await this.#planQuantity(actor, itemId, quantity, options);
+      try {
+        await this.commandBus.run(
+          makeCartLineQuantityCommand({
+            cartId: plan.cart.id,
+            itemId,
+            fromQuantity: plan.fromQuantity,
+            quantity,
+            price: plan.price,
+            ...(actor.customer ? { customerAccountId: actor.customer.customerAccountId } : {}),
+            history: this.#historyActor(actor),
+          }),
+        );
+      } catch (err) {
+        if (err instanceof StaleCartLinePlan) continue;
+        throw err;
+      }
+      await this.#invalidateRecomputeCache(plan.cart.id);
+      return this.#readBack(plan.cart.id);
+    }
+    throw lineWriteConflict();
+  }
+
+  /**
+   * `updateItem`'s plan, on a manager of its own: the caller's line as it is
+   * now, the minimums judged on the new quantity, and the price for it.
+   * Writes nothing.
+   */
+  async #planQuantity(
+    actor: CartActor,
+    itemId: string,
+    quantity: number,
+    options: { language?: string },
+  ): Promise<{ cart: Cart; fromQuantity: number; price: CartLinePrice | null }> {
     const em = this.emFactory();
-    if (!isUuidShape(itemId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-    const item = await em.findOne(CartItem, { id: itemId });
-    if (!item) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-    const cart = await em.findOne(Cart, { id: item.cartId });
-    if (!cart) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart not found.');
-    this.#assertOwnership(cart, actor);
+    const { item, cart } = await this.#callerLine(em, actor, itemId);
+    // The quantity the plan is made from, taken before `catalog` and
+    // `price_lists` are asked.
+    const fromQuantity = item.quantity;
 
     // Feature 155 — an edit to 0 removes the line and is never refused (FR-007).
     // Any other quantity is judged like an add, on the line's new quantity; a
@@ -1185,94 +1269,48 @@ export class CartService {
       });
     }
 
-    const oldQuantity = item.quantity;
-    if (quantity <= 0) {
-      em.remove(item);
-    } else if (quantity !== oldQuantity) {
-      // A new quantity takes the price for that quantity: a quantity-tier
-      // bracket the old quantity reached does not carry over, and an agreed
-      // price holds only at the agreed quantity.
-      const product = await this.catalogProducts.findById(item.productId);
-      if (!product) {
-        throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
-      }
-      const pricingCtx = await this.#linePricing.contextFor(em, {
-        organizationId: actor.customer?.organizationId ?? cart.organizationId ?? null,
-        signedIn: actor.customer !== undefined,
-        salesChannelId: this.#basketChannelOf(actor),
-        customerAccountId: actor.customer?.customerAccountId ?? cart.customerAccountId ?? null,
-        pricingOrganizationId: payerTermsOf(cart),
-      });
-      const price = await this.#orderablePriceOrRefuse(pricingCtx, {
-        product,
-        variantId: item.variantId ?? null,
-        quantity,
-        agreed: agreementOf(item),
-      });
-      item.quantity = quantity;
-      item.unitPrice = price.unitPrice;
-      item.currency = price.currency;
-      item.priceSource = price.priceSource;
+    if (quantity <= 0 || quantity === fromQuantity) {
+      return { cart, fromQuantity, price: null };
     }
-    cart.lastActivityAt = new Date();
-    // A quantity set to what it already was changes nothing to approve.
-    if (quantity !== oldQuantity) this.#reArmWithin(em, cart, actor);
-    await em.flush();
-    if (quantity <= 0) await this.#forgetSourceWhenEmptied(em, cart);
-    if (this.auditService) {
-      await this.auditService.record({
-        cartId: cart.id,
-        actorType: actor.customer ? 'customer' : 'system',
-        ...(actor.customer ? { actorId: actor.customer.customerAccountId } : {}),
-        action: quantity <= 0 ? 'line_removed' : 'line_qty_changed',
-        metadata: {
-          productId: item.productId,
-          ...(item.variantId ? { variantId: item.variantId } : {}),
-          oldQuantity,
-          newQuantity: quantity,
-        },
-      });
+    // A new quantity takes the price for that quantity: a quantity-tier
+    // bracket the old quantity reached does not carry over, and an agreed
+    // price holds only at the agreed quantity.
+    const product = await this.catalogProducts.findById(item.productId);
+    if (!product) {
+      throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
     }
-    await this.#invalidateRecomputeCache(cart.id);
-    const items = await em.find(CartItem, { cartId: cart.id });
-    return { cart, items };
+    const pricingCtx = await this.#linePricing.contextFor(em, {
+      organizationId: actor.customer?.organizationId ?? cart.organizationId ?? null,
+      signedIn: actor.customer !== undefined,
+      salesChannelId: this.#basketChannelOf(actor),
+      customerAccountId: actor.customer?.customerAccountId ?? cart.customerAccountId ?? null,
+      pricingOrganizationId: payerTermsOf(cart),
+    });
+    const price = await this.#orderablePriceOrRefuse(pricingCtx, {
+      product,
+      variantId: item.variantId ?? null,
+      quantity,
+      agreed: agreementOf(item),
+    });
+    return { cart, fromQuantity, price: linePrice(price) };
   }
 
+  /** A line taken out of the caller's basket, as the `cart.line_removed` Command (issue #2474). */
   async removeItem(
     actor: CartActor,
     itemId: string,
   ): Promise<{ cart: Cart; items: CartItem[] }> {
-    const em = this.emFactory();
-    if (!isUuidShape(itemId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-    const item = await em.findOne(CartItem, { id: itemId });
-    if (!item) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-    const cart = await em.findOne(Cart, { id: item.cartId });
-    if (!cart) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart not found.');
-    this.#assertOwnership(cart, actor);
-    const removedProductId = item.productId;
-    const removedVariantId = item.variantId ?? null;
-    const removedQuantity = item.quantity;
-    em.remove(item);
-    cart.lastActivityAt = new Date();
-    this.#reArmWithin(em, cart, actor);
-    await em.flush();
-    await this.#forgetSourceWhenEmptied(em, cart);
-    if (this.auditService) {
-      await this.auditService.record({
+    const { cart } = await this.#callerLine(this.emFactory(), actor, itemId);
+    await this.commandBus.run(
+      makeCartLineRemovedCommand({
         cartId: cart.id,
-        actorType: actor.customer ? 'customer' : 'system',
-        ...(actor.customer ? { actorId: actor.customer.customerAccountId } : {}),
-        action: 'line_removed',
-        metadata: {
-          productId: removedProductId,
-          ...(removedVariantId ? { variantId: removedVariantId } : {}),
-          quantity: removedQuantity,
-        },
-      });
-    }
+        itemId,
+        ...(actor.customer ? { customerAccountId: actor.customer.customerAccountId } : {}),
+        history: this.#historyActor(actor),
+      }),
+    );
     await this.#invalidateRecomputeCache(cart.id);
-    const items = await em.find(CartItem, { cartId: cart.id });
-    return { cart, items };
+    return this.#readBack(cart.id);
   }
 
   /**
@@ -1350,6 +1388,34 @@ export class CartService {
     anonymousToken: string,
     ctx: CustomerContext,
   ): Promise<CartMergeOutcome> {
+    // Issue #2474 — the merge is planned, its lines repriced through
+    // `price_lists`, before its Command opens; the Command locks both baskets
+    // and writes only when their lines are still the planned ones. Otherwise it
+    // is planned again from what is there now.
+    for (let attempt = 0; attempt < LINE_WRITE_ATTEMPTS; attempt += 1) {
+      const planned = await this.#planMerge(anonymousToken, ctx);
+      if (planned.command === null) return planned.outcome;
+      try {
+        await this.commandBus.run(planned.command);
+      } catch (err) {
+        if (err instanceof StaleCartLinePlan) continue;
+        throw err;
+      }
+      return planned.outcome;
+    }
+    throw lineWriteConflict();
+  }
+
+  /**
+   * `mergeAnonymousIntoCustomer`'s plan, on a manager of its own: the outcome,
+   * and the Command that writes it — `null` for the two outcomes that write
+   * nothing (`noop_no_anon`, `skipped_permission`). The guest lines are
+   * repriced here, on copies: nothing this manager holds is written.
+   */
+  async #planMerge(
+    anonymousToken: string,
+    ctx: CustomerContext,
+  ): Promise<{ outcome: CartMergeOutcome; command: ReturnType<typeof makeCartMergedFromAnonCommand> | null }> {
     const em = this.emFactory();
     // Look up the source first so the noop_no_anon branch can skip the
     // destination-cart creation. Per the spec, the diagnostic still
@@ -1363,20 +1429,26 @@ export class CartService {
     if (!anon) {
       const destForNoop = await this.#getOrCreateForCustomerOn(em, ctx);
       return {
-        outcome: 'noop_no_anon',
-        movedLineCount: 0,
-        summedLineCount: 0,
-        destinationCartId: destForNoop.id,
+        outcome: {
+          outcome: 'noop_no_anon',
+          movedLineCount: 0,
+          summedLineCount: 0,
+          destinationCartId: destForNoop.id,
+        },
+        command: null,
       };
     }
 
     if (!(await this.#mayCreateCarts(ctx))) {
       const destForSkip = await this.#getOrCreateForCustomerOn(em, ctx);
       return {
-        outcome: 'skipped_permission',
-        movedLineCount: 0,
-        summedLineCount: 0,
-        destinationCartId: destForSkip.id,
+        outcome: {
+          outcome: 'skipped_permission',
+          movedLineCount: 0,
+          summedLineCount: 0,
+          destinationCartId: destForSkip.id,
+        },
+        command: null,
       };
     }
 
@@ -1390,83 +1462,80 @@ export class CartService {
     });
     const customerCart = preExistingDest ?? (await this.#getOrCreateForCustomerOn(em, ctx));
 
-    let movedLineCount = 0;
-    let summedLineCount = 0;
-    const repriced: CartItem[] = [];
     const anonItems = await em.find(CartItem, { cartId: anon.id });
+    const destinationItems = await em.find(CartItem, { cartId: customerCart.id });
+    // Copies, priced below and handed to the Command: the merge writes nothing
+    // on this manager.
+    const priced = new Map<string, CartItem>();
+    const copyOf = (item: CartItem, changes: Partial<CartItem>): CartItem => {
+      const copy = { ...item, ...changes } as CartItem;
+      priced.set(copy.id, copy);
+      return copy;
+    };
+    const lines: Array<{ kind: 'move' | 'sum'; item: CartItem; into?: CartItem }> = [];
     for (const item of anonItems) {
-      const existing = await em.findOne(CartItem, {
-        cartId: customerCart.id,
-        productId: item.productId,
-        variantId: item.variantId ?? null,
-      });
-      if (existing) {
+      const equal = destinationItems.find(
+        (line) => line.productId === item.productId && (line.variantId ?? null) === (item.variantId ?? null),
+      );
+      if (equal) {
         // Issue #351 (architect ruling R3) — the one clamp: two lines each within
         // the bound can sum past it, and there is no request to refuse here —
         // failing the sign-in over it would be worse. The summed line is repriced
         // below at the quantity it holds.
-        existing.quantity = Math.min(existing.quantity + item.quantity, LINE_QUANTITY_MAX);
-        summedLineCount += 1;
-        repriced.push(existing);
+        const into = priced.get(equal.id) ?? copyOf(equal, {});
+        into.quantity = Math.min(into.quantity + item.quantity, LINE_QUANTITY_MAX);
+        lines.push({ kind: 'sum', item, into });
       } else {
-        item.cartId = customerCart.id;
-        movedLineCount += 1;
-        repriced.push(item);
+        lines.push({ kind: 'move', item, into: copyOf(item, { cartId: customerCart.id }) });
       }
     }
     // A summed line has a new quantity, and a moved line was priced for an
     // anonymous shopper: both take the price this customer may order them at.
     // A line that has none keeps what it holds — the login must not fail over
     // it — and order placement refuses it until the buyer reviews the cart.
-    await this.repriceLinesForCustomer(em, ctx, repriced);
+    await this.repriceLinesForCustomer(em, ctx, [...priced.values()]);
 
-    // Merge complete — mark the source anonymous cart as `completed` even
-    // when the merge was a noop_empty (it never produced anything down-
-    // stream, but leaving it `active` would let the abandonment sweep
-    // pick it up later, and leaving the token live would let a second
-    // login try to re-merge an already-consumed source). Treating it as
-    // `abandoned` would falsely flag it for the abandonment-notification
-    // sweep. See feature 027 §R10.
-    anon.status = 'completed';
-    anon.anonymousCartToken = null;
-
-    const isNoopEmpty = movedLineCount + summedLineCount === 0;
+    const movedLineCount = lines.filter((line) => line.kind === 'move').length;
+    const summedLineCount = lines.length - movedLineCount;
+    const isNoopEmpty = lines.length === 0;
     const outcome: CartMergeOutcome['outcome'] = isNoopEmpty
       ? 'noop_empty'
       : preExistingDest
         ? 'merged'
         : 'adopted';
 
-    // The merged lines change what the destination basket holds: an approved
-    // basket goes back to its approver and a submitted one to its buyer, as a
-    // line added by hand sends it, in the flush below that writes the lines.
-    if (!isNoopEmpty) this.#reArmWithin(em, customerCart, { customer: ctx });
-
-    // Audit only on observable state-changes on the destination cart
-    // (R-08). noop_empty and noop_no_anon are not destination-state
-    // changes and are observable in the application log instead.
-    if ((outcome === 'adopted' || outcome === 'merged') && this.auditService) {
-      const sourceAnonTokenHash = createHash('sha256').update(anonymousToken).digest('hex');
-      await this.auditService.record({
-        cartId: customerCart.id,
-        actorType: 'system',
-        action: 'cart_merged_from_anon',
-        metadata: {
-          sourceAnonTokenHash,
-          outcome,
-          movedLineCount,
-          summedLineCount,
-        },
-      });
-    }
-
-    await em.flush();
-
-    return {
-      outcome,
-      movedLineCount,
-      summedLineCount,
+    const plans: CartMergeLinePlan[] = lines.map(({ kind, item, into }) =>
+      kind === 'sum'
+        ? {
+            kind,
+            itemId: item.id,
+            quantity: item.quantity,
+            intoItemId: into!.id,
+            intoQuantity: into!.quantity,
+            price: storedPrice(into!),
+          }
+        : { kind, itemId: item.id, quantity: item.quantity, price: storedPrice(into!) },
+    );
+    // Recorded only on observable state-changes on the destination cart
+    // (R-08): noop_empty closes the guest basket with no entry.
+    const command = makeCartMergedFromAnonCommand({
+      anonCartId: anon.id,
+      anonToken: anonymousToken,
       destinationCartId: customerCart.id,
+      customerAccountId: ctx.customerAccountId,
+      lines: plans,
+      destinationLines: destinationItems.map((line) => ({ id: line.id, quantity: line.quantity })),
+      outcome,
+      metadata: {
+        sourceAnonTokenHash: createHash('sha256').update(anonymousToken).digest('hex'),
+        outcome,
+        movedLineCount,
+        summedLineCount,
+      },
+    });
+    return {
+      outcome: { outcome, movedLineCount, summedLineCount, destinationCartId: customerCart.id },
+      command,
     };
   }
 
@@ -1556,15 +1625,17 @@ export class CartService {
   /**
    * The line's basket is the caller's **and** the one of the channel the caller
    * is on: a customer's basket of another store is not this store's basket, so
-   * a line of it is answered like any line the caller does not hold.
+   * a line of it is answered like any line the caller does not hold — the same
+   * `404 NOT_FOUND` and sentence as a line id that names no line.
    */
-  #assertOwnership(cart: Cart, actor: CartActor): void {
+  #callerCartOfLine(cart: Cart | null, actor: CartActor): Cart {
     const owned =
-      (actor.customer !== undefined &&
+      cart !== null &&
+      ((actor.customer !== undefined &&
         cart.customerAccountId === actor.customer.customerAccountId) ||
-      (actor.anonymousToken !== undefined && cart.anonymousCartToken === actor.anonymousToken);
-    if (owned && cart.salesChannelId === this.#basketChannelOf(actor)) return;
-    throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart not found.');
+        (actor.anonymousToken !== undefined && cart.anonymousCartToken === actor.anonymousToken));
+    if (owned && cart.salesChannelId === this.#basketChannelOf(actor)) return cart;
+    throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
   }
 }
 
@@ -1639,6 +1710,16 @@ function restoredLineInput(line: CartItem): CartBatchLineInput {
     ...(line.variantId ? { variantId: line.variantId } : {}),
     ...(unit !== null ? { packagingUnitId: line.packagingUnitId!, quantity: Math.max(1, Math.round(line.quantity / unit)) } : { quantity: line.quantity }),
   };
+}
+
+/** The price a line holds, as a line write stores it (issue #2474). */
+function storedPrice(line: CartItem): CartLinePrice {
+  return { unitPrice: line.unitPrice, currency: line.currency, priceSource: line.priceSource ?? null };
+}
+
+/** The stored half of a price answer: what a line is written at (issue #2474). */
+function linePrice(answer: Extract<CartLinePriceAnswer, { ok: true }>): CartLinePrice {
+  return { unitPrice: answer.unitPrice, currency: answer.currency, priceSource: answer.priceSource };
 }
 
 /**

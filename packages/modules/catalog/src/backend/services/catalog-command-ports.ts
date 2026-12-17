@@ -1,14 +1,14 @@
 import {
-  ERROR_CODES,
   type AggregateCommandOptions,
   type CatalogAttributeCommandPort,
   type CatalogProductCommandPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { HttpError } from '@endora-commerce/platform/http';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import { assertCallerSource, type CallerOptions } from '../commands/caller-options.js';
+import { assertExpectedVersionShape } from '../commands/expected-version.js';
 import type { CatalogAdminService } from './catalog-admin.service.js';
+import { SYSTEM_PRODUCT_SCOPE } from './admin-product-visibility.js';
 import { toCatalogProductRecord, toCatalogProductVariantRecord } from './catalog-product-read.service.js';
 import { assertIntegrationCells, runScopedImport, type ScopedImportDeps } from './scoped-values-import.js';
 
@@ -142,7 +142,8 @@ export function createCatalogAttributeCommandPort(deps: {
     },
     async delete(idOrKey, options = {}) {
       const caller = callerOf(options);
-      await deps.admin().deleteAttribute(idOrKey, caller);
+      // A server-side caller has no narrowed product scope: the refusal keeps its count.
+      await deps.admin().deleteAttribute(SYSTEM_PRODUCT_SCOPE, idOrKey, caller);
     },
     async addOption(attributeIdOrKey, input, options = {}) {
       const caller = callerOf(options);
@@ -154,7 +155,8 @@ export function createCatalogAttributeCommandPort(deps: {
     },
     async deleteOption(optionId, options = {}) {
       const caller = callerOf(options);
-      await deps.admin().removeAttributeOption(optionId, caller);
+      // A server-side caller has no narrowed product scope: the refusal keeps its count.
+      await deps.admin().removeAttributeOption(SYSTEM_PRODUCT_SCOPE, optionId, caller);
     },
   };
 }
@@ -174,14 +176,8 @@ function callerOf(options: AggregateCommandOptions): CallerOptions {
  * `422 VALIDATION_FAILED` before anything is read.
  */
 function versionTokenOf(options: AggregateCommandOptions): string | undefined {
-  const { expectedVersion } = options;
-  if (expectedVersion === undefined) return undefined;
-  if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
-    throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'expectedVersion must be a non-negative integer.', [
-      { path: 'expectedVersion', issue: 'invalid_type' },
-    ]);
-  }
-  return String(expectedVersion);
+  assertExpectedVersionShape(options);
+  return options.expectedVersion === undefined ? undefined : String(options.expectedVersion);
 }
 
 /**

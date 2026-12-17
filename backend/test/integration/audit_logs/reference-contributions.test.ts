@@ -86,6 +86,10 @@ describe('audit reference registry — contributions on a composed platform', ()
       'customer_accounts',
       'inventory',
       'price_lists',
+      // One resolver per reference type (`AuditReferenceResolver`): `visibility_category` and
+      // `catalogue_price_designation`, the two audit object types this module writes.
+      'product_visibility_rules',
+      'product_visibility_rules',
       'projects',
       'tasks',
     ]);

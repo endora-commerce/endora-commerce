@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import type { CustomFieldFilter, TaskPriorityConfig, TaskStatusConfig } from '@endora-commerce/contracts';
-import { Button, Input, Label, MultiSelect, Select } from '@endora-commerce/admin-kit/ui';
+import { Button, DateInput, type Input, Label, MultiSelect, Select } from '@endora-commerce/admin-kit/ui';
 import {
   CustomFieldListFilters,
   FilterChip,
@@ -188,26 +188,24 @@ export function TaskFilters(props: TaskFiltersProps): ReactNode {
               <span id={id('due-label')} className="text-sm text-muted-foreground">
                 {t('filter.due')}
               </span>
-              <Input
+              <DateInput
                 id={id('due-from')}
-                type="date"
                 aria-label={t('filter.dueFrom')}
                 className="w-auto"
                 value={params.get('dueFrom') ?? ''}
                 max={params.get('dueTo') ?? undefined}
-                onChange={(event): void => set('dueFrom', event.target.value || null)}
+                onChange={(picked): void => set('dueFrom', picked || null)}
               />
               <span aria-hidden="true" className="text-muted-foreground">
                 –
               </span>
-              <Input
+              <DateInput
                 id={id('due-to')}
-                type="date"
                 aria-label={t('filter.dueTo')}
                 className="w-auto"
                 value={params.get('dueTo') ?? ''}
                 min={params.get('dueFrom') ?? undefined}
-                onChange={(event): void => set('dueTo', event.target.value || null)}
+                onChange={(picked): void => set('dueTo', picked || null)}
               />
             </div>
             <FilterChip

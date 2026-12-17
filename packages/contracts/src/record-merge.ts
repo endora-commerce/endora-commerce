@@ -326,9 +326,31 @@ export interface MergeParticipantPreview {
   readonly warnings: readonly RecordMergeNotice[];
   /** A refusal stops the start (FR-026, R-20). */
   readonly refusals: readonly (RecordMergeNotice & { readonly retryable: boolean })[];
+  /**
+   * Issue #2071 — `counts` (and `deletedCounts`) were narrowed to what the
+   * preview's {@link MergePreviewInput.viewer} may see. Absent means they are
+   * totals. Set it whenever the viewer's reach narrows, whether or not
+   * anything was left out.
+   */
+  readonly narrowed?: true;
 }
 
-export type MergePreviewInput = Omit<MergeStepInput, 'batchSize' | 'mergeId'> & { readonly mergeId?: string };
+/** Issue #2071 — the administrator a preview or a merge record is answered for. */
+export interface MergeViewer {
+  readonly adminUserId: string;
+}
+
+export type MergePreviewInput = Omit<MergeStepInput, 'batchSize' | 'mergeId'> & {
+  readonly mergeId?: string;
+  /**
+   * Issue #2071 — the administrator the preview is shown to. Absent means
+   * totals: the system's preview, the runner's re-count and every port caller
+   * read without one. A participant may narrow `counts` and `deletedCounts`
+   * to what the viewer sees (and say so with `narrowed`); it never narrows
+   * its refusals, conflicts or warnings, which hold for the whole merge.
+   */
+  readonly viewer?: MergeViewer;
+};
 
 /**
  * One module's part of a merge. It runs inside its owner and uses only its
@@ -345,6 +367,14 @@ export interface MergeParticipant<H extends RecordMergeHostType = RecordMergeHos
   readonly host: H;
   preview(input: MergePreviewInput): Promise<MergeParticipantPreview>;
   applyBatch(input: MergeStepInput): Promise<{ readonly moved: number }>;
+  /**
+   * Issue #2071 — optional: are this participant's counts narrowed for
+   * `viewer`? When it answers `true`, a merge record answered to that viewer
+   * names this participant's step without its `movedCount` and with
+   * `narrowed: true`; the stored record keeps the count. It reads the
+   * viewer's reach, not the merge. Absent means never narrowed.
+   */
+  countsNarrowedFor?(viewer: MergeViewer): Promise<boolean>;
 }
 
 /** A field the host offers for choice. Values are for the preview's screen only, never audited. */
@@ -419,6 +449,8 @@ export const recordMergePreviewSchema = z.object({
       phase: z.string(),
       counts: z.record(z.string(), z.number().int().nonnegative()),
       deletedCounts: z.record(z.string(), z.number().int().nonnegative()).optional(),
+      /** Issue #2071 — the counts are narrowed to what the requesting administrator sees. Absent: totals. */
+      narrowed: z.literal(true).optional(),
       conflicts: z.array(noticeSchema.extend({ resolution: z.string() })),
       warnings: z.array(noticeSchema),
     }),
@@ -463,6 +495,25 @@ export const recordMergeRecordSchema = z.object({
   steps: z.array(recordMergeStepSchema),
 });
 export type RecordMergeRecord = z.infer<typeof recordMergeRecordSchema>;
+
+/**
+ * Issue #2071 — a step as an admin route answers it to the requesting
+ * administrator. When the step's participant narrows its counts for that
+ * administrator (`MergeParticipant.countsNarrowedFor`), the step is named,
+ * not counted: `movedCount` is absent and `narrowed` is `true`. Otherwise it
+ * is the stored step. The stored record, and every port, keep the count.
+ */
+export const recordMergeStepViewSchema = recordMergeStepSchema.extend({
+  movedCount: z.number().int().nonnegative().optional(),
+  narrowed: z.literal(true).optional(),
+});
+export type RecordMergeStepView = z.infer<typeof recordMergeStepViewSchema>;
+
+/** Issue #2071 — a merge record as an admin route answers it: its steps as {@link recordMergeStepViewSchema}. */
+export const recordMergeRecordViewSchema = recordMergeRecordSchema.extend({
+  steps: z.array(recordMergeStepViewSchema),
+});
+export type RecordMergeRecordView = z.infer<typeof recordMergeRecordViewSchema>;
 
 // --- the population rule and the coverage analysis (R-9) -----------------------
 

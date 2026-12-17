@@ -32,8 +32,8 @@ import {
 } from '@endora-commerce/contracts';
 import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext, type Command, type CommandBus } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { orgConstraintFor, orgScopeSql, reachesNoOrganization, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { searchBranches } from './branch-search.js';
@@ -48,6 +48,7 @@ import {
   makeCancelQuoteRequestCommand,
   makeCreateOnBehalfCommand,
   makeModifyQuoteRequestCommand,
+  makePrepareCustomerBasketCommand,
   onBehalfChannelId,
   type QuoteRequestAdminCommandDeps,
   type QuoteRequestOperator,
@@ -65,6 +66,7 @@ import type { RfqNotificationService } from './rfq-notification-service.js';
 import { adminCanSeeOrganization, adminOrganizationReach } from './admin-org-visibility.js';
 import { listTotal } from './summarize.js';
 import { quoteRequestAmount } from './quote-amount.js';
+import type { QuoteLineVisibility } from './admin-product-visibility.js';
 import { normaliseShareValidityDays } from './operator-quote-sharing.js';
 import { makeShareQuoteRequestCommand } from '../commands/share-command.js';
 import { makeChangeQuoteRequestPartiesCommand } from '../commands/party-commands.js';
@@ -80,7 +82,6 @@ import {
   type HistoryRevisionInput,
 } from './history/history-projection.js';
 import { deliveriesByEvent, type HistoryDeliveryInput } from './history/history-deliveries.js';
-import { prepareBasketAuditState } from './quote-request-audit-state.js';
 import { isBranchMember } from '../commands/party-commands.js';
 
 /**
@@ -151,6 +152,15 @@ export interface AdminListFilter {
   pageSize?: number;
 }
 
+/**
+ * `POST /api/v1/admin/quote-requests` — the quote created, and the warnings of
+ * feature 163 (FR-018) about its lines, both built inside the create (#2390).
+ */
+export interface AdminCreateAnswer {
+  quote: RfqDto;
+  warnings: AdminQuoteRequestWarning[];
+}
+
 /** One page of the admin list and how many requests its filters match (issue #317). */
 export interface AdminListPage {
   rows: QuoteRequestSummary[];
@@ -201,11 +211,6 @@ export interface RfqAdminServiceDeps {
    */
   commandBus: Pick<CommandBus, 'run'>;
   /**
-   * Feature 054 — audits the one write still hand-audited here,
-   * `quote_request.prepare_customer_basket`, co-transactionally when provided.
-   */
-  auditLog?: AuditPort;
-  /**
    * `specs/192-quote-request-draft-share/` (R-12) — the
    * `quote_requests.default_validity_days` setting; absent = `0`, no deadline.
    */
@@ -245,6 +250,17 @@ export interface RfqAdminServiceDeps {
    */
   assigneeEligibility: AssigneeEligibility;
   /**
+   * Spec 202 (T084, research R-23 decision 2) — the operator's lines against their visibility
+   * category, asked by the create and modify Commands (`commandDeps`).
+   */
+  productVisibility: QuoteLineVisibility;
+  /**
+   * Spec 202 — where a failed "no fixed price" read after a committed write is logged, in full.
+   * Required: the write answers unmarked, so the log is the only trace of the failure.
+   * `quoteRequestsModule` falls back to the console when its own `log` is absent.
+   */
+  log: PlatformLogger;
+  /**
    * `specs/199-quote-request-parties/` T020 — the parties a quote may have (payer candidates,
    * contacts), read by the create, the share, the first response and the party-candidates route.
    */
@@ -253,25 +269,6 @@ export interface RfqAdminServiceDeps {
 
 export class RfqAdminService {
   constructor(private readonly deps: RfqAdminServiceDeps) {}
-
-  /** Feature 054 — co-transactional RFQ audit on `em` (actor from context). */
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.deps.auditLog) {
-      recordAuditFromContext(this.deps.auditLog, em, {
-        action,
-        objectType: 'quote_request',
-        objectId,
-        stateBefore,
-        stateAfter,
-      });
-    }
-  }
 
   // -------------------------------------------------------------------------
   // Read paths
@@ -581,11 +578,7 @@ export class RfqAdminService {
   async getById(ctx: AdminContext, rfqId: string): Promise<RfqDto> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForAdmin(em, ctx, rfqId);
-    const dto = await this.deps.rfqService.serializeFull(
-      em,
-      rfq,
-      /* includeFullActorIdentity */ true,
-    );
+    const dto = await this.#adminView(ctx, em, rfq);
     // Enrich with Organization + Customer display fields so the admin detail
     // can render them by name (parity with the Order detail view).
     const [org, customer] = await Promise.all([
@@ -770,7 +763,59 @@ export class RfqAdminService {
 
   /** The admin request's administrator, as the history names the writer. */
   static operatorOf(ctx: AdminContext): QuoteRequestOperator {
-    return { adminUserId: ctx.adminUserId, roleLabel: ctx.roleLabel };
+    return { kind: 'admin', adminUserId: ctx.adminUserId, roleLabel: ctx.roleLabel };
+  }
+
+  /**
+   * The full quote as an admin answer (`serializeFull` with the admin's keys) — the detail, and the
+   * answer of every write that returns the quote. `specs/202-product-visibility-rules/` T085b
+   * (FR-043, M7, OQ-12): each line the shell marks for the requesting administrator gains
+   * `noFixedPrice: true`, read live whatever the line's agreed price; with nothing marked — an
+   * unrestricted administrator, `product_visibility_rules` off — the answer is the serializer's
+   * own, untouched (SC-003). Here a failure of the read is not caught: the detail has written
+   * nothing, so it fails loud. The writes answer through {@link #adminViewAfterWrite}. The customer's
+   * answers never come through here.
+   */
+  async #adminView(ctx: AdminContext, em: EntityManager, rfq: QuoteRequest): Promise<RfqDto> {
+    const dto = await this.deps.rfqService.serializeFull(em, rfq, /* includeFullActorIdentity */ true);
+    return this.#withNoFixedPrice(ctx, dto);
+  }
+
+  /**
+   * {@link #adminView} for a write whose Command has already committed: `dto` is the answer the
+   * Command built before its commit (issue #2390), and the marker is added to it afterwards. The
+   * marker is informational (narrowing decisions fail closed elsewhere, and the write's lines were
+   * admitted before the commit by `assertLinesInCategory`), so a failed read of it must not turn a
+   * saved change into an error — a retried create would make a second quote. The answer is then
+   * the Command's, unmarked, and the whole error is logged.
+   */
+  async #adminViewAfterWrite(ctx: AdminContext, dto: RfqDto, operation: AdminWriteOperation): Promise<RfqDto> {
+    try {
+      return await this.#withNoFixedPrice(ctx, dto);
+    } catch (err) {
+      const operator = RfqAdminService.operatorOf(ctx);
+      this.deps.log.error(
+        { err, quoteRequestId: dto.id, operation, operatorKind: operator.kind, adminUserId: ctx.adminUserId },
+        'quote_requests: the "no fixed price" marker could not be read after a committed write; answered unmarked',
+      );
+      return dto;
+    }
+  }
+
+  async #withNoFixedPrice(ctx: AdminContext, dto: RfqDto): Promise<RfqDto> {
+    // Deliberately live, after a commit too: `checkLines` reads the category as it is now, not as
+    // it was when the line was stored or admitted.
+    const marked = await this.deps.productVisibility.noFixedPriceLines(
+      RfqAdminService.operatorOf(ctx),
+      dto.items.map((item) => ({ productId: item.productId, variantId: item.variantId })),
+    );
+    if (!marked.includes(true)) return dto;
+    return {
+      ...dto,
+      items: dto.items.map((item, index) =>
+        marked[index] === true ? { ...item, noFixedPrice: true as const } : item,
+      ),
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -783,7 +828,9 @@ export class RfqAdminService {
     expectedVersion: number | null,
     note: string | undefined,
   ): Promise<RfqDto> {
-    const rfq = await this.runWrite(
+    return this.#writeAnswered(
+      ctx,
+      'approve',
       makeApproveQuoteRequestCommand(this.deps, {
         quoteRequestId: rfqId,
         operator: RfqAdminService.operatorOf(ctx),
@@ -792,7 +839,6 @@ export class RfqAdminService {
       }),
       { notifies: true },
     );
-    return this.deps.rfqService.serializeFull(this.deps.emFactory(), rfq, true);
   }
 
   // -------------------------------------------------------------------------
@@ -849,15 +895,16 @@ export class RfqAdminService {
       organizationId: rfq.organizationId,
       salesChannelId: rfq.salesChannelId ?? fallbackChannelId,
     };
-    const seeded = await this.deps.rfqService.seedBasketFromApproved(em, rfq, owner);
-    this.#audit(
-      em,
-      'quote_request.prepare_customer_basket',
-      rfq.id,
-      null,
-      prepareBasketAuditState({ ...seeded, customerAccountId: owner.customerAccountId }),
+    // Issue #2474 — the seed and its one audit entry are the Command
+    // `quote_request.prepare_customer_basket`; the basket itself commits in `carts`.
+    const seeded = await this.runWrite(
+      makePrepareCustomerBasketCommand({
+        quoteRequestId: rfq.id,
+        customerAccountId: owner.customerAccountId,
+        seed: (within) => this.deps.rfqService.seedBasketFromApproved(within, rfq, owner),
+      }),
+      { notifies: false },
     );
-    await em.flush();
     return { cartId: seeded.cartId, customerAccountId: owner.customerAccountId, itemCount: seeded.itemCount };
   }
 
@@ -871,7 +918,9 @@ export class RfqAdminService {
     expectedVersion: number | null,
     reason: string | undefined,
   ): Promise<RfqDto> {
-    const rfq = await this.runWrite(
+    return this.#writeAnswered(
+      ctx,
+      'cancel',
       makeCancelQuoteRequestCommand(this.deps, {
         quoteRequestId: rfqId,
         operator: RfqAdminService.operatorOf(ctx),
@@ -880,7 +929,6 @@ export class RfqAdminService {
       }),
       { notifies: true },
     );
-    return this.deps.rfqService.serializeFull(this.deps.emFactory(), rfq, true);
   }
 
   /** `quote_requests.default_validity_days`; `0` when no reader is composed. */
@@ -906,23 +954,28 @@ export class RfqAdminService {
    * `quote_request.share` (research R-4) — its refusals, its write and every
    * present `beforeCommit` hook in one transaction. Delivery of the `prepared`
    * records is kicked once the Command committed, never before.
+   *
+   * The answer is the shared quote as the Command wrote it, built inside the
+   * Command (issue #2390); the Command checked the operator's reach to it.
    */
   async share(ctx: AdminContext, rfqId: string, expectedVersion: number | null): Promise<RfqDto> {
-    await this.runWrite(
-      makeShareQuoteRequestCommand(
-        { quoteRequestId: rfqId, expectedVersion, roleLabel: ctx.roleLabel },
-        {
-          salesRepScope: this.deps.salesRepAssignment,
-          eventService: this.deps.eventService,
-          notificationService: this.deps.notificationService,
-          revisionService: this.deps.revisionService,
-          partyCandidates: this.deps.partyCandidates,
-        },
+    const { answer } = await this.runWrite(
+      answeredInWrite(
+        makeShareQuoteRequestCommand(
+          { quoteRequestId: rfqId, expectedVersion, roleLabel: ctx.roleLabel },
+          {
+            salesRepScope: this.deps.salesRepAssignment,
+            eventService: this.deps.eventService,
+            notificationService: this.deps.notificationService,
+            revisionService: this.deps.revisionService,
+            partyCandidates: this.deps.partyCandidates,
+          },
+        ),
+        (em, { quote }) => this.#answer(em, quote),
       ),
       { notifies: true },
     );
-    const em = this.deps.emFactory();
-    return this.deps.rfqService.serializeFull(em, await this.findVisibleForAdmin(em, ctx, rfqId), true);
+    return this.#adminViewAfterWrite(ctx, answer, 'share');
   }
 
   /**
@@ -936,7 +989,9 @@ export class RfqAdminService {
     expectedVersion: number | null,
     body: AdminChangeQuoteRequestParties,
   ): Promise<RfqDto> {
-    const rfq = await this.runWrite(
+    return this.#writeAnswered(
+      ctx,
+      'changeParties',
       makeChangeQuoteRequestPartiesCommand(this.deps, {
         quoteRequestId: rfqId,
         operator: RfqAdminService.operatorOf(ctx),
@@ -945,7 +1000,6 @@ export class RfqAdminService {
       }),
       { notifies: true },
     );
-    return this.deps.rfqService.serializeFull(this.deps.emFactory(), rfq, true);
   }
 
   // -------------------------------------------------------------------------
@@ -953,7 +1007,9 @@ export class RfqAdminService {
   // -------------------------------------------------------------------------
 
   async assign(ctx: AdminContext, rfqId: string, targetAdminUserId: string): Promise<RfqDto> {
-    const rfq = await this.runWrite(
+    return this.#writeAnswered(
+      ctx,
+      'assign',
       makeAssignQuoteRequestCommand(this.deps, {
         quoteRequestId: rfqId,
         operator: RfqAdminService.operatorOf(ctx),
@@ -963,7 +1019,6 @@ export class RfqAdminService {
       }),
       { notifies: false },
     );
-    return this.deps.rfqService.serializeFull(this.deps.emFactory(), rfq, true);
   }
 
   // -------------------------------------------------------------------------
@@ -976,7 +1031,9 @@ export class RfqAdminService {
     expectedVersion: number | null,
     body: AdminPatchQuoteRequest,
   ): Promise<RfqDto> {
-    const rfq = await this.runWrite(
+    return this.#writeAnswered(
+      ctx,
+      'modify',
       makeModifyQuoteRequestCommand(this.deps, {
         quoteRequestId: rfqId,
         operator: RfqAdminService.operatorOf(ctx),
@@ -985,7 +1042,6 @@ export class RfqAdminService {
       }),
       { notifies: true },
     );
-    return this.deps.rfqService.serializeFull(this.deps.emFactory(), rfq, true);
   }
 
   // -------------------------------------------------------------------------
@@ -1020,23 +1076,54 @@ export class RfqAdminService {
       .map((productId) => ({ productId, code: 'PRODUCT_UNAVAILABLE_IN_SCOPE' as const }));
   }
 
-  async createOnBehalf(
-    ctx: AdminContext,
-    body: AdminCreateQuoteRequest,
-  ): Promise<RfqDto> {
+  /**
+   * The operator's create: the new quote and, feature 163 (FR-018), its lines
+   * not available to the Organization at its channel — both read inside the
+   * Command (issue #2390), so a create that could not answer wrote nothing and
+   * a retry makes one quote request.
+   */
+  async createOnBehalf(ctx: AdminContext, body: AdminCreateQuoteRequest): Promise<AdminCreateAnswer> {
     // `specs/192-quote-request-draft-share/` (FR-005) — the new quote is
     // unshared and records nothing for its customer, so nothing is kicked;
     // `share` kicks the `prepared` delivery.
-    const rfq = await this.runWrite(
-      makeCreateOnBehalfCommand(this.deps, { operator: RfqAdminService.operatorOf(ctx), body }),
+    const { answer } = await this.runWrite(
+      answeredInWrite(
+        makeCreateOnBehalfCommand(this.deps, { operator: RfqAdminService.operatorOf(ctx), body }),
+        async (em, rfq) => ({ quote: await this.#answer(em, rfq), warnings: await this.onBehalfWarnings(body) }),
+      ),
       { notifies: false },
     );
-    return this.deps.rfqService.serializeFull(this.deps.emFactory(), rfq, true);
+    return { ...answer, quote: await this.#adminViewAfterWrite(ctx, answer.quote, 'createOnBehalf') };
   }
 
   // -------------------------------------------------------------------------
   // Helpers
   // -------------------------------------------------------------------------
+
+  /**
+   * Issue #2390 — run an operator's write with its answer built inside it, on
+   * its transactional `em`, before the commit. A write that could not build
+   * its answer rolls back and answers the error; one that committed answers
+   * success. The Command, its audit state, event and hook data are the write's
+   * own ({@link answeredInWrite}).
+   */
+  async #writeAnswered(
+    ctx: AdminContext,
+    operation: AdminWriteOperation,
+    command: Command<QuoteRequest>,
+    options: { notifies: boolean },
+  ): Promise<RfqDto> {
+    const { answer } = await this.runWrite(
+      answeredInWrite(command, (em, rfq) => this.#answer(em, rfq)),
+      options,
+    );
+    return this.#adminViewAfterWrite(ctx, answer, operation);
+  }
+
+  /** The admin answer to an operator's write: the full view of the quote it wrote. */
+  #answer(em: EntityManager, rfq: QuoteRequest): Promise<RfqDto> {
+    return this.deps.rfqService.serializeFull(em, rfq, /* includeFullActorIdentity */ true);
+  }
 
   /** After a commit that recorded deliveries, never before it. */
   private kickNotificationDelivery(): void {
@@ -1062,12 +1149,49 @@ export class RfqAdminService {
   }
 }
 
+/** The operator's writes whose answer carries the "no fixed price" marker. */
+type AdminWriteOperation = 'createOnBehalf' | 'modify' | 'share' | 'approve' | 'cancel' | 'assign' | 'changeParties';
+
+/** What an operator's write answers once committed, beside what it wrote. */
+interface AnsweredWrite<R, A> {
+  readonly written: R;
+  readonly answer: A;
+}
+
+/**
+ * Issue #2390 — `command` with its answer built at the end of its `run`, on
+ * the Command's transactional `em`, so the answer exists before the commit:
+ * a failure to build it rolls the write back rather than answering an error
+ * for a write that was saved. Everything else is `command`'s own — its
+ * action, its `capture`, its audit state (`before`, `after`, `skipAudit`),
+ * and its event, hook data and outbox data, each read from what it wrote.
+ * The `beforeCommit` hooks therefore see the write's own data; a hook that
+ * refuses still rolls back the write, answer included.
+ */
+function answeredInWrite<R, A>(
+  command: Command<R>,
+  answer: (em: EntityManager, written: R) => Promise<A>,
+): Command<AnsweredWrite<R, A>> {
+  const { event, hookData, outboxData, ...own } = command;
+  return {
+    ...own,
+    run: async (ctx) => {
+      const outcome = await command.run(ctx);
+      return { ...outcome, result: { written: outcome.result, answer: await answer(ctx.em, outcome.result) } };
+    },
+    ...(event ? { event: (result: AnsweredWrite<R, A>) => event.call(command, result.written) } : {}),
+    ...(hookData ? { hookData: (result: AnsweredWrite<R, A>) => hookData.call(command, result.written) } : {}),
+    ...(outboxData ? { outboxData: (result: AnsweredWrite<R, A>) => outboxData.call(command, result.written) } : {}),
+  };
+}
+
 function toHistoryRevision(revision: {
   id: string;
   revisionNumber: number;
   previousRevisionId?: string | null;
   headerNoteSnapshot?: string | null;
   itemsSnapshot: HistoryRevisionInput['itemsSnapshot'];
+  separatorsSnapshot?: HistoryRevisionInput['separatorsSnapshot'];
 }): HistoryRevisionInput {
   return {
     id: revision.id,
@@ -1075,6 +1199,8 @@ function toHistoryRevision(revision: {
     previousRevisionId: revision.previousRevisionId ?? null,
     headerNoteSnapshot: revision.headerNoteSnapshot ?? null,
     itemsSnapshot: Array.isArray(revision.itemsSnapshot) ? revision.itemsSnapshot : [],
+    // Spec 208 (F12) — `null` (recorded before separators) stays `null`; `historyDiff` reads it as none.
+    separatorsSnapshot: Array.isArray(revision.separatorsSnapshot) ? revision.separatorsSnapshot : null,
   };
 }
 

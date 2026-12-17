@@ -880,6 +880,29 @@ Adopted by the role editor, the profile, the promotion editor, RFQ Modify and RF
 sales-channel editor, and the task, opportunity, project and project-template forms. Pinned in
 `admin/test/kit/kit-sticky-form-actions.test.tsx`, including an axe pass.
 
+### Counted unsaved changes
+
+Pass `dirtyCount` when the editor knows how many changes are pending (issue #2372):
+
+```tsx
+<StickyFormActions
+  desktop="sticky"
+  dirtyCount={pendingChangeCount}
+  primary={<Button type="submit" disabled={busy} aria-busy={busy}>{t('…save')}</Button>}
+/>
+```
+
+The caller supplies the count; no `SaveSessionProvider` is needed. A positive count shows
+"1 unsaved change" or "3 unsaved changes", pluralised in the operator's language through the
+English and Polish `core` bundles. Zero clears the hint while keeping its polite live region
+mounted, so subsequent changes can be announced.
+
+When supplied, `dirtyCount` takes precedence over `dirty`, including zero. When the count is
+omitted, `dirty` keeps its existing boolean behaviour. Omit both props to render no hint.
+`UnsavedChangesHint` also accepts `dirtyCount` with the same precedence over its required
+`dirty` prop. Counted hints use `form.unsavedChanges.count.*`; the
+`saveSession.action.count.*` keys remain the Save button's action wording.
+
 ## A record's facts — `InlineEdit` and `InlineEditTitle`
 
 Issue #1453 (UX audit 2026-11-17, DS-21; owner decision DEC-05). An operator moving from an
@@ -898,9 +921,9 @@ shown**, with its own *Save* and *Cancel*, sending only itself.
   validate={(draft) => (draft ? null : t('x.required'))}   // optional, before any request
   save={(draft) => update({ startOn: draft || null })}      // reject with Error(sentence) to refuse
   editor={({ id, draft, setDraft, busy, errorId }) => (
-    <Input id={id} type="date" value={draft} disabled={busy}
+    <DateInput id={id} value={draft} disabled={busy}
       aria-invalid={errorId !== undefined} aria-describedby={errorId}
-      onChange={(e) => setDraft(e.target.value)} />
+      onChange={setDraft} />
   )}
 />
 ```
@@ -1377,6 +1400,76 @@ Every admin date is written one way, in the admin UI language — pass `useAppLa
   release. Inside the repository `admin/test/unit/no-browser-locale-dates.test.ts` refuses it, as
   well as `toLocaleDateString` / `toLocaleTimeString` in admin code and any `toLocaleString` call
   not listed there as a number.
+
+### Entering a date — `DateInput`
+
+A date is *entered* in the admin UI language too (#1881). `<input type="date">` draws its
+placeholder and its day / month / year order from the browser's locale — a Polish browser showed
+`dd.mm.rrrr` under English labels — so admin code uses `DateInput` (`./ui`) instead:
+
+```tsx
+<FormField label={t('field.validTo')}>
+  <DateInput value={to} min={from || undefined} onChange={setTo} />
+</FormField>
+```
+
+- **`YYYY-MM-DD` in and out**, `''` for none, as the native control: `onChange(value)` gives `''`
+  while the field is empty, half-typed or not a date, so a call site and its API stay unchanged. A
+  date outside `min` / `max` is given back and marked invalid, as natively.
+- **Shown in the language** — `MM/DD/YYYY` in English, `DD.MM.RRRR` in Polish — from
+  `Intl.DateTimeFormat(language).formatToParts`, with the letters from the `core` bundle; the format
+  is also the field's accessible description.
+- **Typing is read liberally** (`1.2.2026`, `1-2-2026`, `01022026`, a pasted `2026-02-01`) and
+  tidied on blur; ArrowUp / ArrowDown step the day, month or year under the caret, never past a
+  bound, and start an empty field at today.
+- **A date that does not exist (`31.02.2026`) is refused**: on blur or Enter the field shows
+  `FormField`'s kind of error — icon, sentence, polite live region, `aria-invalid` — and carries a
+  custom validity, so a validating form is not submitted; Enter on it never submits.
+- One text field, named like any `Input` (`<label for>`, `FormField`, `aria-label`).
+- **A raw date input is refused.** In admin code, the kit and module admin layers, ESLint's
+  `no-restricted-syntax` refuses `type="date"` on any element (`rawDateInputSelectors()` in the
+  root `eslint.config.js`, held by `admin/test/unit/raw-date-input-lint.test.ts`). `datetime-local`
+  and `time` are not refused — `DateInput` enters a day only. A site that must keep the native
+  control says why on the line above:
+  `// eslint-disable-next-line no-restricted-syntax -- <reason>`.
+
+#### The calendar
+
+A calendar button sits inside the field's end (28 px, above the 24 px target floor) and opens the
+kit's own calendar — no calendar library and no popover dependency (owner ruling on #1881, option
+b). The native picker is not used: it would bring the browser's month names back.
+
+- **Language.** The month heading, the weekday headers (short, with the full name as `abbr`) and
+  every day's name (`dateStyle: 'full'`) come from `Intl.DateTimeFormat` in the translation
+  context's language — the field's own. The week starts on the language's first day:
+  `Intl.Locale(language).maximize()`'s week data (`getWeekInfo()`, or the older `weekInfo`) —
+  Sunday for `en`, which maximises to `en-US`, Monday for `pl`. Where an engine has no week data
+  (Firefox), Sunday for US, CA, MX, BR, JP, KR, TW, HK, PH and IL, Monday (ISO 8601) elsewhere.
+- **Roles.** The WAI-ARIA APG date-picker dialog: `role="dialog"` `aria-modal`, named
+  *Choose date* / *Wybierz datę*; a month heading that is `aria-live="polite"` and labels a
+  `role="grid"` table; each day a `gridcell` named with its full date, `aria-selected` on the chosen
+  day, `aria-current="date"` on today (also underlined), `aria-disabled` outside `min` / `max`
+  (also struck through and dimmed). One day is in the tab order at a time. The trigger is
+  `aria-haspopup="dialog"` / `aria-expanded`, named *Choose date* or *Change date, Wednesday,
+  November 25, 2026*.
+- **Keys.** ← / → a day, ↑ / ↓ a week, PageUp / PageDown a month, Shift+PageUp / PageDown a year,
+  Home / End the first / last day of the week, Enter or Space picks, Escape closes. Alt+↓ in the
+  field opens it. Movement never leaves `min` / `max`, and the month buttons are disabled at them.
+- **Focus.** Opening focuses the chosen day, else today (the nearest allowed day when today is out
+  of range); the kit's `useFocusTrap` holds Tab inside; closing returns focus to the trigger. A
+  press outside closes it and keeps its own target. Escape is answered with `preventDefault`, so an
+  enclosing `ModalDialog` or `InlineEdit` stays open.
+- **Placement.** Inline, never portalled, so inside a `ModalDialog` it stays in that dialog's
+  layer and trap. It opens `absolute z-50` under the field, or over it when only the room over it
+  fits inside the containers that clip it (a dialog body, a table's scroller), shifted left to end
+  inside them; a scrolling container then scrolls to it. Where neither side fits — a record's tab
+  panel with `overflow-hidden` and little in it — it is placed `fixed` against the viewport, which
+  no ancestor's `overflow` clips, follows its field as anything scrolls, and takes a transformed
+  ancestor's offset off. `data-placement` (`below` / `above`) and `data-strategy` (`absolute` /
+  `fixed`) say which.
+- **Picking** fills the field and calls the same `onChange` with `YYYY-MM-DD`; the field stays
+  typeable. `calendar={false}` leaves the button out; a read-only field never shows it, a disabled
+  one disables it.
 
 ## Counted and formatted messages — `tPlural` and `tRich`
 

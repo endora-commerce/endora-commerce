@@ -6,6 +6,8 @@ import {
 } from '../../helpers/test-server.js';
 import { TaxService } from '../../../../packages/modules/taxes/src/backend/services/tax-service.js';
 import { Tax } from '../../helpers/package-entities.js';
+import { taxesTestCommandBus } from '../../helpers/taxes-command-bus.js';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 
 /**
  * T131 — TaxService resolution:
@@ -20,7 +22,7 @@ describe('TaxService.taxRateFor', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    svc = new TaxService(h.em);
+    svc = new TaxService(h.em, taxesTestCommandBus(h.container.resolve<CommandBus>('commandBus')));
   });
 
   afterAll(async () => {

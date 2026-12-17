@@ -29,7 +29,12 @@ import {
   createSettingsPatternResolver,
 } from '../../../../packages/modules/invoices/dist/backend/services/invoice-number-generator.js';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
+// A constant module with no entity behind it, so its source is safe to import beside `dist`.
+import { INVOICES_AUDIT_KEYS } from '../../../../packages/modules/invoices/src/backend/services/invoice-audit-state.js';
+import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ADMIN_COOKIE, seedInvoiceableOrder, setSellerSettings } from './helpers.js';
+import { invoicesTestCommandBus } from '../../helpers/invoices-command-bus.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 
 // Feature 078, D-95: `{channel}` is rendered from the `sales_channels`
@@ -41,6 +46,29 @@ import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 // fabricated id used to be for.
 
 let CH: string;
+
+/**
+ * What `seedInvoiceableOrder` writes into the order an invoice is drawn from: the buyer, the
+ * lines and the gross total (#470, `specs/conventions/audit-state.md` §6). None of it, and
+ * neither the Organization nor the customer account, may reach the audit log.
+ */
+const SENTINELS = [
+  TEST_ORGANIZATION_ID,
+  TEST_CUSTOMER_ID,
+  'Jan Kowalski',
+  'Example Buyer',
+  '1231231230',
+  'ul. Testowa',
+  'Example Server',
+  'Example Labour Hours',
+  6648.15,
+];
+
+function expectClassifiedKeys(row: AuditLogEntry | null): void {
+  const keys = [...Object.keys(row?.stateBefore ?? {}), ...Object.keys(row?.stateAfter ?? {})];
+  expect(keys.length).toBeGreaterThan(0);
+  for (const key of keys) expect(INVOICES_AUDIT_KEYS.has(key), key).toBe(true);
+}
 
 describe('invoices — audit logging (FR-035)', () => {
   let h: BackendServerHandle;
@@ -78,6 +106,8 @@ describe('invoices — audit logging (FR-035)', () => {
     expect(row?.stateAfter).not.toHaveProperty('grossTotal');
     expect(JSON.stringify(row?.stateAfter)).not.toContain(String(Number(issued.grossTotal)));
     expect(row?.stateAfter).toMatchObject({ kind: 'invoice', orderId });
+    expectNoAuditValues([row!], SENTINELS);
+    expectClassifiedKeys(row);
   });
 
   it('records invoice.corrected on a correction', async () => {
@@ -91,7 +121,7 @@ describe('invoices — audit logging (FR-035)', () => {
     const provider = new CorrectiveInvoiceProvider(
       h.em,
       () => new InvoiceNumberGenerator(createSettingsPatternResolver(h.settings.settingsService)),
-      h.auditLogService,
+      invoicesTestCommandBus(h),
     );
     const result = await provider.createCorrection({
       orderId,
@@ -107,5 +137,7 @@ describe('invoices — audit logging (FR-035)', () => {
     expect(row?.stateAfter).not.toHaveProperty('credited');
     expect(row?.stateAfter).not.toHaveProperty('charges');
     expect(row?.stateAfter).toMatchObject({ orderId, priceReductionLines: 0 });
+    expectNoAuditValues([row!], SENTINELS);
+    expectClassifiedKeys(row);
   });
 });

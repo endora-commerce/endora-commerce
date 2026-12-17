@@ -74,6 +74,9 @@ by the file extension. SVG is accepted (logos, icons) and is always stored as
 `image/svg+xml`. Any other file is stored under the type sniffed from its
 content when the content is recognised, and under its declared type otherwise.
 An upload takes one `file` part; a second one is ignored.
+A body that breaks off inside the file part — a dropped connection, a request
+cut short — is refused with `400 ASSET_UPLOAD_INCOMPLETE`, and nothing is
+stored; a replace keeps the current file.
 
 ## Which URLs are stable
 
@@ -616,6 +619,29 @@ current)` in `@endora-commerce/contracts` returns the ids to refuse. Ids the
 record already stores (`current`) are not asked about. `contentAssetIds(tree)`
 collects the ids a Page Builder tree carries. `assetIdSettingValidator` builds
 the write validator for a setting whose value is one asset id.
+
+## When the local directory cannot be written {#local-directory-not-writable}
+
+With the local adapter, the API and the worker check at start-up that a file can be written under
+the base directory (`assets.local.base_dir`, `var/assets` by default). A missing directory is
+created. When the write fails, the process logs one error line and starts anyway:
+
+```text
+Assets cannot be stored: /app/backend/var/assets is not writable by this process (uid 1000, gid 1000): EACCES: permission denied, …
+```
+
+The line also carries the fix. Until it is applied every upload fails. The usual cause is a
+`backend-assets` volume created by an image older than 0.115.0, which belongs to `root` while the
+backend now runs as `node`. Hand it over once, in the running backend container:
+
+```bash
+docker compose -p <project> ps backend        # the container name
+docker exec -u root <backend container> chown -R node:node /app/backend/var
+```
+
+The 0.115.0 upgrade note covers it under "The assets volume".
+Alternatively, point `assets.local.base_dir` at a directory the process can write. `GET /api/v1/admin/assets/storage/self-check`
+runs the same check on demand.
 
 ## Pluggable storage adapters
 

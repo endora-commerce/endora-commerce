@@ -1,7 +1,8 @@
 import type { TransactionalEmailSender } from '@endora-commerce/contracts';
-import { configuredAdminBaseUrl, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { configuredAdminBaseUrl, messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { EVENT_REMINDER_EMAIL_CODE } from '../email-templates/event-reminder-defaults.js';
 import { opportunityLinkPath } from './crm-notifier.js';
+import type { OpportunityQuoteTarget } from './opportunity-link-target.js';
 
 /**
  * Why the reminder e-mail did not go out. Every one of them is logged and
@@ -31,12 +32,21 @@ export interface EventReminderEmailInput {
   /** The reminder time this message is for: an Event armed again gets a message id of its own. */
   remindAt: Date;
   to: string;
-  /** The recipient's Admin UI language preference, as `admin_users` stores it. */
+  /**
+   * The recipient's Admin UI language preference, as `admin_users` stores it.
+   * The e-mail is written in it while it is an enabled translation language,
+   * else in English — none saved included (`messageLanguageOf`, issue #2457).
+   */
   preferredLanguage: string | null;
   /** The Event's name. */
   name: string;
-  /** When the Event starts, already worded (`domain/event-time.ts`). */
+  /** When the Event starts, already worded in the same language (`domain/event-time.ts`). */
   when: string;
+  /**
+   * `specs/209-quote-led-crm/` R-13 — for an active quote's Opportunity, its quote and whether the
+   * recipient may open quotes; absent or `null`, the CRM's own page.
+   */
+  quote?: OpportunityQuoteTarget | null;
   /** The Opportunity's number. */
   number: string;
 }
@@ -62,25 +72,12 @@ export interface EventReminderEmailDeps {
 }
 
 /**
- * The language a reminder e-mail is written in: the recipient's Admin UI
- * language. An administrator's preference is `en`, `pl` or none saved, and the
- * Admin UI draws itself from `preferredLanguage ?? 'en'`; the shipped defaults
- * exist in `en-US` and `pl-PL`. So Polish for a Polish preference and English
- * for everything else, read by the primary subtag as the platform reads it.
- */
-export function reminderEmailLanguage(preferredLanguage: string | null): 'en-US' | 'pl-PL' {
-  const primary = preferredLanguage?.split('-', 1)[0]?.trim().toLowerCase();
-  return primary === 'pl' ? 'pl-PL' : 'en-US';
-}
-
-/**
  * The reminder of an Event, as an e-mail to one administrator
  * (`specs/143-crm-sales-opportunities/contracts/events-and-ports.md` §5a).
  *
  * Sent with **no Sales Channel** — an administrator is not a channel's
  * customer, so the platform-wide content and branding apply — and in the
- * recipient's own language, which no other templated e-mail of the platform
- * to an administrator is.
+ * recipient's own admin language while it is enabled, else in English.
  *
  * **It answers what happened and never throws for a message that did not go
  * out**: the caller has a bell entry to stand by, and a reminder is delivered
@@ -114,15 +111,16 @@ export function createEventReminderEmail(deps: EventReminderEmailDeps): EventRem
       // The bell entry's address, made absolute — or no link at all: never a
       // relative one, which opens nothing from a mail client.
       const base = adminBaseUrl();
-      const adminUrl =
-        base === null ? undefined : `${base}${opportunityLinkPath(input.opportunityId, { eventId: input.eventId })}`;
+      const path = opportunityLinkPath(input.opportunityId, { eventId: input.eventId }, input.quote ?? null);
+      // A recipient who may not open the quote gets the number alone, no link (A-4).
+      const adminUrl = base === null || path === null ? undefined : `${base}${path}`;
       const sender = deps.sender();
       if (!sender) return notSent(input, 'no_sender');
       try {
         const outcome = await sender.send({
           code: EVENT_REMINDER_EMAIL_CODE,
           salesChannelId: null,
-          language: reminderEmailLanguage(input.preferredLanguage),
+          language: messageLanguageOf(input.preferredLanguage),
           to: input.to,
           // One message per Event and reminder time: a transport that is asked
           // twice for the same one sends it once.

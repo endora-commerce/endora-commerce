@@ -3,7 +3,6 @@ import type {
   CatalogPromoAttributePort,
   DictionaryValidator,
 } from '@endora-commerce/contracts';
-import type { AuditLogService } from '@endora-commerce/platform/composition';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -51,7 +50,6 @@ export function promotionServiceFor(
     salesChannelMembershipPort: SalesChannelMembershipService;
     dictionaryValidator: DictionaryValidator;
     organizationReadPort: OrganizationReadPort;
-    auditLogService: AuditLogService;
     commandBus: CommandBus;
   };
   return new PromotionService(
@@ -64,7 +62,6 @@ export function promotionServiceFor(
     // Organization could not be read, which the gate treats as "not active".
     async (orgId: string) =>
       (await cradle.organizationReadPort.loadEffectiveOrganization(orgId))?.status ?? null,
-    cradle.auditLogService,
     systemScopedWhenUnscoped(cradle.commandBus),
   );
 }

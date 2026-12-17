@@ -55,6 +55,7 @@ import {
   SaveSessionActions,
   SaveSessionSummary,
   customFieldErrorsOf,
+  useBreadcrumbTrail,
   useDeclaredForm,
   type FulfilmentStrategyValue,
 } from '@endora-commerce/admin-kit/components';
@@ -189,9 +190,10 @@ function hostChangeCount(
  * Feature 180, WP-7 (`specs/180-one-save-zone-editors/contracts/other-editors-save-ui.md` §2;
  * US9, OQ-9 = A, OQ-11 = A; FR-060, FR-061) — one Save for the screen. Its own sections
  * (order-confirmation e-mails, fulfilment strategy, restrictions, custom fields) are staged and
- * written by it as the host part; `organization.detail.after`'s panels take part through the
- * session. Members, hierarchy, moderation, VAT validation, sales channels, roles and sales
- * representatives stay immediate, each labelled so. The session is one per organization.
+ * written by it as the host part; `organization.detail.after`'s and `organization.detail.overview`'s
+ * panels take part through the session. Members, hierarchy, moderation, VAT validation, sales
+ * channels, roles and sales representatives stay immediate, each labelled so. The session is one
+ * per organization.
  *
  * Issue #1468 (SALES-01, DEC-07) — one editor per concept. The organization status is shown and
  * changed only by the moderation panel, its one writer; the VAT status is read-only in the header
@@ -345,6 +347,8 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     }
   });
   const org = resource.data;
+  // Issue #2629 — the breadcrumb names the organization ("…" until it has loaded).
+  useBreadcrumbTrail([{ label: org?.name ?? '' }]);
   const reread = resource.refresh;
   const loadError =
     resource.error === null
@@ -640,6 +644,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
    * panel, and then its first marked field takes focus.
    */
   const zoneRef = useRef<HTMLDivElement | null>(null);
+  const overviewZoneRef = useRef<HTMLDivElement | null>(null);
   const showPart = (partId: string): void => {
     // A host-part refusal of a slot field on a contributed tab names that tab through the key
     // (spec 197 FR-052), as a participant names its own (P2).
@@ -650,12 +655,14 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
       showContributedTab(contributedTab);
       return;
     }
-    const root: ParentNode | null = partId === 'host' ? document : zoneRef.current;
+    // A participant's controls are in the stack it rendered in: Overview's or Commerce's.
+    const stack = session.zoneOf(partId) === 'organization.detail.overview' ? overviewZoneRef.current : zoneRef.current;
+    const root: ParentNode | null = partId === 'host' ? document : stack;
     const target =
       root?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
       (partId === 'host'
         ? document.getElementById('orderConfEmails')
-        : zoneRef.current?.querySelector<HTMLElement>('select, input, textarea'));
+        : stack?.querySelector<HTMLElement>('select, input, textarea'));
     const owner = target?.closest<HTMLElement>('[data-org-tab]')?.dataset['orgTab'];
     if (owner !== undefined) selectTab(organizationTabOf(owner, salesTabShown));
     setTimeout(() => target?.focus(), 0);
@@ -724,14 +731,17 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     );
   }
 
-  // Zeigarnik: a tab says it holds what the page Save has not written yet. The custom fields are
-  // Overview's; every other host change and every stack-zone panel is Commerce's. A participant of
-  // a contributed tab is that tab's, which the kit marks itself (spec 197 P2, FR-032).
+  // Zeigarnik: a tab says it holds what the page Save has not written yet. The custom fields and
+  // the `organization.detail.overview` panels are Overview's (issue #2550); every other host change
+  // and every other stack-zone panel is Commerce's. A participant of a contributed tab is that
+  // tab's, which the kit marks itself (spec 197 P2, FR-032).
   const customFieldCount = canManage ? changedCustomFields(edits.customFieldValues, org.customFieldValues ?? {}) : 0;
-  const overviewUnsaved = customFieldCount > 0;
-  const commercePanelCount = session
-    .dirtyParticipants()
-    .filter((part) => session.tabOf(part.id) === null)
+  const stackPanels = session.dirtyParticipants().filter((part) => session.tabOf(part.id) === null);
+  const isOverviewPanel = (partId: string): boolean => session.zoneOf(partId) === 'organization.detail.overview';
+  const overviewPanelCount = stackPanels.filter((part) => isOverviewPanel(part.id)).length;
+  const overviewUnsaved = customFieldCount + overviewPanelCount > 0;
+  const commercePanelCount = stackPanels
+    .filter((part) => !isOverviewPanel(part.id))
     .reduce((sum, part) => sum + (part.count ?? 1), 0);
   const commerceUnsaved = hostCount - customFieldCount + commercePanelCount > 0;
   const unsavedLabel = own('detail.tabs.unsaved');
@@ -852,6 +862,21 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
               canModerate={canManage}
               onChanged={refresh}
             />
+
+            {/* Issue #2550 — what other modules say about the organization's standing, right under
+                its moderation. Sections of this tab's card, not cards. The status is the page's, so
+                a panel shown only while the organization is `pending_verification` goes once the
+                moderation decision has been re-read. The wrapper draws no rule and is hidden while
+                the zone renders nothing, so without a contribution the tab is what it was. A panel
+                here takes part in the page's one Save; re-keyed with the Commerce stack when a
+                version conflict discarded every change. */}
+            <div ref={overviewZoneRef} className="space-y-(--section-gap) empty:hidden">
+              <AdminZone
+                key={reloadKey}
+                name="organization.detail.overview"
+                props={{ organizationId: org.id, saveSession: session.handle, status: org.status }}
+              />
+            </div>
 
             <EditorSection title={t('organizations.detail.registeredAddress')}>
               <p className="text-sm">

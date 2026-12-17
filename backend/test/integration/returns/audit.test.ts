@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -67,6 +69,55 @@ describe('returns — audit trail', () => {
     expect(JSON.stringify(entries.map((e) => [e.stateBefore, e.stateAfter]))).not.toContain('S470');
     const transition = entries.find((e) => e.action === 'return.status_changed');
     expect(transition?.stateAfter).toEqual({ statusCode: 'authorized', hasReason: true });
+  });
+
+  /**
+   * #470 (`specs/conventions/audit-state.md` §2): choosing a return delivery method records
+   * the method's id and the cost bearer, never the cost. The amount is on the case, and the
+   * method's id leads to it.
+   */
+  it('records the chosen return delivery method and the cost bearer, never the cost (#470)', async () => {
+    const sentinelCost = 470470.47;
+    const { orderId, itemIds } = await seedReturnableOrder(h.em());
+    const reasonId = await anyReasonId(h.em());
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/returns',
+      cookies: CUSTOMER_COOKIE,
+      payload: { orderId, kind: 'return', lines: [{ orderItemId: itemIds[0], quantity: 1, reasonId }] },
+    });
+    const caseId = (created.json() as { data: { id: string } }).data.id;
+    await h.app.inject({ method: 'POST', url: `/api/v1/admin/returns/${caseId}/authorize`, cookies: ADMIN_COOKIE });
+    const method = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/returns/delivery-methods',
+      cookies: ADMIN_COOKIE,
+      payload: { deliveryMethodId: randomUUID(), returnCost: sentinelCost, currency: 'PLN' },
+    });
+    expect(method.statusCode, method.body).toBe(201);
+    const methodId = (method.json() as { data: { id: string } }).data.id;
+
+    const selected = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/returns/${caseId}/select-delivery-method`,
+      cookies: CUSTOMER_COOKIE,
+      payload: { returnDeliveryMethodId: methodId },
+    });
+    expect(selected.statusCode, selected.body).toBe(200);
+    // The buyer is still answered the cost; only the case's audit entry leaves it out.
+    expect((selected.json() as { data: { appliedReturnCost: number } }).data.appliedReturnCost).toBe(sentinelCost);
+
+    const entries = await h.em().fork().find(AuditLogEntry, {
+      objectType: 'return_case',
+      objectId: caseId,
+      action: 'return_case.select_delivery_method',
+    });
+    expect(entries).toHaveLength(1);
+    expectNoAuditValues(entries, [sentinelCost]);
+    const after = entries[0]!.stateAfter as { returnDeliveryMethodId?: string; returnCostBearer?: string } | null;
+    expect(Object.keys(after ?? {}).sort()).toEqual(['returnCostBearer', 'returnDeliveryMethodId']);
+    expect(after?.returnDeliveryMethodId).toBe(methodId);
+    expect(['customer', 'shop']).toContain(after?.returnCostBearer);
   });
 
   /**

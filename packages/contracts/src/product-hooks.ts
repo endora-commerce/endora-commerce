@@ -12,6 +12,7 @@
 
 import { hookableAction } from './command-hooks.js';
 import type { CatalogProductRecord } from './catalog.js';
+import type { ProductStatusHookData } from './catalog-hooks.js';
 import type { ScopeRef } from './product-scope-model.js';
 
 /**
@@ -93,16 +94,26 @@ export type ProductOutbox = {
  * The refs a hook author registers against (`ctx.commandHooks([{ on: PRODUCT.update, … }])`)
  * and the `catalog` manifest lists. All four offer both phases; the
  * `afterCommit` delivery is the transactional outbox.
+ *
+ * An action has one declaration. `update`, `scopedValuesSave` and
+ * `scopedValuesImport` can also move a product's status
+ * (`specs/202-product-visibility-rules/` T049), so their hook data carries
+ * {@link ProductStatusHookData} beside the write's own keys, which never share a
+ * name; `CATALOG_HOOKABLE_ACTIONS.productUpdate`, `.productScopedValuesSave` and
+ * `.productScopedValuesImport` are these same refs.
  */
 export const PRODUCT_HOOKABLE_ACTIONS = {
   create: hookableAction<ProductCreateHookData, ProductOutbox>('product.create', 'product', ['beforeCommit', 'afterCommit']),
-  update: hookableAction<ProductUpdateHookData, ProductOutbox>('product.update', 'product', ['beforeCommit', 'afterCommit']),
-  scopedValuesSave: hookableAction<ProductScopedValuesHookData, ProductOutbox>(
+  update: hookableAction<ProductStatusHookData & ProductUpdateHookData, ProductOutbox>('product.update', 'product', [
+    'beforeCommit',
+    'afterCommit',
+  ]),
+  scopedValuesSave: hookableAction<ProductStatusHookData & ProductScopedValuesHookData, ProductOutbox>(
     'product.scoped_values.save',
     'product',
     ['beforeCommit', 'afterCommit'],
   ),
-  scopedValuesImport: hookableAction<ProductScopedValuesHookData, ProductOutbox>(
+  scopedValuesImport: hookableAction<ProductStatusHookData & ProductScopedValuesHookData, ProductOutbox>(
     'product.scoped_values.import',
     'product',
     ['beforeCommit', 'afterCommit'],

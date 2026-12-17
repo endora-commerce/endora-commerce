@@ -157,6 +157,12 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   statusu początkowego działa tylko przy późniejszym przejściu w niego. Oznaczenie statusu niczego nie
   wysyła do spraw, które już go mają. *Authorized* i *Rejected* nie można oznaczyć: wysyłają własną
   wiadomość, więc klient dostaje jedną wiadomość na przejście.
+- **Język wartości** — wiadomości są wysyłane w domyślnym języku kanału sprzedaży sprawy. Rodzaj
+  (*Zwrot* / *Reklamacja*) jest odczytywany z tłumaczeń tego modułu w głównym języku tego języka,
+  o ile jest on włączony na ekranie Języki, więc stosowane jest Twoje tłumaczenie z ekranu
+  Tłumaczenia; w przeciwnym razie jest po angielsku. Status jest nazywany w języku wiadomości, potem
+  nazwą zapisaną dla tego samego języka głównego, potem swoją nazwą domyślną, a na końcu nazwą
+  angielską.
 - **Dzwonek w panelu** — każdy aktywny administrator, który może przeglądać zwroty (`returns:read`),
   dostaje jeden wpis na nową sprawę z jej rodzajem, oznaczeniem i datą złożenia oraz odnośnikiem do
   niej. Wpis nie podaje klienta ani organizacji. Gdy moduł **Admin notifications** (`admin_notifications`) jest
@@ -536,6 +542,15 @@ Kwoty są ciągami z dwoma miejscami po przecinku. Nieznana pozycja zamówienia 
 identyfikator powodu, brak metody płatności zwrotu, pusty powód odrzucenia i przejście wskazujące
 nieistniejący status nadal dają `VALIDATION_FAILED`.
 
+Rozliczenie zwrotu pieniędzy dla zamówienia opłaconego przez bramkę może też odrzucić moduł
+`payments`, zanim bramka zostanie wywołana, bez rozliczania czegokolwiek:
+`422 PAYMENT_REFUND_EXCEEDS_REMAINING`, gdy zwrot — pozycje razem z opłatami — przekracza kwotę, którą
+można jeszcze zwrócić z płatności zamówienia (`maximum` podaje, ile można), oraz
+`422 PAYMENT_REFUND_AMOUNT_CHANGED`, gdy ponowione rozliczenie prosi o inną kwotę niż zwrot już
+wykonany dla sprawy. Rozliczenie ponowione po tym, jak zwrot przeszedł — na przykład gdy nie powiodła
+się faktura korygująca — kończy się bez drugiego zwrotu. Oba przypadki opisuje strona modułu
+*Płatności*.
+
 ## Liczenie terminów
 
 Oba terminy, które ocenia ten moduł — okres bezpłatnego zwrotu kanału i ustawowy termin konsumenta
@@ -685,8 +700,10 @@ liczą, a nie zawierają żadnej kwoty ani wolnego tekstu: `return.settled` zapi
 rozliczenia, walutę, stan rozliczenia i wynik korekty, a pozycje i opłaty, których dotyczy, przez
 identyfikator albo rodzaj; `return.status_changed` zapisuje status i to, czy podano powód. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
-ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Wpisy
-zapisane przed tą zmianą zachowują to, z czym zostały zapisane.
+ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Wybór metody dostawy zwrotu
+(`return_case.select_delivery_method`) zapisuje identyfikator metody i to, kto ponosi koszt, nigdy
+sam koszt, który jest w sprawie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały
+zapisane.
 
 Reklamacja bez zamówienia na platformie rozliczona poza platformą zapisuje `offPlatform: true` i to,
 czy podano notatkę, nigdy samą notatkę. Złożenie sprawy (`return_case.create`), dodanie pliku i
@@ -701,6 +718,12 @@ zapisuje numery wersji linku, nigdy sam link. Usunięcie danych gościa (`return
 zapisuje, czy powodem był upływ okresu przechowywania, czy żądanie, liczbę plików i nazwy usuniętych
 pól. Żaden wpis nie zawiera adresu e-mail, imienia i nazwiska, telefonu, adresu, komentarza ani linku
 gościa.
+
+Każdy wpis zapisuje Command Bus razem z zapisem, którego dotyczy, więc zapis odrzucony albo
+nieudany nie zostawia żadnego wpisu. Wpis administratora wskazuje administratora i zawiera adres IP
+oraz user agenta żądania. Własny zapis klienta — złożenie sprawy, jej wycofanie, wybór metody
+dostawy zwrotu — wskazuje klienta i nie zawiera żadnego z nich. Rozliczenie zapisuje dwa wpisy:
+`return.status_changed` sprawy do statusu `resolved` oraz `return.settled`.
 
 ## Interfejsy między modułami
 

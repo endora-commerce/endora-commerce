@@ -10,9 +10,15 @@ import {
   setStockLevelRequestSchema,
   updateWarehouseRequestSchema,
   type CatalogProductReadPort,
+  type VisibilityPredicate,
 } from '@endora-commerce/contracts';
 import { StockLevel } from './entities/stock-level.entity.js';
 import { DEFAULT_WAREHOUSE_ID } from './entities/warehouse.entity.js';
+import {
+  productClause,
+  requestProductPredicate,
+  type InventoryProductVisibility,
+} from './services/admin-product-visibility.js';
 import type { WarehouseService } from './services/warehouse-service.js';
 import type { StockLevelService } from './services/stock-level-service.js';
 import type { WarehouseChannelService } from './services/warehouse-channel-service.js';
@@ -65,32 +71,13 @@ export interface InventoryAdminDeps {
   availabilityNotificationService: AvailabilityNotificationService;
   csvStockImporter: CsvStockImporter;
   requireAdmin: RequireAdminFactory;
-  /** Feature 024 — resolves admin actor identity for audit entries. */
-  resolveAdminAuditContext?: (req: FastifyRequest) => {
-    actorAdminUserId: string;
-    impersonatedCustomerAccountId?: string | null;
-  };
-}
-
-/** Build the per-request audit context for inventory route handlers. */
-function buildAuditCtx(
-  request: FastifyRequest,
-  resolver:
-    | ((req: FastifyRequest) => { actorAdminUserId: string; impersonatedCustomerAccountId?: string | null })
-    | undefined,
-) {
-  const base = resolver?.(request);
-  if (!base) return undefined;
-  return {
-    actorAdminUserId: base.actorAdminUserId,
-    impersonatedCustomerAccountId: base.impersonatedCustomerAccountId ?? null,
-    ipAddress: request.ip ?? null,
-    userAgent:
-      typeof request.headers['user-agent'] === 'string'
-        ? request.headers['user-agent']
-        : null,
-    requestId: request.id,
-  };
+  /**
+   * Spec 202 (T052, FR-083) — the admin stock lists, their counts and pages are
+   * of the products the acting administrator may see. Both or neither; absent,
+   * nothing is narrowed. Writes by product id are not narrowed (FR-038).
+   */
+  productVisibility?: InventoryProductVisibility;
+  resolveAdminUserId?: (req: FastifyRequest) => string;
 }
 
 const setLegacyStockLevelSchema = z.object({
@@ -116,6 +103,9 @@ export async function registerInventoryAdminRoutes(
     requireAdmin,
   } = deps;
 
+  /** Spec 202 — the caller's product predicate over `column`; `none` without the wiring. */
+  const visibleOf: (request: FastifyRequest, column: string) => Promise<VisibilityPredicate> = requestProductPredicate(deps);
+
   // ---------------------------------------------------------------------------
   // Inventory landing KPIs (US2)
   // ---------------------------------------------------------------------------
@@ -123,8 +113,8 @@ export async function registerInventoryAdminRoutes(
   app.get(
     '/api/v1/admin/inventory',
     { preHandler: requireAdmin('inventory:read') },
-    async () => {
-      const data = await stockLevelService.listLandingKpis();
+    async (request) => {
+      const data = await stockLevelService.listLandingKpis(await visibleOf(request, '"sl"."product_id"'));
       return { data };
     },
   );
@@ -149,6 +139,7 @@ export async function registerInventoryAdminRoutes(
         ...(search ? { q: search } : {}),
         ...(lowOnly ? { lowOnly: true } : {}),
         ...(outOnly ? { outOnly: true } : {}),
+        visible: await visibleOf(request, '"p"."id"'),
       });
       return data;
     },
@@ -169,7 +160,6 @@ export async function registerInventoryAdminRoutes(
           ...(body.variantId ? { variantId: body.variantId } : {}),
           onHand: body.onHand,
         },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
       );
       return { data };
     },
@@ -210,6 +200,8 @@ export async function registerInventoryAdminRoutes(
         ...(q['pageSize'] ? { pageSize: Number.parseInt(q['pageSize'], 10) } : {}),
         activeOnly: q['activeOnly'] === 'true',
         withTotals: q['withTotals'] !== 'false',
+        // Spec 202 (FR-083) — the totals sum the levels of products the caller can see.
+        ...(q['withTotals'] !== 'false' ? { visible: await visibleOf(request, '"stock_levels"."product_id"') } : {}),
       });
       return data;
     },
@@ -220,7 +212,7 @@ export async function registerInventoryAdminRoutes(
     { preHandler: requireAdmin('inventory:read') },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      const data = await warehouseService.getById(id, { withTotals: true });
+      const data = await warehouseService.getById(id, { withTotals: true, visible: await visibleOf(request, '"stock_levels"."product_id"') });
       if (!data) {
         reply.status(404);
         return {
@@ -255,7 +247,6 @@ export async function registerInventoryAdminRoutes(
             ? { defaultLowStockThreshold: body.defaultLowStockThreshold ?? null }
             : {}),
         },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
       );
       reply.status(201);
       return { data };
@@ -283,7 +274,6 @@ export async function registerInventoryAdminRoutes(
             ? { defaultLowStockThreshold: body.defaultLowStockThreshold ?? null }
             : {}),
         },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
       );
       return { data };
     },
@@ -294,7 +284,7 @@ export async function registerInventoryAdminRoutes(
     { preHandler: requireAdmin('inventory:write') },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      await warehouseService.delete(id, buildAuditCtx(request, deps.resolveAdminAuditContext));
+      await warehouseService.delete(id);
       reply.status(204);
     },
   );
@@ -306,8 +296,8 @@ export async function registerInventoryAdminRoutes(
   app.get(
     '/api/v1/admin/inventory/low-stock',
     { preHandler: requireAdmin('inventory:read') },
-    async () => {
-      const items = await lowStockAlertService.listLowStock();
+    async (request) => {
+      const items = await lowStockAlertService.listLowStock(await visibleOf(request, '"sl"."product_id"'));
       return { items };
     },
   );
@@ -319,8 +309,9 @@ export async function registerInventoryAdminRoutes(
   app.get(
     '/api/v1/admin/inventory/thresholds',
     { preHandler: requireAdmin('inventory:read') },
-    async () => {
-      const data = await thresholdAdminService.read();
+    async (request) => {
+      // Spec 202 (FR-083) — the per-product thresholds of visible products only.
+      const data = await thresholdAdminService.read(await visibleOf(request, '"t"."scope_id"'));
       return { data };
     },
   );
@@ -333,11 +324,14 @@ export async function registerInventoryAdminRoutes(
     },
     async (request) => {
       const body = patchInventoryThresholdsRequestSchema.parse(request.body);
-      const data = await thresholdAdminService.patch({
-        ...(body.global ? { global: body.global } : {}),
-        ...(body.perCategory ? { perCategory: body.perCategory } : {}),
-        ...(body.perProduct ? { perProduct: body.perProduct } : {}),
-      });
+      const data = await thresholdAdminService.patch(
+        {
+          ...(body.global ? { global: body.global } : {}),
+          ...(body.perCategory ? { perCategory: body.perCategory } : {}),
+          ...(body.perProduct ? { perProduct: body.perProduct } : {}),
+        },
+        await visibleOf(request, '"t"."scope_id"'),
+      );
       return { data };
     },
   );
@@ -369,7 +363,6 @@ export async function registerInventoryAdminRoutes(
           dryRun: q['dryRun'] === 'true',
           ...(q['fileName'] !== undefined ? { fileName: q['fileName'] } : {}),
         },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
       );
       return { data: result };
     },
@@ -389,6 +382,7 @@ export async function registerInventoryAdminRoutes(
         ...(q['status'] ? { status: q['status'] as 'queued' | 'notified' | 'cancelled' } : {}),
         ...(q['page'] ? { page: Number.parseInt(q['page'], 10) } : {}),
         ...(q['pageSize'] ? { pageSize: Number.parseInt(q['pageSize'], 10) } : {}),
+        visible: await visibleOf(request, '"n"."product_id"'),
       });
       return data;
     },
@@ -525,12 +519,14 @@ export async function registerInventoryAdminRoutes(
    * delegate records the same action token, so the two paths still land in one
    * audit history.
    *
-   * Deliberately **not** a Command (issue #125). A Command is what an undo
-   * attaches to, and an on-hand count is not a value an undo may restore:
-   * between the write and the undo, orders reserve and release stock, so
-   * putting back the number that stood before would overwrite movements
-   * nobody asked to reverse. The other two paths that set stock — the service
-   * behind `/levels` and the CSV importer — take the same view. Nor may this
+   * The delegate is the `stock_level.adjust` Command since issue #2474. Issue
+   * #125 kept it out of the Command Bus on the ground that a Command is what an
+   * undo attaches to; it is not — undo is opt-in, per reversible Command, and
+   * nothing reverts from an audit entry (`audit-state.md` §4). The reason still
+   * stands for undo: an on-hand count is not a value an undo may restore,
+   * because between the write and the undo orders reserve and release stock.
+   * So the Command is not reversible, and neither are the other two paths that
+   * set stock — the service behind `/levels` and the CSV importer. Nor may this
    * row's action diverge from theirs: an auditor reading a product's stock
    * history reads one action, not three.
    */
@@ -551,7 +547,6 @@ export async function registerInventoryAdminRoutes(
           variantId,
           onHand: body.onHand,
         },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
       );
 
       // Re-read for the foundation-001 response shape: `setOnHand` answers with
@@ -583,10 +578,21 @@ export async function registerInventoryAdminRoutes(
       if (q['productId']) where['productId'] = q['productId'];
       const limit = Math.min(Math.max(Number.parseInt(q['limit'] ?? '200', 10), 1), 500);
       const em = emFactory();
-      const rows = await em.find(StockLevel, where, {
-        limit,
-        orderBy: { updatedAt: 'desc' },
-      });
+      // Spec 202 (T052, FR-083) — the caller's product predicate over `"s"."product_id"`.
+      const visible = productClause(await visibleOf(request, '"s"."product_id"'));
+      if (visible === false) return { data: [] };
+      const narrowed = async (clause: { sql: string; params: unknown[] }) => {
+        const qb = em.createQueryBuilder(StockLevel, 's').where(where).andWhere(clause.sql, clause.params).orderBy({ updatedAt: 'desc' }).limit(limit);
+        // The entity filters `em.find` gets, applied to the QueryBuilder too.
+        await qb.applyFilters();
+        return qb.getResultList();
+      };
+      const rows = visible
+        ? await narrowed(visible)
+        : await em.find(StockLevel, where, {
+            limit,
+            orderBy: { updatedAt: 'desc' },
+          });
       const productIds = Array.from(new Set(rows.map((r) => r.productId)));
       const products = await catalogProducts.findByIds(productIds);
       const productById = new Map(products.map((p) => [p.id, p]));

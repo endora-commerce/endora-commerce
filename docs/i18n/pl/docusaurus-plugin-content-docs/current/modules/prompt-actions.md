@@ -43,10 +43,14 @@ się wtedy nie zmienia.
 - Wszystko na karcie planu **oblicza serwer** (nazwy, liczby, bieżące wartości). Tekst wygenerowany
   przez model nigdy nie jest wyświetlany, a wyniki narzędzi są traktowane wyłącznie jako dane —
   produkt nazwany jak polecenie nie może zmienić zachowania asystenta.
-- Każde wykonanie zapisuje wpisy audytu: podsumowanie `prompt_action.execute` (z oryginalnym
-  poleceniem, dostawcą i modelem) oraz własne wpisy audytu modułów, które wykonały zmianę (np.
-  `stock_level.adjust`). Odmowy z powodu uprawnień audytuje `prompt_action.refused`. Wykonania
-  pojawiają się też na karcie Recent Activity na pulpicie.
+- Każde wykonanie zapisuje wpisy audytu: podsumowanie `prompt_action.execute` oraz własne wpisy
+  audytu modułów, które wykonały zmianę (np. `stock_level.adjust`). Gdy praca trafia do operacji
+  zbiorczej, jej zakończenie zapisuje się raz jako `prompt_action.complete`. Odmowy — przez model
+  albo z powodu uprawnienia odebranego przed wykonaniem — zapisuje `prompt_action.refused`. Te wpisy
+  nazywają to, co się zmieniło — status, zmienione pola, liczbę operacji, narzędzia, dostawcę i
+  model — i nigdy nie zapisują polecenia, wartości operacji ani treści odmowy; te zostają przy
+  żądaniu. Wykonania i zakończenia pojawiają się też na karcie Recent Activity na pulpicie, pod
+  tytułem „prompt action”.
 
 ## Konfiguracja (administrator platformy)
 
@@ -84,6 +88,14 @@ Przyznaj operatorom uprawnienie **Use the prompt assistant** (`prompt_actions:us
 Każda zaplanowana operacja wymaga dodatkowo tego samego uprawnienia co odpowiadająca jej czynność
 ręczna (np. `catalog:write` przy zmianie stanu magazynowego), więc asystent nigdy nie zrobi więcej,
 niż operator mógłby zrobić ręcznie.
+
+Uprawnienie **Configure the prompt assistant** (`prompt_actions:configure`) przyznaj rolom, które
+wybierają dane uwierzytelniające LLM asystenta. Ekran Ustawienia pokazuje
+`prompt_actions.llm_credentials`, a ogólne trasy ustawień odczytują je i zmieniają, tylko dla roli,
+która ma `prompt_actions:configure` **oprócz** `settings:read` (aby je zobaczyć) lub
+`settings:write` (aby je zmienić). Rola mająca tylko `settings:read` lub `settings:write` nie widzi
+tego ustawienia. `prompt_actions:configure` nie pozwala korzystać z asystenta; do tego nadal służy
+`prompt_actions:use`.
 
 ## Rozszerzanie katalogu (dla autorów modułów)
 

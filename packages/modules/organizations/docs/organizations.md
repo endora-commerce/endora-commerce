@@ -619,8 +619,10 @@ setting. The bell polls every 30 s via
 The bell entry carries English text and the `notifications.newRegistration.*`
 keys of this module's bundle, so each administrator reads it in their own
 language. The e-mail goes through the `new_org_registration` template when
-one is defined; otherwise the module composes it itself, in the language of
-the system-default sales channel, from the same bundle.
+one is defined; otherwise the module composes it itself, from the same
+bundle, in the default language of the system-default sales channel while
+that language is enabled on the **Languages** screen, and in English
+otherwise.
 
 | Verb + Path | Purpose |
 | --- | --- |
@@ -854,6 +856,16 @@ palette's *Registration company lookup settings* opens it):
 | `organizations.registration.registry_lookup_enabled` | `false` | Switches the lookup on. Off, the storefront shows the manual form and `POST /api/v1/organizations/registry-lookup` answers exactly as an unknown route. Takes effect without a restart. |
 | `organizations.registration.registry_lookup_pl_sources` | `gus_mf` | `gus_mf` \| `gus` \| `mf`, as above. Read per lookup; an unreadable value counts as `gus_mf`. The Settings screen warns beside it while `gus` is chosen and no GUS credential is selected. |
 | `organizations.registration.gus_credentials` | empty | The GUS REGON credential the lookup uses. Optional under `gus_mf` and `mf`. |
+
+`organizations.registration.gus_credentials` asks for this module's permissions
+**in addition to** the Settings permissions: a role sees it on the Settings
+screen, and reads it through the generic settings routes, with
+`customers:read` and `settings:read`, and changes it with `customers:manage`
+and `settings:write`. A role with `settings:read` or `settings:write` alone does
+not see it; one with `customers:read` but not `customers:manage` sees it
+read-only. The warning beside the Polish-sources setting reads this setting, so
+a role that may not read it gets no warning there. The other settings above need
+`settings:read` / `settings:write` alone.
 
 **The GUS credential.** Create it on the **Credentials** screen with the type
 *GUS REGON registry (BIR1.1)*: the **user key** GUS issued to you (secret —
@@ -1803,8 +1815,9 @@ field (`organization_admin` / `regular_user`) any more.
   Blocked administrators do not count.
 - **Invitations.** An invitation names a role of the organization — its Member
   role when the request names none; a role of another organization is `404`.
-  The invitation e-mail shows the role's label in the e-mail's language (a
-  custom role's own name). The pending list leaves out accepted, revoked and
+  The invitation e-mail shows the role's label in the e-mail's language — the
+  system-default sales channel's default language while its primary language is
+  enabled on the Languages screen, else English (a custom role's own name). The pending list leaves out accepted, revoked and
   expired invitations.
 - **Invitations to an address already in use.** An address that belongs to a
   member of this organization is refused `409 EMAIL_ALREADY_IN_ORGANIZATION`, as
@@ -1818,7 +1831,10 @@ field (`organization_admin` / `regular_user`) any more.
   Admin UI is still refused `409 EMAIL_BELONGS_TO_ANOTHER_ORGANIZATION` there.
 - **Invitation limit.** An organization creates at most 30 invitations an
   hour on the storefront; the 31st is the platform's `429 RATE_LIMITED`, with
-  `Retry-After`. The count is per organization and per server process.
+  `Retry-After`. The count is kept in Redis, one per organization, so every
+  API process of a deployment spends the same 30. While Redis does not answer,
+  an invitation is refused with the same `429 RATE_LIMITED` and
+  `Retry-After: 5`, and nothing is sent.
 - **Addresses.** Creating, editing and deleting the organization's shared
   addresses needs the `addresses.manage` permission (declared by `addresses`,
   held by Member by default); reading them does not.
@@ -1848,7 +1864,7 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 
 | Tab | What it holds |
 | --- | --- |
-| **Overview** | Moderation (the status and the actions it allows), the registered address, the hierarchy, custom fields |
+| **Overview** | Moderation (the status and the actions it allows), the panels other modules add under it, the registered address, the hierarchy, custom fields |
 | **Members & roles** | The members, **Add member**, and the roles |
 | **Commerce** | Sales channels, order-confirmation e-mails, restrictions, fulfilment strategy, the price books that apply, and the panels other modules add (price display mode, ordering defaults, payers, price negotiation) |
 | **Tax** | The tax ID and VAT status with **Change tax ID…**, **Change VAT status…** or, for a personal organization, **Convert to company…**; then VAT validation |
@@ -1858,6 +1874,13 @@ For module authors: the Commerce tab's panels are the admin zone `organization.d
 the Sales tab's are `organization.detail.sales`, which hands a contribution `{ organizationId }`
 and no save session — the Sales tab is not part of the screen's one Save. Contributions to
 `organization.detail.after` keep working unchanged.
+
+The Overview tab has a zone of its own, `organization.detail.overview`, directly under the
+moderation panel. It hands a contribution `{ organizationId, saveSession, status }`: `status` is
+the organization's current status, so a panel can show itself only while the organization is
+`pending_verification`, and after a moderation decision it receives the new status. A panel that
+edits something joins the screen's one Save through `saveSession`, and its unsaved changes mark
+the Overview tab. Without a contribution the tab looks as it does without the zone.
 
 Other modules may also add whole tabs to this screen, after **Sales**, through the record-tab
 zone `organization.detail.tabs`, which hands a contribution `{ organizationId, saveSession }`: a

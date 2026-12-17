@@ -35,6 +35,7 @@ import {
 } from '@endora-commerce/contracts';
 import {
   availableRecords,
+  quoteLineRecords,
   basketScopeLanguage,
   effectiveKeysAt,
   withBasketOrderRules,
@@ -550,12 +551,20 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         basketScopeLanguage(actor.salesChannelId, actor.languageTag),
       ),
     );
+    // Spec 202 FR-090 (D21) — a line an accepted quote keeps, whose product only the channel's
+    // website rule leaves out, reads available and is judged on its minimums; it is not in
+    // `products`, so `productMeta` above gives it no link (FR-051).
+    const quoteLineProducts = await quoteLineRecords(deps.catalogAvailability, records, products, items, cart.sourceQuoteRequestId, {
+      channelId: actor.salesChannelId,
+      languageCode: basketScopeLanguage(actor.salesChannelId, actor.languageTag),
+      audience: cartAudience(actor),
+    });
     // Feature 163 (FR-100) — the minimums of the basket's channel, flagged and reported.
     const minimumViews = await evaluateCartViewMinimums(
       deps.catalogProducts,
       { sourceQuoteRequestId: cart.sourceQuoteRequestId ?? null },
       items.map(toCartMinimumItem),
-      await withBasketOrderRules(deps.catalogAvailability, products, actor.salesChannelId),
+      await withBasketOrderRules(deps.catalogAvailability, [...products, ...quoteLineProducts], actor.salesChannelId),
     );
 
     // Feature 027 §R5 — re-pricing on read (FR-008), through the chain
@@ -785,21 +794,10 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         );
       }
       const body = saveCartItemToListSchema.parse(request.body);
-      const item = await emFactory().findOne(
-        (await import('./entities/cart-item.entity.js')).CartItem,
-        { id: request.params.itemId },
-      );
-      if (!item) {
-        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-      }
-      // Ownership: only the cart's owner may save its line.
-      const cart = await emFactory().findOne(
-        (await import('./entities/cart.entity.js')).Cart,
-        { id: item.cartId },
-      );
-      if (!cart || cart.customerAccountId !== actor.customer.customerAccountId) {
-        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-      }
+      // The same lines `PATCH` / `DELETE /api/v1/cart/items/:itemId` accept: a
+      // line of the caller's basket on the request's channel. Any other id
+      // answers 404 like one that names no line, and the list is not touched.
+      const item = await cartService.getCallerLine(actor, request.params.itemId);
       await deps.pushLineToShoppingList({
         customerAccountId: actor.customer.customerAccountId,
         organizationId: actor.customer.organizationId,

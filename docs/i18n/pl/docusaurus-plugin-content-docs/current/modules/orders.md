@@ -578,6 +578,15 @@ może go widzieć i jaki kanał wybrano, a utworzenie zamówienia odrzuca go z `
 nie zapisując — z tym samym powodem, który podaje zapytanie ofertowe operatora. Utworzone zamówienie zawiera dokładnie
 pozycje i ilości widoczne na ekranie, w treści żądania `POST /api/v1/admin/orders`.
 
+**Produkt spoza kategorii widoczności operatora.** Gdy moduł reguł widoczności
+produktów jest włączony, podgląd i utworzenie zamówienia odrzucają pozycję
+ograniczonego administratora, której produktu on nie widzi, kodem
+`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`: ekran oznacza pozycję *Poza Twoją
+kategorią widoczności. Usuń pozycję, aby kontynuować.*, pokazuje komunikat raz
+i utrzymuje przycisk **Utwórz zamówienie** nieaktywny, dopóki pozycja nie
+zostanie usunięta, z powodem *Usuń oznaczone pozycje, aby kontynuować.* pod
+nim; zamówienie nie powstaje. Kto jest ograniczony, opisuje strona tego modułu.
+
 **Najwyżej 200 pozycji.** `POST /api/v1/admin/orders` i `POST /api/v1/admin/orders/preview` w
 pierwszym kroku odrzucają więcej niż 200 pozycji, z kodem `422 VALIDATION_FAILED` i `details: {
 code: 'too_many_items', maximum: 200 }`, zanim oceniona zostanie którakolwiek pozycja. Tworzenie
@@ -1062,6 +1071,12 @@ który niczego nie zmienia, niczego nie rejestruje i nie przesuwa pola *Zaktuali
 synchronizacji wysyła dane ponownie. Zamówienie, którego wywołujący nie widzi, jest odrzucane z
 `404 ORDER_NOT_FOUND`, a błędny klucz systemu, stan, numer lub komunikat z `400 VALIDATION_FAILED`,
 zanim cokolwiek zostanie zapisane.
+
+Wpis w dzienniku audytu nazywa zmianę, a nie ją cytuje: klucz systemu i stan przed zmianą i po niej
+oraz `changedFields`, posortowane nazwy tego, co się zmieniło spośród `system`, `reference`, `state`
+i `message`. Numer i komunikat zostają na zamówieniu, gdzie pokazuje je sekcja *Systemy
+zewnętrzne*; odczytuj je przez port, nie z dziennika audytu. Wpisy zapisane przed 0.116.0 zachowują
+wartości, z którymi zostały zapisane.
 
 Wpis przeżywa swojego autora: odinstalowanie modułu, który go zapisał, zostawia wpis na zamówieniu
 jako historię. Migracja `20261110T143322_orders_order_external_references.ts` tworzy pustą tabelę

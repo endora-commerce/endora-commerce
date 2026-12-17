@@ -203,7 +203,7 @@ describe('the Project page — the declared form project.edit', () => {
     renderDetail({ present: ['acme_erp'] });
     await screen.findByText('E-0');
     await userEvent.click(await pencil(en('overview.startOn')));
-    fireEvent.change(screen.getByLabelText(en('overview.startOn')), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText(en('overview.startOn')), { target: { value: '12/01/2026' } });
     await save();
     await waitFor(() => expect(patchSpy).toHaveBeenCalledWith(WITH_SLOTS, { startOn: '2026-12-01', version: 3 }));
     expect(await screen.findByText('E-0')).toBeInTheDocument();
@@ -272,11 +272,12 @@ describe('the Project page — the declared form project.edit', () => {
     await userEvent.click(await pencil(en('overview.startOn')));
     patchSpy.mockRejectedValueOnce(changed());
     current = detail({ description: 'Changed by somebody else.', version: 4 });
-    fireEvent.change(screen.getByLabelText(en('overview.startOn')), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText(en('overview.startOn')), { target: { value: '12/01/2026' } });
     await save();
     expect(await screen.findByRole('alert')).toHaveTextContent(en('inlineEdit.conflict'));
     // The draft is kept; the newer read is on screen around it.
-    expect(screen.getByLabelText(en('overview.startOn'))).toHaveValue('2026-12-01');
+    // The kit's DateInput (#1881): the kept draft is shown in the admin UI language.
+    expect(screen.getByRole('textbox', { name: en('overview.startOn') })).toHaveValue('12/01/2026');
     expect(await screen.findByText('Changed by somebody else.')).toBeInTheDocument();
 
     patchSpy.mockImplementation(async () => ({ data: { ...current, startOn: '2026-12-01', version: 5 } }));

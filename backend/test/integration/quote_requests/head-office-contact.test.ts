@@ -118,6 +118,57 @@ describe('A head-office contact on a branch quote (199 T030)', () => {
     expect((await inject('GET', `/api/v1/quote-requests/${id}`, as[ids.headOther]!)).statusCode).toBe(404);
   });
 
+  it('serves the quote history to the head-office contact, and none of it to a buyer of another Organization (#2501)', async () => {
+    const id = await sharedQuote(ids.headContact);
+    const stored = await sql<{ id: string }>(`select "id" from "quote_request_events" where "quote_request_id" = ?`, [id]);
+    expect(stored.length).toBeGreaterThan(0);
+
+    const detail = await inject('GET', `/api/v1/quote-requests/${id}`, as[ids.headContact]!);
+    expect(detail.statusCode, detail.body).toBe(200);
+    const data = (detail.json() as { data: { events: Array<{ id: string; eventType: string }>; currentRevisionNumber: number } }).data;
+    expect(data.events.map((event) => event.eventType)).toContain('shared');
+    // Every event served is one of this quote's own rows.
+    expect(stored.map((row) => row.id)).toEqual(expect.arrayContaining(data.events.map((event) => event.id)));
+    expect(data.currentRevisionNumber).toBe(await revisionOf(id));
+
+    const foreignOrg = await organization('2501 foreign buyer');
+    const foreignBuyer = await account(foreignOrg, 'foreign', { subtreeRollupEnabled: true });
+    const foreign = await inject('GET', `/api/v1/quote-requests/${id}`, as[foreignBuyer]!);
+    const unknown = await inject('GET', `/api/v1/quote-requests/${randomUUID()}`, as[foreignBuyer]!);
+    expect(unknown.statusCode).toBe(404);
+    expect(foreign.statusCode).toBe(404);
+    const withoutRequestId = (res: { json(): unknown }) => {
+      const { requestId: _requestId, ...rest } = (res.json() as { error: Record<string, unknown> }).error;
+      return rest;
+    };
+    expect(withoutRequestId(foreign)).toEqual(withoutRequestId(unknown));
+    for (const row of stored) expect(foreign.body).not.toContain(row.id);
+  });
+
+  it('serves the quote lines to the head-office contact, and none of them to a buyer of another Organization (#2537)', async () => {
+    const id = await sharedQuote(ids.headContact);
+    const stored = await sql<{ id: string }>(`select "id" from "quote_request_items" where "quote_request_id" = ?`, [id]);
+    expect(stored.length).toBeGreaterThan(0);
+
+    const detail = await inject('GET', `/api/v1/quote-requests/${id}`, as[ids.headContact]!);
+    expect(detail.statusCode, detail.body).toBe(200);
+    const served = (detail.json() as { data: { items: Array<{ id: string }> } }).data.items.map((item) => item.id);
+    expect(served.sort()).toEqual(stored.map((row) => row.id).sort());
+
+    const foreignOrg = await organization('2537 foreign buyer');
+    const foreignBuyer = await account(foreignOrg, 'foreign-lines', { subtreeRollupEnabled: true });
+    const foreign = await inject('GET', `/api/v1/quote-requests/${id}`, as[foreignBuyer]!);
+    const unknown = await inject('GET', `/api/v1/quote-requests/${randomUUID()}`, as[foreignBuyer]!);
+    expect(unknown.statusCode).toBe(404);
+    expect(foreign.statusCode).toBe(404);
+    const withoutRequestId = (res: { json(): unknown }) => {
+      const { requestId: _requestId, ...rest } = (res.json() as { error: Record<string, unknown> }).error;
+      return rest;
+    };
+    expect(withoutRequestId(foreign)).toEqual(withoutRequestId(unknown));
+    for (const row of stored) expect(foreign.body).not.toContain(row.id);
+  });
+
   it('accepts the quote, and converting it is refused head_office_contact (fallback B)', async () => {
     const id = await sharedQuote(ids.headContact);
     const accepted = await inject('POST', `/api/v1/quote-requests/${id}/accept-revision`, as[ids.headContact]!, {

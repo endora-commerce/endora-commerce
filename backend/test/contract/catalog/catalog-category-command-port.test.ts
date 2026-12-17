@@ -290,7 +290,48 @@ describe('catalogCategoryCommandPort — the admin routes’ Commands (#1826)', 
     expect((await entries(b)).length).toBe(before);
   });
 
+  it('setInventoryThresholds — a patch that changes nothing writes no audit entry, through the port and through inventory’s PATCH (#1999)', async () => {
+    const id = await fresh();
+    await asAdmin(() => port.setInventoryThresholds(id, { high: 40, medium: 8, low: null }));
+    const before = (await entries(id)).length;
+    const unchanged = await asAdmin(() => port.setInventoryThresholds(id, { high: 40, medium: 8, low: null }));
+    expect(unchanged).toMatchObject({ id });
+    await route('PATCH', '/api/v1/admin/inventory/thresholds', { perCategory: [{ categoryId: id, high: 40, medium: 8, low: null }] });
+    const after = await entries(id);
+    expect(after.length).toBe(before);
+    expect(after.filter((e) => e.action === 'category.inventory_thresholds.set')).toHaveLength(1);
+  });
+
+  it('setInventoryThresholds — unknown keys are ignored and integer strings accepted, as before the port (#1999)', async () => {
+    const id = await fresh();
+    await asAdmin(() => port.setInventoryThresholds(id, { high: '12', medium: 4, legacy: true } as never));
+    const [last] = (await entries(id)).slice(-1);
+    expect(last!.action).toBe('category.inventory_thresholds.set');
+    expect(last!.stateAfter).toEqual({ inventoryThresholdHigh: 12, inventoryThresholdMedium: 4, inventoryThresholdLow: null });
+  });
+
+  it('create — parentCategoryId given as undefined creates a root category (#1999)', async () => {
+    const s = slug();
+    const created = await asAdmin(() => port.create({ name: { en: `Root ${s}` }, slug: s, parentCategoryId: undefined }));
+    expect(created.parentCategoryId).toBeNull();
+    const [entry] = await entries(created.id);
+    expect(entry!.action).toBe('category.create');
+    expect(entry!.stateAfter).toMatchObject({ parentCategoryId: null });
+  });
+
   describe('the port’s own options and refusals', () => {
+    it('refuses a malformed expectedVersion 422 VALIDATION_FAILED, as the Product port does, nothing written (#1999)', async () => {
+      const id = await fresh();
+      const before = (await entries(id)).length;
+      for (const expectedVersion of [-1, 2.5]) {
+        expect(await refusal(asAdmin(() => port.update(id, { sortOrder: 4 }, { expectedVersion })))).toEqual({
+          statusCode: 422,
+          code: ERROR_CODES.VALIDATION_FAILED,
+        });
+      }
+      expect((await entries(id)).length).toBe(before);
+    });
+
     it('records source beside the actor; ignores expectedVersion', async () => {
       const id = await fresh();
       await asAdmin(() => port.move(id, { parentId: null, position: 9 }, { source: 'erp.categories', expectedVersion: 99 }));

@@ -36,6 +36,12 @@ organizacyjne*; endpointy administracyjne są chronione uprawnieniem `rfqs:handl
 potrzeby optymistycznej kontroli współbieżności, a akceptacja i odrzucenie wersji przez klienta
 dodatkowo wymagają podania `expectedRevisionNumber`.
 
+Zapis administracyjny — utworzenie, modyfikacja, udostępnienie, zmiana stron, zatwierdzenie,
+anulowanie, przypisanie — który został zapisany, zawsze odpowiada sukcesem. Jego odpowiedź (oferta
+w zapisanym stanie, a przy utworzeniu także ostrzeżenia) powstaje, zanim zmiana zostanie
+zapisana, więc zapis, który odpowiedział błędem, niczego nie zmienił, a ponowienie utworzenia,
+które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
+
 | Metoda + ścieżka | Odbiorca | Cel |
 | --- | --- | --- |
 | `GET /api/v1/quote-requests` | klient | Lista widocznych zapytań ofertowych (rola *Administrator* rozszerza widoczność na całą organizację — zob. *Model widoczności*), od ostatnio otrzymanego: według chwili, w której operator udostępnił ofertę, a w jej braku według utworzenia. Oferty nieudostępnione nigdy się na niej nie pojawiają. |
@@ -646,6 +652,50 @@ w kolejności wyświetlania — odpowiedź dla administratora wymienia także pu
 klienta tylko grupy, które mają pozycję. Publikowany port odczytu `quoteRequestReadPort.listItems`
 zwraca `group` i `position` każdej pozycji, w kolejności wyświetlania.
 
+## Opisy pozycji i separatory {#line-descriptions-and-separators}
+
+Handlowiec może dodać do pozycji oferty **opis** — specyfikację pozycji dla klienta, odrębną od
+uwagi, którą do pozycji wpisał klient — oraz wstawić między pozycje **separatory**: belki z
+tytułem, np. *Parter* albo *Wariant B*, które dzielą długą ofertę, nie będąc pozycją. Separator
+nie ma ceny, ilości ani wartości, więc nie wchodzi do żadnej sumy, rabatu ani sprawdzenia przy
+udostępnianiu. Dopóki nie powstaną ekrany edycji w panelu administracyjnym, oba ustawia się przez API
+administracyjne — tworzenie w imieniu klienta (`POST /api/v1/admin/quote-requests`) albo modyfikację
+(`PATCH /api/v1/admin/quote-requests/:id`), zob. *API* poniżej.
+
+- **Opis.** Zwykły tekst, przycięty, do 2 000 znaków; pusty oznacza brak opisu. Pozycja
+  wydzielona z innej (`splitFromId`) przejmuje jej opis, chyba że treść żądania podaje własny.
+  Pozycja przesłana bez tego klucza zachowuje zapisany opis.
+- **Separator.** Tytuł od 1 do 120 znaków (przycięty), umieszczony przed pozycją o numerze
+  `lineIndex` w sekcji swojej grupy (`groupKey`, `null` dla pozycji bez grupy) albo po ostatniej
+  pozycji sekcji, gdy `lineIndex` równa się liczbie jej pozycji. Oferta mieści najwyżej **100**
+  separatorów. Usunięcie grupy przenosi jej separatory na koniec pozycji bez grupy.
+
+**Zapis.** Oba zapisują się razem z pozycjami, w tym samym zapisie co grupy; zapis, który zmienia
+tylko je, jest rewizją jak każda inna. Wpis audytu podaje, ile było separatorów i opisanych
+pozycji przed i po zmianie (`separatorCount`, `lineDescriptionCount`), nigdy ich treści; rewizje
+i zakładka *Historia* nazywają każdą zmianę — *zmieniono opis* (stary → nowy), *dodano*,
+*usunięto*, *zmieniono nazwę* i *przeniesiono do innej grupy* separatora, a zmianę kolejności
+jako *zmieniono kolejność*.
+
+**Co widzi klient.** Oferta w sklepie pokazuje opis pod pozycją, po uwadze klienta, z etykietą
+*Opis od sprzedawcy*, a separator jako belkę w jego miejscu — w ofercie z grupami i bez nich. Separator w
+grupie bez żadnej pozycji jest ukryty razem z tą grupą. Klient nie może zmienić żadnego z nich:
+żądanie klienta z `lineDescription` lub `separators` niczego nie zapisuje, a edycja szkicu przez
+klienta zachowuje opis każdej pozycji i przypina separatory do pozycji, które zostają. **PDF**
+drukuje oba — zob. *PDF oferty*. Konwersja do zamówienia nie przenosi żadnego z nich.
+
+**API.** `POST /api/v1/admin/quote-requests` i `PATCH /api/v1/admin/quote-requests/:id`
+przyjmują przy pozycji opcjonalne `lineDescription` (`null` czyści opis) oraz opcjonalną listę
+`separators` — cały zestaw, każdy `{ id?, title, groupKey, lineIndex }` (`id` zachowuje zapisany
+separator, bez niego powstaje nowy, zapisany pominięty jest usuwany). Bez `separators` zapisane
+separatory zostają i podążają za swoimi pozycjami. W poprawce bez `groups` `groupKey` separatora może
+wskazać zapisaną grupę jej identyfikatorem, natomiast `groupKey` pozycji musi wskazywać grupę
+zadeklarowaną w `groups` treści żądania. `separators` bez `items` daje `400`; tak samo
+`lineIndex` poza sekcją, `groupKey` niewskazujący żadnej grupy i `id`, które nie jest
+separatorem tej oferty — każdy pod własną ścieżką `separators.<i>.<klucz>`. Każda odpowiedź
+podaje przy pozycji `lineDescription`, a na najwyższym poziomie `separators` (`{ id, title,
+groupId, lineIndex, ordinal }`); odpowiedź dla klienta pomija separatory grupy bez pozycji.
+
 ## Minimalne ilości zamówienia i jednostki opakowania
 
 Zapytania ofertowe stosują minimalne ilości zamówienia z katalogu — minimum produktu w sztukach i
@@ -1095,6 +1145,13 @@ wszystkie grupy. Układ wbudowany i każdy szablon zapisany, zanim powstały gru
 drukuje się dokładnie tak jak wcześniej. Gdy **Szablony dokumentów** są wyłączone, PDF nie powstaje,
 jak opisano wyżej, a grupowanie na wszystkich ekranach działa bez zmian.
 
+**Opisy i separatory w PDF.** Opis pozycji drukuje się w wierszu szczegółów pod pozycją, z etykietą
+*Opis* (*Description*), po uwadze klienta; każdy separator drukuje się jako pogrubiony wiersz na całą
+szerokość tabeli w swoim miejscu — w ofercie z grupami i bez nich, nigdy w tabeli grupowanej według
+pola. Separator grupy bez pozycji się nie drukuje. Oba drukują się dokładnie tak, jak je wpisano.
+Zapisane szablony dostają opis przy aktualizacji tam, gdzie pozwala na to ich wiersz szczegółów — zob.
+*Tabela pozycji* na stronie Szablonów dokumentów.
+
 **Wysyłka.** *Wyślij PDF do klienta* podpowiada adres e-mail klienta, który złożył zapytanie.
 Handlowiec może go usunąć i dodać inne adresy — dowolne poprawne adresy, najwyżej **5**, powtórzenia
 są łączone — oraz opcjonalną wiadomość osobistą do 2 000 znaków. Każdy adres otrzymuje osobny e-mail
@@ -1144,6 +1201,8 @@ istniejący moduł ustawień.
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na kartach produktów w storefroncie. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na stronach produktów. |
 | `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Łączenie takich samych pozycji przy przenoszeniu oferty do koszyka*: pozycje oferty z tym samym produktem, wariantem, uzgodnioną ceną jednostkową i walutą stają się jedną pozycją koszyka o sumie ilości. Osobno dla każdego kanału sprzedaży, odczytywane dla kanału koszyka; dotyczy konwersji wykonanych po zmianie — zob. [Łączenie pozycji jednego produktu](#consolidating-lines). |
+| `quote_requests.line_attribute_columns` | lista kluczy atrybutów | `[]` | *Kolumny atrybutów w pozycjach oferty*: atrybuty katalogu pokazywane jako kolumny w pozycjach oferty, w wybranej kolejności. Wybierane po nazwie w selektorze atrybutów katalogu; można wybrać atrybut dowolnego typu. **Wartości tych atrybutów w pozycjach oferty widzi każdy administrator obsługujący oferty, także bez dostępu do katalogu** — wybieraj z rozwagą. Jedna wartość dla wszystkich kanałów sprzedaży: edytowana w widoku wszystkich kanałów, a zapis dla wybranych kanałów jest odrzucany. Wybrany atrybut, który później usunięto, jest pokazywany jako *Niedostępny atrybut*, dopóki się go nie usunie z listy. **Na razie ukryte:** żaden ekran panelu jeszcze go nie odczytuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404` — do czasu wdrożenia tabeli pozycji oferty, która z niego korzysta. |
+| `quote_requests.kind_attribute` | klucz atrybutu | `''` | *Atrybut rodzaju produktu w podsumowaniu oferty*: jeden atrybut jednokrotnego wyboru, którego opcje są rodzajami w podsumowaniu wg rodzaju na ekranach oferty w panelu. Pusty — podsumowanie nie jest pokazywane. Można wybrać tylko atrybut jednokrotnego wyboru. Jedna wartość dla wszystkich kanałów sprzedaży, edytowana w widoku wszystkich kanałów; zapis dla wybranych kanałów jest odrzucany. **Na razie ukryte:** żaden ekran panelu jeszcze go nie odczytuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404` — do czasu wdrożenia tabeli pozycji oferty, która z niego korzysta. |
 
 ## Zadania w tle
 
@@ -1397,8 +1456,9 @@ nie dodaje.
   sprzedaży zapytania (we wszystkich kanałach dla zapytania złożonego bez
   kanału). Zobacz stronę modułu *Powiadomienia klientów*.
 - **Push** — to samo zdanie, pod tytułem *Aktualizacja zapytania ofertowego*,
-  w domyślnym języku kanału sprzedaży zapytania (po polsku albo po angielsku;
-  po angielsku dla każdego innego języka); otwiera zapytanie. Wychodzi tylko
+  w domyślnym języku kanału sprzedaży zapytania (dowolnym języku włączonym
+  na ekranie *Języki*; po angielsku, gdy ten język nie jest włączony); otwiera
+  zapytanie. Wychodzi tylko
   wtedy, gdy w kanale są włączone powiadomienia push i powiadomienia o ofertach
   (*Notify on quote status changes*), kupujący nie wyłączył swojego wyboru
   *Quote updates* i ma urządzenie zarejestrowane w tym kanale. Zobacz stronę
@@ -1406,8 +1466,9 @@ nie dodaje.
 - **Wpis w dzwonku** — jeden wpis na administratora, z samym numerem zapytania,
   prowadzący do ekranu zapytania w panelu administracyjnym.
 - **E-mail do operatora** — tylko przy złożonym lub ponownie złożonym
-  zapytaniu, w języku panelu administracyjnego administratora (po polsku dla
-  polskiego, w pozostałych przypadkach po angielsku); podaje numer zapytania,
+  zapytaniu, w języku panelu administracyjnego administratora, o ile jest on
+  włączony na ekranie **Języki** (po angielsku, gdy nie jest albo gdy
+  administrator nie zapisał języka); podaje numer zapytania,
   organizację, kupującego, który działał, i liczbę pozycji. Gdy ustawiono
   `ADMIN_BASE_URL` (adres, pod którym działa panel administracyjny), e-mail ma
   przycisk **Otwórz zapytanie ofertowe**, prowadzący do ekranu zapytania w
@@ -2002,6 +2063,23 @@ wymienia te produkty pod nagłówkiem **Zapytanie ofertowe utworzone z ostrzeże
 ofertę** przechodzi do niej; z tego miejsca zapytania nie da się wysłać drugi raz. Oferta jest
 nieudostępniona, także po **Utwórz i udostępnij**: nic nie zostaje udostępnione, a ekran proponuje
 **Udostępnij klientowi** obok **Otwórz ofertę**.
+
+**Reguły widoczności produktów.** Gdy ten moduł jest włączony, pozycja
+ograniczonego administratora, której produktu on nie widzi, jest odrzucana kodem
+`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` na tym ekranie oraz — dla nowej pozycji
+lub zmienionego wariantu — na zakładce **Modyfikacja**: pozycja jest oznaczona
+*Poza Twoją kategorią widoczności. Usuń pozycję, aby kontynuować.*, komunikat
+jest pokazywany raz, a oba przyciski tworzenia (na zakładce **Modyfikacja** —
+**Zapisz rewizję**) pozostają nieaktywne, z powodem *Usuń oznaczone pozycje,
+aby kontynuować.* pod nimi, dopóki oznaczona pozycja byłaby nadal wysłana; nic
+nie jest zapisywane.
+Produkt, który taki administrator widzi tylko przy cenie 0, ma oznaczenie
+*brak ustalonej ceny* w polu wyboru produktu i w przeglądarce oraz przy pozycji,
+dopóki nie ma ona uzgodnionej ceny powyżej 0 (cena oczekiwana przez klienta, od
+której zaczyna pole na zakładce **Modyfikacja**, nie jest uzgodniona — kiedy
+dokładnie oznaczenie znika, opisuje strona modułu reguł widoczności produktów).
+Oznaczenie jest tylko informacją: nie blokuje zapisu, udostępnienia ani
+akceptacji i nie wpływa na `QUOTE_INCOMPLETE`. Oba opisuje strona tego modułu.
 
 ## Panele na ekranie zapytania ofertowego
 

@@ -555,6 +555,25 @@ describe('T075 — a converted module costs no test-helper edit', () => {
     }
   });
 
+  it('the harness discovers installed packages from the root its ORM reads (#2248)', () => {
+    // Production discovers both halves of an installed package — the columns
+    // the ORM merges and the manifest the composition reads — from one process
+    // environment. The harness takes its deployment from the caller, so it
+    // builds its own environment; that environment has to carry the process's
+    // `ENDORA_INSTANCE_ROOT`, or the ORM sees an installed package's columns and
+    // the composition never sees its manifest, permissions or module.
+    const code = codeOnly(harness);
+    expect(code).toContain('harnessCompositionEnv(options.deployment, process.env)');
+    for (const discovery of [
+      'resolvedManifestEntries',
+      'loadOverlayModuleEntries',
+      'loadDivergenceDeclaration',
+      'loadPackageModuleEntries',
+    ]) {
+      expect(code, `${discovery} reads another environment`).toContain(`${discovery}(compositionEnv)`);
+    }
+  });
+
   it('every generated entry is composed exactly once', () => {
     // `composeModules` is called once in each root, and never a second time
     // with a hand-picked subset, which is how a root would start choosing its
@@ -1102,6 +1121,14 @@ describe('T076 — the drift between the roots is an exact ledger', () => {
       'real request write is asserted by `integration/kernel/production-boot.test.ts`, the ' +
       'operator path by `contract/_lifecycle/cli-status.contract.test.ts`, and the writer ' +
       "itself by the platform's `escape-hatch-audit-writer.test.ts`.",
+    createCompositionDispose:
+      "Production's `dispose()` drains the composition's workers, then its event bus (issue " +
+      "#2500), drops the modules' event-bus subscriptions and is idempotent (issue #2408); the " +
+      'harness tears down through ' +
+      '`teardownTestServer`, which disposes the container directly and runs once per file. The ' +
+      'harness starts no queue consumer (it sets no `*RunWorkers` flag), so there is no in-flight ' +
+      "job for it to drain. The sequence is proved by the platform's " +
+      '`composition/shutdown-drain.test.ts`, with no Postgres or Redis.',
     enterSystemScope:
       'Production wraps its boot-time database work in the system tenant scope; the harness ' +
       'composes inside the scope its own setup already established. A boot step that forgot the ' +
@@ -1135,6 +1162,13 @@ describe('T076 — the drift between the roots is an exact ledger', () => {
       'The same seam as the assertion above, one call earlier: production derives the public ' +
       'base URL every absolute link is built from, and the harness sets one. A deployment whose ' +
       'derivation produced the wrong origin would ship links nobody in the suite ever reads.',
+    workerDrainPlugin:
+      "Production mounts a `preClose` hook that drains the composition's workers on " +
+      "`app.close()`, before the modules' `onClose` hooks close their producer queues (issue " +
+      '#2408); the harness mounts none, because it starts no queue consumer (it sets no ' +
+      '`*RunWorkers` flag) and so has no in-flight job to drain. A test that starts a worker ' +
+      "closes it itself. The hook's ordering against `onClose` is proved by the platform's " +
+      '`composition/shutdown-drain.test.ts`.',
   };
 
   it('lists every boot step production runs and the harness does not', () => {

@@ -7,7 +7,8 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import { z } from 'zod';
-import type { AuditPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerWebhooksAdminRoutes } from './routes.js';
@@ -81,7 +82,11 @@ export const BRIDGED_EVENT_TYPES = WEBHOOK_BUILT_IN_EVENT_TYPES;
 
 export interface WebhooksCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  /**
+   * Runs the subscription writes as Commands (issue #2474), which record each
+   * write's audit entry and name the acting admin themselves.
+   */
+  readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly redis: import('ioredis').Redis;
   /**
@@ -142,8 +147,8 @@ export function registerModule(ctx: ModuleContext): void {
     'webhookService',
     ctx
       .asFunction(
-        ({ emFactory, auditLogService }: WebhooksCradle) =>
-          new WebhookService(emFactory, auditLogService, () =>
+        ({ emFactory, commandBus }: WebhooksCradle) =>
+          new WebhookService(emFactory, commandBus, () =>
             // Read per write rather than captured: the registry answers for the
             // contributors that are present *now*, and it is registered ungated
             // further down, so resolving it here cannot meet a gate.
@@ -165,11 +170,15 @@ export function registerModule(ctx: ModuleContext): void {
      * The delivery consumer: HMAC signing, retries and the
      * `webhook_deliveries` bookkeeping (T143a).
      *
-     * A registration rather than a `new` inside the route body, so it carries
-     * a **disposer** exactly as the queue does — a composition that disposes
-     * its container drains the worker before the Redis sockets go, which is
-     * what the graceful shutdown in `composition.ts` used to spell by hand.
-     * Nothing resolves it unless `webhooksRunWorkers` is true, and a
+     * The drain is not this registration's job: `ctx.worker` puts the worker
+     * on the composition's list, and the composition closes it on
+     * `app.close()` and again at the start of `dispose()`, while the container
+     * still resolves — an in-flight job's `recordDelivery` goes through this
+     * module's gated port, which no longer resolves once the container is
+     * disposing (issue #2408). The **disposer** stays as a backstop, so a
+     * composition that disposes its container without either still closes the
+     * worker before the Redis sockets go; `close()` on a closed worker is a
+     * no-op. Nothing resolves it unless `webhooksRunWorkers` is true, and a
      * registration nobody resolves is never constructed, so a composition that
      * runs no consumer pays nothing for this.
      */

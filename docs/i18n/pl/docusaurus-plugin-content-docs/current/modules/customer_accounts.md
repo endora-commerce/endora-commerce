@@ -177,13 +177,20 @@ nigdy jego wartości:
   konto powstało, jako `changedCustomFields` — nigdy ich wartości i tylko wtedy,
   gdy jakieś są. `customer_account.create` jest poleceniem: pierwszego użytkownika rejestrującej się firmy tworzy ono
   w transakcji rejestracji, więc jego wpis powstaje razem z wpisem
-  `organization.register` i ma ten sam identyfikator żądania. Własne
-  `customer_account.create` lub `.register_standalone` kupującego, zgłoszone
-  przez inny moduł z jego uprawnieniem wywołującego (samoobsługa kupującego),
-  zapisuje też identyfikator tego modułu jako `buyerSelfServiceCaller` —
-  `customers` przy rejestracji w sklepie, `organizations` przy przyjęciu
-  zaproszenia. Utworzenie konta przez operatora oraz utworzenie uruchomione jako
-  polecenie podrzędne innego polecenia nie mają tego klucza;
+  `organization.register` i ma ten sam identyfikator żądania. Od wersji 0.116.0
+  tak samo jest przy samodzielnej rejestracji osoby: rejestracja w sklepie
+  (`customer_account.register_standalone`) i pierwsze logowanie przez dostawcę
+  tożsamości (`customer_account.register_social`) zapisują konto przez
+  podrzędne `customer_account.create`, więc każda z nich zapisuje wpis
+  `customer_account.create` obok własnego, dla tego samego konta i z tym samym
+  identyfikatorem żądania. Własne `customer_account.create` lub
+  `.register_standalone` kupującego, zgłoszone przez inny moduł z jego
+  uprawnieniem wywołującego (samoobsługa kupującego), zapisuje też
+  identyfikator tego modułu jako `buyerSelfServiceCaller` — `customers` przy
+  rejestracji w sklepie, `organizations` przy przyjęciu zaproszenia. Utworzenie
+  konta przez operatora oraz utworzenie uruchomione jako polecenie podrzędne
+  innego polecenia nie mają tego klucza: wpis podrzędny samodzielnej rejestracji
+  go nie ma, wywołującego wymienia tylko własny wpis rejestracji;
 - przeniesienie między Organizacjami (`customer_account.organization_assigned`,
   `.organization_unassigned`, `.attach_organization`) jest zapisywane jako
   `changedFields: ['organizationId', 'organizationRoleId']`, z identyfikatorami
@@ -216,7 +223,7 @@ modułu. Pobieraj go przy każdym użyciu przez
 | Metoda | Akcja audytu | Co w panelu robi to samo |
 | --- | --- | --- |
 | `create(input, options?)` | `customer_account.create` | `POST /api/v1/admin/organizations/:id/members` |
-| `createStandalone(input, options?)` | `customer_account.register_standalone` | — (rejestracja kupującego, `POST /api/v1/customers/register`) |
+| `createStandalone(input, options?)` | `customer_account.register_standalone`, z podrzędnym `customer_account.create` | — (rejestracja kupującego, `POST /api/v1/customers/register`) |
 | `updateProfile(id, patch, options?)` | `customer_account.update_profile` | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` |
 | `block(id, { reason? }, options?)` | `customer_account.blocked` | `POST /api/v1/admin/customers/:id/block` |
 | `unblock(id, options?)` | `customer_account.unblocked` | `POST /api/v1/admin/customers/:id/unblock` |
@@ -288,7 +295,12 @@ anonimizacja dotrze do usuniętego konta.
   `@endora-commerce/contracts`, gdzie jest też `changeOrganization`, czyli zmiana członkostwa:
   akcja dostępna dla hooków, której ten port nie oferuje. Klucz, którego nie przejmuje żaden obecny moduł hooka na danej
   akcji — a na każdej innej metodzie każdy klucz — jest odrzucany z
-  `422 COMMAND_EXTENSION_UNCLAIMED`, zanim cokolwiek zostanie zapisane.
+  `422 COMMAND_EXTENSION_UNCLAIMED`, zanim cokolwiek zostanie zapisane. Od wersji 0.116.0 hooki
+  na `customer_account.create` działają też przy rejestracji w sklepie (`createStandalone`) i
+  przy pierwszym logowaniu przez dostawcę tożsamości, których konto zapisuje podrzędne
+  `customer_account.create`: hook `beforeCommit`, który je odrzuca, odrzuca rejestrację i nic —
+  ani konto, ani jego osobista Organizacja — nie zostaje zapisane. Te uruchomienia nie mają
+  `extensions`, a `createStandalone` nadal odrzuca każdy klucz.
 
 **Czego port nie oferuje.** Przeniesienie konta do innej organizacji (metody
 `setOrganization`, `detachToPersonalOrganization` i `attachToOrganization` starszych portów)

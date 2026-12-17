@@ -2,8 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import type { ReturnShipmentDto } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnShipment } from '../entities/return-shipment.entity.js';
 import { RETURN_STATUS_RECEIVED } from '../domain/return-status-graph.js';
@@ -12,8 +11,8 @@ import type { ReturnTransitionService } from './return-transition-service.js';
 export interface ReturnShipmentServiceDeps {
   emFactory: () => EntityManager;
   transitions: ReturnTransitionService;
-  /** Feature 054 — audits shipment writes co-transactionally when provided. */
-  auditLog?: AuditPort;
+  /** Both writes run through it (issue #2474, Constitution XIII). */
+  commandBus: Pick<CommandBus, 'run'>;
 }
 
 /**
@@ -22,6 +21,12 @@ export interface ReturnShipmentServiceDeps {
  * Records inbound return shipments (customer → shop) and replacement shipments
  * (shop → customer) against a case. Receiving an inbound shipment drives the
  * case `authorized → received` (FR-024).
+ *
+ * Both writes are Commands (issue #2474): `return_shipment.create` and
+ * `return_shipment.receive`, each recorded once by the Command Bus in the
+ * write's own transaction. The case's move to `received` is the transition's own
+ * Command, `return.status_changed`, run once the shipment is received — two
+ * units of work, as before.
  */
 export class ReturnShipmentService {
   constructor(private readonly deps: ReturnShipmentServiceDeps) {}
@@ -29,8 +34,9 @@ export class ReturnShipmentService {
   /**
    * Resolve the case every method below is keyed on.
    *
-   * `ReturnShipment` is `@GlobalEntity` — no organization column, no filter —
-   * so a read keyed on `returnCaseId` answers for every case on the platform.
+   * `ReturnShipment` is `@TransitivelyScoped` through its case — no
+   * organization column, no filter — so a read keyed on `returnCaseId` answers
+   * for every case on the platform.
    * `ReturnCase` is `@OrgScoped`, so this read *is* the tenant boundary: an
    * assignment-scoped administrator gets nothing back and the caller stops.
    *
@@ -60,27 +66,25 @@ export class ReturnShipmentService {
       externalReference?: string | undefined;
     },
   ): Promise<ReturnShipmentDto> {
-    const em = this.deps.emFactory();
-    await this.#loadCase(em, caseId);
-    const shipment = em.create(ReturnShipment, {
+    // The case is resolved through the scoped read first: a case out of reach is a 404.
+    await this.#loadCase(this.deps.emFactory(), caseId);
+    // Built before the Command so its id is the audit entry's object.
+    const shipment = Object.assign(new ReturnShipment(), {
       returnCaseId: caseId,
       direction: input.direction,
       deliveryMethodId: input.deliveryMethodId ?? null,
       externalReference: input.externalReference ?? null,
-      status: 'pending',
+      status: 'pending' as const,
     });
-    em.persist(shipment);
-    if (this.deps.auditLog) {
-      recordAuditFromContext(this.deps.auditLog, em, {
-        action: 'return_shipment.create',
-        objectType: 'return_shipment',
-        objectId: shipment.id,
-        stateBefore: null,
-        stateAfter: { returnCaseId: caseId, direction: shipment.direction },
-      });
-    }
-    await em.flush();
-    return toDto(shipment);
+    return this.deps.commandBus.run<ReturnShipmentDto>({
+      action: 'return_shipment.create',
+      objectType: OBJECT_TYPE,
+      objectId: shipment.id,
+      run: async ({ em }) => {
+        await em.persist(shipment).flush();
+        return { result: toDto(shipment), before: null, after: { returnCaseId: caseId, direction: shipment.direction } };
+      },
+    });
   }
 
   /**
@@ -94,22 +98,20 @@ export class ReturnShipmentService {
    * filter.
    */
   async receive(caseId: string, shipmentId: string, adminUserId: string): Promise<ReturnShipmentDto> {
-    const em = this.deps.emFactory();
-    await this.#loadCase(em, caseId);
-    if (!isUuidShape(shipmentId) || !isUuidShape(caseId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return shipment not found.');
-    const shipment = await em.findOne(ReturnShipment, { id: shipmentId, returnCaseId: caseId });
-    if (!shipment) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return shipment not found.');
-    shipment.status = 'received';
-    if (this.deps.auditLog) {
-      recordAuditFromContext(this.deps.auditLog, em, {
-        action: 'return_shipment.receive',
-        objectType: 'return_shipment',
-        objectId: shipment.id,
-        stateBefore: { status: 'pending' },
-        stateAfter: { status: 'received' },
-      });
-    }
-    await em.flush();
+    await this.#loadCase(this.deps.emFactory(), caseId);
+    if (!isUuidShape(shipmentId) || !isUuidShape(caseId)) throw shipmentNotFound();
+    const shipment = await this.deps.commandBus.run<ReturnShipment>({
+      action: 'return_shipment.receive',
+      objectType: OBJECT_TYPE,
+      objectId: shipmentId,
+      run: async ({ em }) => {
+        const row = await em.findOne(ReturnShipment, { id: shipmentId, returnCaseId: caseId });
+        if (!row) throw shipmentNotFound();
+        row.status = 'received';
+        await em.flush();
+        return { result: row, before: { status: 'pending' }, after: { status: 'received' } };
+      },
+    });
     if (shipment.direction === 'inbound') {
       await this.deps.transitions.apply(caseId, RETURN_STATUS_RECEIVED, {
         kind: 'admin',
@@ -119,6 +121,12 @@ export class ReturnShipmentService {
     }
     return toDto(shipment);
   }
+}
+
+const OBJECT_TYPE = 'return_shipment';
+
+function shipmentNotFound(): HttpError {
+  return new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return shipment not found.');
 }
 
 function toDto(s: ReturnShipment): ReturnShipmentDto {

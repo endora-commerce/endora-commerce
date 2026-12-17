@@ -177,6 +177,26 @@ template flat. A table grouped by a field keeps doing so. The canvas shows the
 sample's groups (the quote request sample holds two groups and one line
 without a group).
 
+### Separator rows
+
+A document type may place **divider rows** among a table's lines — for a quote request, the
+representative's separators. Each prints as one row spanning every column, in bold, with its
+title exactly as typed (merge fields and markup are not interpreted), before the line it
+belongs to or at the end of its group. Dividers print with *Document's groups* and with *No
+grouping*, never in a table grouped by a field. The canvas shows the sample's divider.
+
+### The line description in the detail row
+
+The quote request's built-in layout prints the representative's line description in the
+detail row, labelled *Description* (*Opis* in Polish), after the customer's line note; the
+field is offered as *Description* in the *Line* group.
+
+**Upgrade.** Stored quote request templates gain that entry once, at the upgrade, after their
+`lineNote` entry (or at the end): only a Line items table whose detail row is **on** and holds
+fewer than 8 entries. A template whose detail row is off, absent or full is left as it is — the
+upgrade names those templates in its log — so add *Description* to the detail row by hand if
+you want it printed there. Each rewritten template's version advances.
+
 Placeholders of the form `{{item.…}}` are reserved for a future block that
 repeats blocks once per line; until then they print as typed.
 
@@ -219,8 +239,8 @@ table holds 1 to 16 columns, 8 detail entries and 10 totals.
 create or duplicate, rename, save one language, set and clear the default,
 delete) and `POST /preview`. A document type's detail lists its line
 collections — their fields in the asked language, sample lines and totals —
-for the editor, and `sampleSections` — the sample's groups, empty for a type
-that declares none. Error codes: `DOCUMENT_TEMPLATE_NOT_FOUND`,
+for the editor, `sampleSections` — the sample's groups, empty for a type
+that declares none — and `sampleDividers`, the sample's divider rows (empty likewise). Error codes: `DOCUMENT_TEMPLATE_NOT_FOUND`,
 `DOCUMENT_TYPE_NOT_AVAILABLE`, `DOCUMENT_TEMPLATE_INVALID`,
 `DOCUMENT_TEMPLATE_IS_DEFAULT`, `DOCUMENT_TEMPLATE_NOT_SELECTABLE`,
 `DOCUMENT_RENDER_FAILED`.
@@ -233,7 +253,8 @@ documents through the `documentRenderPort` with its own data. A type that
 declares a line collection (its fields, its lines' values and its totals) gets
 the Line items table without writing a renderer or an editor; a collection
 that also declares its **sections** — each group's name, its lines and its
-totals, plus the lines without a group — gets *Document's groups*, and a field
+totals, plus the lines without a group — gets *Document's groups*; one that declares
+**dividers** (each a title and the line it precedes) gets separator rows; and a field
 that names the collection's field holding its page (`linkPath`) gets *Print as
 a link* (a section
 list the table cannot use is logged once and the table prints flat, never

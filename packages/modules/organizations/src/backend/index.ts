@@ -6,7 +6,6 @@ import {
   ORGANIZATION_POLICY_POINTS,
   ORGANIZATION_WEBHOOK_EVENT_TYPES,
   LANGUAGE_FALLBACK,
-  supportedLanguageOf,
   type ChannelMemberEntityType,
   isUuidShape,
   type WebhookEventRegistryPort,
@@ -121,6 +120,7 @@ import {
 import { OrganizationEffectivePriceListsService } from './services/organization-effective-pricelists-service.js';
 import { PasswordResetDelivery } from './services/password-reset-delivery.js';
 import { PasswordResetThrottleNotices, type ThrottleNoticeStore } from './services/password-reset-throttle-notices.js';
+import { InvitationCreateLimit, type InvitationCreateLimitStore } from './services/invitation-create-limit.js';
 import {
   createPasswordResetRequestProducer,
   passwordResetRequestProcessor,
@@ -135,6 +135,8 @@ import {
 } from './services/sales-rep-assignment-service.js';
 import { OrgRegistrationNotifier } from './services/org-registration-notifier.js';
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
+import { invitationEmailLanguage } from './services/invitation-email-language.js';
+import { registrationEmailLanguage } from './services/registration-email-language.js';
 import { Organization } from './entities/organization.entity.js';
 import { OrganizationRole } from './entities/organization-role.entity.js';
 import {
@@ -420,12 +422,12 @@ export interface OrganizationsCradle {
   readonly organizations: ReturnType<typeof organizationsModule>;
   /**
    * Feature 170 (`specs/170-organization-roles/` WP-02a, research R-16). The
-   * composition's two Redis connections, typed by the halves the role cache
-   * and the password-reset throttle claim use, and the resolved manifest registry the permission catalogue reads —
+   * composition's two Redis connections, typed by the halves the role cache,
+   * the password-reset throttle claim and the invitation limit use, and the resolved manifest registry the permission catalogue reads —
    * core manifests plus the deployment's overlay modules, a host input as it is
    * for `admin_roles`' operator catalogue.
    */
-  readonly redis: OrganizationRolePublisher & RegistryLookupRedis & ThrottleNoticeStore;
+  readonly redis: OrganizationRolePublisher & RegistryLookupRedis & ThrottleNoticeStore & InvitationCreateLimitStore;
   readonly redisSubscriber: OrganizationRoleSubscriber;
   readonly resolvedModuleRegistry: readonly OrganizationPermissionManifestEntry[];
   readonly organizationRoleCatalogue: OrganizationRoleCatalogue;
@@ -444,6 +446,8 @@ export interface OrganizationsCradle {
   readonly organizationsPasswordResetDelivery: PasswordResetDelivery;
   /** Owner ruling of 2026-12-09 — one `throttled` job per address per delay, on the throttle's Redis. */
   readonly organizationsPasswordResetThrottleNotices: PasswordResetThrottleNotices;
+  /** The storefront invitation limit, on the composition's Redis: one budget per Organization across processes. */
+  readonly organizationsInvitationCreateLimit: InvitationCreateLimit;
   readonly organizationsPasswordResetProcessor: (job: PasswordResetRequestJobLike) => Promise<unknown>;
 }
 
@@ -911,10 +915,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #94 — the fallback e-mail is written in the language the
             // template path sends in: the system-default channel's.
             translate: organizationsTranslate,
-            resolveLanguage: async () =>
-              supportedLanguageOf(
-                (await cradle().salesChannelResolutionPort.getSystemDefault()).defaultLanguage,
-              ),
+            resolveLanguage: () => registrationEmailLanguage(cradle().salesChannelResolutionPort),
           }),
       )
       .singleton(),
@@ -1008,6 +1009,9 @@ export function registerModule(ctx: ModuleContext): void {
               claim: (email, seconds) => cradle().organizationsPasswordResetThrottleNotices.claim(email, seconds),
               release: (email) => cradle().organizationsPasswordResetThrottleNotices.release(email),
             },
+            invitationCreateLimit: {
+              take: (organizationId) => cradle().organizationsInvitationCreateLimit.take(organizationId),
+            },
             exposeTestProbe: cradle().organizationsExposeTestProbe,
             // `specs/191-membership-join-requests/` WP-3 — the conflict policy,
             // the join path and the submit on confirmation.
@@ -1039,10 +1043,8 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort<EntityManager>>(ctx, 'customerAccountRoleCommandPort'),
             // #667 — the invitation e-mail's role label is written in the
             // language the template path sends in: the system-default channel's.
-            resolveEmailLanguage: async () =>
-              supportedLanguageOf(
-                (await cradle().salesChannelResolutionPort.getSystemDefault()).defaultLanguage,
-              ),
+            // Issue #2457 — any enabled translation language, not only English or Polish.
+            resolveEmailLanguage: () => invitationEmailLanguage(cradle().salesChannelResolutionPort),
             // Registered unconditionally. Before T138 each of these four was an
             // optional argument, and an omitted one silently removed a route
             // surface: no `restrictionService` meant no storefront preflight,
@@ -1537,6 +1539,9 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     organizationsPasswordResetThrottleNotices: ctx
       .asFunction(({ redis }: OrganizationsCradle) => new PasswordResetThrottleNotices(redis))
+      .singleton(),
+    organizationsInvitationCreateLimit: ctx
+      .asFunction(({ redis }: OrganizationsCradle) => new InvitationCreateLimit({ redis, log: ctx.log }))
       .singleton(),
     organizationsPasswordResetProcessor: ctx
       .asFunction(({ organizationsPasswordResetDelivery }: OrganizationsCradle) =>

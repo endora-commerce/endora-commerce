@@ -177,12 +177,19 @@ never its values:
   `customer_account.create` is a Command:
   the first user of a business registration is created by it inside the
   registration's transaction, so its entry is written with the
-  `organization.register` entry and carries the same request id. A buyer's own
-  `customer_account.create` or `.register_standalone`, claimed by another
-  module through its buyer-self-service call grant, also records that module's
-  id as `buyerSelfServiceCaller` — `customers` for a storefront registration,
-  `organizations` for an invitation acceptance. An operator's create, and a
-  creation run as another Command's child, carry no such key;
+  `organization.register` entry and carries the same request id. Since 0.116.0
+  the same holds for an individual's self-registration: a storefront
+  registration (`customer_account.register_standalone`) and a first federated
+  sign-in (`customer_account.register_social`) write the account through a
+  child `customer_account.create`, so each records a `customer_account.create`
+  entry beside its own, for the same account and with the same request id. A
+  buyer's own `customer_account.create` or `.register_standalone`, claimed by
+  another module through its buyer-self-service call grant, also records that
+  module's id as `buyerSelfServiceCaller` — `customers` for a storefront
+  registration, `organizations` for an invitation acceptance. An operator's
+  create, and a creation run as another Command's child, carry no such key: the
+  child entry of a self-registration has none, only the registration's own
+  entry names the caller;
 - a move between Organizations (`customer_account.organization_assigned`,
   `.organization_unassigned`, `.attach_organization`) is recorded as
   `changedFields: ['organizationId', 'organizationRoleId']`, with the role ids
@@ -215,7 +222,7 @@ Resolve it per use with
 | Method | Audit action | What the admin does the same way |
 | --- | --- | --- |
 | `create(input, options?)` | `customer_account.create` | `POST /api/v1/admin/organizations/:id/members` |
-| `createStandalone(input, options?)` | `customer_account.register_standalone` | — (the buyer's `POST /api/v1/customers/register`) |
+| `createStandalone(input, options?)` | `customer_account.register_standalone`, with its child `customer_account.create` | — (the buyer's `POST /api/v1/customers/register`) |
 | `updateProfile(id, patch, options?)` | `customer_account.update_profile` | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` |
 | `block(id, { reason? }, options?)` | `customer_account.blocked` | `POST /api/v1/admin/customers/:id/block` |
 | `unblock(id, options?)` | `customer_account.unblocked` | `POST /api/v1/admin/customers/:id/unblock` |
@@ -295,7 +302,13 @@ the retention sweep has reached a deleted account.
   in `@endora-commerce/contracts`, which also holds `changeOrganization`, the
   membership move, a hookable action that is not on this port. A key that no present hook module claims on
   the action — on any other method, every key — is refused with `422
-  COMMAND_EXTENSION_UNCLAIMED` before anything is written.
+  COMMAND_EXTENSION_UNCLAIMED` before anything is written. Since 0.116.0 the
+  hooks on `customer_account.create` also run for a storefront registration
+  (`createStandalone`) and a first federated sign-in, whose account is written
+  by a child `customer_account.create`: a `beforeCommit` hook that refuses it
+  refuses the registration, and nothing — neither the account nor its personal
+  Organization — is written. Those runs carry no `extensions`, and
+  `createStandalone` keeps refusing every key.
 
 **Not on the port.** Moving an account to another Organization (the
 `setOrganization`, `detachToPersonalOrganization` and `attachToOrganization`

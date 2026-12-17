@@ -54,9 +54,9 @@ const PORTS = resolve(BACKEND, '../ports');
  * `customer_accounts` has none since `specs/191-membership-join-requests/`
  * T026 deleted `#writeOrganization`: the lifecycle port's two Organization
  * moves now run the membership Command `customer_account.organization.change`
- * (list 3). The off-bus audit calls left — `recordAuditFromContext` for the
- * password change, the reset and `attach_organization` — write credentials or
- * the membership, no field of the set, and are excluded as R-27.8 excludes them.
+ * (list 3), and since issue #2474 the password change, the reset and
+ * `attach_organization` are Commands too (list 3). No off-bus audit call is
+ * left.
  */
 const AUDITED_WRITE_HELPERS: readonly string[] = [];
 
@@ -94,6 +94,14 @@ const NOT_A_FIELD_SET_WRITE: Readonly<Record<string, string>> = {
   'customer_account.promote_organization_admin': 'writes organizationRoleId',
   'customer_account.remove_member': 'soft-deletes the membership (deletedAt)',
   'customer_account.organization.change': 'writes organizationId and organizationRoleId (the membership move)',
+  'customer_account.password_reset_requested': 'writes a password-reset token, not the account (issue #2474)',
+  'customer_account.change_password': 'writes passwordHash and passwordSetAt, and retires reset tokens (issue #2474)',
+  'customer_account.password_reset': 'writes passwordHash and passwordSetAt, and consumes reset tokens (issue #2474)',
+  'customer_account.attach_organization': 'writes organizationId and organizationRoleId (the deprecated attach, issue #2474)',
+  'customer_account.register_standalone':
+    'writes no account row; its child `customer_account.create`, a registered writer, writes the set (D-300.96)',
+  'customer_account.register_social':
+    'writes no account row; its child `customer_account.create`, a registered writer, writes the set (D-300.96)',
   'customer_group.upsert': 'a customer group, not an account',
   'customer_group.delete': 'a customer group, not an account',
 };

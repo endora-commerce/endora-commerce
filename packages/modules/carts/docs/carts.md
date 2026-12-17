@@ -285,8 +285,12 @@ decided by the roles.
   from an accepted quote).
 - `CartAuditEntry` (typed per-cart feed; indexed on `(cart_id, occurred_at
   DESC)`). Every state transition also lands a row in the existing
-  `audit_log_entries` table via `AuditPort` for the platform-wide
-  audit timeline.
+  `audit_log_entries` table for the platform-wide audit timeline: written by
+  the Command Bus for the writes that run as Commands (submitting for
+  approval, approving, rejecting, the administrator's rejection, every line
+  added, changed or removed, the guest basket merged in at sign-in, the
+  restore of a rejected basket's lines, and the approval re-arm those line
+  writes cause), and via `AuditPort` for the rest.
 
 ## Line prices
 
@@ -468,6 +472,17 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   creates for the customer leaves the basket and its mark alone (see *Working
   baskets*). The Orders module reads it at placement and decides whether the order
   may record the quote. The re-priced copy above sets no mark.
+
+  A line of the accepted quote whose product a sales channel's website rule
+  alone leaves off the basket's channel (the product visibility rules module)
+  is kept. The cart view shows it as available and judges it on its minimums,
+  but gives it no product link (`productSlug: null`), because the product page
+  still answers 404. Submit-for-approval judges it the same way, and the Orders
+  module places it while the basket's quote vouches for it. A line off the
+  channel for any other reason — inactive there, outside its publication window,
+  restricted to another organisation — reads unavailable as before. The re-priced
+  copy above (`POST /api/v1/cart/from-quote-request/:id`) still drops such a line
+  as `not_purchasable`.
 - **Shopping List → Cart**: delegated to the existing
   `ShoppingListService.convertToCart`; the carts module
   exposes a port that composition wires to it.
@@ -600,8 +615,14 @@ surfaces `couponDroppedThisRead`. Wiring into the read path is a follow-up.
 quantity changed, coupon applied/cleared/dropped, approval submitted /
 approved / rejected, sweep marked the cart abandoned, conversion to /
 from a Quote Request, conversion from a Shopping List). Every row also
-lands in the platform-wide `audit_log_entries` table via
-`CartAuditService.record`, so the carts table is the canonical
+lands in the platform-wide `audit_log_entries` table, in the same
+transaction: the Command Bus writes it for a cart sent for approval,
+approved, rejected by an approver or rejected by a platform administrator,
+for every line added, changed or removed, for the guest basket merged in at
+sign-in and for the restore of a rejected basket's lines — one entry per line
+of a batch — and `CartAuditService` for the other actions. The audit-log entry carries the
+state codes only; the reason and the details stay on the cart's row here. So
+the carts table is the canonical
 denormalised view used by the Org-Admin and platform-admin "Cart history"
 panel.
 

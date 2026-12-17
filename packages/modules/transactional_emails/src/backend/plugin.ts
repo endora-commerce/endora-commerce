@@ -7,7 +7,6 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AdminI18nTranslatePort, AssetReadPort, ModuleManifest } from '@endora-commerce/contracts';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type {
   EmailDeliveryRecorder,
@@ -18,6 +17,7 @@ import { ContentResolver } from './services/content-resolver.js';
 import { BrandingService, type AssetUrlResolver } from './services/branding.service.js';
 import { EmbedResolver } from './services/embed-resolver.js';
 import { TransactionalEmailService } from './services/transactional-email.service.js';
+import type { ChannelContentLanguages } from './services/content-language.js';
 import { EmailBlockService } from './services/email-block.service.js';
 import { EmailTemplateService } from './services/email-template.service.js';
 import { TransactionalEmailReconciler } from './services/manifest-reconciler.js';
@@ -39,7 +39,11 @@ export interface TransactionalEmailsModuleOptions {
    * process.
    */
   defaultsRegistry: EmailDefaultsRegistry;
-  /** Audits the per-email activation flip (issue #89, Principle XIII). */
+  /**
+   * Runs every write the admin screens make on this module's tables: the
+   * per-email activation flip (issue #89, Principle XIII) and the block,
+   * template and e-mail body writes (issue #2474).
+   */
   commandBus: CommandBus;
   mailer?: EmailMailerPort;
   /**
@@ -47,7 +51,6 @@ export interface TransactionalEmailsModuleOptions {
    * (D-59). The transport records the ones it is handed; these never reach it.
    */
   deliveryRecorder?: EmailDeliveryRecorder;
-  auditLog?: AuditPort;
   resolveAssetUrl?: AssetUrlResolver;
   /** Settings admin service used to persist branding values (US2). */
   settingsAdmin?: SettingsAdminPort;
@@ -64,6 +67,11 @@ export interface TransactionalEmailsModuleOptions {
    * asset id; a hidden or missing file is refused.
    */
   assets?: Pick<AssetReadPort, 'visibleToCaller'>;
+  /**
+   * Issue #2457 — every sales channel's content languages, read per call: with
+   * an e-mail's own languages, the tags it may be edited and stored under.
+   */
+  salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>;
   /** Exposes the sender back to composition so owning modules can send. */
   exposeSender?: (sender: TransactionalEmailService) => void;
   /** Exposes branding so newsletter (and others) can inject logoUrl/accent. */
@@ -98,17 +106,18 @@ export function transactionalEmailsModule(
       branding,
       embeds,
       defaults: options.defaultsRegistry,
+      commandBus: options.commandBus,
       ...(options.mailer ? { mailer: options.mailer } : {}),
       ...(options.deliveryRecorder ? { deliveryRecorder: options.deliveryRecorder } : {}),
-      ...(options.auditLog ? { auditLog: options.auditLog } : {}),
       ...(options.blockRenderers ? { blockRenderers: options.blockRenderers } : {}),
       ...(options.onBlockFailure ? { onBlockFailure: options.onBlockFailure } : {}),
       ...(options.translator ? { translator: options.translator } : {}),
       ...(options.assets ? { assets: options.assets } : {}),
+      ...(options.salesChannels ? { salesChannels: options.salesChannels } : {}),
     });
 
-    const blocks = new EmailBlockService(options.emFactory, options.auditLog, emailSafeNames, options.assets);
-    const templates = new EmailTemplateService(options.emFactory, options.auditLog, emailSafeNames, options.assets);
+    const blocks = new EmailBlockService(options.emFactory, options.commandBus, emailSafeNames, options.assets);
+    const templates = new EmailTemplateService(options.emFactory, options.commandBus, emailSafeNames, options.assets);
 
     // Boot reconciliation: upsert definitions from manifests + registered defaults.
     const reconciler = new TransactionalEmailReconciler(

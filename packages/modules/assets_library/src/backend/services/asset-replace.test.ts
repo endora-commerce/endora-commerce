@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
@@ -11,8 +14,12 @@ import {
 } from './asset-replace.js';
 import { cloudContentDisposition } from './asset-urls.js';
 import type { Asset } from '../entities/asset.entity.js';
-import type { StageInput, StageResult } from './upload-pipeline.js';
+import { UploadPipeline, type StageInput, type StageResult } from './upload-pipeline.js';
 import { BackendUnavailableError } from './storage/errors.js';
+import { LocalFsStorageAdapter } from './storage/local-fs-adapter.js';
+import type { AdapterRegistry } from './storage/adapter-registry.js';
+import { HmacSigner } from './hmac.js';
+import { HttpError } from '@endora-commerce/platform/http';
 
 // specs/156-asset-stable-url/ T025 — the replace sequence of
 // contracts/storage-and-retention.md §2 and the kind guard of research R-5,
@@ -398,6 +405,96 @@ describe('replaceAssetFile — failures', () => {
     expect(h.log).toContain(`delete ${OLD_PREV}`);
     expect(h.log).not.toContain(`clear ${OLD_PREV}`);
   });
+});
+
+// Issue #1423 — a replace whose source fails, staged through the real
+// `UploadPipeline.stage` onto a local store: whether the failure falls inside
+// the 4100-byte MIME sniff head or after it, the replace rejects promptly with
+// the source's error, starts no swap, and resolves the staging and previous
+// cleanup entries exactly as it does for a stage that refuses.
+describe('replaceAssetFile — a source that fails (issue #1423)', () => {
+  const dirs: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  async function withLocalStage(h: Harness): Promise<string> {
+    const baseDir = await mkdtemp(join(tmpdir(), 'assets-library-replace-'));
+    dirs.push(baseDir);
+    const local = new LocalFsStorageAdapter({
+      baseDir,
+      publicUrlBase: '',
+      publicApiBaseUrl: 'https://api.example.test',
+      privateUrlTtlSec: 300,
+      signer: HmacSigner.fromEnv('00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'),
+    });
+    const adapter = {
+      code: 'local' as const,
+      put: local.put.bind(local),
+      copy: async () => {
+        h.log.push('copy');
+      },
+      delete: async ({ locator }: { locator: string }) => {
+        h.log.push(`delete ${locator}`);
+        await local.delete({ locator });
+      },
+    };
+    h.deps.adapters = { getForBackend: async () => adapter } as unknown as AssetReplaceDeps['adapters'];
+    const pipeline = new UploadPipeline({
+      // Only `stage` is used: the replace inserts no row.
+      commandBus: { run: async () => { throw new Error('stage only: no insert expected'); } },
+      adapters: {} as unknown as AdapterRegistry,
+      loadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+    });
+    h.deps.stage = (input) => pipeline.stage(input);
+    return baseDir;
+  }
+
+  const ledgerLines = (h: Harness): string[] =>
+    h.log.filter((l) => l.startsWith('record ') || l.startsWith('clear '));
+
+  it.each([
+    ['inside the sniff head', 100],
+    ['after the sniff head', 5000],
+  ])('rejects with the source error when it fails %s and clears both entries', async (_label, firstChunkBytes) => {
+    const refused = harness();
+    refused.deps.stage = async () => {
+      throw new HttpError(415, 'ASSET_UPLOAD_TYPE_NOT_ALLOWED', 'refused');
+    };
+    await expect(replace(refused)).rejects.toMatchObject({ statusCode: 415 });
+
+    const h = harness();
+    const baseDir = await withLocalStage(h);
+    const failure = new Error('source broke');
+    async function* breaks(): AsyncGenerator<Buffer> {
+      yield Buffer.alloc(firstChunkBytes, 0x61);
+      throw failure;
+    }
+    const outcome = await Promise.race([
+      replaceAssetFile(h.deps, {
+        assetId: ID,
+        filename: 'new.png',
+        declaredMime: 'image/png',
+        stream: Readable.from(breaks()),
+        declaredSize: 0,
+      }).then(
+        () => 'resolved' as const,
+        (rejected: unknown) => ({ rejected }),
+      ),
+      new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 2_000)),
+    ]);
+
+    expect(outcome).toEqual({ rejected: failure });
+    expect((outcome as { rejected: unknown }).rejected).toBe(failure);
+    expect(h.log.some((l) => l === 'copy' || l.startsWith('begin'))).toBe(false);
+    expect(ledgerLines(h)).toEqual(ledgerLines(refused));
+    expect(ledgerLines(h)).toEqual(
+      expect.arrayContaining([`clear ${STAGE}`, `clear ${PREV_NEW}`]),
+    );
+    const files = (await readdir(baseDir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile());
+    expect(files).toEqual([]);
+  }, 10_000);
 });
 
 // ---------------------------------------------------------------------------

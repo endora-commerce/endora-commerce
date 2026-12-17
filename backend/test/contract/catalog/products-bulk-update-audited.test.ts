@@ -13,6 +13,7 @@ import {
 } from '../../../../packages/modules/catalog/dist/backend/services/catalog-admin.service.js';
 import { CatalogBulkUpdateService } from '../../../../packages/modules/catalog/dist/backend/services/catalog-bulk-update.service.js';
 import { BulkOperationService } from '../../../../packages/modules/catalog/dist/backend/services/bulk-operation.service.js';
+import { SYSTEM_PRODUCT_SCOPE } from '../../../../packages/modules/catalog/dist/backend/services/admin-product-visibility.js';
 import { Product } from '../../helpers/package-entities.js';
 import {
   setupBackendServer,
@@ -32,6 +33,7 @@ import {
  * queued, nor for its undo.
  */
 const ITEM = 'product.bulk_update.item';
+const SUMMARY = 'product.bulk_update';
 
 describe('bulk edit through the product.bulk_update.item Command (issue #241, D-300.8)', () => {
   let h: BackendServerHandle;
@@ -130,10 +132,14 @@ describe('bulk edit through the product.bulk_update.item Command (issue #241, D-
     const ids = await seedProducts(3, 'cmd');
     const { bulkUpdate, events, ran, run, hook } = chain();
     const seen = capture(events, ids);
-    const result = await run(() => bulkUpdate.bulkUpdate({ productIds: ids, fields: { visibility: 'logged_in_only' } }));
+    const result = await run(() => bulkUpdate.bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: ids, fields: { visibility: 'logged_in_only' } }));
     seen.stop();
     expect(result.summary).toEqual({ succeeded: 3, skipped: 0, failed: 0, total: 3 });
-    expect(ran).toEqual(ids.map((objectId) => ({ action: ITEM, objectId })));
+    // Issue #2474 — the run's summary is a Command of its own, after the per-product ones.
+    expect(ran).toEqual([
+      ...ids.map((objectId) => ({ action: ITEM, objectId })),
+      { action: SUMMARY, objectId: result.bulkOperationId },
+    ]);
     expect(hook.calls).toEqual([]);
     expect(await singleEntries(ids)).toEqual([]);
     const entries = await updateEntries(ids);
@@ -159,8 +165,8 @@ describe('bulk edit through the product.bulk_update.item Command (issue #241, D-
     const [single, bulked] = await seedProducts(2, 'shape');
     const { bulkUpdate, catalogAdmin, ran, run, hook } = chain();
     await run(() => catalogAdmin.updateProductAudited(single!, { visibility: 'logged_in_only' }));
-    await run(() => bulkUpdate.bulkUpdate({ productIds: [bulked!], fields: { visibility: 'logged_in_only' } }));
-    expect(ran).toEqual([
+    await run(() => bulkUpdate.bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: [bulked!], fields: { visibility: 'logged_in_only' } }));
+    expect(ran.filter((c) => c.action !== SUMMARY)).toEqual([
       { action: 'product.update', objectId: single },
       { action: ITEM, objectId: bulked },
     ]);
@@ -206,7 +212,7 @@ describe('bulk edit through the product.bulk_update.item Command (issue #241, D-
 
     const { bulkOps, ran, run, hook } = chain();
     await run(() => bulkOps.processById(opId));
-    const op = await bulkOps.get(opId);
+    const op = await bulkOps.get(SYSTEM_PRODUCT_SCOPE, opId);
     expect(op?.status).toBe('completed');
     expect(op?.reversible).toBe(true);
     expect(ran.filter((c) => c.action === ITEM).map((c) => c.objectId)).toEqual(ids);
@@ -214,8 +220,13 @@ describe('bulk edit through the product.bulk_update.item Command (issue #241, D-
     const entries = await updateEntries(ids);
     expect(entries).toHaveLength(60);
     expect(new Set(entries.map((row) => row.actorAdminUserId))).toEqual(new Set([op?.requestedByAdminUserId]));
+    // Issue #2474 — the run's summary is recorded by the bus, naming the admin who queued it.
+    const summaries = ran.filter((c) => c.action === SUMMARY);
+    expect(summaries).toHaveLength(1);
+    const summary = await h.em().fork().find(AuditLogEntry, { action: SUMMARY, objectId: summaries[0]!.objectId });
+    expect(summary.map((row) => [row.objectType, row.actorAdminUserId])).toEqual([['bulk_operation', op?.requestedByAdminUserId]]);
 
-    const undo = await run(() => bulkOps.undo(opId));
+    const undo = await run(() => bulkOps.undo(SYSTEM_PRODUCT_SCOPE, opId));
     expect(undo.ok).toBe(true);
     if (undo.ok) expect(undo.reverted).toHaveLength(60);
     const after = await h.em().fork().find(Product, { id: { $in: ids } });

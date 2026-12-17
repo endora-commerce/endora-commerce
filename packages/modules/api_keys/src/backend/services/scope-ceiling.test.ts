@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { describe, expect, it } from 'vitest';
+import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { ApiKeyService, type ApiKeyBindingPorts } from './api-key-service.js';
 
 /**
@@ -7,6 +8,8 @@ import { ApiKeyService, type ApiKeyBindingPorts } from './api-key-service.js';
  * scopes out. An administrator may therefore issue a key only with scopes their
  * own role holds; a holder of the wildcard may issue any.
  */
+
+const ISSUER = '00000000-0000-4000-8000-0000000000b1';
 
 function serviceWithStore(): { service: ApiKeyService; persisted: unknown[] } {
   const persisted: unknown[] = [];
@@ -17,7 +20,19 @@ function serviceWithStore(): { service: ApiKeyService; persisted: unknown[] } {
     },
     flush: async () => undefined,
   } as unknown as EntityManager;
-  const service = new ApiKeyService(() => em, {} as ApiKeyBindingPorts);
+  // Runs a Command straight on the same store; the audit entry is not this file's subject.
+  const commandBus = {
+    run: async <T>(command: Command<T>): Promise<T> =>
+      (await command.run({ em } as unknown as CommandContext)).result,
+  };
+  // Spec 202 — an unrestricted issuer: the scope ceiling is what this file measures.
+  const service = new ApiKeyService(
+    () => em,
+    {} as ApiKeyBindingPorts,
+    commandBus,
+    { isRestricted: async () => false },
+    { warn: () => undefined },
+  );
   return { service, persisted };
 }
 
@@ -28,7 +43,8 @@ describe('ApiKeyService.create — the scopes an administrator may issue', () =>
     const { apiKey } = await service.create({
       name: 'pim',
       scopes: ['catalog:read'],
-      grantorPermissions: ['integrations:manage', 'catalog:read'],
+      createdByAdminUserId: ISSUER,
+      grantorPermissions: async () => ['integrations:manage', 'catalog:read'],
     });
 
     expect(apiKey.scopes).toEqual(['catalog:read']);
@@ -42,7 +58,8 @@ describe('ApiKeyService.create — the scopes an administrator may issue', () =>
       service.create({
         name: 'pim',
         scopes: ['catalog:read', 'catalog:write'],
-        grantorPermissions: ['integrations:manage', 'catalog:read'],
+        createdByAdminUserId: ISSUER,
+      grantorPermissions: async () => ['integrations:manage', 'catalog:read'],
       }),
     ).rejects.toMatchObject({
       statusCode: 403,
@@ -64,7 +81,8 @@ describe('ApiKeyService.create — the scopes an administrator may issue', () =>
           salesChannelId: '00000000-0000-4000-8000-0000000000ab',
           customerAccountId: '00000000-0000-4000-8000-0000000000ac',
         },
-        grantorPermissions: ['integrations:manage'],
+        createdByAdminUserId: ISSUER,
+      grantorPermissions: async () => ['integrations:manage'],
       }),
     ).rejects.toMatchObject({
       statusCode: 403,
@@ -79,7 +97,8 @@ describe('ApiKeyService.create — the scopes an administrator may issue', () =>
     const { apiKey } = await service.create({
       name: 'pim',
       scopes: ['catalog:read', 'catalog:write'],
-      grantorPermissions: ['*'],
+      createdByAdminUserId: ISSUER,
+      grantorPermissions: async () => ['*'],
     });
 
     expect(apiKey.scopes).toEqual(['catalog:read', 'catalog:write']);

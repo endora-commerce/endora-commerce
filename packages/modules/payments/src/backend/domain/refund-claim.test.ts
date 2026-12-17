@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import { decideRefundClaim, refundableRemainder } from './refund-claim.js';
+
+/**
+ * Issue #1630 — what a gateway refund may still ask of a payment, decided per
+ * idempotency key before the gateway is called.
+ *
+ * The cap is `amount − max(refundedAmount, the payment's other issued and
+ * pending refunds)`: `refundedAmount` is what the gateway has reported through
+ * its webhook, and the other records are what this platform has asked for and
+ * the webhook may not have reported yet. A key that already has a record is a
+ * retry, and is answered from the record instead of being capped again.
+ */
+const payment = { amount: '300.00', refundedAmount: '0.00' };
+
+describe('refundableRemainder', () => {
+  it('is the payment amount less what the gateway reported refunded', () => {
+    expect(refundableRemainder({ amount: '300.00', refundedAmount: '120.50' }, [])).toBe('179.50');
+  });
+
+  it('counts the issued and pending refunds of other keys when they exceed what the gateway reported', () => {
+    expect(
+      refundableRemainder({ amount: '300.00', refundedAmount: '50.00' }, [
+        { amount: '100.00', state: 'issued' },
+        { amount: '60.00', state: 'pending' },
+      ]),
+    ).toBe('140.00');
+  });
+
+  it('takes what the gateway reported when it exceeds the recorded refunds (a refund made outside a return)', () => {
+    expect(
+      refundableRemainder({ amount: '300.00', refundedAmount: '250.00' }, [{ amount: '100.00', state: 'issued' }]),
+    ).toBe('50.00');
+  });
+
+  it('does not count a failed or a pending_manual refund of another key', () => {
+    expect(
+      refundableRemainder(payment, [
+        { amount: '100.00', state: 'failed' },
+        { amount: '100.00', state: 'pending_manual' },
+      ]),
+    ).toBe('300.00');
+  });
+
+  it('is never below zero', () => {
+    expect(refundableRemainder({ amount: '100.00', refundedAmount: '130.00' }, [])).toBe('0.00');
+  });
+});
+
+describe('decideRefundClaim', () => {
+  it('claims a first refund within the remainder', () => {
+    expect(decideRefundClaim({ requested: 100, payment, record: null, others: [] })).toEqual({ kind: 'claim' });
+  });
+
+  it('claims a refund of exactly the remainder', () => {
+    expect(
+      decideRefundClaim({
+        requested: 100,
+        payment: { amount: '300.00', refundedAmount: '200.00' },
+        record: null,
+        others: [],
+      }),
+    ).toEqual({ kind: 'claim' });
+  });
+
+  it('refuses a first refund above the remainder and states the maximum', () => {
+    expect(
+      decideRefundClaim({
+        requested: 100.01,
+        payment: { amount: '300.00', refundedAmount: '200.00' },
+        record: null,
+        others: [],
+      }),
+    ).toEqual({ kind: 'exceeds', maximum: '100.00' });
+  });
+
+  it('refuses against the refunds other keys have issued or claimed', () => {
+    expect(
+      decideRefundClaim({
+        requested: 150,
+        payment,
+        record: null,
+        others: [
+          { amount: '100.00', state: 'issued' },
+          { amount: '100.00', state: 'pending' },
+        ],
+      }),
+    ).toEqual({ kind: 'exceeds', maximum: '100.00' });
+  });
+
+  it('replays an issued refund of the same amount, uncapped, with its stored result', () => {
+    const result = { state: 'issued' as const, externalReference: 're_1' };
+    expect(
+      decideRefundClaim({
+        requested: 100,
+        // The webhook has reported this very refund: the remainder is 0.
+        payment: { amount: '100.00', refundedAmount: '100.00' },
+        record: { amount: '100.00', state: 'issued', result },
+        others: [],
+      }),
+    ).toEqual({ kind: 'replay', result });
+  });
+
+  it('replays a pending_manual refund of the same amount', () => {
+    const result = { state: 'pending_manual' as const, failureReason: 'manual' };
+    expect(
+      decideRefundClaim({ requested: '100.00', payment, record: { amount: '100.00', state: 'pending_manual', result }, others: [] }),
+    ).toEqual({ kind: 'replay', result });
+  });
+
+  it('compares the amount exactly, not by its spelling', () => {
+    const result = { state: 'issued' as const };
+    expect(
+      decideRefundClaim({ requested: 100, payment, record: { amount: '100.00', state: 'issued', result }, others: [] }),
+    ).toEqual({ kind: 'replay', result });
+  });
+
+  it('refuses the same key with a different amount when the refund was issued', () => {
+    expect(
+      decideRefundClaim({
+        requested: 90,
+        payment,
+        record: { amount: '100.00', state: 'issued', result: { state: 'issued' } },
+        others: [],
+      }),
+    ).toEqual({ kind: 'amount_changed', recorded: '100.00' });
+  });
+
+  it('refuses the same key with a different amount while the refund is pending', () => {
+    expect(
+      decideRefundClaim({ requested: 90, payment, record: { amount: '100.00', state: 'pending', result: null }, others: [] }),
+    ).toEqual({ kind: 'amount_changed', recorded: '100.00' });
+  });
+
+  it('resumes a pending refund of the same amount without capping it', () => {
+    expect(
+      decideRefundClaim({
+        requested: 100,
+        payment: { amount: '100.00', refundedAmount: '100.00' },
+        record: { amount: '100.00', state: 'pending', result: null },
+        others: [],
+      }),
+    ).toEqual({ kind: 'resume' });
+  });
+
+  it('caps a failed refund again, whatever amount it is retried with', () => {
+    const failed = { amount: '100.00', state: 'failed' as const, result: { state: 'failed' as const } };
+    expect(decideRefundClaim({ requested: 80, payment, record: failed, others: [] })).toEqual({ kind: 'claim' });
+    expect(
+      decideRefundClaim({
+        requested: 100,
+        payment: { amount: '300.00', refundedAmount: '250.00' },
+        record: failed,
+        others: [],
+      }),
+    ).toEqual({ kind: 'exceeds', maximum: '50.00' });
+  });
+});

@@ -11,6 +11,8 @@ import { type ModuleContext } from '@endora-commerce/platform/kernel';
 import { coverage } from '../../../../packages/modules/_i18n/src/backend/cli/coverage.js';
 import { abandonmentSweep } from '../../../../packages/modules/carts/src/backend/cli/abandonment-sweep.js';
 import { reindex } from '../../../../packages/modules/search/src/backend/cli/reindex.js';
+import { SearchIndexBusy } from '../../../../packages/modules/search/src/backend/services/search-index-sync.js';
+import { SearchIndexLeaseLost } from '../../../../packages/modules/search/src/backend/services/search-indexer.js';
 import { cacheClear } from '../../../../packages/modules/settings/src/backend/cli/cache-clear.js';
 
 /**
@@ -60,12 +62,28 @@ afterEach(() => {
   registryCache.__setEnabledForTesting([]);
 });
 
+/**
+ * `searchIndexSync` — `search`'s own registration (`index.ts`), which every composition that
+ * registers the module provides. Spec 202 (re-review W3/W4): the CLI's full reindex runs under its
+ * index-sync lease, so the stub records what ran under it and hands the work a lease guard.
+ */
+function indexSyncStub(leases: string[]): { exclusive: (reason: string, work: (guard: { isLeaseLost(): boolean }) => Promise<unknown>) => Promise<unknown> } {
+  return {
+    exclusive: async (reason, work) => {
+      leases.push(reason);
+      return work({ isLeaseLost: () => false });
+    },
+  };
+}
+
 describe('search reindex reaches the composition own indexer', () => {
   it('reindexes every channel through `searchHandle` and prints the breakdown', async () => {
     const seen: unknown[] = [];
+    const leases: string[] = [];
     const em = { marker: 'em' } as unknown as EntityManager;
     const ctx = contextOver('search', {
       emFactory: () => em,
+      searchIndexSync: indexSyncStub(leases),
       searchHandle: {
         indexer: {
           reindexAllChannels: async (received: unknown) => {
@@ -81,6 +99,8 @@ describe('search reindex reaches the composition own indexer', () => {
     // The EntityManager the composition supplies reaches the indexer — not a
     // fork this command took for itself.
     expect(seen).toEqual([em]);
+    // Under the index-sync lease, as every full reindex is (spec 202).
+    expect(leases).toEqual(['search: full reindex (CLI)']);
     expect(out.join('\n')).toContain('products_default');
     expect(out.join('\n')).toContain('12 documents');
   });
@@ -88,11 +108,45 @@ describe('search reindex reaches the composition own indexer', () => {
   it('says so when no channel came back, instead of printing an empty table', async () => {
     const ctx = contextOver('search', {
       emFactory: () => ({}) as EntityManager,
+      searchIndexSync: indexSyncStub([]),
       searchHandle: { indexer: { reindexAllChannels: async () => [] } },
     });
     const out: string[] = [];
     expect(await reindex({ ctx, argv: [], out: (l) => out.push(l), err: () => {} })).toBe(0);
     expect(out.join('\n')).toMatch(/No Sales Channels found/);
+  });
+
+  it('exits 1 and says so when the index-sync drain held the lease for the whole wait', async () => {
+    const reindexAllChannels = async (): Promise<never> => {
+      throw new Error('must not reindex');
+    };
+    const ctx = contextOver('search', {
+      emFactory: () => ({}) as EntityManager,
+      searchIndexSync: {
+        exclusive: async () => {
+          throw new SearchIndexBusy('search: full reindex (CLI)', 600_000);
+        },
+      },
+      searchHandle: { indexer: { reindexAllChannels } },
+    });
+    const out: string[] = [];
+    expect(await reindex({ ctx, argv: [], out: (l) => out.push(l), err: () => {} })).toBe(1);
+    expect(out.join('\n')).toMatch(/Search reindex not run: .*holds the index lease/);
+  });
+
+  it('exits 1 when the reindex lost the lease part-way', async () => {
+    const ctx = contextOver('search', {
+      emFactory: () => ({}) as EntityManager,
+      searchIndexSync: {
+        exclusive: async () => {
+          throw new SearchIndexLeaseLost();
+        },
+      },
+      searchHandle: { indexer: { reindexAllChannels: async () => [] } },
+    });
+    const out: string[] = [];
+    expect(await reindex({ ctx, argv: [], out: (l) => out.push(l), err: () => {} })).toBe(1);
+    expect(out.join('\n')).toMatch(/Search reindex failed: .*run it again/);
   });
 });
 

@@ -23,7 +23,12 @@ export type { CursorPaginationFooterProps, PaginationFooterProps } from './Pagin
 export { ResponsiveTable } from './ResponsiveTable.js';
 export type { ResponsiveColumn, ResponsiveTableProps } from './ResponsiveTable.js';
 export { RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from './RowActionMenu.js';
-export type { RowActionMenuItemProps, RowActionMenuProps } from './RowActionMenu.js';
+export type {
+  RowActionMenuActionItemProps,
+  RowActionMenuItemProps,
+  RowActionMenuProps,
+  RowActionMenuUnavailableItemProps,
+} from './RowActionMenu.js';
 // Issue #1441 (DS-07) — one primary action per view: a detail header's primary, secondary and "More" menu.
 export { DetailHeaderActions } from './DetailHeaderActions.js';
 export type { DetailHeaderActionsProps } from './DetailHeaderActions.js';
@@ -161,6 +166,9 @@ export { SEARCH_DEBOUNCE_MS, useDebouncedValue } from './hooks/useDebouncedValue
 export { useRemovalFocus } from './hooks/useRemovalFocus.js';
 export type { RemovalFocus } from './hooks/useRemovalFocus.js';
 export { useViewportTier } from './hooks/useViewportTier.js';
+// Issue #2629 — a screen appends its own crumbs (e.g. the record's name) to the shell's breadcrumb trail.
+export { BreadcrumbTrailContext, useBreadcrumbTrail } from './hooks/useBreadcrumbTrail.js';
+export type { PageCrumb, PageCrumbTrail, PageCrumbTrailSetter } from './hooks/useBreadcrumbTrail.js';
 export type { ViewportTier } from './hooks/useViewportTier.js';
 export { MethodAvailabilityCaption, MethodAvailabilityCell, MethodNotOfferedNotice } from './payment-method-availability/MethodAvailabilityCell.js';
 // Feature 161 — the editable grid (`specs/161-price-book-editor/research.md` R4).
@@ -186,6 +194,8 @@ export { RuleBuilder } from './rule-builder/RuleBuilder.js';
 export { ProductBrowserDialog } from './product-browser/ProductBrowserDialog.js';
 export type { ProductBrowserDialogProps } from './product-browser/ProductBrowserDialog.js';
 export { ProductBrowserTrigger } from './product-browser/ProductBrowserTrigger.js';
+export { NoFixedPriceMarker } from './product-browser/NoFixedPriceMarker.js';
+export type { NoFixedPriceMarkerProps } from './product-browser/NoFixedPriceMarker.js';
 export type { ProductBrowserTriggerProps } from './product-browser/ProductBrowserTrigger.js';
 export { parsePositiveInt, productDisplayName } from './product-browser/product-line.js';
 export { isProductArchived, productSelectability, productSelectabilityReasonKey } from './product-browser/selectability.js';

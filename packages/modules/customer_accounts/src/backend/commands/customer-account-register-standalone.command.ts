@@ -1,8 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import {
   ERROR_CODES,
   normalizeEmailAddress,
+  type CustomerAccountRecord,
   type CustomerAccountStandaloneCreateInput,
 } from '@endora-commerce/contracts';
 import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
@@ -14,7 +13,7 @@ import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { accountCreatedAuditState, withBuyerSelfServiceCaller } from '../services/customer-account-audit-state.js';
-import type { CustomerAccountRegistrationHookData } from './customer-account-registration.rule-check.js';
+import type { CustomerAccountCreatePrepared } from './customer-account-create.command.js';
 
 export interface RegisterStandaloneDeps {
   readonly personalOrganizations: Pick<PersonalOrganizationProvisionApi, 'provisionFor'>;
@@ -28,55 +27,66 @@ export interface RegisterStandaloneDeps {
  * It was `CustomerAccountLifecycleWriteService.createStandalone`, a hand-audited
  * transaction run in an EventBus scope (issue #1926) so the Organization's
  * channel binding dropped the access cache after the commit. The bus opens
- * that scope itself, so the binding keeps its order; the entry, its action and
- * its state are the ones the hand audit wrote. On the anonymous registration
- * route the request is in system scope, so the entry has no actor — as it had.
+ * that scope itself, so the binding keeps its order. On the anonymous
+ * registration route the request is in system scope, so the entry has no
+ * actor — as it had.
  *
- * The password is hashed by the caller before the Command (argon2 is slow by
- * design, and the transaction holds a connection); the id is generated here
- * because the Organization records it as its account link before the account
- * row exists. The e-mail is refused `409 EMAIL_ALREADY_REGISTERED` by the
- * pre-check and, for the race it cannot see, by the unique index.
+ * Issue #2023 — the account row is written by `customer_account.create`, run as
+ * this Command's child after `organization.personal.provision`: the shape of
+ * `organizations`' `organization.register`. The caller prepares it before the
+ * transaction opens (the password is hashed there: argon2 is slow by design,
+ * and the transaction holds a connection), and the preparation's id is the one
+ * the Organization records as its account link before the account row exists.
+ * So a module's hook on `customer_account.create` runs on a storefront
+ * registration too, and a refusal rolls the Organization back with the
+ * account. The child is the field-set writer (D-300.96); it carries no grant of
+ * its own and inherits this Command's buyer-self-service claim.
+ *
+ * The e-mail is refused `409 EMAIL_ALREADY_REGISTERED` by this Command's
+ * pre-check, before anything is provisioned, and by the child's own pre-check
+ * and unique index for the race this one cannot see. This Command keeps its own
+ * entry, with the state the hand audit wrote.
  */
 export function makeRegisterStandaloneCommand(
   deps: RegisterStandaloneDeps,
-  input: Omit<CustomerAccountStandaloneCreateInput, 'password'> & { readonly passwordHash: string },
+  input: Omit<CustomerAccountStandaloneCreateInput, 'password'> & { readonly account: CustomerAccountCreatePrepared },
   options: {
     /**
      * `specs/193-admin-form-extensions/` D-300.10 as amended by D-300.31 — the
-     * caller says this is a buyer's own storefront registration. Its child
-     * `organization.personal.provision` inherits it, so a deployment's field
-     * rule does not refuse the visitor; without it a `system` caller is bound.
-     * The claim is this module's grant of `customer_account.register_standalone`
-     * (`specs/189-command-middleware/` D-296.14), which the port puts here when
-     * its caller passes the option.
+     * caller says this is a buyer's own storefront registration. Its children
+     * `organization.personal.provision` and `customer_account.create` inherit
+     * it, so a deployment's field rule does not refuse the visitor; without it
+     * a `system` caller is bound. The claim is this module's grant of
+     * `customer_account.register_standalone` (`specs/189-command-middleware/`
+     * D-296.14), which the port puts here when its caller passes the option.
      */
     readonly buyerSelfService?: BuyerSelfServiceGrant;
     /**
      * Issue #2250 — the module whose call grant the port checked, recorded in
-     * the entry's after-state as `buyerSelfServiceCaller`; absent, no key.
+     * this Command's after-state as `buyerSelfServiceCaller`; absent, no key.
+     * The child's entry never names it.
      */
     readonly buyerSelfServiceCaller?: string;
   } = {},
-): Command<CustomerAccount> {
-  const customerAccountId = randomUUID();
+): Command<CustomerAccountRecord> {
+  const customerAccountId = input.account.customerAccountId;
   return {
     action: 'customer_account.register_standalone',
     objectType: 'customer_account',
     objectId: customerAccountId,
     ...(options.buyerSelfService ? { buyerSelfService: options.buyerSelfService } : {}),
-    // `specs/193-admin-form-extensions/` D-300.33 — a rule-check-only writer of
-    // the `customer_account` field set: the field-rule check projects the
-    // profile it wrote. Not hookable; no module may hook it.
-    hookData: (account): CustomerAccountRegistrationHookData => ({
-      customerAccount: { id: account.id, email: account.email, firstName: account.firstName, lastName: account.lastName },
-    }),
     run: async ({ em, run }) => {
-      if (!run) throw new Error('customer_account.register_standalone runs its personal organisation as a child Command; run it on the bus.');
+      if (!run) {
+        throw new Error(
+          'customer_account.register_standalone runs its personal organisation and its account as child Commands; run it on the bus.',
+        );
+      }
       // Folded, like every write and read of this column.
       const email = normalizeEmailAddress(input.email);
+      // Before anything is provisioned: a taken address answers 409 at once.
       if (await em.findOne(CustomerAccount, { email })) throw emailTaken();
       // D-300.31 — `organization.personal.provision`, as this Command's child.
+      // A `ModuleDisabledError` from it reaches the caller as the 503 it is.
       const organization = await deps.personalOrganizations.provisionFor({ em, run }, {
         customerAccountId,
         email,
@@ -87,31 +97,12 @@ export function makeRegisterStandaloneCommand(
         // is none and the default applies.
         salesChannelId: currentSalesChannel()?.id ?? null,
       });
-      const account = em.create(CustomerAccount, {
-        id: customerAccountId,
-        email,
-        passwordHash: input.passwordHash,
-        // Issue #222 — the visitor typed this password on the registration form.
-        passwordSetAt: new Date(),
-        firstName: input.firstName,
-        lastName: input.lastName,
-        organizationId: organization.id,
-        // The individual administers their own personal Organization (owner
-        // ruling PR-3, research R-34).
-        organizationRoleId: organization.administratorRoleId,
-        // Issue #652 (D-292) — the registering request's language.
-        preferredLanguage: input.preferredLanguage ?? null,
-      });
-      try {
-        await em.persist(account).flush();
-      } catch (err) {
-        // The unique index is the real arbiter; the pre-check only buys a
-        // better message for the common case. The provisioning call stays
-        // outside this `catch`: a `ModuleDisabledError` from it must reach the
-        // caller as the 503 it is.
-        if (err instanceof UniqueConstraintViolationException) throw emailTaken();
-        throw err;
-      }
+      // Issue #2023 — the account, as the child `customer_account.create`. The
+      // individual administers their own personal Organization (owner ruling
+      // PR-3, research R-34).
+      const account = await run(
+        input.account.command({ organizationId: organization.id, organizationRoleId: organization.administratorRoleId }),
+      );
       // Issue #2250 — a buyer's own registration names its calling module.
       const after = withBuyerSelfServiceCaller(accountCreatedAuditState(account), options.buyerSelfServiceCaller);
       return { result: account, before: null, after };

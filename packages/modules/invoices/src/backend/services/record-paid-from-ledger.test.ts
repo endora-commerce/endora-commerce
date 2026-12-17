@@ -41,6 +41,8 @@ function service(store: { invoice: Invoice | null }) {
     { findById: async () => null } as never,
     {} as never,
     {} as never,
+    // Nothing here issues a document, so nothing runs a Command.
+    {} as never,
   );
 }
 

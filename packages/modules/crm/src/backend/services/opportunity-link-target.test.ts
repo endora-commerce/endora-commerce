@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createOpportunityLinkTargets } from './opportunity-link-target.js';
+
+/**
+ * `specs/209-quote-led-crm/` research R-13, A-4 — where the bell's and the reminder e-mail's link to
+ * an Opportunity leads, decided for the **recipient**: a classic Opportunity keeps the CRM's page
+ * (nothing asked of the permissions), an active quote's leads to its quote for a recipient who
+ * holds `rfqs:handle` (or `*`), and to nothing for anybody else.
+ */
+describe('createOpportunityLinkTargets', () => {
+  const quotes = new Map([['opp-quote', { id: 'quote-1', businessId: 'ZO/2026/000001' }]]);
+  const held: Record<string, string[]> = {
+    handler: ['crm:read', 'rfqs:handle'],
+    owner: ['*'],
+    seller: ['crm:read'],
+  };
+
+  function resolver() {
+    const listPermissions = vi.fn(async (adminUserId: string) => held[adminUserId] ?? []);
+    const target = createOpportunityLinkTargets({
+      activeQuotes: async (ids) => new Map([...quotes].filter(([id]) => ids.includes(id))),
+      permissions: { listPermissions },
+    });
+    return { target, listPermissions };
+  }
+
+  it('is null for a classic opportunity, without asking anybody’s permissions', async () => {
+    const { target, listPermissions } = resolver();
+    expect(await target('opp-classic', 'seller')).toBeNull();
+    expect(listPermissions).not.toHaveBeenCalled();
+  });
+
+  it('names the quote and asks the recipient’s permissions, not the acting session’s', async () => {
+    const { target, listPermissions } = resolver();
+    expect(await target('opp-quote', 'handler')).toEqual({ quoteRequestId: 'quote-1', mayOpen: true });
+    expect(await target('opp-quote', 'owner')).toEqual({ quoteRequestId: 'quote-1', mayOpen: true });
+    expect(await target('opp-quote', 'seller')).toEqual({ quoteRequestId: 'quote-1', mayOpen: false });
+    expect(listPermissions.mock.calls).toEqual([['handler'], ['owner'], ['seller']]);
+  });
+});

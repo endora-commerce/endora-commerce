@@ -154,14 +154,19 @@ describe('google_analytics — the packaged BullMQ consumer (Principle X)', () =
       emFactory: asValue(() => {
         throw new Error('[packaged-worker] this composition touches no database');
       }),
-      auditLogService: asValue({ record: async () => undefined }),
+      // The custom event writes run as Commands (issue #2474); this
+      // composition writes none, so the bus is never asked to run one.
+      commandBus: asValue({
+        run: async () => {
+          throw new Error('[packaged-worker] this composition runs no Command');
+        },
+      }),
       settingsReadPort: asValue(settingsStub(() => sinkUrl)),
       requireAdmin: asValue(() => async () => undefined),
       salesChannelCodeIdPort: asValue({
         idByCode: async () => CHANNEL_ID,
         codeById: async () => 'default',
       }),
-      adminAuditActorResolver: asValue(() => ({ actorAdminUserId: null })),
       moduleQueueRedis: asValue(redis),
     });
 

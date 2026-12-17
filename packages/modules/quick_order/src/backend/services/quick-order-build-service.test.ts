@@ -9,6 +9,7 @@ import {
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { QuickOrderBuildService, type QuickOrderBuildLineInput } from './quick-order-build-service.js';
+import type { QuickOrderProductVisibility } from './admin-product-visibility.js';
 
 /**
  * Feature 155 (FR-011 (b), FR-030, FR-038; research R8, R12.2, R20; threats F1,
@@ -54,10 +55,17 @@ function permissionsHolding(held: readonly string[]): OrganizationPermissionPort
 
 const HOLDS_BOTH = ['carts.create', 'quote_requests.create'];
 
+/**
+ * Spec `product-visibility-rules` FR-104 — the operator's build names whose lines are checked. The
+ * tests that are not about the check name the system scope, which asks nothing.
+ */
+const OPERATOR = { actor: 'operator', lineCheck: { kind: 'system' } } as const;
+
 function doubles(
   outcomes: CartBatchLineOutcome[] = [],
   permissions = permissionsHolding(HOLDS_BOTH),
   absent: readonly string[] = [],
+  visibility?: QuickOrderProductVisibility,
 ) {
   const addItems = vi.fn(async () => ({
     cart: { id: 'cart-1' },
@@ -71,7 +79,7 @@ function doubles(
   const createForCustomer = vi.fn(async () => ({ id: 'rfq-1', businessId: 'RFQ-1' }));
   const cart = { addItems, addItem, getOrCreateForCustomer } as unknown as CartWritePort;
   const rfq = { createForCustomer } as unknown as RfqCustomerPort;
-  return { service: new QuickOrderBuildService(cart, rfq, permissions, (id) => !absent.includes(id)),
+  return { service: new QuickOrderBuildService(cart, rfq, permissions, (id) => !absent.includes(id), visibility),
     permissions, addItems, addItem, getOrCreateForCustomer, createForCustomer };
 }
 
@@ -92,11 +100,11 @@ const A_BELOW: CartBatchLineOutcome = {
 describe('QuickOrderBuildService — target cart', () => {
   it.each([
     ['the buyer', undefined],
-    ['the operator', 'operator' as const],
-  ])('for %s: one addItems batch with onLineError report; below_minimum lines reported in rejected[] by index', async (_who, actor) => {
+    ['the operator', OPERATOR],
+  ])('for %s: one addItems batch with onLineError report; below_minimum lines reported in rejected[] by index', async (_who, operator) => {
     const { service, addItems, addItem } = doubles([A_BELOW, { index: 1, status: 'added' }]);
     const result = await service.build(BUYER, { target: 'cart', items: ITEMS }, {
-      ...(actor ? { actor } : {}),
+      ...(operator ?? {}),
       language: 'pl',
     });
 
@@ -306,7 +314,7 @@ describe('QuickOrderBuildService — target cart, the per-line report (feature 1
 describe('QuickOrderBuildService — target quote_request', () => {
   it("forwards minimums 'warn' when the actor is the operator", async () => {
     const { service, createForCustomer, addItems } = doubles();
-    await service.build(BUYER, { target: 'quote_request', items: ITEMS }, { actor: 'operator' });
+    await service.build(BUYER, { target: 'quote_request', items: ITEMS }, OPERATOR);
     expect(addItems).not.toHaveBeenCalled();
     expect(createForCustomer).toHaveBeenCalledTimes(1);
     // The RFQ context carries the buyer's identity, not the build's channel.
@@ -432,7 +440,7 @@ describe('QuickOrderBuildService — organization permissions', () => {
         [{ index: 0, status: 'added' }, { index: 1, status: 'added' }],
         permissionsHolding([]),
       );
-      await service.build(BUYER, { target, items: ITEMS }, { actor: 'operator' });
+      await service.build(BUYER, { target, items: ITEMS }, OPERATOR);
       expect(permissions.assert).not.toHaveBeenCalled();
       expect(permissions.can).not.toHaveBeenCalled();
       expect(addItems.mock.calls.length + createForCustomer.mock.calls.length).toBe(1);
@@ -451,7 +459,7 @@ describe('QuickOrderBuildService — the target module switched off (feature 194
     async (target, owner, actor) => {
       const { service, permissions, addItems, createForCustomer } = doubles([], permissionsHolding([]), [owner]);
       const error = await service
-        .build(BUYER, { target, items: ITEMS }, actor ? { actor } : {})
+        .build(BUYER, { target, items: ITEMS }, actor ? OPERATOR : {})
         .catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ModuleDisabledError);
       expect(error).toMatchObject({
@@ -473,5 +481,104 @@ describe('QuickOrderBuildService — the target module switched off (feature 194
     );
     await expect(service.build(BUYER, { target: 'cart', items: ITEMS })).resolves.toMatchObject({ addedCount: 2 });
     expect(addItems).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * Spec `product-visibility-rules` FR-104 (D19, US5-14, US5-15; research R-26 decision 2; threat
+ * TM-21) — the operator's build checks every line for the administrator the route names, for both
+ * targets, after the item bound and before the target module is asked: a refusal writes nothing.
+ * The administrator is named, never inferred: an operator build without `lineCheck` is a
+ * programming error, and so is one whose service was composed without the check. The buyer's build
+ * asks nothing (FR-097).
+ */
+describe('QuickOrderBuildService — the visibility-category line check (FR-104)', () => {
+  const ADMIN_CHECK = { kind: 'admin', adminUserId: '00000000-0000-4000-8000-0000000000a9' } as const;
+  const AS_ADMIN = { actor: 'operator', lineCheck: ADMIN_CHECK } as const;
+  const refusal = Object.assign(new Error('A line names a product or variant outside your visibility category.'), {
+    statusCode: 422,
+    code: 'PRODUCT_NOT_IN_VISIBILITY_CATEGORY',
+    details: [{ path: 'items.1' }],
+  });
+  const visibilityStub = (refuse: boolean) => {
+    const assertLinesInCategory = vi.fn(async () => {
+      if (refuse) throw refusal;
+    });
+    const filterVisible = vi.fn(async () => {
+      throw new Error('the build never filters');
+    });
+    return { assertLinesInCategory, filterVisible } satisfies QuickOrderProductVisibility;
+  };
+  const added: CartBatchLineOutcome[] = [{ index: 0, status: 'added' }, { index: 1, status: 'added' }];
+
+  it.each(['cart', 'quote_request'] as const)(
+    'refuses the whole %s build with the port’s refusal, and asks the target module nothing',
+    async (target) => {
+      const visibility = visibilityStub(true);
+      const { service, addItems, createForCustomer, getOrCreateForCustomer } = doubles(added, undefined, [], visibility);
+      await expect(service.build(BUYER, { target, items: ITEMS }, AS_ADMIN)).rejects.toBe(refusal);
+      expect(visibility.assertLinesInCategory).toHaveBeenCalledTimes(1);
+      expect(visibility.assertLinesInCategory).toHaveBeenCalledWith(ADMIN_CHECK, [
+        { productId: A, variantId: RED, path: 'items.0' },
+        { productId: D, variantId: null, path: 'items.1' },
+      ]);
+      expect(addItems).not.toHaveBeenCalled();
+      expect(getOrCreateForCustomer).not.toHaveBeenCalled();
+      expect(createForCustomer).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['cart', 'quote_request'] as const)('builds %s as today when every line is visible', async (target) => {
+    const visibility = visibilityStub(false);
+    const { service, addItems, createForCustomer } = doubles(added, undefined, [], visibility);
+    await service.build(BUYER, { target, items: ITEMS }, AS_ADMIN);
+    expect(visibility.assertLinesInCategory).toHaveBeenCalledTimes(1);
+    expect(addItems.mock.calls.length + createForCustomer.mock.calls.length).toBe(1);
+    expect(visibility.filterVisible).not.toHaveBeenCalled();
+  });
+
+  it('checks after the item bound: an oversized build is refused 422 too_many_items and the port is not asked', async () => {
+    const visibility = visibilityStub(true);
+    const { service } = doubles(added, undefined, [], visibility);
+    const items = Array.from({ length: QUICK_ORDER_BUILD_MAX_ITEMS + 1 }, () => ({ productId: D, quantity: 1 }));
+    await expect(service.build(BUYER, { target: 'cart', items }, AS_ADMIN)).rejects.toMatchObject({
+      statusCode: 422,
+      code: ERROR_CODES.VALIDATION_FAILED,
+    });
+    expect(visibility.assertLinesInCategory).not.toHaveBeenCalled();
+  });
+
+  it('checks after the target’s presence: the target module off answers 503 and the port is not asked', async () => {
+    const visibility = visibilityStub(true);
+    const { service } = doubles(added, undefined, ['carts'], visibility);
+    await expect(service.build(BUYER, { target: 'cart', items: ITEMS }, AS_ADMIN)).rejects.toBeInstanceOf(ModuleDisabledError);
+    expect(visibility.assertLinesInCategory).not.toHaveBeenCalled();
+  });
+
+  it.each(['cart', 'quote_request'] as const)(
+    'security review 3a — an operator build of %s without lineCheck is a programming error, and nothing is written',
+    async (target) => {
+      const visibility = visibilityStub(false);
+      const { service, addItems, createForCustomer } = doubles(added, undefined, [], visibility);
+      const unnamed = { actor: 'operator' } as unknown as typeof AS_ADMIN;
+      await expect(service.build(BUYER, { target, items: ITEMS }, unnamed)).rejects.toThrow(/lineCheck/);
+      expect(visibility.assertLinesInCategory).not.toHaveBeenCalled();
+      expect(addItems).not.toHaveBeenCalled();
+      expect(createForCustomer).not.toHaveBeenCalled();
+    },
+  );
+
+  it('an administrator’s build on a service composed without the check is refused, never let through unchecked', async () => {
+    const { service, addItems } = doubles(added);
+    await expect(service.build(BUYER, { target: 'cart', items: ITEMS }, AS_ADMIN)).rejects.toThrow(/not composed/);
+    expect(addItems).not.toHaveBeenCalled();
+  });
+
+  it.each(['cart', 'quote_request'] as const)('the buyer’s own build of %s asks nothing (FR-097)', async (target) => {
+    const visibility = visibilityStub(true);
+    const { service, addItems, createForCustomer } = doubles(added, undefined, [], visibility);
+    await service.build(BUYER, { target, items: ITEMS });
+    expect(visibility.assertLinesInCategory).not.toHaveBeenCalled();
+    expect(addItems.mock.calls.length + createForCustomer.mock.calls.length).toBe(1);
   });
 });

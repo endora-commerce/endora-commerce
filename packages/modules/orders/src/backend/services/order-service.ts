@@ -145,6 +145,7 @@ import {
   evaluateBasketMinimums,
   readBasketCatalogue,
   availableOnly,
+  quoteBoundProductIds,
 } from './placement-minimums.js';
 import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { orderTotalsMoney } from './order-money.js';
@@ -199,6 +200,7 @@ import type {
 import {
   buildOrderConfirmationEmail,
   resolveOrderConfirmationProse,
+  resolveOrderTotalsLabels,
   buildOrderConfirmationVariables,
   type OrderConfirmationRenderers,
 } from '../email-templates/order-confirmation.js';
@@ -640,6 +642,8 @@ export class OrderService {
   private readonly log: PlatformLogger | undefined;
   /** This module's bundle, for the in-code order confirmation (issue #95). Absent, English. */
   private readonly translate: OrdersTranslate | undefined;
+  /** The `core` bundle, for the order e-mail's totals and address labels (issue #2457). */
+  private readonly translateCore: OrdersTranslate | undefined;
 
   constructor(
     private readonly emFactory: () => EntityManager,
@@ -705,6 +709,12 @@ export class OrderService {
        */
       translate?: OrdersTranslate;
       /**
+       * The `core` bundle (`_i18n`'s `adminI18nService`), from which the order
+       * e-mail takes its totals and address labels in the channel's language
+       * (issue #2457). Absent, `email-components`' English or Polish.
+       */
+      translateCore?: OrdersTranslate;
+      /**
        * Resolve the VAT rate (as a fraction, e.g. `0.23`) for a single product
        * line, given the billing country, the product's tax class (its `type`),
        * and the organization's VAT status. Optional only because the parameter
@@ -739,6 +749,7 @@ export class OrderService {
     this.transitionEffects = paymentDeps?.transitionEffects;
     this.commandBus = paymentDeps?.commandBus;
     this.translate = paymentDeps?.translate;
+    this.translateCore = paymentDeps?.translateCore;
     this.log = paymentDeps?.log;
     this.resolveMinOrderValue = paymentDeps?.resolveMinOrderValue;
     this.resolveChannelFulfilmentStrategy = paymentDeps?.resolveChannelFulfilmentStrategy;
@@ -844,6 +855,9 @@ export class OrderService {
     if (sender) {
       const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
       const language = channel?.defaultLanguage ?? 'en-US';
+      // Issue #2457 — the totals and address labels in the channel's language
+      // and wording, as the in-code builder's sentences are below.
+      const labels = await resolveOrderTotalsLabels(this.translateCore, language, order.salesChannelId);
       const rendererKey =
         this.paymentAdapters?.get(order.paymentMethodSnapshot.adapter ?? '')?.renderers?.email ?? null;
       const deliveryMethod =
@@ -880,6 +894,7 @@ export class OrderService {
           })),
         },
         this.orderConfirmationRenderers(),
+        labels,
       );
       const messageId = `order_confirmation:${order.id}`;
       const meta = { kind: 'order_confirmation', orderId: order.id };
@@ -936,6 +951,7 @@ export class OrderService {
     // Spec 206 (FR-008 c) — the buyer's e-mail about an order on a channel:
     // that channel's wording, whatever request (or none) this runs in.
     const prose = await resolveOrderConfirmationProse(this.translate, language, order.salesChannelId);
+    const labels = await resolveOrderTotalsLabels(this.translateCore, language, order.salesChannelId);
     const message = buildOrderConfirmationEmail(
       {
         to: customer.email,
@@ -966,6 +982,7 @@ export class OrderService {
       },
       this.orderConfirmationRenderers(),
       prose,
+      labels,
     );
     let result: OrderEmailResult;
     try {
@@ -1639,11 +1656,23 @@ export class OrderService {
           options.languageTag ?? options.language,
         )
       : null;
+    // Feature 155 (FR-008, FR-036, FR-037; research R19) — the lines placement
+    // will refuse, judged by the same rule with the quote source assessed by the
+    // lock-free twin of placement's vouch. Advisory: placement binds.
+    // `specs/202-product-visibility-rules/` FR-090 — assessed before the
+    // catalogue read, as placement vouches it: the lines bound to the quote it
+    // accepts keep a product only the website rule leaves out.
+    const quoteSource = await this.#previewedQuoteRequestSource(
+      ctx.organizationId,
+      cart.sourceQuoteRequestId,
+      items,
+    );
     const catalogue = await readBasketCatalogue(this.neighbours.catalogProductRead, items, (products) =>
       availableOnly(this.neighbours.catalogProductAvailability, products, {
         channelId: basketChannelId,
         languageCode: basketLanguage,
         organizationId: ctx.organizationId,
+        admitRuleExcludedIds: quoteBoundProductIds(items, quoteSource.sourceQuoteRequestId),
       }),
     );
     const productById = new Map(catalogue.products.map((p) => [p.id, p]));
@@ -1653,14 +1682,6 @@ export class OrderService {
       basketLanguage,
     );
 
-    // Feature 155 (FR-008, FR-036, FR-037; research R19) — the lines placement
-    // will refuse, judged by the same rule with the quote source assessed by the
-    // lock-free twin of placement's vouch. Advisory: placement binds.
-    const quoteSource = await this.#previewedQuoteRequestSource(
-      ctx.organizationId,
-      cart.sourceQuoteRequestId,
-      items,
-    );
     const belowMinimumLines = belowMinimumLinesOf(
       evaluateBasketMinimums(cart, items, catalogue, quoteSource.honoursExemptions),
       (productId) => this.#productName(productById, productId, namesAtBasket),
@@ -1791,9 +1812,11 @@ export class OrderService {
    * makes two concurrent placements take turns: without it both count zero
    * under `read committed`, both stamp, and both keep the exemption.
    *
-   * **Lock order (feature 155, plan I7).** Called right after the basket and
-   * its products are read — before the minimum check, the value gate, the
-   * business id, any stock reservation and the credit reservation — so the
+   * **Lock order (feature 155, plan I7).** Called right after the basket is
+   * read and before its products are (`specs/202-product-visibility-rules/`
+   * FR-090: the vouched quote decides which lines that read admits) — before
+   * the minimum check, the value gate, the business id, any stock reservation
+   * and the credit reservation — so the
    * exemption is granted under the same lock that makes "no Order names it yet"
    * true, and the lock is held to commit. A placement therefore takes, in this
    * order: the request's advisory lock (only for a basket that carries a mark),
@@ -1957,6 +1980,16 @@ export class OrderService {
        * This module's own admin create path only.
        */
       atChannelDefaultLanguage?: boolean | undefined;
+      /**
+       * `specs/202-product-visibility-rules/` FR-091 (Q3 a) — admit every basket line whose
+       * product only the channel's website rule leaves out, judged as if it were on the channel
+       * (`ProductAvailabilityScope.admitRuleExcluded`). This module's own admin create path only.
+       * **Never** a field of `OrderPlaceOptions` / `OrderPlacementPort`, never forwarded by
+       * `orderCommandPort.place`, and never derived from `origin`: an impersonating administrator
+       * on the buyer checkout acts as the customer (FR-097). Without it, placement admits such a
+       * line only when it is bound to the vouched source quote (FR-090).
+       */
+      admitRuleExcluded?: true | undefined;
       lineGrouping?: OrderLineGroupingInput | undefined;
       /**
        * Issue #169 — the working basket to place from instead of the customer's
@@ -2191,10 +2224,11 @@ export class OrderService {
         // direct `OrderPlacementPort` call — passes through it, so no path can
         // place a basket another path let below a minimum.
         //
-        // One read of the basket's products (and their packaging units), reused
-        // below for the totals and the line snapshots; then the quote source,
-        // vouched under its lock (lock order: see `#vouchedQuoteRequestSource`),
-        // whose answer is both the exemption decision here and the stamp below;
+        // The quote source, vouched under its lock (lock order: see
+        // `#vouchedQuoteRequestSource`), whose answer is the exemption decision
+        // here, the stamp below and (spec 202) which lines a rule-excluded
+        // product is kept on; then one read of the basket's products (and their
+        // packaging units), reused below for the totals and the line snapshots;
         // then the evaluation. A line whose product record is gone refuses the
         // placement (FR-037, fail-closed). Nothing has been written, so the
         // rollback releases the lock and leaves the basket as it was.
@@ -2213,11 +2247,27 @@ export class OrderService {
           },
           options?.languageTag ?? (options?.atChannelDefaultLanguage ? undefined : options?.language),
         );
+        //
+        // `specs/202-product-visibility-rules/` FR-090 — the quote source is vouched **before** the
+        // catalogue read, because the vouched quote decides which lines that read admits: a product
+        // only the channel's website rule leaves out is kept on a line bound to the vouched quote
+        // (`quoteBoundProductIds`), and on every line of an admin create (FR-091). The vouch needs
+        // only the basket's lines, and the reads it now precedes take no lock (see
+        // `#vouchedQuoteRequestSource`), so the lock order is unchanged.
+        const quoteSource = await this.#vouchedQuoteRequestSource(
+          tx,
+          ctx.organizationId,
+          cart.sourceQuoteRequestId,
+          items,
+        );
         const catalogue = await readBasketCatalogue(this.neighbours.catalogProductRead, items, (products) =>
           availableOnly(this.neighbours.catalogProductAvailability, products, {
             channelId: orderChannel.id,
             languageCode: orderLanguage,
             organizationId: ctx.organizationId,
+            admitRuleExcludedIds: options?.admitRuleExcluded
+              ? new Set(items.map((item) => item.productId))
+              : quoteBoundProductIds(items, quoteSource.sourceQuoteRequestId),
           }),
         );
         const productById = new Map(catalogue.products.map((p) => [p.id, p]));
@@ -2227,12 +2277,6 @@ export class OrderService {
           catalogue.products.map((p) => p.id),
           orderChannel.id,
           orderLanguage,
-        );
-        const quoteSource = await this.#vouchedQuoteRequestSource(
-          tx,
-          ctx.organizationId,
-          cart.sourceQuoteRequestId,
-          items,
         );
         // Issue #167 — owner ruling of 2026-11-02: a basket priced at a quote
         // whose validity has ended cannot be ordered; a new quote must be issued.

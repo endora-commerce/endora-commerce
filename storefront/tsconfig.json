@@ -27,6 +27,7 @@
     "components/**/*",
     "lib/**/*",
     "next-env.d.ts",
+    "stylesheets.d.ts",
     "test/**/*",
     ".next/types/**/*.ts"
   ],

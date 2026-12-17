@@ -42,7 +42,7 @@ workera oraz opcjonalne powiadomienia push za warstwą niezależną od dostawcy.
   ofertowym trafia do osoby, która je złożyła, i do członków jej organizacji, którzy mogą to
   zapytanie otworzyć — tych samych osób, do których moduł zapytań ofertowych wysyła e-maile. Każde
   jest wysyłane na urządzenia zasubskrybowane w danym kanale sprzedaży i pisane w języku kanału
-  sprzedaży (po polsku albo po angielsku; dla każdego innego języka — po angielsku).
+  sprzedaży, jeśli jest on włączony na ekranie Języki, a w przeciwnym razie po angielsku.
 - **Wybór zmian statusu, o których wysyłamy powiadomienia** — w **Settings → PWA**, pod
   przełącznikiem powiadomień push, opcje *Powiadamiaj o zmianach statusu zamówienia* i
   *Powiadamiaj o zmianach statusu zapytań ofertowych* włączają lub wyłączają każdą kategorię,
@@ -86,7 +86,8 @@ kanał (domyślny kanał systemu dla zamówienia bez kanału) → `pwa.push_enab
 `pwa.push_order_status_enabled` dla tego kanału → konto (konta nieistniejące, usunięte lub
 zanonimizowane są pomijane) → wybór klienta. Treść `notification.orderStatus.*` z pakietu
 tłumaczeń modułu jest renderowana przez `_i18n` w domyślnym języku kanału — numer zamówienia i
-nazwa statusu z `orderReadPort.findStatusDefinition(to)` (nazwa w języku → nazwa domyślna → kod),
+nazwa statusu z `orderReadPort.findStatusDefinition(to)` (nazwa w języku → nazwa w tym samym
+języku głównym → nazwa domyślna → nazwa angielska → kod),
 z otwarciem `/orders/<id>` — a dla każdego zdarzenia trafia do kolejki jedna wiadomość z
 `audience.customers = [konto]` i `sourceEventId = eventId`, więc ponownie dostarczone zdarzenie
 nie tworzy drugiej wiadomości. Cała sekwencja działa w zakresie systemowym. Błąd podczas tworzenia

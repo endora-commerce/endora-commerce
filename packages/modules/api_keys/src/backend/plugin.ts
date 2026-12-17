@@ -5,10 +5,12 @@ import { HttpError } from '@endora-commerce/platform/http';
 import {
   ApiKeyService,
   type ApiKeyBindingPorts,
+  type ApiKeyIssuerRestriction,
   type AuthenticatedApiKey,
 } from './services/api-key-service.js';
 import { registerApiKeysAdminRoutes } from './routes.js';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 /**
@@ -22,11 +24,24 @@ export interface IntegrationsModuleOptions {
   requireAdmin: RequireAdminFactory;
   auditLogService: AuditPort;
   /**
+   * Runs issuing and revoking a key as Commands (issue #2474), which record
+   * each write's audit entry and name the acting admin themselves. Never run
+   * by the gates: authenticating a key is not a Command.
+   */
+  commandBus: Pick<CommandBus, 'run'>;
+  /**
    * `organizations`' and `customer_accounts`' published reads, which the
    * binding rules B3 and B4 decide on (feature 075, D-87). Both were raw SQL
    * against those modules' tables inside the service.
    */
   bindingPorts: ApiKeyBindingPorts;
+  /**
+   * `specs/202-product-visibility-rules/` (FR-098) — whether an issuer's product visibility is
+   * restricted; such an administrator may not create a key. Required.
+   */
+  issuerRestriction: ApiKeyIssuerRestriction;
+  /** The module's logger. */
+  log: PlatformLogger;
   /**
    * Who the acting admin is, from the production actor (feature 080, T051).
    * Threaded through to the admin routes, which used to read
@@ -87,7 +102,9 @@ export function integrationsModule(options: IntegrationsModuleOptions): {
   const apiKeyService = new ApiKeyService(
     options.emFactory,
     options.bindingPorts,
-    options.auditLogService,
+    options.commandBus,
+    options.issuerRestriction,
+    options.log,
   );
 
   // Shared authenticate + scope assertion used by both gates.
@@ -105,6 +122,7 @@ export function integrationsModule(options: IntegrationsModuleOptions): {
       throw new HttpError(401, ERROR_CODES.UNAUTHORIZED, 'API key is invalid or revoked.');
     }
     if (!resolved.scopes.includes(scope)) {
+      // command-coverage-ignore: the gates' out-of-scope and not-bound refusals change no data and are recorded where each gate decides them.
       if (options.auditLogService) {
         await options.auditLogService.record({
           action: 'api_key.out_of_scope',

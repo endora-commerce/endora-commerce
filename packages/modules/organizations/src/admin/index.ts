@@ -10,7 +10,9 @@
  * feature 154: the Organization's sales channels are this module's own panel
  * now, behind the customer permissions. It also renders
  * `organization.detail.sales`, the body of its Sales tab, where `crm` and
- * `projects` contribute (issue #1452, UX audit DS-20).
+ * `projects` contribute (issue #1452, UX audit DS-20), and
+ * `organization.detail.overview`, under the Overview tab's moderation panel,
+ * which hands its panels the organization's status as well (issue #2550).
  * The publication is what freed this directory to move —
  * `check:admin-registrations` counts routes and nav entries and a zone is
  * neither, so a host may move whether or not its contributors have.

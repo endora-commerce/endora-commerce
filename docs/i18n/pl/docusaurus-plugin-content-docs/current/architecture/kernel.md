@@ -786,6 +786,50 @@ Można więc bezpiecznie przechowywać `ctx.log`. Cztery moduły przekazują go 
 przez cały czas życia procesu (`invoices`, `payments`, `pwa`, `shipments`), a zarówno miejsce
 docelowe, jak i powiązanie z żądaniem są odczytywane przy każdym wierszu.
 
+## Kolejność zamykania {#shutdown-order}
+
+`index.ts` i `worker.ts` kończą pracę tak samo: najpierw `app.close()`, potem
+`composition.dispose()`. Każdy konsument kolejki, którego moduł dołączył przez `ctx.worker` —
+gdziekolwiek go dołączył, także w treści `ctx.routes` — jest na liście workerów kompozycji, a
+kontraktem jest kolejność wokół tej listy:
+
+1. **`app.close()`** najpierw uruchamia hook `preClose` kompozycji, który równolegle zamyka każdy
+   worker z listy, niezależnie od obecności jego modułu, i czeka na zadania w toku. Dopiero potem
+   Fastify się zatrzymuje i uruchamia hooki `onClose` modułów — to w nich drenowanie outboxa i
+   record-merge zamykają kolejki producentów, do których trafiają zadania ich własnych workerów.
+2. **`composition.dispose()`** ponownie drenuje listę (po kroku 1 nic nie robi; to drenowanie dla
+   procesu, który nie zbudował serwera, na przykład polecenia CLI), następnie drenuje magistralę
+   zdarzeń (poniżej), usuwa subskrypcje modułów w magistrali zdarzeń, zwalnia kontener, a potem
+   zamyka zapis escape-hatch, połączenia z Redisem i ORM. Drugie wywołanie w trakcie pierwszego
+   czeka na to samo zamknięcie.
+
+Drenowanie poprzedza kontener, ponieważ kontener, który zaczął się zwalniać, nie rozwiązuje już
+niczego, czego wcześniej nie zbudował: każda bramka portu jest rejestracją przejściową (transient),
+więc zadanie pozostawione do dokończenia w disposerze kontenera nie dotarłoby do portu.
+**`.disposer(...)` zamyka to, czego właścicielem jest jego rejestracja, i nie rozwiązuje niczego
+przez kontener.** Rejestracja workera może zachować disposer zamykający worker, tak jak robi to
+`webhooks`, jako zabezpieczenie: zamknięcie zamkniętego workera nic nie robi.
+
+**Handlery zdarzeń w toku.** Magistrala zdarzeń nie czeka na swoje handlery: dystrybucja zdarzenia
+rusza w chwili jego emisji i nikt na nią nie czeka. Dlatego krok 2 drenuje magistralę przed
+kontenerem, aby handler, który wciąż działa, mógł jeszcze rozwiązać port albo `em`:
+
+- Od początku drenowania magistrala **nie rozpoczyna żadnej dystrybucji**. Zdarzenie wyemitowane od
+  tej chwili jest logowane (`event dispatch refused: the bus is shutting down`) i nie jest
+  dostarczane. Dotyczy to także zdarzenia, które emituje działający handler: handler nie może
+  liczyć na zdarzenie następcze wyemitowane w trakcie zamykania.
+- Dystrybucja, która już się rozpoczęła, wywołuje pozostałe handlery, a drenowanie na nią czeka.
+- Oczekiwanie jest ograniczone do 10 sekund (`EVENT_BUS_DRAIN_TIMEOUT_MS`). Po przekroczeniu limitu
+  handlery, które wciąż działają, są logowane z nazwą zdarzenia i subskrybentem (dla subskrypcji
+  przez `ctx.subscribe` jest to id modułu), a niedokończona dystrybucja pomija handlery, do których
+  jeszcze nie dotarła. Kontener i tak zostaje zwolniony. Handler działający dłużej niż limit może,
+  tak jak dotąd, zawieść przy następnym rozwiązaniu zależności.
+
+Magistrala jest drenowana w `dispose()`, a nie w hooku `preClose`, ponieważ Fastify uruchamia
+`preClose`, gdy żądania HTTP wciąż są w toku, a zdarzenia emitowane przez te żądania nadal są
+dostarczane. Workery są drenowane przed magistralą, aby zdarzenia emitowane przez ich ostatnie
+zadania także zostały dostarczone.
+
 ## Kolejność kompozycji — przeczytaj, zanim napiszesz hook startowy
 
 Kompozycja wykonuje się w **jednym przebiegu** po wygenerowanej liście modułów, a każdy hook

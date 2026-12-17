@@ -5,6 +5,7 @@ import { LanguageCountryService } from '../../../../packages/modules/dictionarie
 
 import { dictionaryReadPortsFor, runDictionarySeedReconcilerFor } from '../../helpers/dictionary-services.js';
 import { LanguageCountry } from '../../helpers/package-entities.js';
+import { dictionariesTransactionBoundCommandBus } from '../../helpers/dictionaries-command-bus.js';
 
 /**
  * T020 — LanguageCountryService primary-flag invariant
@@ -31,7 +32,11 @@ describe('LanguageCountryService — primary-flag invariant', () => {
 
   beforeEach(async () => {
     em = await db.beginTx();
-    service = new LanguageCountryService(() => em, dictionaryReadPortsFor(() => em).languages);
+    service = new LanguageCountryService(
+      () => em,
+      dictionariesTransactionBoundCommandBus(() => em),
+      dictionaryReadPortsFor(() => em).languages,
+    );
   });
 
   afterEach(async () => {

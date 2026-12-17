@@ -27,6 +27,9 @@ export { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 export type { CardProps, CardTitleElement, CardTitleProps } from './card.js';
 export { Checkbox } from './checkbox.js';
 export { ColorPicker, DEFAULT_COLOR_PRESETS } from './color-picker.js';
+// Issue #1881 — a calendar-date field in the admin UI language, `YYYY-MM-DD` in and out.
+export { DateInput } from './date-input.js';
+export type { DateInputProps } from './date-input.js';
 export { Combobox } from './combobox.js';
 export type { ComboboxOption, ComboboxProps } from './combobox.js';
 // Feature 161 — the price-book grid's *Add lines* menu, the primitive `RowActionMenu` is built on.

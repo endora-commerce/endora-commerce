@@ -5,12 +5,20 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 import { AuditLogService } from '@endora-commerce/platform/composition';
 
-import { CartAuditService } from '../../../../packages/modules/carts/src/backend/services/cart-audit-service.js';
+// **`dist`** — handed to a `dist` carts service in this file, whose constructor
+// type is the `dist` class (issue #2501).
+import { CartAuditService } from '../../../../packages/modules/carts/dist/backend/services/cart-audit-service.js';
 
+// **`dist`, not `src`** (issue #2501; the `Invoice` precedent in
+// `test/helpers/orders-neighbour-ports.ts`, D-160.6.1). This specifier
+// value-imports `carts`' `Cart` entity, and `CartAuditEntry` is
+// `@TransitivelyScoped('Cart', …)`, so a second, source-evaluated `Cart` class
+// beside the one the ORM registered out of `dist` is an ambiguity
+// `assertTransitiveParentsResolve` refuses at ORM init.
 import {
   CartAbandonmentWorker,
   ORPHANED_WORKING_BASKET_MINUTES,
-} from '../../../../packages/modules/carts/src/backend/services/cart-abandonment-worker.js';
+} from '../../../../packages/modules/carts/dist/backend/services/cart-abandonment-worker.js';
 
 
 /**
@@ -51,7 +59,7 @@ describe('CartAbandonmentWorker.sweep', () => {
     resolveInactivity = vi.fn().mockResolvedValue(10);   // 10 minutes
     resolveRecipient = vi.fn().mockResolvedValue('abandon@example.com');
     const auditLog = new AuditLogService(emFactory);
-    const cartAuditService = new CartAuditService(emFactory, auditLog);
+    const cartAuditService = new CartAuditService(auditLog);
     worker = new CartAbandonmentWorker({
       emFactory,
       cartAuditService,
@@ -168,7 +176,7 @@ describe('CartAbandonmentWorker.sweep', () => {
     // Rebuild worker with the new resolver.
     const emFactory = () => em;
     const auditLog = new AuditLogService(emFactory);
-    const cartAuditService = new CartAuditService(emFactory, auditLog);
+    const cartAuditService = new CartAuditService(auditLog);
     const disabledWorker = new CartAbandonmentWorker({
       emFactory,
       cartAuditService,
@@ -327,7 +335,7 @@ describe('CartAbandonmentWorker.sweep', () => {
     // Rebuild worker with the empty-recipient resolver.
     const emFactory = () => em;
     const auditLog = new AuditLogService(emFactory);
-    const cartAuditService = new CartAuditService(emFactory, auditLog);
+    const cartAuditService = new CartAuditService(auditLog);
     const noRecipWorker = new CartAbandonmentWorker({
       emFactory,
       cartAuditService,

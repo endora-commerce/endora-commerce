@@ -15,7 +15,7 @@ import {
   ReferenceText,
   useDeclaredForm,
 } from '@endora-commerce/admin-kit/components';
-import { Input } from '@endora-commerce/admin-kit/ui';
+import { DateInput } from '@endora-commerce/admin-kit/ui';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
   VisibilityControl,
@@ -194,15 +194,14 @@ function StartDateFact({ project, onChange, canEdit, label, help }: FactProps): 
       unchanged={(draft): boolean => draft === project.startOn}
       save={(draft): Promise<void> => update({ startOn: draft }, t('overview.startOnError'))}
       editor={({ id, draft, setDraft, busy, errorId, describedBy }): ReactNode => (
-        <Input
+        <DateInput
           id={id}
-          type="date"
           required
           value={draft}
           disabled={busy}
           aria-invalid={errorId !== undefined}
           aria-describedby={describedBy}
-          onChange={(event): void => setDraft(event.target.value)}
+          onChange={(picked): void => setDraft(picked)}
         />
       )}
     />

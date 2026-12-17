@@ -119,10 +119,12 @@ import {
  * Same distinction `pwa`'s auto-trigger resolvers drew — absence removes a
  * feature, it does not weaken a check.
  *
- * `audit` and `auditLog` are two different sinks and both stop being optional:
- * the first records issuance and correction (FR-035), the second is the
- * co-transactional sink for template writes. An invoice is a legal document, so
- * "issued but unrecorded" is the wrong failure to leave reachable by omission.
+ * `commandBus` and `auditLog` are both required: issuance and correction run
+ * as the `invoice.issued` and `invoice.corrected` Commands, whose bus records
+ * their one entry in the document's own transaction (FR-035, issue #2474), and
+ * the second is the co-transactional sink for template writes. An invoice is a
+ * legal document, so "issued but unrecorded" is the wrong failure to leave
+ * reachable by omission.
  */
 
 export interface InvoicesCradle {
@@ -216,7 +218,7 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
 
     invoices: ctx
-      .asFunction(({ emFactory, eventBus, auditLogService }: InvoicesCradle) => {
+      .asFunction(({ emFactory, eventBus, auditLogService, commandBus }: InvoicesCradle) => {
         const cradle = (): InvoicesCradle => ctx.cradle<InvoicesCradle>();
         const result = invoicesModule({
           emFactory,
@@ -240,7 +242,7 @@ export function registerModule(ctx: ModuleContext): void {
           // `null` for a provider that is absent, off or unknown.
           saleDocumentAttachments: cradle().invoiceAttachmentFetchRegistry,
           eventBus,
-          audit: auditLogService,
+          commandBus,
           auditLog: auditLogService,
           settingsService: lazyPort<InvoicesModuleOptions['settingsService']>(
             ctx,
@@ -441,11 +443,11 @@ export function registerModule(ctx: ModuleContext): void {
     'correctiveInvoicePort',
     ctx
       .asFunction(
-        ({ emFactory, eventBus, auditLogService }: InvoicesCradle) =>
+        ({ emFactory, eventBus, commandBus }: InvoicesCradle) =>
           new CorrectiveInvoiceProvider(
             emFactory,
             () => numberGenerator,
-            auditLogService,
+            commandBus,
             eventBus,
             {
               numberingModeFor: async (salesChannelId) => {

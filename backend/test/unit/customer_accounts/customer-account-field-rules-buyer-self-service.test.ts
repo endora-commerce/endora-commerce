@@ -53,7 +53,9 @@ import { toCustomerAccountRecord } from '../../../../packages/modules/customer_a
  * The set invites `validation` and `writePermission` on every profile field
  * since T128 (D-300.54): the self-registrations are skipped as buyer
  * self-service when the storefront says so and bound when a system caller does
- * not, the invitation's flag reaches `customer_account.create`, and the
+ * not — held, since D-300.96 (issue #2023), by their child
+ * `customer_account.create`, which inherits the claim — the invitation's flag
+ * reaches `customer_account.create`, and the
  * retention sweep's scrub, which `customer_accounts` declares an erasure, is
  * refused by no narrowed rule (constitution 4.7.0 XV) and still committed and
  * audited on the bus.
@@ -194,17 +196,29 @@ async function create(email: string, buyerSelfService?: true): Promise<Command<C
   return prepared.command({ organizationId: ORG_ID, organizationRoleId: ROLE_ID });
 }
 
-const standalone = (email: string, options: { buyerSelfService?: true } = {}) =>
+/**
+ * Issue #2023 (D-300.96) — a self-registration runs the account's
+ * `customer_account.create` as its child, prepared with no grant of its own:
+ * the child is the field-set writer, and inherits the root's claim.
+ */
+const prepareChild = (email: string, firstName: string, lastName: string, options: { readonly passwordChosen?: boolean } = {}) =>
+  prepareCustomerAccountCreate(
+    { email, password: 'a-long-password', firstName, lastName },
+    { toRecord, hash: async () => 'hashed', personalMembership: () => provisioning },
+    options,
+  );
+
+const standalone = async (email: string, options: { buyerSelfService?: true } = {}) =>
   makeRegisterStandaloneCommand(
     { personalOrganizations: provisioning },
-    { email, firstName: 'Ada', lastName: 'Lovelace', passwordHash: 'hashed' },
+    { email, firstName: 'Ada', lastName: 'Lovelace', account: await prepareChild(email, 'Ada', 'Lovelace') },
     options.buyerSelfService ? { buyerSelfService: grantOf('customer_account.register_standalone') } : {},
   );
 
-const social = (email: string) =>
+const social = async (email: string) =>
   makeRegisterSocialCommand(
     { personalOrganizations: provisioning, buyerSelfService: grantOf('customer_account.register_social') },
-    { customerAccountId: randomUUID(), email, passwordHash: 'hashed', salesChannelId: CHANNEL, preferredLanguage: null },
+    { account: await prepareChild(email, '', '', { passwordChosen: false }), email, salesChannelId: CHANNEL },
   );
 
 function seed(em: FakeEm, email: string): CustomerAccount {
@@ -300,16 +314,20 @@ describe('the retention sweep’s erasure under a rule (T128; constitution 4.7.0
   });
 });
 
-describe('the self-registrations under a rule (D-300.33, R-26.8)', () => {
+describe('the self-registrations under a rule, held by their child customer_account.create (D-300.96)', () => {
   it('skips the storefront’s standalone registration, which its caller declares buyer self-service', async () => {
     const h = harness();
-    await as(anonymous, () => h.bus.run(standalone(OUTSIDER, { buyerSelfService: true })));
-    expect(h.committed).toEqual(['customer_account.register_standalone']);
+    const command = await standalone(OUTSIDER, { buyerSelfService: true });
+    await as(anonymous, () => h.bus.run(command));
+    // The child `customer_account.create` is the writer; it inherits the claim.
+    expect(h.committed).toEqual(['customer_account.create', 'customer_account.register_standalone']);
   });
 
   it('binds a system createStandalone that does not declare it (fail closed)', async () => {
     const h = harness();
-    const error = await refusal(as(anonymous, () => h.bus.run(standalone(OUTSIDER))));
+    const command = await standalone(OUTSIDER);
+    // Refused by the child `customer_account.create`'s check, which rolls the registration back.
+    const error = await refusal(as(anonymous, () => h.bus.run(command)));
     expect(error).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
     expect(error.details).toEqual([expect.objectContaining({ path: 'email', code: 'pattern' })]);
     expect(h.committed).toEqual([]);
@@ -317,20 +335,23 @@ describe('the self-registrations under a rule (D-300.33, R-26.8)', () => {
 
   it('binds the registration under an operator, whatever its flag says', async () => {
     const h = harness();
-    const error = await refusal(as(operator, () => h.bus.run(standalone(OUTSIDER, { buyerSelfService: true }))));
+    const command = await standalone(OUTSIDER, { buyerSelfService: true });
+    const error = await refusal(as(operator, () => h.bus.run(command)));
     expect(error).toMatchObject({ statusCode: 422, code: 'FIELD_RULE_VIOLATION' });
   });
 
   it('lets a registration that keeps the rule through', async () => {
     const h = harness();
-    await as(anonymous, () => h.bus.run(standalone('ada@acme.test')));
-    expect(h.committed).toEqual(['customer_account.register_standalone']);
+    const command = await standalone('ada@acme.test');
+    await as(anonymous, () => h.bus.run(command));
+    expect(h.committed).toEqual(['customer_account.create', 'customer_account.register_standalone']);
   });
 
   it('skips the federated sign-in, which always declares buyer self-service', async () => {
     const h = harness();
-    await as(anonymous, () => h.bus.run(social(OUTSIDER)));
-    expect(h.committed).toEqual(['customer_account.register_social']);
+    const command = await social(OUTSIDER);
+    await as(anonymous, () => h.bus.run(command));
+    expect(h.committed).toEqual(['customer_account.create', 'customer_account.register_social']);
   });
 });
 
@@ -455,7 +476,7 @@ describe("customerAccountCommandPort's buyer-self-service option under a rule (1
     const p = port(h);
     const registration = CALLS.grantOf('customers', 'customer_account.register_standalone');
     await as(anonymous, () => p.service.createStandalone(visitor, { buyerSelfService: registration }));
-    expect(h.committed).toEqual(['customer_account.register_standalone']);
+    expect(h.committed).toEqual(['customer_account.create', 'customer_account.register_standalone']);
     expect(p.ran).toHaveLength(1);
     expect(p.ran[0]!.buyerSelfService).toBe(grantOf('customer_account.register_standalone'));
   });
@@ -537,7 +558,7 @@ describe("customerAccountCommandPort's buyer-self-service option under a rule (1
     });
     const result = await as(anonymous, () => registration.registerStandalone(visitor));
     expect(result.customerAccount.email).toBe(OUTSIDER);
-    expect(h.committed).toEqual(['customer_account.register_standalone']);
+    expect(h.committed).toEqual(['customer_account.create', 'customer_account.register_standalone']);
   });
 
   it("runs organizations' invitation acceptance past the rule, through the real port", async () => {

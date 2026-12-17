@@ -161,6 +161,28 @@ grupy).
 Symbole w postaci `{{item.…}}` są zarezerwowane dla przyszłego bloku powtarzającego bloki dla każdej
 pozycji; do tego czasu drukują się tak, jak je wpisano.
 
+### Wiersze separatorów
+
+Typ dokumentu może wstawić między pozycje tabeli **wiersze separatorów** — w zapytaniu ofertowym
+są to separatory handlowca. Każdy drukuje się jako jeden wiersz na całą szerokość tabeli,
+pogrubiony, z tytułem dokładnie tak, jak go wpisano (pola scalania i znaczniki nie są
+interpretowane), przed pozycją, do której należy, albo na końcu swojej grupy. Separatory drukują
+się przy *Grupach z dokumentu* i przy *Bez grupowania*, nigdy w tabeli grupowanej według pola.
+Kanwa pokazuje separator z przykładowych danych.
+
+### Opis pozycji w wierszu szczegółów
+
+Wbudowany układ zapytania ofertowego drukuje opis pozycji wpisany przez handlowca w wierszu
+szczegółów, z etykietą *Opis* (*Description* po angielsku), po uwadze klienta do pozycji; pole
+jest dostępne jako *Opis* w grupie *Pozycja*.
+
+**Aktualizacja.** Zapisane szablony zapytania ofertowego dostają ten wpis jednorazowo, przy
+aktualizacji, po wpisie `lineNote` (albo na końcu) — tylko w tabeli pozycji, której wiersz
+szczegółów jest **włączony** i ma mniej niż 8 wpisów. Szablon z wierszem szczegółów wyłączonym,
+nieobecnym albo pełnym zostaje bez zmian — aktualizacja wymienia takie szablony w dzienniku — więc
+jeśli opis ma się tam drukować, dodaj *Opis* do wiersza szczegółów ręcznie. Wersja każdego
+zmienionego szablonu rośnie.
+
 ## Uprawnienia
 
 | Uprawnienie | Pozwala |
@@ -196,8 +218,8 @@ następnej tabeli. Tabela pozycji ma od 1 do 16 kolumn, do 8 wpisów szczegół�
 `/types/:code/builder-config`), szablony (lista, odczyt, tworzenie lub duplikowanie, zmiana nazwy,
 zapis jednego języka, ustawianie i usuwanie oznaczenia domyślnego, usuwanie) oraz `POST /preview`.
 Szczegóły typu dokumentu wymieniają jego kolekcje pozycji — pola w żądanym języku, przykładowe
-pozycje i sumy — na potrzeby edytora, oraz `sampleSections` — grupy z przykładu, puste dla typu,
-który ich nie deklaruje. Kody błędów: `DOCUMENT_TEMPLATE_NOT_FOUND`, `DOCUMENT_TYPE_NOT_AVAILABLE`,
+pozycje i sumy — na potrzeby edytora, `sampleSections` — grupy z przykładu, puste dla typu,
+który ich nie deklaruje — oraz `sampleDividers`, wiersze separatorów z przykładu (puste tak samo). Kody błędów: `DOCUMENT_TEMPLATE_NOT_FOUND`, `DOCUMENT_TYPE_NOT_AVAILABLE`,
 `DOCUMENT_TEMPLATE_INVALID`, `DOCUMENT_TEMPLATE_IS_DEFAULT`, `DOCUMENT_TEMPLATE_NOT_SELECTABLE`,
 `DOCUMENT_RENDER_FAILED`.
 
@@ -207,7 +229,8 @@ strony, informacją, czy dla pojedynczego dokumentu można wybrać szablon, oraz
 w `documentTypeRegistry`, a dokumenty generuje przez `documentRenderPort`, przekazując własne dane.
 Typ, który deklaruje kolekcję pozycji (jej pola, wartości pozycji i sumy), otrzymuje Tabelę pozycji
 bez pisania renderera ani edytora; kolekcja, która deklaruje też swoje **sekcje** — nazwę każdej
-grupy, jej pozycje i sumy oraz pozycje bez grupy — otrzymuje *Grupy z dokumentu*, a pole, które
+grupy, jej pozycje i sumy oraz pozycje bez grupy — otrzymuje *Grupy z dokumentu*; kolekcja deklarująca
+**separatory** (każdy z tytułem i pozycją, przed którą stoi) otrzymuje wiersze separatorów; a pole, które
 wskazuje pole kolekcji przechowujące jego stronę (`linkPath`), otrzymuje *Drukuj jako link* (lista sekcji,
 której tabela nie może użyć, jest jednorazowo logowana, a tabela drukuje się bez podziału i nigdy
 nie przerywa generowania dokumentu); typ z wyborem szablonu dla pojedynczego dokumentu pyta port

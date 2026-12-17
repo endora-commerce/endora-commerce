@@ -7,6 +7,7 @@ import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { QuoteRequestItemGroup } from '../entities/quote-request-item-group.entity.js';
 import { disambiguatingGroupName, pairSnapshotLines } from './snapshot-pairing.js';
+import { loadQuoteSeparators, orderSeparators, toSeparatorSnapshot } from './quote-separators.js';
 
 /**
  * Coarse-grained revision snapshot writer + diff calculator. Each
@@ -62,10 +63,11 @@ export class RfqRevisionService {
 
   /**
    * `within` is the caller's transactional EntityManager: a revision is part of
-   * the change it snapshots, and a transition that holds the request's row
-   * (`underRowLock`) writes it there (`specs/179-rfq-and-customer-notifications/`
-   * research R-6). Without it the revision is written, and committed, on an
-   * EntityManager of this service's own.
+   * the change it snapshots, and a transition that holds the request's row —
+   * a Command, on the transaction it took the row in (`lockUnchangedRow`) —
+   * writes it there (`specs/179-rfq-and-customer-notifications/` research R-6).
+   * Without it the revision is written, and committed, on an EntityManager of
+   * this service's own.
    */
   async record(input: RecordRevisionInput, within?: EntityManager): Promise<QuoteRequestRevision> {
     // command-coverage-ignore: immutable per-revision snapshot of the RFQ state
@@ -76,6 +78,11 @@ export class RfqRevisionService {
     const groups = await em.find(QuoteRequestItemGroup, { quoteRequestId: input.rfq.id });
     const groupById = new Map(groups.map((group) => [group.id, group]));
     const itemsSnapshot = input.items.map((item) => toSnapshotLine(item, groupById));
+    // Spec 208 (data-model §1.3, F12) — always an array once recorded by this
+    // code; `null` means only "recorded before the separators existed".
+    const separatorsSnapshot = orderSeparators(await loadQuoteSeparators(em, input.rfq.id), groups).map((row) =>
+      toSeparatorSnapshot(row, groupById),
+    );
     // Caller sets `rfq.currentRevisionNumber` to the number of the
     // revision being recorded BEFORE calling record(). This service
     // never auto-bumps so the number on the rfq row and on the
@@ -87,6 +94,7 @@ export class RfqRevisionService {
       createdByCustomerAccountId: input.actor.customerAccountId ?? null,
       headerNoteSnapshot: input.rfq.headerNote ?? null,
       itemsSnapshot,
+      separatorsSnapshot,
       previousRevisionId: input.previousRevisionId ?? null,
     });
     await em.persist(rev).flush();
@@ -122,9 +130,12 @@ export class RfqRevisionService {
     return em.find(QuoteRequestRevision, { quoteRequestId, $or: or });
   }
 
-  /** Returns the revision whose `revisionNumber === n`, if any. */
-  async byNumber(quoteRequestId: string, n: number): Promise<QuoteRequestRevision | null> {
-    const em = this.emFactory();
+  /**
+   * Returns the revision whose `revisionNumber === n`, if any. `em` is the
+   * write's own when it is read inside one, which then sees the revision the
+   * write recorded (issue #2390); a fresh one otherwise.
+   */
+  async byNumber(quoteRequestId: string, n: number, em: EntityManager = this.emFactory()): Promise<QuoteRequestRevision | null> {
     const found = await em.find(
       QuoteRequestRevision,
       { quoteRequestId, revisionNumber: n },
@@ -273,6 +284,7 @@ function toSnapshotLine(
     desiredUnitPrice: item.desiredUnitPrice != null ? Number(item.desiredUnitPrice) : null,
     agreedUnitPrice: item.agreedUnitPrice != null ? Number(item.agreedUnitPrice) : null,
     lineNote: item.lineNote ?? null,
+    lineDescription: item.lineDescription ?? null,
     lineCurrency: item.lineCurrency,
     discountPercent: item.discountPercent != null ? Number(item.discountPercent) : null,
     packagingUnitName: item.packagingUnitName ?? null,

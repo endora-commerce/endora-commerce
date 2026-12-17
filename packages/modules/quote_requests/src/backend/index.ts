@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AuditPort, EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import type { EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
 import {
   ERROR_CODES,
@@ -14,6 +14,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type {
   Actor,
   AdminI18nTranslatePort,
+  AdminProductVisibilityPort,
   AdminNotificationRecordPort,
   AdminSearchProviderRegistryPort,
   AdminRolePort,
@@ -48,6 +49,7 @@ import type {
   RfqCustomerPort,
   SalesChannelAttributionRegistryPort,
   SalesRepAssignmentPort,
+  SettingWriteValidatorRegistryPort,
   TaxServicePort,
   TransactionalEmailSender,
   WebhookEventRegistryPort,
@@ -55,6 +57,8 @@ import type {
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import type { Redis } from 'ioredis';
 import { defaultValidityDaysFromSetting } from './services/operator-quote-sharing.js';
+import { createLineSettingsReaders, type LineSettingsReaders } from './services/line-settings.js';
+import { createLineSettingsValidator } from './services/line-settings-validator.js';
 import { QuoteRequestReadService } from './services/quote-request-read-port.js';
 import { QuoteRequestCustomFieldCarryReceiver } from './services/quote-request-custom-field-carry-receiver.js';
 import { QuoteRequestCommandService } from './services/quote-request-command-port.js';
@@ -89,10 +93,13 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { QUOTE_REQUESTS_SETTING_CODES } from '../manifest.js';
 import { quoteRequestsModule, type QuoteRequestsModuleOptions } from './plugin.js';
+import { createQuoteLineVisibility } from './services/admin-product-visibility.js';
+import { commandPortOperator } from './services/command-port-operator.js';
 import { QuoteRequest } from './entities/quote-request.entity.js';
 import { QuoteRequestEvent } from './entities/quote-request-event.entity.js';
 import { QuoteRequestItem } from './entities/quote-request-item.entity.js';
 import { QuoteRequestItemGroup } from './entities/quote-request-item-group.entity.js';
+import { QuoteRequestSeparator } from './entities/quote-request-separator.entity.js';
 import { QuoteRequestListSavedView } from './entities/quote-request-list-saved-view.entity.js';
 import { QuoteRequestNotification } from './entities/quote-request-notification.entity.js';
 import { QuoteRequestRevision } from './entities/quote-request-revision.entity.js';
@@ -138,7 +145,6 @@ import { QUOTE_NOTIFICATION_EMAIL_DEFAULTS } from './email-templates/quote-notif
 export interface QuoteRequestsCradle {
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
-  readonly auditLogService: AuditPort;
   readonly requireAdmin: RequireAdminFactory;
   /** Feature 146, US4 — the policy reads open to `customers:read` or `customers:manage`. */
   readonly requireAdminAny: RequireAdminAnyFactory;
@@ -217,6 +223,8 @@ export interface QuoteRequestsCradle {
    */
   readonly quoteRequestDocumentService: QuoteRequestDocumentService;
   readonly quoteRequestPdfMaxAttachmentBytes: number;
+  /** `specs/208-quote-line-editing/` — the platform-wide readers of the two line settings. */
+  readonly quoteLineSettingsReaders: LineSettingsReaders;
   /** `transactional_emails`' sender, read per send (the `crm` and `returns` precedent). */
   readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
   readonly rfqService: ReturnType<typeof quoteRequestsModule>['handle'] extends () => infer H
@@ -395,7 +403,7 @@ export function registerModule(ctx: ModuleContext): void {
   });
   ctx.di.register({
     quoteRequests: ctx
-      .asFunction(({ emFactory, eventBus, auditLogService, commandBus, quoteRequestNotificationKick }: QuoteRequestsCradle) => {
+      .asFunction(({ emFactory, eventBus, commandBus, quoteRequestNotificationKick }: QuoteRequestsCradle) => {
         /**
          * This module's own settings, read through the port it already holds,
          * against the **resolved** sales channel.
@@ -490,11 +498,16 @@ export function registerModule(ctx: ModuleContext): void {
           eventBus,
           log: ctx.log,
           notificationKick: quoteRequestNotificationKick.kick,
-          auditLog: auditLogService,
           customFieldValues: lazyPort<QuoteRequestsCradle['customFieldValueService']>(
             ctx,
             'customFieldValueService',
           ),
+          // Spec 202 (T084) — `product_visibility_rules` is `degrades-without`: presence is
+          // decided here, in front of the port; absent, no operator line is checked.
+          productVisibility: createQuoteLineVisibility({
+            isPresent: () => effectiveState.isPresent('product_visibility_rules'),
+            port: () => lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort'),
+          }),
           // Feature 157 — the admin list's custom-field filters.
           customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
           requireAdmin: deferRequireAdmin(() => ctx.cradle<QuoteRequestsCradle>().requireAdmin),
@@ -638,6 +651,10 @@ export function registerModule(ctx: ModuleContext): void {
           // module's settings channel instead. An unresolvable channel degrades to off.
           resolveConsolidateLinesOnConversion: (salesChannelId) =>
             settingFor(QUOTE_REQUESTS_SETTING_CODES.CONSOLIDATE_LINES_ON_CONVERSION, z.boolean(), false, salesChannelId),
+          // `specs/208-quote-line-editing/` (data-model §1.5) — platform-wide values, never a
+          // channel's: `quoteLineSettingsReaders`, registered below.
+          resolveLineAttributeColumns: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.lineAttributeColumns(),
+          resolveKindAttribute: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.kindAttribute(),
           resolveBusinessIdPrefix: () =>
             setting(QUOTE_REQUESTS_SETTING_CODES.BUSINESS_ID_PREFIX, z.string(), ''),
           resolveBusinessIdSuffix: () =>
@@ -739,12 +756,10 @@ export function registerModule(ctx: ModuleContext): void {
         return new QuoteRequestCommandService({
           admin: () => quoteRequests.handle().adminService,
           documents: () => ctx.cradle<QuoteRequestsCradle>().quoteRequestDocumentService,
-          operator: async () => {
-            const adminUserId = resolveCommandActor().actorAdminUserId;
-            if (adminUserId === null) return { adminUserId: null, roleLabel: 'System' };
-            const { roleLabel } = await rfqAdminContextFor(admins, roles, adminUserId);
-            return { adminUserId, roleLabel };
-          },
+          // Spec 202 (security review 3a) — an administrator's context without an id throws here
+          // rather than writing as the system, whose line check refuses nothing.
+          operator: () =>
+            commandPortOperator(resolveCommandActor(), async (adminUserId) => (await rfqAdminContextFor(admins, roles, adminUserId)).roleLabel),
         });
       })
       .singleton(),
@@ -928,6 +943,26 @@ export function registerModule(ctx: ModuleContext): void {
     }
   });
 
+  ctx.di.register({
+    // `specs/208-quote-line-editing/` (data-model §1.5, N-03) — read platform-wide.
+    quoteLineSettingsReaders: ctx
+      // The port is a gate: read it at the point of use, never captured (check-port-dependencies).
+      .asFunction(() => createLineSettingsReaders(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')))
+      .singleton(),
+  });
+
+  /**
+   * `specs/208-quote-line-editing/` (data-model §1.5) — the write rule of the two line settings,
+   * a **contribution** hook into `settings`' validator registry (the `blog` precedent). The
+   * registry skips a contributor that is off, and `settings` refuses writes to an absent module's
+   * settings before any validator runs.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      createLineSettingsValidator(lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort')),
+    );
+  });
+
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<QuoteRequestsCradle>();
     await cradle.quoteRequests.register(app);
@@ -1031,6 +1066,7 @@ export const entities = [
   QuoteRequestRevision,
   QuoteRequestOrgPolicy,
   QuoteRequestAccountPolicy,
+  QuoteRequestSeparator,
 ];
 
 /**

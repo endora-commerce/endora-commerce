@@ -201,6 +201,8 @@
   "lineGroups.announce.atEnd": "{name} is already last.",
   "lineGroups.announce.handle": "Move line {name}",
   "lineGroups.announce.groupHandle": "Move group {name}",
+  "visibility.line.outside": "Outside your visibility category. Remove this line to continue.",
+  "visibility.refused.hint": "Remove the marked lines to continue.",
   "history.carrySource": "Sales opportunity {reference}",
   "history.carryLine": "{field} — {reason}",
   "history.carryReason.target_missing": "the quote request has no field with this key",
@@ -414,5 +416,9 @@
   "history.party.payer": "Payer",
   "history.partyChange": "{party}: {before} → {after}",
   "history.partyNone": "not set",
-  "history.partyUnnamed": "no longer named"
+  "history.partyUnnamed": "no longer named",
+  "settingLabels.quote_requests.line_attribute_columns.name": "Attribute columns on quote lines",
+  "settingLabels.quote_requests.line_attribute_columns.description": "In this order; over 4 columns scroll. Every admin who handles quotes sees them, even without catalogue access.",
+  "settingLabels.quote_requests.kind_attribute.name": "Product kind attribute for the quote summary",
+  "settingLabels.quote_requests.kind_attribute.description": "A single-select attribute whose options group quote lines in the per-kind summary. Empty hides the summary."
 }

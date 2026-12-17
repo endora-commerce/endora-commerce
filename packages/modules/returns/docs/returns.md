@@ -172,6 +172,13 @@ page, and the admin search finds a case by it, with or without the `#`.
   Marking a status sends nothing for the cases already in it. *Authorized* and
   *Rejected* cannot be marked: they send their own e-mail, so a customer gets one
   e-mail per transition.
+- **Language of the values** — the e-mails are sent in the case's sales channel's
+  default language. The kind (*Return* / *Complaint*) is read from this module's
+  translations in that language's primary language while it is enabled on the
+  Languages screen, so your translation from the Translations screen applies;
+  otherwise it is English. A status is named in the e-mail's language, then by a
+  name stored for the same primary language, then by its default name, then by
+  its English name.
 - **Admin bell** — every active administrator who may view returns
   (`returns:read`) gets one bell entry per new case, naming its kind, reference and
   filing date and linking to it. The entry names no customer or organization.
@@ -592,6 +599,16 @@ Amounts are two-decimal strings. An unknown order line or return line, an
 unknown reason id, a missing refund payment method, a blank rejection reason
 and a transition naming a status that does not exist stay `VALIDATION_FAILED`.
 
+A refund settlement on a gateway order can also be refused by the `payments`
+module before the gateway is called, with nothing settled:
+`422 PAYMENT_REFUND_EXCEEDS_REMAINING` when the refund, lines and charges
+together, is more than the order's payment can still refund (`maximum` says how
+much can), and `422 PAYMENT_REFUND_AMOUNT_CHANGED` when a retried settlement
+asks for a different amount than the refund already made for the case. A
+settlement retried after its refund went through — the corrective invoice
+failed, say — settles without refunding a second time. The *Payments* module
+page describes both.
+
 ## Counting the windows
 
 Both windows this module judges — the channel's free-return window and the
@@ -769,8 +786,10 @@ the correction's outcome, with the lines and charges it concerns by id or kind;
 `return.status_changed` records the status and whether a reason was given. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
-is not recorded anywhere else. Entries recorded before this change keep what they
-were written with.
+is not recorded anywhere else. Choosing a return delivery method
+(`return_case.select_delivery_method`) records the method's id and who bears the
+cost, never the cost, which is on the case. Entries recorded before this change keep
+what they were written with.
 
 A complaint without a platform order settled outside the platform records
 `offPlatform: true` and whether a note was given, never the note. Filing a case
@@ -787,6 +806,13 @@ file (`return_case.attachment.add`). *Send a new tracking link*
 link. Erasing a guest's data (`return_case.guest_data.erase`) records whether it was the
 retention period or a request, the number of files and the names of the fields erased.
 No entry holds a guest's e-mail address, name, phone, address, comment or link.
+
+Each entry is written by the Command Bus together with the write it records, so a write
+that is refused or fails records nothing. An administrator's entry names the administrator
+and carries the request's IP address and user agent. A customer's own write — filing a case,
+cancelling it, choosing a return delivery method — names the customer and carries neither.
+A settlement records two entries: the case's `return.status_changed` into `resolved`, and
+`return.settled`.
 
 ## Cross-module interfaces
 

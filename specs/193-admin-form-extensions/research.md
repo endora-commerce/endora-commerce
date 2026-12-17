@@ -1646,7 +1646,9 @@ declares `buyerSelfService` and runs the provision as its child.
   directly. Under XV as `field-rules.md` §2 words it, they are writers of the `customer_account`
   field set for every field that accepts a server-enforced kind. WP-E3 registers them as
   rule-check-only writers (they are skipped under the flag, and bound when a system caller omits
-  it).
+  it). *Amended by D-300.96 (R-40):* the two registrations write the account through a child
+  `customer_account.create`, which is the registered writer; they are no longer writers, and
+  `customer_accounts` lists no rule-check-only action.
 - **Rejected.** *Make the provision a root that reuses the seam's `EntityManager`.* A root Command
   that joins a transaction it did not open would be a new bus mode, needed only to avoid a Command
   the seam should have had anyway.
@@ -1727,7 +1729,9 @@ registers its remaining writers.
     rule-check-only writers, projected like the scoped save: one entry per target scope.
   - `name`, `description` and `urlKey` then accept `validation` and `writePermission`.
   - US10 scenario 3 is met here, with the P-5 parity test.
-- **WP-P3, Availability.** `product.scopes.update` becomes a scoped rule-check-only writer, and
+- **WP-P3, Availability.** `product.scopes.update` becomes a scoped writer (hookable since the
+  D-300.36 amendment, R-27.2; the bulk edit's channel status is the rule-check-only
+  `product.bulk_update.scoped_status`), and
   `status` accepts `validation` (`options`) and `writePermission`.
 - **Composites stay presentation only.** These are `audience`, `window`, `gallery` and
   `attachments`. A composite admits no tightening, and no case asks for a `writePermission` on one,
@@ -1795,6 +1799,20 @@ editor's Channel and Channel × language `status` (`product-scopes.service.ts`) 
 `audience` and `window`, so it is a writer of those keys. It is
 not hookable, because the bulk edit's queued path is reversible (D-300.8). It becomes a
 rule-check-only scoped writer in WP-P3, where `status` widens. The table now has a row of its own.
+
+**Amended (2026-12-02, with spec `202-product-visibility-rules`; supersedes the "not hookable"
+decision above).** The bulk path was the only reason for "not hookable". On the merged tree the bulk
+edit's channel status runs as its own action, `product.bulk_update.scoped_status`
+(`catalog-bulk-update.service.ts` into `product-scopes.service.ts` `writeStatusForBulkEdit`),
+registered as a scoped rule-check-only writer of `status` (`product-field-set.ts`) and listed in
+`catalog`'s `ruleCheckActions` (manifest). That is FR-113 and the seal's own fix hint ("run the write
+under an action of its own"), the same pattern as `product.bulk_update.item` against `product.update`.
+`product.scopes.update` (PATCH scopes) is now a hookable scoped writer of `status`, `audience` and
+`window`, because `202-product-visibility-rules` T049 attaches a `beforeCommit` reactivation hook to
+it. Hook data is `ProductStatusHookData & ProductScopedValuesHookData`. Hookable writers are still
+rule-checked (`platform/kernel/forms` `types.ts`, `seal.ts`), so no field rule is bypassable through
+PATCH scopes, and the original intent (rules enforced on the bulk channel status inside the undoable
+run) is preserved. Superseded, not rewritten: the decision text above stays as the record.
 
 ### R-27.3: When `product.edit` is listed (D-300.37)
 
@@ -2734,27 +2752,26 @@ WP-E2 (`projects`, T046 and T047) raised two points before writing code. The cod
 
 **Measured.** `ProjectService.updateProject` runs up to four Commands in this order: `update`,
 `custom_fields_update`, `visibility_set` and `viewers_set`. `update` runs when any of `title`,
-`description`, `value` or `startOn` is *present* in the body (`fieldsChange`), changed or not.
-Inside it, `claim` takes the row lock (`lockProject`), checks `version`, and `bumped` advances it
-unconditionally, and `changedFields` may be `[]`. The hook-data doc comment already says "`[]`
-when a save changed none". A PATCH carrying only `extensions` runs no Command, so no hook runs, no
-lock is taken and no version moves. D-300.59 requires an inline host to lock and to advance its
-token on every write.
+`description`, `value` or `startOn` is *present* in the body (`fieldsChange`), changed or not, or
+when `extensions` is supplied. Inside it, `claim` takes the row lock (`lockProject`) and checks
+`version`. Core values are compared in their stored form; `bumped` advances the version only
+when a core value or slot value changed, and `changedFields` may be `[]`. An empty
+`extensions: {}` has no slot values. A no-op skips the Project's audit state and value-change row
+as well as the version bump.
 
 **Decision.** Confirmed. `projects.project.update` runs when `fieldsChange` holds **or**
 `body.extensions` is present.
 - An `extensions`-only PATCH runs it with `changedFields: []`. It takes the lock, checks and
   advances `version`, and the slot hooks write in its transaction. The audit entry names the slot
   fields through `noteAuditChanges`, and `changedFields` stays among the four core names.
-- An empty envelope (`extensions: {}`) also runs it. That matches crm's
-  `update(id, {}, …, { extensions })` and today's PATCH that names an unchanged `title`: it bumps
-  the version and records an entry with no changed field.
+- An empty envelope (`extensions: {}`) also runs it, but carries no slot values. If core values
+  are unchanged, the Command skips the Project's audit state, value-change row and version bump.
 - The `afterCommit` row of `projects.project.update` is written for such a save, with
   `changedFields: []`, as the type already admits. No outbox shape changes.
 - The concurrency token is the body's `version` (`409 PROJECT_CHANGED`), not `If-Match`. D-300.59
   now says "under the host's concurrency token", as FR-016 already words it.
-- This makes `projects.project.update` an inline host under `field-slots.md` §4: it locks before
-  its hooks run and advances `version` on every write.
+- With slot values, this makes `projects.project.update` an inline host under `field-slots.md` §4:
+  it locks before its hooks run and advances `version` for the write.
 
 **Rejected.** *A separate `projects.project.extensions_update` action.* It is a new hookable action
 with an outbox type and its own obligations, and slot modules would have to register on it as
@@ -3539,3 +3556,33 @@ hooks are not run, `admit` middleware is not asked, and URL-key availability is 
 - *Catalog re-implementing the rules.* The rules are deployment data, merged across modules by the
   platform's form registry. A copy in catalog would drift from the real check on the first rule
   kind it did not know.
+
+## R-40: The self-registrations run `customer_account.create` as a child (D-300.96; architect ruling, 2026-12-17, issue #2023)
+
+**Question.** `contracts/hookable-writers.md` §1 says the buyer self-registrations run
+`customer_account.create` as a child Command. `organization.register` does, but
+`customer_account.register_standalone` and `customer_account.register_social` wrote the account row
+themselves. A module's `customer_account.create` hooks therefore never ran on a storefront
+registration or a first federated sign-in, and no outbox row was written for them.
+
+**Decision.** Both registrations take a prepared `customer_account.create` and run it as a child
+after `organization.personal.provision`, the shape of `organization.register`. The preparation
+runs outside the transaction: it hashes the password and assigns the id, which the provisioning
+records as the account link before the row exists (`specs/191-membership-join-requests/` R-10).
+The child's single-owner check passes on the same `EntityManager`. The child is the field-set
+writer, carries no grant and inherits the root's buyer-self-service claim, so the field rules bind
+exactly the callers they bound before. The registrations are no longer writers and leave
+`ruleCheckActions`. Each root keeps its own audit entry; only the root's entry names the caller.
+A module-local preparation option, `passwordChosen: false`, keeps the federated account's
+`passwordSetAt` null without changing the published preparation type.
+
+**Rejected.**
+- *Make the registrations hookable actions of their own.* A hook author would have to hook three
+  actions to see every account creation, and the field set would keep two writers that duplicate
+  the create's projection. The contract already names `customer_account.create` as the action.
+- *Keep the registrations as rule-check-only writers beside the child.* The row is written once, by
+  the child, and the field-rule check would run twice on one write, once with the root's projection
+  and once with the child's.
+- *Give the child the buyer-self-service grant.* The grant would then be carried by a Command the
+  caller did not claim for, so a system `createStandalone` without the claim would no longer be
+  bound. Inheriting through the lineage is the mechanism D-300.10 states.

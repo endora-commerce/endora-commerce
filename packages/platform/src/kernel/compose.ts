@@ -1,3 +1,4 @@
+import type { Worker } from 'bullmq';
 import type { EventBus } from '../events/bus.js';
 import type { ApiInterceptorRegistry } from '../http/interceptors/index.js';
 import type { ModuleOrigin } from '@endora-commerce/contracts';
@@ -405,6 +406,15 @@ export interface ComposeModulesOptions {
 export interface ComposedModules {
   /** Everything the modules contributed, in registration order. */
   readonly sink: ModuleRegistrationSink;
+  /**
+   * Every worker this composition's modules attached through `ctx.worker`,
+   * **including** those attached after `registerModule` returned — inside a
+   * `ctx.routes` plugin, as webhooks, the outbox drain and record-merge do.
+   * `sink.workers` is the registration-pass copy and misses those. Live: read
+   * it when you need it, do not copy it. The composition's shutdown drains it
+   * (issue #2408).
+   */
+  workers(): readonly Worker[];
   /** Which module registered `name`, for diagnostics and for the duplicate report. */
   ownerOf(name: string): string | undefined;
   /**
@@ -514,6 +524,9 @@ export function composeModules(
   }
 
   const combined = createModuleRegistrationSink();
+  // Per composition, never the process-global per-module registry: two
+  // compositions in one process (test forks) must not drain each other's.
+  const compositionWorkers: Worker[] = [];
   const ownership = options.ownership ?? createRegistrationOwnership();
   const decorations =
     options.decorations ?? createDecorationLedger(options.decorationOrder ?? {});
@@ -557,6 +570,7 @@ export function composeModules(
         container: options.container,
         eventBus: options.eventBus,
         sink,
+        compositionWorkers,
         log: options.log,
         ownership,
         decorations,
@@ -821,6 +835,7 @@ export function composeModules(
 
   return {
     sink: combined,
+    workers: () => compositionWorkers,
     ownerOf: (name) => ownership.ownerOf(name),
     decorations: decorations.entries,
     contextFor(moduleId: string): ModuleContext {
@@ -839,6 +854,9 @@ export function composeModules(
         // better than handing over the composition's, which a command could
         // push a route into after the server was built.
         sink: createModuleRegistrationSink(),
+        // The worker list is the composition's, not throwaway: a worker a
+        // command starts is still one the composition's shutdown must drain.
+        compositionWorkers,
         log: options.log,
         ownership,
         decorations,
