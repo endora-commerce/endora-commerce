@@ -42,7 +42,9 @@ categoryUrlKeysResponseSchema = z.object({ data: z.object({
     reason: z.enum(['grammar', 'duplicate', 'grammar_and_duplicate']),
     tie: z.boolean(),                // review S1: the storefront's order was undefined — check it
     legacyRedirect: z.boolean(),     // the old spelling answers a 308 to this category (research R-21)
-    legacyRedirectPath: z.string().nullable(), // where it leads now: the effective path at the channel default language; null when off
+    /** Where the old spelling leads now: one entry per sales channel, at that channel's default
+     *  language (delta review F4); empty when `legacyRedirect` is false. */
+    legacyRedirectPaths: z.array(z.object({ channelId: uuidSchema, languageCode: z.string(), path: z.string() })),
   })),
 }) });
 ```
@@ -93,14 +95,16 @@ channel touched. Absent module ⇒ no call, no warning. There is **no `catch` ar
 with its own error rather than silently skipping a warning the operator was promised. The admin panel turns the 409 into a confirmation dialog listing each address
 and its effect, then re-sends with `confirmRedirectShadows`.
 
-## 3a. `DELETE /api/v1/admin/catalog/categories/:id/former-spellings/:renameId` — `catalog:write` (ruling OQ-5)
+## 3a. `POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable` — `catalog:write`
 
-Runs `category.former_spelling.remove`: sets the row's `legacy_redirect = false` and
-`legacy_redirect_removed_at = now()`; the row is never deleted. `204`. Refusals: `404
+An addition beyond ruling OQ-5, which granted a read-only list; kept pending the migration session's
+confirmation (research R-21 point 3). Runs `category.former_spelling.disable`: sets the row's
+`legacy_redirect = false` and `legacy_redirect_disabled_at = now()`; the row is never deleted.
+`204`. Refusals: `404
 CATEGORY_NOT_FOUND` (unknown category), `404 NOT_FOUND` (no such row for this category, or its
 `legacy_redirect` already false — idempotent from the client's view is not needed: the panel only
 offers active rows). Emits `category.url_keys.updated.v1` (the storefront drops its cached resolve
-answers under `catalog:categories`). No create or edit route exists.
+answers under `catalog:categories`); its undo emits it too. No create or edit route exists.
 
 ## 4. Audit
 

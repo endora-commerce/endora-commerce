@@ -22,8 +22,9 @@ served under `/en`.
    answers 308 to `/c/akcesoria`.
    Then set *Retail* / English key `cordless-drills` on that category: `/en/c/Wiertarki_Akumulatorowe`
    answers **one** 308 straight to `/en/c/cordless-drills`. The category editor lists
-   `Wiertarki_Akumulatorowe` under *Former spellings (upgrade)*, read-only; *Remove* → the old
-   spelling answers 404 and the audit log shows `category.former_spelling.remove` (ruling OQ-5).
+   `Wiertarki_Akumulatorowe` under *Former spellings (upgrade)*, read-only (ruling OQ-5). *Disable*
+   (pending confirmation of that addition) → the old spelling answers 404 and the audit log shows
+   `category.former_spelling.disable`; undo → the 308 answers again.
 4. Start the stack once: search for a product of the renamed `akcesoria` category filtered by the new
    key finds it; the menu shows the new link without a cache flush.
 5. The migration output carries a NOTICE for each rename; `select category_id, old_slug, new_slug,

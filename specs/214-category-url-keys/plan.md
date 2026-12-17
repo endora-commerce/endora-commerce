@@ -176,7 +176,7 @@ the new seam.
 
 | PR | Ships | Depends on |
 | --- | --- | --- |
-| **PR-1** model, migration, writer, admin API | contracts, tables + migration (grammar normalisation, de-dup, tie flag, rename record, index swap), the upgrade announce job, `category.former_spelling.remove` and its route, the shadow 409 / warning shapes (contracts only), `CategoryUrlKeyService`, Commands through the writer, `GET …/url-keys`, `channelUrlKeys` on POST/PATCH, `setUrlKeys`, `effectiveUrlKeys`, events, error codes, docs fragment | — |
+| **PR-1** model, migration, writer, admin API | contracts, tables + migration (grammar normalisation, de-dup, tie flag, rename record, index swap), the upgrade announce job, `category.former_spelling.disable` and its route, the shadow 409 / warning shapes (contracts only), `CategoryUrlKeyService`, Commands through the writer, `GET …/url-keys`, `channelUrlKeys` on POST/PATCH, `setUrlKeys`, `effectiveUrlKeys`, events, error codes, docs fragment | — |
 | **PR-2** resolution and emitters | resolve endpoint (with the legacy-spelling 308 and the case redirect), `urlKey`/`path` on reads, storefront page + resolution, every storefront and `cms-components` emitter, the emitter guard, `seo` sitemap, `megamenu` links + cache invalidation, perf bench | PR-1 — **must ship in the same release as PR-1** (PR-1 accepts narrower keys the storefront honours only after PR-2) |
 | **PR-3** admin section | the panel section, the read-only "Former spellings (upgrade)" list with its removal (Command and route land in PR-1), the shadow confirmation dialog (against the 409 shape of PR-1; live once PR-5 lands), the upgrade-rename notice, i18n, a11y | PR-1 (PR-2 for correct previews of storefront behaviour, not for code) |
 | **PR-4** categories file | adapter columns, `urlKey` alias and the both-columns refusal, id identity and the export round trip, conflict reporting | PR-1 |
@@ -253,8 +253,9 @@ No new runtime dependency. One recorded exception to a principle:
 
 The legacy-spelling 308 (research R-21) is not a principle exception; it is the one category
 redirect catalog owns, allowed by ruling OQ-5 (Ruling dated 2026-12-17, made on the owner's behalf; owner informed, no override) with six
-conditions. Its removal is an audited Command (`category.former_spelling.remove`), so it adds no
-second XIII exception.
+conditions. Switching one off is an audited Command (`category.former_spelling.disable`), so it
+adds no second XIII exception. That action is an addition beyond the ruling, which granted a
+read-only list; it is kept pending the migration session's confirmation (research R-21 point 3).
 
 ## Handoff summary for `endora-commerce-dev`
 

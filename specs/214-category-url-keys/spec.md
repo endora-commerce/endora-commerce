@@ -136,7 +136,7 @@ storefront and both sitemaps emit before the upgrade, upgrade, and list them aga
    and its old address answers one permanent redirect to the new one on every channel and in every
    language — whether or not URL redirects or SEO is installed or on, always to the category's current
    address (ruling OQ-5). The change is recorded with the reason, and the old spelling is listed
-   read-only in the category editor, where an operator may switch it off.
+   read-only in the category editor.
 4. **Given** two categories sharing a slug whose order on the storefront could not be determined
    (equal sort order under the deciding parent), **When** the instance is upgraded, **Then** the
    rename is still made deterministically but is flagged as a tie: the category panel says the
@@ -419,7 +419,8 @@ Channel × language key; request every former address in every language of every
   language, independent of URL redirects and SEO, for as long as the category is reachable and the
   operator has not switched it off (ruling OQ-5). It MUST match the exact stored spelling; it MUST
   never appear in a sitemap, an hreflang alternate or a canonical; the category editor MUST list it
-  read-only as "Former spellings (upgrade)", and switching one off MUST be an audited Command.
+  read-only as "Former spellings (upgrade)". If switching one off is offered (an addition beyond
+  the ruling, pending confirmation), it MUST be an audited, undoable Command.
 - **FR-031**: After the upgrade, every category it changed MUST be announced once, so search,
   menus, sitemaps and URL redirects reflect the change without an operator action.
 

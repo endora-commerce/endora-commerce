@@ -730,18 +730,28 @@ URL redirects (ruling OQ-4).
      (`/c/Drills`) answers one 308 to the canonical spelling. That fold applies to current keys only,
      never to the legacy lookup, and it is what keeps one address per page whether or not 213 is
      installed.
-3. **Editor: read-only rows, one removal Command** (condition 3). The category panel shows the
-   category's rows with `legacy_redirect = true` in a read-only list **"Former spellings (upgrade)"**
-   (`pl`: **"Dawne zapisy adresu (aktualizacja)"**) — old spelling, the address it now leads to, when
-   the upgrade made it. No create, no edit. **Removal is allowed because it is cheap**: one Command,
-   `category.former_spelling.remove`, over catalog's own row, behind the existing `catalog:write`,
-   through one route (`DELETE …/categories/:id/former-spellings/:renameId`) and one button with a
-   confirmation. It does **not** delete the row — the row is the XIII audit substitute of the
-   migration (plan.md § *Complexity Tracking*) and must survive — it sets `legacy_redirect = false`
-   and `legacy_redirect_removed_at`; the audit entry records `before`/`after` (`{ renameId, oldSlug,
-   legacyRedirect }`) and the Command's undo sets the flag back (safe: the partial unique index has
-   no other holder for that spelling, and an old spelling can never be a key). After removal the old
-   spelling answers 404 (or a 213 rule, if one exists). The rename notice (R-8) still shows.
+3. **Editor: a read-only list** (condition 3). The category panel shows the category's rows with
+   `legacy_redirect = true` in a read-only list **"Former spellings (upgrade)"** (`pl`: **"Dawne
+   zapisy adresu (aktualizacja)"**) — old spelling, the address it now leads to on each channel, when
+   the upgrade made it. No create, no edit.
+
+   **Addition beyond the ruling, pending the migration session's confirmation** (delta review F1):
+   the ruling granted the read-only list only. The design also offers a *Disable* action, because it
+   is cheap. If the migration session drops it, `contracts/admin-api.md` §3a, T071, T072 and the
+   T040/T041 action go, and nothing else changes. As designed: one Command,
+   **`category.former_spelling.disable`** — named for what it does: it switches a row off and never
+   deletes it, so the audit after-state is the record with the flag cleared, not an absent record
+   (`specs/conventions/audit-state.md`). It runs over catalog's own row, behind the existing
+   `catalog:write`, through `POST …/categories/:id/former-spellings/:renameId/disable` and one button
+   with a confirmation. The row must survive because it is the XIII audit substitute of the migration
+   (plan.md § *Complexity Tracking*). The Command sets `legacy_redirect = false` and
+   `legacy_redirect_disabled_at`. The audit entry records `before`/`after` (`{ renameId, oldSlug,
+   legacyRedirect }`). **Undo keeps its pre-state in the Command's own revert record**, not read back
+   from the audit entry (audit-state.md). Undo sets the flag back and clears the timestamp; that is
+   safe because the partial unique index has no other holder for that spelling, and an old spelling
+   can never be a key. Both the Command and its undo emit `category.url_keys.updated.v1`, so the
+   storefront drops its cached answer for that spelling, whether a 308 or a 404. Once disabled, the
+   old spelling answers 404 (or a 213 rule, if one exists). The rename notice (R-8) still shows.
 4. **Never emitted** (condition 4). An old spelling is never a sitemap URL, an hreflang alternate, a
    canonical or an `x-default`: every emitter builds from effective keys (R-6), and the 308 response
    carries no document. A test asserts it across the storefront sitemap, the backend sitemap, the
@@ -796,18 +806,30 @@ announcement is **bounded work on a queue**, not a boot step (Constitution X; th
 a consumer built only when the process runs workers, the queue closed on shutdown):
 
 - **Boot only enqueues.** catalog's `ctx.onBoot` runs one `select exists(… where announced_at is
-  null)`; when true it adds one job to the `catalog-category-upgrade-announce` queue with the fixed
+  null)`. When true, it adds one job to the `catalog-category-upgrade-announce` queue with the fixed
   `jobId` `catalog-category-upgrade-announce`, so the `start` and `worker` processes booting together
-  enqueue it once (BullMQ refuses a duplicate id while the job exists). Boot never waits for it. No
-  rows ⇒ one select, nothing enqueued.
-- **The job works in chunks of 200, each committed on its own.** Per chunk, in one transaction: take
-  up to 200 rows `where announced_at is null order by renamed_at, id for update skip locked`; set
-  `announced_at = now()`; commit; then emit. A second consumer (or a retried job) skips locked rows,
-  so two processes never announce one row twice; a crash after the commit and before the emits loses
-  that chunk's events — repaired by 213's 15-minute sweep for 213, and documented for the rest (the
-  upgrade note's `search:reindex` sentence covers search). Emit-after-commit is chosen over
-  emit-before-commit because a re-run of a large chunk would repeat the expensive subtree re-indexes.
-  The job loops until a chunk comes back empty.
+  enqueue it once. Boot never waits for it. No rows ⇒ one select, nothing enqueued.
+- **A failed job never blocks a later one** (delta review F2). BullMQ ignores an `add` whose id
+  exists in **any** state, so the job is added with `attempts: 5` and an exponential `backoff` of
+  30 s, plus `removeOnComplete: true` and `removeOnFail: true`. It retries in place first; once the
+  last attempt fails it is removed, so the next boot's `add` (still seeing unannounced rows) enqueues
+  a fresh one. It departs from the cited precedent's retention on purpose: this job is a one-off with
+  a fixed id, and a retained failure is exactly what would block it. A failure is logged at `error`
+  with the count of rows still unannounced.
+- **At-least-once, in chunks of 200** (delta review F3). Lost events would not self-heal for search:
+  nothing re-indexes it automatically. Each chunk is therefore a **claim, emit, confirm** cycle:
+  1. In one transaction, claim up to 200 rows `where announced_at is null and (announcing_at is null
+     or announcing_at < now() - interval '10 minutes') order by renamed_at, id for update skip
+     locked`, set `announcing_at = now()`, and commit.
+  2. Emit the chunk's events.
+  3. Set `announced_at = now()` on exactly those rows.
+
+  A crash between 1 and 3 leaves rows with `announcing_at` set and `announced_at` null. After the
+  10-minute claim lease they are claimed again — by the retry, or by the job the next boot enqueues
+  — and re-emitted. Every consumer is idempotent, and a repeat costs at most one chunk's subtree
+  re-indexes. `skip locked` and the lease keep two live consumers from claiming the same row at once.
+  The cost is one extra column and one extra `update` per chunk. The job loops until a claim comes
+  back empty.
 - **No subtree is re-indexed twice.** A category with a renamed **ancestor** (any row of the table)
   gets `category.url_keys.updated.v1` instead of `category.updated.v1`: the ancestor's
   `category.updated.v1` already makes search re-index the whole subtree, while the lighter event
@@ -821,6 +843,10 @@ a consumer built only when the process runs workers, the queue closed on shutdow
 - **Full envelopes.** Each event is `{ eventId: randomUUID(), occurredAt: <ISO now>, categoryId }`,
   parsed against `categoryUpdatedEventSchema` / `categoryUrlKeysUpdatedEventSchema` before it is
   emitted — the shapes Commands publish (consumers parse strictly, issue #2428).
+
+What self-heals without this job, for the record: spec 213's 15-minute sweep (only while
+`url_redirects` is present), the megamenu cache TTL, the `catalog:categories` TTL and the sitemaps'
+regeneration. **Search does not** — hence at-least-once.
 
 Each consumer subscription is `ctx.subscribe`, so a module that is off misses the announcement; the
 upgrade note tells an operator whose `search` was off during the upgrade to run
