@@ -30,6 +30,7 @@ import { Migration20261108T125405ReturnsCaseChargeRefunds } from './20261108T125
 import { Migration20261113T145001ReturnsAuthorizerStatusNotifications } from './20261113T145001_returns_authorizer_status_notifications.js';
 import { Migration20261113T155433ReturnsOffPlatformComplaints } from './20261113T155433_returns_off_platform_complaints.js';
 import { Migration20261116T104415ReturnsGuestComplaints } from './20261116T104415_returns_guest_complaints.js';
+import { Migration20261217T180428ReturnsChildForeignKeys } from './20261217T180428_returns_child_foreign_keys.js';
 
 export const migrations = [
   Migration20260625T144227ReturnsInit,
@@ -40,6 +41,7 @@ export const migrations = [
   Migration20261113T145001ReturnsAuthorizerStatusNotifications,
   Migration20261113T155433ReturnsOffPlatformComplaints,
   Migration20261116T104415ReturnsGuestComplaints,
+  Migration20261217T180428ReturnsChildForeignKeys,
 ];
 
 export {
@@ -51,4 +53,5 @@ export {
   Migration20261113T145001ReturnsAuthorizerStatusNotifications,
   Migration20261113T155433ReturnsOffPlatformComplaints,
   Migration20261116T104415ReturnsGuestComplaints,
+  Migration20261217T180428ReturnsChildForeignKeys,
 };
