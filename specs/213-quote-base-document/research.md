@@ -514,3 +514,37 @@ it proves T027's refusal on a line's quote.
   `RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE`, since the share would not close it. contracts/admin-api.md §3 says so now.
 - **`backend/test/fixtures/openapi-baseline.json`** lacked block A's `derivation-draft` route; refreshed with
   T030's route.
+- **T031's holds.** A bus Command is held by `holdCommand` after its `run` (its locks taken, nothing committed). The
+  expiry sweep and the completion reactor are not Commands: each is held at the history entry it writes inside its
+  transaction (`expired`, `completed`), by wrapping `RfqEventService.append` for that one call. The customer's
+  revision is read **before** any hold: the customer detail records the revision as seen, a write on A's row that
+  would itself wait on a held share.
+- **T032.** The footprint helper's refused-action replies convert an `Approved` quote into a basket, so the
+  `RFQ_BASE_QUOTE_ACCEPTED` case compares A's rows and its customer's read-only replies instead.
+
+#### T031 race cases, and how each failed without the lock it names (`IT/quote_requests/supersede-races.test.ts`)
+
+Mutations, each applied alone, rebuilt, the file run, then reverted:
+**MA** the share locks B's row only (A read without a lock); **MB** `lockForSupersession` takes no lock; **MC** the
+choice-flip refusal removed; **MD** `lockUnchangedRow` takes no row lock; **ME** the sweep's `skip locked` removed;
+**MF** the share takes no lock on its own rows (step 3 and the entity read).
+
+| Case | Order | Fails under | How |
+| --- | --- | --- | --- |
+| accept | share first | MD | the accept never waits on A's row (wait not seen) |
+| accept | accept first | MA | the share never waits on A's row |
+| reject | share first / reject first | MD / MA | as accept |
+| modify | share first / modify first | MD / MA | as accept |
+| cancel | share first / cancel first | MD / MA | as accept |
+| expiry sweep | share first | ME | the sweep blocks on A and is never seen to finish (60 s test timeout) |
+| expiry sweep | sweep first | MA | the share never waits on A's row |
+| order placement | placement first / share first | MB | the share, then placement, never waits on the orders lock |
+| late completion reactor | share first | MA, MD | the reactor never waits on A's row lock |
+| late completion reactor | reactor first | MA | the share never waits on A's row |
+| another draft's share | B first / C first | MB | the second share never waits on the orders lock |
+| chain B→A, A→Z | A's share first | MA, MF | B's share never waits on A's row |
+| chain B→A, A→Z | B's share first | MF | A's share never waits on its own row |
+| choice flipped to close | — | MC | the share closes A without the orders lock instead of `VERSION_CONFLICT` |
+
+No case reported a deadlock in its correct form. Every case of the table failed under at least one mutation; the
+chain's "B's share first" failed under none of MA–ME and was proven with MF, the mutation that names its lock.

@@ -356,7 +356,7 @@ describe('sharing a derived quote closes its base', () => {
         const a = await createA();
         const b = await kinds[kind](a);
         await share(a);
-        const [{ business_id: number }] = await sql<Array<{ business_id: string }>>(`select "business_id" from "quote_requests" where "id" = ?`, [a]);
+        const number = (await sql<Array<{ business_id: string }>>(`select "business_id" from "quote_requests" where "id" = ?`, [a]))[0]!.business_id;
         await sql(`update "quote_requests" set "status" = 'Approved', "approved_at" = now(), "organization_id" = ? where "id" = ?`, [
           OTHER_TEST_ORGANIZATION_ID,
           a,

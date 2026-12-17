@@ -97,7 +97,7 @@ describe('PUT /admin/quote-requests/:id/base-quote-choice', () => {
     const a = await quote();
     const b = await quote(a);
     const before = await snapshot(b);
-    const [{ version }] = before.row as Array<{ version: number }>;
+    const { version } = (before.row as Array<{ version: number }>)[0]!;
     const res = await put(b, { onShare: 'keep_open' }, { ifMatch: version });
     expect(res.statusCode, res.body).toBe(200);
     expect(res.headers['etag']).toBe(`"${version + 1}"`);

@@ -5,9 +5,14 @@ import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { CUSTOMER_COOKIES, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { shareQuoteRequestForTest } from '../../helpers/quote-request-share.js';
-import { customerReplies } from '../../helpers/base-quote-footprint.js';
+import { customerReplies, quoteFootprint } from '../../helpers/base-quote-footprint.js';
 import { acceptedQuoteRequest, checkOutBasket, convertQuoteRequestToCart } from '../../helpers/quote-conversion.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
+import { QUOTE_REQUEST_HOOKABLE_ACTIONS, defineModuleErrorCodes } from '@endora-commerce/contracts';
+import { CommandBus, CommandHookRefusal } from '@endora-commerce/platform/commands';
+import { EventBus } from '@endora-commerce/platform/events';
+import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
+import { manifest } from '../../../../packages/modules/quote_requests/src/manifest.js';
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
 
@@ -259,5 +264,186 @@ describe('base quote chain — the basket and the order of a base quote name not
     const readable = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${inBasket.id}`, cookies: BUYER });
     expect(readable.body).toContain(mine.businessId);
     expectNoTrace(await replies(), mine);
+  });
+});
+
+/**
+ * T032 (SC-003, SC-004, FR-007, FR-020, FR-058) — the base quote A through the **real writes** about a
+ * quote derived from it: its whole footprint (its rows, its notification and outbox records, and every
+ * reply its customer reads, `backend/test/helpers/base-quote-footprint.ts`) is identical before and
+ * after the create route, a choice change, a share refused by a check, a share refused with
+ * `RFQ_BASE_QUOTE_ACCEPTED` and a share vetoed by a hook. Then the real closure: A's customer, who may
+ * not open the derived quote, reads A as replaced and nothing of the quote that replaced it.
+ */
+describe('base quote chain — the real writes about a derived quote leave the base untouched and unnamed', () => {
+  let h: BackendServerHandle;
+  let reader: Record<string, string>;
+  let readerId: string;
+  let colleagueId: string;
+  const cookies: string[] = [];
+  const ACME = defineModuleErrorCodes(['TEST_VETO']);
+
+  const sql = <T = unknown>(statement: string, params: unknown[] = []): Promise<T> =>
+    h.em().fork().getConnection().execute(statement, params) as Promise<T>;
+  const footprint = (id: string) => quoteFootprint(h, id, reader);
+
+  async function account(label: string): Promise<{ id: string; cookies: Record<string, string> }> {
+    const em = h.em().fork();
+    const created = em.create(CustomerAccount, {
+      organizationId: TEST_ORGANIZATION_ID,
+      email: `${label}-${randomUUID()}@base-quote-writes.example`,
+      passwordHash: 'x',
+      firstName: 'Chain',
+      lastName: label,
+    });
+    await em.persist(created).flush();
+    const cookie = `stub-213-writes-${label}-${created.id.slice(0, 8)}`;
+    CUSTOMER_COOKIES[cookie] = { customerAccountId: created.id, organizationId: TEST_ORGANIZATION_ID };
+    cookies.push(cookie);
+    return { id: created.id, cookies: { b2b_session: cookie } };
+  }
+  /** A shared operator quote of the reader, renumbered so a search for its number means something. */
+  async function sharedBase(): Promise<{ id: string; businessId: string }> {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/quote-requests',
+      cookies: ADMIN,
+      payload: { organizationId: TEST_ORGANIZATION_ID, customerAccountId: readerId, items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2, agreedUnitPrice: 10 }] },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const { id } = (res.json() as { data: { id: string } }).data;
+    const businessId = `Q213-${randomUUID().slice(0, 8)}`;
+    await sql(`update "quote_requests" set "business_id" = ? where "id" = ?`, [businessId, id]);
+    await shareQuoteRequestForTest(h.app, id);
+    // The first read of the detail records the revision as seen; the comparisons start after it.
+    await customerReplies(h, id, reader);
+    return { id, businessId };
+  }
+  const create = (base: string, contact: string, extra: Record<string, unknown> = {}) =>
+    h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/quote-requests',
+      cookies: ADMIN,
+      payload: { organizationId: TEST_ORGANIZATION_ID, customerAccountId: contact, baseQuoteRequestId: base, items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 9 }], ...extra },
+    });
+  async function derived(base: string, contact: string): Promise<{ id: string; businessId: string }> {
+    const res = await create(base, contact);
+    expect(res.statusCode, res.body).toBe(201);
+    const { id } = (res.json() as { data: { id: string } }).data;
+    const businessId = `Q213-${randomUUID().slice(0, 8)}`;
+    await sql(`update "quote_requests" set "business_id" = ? where "id" = ?`, [businessId, id]);
+    return { id, businessId };
+  }
+  const share = (id: string) => h.app.inject({ method: 'POST', url: `/api/v1/admin/quote-requests/${id}/share`, cookies: ADMIN, payload: {} });
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    const member = await account('reader');
+    reader = member.cookies;
+    readerId = member.id;
+    colleagueId = (await account('colleague')).id;
+  }, 120_000);
+  afterAll(async () => {
+    for (const cookie of cookies) delete CUSTOMER_COOKIES[cookie];
+    await teardownBackendServer(h);
+  });
+
+  it('the create route, a choice change and a share refused by a check leave A’s footprint as it was', async () => {
+    const a = await sharedBase();
+    const before = await footprint(a.id);
+    const b = await derived(a.id, readerId);
+    expect(await footprint(a.id)).toEqual(before);
+    const choice = await h.app.inject({ method: 'PUT', url: `/api/v1/admin/quote-requests/${b.id}/base-quote-choice`, cookies: ADMIN, payload: { onShare: 'keep_open' } });
+    expect(choice.statusCode, choice.body).toBe(200);
+    expect(await footprint(a.id)).toEqual(before);
+    await sql(`update "quote_request_items" set "agreed_unit_price" = null where "quote_request_id" = ?`, [b.id]);
+    const refused = await share(b.id);
+    expect(refused.statusCode, refused.body).toBeGreaterThanOrEqual(400);
+    expect(await footprint(a.id)).toEqual(before);
+  });
+
+  it('a share refused with RFQ_BASE_QUOTE_ACCEPTED leaves A’s footprint as it was, and its body names nothing of A', async () => {
+    const a = await sharedBase();
+    const b = await derived(a.id, readerId);
+    await sql(`update "quote_requests" set "status" = 'Approved', "approved_at" = now() where "id" = ?`, [a.id]);
+    // An accepted A converts, so the footprint's refused-action replies would write a basket: its rows
+    // and its customer's read-only replies are compared instead.
+    const acceptedFootprint = async () => {
+      const get = async (url: string) => (await h.app.inject({ method: 'GET', url, cookies: reader })).body.replace(/"(requestId|traceId)":"[^"]*"/g, '"$1":"-"');
+      return {
+        row: await sql(`select * from "quote_requests" where "id" = ?`, [a.id]),
+        lines: await sql(`select * from "quote_request_items" where "quote_request_id" = ? order by "id"`, [a.id]),
+        revisions: await sql(`select * from "quote_request_revisions" where "quote_request_id" = ? order by "id"`, [a.id]),
+        notificationRecords: await sql(`select "id" from "quote_request_notifications" where "quote_request_id" = ? order by "id"`, [a.id]),
+        events: await sql(`select * from "quote_request_events" where "quote_request_id" = ? order by "id"`, [a.id]),
+        outbox: await sql(`select "id" from "command_outbox" where "object_id" = ? or "data"::text like ? order by "id"`, [a.id, `%${a.id}%`]),
+        list: await get('/api/v1/quote-requests'),
+        detail: await get(`/api/v1/quote-requests/${a.id}`),
+        notifications: await get('/api/v1/storefront/notifications'),
+      };
+    };
+    const before = await acceptedFootprint();
+    const refused = await share(b.id);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect((refused.json() as { error: { code: string } }).error.code).toBe('RFQ_BASE_QUOTE_ACCEPTED');
+    for (const needle of [a.id, a.businessId, a.id.slice(0, 8)]) expect(refused.body).not.toContain(needle);
+    expect(await acceptedFootprint()).toEqual(before);
+  });
+
+  it('a share vetoed by a hook leaves A’s footprint as it was', async () => {
+    const a = await sharedBase();
+    const b = await derived(a.id, readerId);
+    const before = await footprint(a.id);
+    const adminDeps = (h.container.resolve('quoteRequests') as { handle(): { adminService: { deps: { commandBus: unknown } } } }).handle().adminService.deps;
+    const original = adminDeps.commandBus;
+    const registry = sealedCommandHookRegistry({
+      hookableActions: (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'quote_requests', ...declaration })),
+      moduleDependencies: { acme_approvals: ['quote_requests'] },
+      hooks: [
+        {
+          moduleId: 'acme_approvals',
+          entries: [
+            {
+              id: 'veto',
+              on: QUOTE_REQUEST_HOOKABLE_ACTIONS.share,
+              phase: 'beforeCommit',
+              handler: async () => {
+                throw new CommandHookRefusal(409, ACME.TEST_VETO, 'Vetoed.', {});
+              },
+            },
+          ],
+        },
+      ],
+      isPresent: () => true,
+    });
+    adminDeps.commandBus = new CommandBus(h.orm, h.auditLogService, new EventBus(), { hooks: registry });
+    try {
+      const vetoed = await share(b.id);
+      expect(vetoed.statusCode, vetoed.body).toBe(409);
+    } finally {
+      adminDeps.commandBus = original;
+    }
+    expect(await footprint(a.id)).toEqual(before);
+  });
+
+  it('closed by a derived quote its customer may not open: A reads as replaced, and names nothing of B', async () => {
+    const a = await sharedBase();
+    const b = await derived(a.id, colleagueId);
+    const shared = await share(b.id);
+    expect(shared.statusCode, shared.body).toBe(200);
+    const bodies = await customerReplies(h, a.id, reader);
+    for (const [reply, body] of Object.entries(bodies)) {
+      for (const needle of [b.id, b.businessId, b.id.slice(0, 8)]) expect(body.includes(needle), `${reply} holds ${needle}`).toBe(false);
+    }
+    expect(bodies['detail']).toContain('"status":"Superseded"');
+    expect(bodies['detail']).toContain('"eventType":"superseded"');
+
+    // Positive control: closed by one of the reader's own quotes, A's detail names it.
+    const mine = await sharedBase();
+    const own = await derived(mine.id, readerId);
+    expect((await share(own.id)).statusCode).toBe(200);
+    const detail = (await customerReplies(h, mine.id, reader))['detail']!;
+    expect(detail).toContain(own.id);
+    expect(detail).toContain(own.businessId);
   });
 });

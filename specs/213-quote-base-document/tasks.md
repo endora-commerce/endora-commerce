@@ -264,7 +264,7 @@ tests, found with `egrep -rl "QUOTE_VALIDITY_ENDED|sourceQuoteRequestId" backend
   `CTT/quote_requests/base-quote-choice.contract.test.ts`: every refusal of admin-api §3, the base out of reach
   included; no revision, no history
   entry, audited, with its case in `quote-request-audit-sentinels.test.ts`. (FR-053, FR-040)
-- [ ] T031 [Q] [PG] Race tests `IT/quote_requests/supersede-races.test.ts`.
+- [x] T031 [Q] [PG] Race tests `IT/quote_requests/supersede-races.test.ts`.
   **Forcing the overlap.** Starting two calls together proves nothing. Either a third transaction holds the
   contended lock, both calls are started, the test waits until `pg_locks` shows both waiting, then releases it; or
   a `beforeCommit` hook on `quote_request.share` holds the share open while the other call runs, until `pg_locks`
@@ -281,7 +281,7 @@ tests, found with `egrep -rl "QUOTE_VALIDITY_ENDED|sourceQuoteRequestId" backend
   **Proof.** For each case remove the lock or the ordering it names, see the test fail, put it back, and list the
   case and the failure in the pull request. A case that still passes is rewritten.
   Assert the end state and no deadlock error. (FR-053, FR-056, SC-007)
-- [ ] T032 [Q] [PG] Leak tests through the real writes, in the two files of T014. With the footprint helper of T017,
+- [x] T032 [Q] [PG] Leak tests through the real writes, in the two files of T014. With the footprint helper of T017,
   compare A before and after each of: create through the route, a choice change, a share refused by a check, one
   refused with `RFQ_BASE_QUOTE_ACCEPTED`, and one vetoed by a hook. Nothing of A differs, and no row or outbox entry
   about A exists that did not before. Then real shares and closures: a closed A whose B is unreadable, and the share

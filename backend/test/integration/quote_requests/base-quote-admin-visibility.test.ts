@@ -297,4 +297,87 @@ describe('base quote chain — an administrator out of reach learns only that a 
     expect(ofBase.body).not.toContain(number);
     expect(ofBase.body).not.toContain(id);
   });
+
+  /**
+   * T032 — through the real writes. A quote raised and renumbered on the platform administrator's
+   * route, so a search for its number means something.
+   */
+  async function raised(): Promise<{ id: string; businessId: string }> {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/quote-requests',
+      cookies: PLATFORM,
+      payload: { organizationId: own, customerAccountId: ownAccount, items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2, agreedUnitPrice: 10 }] },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const { id } = (res.json() as { data: { id: string } }).data;
+    const businessId = `Q213-${randomUUID().slice(0, 8)}`;
+    await sql(`update "quote_requests" set "business_id" = ? where "id" = ?`, [businessId, id]);
+    return { id, businessId };
+  }
+  async function derivedFrom(of: { id: string }): Promise<{ id: string; businessId: string }> {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/quote-requests',
+      cookies: PLATFORM,
+      payload: { organizationId: own, customerAccountId: ownAccount, baseQuoteRequestId: of.id, items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 9 }] },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const { id } = (res.json() as { data: { id: string } }).data;
+    realDerivations.push(id);
+    const businessId = `Q213-${randomUUID().slice(0, 8)}`;
+    await sql(`update "quote_requests" set "business_id" = ? where "id" = ?`, [businessId, id]);
+    return { id, businessId };
+  }
+  const auditRows = async (objectId: string) => {
+    const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/audit-log?filter[objectId]=${objectId}`, cookies: PLATFORM });
+    expect(res.statusCode, res.body).toBe(200);
+    return { body: res.body, rows: (res.json() as { data: Array<{ action: string; stateBefore: unknown; stateAfter: unknown }> }).data };
+  };
+
+  it('T032 — the audit states of a choice change and of a closure hold ids and codes, never the other quote’s number', async () => {
+    const a = await raised();
+    const b = await derivedFrom(a);
+    expect((await h.app.inject({ method: 'PUT', url: `/api/v1/admin/quote-requests/${b.id}/base-quote-choice`, cookies: PLATFORM, payload: { onShare: 'keep_open' } })).statusCode).toBe(200);
+    expect((await h.app.inject({ method: 'PUT', url: `/api/v1/admin/quote-requests/${b.id}/base-quote-choice`, cookies: PLATFORM, payload: { onShare: 'close' } })).statusCode).toBe(200);
+    const shared = await h.app.inject({ method: 'POST', url: `/api/v1/admin/quote-requests/${b.id}/share`, cookies: PLATFORM, payload: {} });
+    expect(shared.statusCode, shared.body).toBe(200);
+    const ofB = await auditRows(b.id);
+    expect(ofB.rows.filter((row) => row.action === 'quote_request.set_base_quote_choice').map((row) => row.stateAfter)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ baseQuoteOnShare: 'keep_open' }), expect.objectContaining({ baseQuoteOnShare: 'close' })]),
+    );
+    expect(ofB.body).not.toContain(a.businessId);
+    const ofA = await auditRows(a.id);
+    // Positive control: the closure names B, by id.
+    expect(ofA.rows.find((row) => row.action === 'quote_request.supersede')?.stateAfter).toMatchObject({ status: 'Superseded', supersededByQuoteRequestId: b.id });
+    expect(ofA.body).not.toContain(b.businessId);
+  });
+
+  it('T032 — the refusal of a share that would close an accepted base names its status only', async () => {
+    const a = await raised();
+    const b = await derivedFrom(a);
+    await sql(`update "quote_requests" set "status" = 'Approved', "approved_at" = now() where "id" = ?`, [a.id]);
+    const refused = await h.app.inject({ method: 'POST', url: `/api/v1/admin/quote-requests/${b.id}/share`, cookies: REP, payload: {} });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect((refused.json() as { error: { code: string; details: unknown } }).error).toMatchObject({ code: 'RFQ_BASE_QUOTE_ACCEPTED', details: { status: 'Approved' } });
+    expectNoTrace({ refusal: refused.body }, a);
+  });
+
+  it('T032 — a closed base whose derived quote is out of reach: its replies say it was superseded and name nothing of the derived quote', async () => {
+    const a = await raised();
+    const b = await derivedFrom(a);
+    expect((await h.app.inject({ method: 'POST', url: `/api/v1/admin/quote-requests/${b.id}/share`, cookies: PLATFORM, payload: {} })).statusCode).toBe(200);
+    // Positive control, in reach: the base's history names the derived quote.
+    expect(await body(`/api/v1/admin/quote-requests/${a.id}/history`, REP)).toContain(b.businessId);
+    await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [foreign, b.id]);
+    try {
+      const bodies = await replies(a, REP);
+      expectNoTrace(bodies, b);
+      expect(bodies.detail).toContain('"status":"Superseded"');
+      expect(bodies.detail).toContain('"derivedQuotesOutOfReach":true');
+      expect(bodies.history).toContain('superseded');
+    } finally {
+      await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [own, b.id]);
+    }
+  });
 });
