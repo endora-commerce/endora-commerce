@@ -156,6 +156,27 @@ export const seoMetaChangedEventSchema = z
   .strict();
 export type SeoMetaChangedEvent = z.infer<typeof seoMetaChangedEventSchema>;
 
+/**
+ * `targets` as the payloads of {@link SEO_META_CHANGED_EVENT}: repeats dropped, order kept, at most
+ * {@link SEO_META_CHANGED_MAX_TARGETS} per event. A writer of many rows (a bulk import, its undo)
+ * emits one event per chunk; none for no targets.
+ */
+export function chunkSeoMetaChangedTargets(targets: readonly SeoMetaChangedTarget[]): SeoMetaChangedTarget[][] {
+  const seen = new Set<string>();
+  const unique: SeoMetaChangedTarget[] = [];
+  for (const target of targets) {
+    const key = `${target.entityType}:${target.entityId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push({ entityType: target.entityType, entityId: target.entityId });
+  }
+  const chunks: SeoMetaChangedTarget[][] = [];
+  for (let start = 0; start < unique.length; start += SEO_META_CHANGED_MAX_TARGETS) {
+    chunks.push(unique.slice(start, start + SEO_META_CHANGED_MAX_TARGETS));
+  }
+  return chunks;
+}
+
 export const sitemapStatusSchema = z.object({
   generatedAt: isoDateTimeSchema.nullable(),
   byteSize: z.number().int().nonnegative().nullable(),
