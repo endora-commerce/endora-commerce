@@ -14,6 +14,7 @@ import {
 import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import { CUSTOMER_COOKIES, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { acceptedQuoteRequest } from '../../helpers/quote-conversion.js';
+import { Migration20261217T111325OrdersSourceQuoteRequestIndex } from '@endora-commerce/mod-orders/migrations';
 import { waitUntilBlocked } from '../../helpers/hold-command.js';
 
 const PLACEMENT = {
@@ -215,6 +216,25 @@ describe('orders — the lock a quote’s closure and an order placed at its pri
     const text = plan.map((row) => row['QUERY PLAN']).join('\n');
     expect(text).toMatch(/Index Only Scan using orders_source_quote_request_id_index|Bitmap Index Scan on orders_source_quote_request_id_index/);
     expect(text).not.toMatch(/Seq Scan/);
+  });
+
+  it('the index migration hands the later migrations of its transaction the default lock_timeout', async () => {
+    // The migrator runs every pending migration in one transaction; `set local` would outlive this one.
+    const migration = new Migration20261217T111325OrdersSourceQuoteRequestIndex(h.orm.em.getDriver(), h.orm.config);
+    await migration.up();
+    const statements = migration.getQueries().map((query) => String(query));
+    const after = await h.orm.em
+      .fork()
+      .transactional(async (tx) => {
+        const [defaultTimeout] = await tx.execute<Array<{ lock_timeout: string }>>('show lock_timeout');
+        await tx.execute('drop index if exists "orders_source_quote_request_id_index"');
+        for (const statement of statements) await tx.execute(statement);
+        const [now] = await tx.execute<Array<{ lock_timeout: string }>>('show lock_timeout');
+        throw Object.assign(new Error('rollback'), { readings: { before: defaultTimeout!.lock_timeout, after: now!.lock_timeout } });
+      })
+      .catch((error: { readings?: { before: string; after: string } }) => error.readings);
+    expect(statements.some((statement) => /set local lock_timeout = '3s'/.test(statement))).toBe(true);
+    expect(after?.after).toBe(after?.before);
   });
 
   it('a basket relying on two quotes locks both, in id order, before it reads either', async () => {

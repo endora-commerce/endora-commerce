@@ -20,6 +20,8 @@ export class Migration20261217T111325OrdersSourceQuoteRequestIndex extends Migra
     this.addSql(
       `create index "orders_source_quote_request_id_index" on "orders" ("source_quote_request_id") where "source_quote_request_id" is not null;`,
     );
+    // The migrator runs every pending migration in one transaction: the next one gets the default.
+    this.addSql(`set local lock_timeout to default;`);
   }
 
   override async down(): Promise<void> {
