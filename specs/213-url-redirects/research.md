@@ -382,14 +382,49 @@ with reservation (key re-use) and pointer-to-entity (chains).
   requests per host across all runs (a Redis token bucket keyed by host); 10 s timeout per
   request, `User-Agent: EndoraRedirectTester/1`, optional HTTP basic credentials from the secret
   setting `url_redirects.tester_basic_auth`.
-- **SSRF guard** (Ruling OQ-5): the base URL's host must be on `url_redirects.tester_allowed_hosts`,
-  a setting only `settings:write` can change (channel storefront hosts are **not** implicitly
-  allowed — the operator lists them once). **Every** request is checked before it is made, each
-  redirect hop included: the hop's host must be on the list (otherwise the row ends with
-  `left_allowed_hosts` and the hop is not fetched), and its resolved addresses are checked at
-  connection time (the check runs in the socket's `lookup`, so a DNS answer that changes between
-  check and connect cannot slip a private address through). Private, loopback, link-local and
-  unique-local addresses are refused unless the host is on the list.
+- **Where a live run may go** (Ruling OQ-5 as amended on 2026-12-17). It follows the precedent of
+  `seo`'s crawler-file preview (`GET /api/v1/admin/seo/crawler-files/preview`,
+  `packages/modules/seo/src/backend/services/crawler-file-preview.service.ts`), which already calls
+  the configured storefront origin from the backend. Two kinds of destination:
+  1. **The channel's own origin — allowed automatically.**
+     - It is the origin (scheme, host, port) of the address `StorefrontAddressService` resolves for
+       the run's channel, from the `setting` or `env` rung only — never `fallback`, "an address
+       nobody configured", which the preview refuses for the same reason.
+     - An address carrying `user:password@` is not an origin.
+     - Like the preview, private, loopback and link-local addresses are **not** refused here. A
+       storefront is routinely reached at one (localhost, a container service name, a cluster
+       address), the platform already posts to it there (`StorefrontRevalidator`), and the address
+       is the operator's own configured storefront, set by a `settings:write` holder.
+     - A staging instance, whose own storefront address is the staging host, therefore tests itself
+       with zero setup.
+  2. **Hosts on `url_redirects.tester_allowed_hosts`** (exact host names, writable only with
+     `settings:write`) — for anything else, such as the old shop or a CDN.
+     - Each request goes through the platform's `outboundFetch` guard
+       (`packages/platform/src/http/outbound-destination.ts`, published on
+       `@endora-commerce/platform/http`).
+     - It refuses loopback, private, link-local, CGNAT and the rest **inside the connection's own
+       lookup**, so a DNS answer cannot change between check and connect.
+     - It does that unless the **deployment** lists the network in `OUTBOUND_ALLOWED_CIDRS`. That is
+       the platform's one explicit, operator-of-the-deployment override, and it is how "unless the
+       operator lists them explicitly" is read here — not a shop setting.
+- **Every hop is re-checked.** The tester never lets a client follow redirects: each request is made
+  with `redirect: 'manual'`, and each `Location` is a new request. Before it is made, the hop's
+  origin must be the own origin, or its host must be on the allow-list. Otherwise the row ends with
+  `left_allowed_hosts` and nothing is fetched, and the hop goes through the matching guard above.
+- **What a request carries.** `GET` with `User-Agent: EndoraRedirectTester/1` and nothing else: no
+  cookies, no caller headers, no `Authorization`. The one exception is the tester's own basic
+  credentials (`url_redirects.tester_basic_auth`, a `secret` setting), when configured, sent only to
+  the run's **starting** origin and never to a hop on another origin.
+- **Bounds.** Each request has a 10 s timeout (connect, headers and body) and reads at most 64 KiB
+  of body, counted while reading and never taken from `Content-Length`; the read is cancelled at
+  the cap. The tester needs status and headers, not pages.
+- **One helper, not two.** The preview's origin rule (`crawlerFileTarget` minus its fixed path) and
+  `StorefrontAddressService`'s rung selection are extracted as pure functions,
+  `storefrontOriginOf(address)` and `pickStorefrontAddress({ setting, env })`, in
+  `packages/contracts/src/storefront-address.ts`. `seo` keeps its behaviour by calling them, and its
+  existing tests are the proof. The tester calls the same two functions, reading the same setting
+  through `settingsReadPort` and the same `STOREFRONT_BASE_URL` environment variable. `outboundFetch`
+  is reused as it is.
 - Results in `url_redirect_test_results`, downloadable as CSV; runs expire after 14 days (maintenance
   job).
 
@@ -425,7 +460,8 @@ the issue. Running live tests from the backend avoids browser CORS and keeps cre
   `url_redirect_rules.hit_count / last_hit_at` (a plain counter update, R-15); then deletes rows
   unseen for the retention period (`url_redirects.not_found_retention_days`, default 90) and trims
   to 20 000 rows per channel.
-- **Eviction at the bound** (Ruling OQ-4), a pure function `selectEvictions(rows, cap)` so it is
+- **Eviction at the bound** (Ruling OQ-4; the two-tier order and the 2 000-new-paths cap below were
+  accepted by the follow-up ruling of 2026-12-17), a pure function `selectEvictions(rows, cap)` so it is
   unit-tested without a database: evict **least recently hit first**, and among them entries hit
   only once go before entries hit more than once. A flood of one-off junk paths therefore evicts
   older junk, then itself, but never a path that keeps being requested. Two more guards bound
@@ -714,8 +750,15 @@ visitor may not see.
      `{ kind: 'gone' }`, or `{ kind: 'none' }`. The `none` answer is the same for a hidden target, a
      missing target, a rule that is not a resolve entry, an unknown rule and a stale revision. No
      timing branch reads the entity for an unknown rule.
-   - **Limits.** Rate-limited per client IP and per session (60 per minute). The answer is
-     `Cache-Control: private, no-store`.
+   - **Limits.** Explicit, so rule ids cannot be probed cheaply (confirmed 2026-12-17):
+     - one limiter shared by every call to the route: 60 requests per minute with a burst of 10,
+       counted **both** per client IP **and** per session, so both must have room;
+     - its state is in Redis, so the limit holds across API processes;
+     - over the limit, the answer is the ordinary `{ kind: 'none' }`.
+
+     Rule ids are random UUIDs (`randomUUID()`), never sequential. An id that is not in the
+     channel's public map answers `none` without any read, so guessing ids yields nothing the map
+     does not already list. The answer is `Cache-Control: private, no-store`.
 6. **Oracle analysis.** The only input is a rule id taken from the public map. The only extra output
    is the target, and only for a visitor who may open that target anyway — the same disclosure the
    product page's own resolve makes. The public payload reveals that *some* rule exists for an old

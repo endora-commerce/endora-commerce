@@ -95,7 +95,7 @@ the permission inventory reads.
 | `URL_REDIRECT_LIMIT_REACHED` | 422 | `details.limit` (`rules` 100 000 \| `patterns` 1 000) |
 | `URL_REDIRECT_LANGUAGE_NOT_SERVED` | 422 | language not offered by the channel |
 | `URL_REDIRECT_VERSION_CONFLICT` | 409 | `expectedVersion` stale |
-| `URL_REDIRECT_TEST_HOST_NOT_ALLOWED` | 422 | tester base URL host not on `url_redirects.tester_allowed_hosts`, or resolves to a private address while not listed |
+| `URL_REDIRECT_TEST_HOST_NOT_ALLOWED` | 422 | the tester's base URL is neither the run channel's own configured storefront origin nor a host on `url_redirects.tester_allowed_hosts`, or an allow-listed host resolves to a private address the deployment does not list in `OUTBOUND_ALLOWED_CIDRS` |
 | `URL_REDIRECT_TEST_LIMIT_REACHED` | 429 | a live run is already running for this administrator, two are running on the instance, or the list exceeds 10 000 addresses (`details.limit`) |
 | `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` | 409 | already reverted or pre-state purged |
 

@@ -120,7 +120,8 @@ markers — no personal data column exists.
 | `id` | uuid PK | |
 | `mode` | varchar(8) | `simulate` \| `live` |
 | `sales_channel_id` | uuid null | simulate: the channel whose map is used |
-| `base_url` | varchar(512) null | live: an allowed storefront origin |
+| `base_url` | varchar(512) null | live: the channel's own storefront origin or an allow-listed origin |
+| `base_kind` | varchar(12) null | live: `own_origin` \| `allow_listed` (which guard applies) |
 | `status` | varchar(12) | `queued` → `running` → `completed` \| `failed` \| `cancelled` |
 | `total`, `passed`, `failed`, `errored` | integer | |
 | `created_by_admin_user_id` | uuid | to list "my runs"; also in the audit entry |

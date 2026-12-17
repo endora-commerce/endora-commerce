@@ -245,7 +245,8 @@ a storefront the platform knows, and download the report.
 
 **Acceptance Scenarios**:
 
-1. **Given** a list of addresses and a storefront address on the tester's allowed-hosts list, **When** the run completes, **Then** each row
+1. **Given** a list of addresses and the channel's own storefront address (allowed with no setup)
+   or a storefront address on the tester's allowed-hosts list, **When** the run completes, **Then** each row
    shows first status, final address, final status, hop count and pass/fail against the expected
    target.
 2. **Given** an address that loops, **When** it is tested, **Then** the row is reported as a loop
@@ -399,6 +400,10 @@ a storefront the platform knows, and download the report.
   channel's public data already lists, MUST answer the same way for a hidden target, a missing
   target and an unknown rule, and MUST be rate-limited — it must not let anyone discover addresses
   the public data does not already show.
+- **FR-022c**: The resolve check (FR-022b) MUST be limited to 60 requests per minute (burst 10) per
+  client IP **and** per session, shared across the whole resolve route and across API processes;
+  rule ids MUST be random, non-sequential identifiers, and only ids the public data already lists can
+  ever answer anything but "none".
 
 **Automatic redirects**
 
@@ -457,13 +462,20 @@ a storefront the platform knows, and download the report.
 - **FR-036**: The operator MUST be able to run a list of up to 10 000 addresses (pasted or a CSV
   with optional expected targets) either **simulated** against the stored rules or **live** against
   a storefront address, and download the per-row report described in User Story 7.
-- **FR-037**: A live run MUST only call hosts on the tester's allowed-hosts setting, which only an
-  administrator with `settings:write` can change; MUST re-check every request, each redirect hop
-  included, against that list and refuse a host resolving to a private or loopback address unless it
-  is listed; MUST follow at most 10 hops; MUST respect a per-run limit (10 000 addresses, 50 000
+- **FR-037**: A live run MUST only call (a) the origin of the channel's own configured storefront
+  address — allowed automatically, so an instance whose storefront address is a staging host tests
+  that host with no setup — and (b) hosts on the tester's allowed-hosts setting, which only an
+  administrator with `settings:write` can change. It MUST re-check every request, each redirect hop
+  included, against those two; MUST refuse an allowed-list host that resolves to a private or loopback
+  address unless the deployment lists that network for outbound requests; MUST send no cookies and no
+  credentials other than the tester's own configured basic credentials, and those only to the run's
+  starting origin; MUST bound every request in time and in bytes read; MUST follow at most 10 hops; MUST respect a per-run limit (10 000 addresses, 50 000
   requests, one live run at a time per administrator, two per instance) and a per-second limit
   (5 requests per second per host across all runs); and MAY send HTTP basic credentials stored as a
-  secret setting (Ruling OQ-5).
+  secret setting (Ruling OQ-5, as amended).
+- **FR-037a**: The channel's own origin is taken from the channel's configured storefront address or
+  the instance-wide storefront address, never from a default nobody configured; an address carrying
+  credentials is not an origin. The rule is the one the crawler-file preview already applies.
 
 **Sitemaps**
 
@@ -568,12 +580,24 @@ kept for traceability (`OQ-n` in research.md, plan.md and tasks.md).
   address changes start leaving automatic redirects and that "not found" paths start being logged.
 - **OQ-4 — Not-found log**: 90 days, 20 000 paths per channel, path only, with hit count, first
   seen and last seen. At the bound, least-recently-hit paths are evicted (one-off paths first), so a
-  junk flood cannot push out real ones (FR-033).
-- **OQ-5 — Tester hosts**: an allow-list setting that only `settings:write` can change; every hop,
-  redirects included, is re-checked against it; per-run and per-second request limits (FR-037).
+  junk flood cannot push out real ones (FR-033). **Follow-up ruling (2026-12-17)**: the two-tier
+  eviction (one-off paths before repeated ones, least recently hit first within each) and the cap of
+  2 000 new paths per channel per five minutes are **accepted** as designed.
+- **OQ-5 — Tester hosts — amended 2026-12-17 (the first ruling is overridden in part)**: the origin of
+  the channel's own configured storefront address is allowed **automatically** (a staging instance
+  tests itself with zero setup); the allow-list setting, changeable only with `settings:write`, lists
+  only other hosts. The guards mirror the crawler-file preview, which already calls the configured
+  storefront origin from the backend: origin only, no cookies or credentials (basic credentials only
+  if configured for the tester), a time and byte bound; every redirect hop is re-checked against own
+  origin plus allow-list; the private-address guard applies to allow-listed hosts (unless the
+  deployment lists the network) and — as in the preview — **not** to the own origin. Per-run and
+  per-second request limits stay (FR-037, FR-037a).
 - **OQ-6 — The public per-channel map is accepted, redesigned**: a rule whose target anonymous
   visitors may not see is published as its source only, marked "resolve", with no target; on a hit
   the storefront asks the backend with the visitor's own session, as the product page resolves a key
   today. The public data never reveals a hidden entity's address, and signed-in buyers who may see
   it still get the redirect (FR-022, FR-022b). A channel closed to anonymous visitors still serves
   its map, but every entry in it is source-only, so B2B migrations keep working (FR-022a).
+  **Confirmed 2026-12-17 as designed**, with the resolve rate limit made explicit: 60 per minute,
+  burst 10, per client IP and per session, shared across the whole route; rule ids are random UUIDs
+  (FR-022c).

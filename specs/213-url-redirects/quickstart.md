@@ -56,8 +56,10 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
 ## 6. Tester (User Story 7)
 
 1. Tester → paste 10 URLs including the loop fixture → **Simulate** → per-row report.
-2. **Live** against `http://localhost:3000` (add `localhost:3000` to the tester's allowed hosts
-   first) → same results with real statuses; a host not on the list is refused.
+2. **Live** against the channel's own storefront address (for a dev stack `STOREFRONT_BASE_URL`,
+   e.g. `http://localhost:3000`) with **no setup** → same results with real statuses; any other host
+   is refused until it is on the tester's allowed hosts, and a rule redirecting to such a host ends
+   its row with `left_allowed_hosts`.
 
 ## 7. Off-state (User Story 8)
 

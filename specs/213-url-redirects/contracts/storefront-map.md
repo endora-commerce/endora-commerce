@@ -156,9 +156,12 @@ language-neutral segments; `check:storefront-indexability` sees it as non-indexa
   that differs. An unknown rule id never reaches an entity read (no timing branch on the entity).
   `location` is composed (query per the rule's mode) and validated on the backend; the storefront
   re-checks it structurally (`validateTarget` with the channel's storefront hosts).
-- **Rate limit**: 60 per minute per client IP and per session; over the limit the answer is the same
-  `{ kind: 'none' }` with `200`, so the limiter is not an oracle either (and the middleware then
-  simply proceeds).
+- **Rate limit** (confirmed 2026-12-17): one limiter for the whole route, 60 requests per minute with
+  a burst of 10, applied **per client IP and per session** (both must have room), state in Redis so it
+  holds across API processes. Over the limit the answer is the same `{ kind: 'none' }` with `200`, so
+  the limiter is not an oracle either (and the middleware then simply proceeds).
+- **Rule ids** are random UUIDs, never sequential; an id absent from the channel's public map answers
+  `none` without any read.
 - Module off ⇒ `503` (the middleware proceeds as if no rule matched; its map is dropped anyway).
 
 ## 8. Not-found eviction (Ruling OQ-4)

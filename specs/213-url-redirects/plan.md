@@ -6,8 +6,10 @@
 **Rulings** (spec.md § *Rulings*, 2026-12-17, ruled by the migration session under the
 decisions-via-architect rule; owner informed, may override): OQ-1 – OQ-5 as recommended, with
 additions (independent switches stated in both module pages; regex-looking sources refused per row;
-"no rules ⇒ exactly as before"; least-recently-hit eviction resistant to floods; tester allow-list
-only, every hop re-checked, per-run and per-second limits). OQ-6 accepted with a redesign —
+"no rules ⇒ exactly as before"; least-recently-hit eviction resistant to floods; tester allow-list,
+every hop re-checked, per-run and per-second limits). Follow-up rulings the same day: the two-tier
+eviction is accepted; OQ-5 is amended so the channel's own storefront origin is allowed automatically,
+with the crawler-file preview's guards; OQ-6 is confirmed with an explicit resolve rate limit. OQ-6 accepted with a redesign —
 source-only **resolve entries** for targets only some buyers may see (research R-20).
 
 ## Summary
@@ -111,7 +113,7 @@ latency target is protected by SC-001's bench, which gates the storefront phase.
 | R-6 | Open redirect | Path targets cannot become `//` or `/\`; absolute targets `https` only, host = a channel storefront host or the allow-list; storefront re-validates every `Location`. |
 | R-7 | Off-state | As never installed; existing product/blog redirects unchanged (they follow `seo`). |
 | R-8 | Automatic redirects | Generic `storefront_address.moved.v1` from `catalog`/`cms` Commands → "only when not found" 308 entity rules; open to landing pages. |
-| R-9 | Tester | Simulate (matcher, no network) and live (worker; hosts only from the `settings:write` allow-list; every hop re-checked at connection time; ≤ 10 hops; per run ≤ 10 000 addresses / 50 000 requests, one live run per admin and two per instance; ≤ 5 req/s per host). |
+| R-9 | Tester | Simulate (matcher, no network) and live (worker). Live may call the channel's own configured storefront origin automatically (the crawler-file preview's rule: setting/env rung only, origin only, no private-address refusal) and hosts on the `settings:write` allow-list through the platform `outboundFetch` guard; every hop re-checked; no cookies/credentials except the tester's basic auth to the starting origin; 10 s / 64 KiB per request; ≤ 10 hops; per run ≤ 10 000 addresses / 50 000 requests, one live run per admin and two per instance; ≤ 5 req/s per host. Shared pure helpers `storefrontOriginOf` / `pickStorefrontAddress` extracted from `seo`. |
 | R-10 | 404 log | Storefront aggregation → Redis → Postgres every 5 min; path, hits, first/last seen only; reserved areas excluded; ≤ 20 000 per channel with least-recently-hit eviction (single-hit first) and ≤ 2 000 new paths per window; 90-day retention; promote to rule. |
 | R-11 | Sitemaps | Both sitemaps filter with the same matcher over the compiled map; `seo` marks stale on rule and map changes. |
 | R-12 – R-19 | Chains/loops, statuses, tenancy, Command Bus, CSV, admin surfaces, matcher location, address sources | See research.md. |
@@ -144,7 +146,7 @@ packages/contracts/src/
 ├── url-redirects.ts                  # Zod: admin API, CSV row, ports, events, map schema, UrlAddressSource
 ├── url-redirect-matcher.ts           # pure matcher, normalisation, target validation (no zod import)
 ├── url-redirect-matcher.vectors.ts   # shared test vectors (contracts, storefront, backend)
-├── storefront-address.ts             # storefront_address.moved.v1
+├── storefront-address.ts             # storefront_address.moved.v1; storefrontOriginOf, pickStorefrontAddress (shared with seo)
 └── admin-actions.ts                  # + 'Signpost' icon
 
 packages/modules/url_redirects/       # new package @endora-commerce/mod-url-redirects
