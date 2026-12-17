@@ -22,13 +22,19 @@ export function RfqRelatedQuotes({
   baseQuote,
   derivedQuotes,
   locale,
+  replacedNotice = true,
 }: {
   status: RfqStatus;
   baseQuote?: RelatedQuote | null | undefined;
   derivedQuotes?: readonly RelatedQuote[] | undefined;
   locale: string;
+  /**
+   * `false` when the page already says the sentence in its alert for an action refused for it
+   * (`?error=RFQ_SUPERSEDED`): it is said once, and the alert keeps its role.
+   */
+  replacedNotice?: boolean;
 }): ReactNode {
-  const superseded = status === 'Superseded';
+  const superseded = status === 'Superseded' && replacedNotice;
   const newer = derivedQuotes ?? [];
   const base = baseQuote ?? null;
   if (!superseded && base === null && newer.length === 0) return null;

@@ -162,10 +162,10 @@ vi.mock('../../lib/api/rfq', async () => {
   return { ...actual, getRfqById: async () => reply.current };
 });
 
-async function renderPage(rfq: RfqDetail): Promise<HTMLElement> {
+async function renderPage(rfq: RfqDetail, search: { error?: string } = {}): Promise<HTMLElement> {
   reply.current = rfq;
   const { default: Page } = await import('../../app/(account)/quote-requests/[id]/page');
-  const element = await Page({ params: Promise.resolve({ id: RFQ_ID }), searchParams: Promise.resolve({}) });
+  const element = await Page({ params: Promise.resolve({ id: RFQ_ID }), searchParams: Promise.resolve(search) });
   return dom(renderToString(element as ReactElement));
 }
 
@@ -190,6 +190,14 @@ describe('quote page — a Superseded quote', () => {
 
     const buttons = [...root.querySelectorAll('button')].map((b) => b.textContent);
     expect(buttons).toEqual([t('quoteRequests.resubmit')]);
+  });
+
+  it('an action refused for it says the sentence once, in the alert, not again in the note', async () => {
+    const root = await renderPage({ ...detail, derivedQuotes: [B1] }, { error: 'RFQ_SUPERSEDED' });
+    const said = [...root.querySelectorAll('*')].filter((el) => el.childElementCount === 0 && el.textContent === REPLACED);
+    expect(said).toHaveLength(1);
+    expect(said[0]!.closest('[role="alert"]')).not.toBeNull();
+    expect(root.querySelector('[role="note"]')).toBeNull();
   });
 
   it('links the history entries that name a readable quote, and says a link-less replacement without one', async () => {

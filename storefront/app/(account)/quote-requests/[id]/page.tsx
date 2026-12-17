@@ -182,6 +182,8 @@ export default async function QuoteRequestDetailPage({
         baseQuote={rfq.baseQuote}
         derivedQuotes={rfq.derivedQuotes}
         locale={locale}
+        // The alert below already says it for an action refused for that reason: said once.
+        replacedNotice={!(errorText !== null && sp.error === 'RFQ_SUPERSEDED')}
       />
 
       {/*
