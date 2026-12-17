@@ -294,6 +294,44 @@ a storefront the platform knows, and download the report.
 4. **Given** it is switched back on, **Then** every rule, log entry and setting is as it was, and
    the storefront applies the rules again within the bound of Story 1 scenario 6.
 
+---
+
+### User Story 9 — Undo a bulk delete (Priority: P2)
+
+An operator selects a few hundred rules in the list and deletes them, then realises the selection
+was wrong. They undo the deletion: the rules come back as they were, and any rule that can no longer
+come back safely is named with the reason (Owner ruling OD-1).
+
+**Why this priority**: a bulk delete can remove up to 1 000 rules in one click; without an undo, a
+wrong selection is repaired by hand from the audit log, while old addresses answer "not found".
+
+**Independent Test**: bulk-delete 300 rules, re-create one of their sources by hand, undo the
+deletion, and check that 299 rules are back with their ids, values and hit counts, and the
+re-created one is reported as a conflict and left as it is.
+
+**Acceptance Scenarios**:
+
+1. **Given** the operator bulk-deletes rules, **When** the deletion completes, **Then** the rule
+   list says how many were deleted and offers **Undo** beside that message until the operator
+   leaves the list or starts another bulk action; the deletion is also listed on the *Bulk
+   deletions* page for 180 days, with **Undo**.
+2. **Given** a bulk deletion of 300 rules, **When** the operator undoes it and nothing has changed
+   since, **Then** all 300 rules are back with their ids, values, hit counts and last hits, and the
+   storefront applies them again within the bound of Story 1 scenario 6.
+3. **Given** a rule with the same source, scope, language and match type as a deleted rule was
+   created since, **When** the deletion is undone, **Then** that deleted rule is not restored and is
+   listed as a conflict naming the newer rule; the newer rule is unchanged; every other rule is
+   restored.
+4. **Given** restoring a deleted rule would now form a loop or a chain with the rules in force, or
+   would be refused if saved today (protected source, off-site target, missing target, language no
+   longer served, channel limit reached), **When** the deletion is undone, **Then** that rule is
+   listed as a conflict with the reason and not restored; the rest are restored.
+5. **Given** an undo that left conflicts, **When** the operator removes their cause and chooses
+   **Undo** again, **Then** only the rules still missing are retried; an undo that restored
+   everything cannot be repeated.
+6. **Given** a bulk enable or disable, or the delete of a single rule, **Then** no undo is offered:
+   the opposite bulk action reverses an enable or disable, and a single delete is confirmed first.
+
 ### Edge Cases
 
 - **Two rules with the same source** at the same scope: refused (`409`), naming the existing rule.
@@ -556,6 +594,25 @@ a storefront the platform knows, and download the report.
   the storefront MUST receive only the rules of its resolved channel (plus all-channels rules), and
   an unresolved channel MUST receive none.
 
+**Undo of a bulk delete (Owner ruling OD-1)**
+
+- **FR-044**: A bulk delete of rules MUST be undoable by an operator, as a whole, for 180 days after
+  it ran (Story 9, research R-22):
+  - the undo restores each deleted rule with its id, values, hit count and last hit, unless the rule
+    can no longer come back safely, which is then a **conflict** with its reason and is not
+    restored: a rule with the same natural key exists (naming it); a rule with the same id exists
+    and differs; restoring it would form a loop or a chain with the rules in force (FR-014,
+    FR-015); or saving it today would be refused (FR-013, FR-019 – FR-020, a missing entity target,
+    a language not served, the channel limit). Every other rule is restored — the undo is partial,
+    never all-or-nothing over the set, and never changes a rule that is not one of the deleted ones;
+  - an undo with conflicts MAY be repeated and retries only the rules still missing; an undo that
+    restored every rule MUST NOT be repeatable;
+  - the undo is one audited Command (FR-040) and puts the restored rules in force within the bound
+    of SC-002;
+  - with the module off, no undo is possible and nothing is deleted; the 180 days run on;
+  - bulk enable and disable, single-rule create, update and delete, and automatic rules' own
+    removal are **not** operator-undoable (Story 9 scenario 6); an import's undo stays FR-031's.
+
 ### Key Entities
 
 - **Redirect rule** — a source (path or pattern) on a channel (or all channels) and optionally a
@@ -564,6 +621,8 @@ a storefront the platform knows, and download the report.
 - **Channel redirect map** — the rules of one channel as the storefront applies them, with entity
   targets already resolved to addresses and a revision that changes whenever the outcome changes.
 - **Redirect import** — one applied file: who, when, counts, and what is needed to undo it.
+- **Bulk deletion** — one bulk delete of rules: who, when, how many, what is needed to undo it
+  (kept 180 days), and whether it has been undone in whole or in part.
 - **Not-found address** — a channel, a normalised path, hit count, first and last seen, dismissed or
   resolved by a rule.
 - **Tester run** — a list of addresses, a mode (simulated or live against a storefront address), and
@@ -689,3 +748,13 @@ of PR #2676. The ids are kept for traceability (`OQ-n`, `Rn` in research.md, pla
   for signed-in visitors, one shared key for anonymous visitors; a negative answer is never shared
   between a signed-in visitor and anyone else (FR-022c, research R-20).
 - **R4 — This section's heading line** reads as above; the rulings are not called owner rulings.
+
+## Owner rulings
+
+Rulings made by the owner. Unlike § *Rulings* above, these are the owner's own.
+
+- **OD-1 — Bulk delete of URL redirect rules gets an operator undo, from the start (owner ruling,
+  2026-12-17).** The undo ships with feature 213, not as a follow-up (FR-044, User Story 9). Its
+  window, conflict handling and limits were designed in the amendment that records this ruling
+  (research R-22); single-rule create, update and delete are not operator-undoable, and imports keep
+  their own undo (FR-031).

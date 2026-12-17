@@ -7,7 +7,8 @@ R-20), R4 (how the rulings are labelled). R-20 follows the ruling of 2026-12-17 
 which replaced the "source-only resolve entries" part of OQ-6 with lazy resolution in the not-found
 branch. The review of PR #2676 also reshaped R-7 (when the storefront drops its map), R-8 (how
 moves are observed durably), R-10 (exclusions and quotas), R-11 (hidden sources and sitemaps) and
-added R-21 (trailing slashes).
+added R-21 (trailing slashes). Owner ruling OD-1 (2026-12-17, spec.md § *Owner rulings*) added
+R-22 (the undo of a bulk delete), placed after R-16 beside the import's undo.
 
 **Measured against**: `origin/master` `d7693f88` (2026-12-17). Every file cited below was read at
 that commit. Decisions are numbered R-n; R-1 to R-11 answer the eleven scoping questions of the
@@ -824,6 +825,163 @@ measurement.
 **Alternatives rejected**: *a separate upload screen in `url_redirects`* (the issue asks for the
 centre; two import UIs would diverge); *one Command per row* (100 000 audit rows, no whole-import
 undo); *a port per request shape* (composition item 2a: the aggregate's command port carries it).
+
+## R-22 — Operator undo of a bulk delete (owner ruling OD-1)
+
+**Measured against**: `origin/integration/213-url-redirects` `fab0206ecc` for the precedents, and
+PR-1 (`origin/feat/213-pr1-module-core` `a9019a4afc`, #2706) for the rule Commands this builds on.
+FR-044 and User Story 9 state the behaviour; data-model.md §5b and `contracts/admin-api.md` §2a the
+shapes.
+
+**What PR-1 already gives.** `url_redirect.bulk_update` (`rule.commands.ts`) deletes up to 1 000
+rules in one Command and one audit entry and returns a `RevertRecord` per rule —
+`before: { version, row: ruleAuditState }`, `after: { version: null }` — and the module exports
+`ruleRevertHandlers` for the platform's `applyUndo` (`@endora-commerce/platform/commands`,
+`packages/platform/src/commands/reversible.ts`). What is missing is where those records live after
+the request, a Command and a route that run them, and the checks a restore needs beyond `version`.
+
+### 1. Where the pre-state lives — `url_redirect_operations`
+
+**Decision**: the bulk delete writes, in the same Command and transaction, one
+`url_redirect_operations` row holding its `RevertRecord[]` as `revert_state`; the undo reads only
+that row. Precedents: `custom_field_form_layout_operations`
+(`packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.ts`) and
+`catalog_bulk_operations.revert_state` (`packages/modules/catalog/src/backend/entities/bulk-operation.entity.ts`).
+The bulk delete's audit entry takes the operation's id as its `objectId` (it is a random id in PR-1
+today), so the audit screen finds the deletion and its undo under one id without a new field in the
+removal's after-state.
+
+**Rationale**: `specs/conventions/audit-state.md` §4 — a reversible Command keeps its pre-state in
+its own operation row, never in the audit entry, and nothing reverts from
+`audit_log_entries.stateBefore`, even though this module's rules are platform-global and their
+audit state carries full values (§5). The operation row is written by the deleting Command, so a
+rolled-back delete leaves neither.
+
+**Alternatives rejected**: *reverting from the audit entry* — forbidden by §4, and the audit row is
+read under `audit_log:read`, not `url_redirects:write`. *Soft delete (`deleted_at` on the rule)* —
+every reader of `url_redirect_rules` (compiler, graph check, natural-key uniqueness, export, the
+limit count) would need a filter, and a soft-deleted row would hold its natural key against a new
+rule. *Reusing `url_redirect_imports`* — an import row is referenced by rules' `import_id` and is
+counted in the Imports screen; a deletion is neither.
+
+### 2. Window and retention — 180 days, the same as an import's undo
+
+**Decision**: an operation is undoable for 180 days; the daily `url_redirects.maintenance` job then
+**deletes the row** (`expires_at < now()`). The route treats an expired row still waiting for the job
+as gone.
+
+**Rationale**: one retention number for both undo kinds in the module (an import's `pre_state` is
+cleared after 180 days, data-model §3); an operator learns one rule. A wrongly deleted rule is
+noticed when its old address shows up in the not-found log, which keeps 90 days by default — the
+window outlasts it. Size is bounded: at most 1 000 rules per operation, each at most a few kilobytes.
+The row is deleted rather than cleared because nothing references it (rules point at imports, not
+at deletions); the audit log keeps the history.
+
+**Alternatives rejected**: *no limit* (the `custom_fields` precedent) — that row is a few kilobytes
+per save of a configuration screen; a deletion can be megabytes, and the module already purges its
+other retained state. *A short window (minutes, or the session)* — undo would then be the toast's
+alone, and a deletion noticed the next day could not be undone, which is the case OD-1 is about.
+*Pausing the clock while the module is off* — no other retention in the module pauses; the job does
+not run while off (it is gated), and expired rows go at its first run after.
+
+### 3. Conflicts — per rule, never overwrite, never touch another rule
+
+**Decision**: `applyUndo` with `ruleRevertHandlers`, plus the checks it cannot see, each per rule;
+a rule that fails any is a conflict and is not restored, the others are restored (partial), and the
+operation records `undo_status` `reverted` | `partially_reverted` | `none`:
+
+| Reason | When |
+| --- | --- |
+| `source_taken` | a rule with another id holds the deleted rule's natural key (`natural_key_hash`) — `details.ruleId` |
+| `changed_since_operation` | a rule with the deleted rule's **id** exists and differs from its `before` (it can only come from an earlier partial undo, then edited) — an identical one counts as restored (`matchesBefore`) |
+| `loop` | the R-12 graph check over the rules in force plus the candidates finds the rule in a cycle — `details.ruleIds` |
+| `chain` | the rule's target is another rule's source, or another rule's target is its source — `details.chain` |
+| `no_longer_valid` | the rule validator (FR-013, FR-019 – FR-020, entity target `missing`, language not served, per-channel limits) refuses it today — `details.code` is the error code a save would answer |
+
+`source_taken` needs its own check because PR-1's `ruleRevertHandlers.readCurrent` finds a rule by
+id: a deleted rule reads as `{ version: null }`, equal to the `after` the delete recorded, so
+`applyUndo` would call `restore` and the insert would fail on `unique (natural_key_hash)` and roll
+back the whole undo. The pre-check is the `custom_fields` precedent's `slotTakenByAnother`.
+
+The graph and validity checks run **once over the whole candidate set** (the rules in force plus
+every candidate that passed the key check): every candidate in a loop or a chain is refused, with no
+arbitrary choice between them. A rule refused only because another candidate was refused is restored
+by a retry — a `partially_reverted` operation may be undone again and retries only the rules still
+missing; a `reverted` one answers `409 URL_REDIRECT_OPERATION_ALREADY_UNDONE`. A restore never
+flattens and never confirms anything: flattening rewrites another rule, which an undo must not do.
+Shadowing a live page is not a refusal (the rule was confirmed when it was first saved); the rule
+list shows its health as for any rule.
+
+**Rationale**: the newer rule is a later operator decision and wins, as an import's undo leaves rules
+changed since (FR-031). A restore is judged as a save is judged today — the `custom_fields`
+precedent's `no-longer-valid` — so an undo cannot put into force a loop, a chain or an off-site
+target that the save path would refuse (SC-004 promises one hop; FR-019 – FR-021 guard redirects).
+
+**Alternatives rejected**: *refuse the whole undo on any conflict* — one re-created rule would block
+999 rules from coming back, which is the opposite of what OD-1 asks for. *Overwrite the newer rule*
+— silently discards a later decision. *Restore loops and let the compiler drop them* (R-12 step 3) —
+the compiler's drop is a race guard, not a path an operator action may take on purpose. *Iterate to a
+fixed point inside one undo* — the order of refusals would decide which rule of a pair comes back;
+a single pass plus an operator retry is deterministic.
+
+### 4. What a restored rule looks like
+
+**Decision**: the rule comes back with its own **id**, every column of `ruleAuditState`, its
+`hit_count`, `last_hit_at` and `created_at` as they were at the delete, `version` one above the
+deleted version, `updated_at` now. `import_id` is restored only while that import row still exists,
+otherwise `null`. The not-found log's `resolved_rule_id`, cleared by the delete, is not re-linked.
+
+**Rationale**: the undo should look like the delete never happened: an id keeps links in the audit
+log and the hit-count sort keeps its meaning (a zeroed rule would look unused in a cleanup). The
+counters and `created_at` are not in PR-1's `ruleAuditState`, so the bulk delete stores them beside
+it in the operation row only (`before.telemetry`), never in the audit entry. The bumped `version`
+makes an import's later revert see the rule as changed since (a conflict), as for any edit.
+`resolved_rule_id` is a derived marker, not a rule value.
+
+### 5. Scope — bulk delete only (YAGNI)
+
+**Decision**: only `url_redirect.bulk_update` with `action: 'delete'` writes an operation. Bulk
+enable and disable get no undo; single-rule create, update and delete are not operator-undoable (as
+PR-1 records); imports keep `url_redirect.import.revert`; automatic rules' purge is a system action
+with no undo.
+
+**Rationale**: OD-1 names bulk delete, the one bulk action that loses data. A bulk enable or disable
+loses nothing — the opposite bulk action on the same selection reverses it, and the audit entry
+lists the ids. A single delete is confirmed first and loses one rule, which the audit entry holds in
+full. Undo for those would add an operation row per click for a case nobody asked for.
+
+**Alternatives rejected**: *one generic operation for every rule Command* — an operation row on
+every single save, and an undo list nobody reads. *Undo for bulk enable/disable* — duplicates the
+opposite bulk action.
+
+### 6. Command, route, permission, events, admin, off-state
+
+- **Command** `url_redirect.operation.undo` (objectType `url_redirect_operation`, objectId the
+  operation's id), loading the row under `PESSIMISTIC_WRITE` so two undos cannot both restore. Not
+  reversible itself (the precedents' choice: undoing an undo is a new bulk delete). One audit entry
+  with the restored rules' full states and the conflicts (platform-global, audit-state.md §5); an
+  attempt that restores nothing is still recorded, as the `custom_fields` precedent records it.
+- **Route** `POST /api/v1/admin/url-redirects/operations/:id/undo`, the shape of
+  `custom_fields`' `/forms/operations/:operationId/undo` and `catalog`'s
+  `/bulk-operations/:id/undo`; `GET /operations` lists them.
+- **Permission**: `url_redirects:write` for the undo, `url_redirects:read` for the list — no new code.
+  Whoever may delete the rules may restore them; a separate code would be a role-editor choice with
+  no case behind it (`specs/conventions/module-admin-surfaces.md` § *Admin permissions*). Any holder
+  may undo any administrator's deletion, as in both precedents.
+- **Events**: the undo emits `url_redirects.rules.changed.v1` with the restored rules' channels
+  (`null` when an all-channels rule is among them), after commit, when at least one rule was
+  restored — the compile trigger and `seo`'s stale marking need nothing new. No new event.
+- **Admin**: the rule list's inline status region (`useInlineStatus`, the `custom_fields`
+  form-layout editor's pattern, `FormLayoutEditorPage.tsx`) says how many rules were deleted, with an
+  **Undo** button; it is not a timed toast, so it does not vanish while the operator reads it (WCAG
+  2.2.1). A *Bulk deletions* sub-page lists operations within the window, with **Undo** and the last
+  undo's conflicts, because the inline offer ends when the operator leaves the list and the window is
+  180 days. No palette action: the module's existing actions reach the list, and the Imports sub-page
+  has none either.
+- **Off-state (XVII)**: the routes are registered through `ctx.routes` (`503 MODULE_DISABLED`), the
+  sub-page and inline Undo are absent with the module, the maintenance job is gated, and no
+  operation row is deleted while off — the 180 days run on, and an expired row goes at the job's
+  first run after the module is back.
 
 ## R-17 — Admin surfaces, palette, i18n, settings
 

@@ -55,6 +55,124 @@ it** (product visibility rules; otherwise absent, the address is shown instead).
 
 The import itself runs through the import/export centre (`contracts/csv-format.md`).
 
+## 2a. Bulk deletions (undo) — owner ruling OD-1, research R-22, FR-044
+
+| Method & path | Permission | Command |
+| --- | --- | --- |
+| `GET /operations` | `url_redirects:read` | — newest first, cursor pagination, 50 per page (max 200); rows with `expires_at` in the past are not listed |
+| `POST /operations/:id/undo` | `url_redirects:write` | `url_redirect.operation.undo` |
+
+**The bulk delete answers its operation.** `POST /rules/bulk` with `action: 'delete'` answers
+`{ affected: number, operationId: uuid | null }` — `null` when no rule was deleted (nothing is
+recorded then, as PR-1 already skips the audit). Additive to PR-1's `{ affected }`; `enable` and
+`disable` answer `{ affected, operationId: null }`. The bulk delete's audit entry has the operation's
+id as its `objectId`.
+
+`urlRedirectOperationSchema` (a row of `GET /operations`):
+
+```ts
+{
+  id: uuid,
+  kind: 'bulk_delete',
+  ruleCount: number,
+  requestedByAdminUserId: uuid | null,
+  undoStatus: 'none' | 'reverted' | 'partially_reverted',
+  undoneAt: string | null,                // ISO
+  lastConflicts: UrlRedirectUndoConflict[] | null,
+  expiresAt: string,                      // ISO
+  createdAt: string,                      // ISO
+}
+```
+
+`urlRedirectOperationUndoResponseSchema` (`200`):
+
+```ts
+{
+  operationId: uuid,
+  undoStatus: 'none' | 'reverted' | 'partially_reverted',
+  restored: number,                       // rules restored by this call
+  conflicts: UrlRedirectUndoConflict[],   // rules still not restored
+}
+
+type UrlRedirectUndoConflict = {
+  ruleId: uuid,                           // the deleted rule's id
+  sourceDisplay: string,                  // its source as typed — never a target label
+  reason: 'source_taken' | 'changed_since_operation' | 'loop' | 'chain' | 'no_longer_valid',
+  details?: {
+    ruleId?: uuid,                        // source_taken: the rule that holds the natural key
+    ruleIds?: uuid[],                     // loop, in cycle order
+    chain?: uuid[],                       // chain
+    code?: string,                        // no_longer_valid: the §5 code a save would answer today
+  },
+}
+```
+
+Rules of the undo (research R-22 §3): per rule, never overwriting; the graph and validity checks
+run once over the rules in force plus the candidates; a `partially_reverted` operation may be undone
+again and retries only the rules still missing. The undo never flattens a chain and never confirms
+shadowing (shadowing is not a refusal). Restricted administrators: the conflict list names a rule by
+its source only; no target label is returned.
+
+**Audit** (one entry, platform-global values allowed, `specs/conventions/audit-state.md` §5):
+`action: 'url_redirect.operation.undo'`, `objectType: 'url_redirect_operation'`, `objectId` the
+operation id; `stateBefore: { operationId, undoStatus }` (the status before this call);
+`stateAfter: { operationId, undoOperationId, undoStatus, restored: [ruleAuditState…], conflicts }`.
+Nothing is restored from the audit log (§4).
+
+**Events**: when at least one rule was restored, `url_redirects.rules.changed.v1
+{ salesChannelIds }` (the restored rules' channels, `null` if an all-channels rule is among them),
+after commit — `contracts/events-and-ports.md` §1's "every rule Command" includes this one. Nothing
+on rollback or when nothing was restored.
+
+**Off-state (XVII)**: both routes are registered through `ctx.routes` and answer
+`503 MODULE_DISABLED` while the module is off; the *Bulk deletions* page and the inline **Undo** are
+absent with the module's admin surface; no operation row is deleted while off.
+
+**Admin**:
+- After a bulk delete, the rule list's inline status region (not a timed toast) reads
+  `bulkDelete.done` with an **Undo** button (lucide `Undo2`, as the `custom_fields` form-layout
+  editor), until the operator leaves the list or runs another bulk action. The result replaces the
+  message: `bulkDelete.undone`, or `bulkDelete.undonePartly` with the conflicts listed by source and
+  reason; focus stays on the status region.
+- Sub-page *Bulk deletions* (`/url-redirects/deletions`, `url_redirects:read`; the **Undo** control
+  shown only with `url_redirects:write`): when, who, how many, until when undoable, status, last
+  conflicts; **Undo** on rows not `reverted`. Empty state `deletions.empty`.
+- The bulk delete's confirmation dialog says the deletion can be undone for 180 days
+  (`bulkDelete.confirm`).
+
+**Strings** (`UR/i18n/en.json`, `UR/i18n/pl.json`, flat keys):
+
+| Key | en | pl |
+| --- | --- | --- |
+| `bulkDelete.confirm` | Delete the selected redirects ({count})? You can undo this for 180 days under Bulk deletions. | Usunąć przekierowania ({count})? Możesz to cofnąć przez 180 dni w sekcji Usunięcia zbiorcze. |
+| `bulkDelete.done` | Redirects deleted: {count}. | Usunięto przekierowania: {count}. |
+| `bulkDelete.undo` | Undo | Cofnij |
+| `bulkDelete.undoing` | Restoring… | Przywracanie… |
+| `bulkDelete.undone` | Redirects restored: {count}. | Przywrócono przekierowania: {count}. |
+| `bulkDelete.undonePartly` | Redirects restored: {restored}; not restored: {conflicts}. | Przywrócono przekierowania: {restored}; nie udało się przywrócić: {conflicts}. |
+| `bulkDelete.undoFailed` | The deletion could not be undone. | Nie udało się cofnąć usunięcia. |
+| `deletions.title` | Bulk deletions | Usunięcia zbiorcze |
+| `deletions.empty` | No bulk deletion can be undone. | Brak usunięć zbiorczych do cofnięcia. |
+| `deletions.column.createdAt` | Deleted | Usunięto |
+| `deletions.column.requestedBy` | Deleted by | Usunięte przez |
+| `deletions.column.ruleCount` | Redirects | Przekierowania |
+| `deletions.column.expiresAt` | Undo possible until | Cofnięcie możliwe do |
+| `deletions.column.status` | Status | Status |
+| `deletions.status.none` | Not undone | Nie cofnięto |
+| `deletions.status.partially_reverted` | Partly undone | Cofnięto częściowo |
+| `deletions.status.reverted` | Undone | Cofnięto |
+| `undoConflict.source_taken` | Another redirect now has this old address. | Inne przekierowanie ma teraz ten stary adres. |
+| `undoConflict.changed_since_operation` | This redirect was restored and changed since. | To przekierowanie zostało przywrócone i od tego czasu zmienione. |
+| `undoConflict.loop` | Restoring it would send visitors in a loop. | Przywrócenie spowodowałoby pętlę przekierowań. |
+| `undoConflict.chain` | Restoring it would chain with another redirect. | Przywrócenie utworzyłoby łańcuch z innym przekierowaniem. |
+| `undoConflict.no_longer_valid` | It would not be accepted if saved today. | Nie zostałoby dziś zapisane. |
+| `errors.URL_REDIRECT_OPERATION_NOT_FOUND` | This bulk deletion does not exist or can no longer be undone. | To usunięcie zbiorcze nie istnieje lub nie można go już cofnąć. |
+| `errors.URL_REDIRECT_OPERATION_ALREADY_UNDONE` | This bulk deletion has already been undone. | To usunięcie zbiorcze zostało już cofnięte. |
+
+The `no_longer_valid` line is followed by the sentence of its `details.code` (`errors.*`), so the
+operator reads why. Counts are `{count}`-style parameters, as in the module's other strings; both
+languages put the number after a colon, so no sentence needs plural agreement.
+
 ## 3. Not-found log
 
 | Method & path | Permission | Command |
@@ -98,6 +216,8 @@ The two routes are separate so each `requireAdmin` is a literal the permission i
 | `URL_REDIRECT_TEST_HOST_NOT_ALLOWED` | 422 | the tester's base URL is neither the run channel's own configured storefront origin nor a host on `url_redirects.tester_allowed_hosts`, or an allow-listed host resolves to a private address the deployment does not list in `OUTBOUND_ALLOWED_CIDRS` |
 | `URL_REDIRECT_TEST_LIMIT_REACHED` | 429 | a live run is already running for this administrator, two are running on the instance, or the list exceeds 10 000 addresses (`details.limit`) |
 | `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` | 409 | already reverted or pre-state purged |
+| `URL_REDIRECT_OPERATION_NOT_FOUND` | 404 | unknown bulk deletion, or past its 180 days (§2a) |
+| `URL_REDIRECT_OPERATION_ALREADY_UNDONE` | 409 | the bulk deletion's `undoStatus` is `reverted` (§2a) |
 
 Warnings (in `validate` and dry runs, never refusals): `OVERRIDES_ENTITY_REDIRECT`,
 `SHADOWED_BY_LIVE_PAGE` (if_not_found, inactive while the page lives), `TARGET_UNAVAILABLE`,
@@ -118,4 +238,4 @@ as its address only. Import and export: `contracts/csv-format.md`.
 - `actions` (Principle XVI): `open-url-redirects`, `new-url-redirect`, `open-not-found-log`,
   `open-redirect-tester` (targets and codes in research R-17), icon `Signpost`.
 - Nav: one entry "URL redirects" (`requiredPermission: 'url_redirects:read'`) in the same group as
-  SEO; sub-pages Rules, Not found, Tester, Imports.
+  SEO; sub-pages Rules, Not found, Tester, Imports, Bulk deletions (§2a).

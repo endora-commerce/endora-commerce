@@ -39,6 +39,17 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
 3. Apply with **Flatten chains**. Export → the file re-imports as all `unchanged`.
 4. URL redirects → Imports → **Undo** → the rules are gone.
 
+## 2a. Undo a bulk delete (User Story 9, owner ruling OD-1)
+
+1. URL redirects → select 20 rules → **Delete** → the confirmation names the 180 days → confirm.
+   The list reads "Redirects deleted: 20." with **Undo**; `curl -sI` on one of their sources (within
+   60 s) → no longer redirected.
+2. Create a new rule on one of the deleted sources (same channel, language and match type).
+3. Choose **Undo** → "Redirects restored: 19; not restored: 1.", naming that source with "Another
+   redirect now has this old address."; the new rule is unchanged; within 60 s the 19 redirect again.
+4. URL redirects → Bulk deletions → the row is *Partly undone*. Delete the rule of step 2, choose
+   **Undo** on the row → the last rule comes back; the row is *Undone* and offers no **Undo**.
+
 ## 3. Sitemaps (User Story 3)
 
 1. Add an "always" rule over a live category's `/c/<slug>` → `/c/<other>`.

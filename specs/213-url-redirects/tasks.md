@@ -4,7 +4,7 @@ description: "Task list for feature 213 — URL redirects"
 
 # Tasks: URL redirects — migration maps, automatic address moves, a 404 log and a map tester
 
-**Input**: `specs/213-url-redirects/` — `plan.md`, `spec.md`, `research.md` (R-1 – R-21),
+**Input**: `specs/213-url-redirects/` — `plan.md`, `spec.md`, `research.md` (R-1 – R-22),
 `data-model.md`, `contracts/` (`admin-api.md`, `storefront-map.md`, `events-and-ports.md`,
 `csv-format.md`), `quickstart.md`.
 **Measured against**: `origin/master` `d7693f88`.
@@ -19,7 +19,9 @@ blocked. A task that implements a ruling says so with `(ruling OQ-n)` in its tex
 the end lists them, so an override finds every task it touches. The review of PR #2676 is traced the
 same way (`(review Bn)`, `(review n)`, re-review `(S n)`), indexed at the end. Spec 214's hand-off
 (`specs/214-category-url-keys/contracts/ports-and-events.md` §7, at `1eb71b0101`) is folded into
-T035, T036, T041, T075, T077, T084, T090 and T109, marked `(214 §7.n)`.
+T035, T036, T041, T075, T077, T084, T090 and T109, marked `(214 §7.n)`. **Owner ruling OD-1**
+(2026-12-17, spec.md § *Owner rulings*) — operator undo of a bulk delete — is Phase 13 (PR-10),
+marked `(OD-1)`.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -42,12 +44,13 @@ T035, T036, T041, T075, T077, T084, T090 and T109, marked `(214 §7.n)`.
 | **PR-7** automatic redirects | 9 | tracking sources, known addresses, reconcile, purge | PR-2 |
 | **PR-8** 404 log and tester | 10, 11 | telemetry, not-found log, tester (simulate + live) | PR-3, PR-5 |
 | **PR-9** docs and release | 12 | module page EN+PL, owner-page updates, 0.116.0 upgrade note | all |
+| **PR-10** bulk-delete undo (OD-1) | 13 | `url_redirect_operations`, the bulk delete writing it, the undo Command and routes, inline Undo, *Bulk deletions* page, purge | PR-1, PR-5; **merges before PR-9** |
 
 **Release gate** (review 14). The module is on by default (ruling OQ-3) and PR-3 makes rules
 effective before the admin UI, the import and the automatic redirects exist. So no release may
 contain part of the series:
 - **T000** Create the integration branch `integration/213-url-redirects` from `origin/master`. PR-1
-  … PR-9 each target it, each reviewed on its own; only the complete series merges into `master`, in
+  … PR-10 each target it, each reviewed on its own; only the complete series merges into `master`, in
   one merge request opened after PR-9. The integration branch is rebased on `master` between PRs,
   and the backend suite (`backend-suite.yml`, `workflow_dispatch`) is run on it before that final
   merge request, since D-198 keeps the suite off pull requests.
@@ -311,6 +314,46 @@ answered on a signed-in visitor's would-be 404. **Independent test**:
 
 ---
 
+## Phase 13: US9 — operator undo of a bulk delete (PR-10, owner ruling OD-1)
+
+**Goal**: FR-044, User Story 9, research R-22 — a bulk delete is undoable for 180 days, per rule,
+with conflicts reported and never overwritten. **Independent test**: quickstart §2a;
+`BT/contract/url_redirects/operations-api.test.ts` and `UR/src/backend/commands/operation-undo.test.ts`
+green. Builds on PR-1's `url_redirect.bulk_update` and `ruleRevertHandlers` and PR-5's rule list; its
+own pull request into `integration/213-url-redirects`, merged before PR-9 so the series never reaches
+`master` without it (T000, T114).
+
+### Tests first
+
+- [ ] T115 [P] [US9] Failing schema tests in `CON/url-redirects.test.ts` (OD-1): `urlRedirectOperationSchema`, `urlRedirectOperationUndoResponseSchema` and `UrlRedirectUndoConflict` (the five reasons and their `details`) of admin-api.md §2a; the bulk response `{ affected, operationId: uuid | null }`; an unknown reason or `kind` is refused.
+- [ ] T116 [P] [US9] Failing entity/migration additions to `UR/src/backend/entities/entities.test.ts` (OD-1): `url_redirect_operations` of data-model.md §5b exists with its columns, the `kind = 'bulk_delete'` check and the `(created_at)`, `(expires_at)` indexes; the entity is `@GlobalEntity()`; a failing entry in the entity-classification ledger test.
+- [ ] T117 [P] [US9] Failing additions to `UR/src/backend/commands/rule.commands.test.ts` (OD-1): `url_redirect.bulk_update` with `delete` writes **one** `url_redirect_operations` row in the same transaction — `rule_count`, `expires_at` = created + 180 days, `revert_state` one `RevertRecord` per deleted rule with `before.row` (PR-1's `ruleAuditState`) and `before.telemetry` (`hitCount`, `lastHitAt`, `createdAt`) — and answers its `operationId`; the audit entry's `objectId` is that id and its state carries no `telemetry`; a rolled-back delete leaves neither row nor entry; `enable`, `disable` and a delete of no existing id write no row and answer `operationId: null`.
+- [ ] T118 [US9] Failing `UR/src/backend/commands/operation-undo.test.ts` through the real `CommandBus` (OD-1, research R-22 §3–§4):
+  - **full restore**: every rule back with its id, `ruleAuditState` values, `hit_count`, `last_hit_at`, `created_at`, `version` = deleted + 1; `import_id` kept while the import row exists, `null` after it is purged; `undo_status = 'reverted'`, `undone_at`, `undo_operation_id` set; one audit entry `url_redirect.operation.undo` with admin-api.md §2a's states; `url_redirects.rules.changed.v1` once after commit with the restored channels (`null` with an all-channels rule among them);
+  - **`source_taken`**: a rule created since on a deleted rule's natural key is untouched and named in `details.ruleId`; the other rules are restored (`partially_reverted`); the insert never reaches the unique index (no rolled-back undo);
+  - **`changed_since_operation`**: a rule restored by an earlier partial undo and edited since is not overwritten; one restored and unchanged counts as restored;
+  - **`loop`** (A→B deleted, B→A created since, then A restored — and a three-rule cycle across candidates and rules in force): every candidate in the cycle refused with `details.ruleIds`; **`chain`** in both directions (the candidate's target is a rule's source; a rule's target is the candidate's source), with `details.chain`; no other rule is rewritten (no flattening);
+  - **`no_longer_valid`**, one case per `details.code`: `URL_REDIRECT_SOURCE_PROTECTED` (a segment added to `cms.reserved_slug_segments` since), `URL_REDIRECT_TARGET_OFFSITE` (a host removed from `allowed_external_hosts`), `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND`, `URL_REDIRECT_LANGUAGE_NOT_SERVED`, `URL_REDIRECT_LIMIT_REACHED` (the channel filled to 100 000 since); shadowing a live page is **not** a conflict;
+  - **retry**: after the cause of a conflict is removed, undoing the `partially_reverted` operation again restores only the rules still missing; a `reverted` operation answers `409 URL_REDIRECT_OPERATION_ALREADY_UNDONE` and records nothing; an unknown id or a row past `expires_at` answers `404 URL_REDIRECT_OPERATION_NOT_FOUND`; an attempt that restores nothing is audited, emits no event and leaves `undone_at` as it was;
+  - **concurrency**: two undos of one operation started together restore each rule once (row lock);
+  - **interplay with an import**: a rule an import created, bulk-deleted and restored is a conflict for that import's revert (its `version` moved, FR-031).
+- [ ] T119 [US9] Failing contract test `BT/contract/url_redirects/operations-api.test.ts` (OD-1): `GET /operations` (`url_redirects:read`, newest first, cursor, expired rows hidden) and `POST /operations/:id/undo` (`url_redirects:write`) with `requireAdmin` literals; `401`/`403` before validation; response schemas of admin-api.md §2a; `POST /rules/bulk` `delete` answers `operationId`; a restricted administrator's conflict list carries `sourceDisplay` only, no target label; `permission-inventory.test.ts` green with no new code.
+- [ ] T120 [US8] Failing additions to `BT/contract/url_redirects/off-state.test.ts` (OD-1): while off, both routes answer `503 MODULE_DISABLED` and no operation row is deleted (the maintenance job left waiting); switched back on, the undo restores the rules.
+- [ ] T121 [P] [US9] Failing `UR/src/backend/workers/maintenance.operations.test.ts` (OD-1): the daily `url_redirects.maintenance` run deletes operation rows with `expires_at < now()` by a raw statement and keeps the rest; no audit entry; the audit-coverage ledger entry for it fails until T125 adds it.
+- [ ] T122 [P] [US9] Failing admin tests (OD-1): `admin/test/modules/url_redirects/BulkDeleteUndo.test.tsx` — the confirmation names the 180 days (`bulkDelete.confirm`); after the delete the inline status region reads `bulkDelete.done` with **Undo**, is not dismissed by a timer, and goes on navigation or the next bulk action; a full undo reads `bulkDelete.undone`; a partial one `bulkDelete.undonePartly` with each conflict's source and reason label (`undoConflict.*`, `no_longer_valid` followed by its `errors.*` sentence); focus stays on the status region; `admin/test/modules/url_redirects/Deletions.test.tsx` — the list's columns and statuses, **Undo** only for `url_redirects:write` and only on rows not `reverted`, last conflicts shown, empty state; both with axe.
+
+### Implementation
+
+- [ ] T123 [US9] Implement the schemas in `CON/url-redirects.ts` (admin-api.md §2a). T115 green; `pnpm run build:packages`.
+- [ ] T124 [US9] Scaffold the migration with `pnpm --filter backend run migration:new -- --module url_redirects --name operations` and write data-model.md §5b in raw SQL (no number chosen; `specs/conventions/module-migrations.md`); entity `UR/src/backend/entities/url-redirect-operation.entity.ts`, added to the module's `entities`; entity-classification ledger entry; `composer:generate`. T116 green.
+- [ ] T125 [US9] In `UR/src/backend/commands/rule.commands.ts`, make the bulk delete write the operation row (pre-generated id as the audit `objectId`, `before.telemetry` beside PR-1's records) and answer `operationId`. Implement `url_redirect.operation.undo` in `UR/src/backend/commands/operation-undo.commands.ts`: the row under `PESSIMISTIC_WRITE`; the natural-key pre-check (`source_taken`); the validator and the R-12 graph check **once** over the rules in force plus the candidates; `applyUndo` with `ruleRevertHandlers` for the rest, restoring `before.telemetry` and dropping a purged `import_id`; `undo_status`, `undone_at`, `undo_operation_id`, `last_conflicts`; the audit state and event of admin-api.md §2a. The service methods and the two routes in `UR/src/backend/routes.admin.ts` through `ctx.routes`; `URL_REDIRECT_OPERATION_NOT_FOUND` and `URL_REDIRECT_OPERATION_ALREADY_UNDONE` in the manifest `errorCodes` with `errors.*` sentences in en and pl and their routing-ledger entries. The purge in `UR/src/backend/workers/maintenance.worker.ts` (whichever of PR-7, PR-8 and PR-10 lands first creates the worker), with its audit-coverage ledger entry. T117–T121 green.
+- [ ] T126 [US9] Admin: the inline status and **Undo** in `UR/src/admin/pages/RulesList.tsx` (`useInlineStatus`, lucide `Undo2`), the page `UR/src/admin/pages/Deletions.tsx`, its route, sub-page entry and breadcrumbs in `UR/src/admin/index.ts`, the client in `UR/src/admin/lib/api.ts`, labels for statuses and conflict reasons in `UR/src/admin/lib/labels.ts` (`defineEnumLabels`), and every string of admin-api.md §2a in `UR/i18n/{en,pl}.json`; `pnpm --filter backend run i18n:hardcoded` clean. T122 green.
+- [ ] T127 [US9] Designer review (endora-commerce-designer) of the inline Undo, the confirmation copy and the *Bulk deletions* page against `.claude/skills/ux-laws/SKILL.md`; record the outcome in the PR.
+- [ ] T128 [P] [US9] Docs fragment (OD-1): the "Undoing a bulk delete" section of `UR/docs/url-redirects.md` — what comes back, the 180 days, the five conflict reasons and how to clear them, what is not undoable (bulk enable/disable, single-rule writes) — which T109 completes and T110 translates; quickstart §2a.
+- [ ] T129 Changeset (`@endora-commerce/mod-url-redirects` and `@endora-commerce/contracts`: minor, additive); `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`; PR-10 verification as T032 plus `pnpm --filter admin run test`, `pnpm --filter admin run build` and `BT/contract/admin_users/permission-inventory.test.ts`.
+
+---
+
 ## Dependencies
 
 - T000 first. Phase 1 → Phase 2 → Phase 3 (PR-1). Phase 4 (PR-2) needs PR-1.
@@ -318,11 +361,13 @@ answered on a signed-in visitor's would-be 404. **Independent test**:
   of each other; **PR-4 merges no later than PR-3**.
 - PR-5 (Phase 7) needs PR-1; its health, tier and status views need PR-2.
 - PR-8 (Phases 10, 11) needs PR-3 (storefront telemetry) and PR-5 (admin form prefill).
+- PR-10 (Phase 13, owner ruling OD-1) needs PR-1 (the bulk delete and `ruleRevertHandlers`) and
+  PR-5 (the rule list); it merges before PR-9.
 - PR-9 last; every earlier PR carries its own doc section and changeset. The integration branch
   merges into `master` only after PR-9 (T114).
 
 Story completion: US1 + US5 + US8 after PR-3; US3 after PR-4; US2 after PR-6; US4 after PR-7;
-US6 + US7 after PR-8.
+US6 + US7 after PR-8; US9 after PR-10.
 
 ## Parallel opportunities
 
@@ -355,6 +400,7 @@ whole series is on the integration branch (T000).
 | R2 — a live page that is a lazy rule's source stays in both sitemaps; `LAZY_RULE_OVER_LIVE_PAGE` warning kept | T058, T058a, T059, T061 |
 | R3 — negative cache keyed on channel + path + session hash; one shared anonymous key; never shared between a signed-in visitor and anyone else | T048a |
 | R4 — rulings labelled as made on the owner's behalf | header; spec.md § *Rulings* |
+| **OD-1 (owner ruling)** — operator undo of a bulk delete, from the start: 180 days, per-rule conflicts, retry, no undo for bulk enable/disable or single-rule writes | T115–T129 |
 
 ## Review traceability (PR #2676)
 

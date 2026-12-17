@@ -99,7 +99,10 @@ files, ~14 storefront files, 2 contracts files + 1 matcher, 1 module migration.
 ## Constitution Check
 
 *Gate before Phase 0; re-checked after this revision — passes, with the deviations recorded under
-Complexity Tracking.*
+Complexity Tracking.* Re-checked for the owner ruling OD-1 amendment (research R-22): passes with no
+new deviation — one more platform-global table in the same module (I, XI), the undo is one Command
+reading its own operation row, never the audit log (XIII, `specs/conventions/audit-state.md` §4),
+no new permission code, palette action or dependency (IV, XVI), routes through `ctx.routes` (XVII).
 
 | Principle | Verdict | How |
 | --- | --- | --- |
@@ -141,6 +144,7 @@ latency target is protected by SC-001's bench, which gates the storefront phase.
 | R-12 – R-19 | Chains/loops (same-platform targets checked on their host's channel; moved path targets served in one hop), statuses (`/gone` behind an internal header), tenancy, Command Bus, CSV (`readCsvCell` round trip; caller visibility), admin surfaces, matcher location, address sources | See research.md. |
 | R-20 | Hidden targets, closed channels (OQ-6 as amended after B1) | Public map holds only rules with anonymously visible outcomes; the rest form a backend-only lazy set; on a signed-in visitor's would-be 404 the route asks `POST …/resolve` **by path** with the session; one `none` for every negative; limiter 60/min burst 10 on IP **and** session (both buckets must have room); 60 s negative cache keyed per visitor (one anonymous key; never shared with a signed-in visitor, ruling R3); answer floor sized from the measured `visibleAddress` p99. Closed channel ⇒ empty public map, with four stated limits. |
 | R-21 | Trailing slash vs Next | `skipTrailingSlashRedirect: true`; a trailing-slash path is parsed and matched without its slash, language included, and Next's 308 is reproduced only after the rule step. Repeated slashes and backslashes: two hops (ruling R1); nginx collapsing documented as optional hardening. Two accepted two-hop cases with spec 214 (recompile window; trailing slash on a route-redirected key). |
+| R-22 | Undo of a bulk delete (owner ruling OD-1) | The bulk delete writes a `url_redirect_operations` row with its `RevertRecord[]` in the same Command; `POST …/operations/:id/undo` restores per rule for 180 days — a re-created natural key, a loop, a chain or a rule a save would refuse today is a conflict, the rest are restored, retry allowed; `url_redirects:write`; no undo for bulk enable/disable or single-rule writes. |
 
 ## Project Structure
 
@@ -213,7 +217,7 @@ committed in the same merge request that adds the package.
 
 ## Phases (for `/speckit.tasks`)
 
-`tasks.md` is authoritative for the task order and the split into pull requests (PR-1 – PR-9) and
+`tasks.md` is authoritative for the task order and the split into pull requests (PR-1 – PR-10) and
 for the release gate. The list below is the design-time outline it was generated from.
 
 Each phase opens with failing tests and ends with typecheck, lint, the targeted tests and, from
@@ -246,7 +250,12 @@ Phase 2 on, `pnpm --filter '!backend' run test` for the touched packages.
     redirect"), `seo`, `import_export`, `sales_channels` pages; upgrade note (module on by default,
     OQ-3; `TRUSTED_PROXY_*` prerequisite; `/gone` and a CMS slug `gone`; trailing-slash behaviour).
 
-Phases 1–5 are the MVP (Stories 1, 3, 8); 6–7 complete Story 2; 8–10 are Stories 4, 6, 7.
+12. **Undo of a bulk delete** (owner ruling OD-1, research R-22) — operation table and migration,
+    the bulk delete writing it, the undo Command and routes, the inline Undo and the *Bulk deletions*
+    sub-page, purge in the maintenance job. Its own PR (PR-10), before the series merges.
+
+Phases 1–5 are the MVP (Stories 1, 3, 8); 6–7 complete Story 2; 8–10 are Stories 4, 6, 7; 12 is
+Story 9.
 
 ## Risks
 
