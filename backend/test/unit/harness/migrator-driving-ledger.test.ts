@@ -45,6 +45,16 @@ const TEST_ROOT = join(BACKEND_ROOT, 'test');
 const DRIVES_THE_MIGRATOR = /\borm\.migrator\b/;
 
 /**
+ * A file that takes a database of its own through `setupMigratorTestDb` without reaching
+ * `orm.migrator`: it applies a migration's own statements on connections it opens, committed,
+ * so it can interleave them with other connections (`specs/213-quote-base-document/` T006). It
+ * mutates the schema outside any fixture exactly as the migrator would, and `test-db.ts` says who
+ * may call the seam is this ledger's list. Matched on the import, so a file that only spells the
+ * call in a string is not in the population.
+ */
+const IMPORTS_OWN_DATABASE_SEAM = /import\s*\{[^}]*\bsetupMigratorTestDb\b[^}]*\}\s*from\s*'[^']*helpers\/test-db\.js'/;
+
+/**
  * The seams a ledgered file must be using — each hands the file a database of
  * its own. `setupMigratorTestDb()` clones the invocation's template;
  * `deploymentDatabase(<deployment>)` clones a deployment's own template
@@ -91,7 +101,8 @@ describe('migrator-driving tests ledger', () => {
     .filter(
       (path) =>
         path !== SPELLS_THE_SHAPE &&
-        DRIVES_THE_MIGRATOR.test(readFileSync(join(BACKEND_ROOT, path), 'utf8')),
+        (DRIVES_THE_MIGRATOR.test(readFileSync(join(BACKEND_ROOT, path), 'utf8')) ||
+          IMPORTS_OWN_DATABASE_SEAM.test(readFileSync(join(BACKEND_ROOT, path), 'utf8'))),
     )
     .sort();
 
@@ -113,7 +124,8 @@ describe('migrator-driving tests ledger', () => {
     );
     expect(
       stale,
-      'These files are ledgered as driving the migrator but no longer reach orm.migrator — ' +
+      'These files are ledgered as driving the migrator but no longer reach orm.migrator nor take ' +
+        'a database of their own — ' +
         'either they were deleted or renamed, or they stopped. Remove the entry, and the ' +
         'database clone it pays for.',
     ).toEqual([]);

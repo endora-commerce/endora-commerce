@@ -389,7 +389,8 @@ export const manifest = defineModuleManifest({
         'specs/213-quote-base-document/ (research R-06): sharing a quote based on another one closes the ' +
         'base under the lock order placement takes before it relies on a quote, so the share asks orders ' +
         'for that lock on its own transaction. Declaring it closes a cycle through carts, as for ' +
-        'orderReadPort. orders is non-deactivatable, so the share never meets an absent owner.',
+        'orderReadPort. The seam fails closed: with orders absent, a share that would close its base ' +
+        'fails and writes nothing rather than closing it without the lock; a share that keeps it open never asks.',
     },
   ],
   // This module offers two of its events to outbound webhooks by pushing their
