@@ -3,6 +3,8 @@ import {
   INVOICE_ATTACHMENT_FETCH_REGISTRY,
   externalDocumentRefSchema,
   erpSaleDocumentUpsertInputSchema,
+  invoiceLineKindSchema,
+  invoiceLineSchema,
 } from './invoices.js';
 
 /**
@@ -109,5 +111,59 @@ describe('externalDocumentRefSchema', () => {
 describe('INVOICE_ATTACHMENT_FETCH_REGISTRY', () => {
   it('is the container name `invoices` registers its attachment fetch seam under', () => {
     expect(INVOICE_ATTACHMENT_FETCH_REGISTRY).toBe('invoiceAttachmentFetchRegistry');
+  });
+});
+
+/**
+ * Issue #2663 — a published invoice line names its order item and its kind,
+ * so a consumer can tell which goods line a `price_reduction` line reduces
+ * without reading its (translatable) name. Both fields are additive.
+ */
+describe('invoiceLineSchema — orderItemId and lineKind (#2663)', () => {
+  const line = {
+    ordinal: 2,
+    name: 'Price reduction (complaint): Widget',
+    unit: 'szt.',
+    quantity: 0,
+    unitNetPrice: -5,
+    taxRate: 0.23,
+    netValue: -10,
+    grossValue: -12.3,
+  };
+
+  it('carries the order item a price reduction reduces, and the line kind', () => {
+    const parsed = invoiceLineSchema.parse({
+      ...line,
+      orderItemId: '00000000-0000-4000-8000-000000002663',
+      lineKind: 'price_reduction',
+    });
+    expect(parsed.orderItemId).toBe('00000000-0000-4000-8000-000000002663');
+    expect(parsed.lineKind).toBe('price_reduction');
+  });
+
+  it('accepts null for a line with no order item and no recorded kind', () => {
+    const parsed = invoiceLineSchema.parse({ ...line, orderItemId: null, lineKind: null });
+    expect(parsed.orderItemId).toBeNull();
+    expect(parsed.lineKind).toBeNull();
+  });
+
+  it('still accepts a line without either field, so existing producers are unaffected', () => {
+    expect(invoiceLineSchema.safeParse(line).success).toBe(true);
+  });
+
+  it('refuses a malformed order item id and an unknown kind', () => {
+    expect(invoiceLineSchema.safeParse({ ...line, orderItemId: 'oi-1' }).success).toBe(false);
+    expect(invoiceLineSchema.safeParse({ ...line, lineKind: 'gift' }).success).toBe(false);
+  });
+
+  it('publishes every kind the invoices module stores', () => {
+    expect(invoiceLineKindSchema.options).toEqual([
+      'goods',
+      'delivery',
+      'payment_surcharge',
+      'discount',
+      'price_reduction',
+      'retained',
+    ]);
   });
 });
