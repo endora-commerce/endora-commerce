@@ -63,12 +63,30 @@ export async function lockUnchangedRow(
     refuseSuperseded?: boolean;
   } = {},
 ): Promise<void> {
-  const rows = await em.execute<Array<{ version: number | string; status: string }>>(
-    `select "version", "status" from "quote_requests" where "id" = ? for update`,
-    [rfq.id],
-  );
-  if (options.refuseSuperseded && rows.length === 1 && rows[0]!.status === 'Superseded') throw supersededError();
-  if (rows.length !== 1 || Number(rows[0]!.version) !== rfq.version) {
+  const row = await readRowUnderLock(em, rfq.id, 'update');
+  if (options.refuseSuperseded && row?.status === 'Superseded') throw supersededError();
+  if (!row || row.version !== rfq.version) {
     throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
   }
+}
+
+/**
+ * `specs/213-quote-base-document/` — the one read of a quote's status and version under a row lock,
+ * on the caller's transaction: `update` for a transition ({@link lockUnchangedRow}), `share` for a
+ * path that only relies on the status, such as the basket seed, so a share closing the quote (which
+ * holds the row `for update`) and that path take turns. `undefined` for a row that is gone.
+ *
+ * Never hold it across a call to something outside the database: the lock lasts until the
+ * transaction ends (the PDF send reads its status without one for that reason).
+ */
+export async function readRowUnderLock(
+  em: EntityManager,
+  quoteRequestId: string,
+  mode: 'update' | 'share',
+): Promise<{ readonly version: number; readonly status: QuoteRequest['status'] } | undefined> {
+  const [row] = await em.execute<Array<{ version: number | string; status: QuoteRequest['status'] }>>(
+    `select "version", "status" from "quote_requests" where "id" = ? for ${mode === 'update' ? 'update' : 'share'}`,
+    [quoteRequestId],
+  );
+  return row ? { version: Number(row.version), status: row.status } : undefined;
 }

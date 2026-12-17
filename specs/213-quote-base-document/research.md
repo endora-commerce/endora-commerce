@@ -460,7 +460,8 @@ A's Verification lines (17 files, 495 tests) and `pnpm -r run typecheck` all pas
   before status and version; `lockUnchangedRow(…, { refuseSuperseded: true })` asks the locked row's status again, so
   a closure between the read and the lock is refused as `RFQ_SUPERSEDED`, not `VERSION_CONFLICT`. The PDF send and the
   basket seed take no transition lock; each reads the status `for share` on its Command's transaction instead, so a
-  closure (which holds the row `for update`) and a send or a seed take turns.
+  closure (which holds the row `for update`) and a send or a seed take turns. *(The PDF send no longer does: see the
+  block B review findings below.)*
 - **T023's PDF name is tested in `document/quote-request-document-type.test.ts`**, not `data-builder.test.ts`: the
   builder hands the stored code on, and the document type's `resolveVariables` is what prints the name. The three
   name maps (`QUOTE_REQUEST_ADMIN_SEARCH_STATUS_KEYS`, the PDF texts) are now typed over every `RfqStatus`, so a
@@ -589,3 +590,7 @@ T050's (block C).
   orders`. A migration of `orders` adds the partial index `orders_source_quote_request_id_index` (`where … is not
   null`), with a `lock_timeout` of three seconds; data-model.md now names two migrations.
   `IT/orders/quote-supersession-lock.test.ts` asserts the plan reads by that index.
+- **One read of the status under a row lock.** After the PDF send's lock was dropped, two copies were left:
+  `lockUnchangedRow` (`for update`, status and version) and the basket seed (`for share`, status). Both now call
+  `readRowUnderLock(em, id, 'update' | 'share')` in `transition-lock.ts`; its doc comment says not to hold it across a
+  call outside the database.

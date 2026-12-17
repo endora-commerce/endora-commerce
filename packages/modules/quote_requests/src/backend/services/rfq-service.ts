@@ -42,6 +42,7 @@ import {
   type QuoteRequestBuyerLine,
 } from '../commands/quote-request-buyer-commands.js';
 import type { AssigneeEligibility } from './assignee-eligibility.js';
+import { readRowUnderLock } from './transition-lock.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
@@ -1337,10 +1338,7 @@ export class RfqService {
     // `specs/213-quote-base-document/` (FR-054) — asked again on the row as locked, `for share`, on
     // the seeding Command's transaction: a share that closes this quote holds it `for update`, so a
     // closure and a seed take turns, and a seed after the closure is refused for it.
-    const [locked] = await em.execute<Array<{ status: QuoteRequest['status'] }>>(
-      `select "status" from "quote_requests" where "id" = ? for share`,
-      [rfq.id],
-    );
+    const locked = await readRowUnderLock(em, rfq.id, 'share');
     if (locked) assertApprovedForBasket(locked);
     // The seller's price commitment is *consumed* here, not at acceptance:
     // this is the call that seeds a cart at `agreedUnitPrice`, which `orders`
