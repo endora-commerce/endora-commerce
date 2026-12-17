@@ -57,7 +57,7 @@ export interface FilterLandingPageCommandPort {
 Interface: `specs/217-sitemap-index/contracts/sitemap-sources.md` §1 (types `SitemapSource`,
 `SitemapSourceChannel`, `SitemapEntity`, `SitemapEntry`, `SitemapChange`, and
 `createSitemapChangeRelay()` in `packages/contracts/src/seo-sitemap.ts`; tier *additive-only*, 217
-research R-20). Designed against branch `origin/feat/217-sitemap-index` `ffe8411fee`; 217 may still
+research R-20). Designed against branch `origin/feat/217-sitemap-index` `0da348f93c`; 217 may still
 move, so `plan.md` § *Cross-spec findings* lists what this section takes from it.
 
 ```ts

@@ -91,10 +91,10 @@ fixing the attribute or the category brings the page back without an operator wr
 | --- | --- | --- |
 | `filter_landing_pages.enabled` | boolean | `true` (ruling OQ-10) |
 
-The listing robots settings are **not** this module's (rulings OQ-2 (b), B): they are `seo`'s —
+The listing robots setting is **not** this module's (rulings OQ-2 (b), B): it is `seo`'s —
 `seo.noindex_filtered_listings` (string, `enumOptions: ['never', 'two_or_more_filters']`, default
-`two_or_more_filters`) and `seo.noindex_search_results` (boolean, default `true`), both with
-all-channels and per-channel values — with no table of their own (the Settings module stores them). See research R-5 and
+`two_or_more_filters`), with all-channels and per-channel values — with no table of its own (the
+Settings module stores it). There is no search-results setting (ruling C). See research R-5 and
 `contracts/seo-listing-robots.md`.
 
 ## 6. Redis

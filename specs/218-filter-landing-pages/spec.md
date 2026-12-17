@@ -4,10 +4,11 @@
 **Created**: 2026-12-17
 **Status**: owner rulings recorded 2026-12-17 (§ *Owner rulings*), made on the owner's behalf; the
 owner asked for breaking changes to be made now. Ruling OQ-2 moved the filtered-listing robots rule out
-of this feature's module into the SEO module (FR-070 – FR-076); rulings A and B (same day) drop the
-language alternates beside that `noindex` and widen the rule to the `/catalog` listing and to search
-results. Tasks that implement a ruling keep their `[OQ-n]` / `[R-A]` / `[R-B]` tag for traceability;
-none is blocked.
+of this feature's module into the SEO module (FR-070 – FR-075); rulings A and B (same day) drop the
+language alternates beside that `noindex` and widen the threshold to the `/catalog` listing; ruling C
+makes search `noindex` structural — `/search` is spec 217's (its ruling OQ-13), and `/catalog?q=…`
+follows it by route declaration, with no setting. Tasks that implement a ruling keep their `[OQ-n]` /
+`[R-A]` / `[R-B]` / `[R-C]` tag for traceability; none is blocked.
 **Input**: GitHub issue #2668 ("Indexable filter-combination landing pages"). Related:
 #2666 → `specs/213-url-redirects/` (automatic redirects when an address changes; the redirect-rule
 read port, amended by issue #2682 with `rulesAtSources`), #2670 → `specs/214-category-url-keys/`
@@ -137,18 +138,19 @@ types produces another results page. Only the operator's landing pages are meant
 other filter state keeps pointing at its listing, states with two or more active filters tell search
 engines not to index them while still following their links, and search results are never indexed.
 
-This is the SEO module's listing policy, not part of the landing-pages module *(ruling OQ-2)*: it
-applies whether landing pages are on, off or never installed, and only the SEO module being off
-withdraws it. It covers three surfaces *(ruling B)*: category listings (`/c/<key>`), the catalogue
-listing (`/catalog`), and search results (`/search?q=…` and `/catalog?q=…`).
+The filter threshold is the SEO module's listing policy, not part of the landing-pages module *(ruling
+OQ-2)*: it applies whether landing pages are on, off or never installed, and only the SEO module being
+off withdraws it. It covers category listings (`/c/<key>`) and the catalogue listing (`/catalog`)
+*(ruling B)*. Search results are not a setting *(ruling C)*: the search page (`/search`) declares
+`noindex` in every state itself (spec 217, ruling OQ-13), and the catalogue listing with a query
+(`/catalog?q=…`), which shows the same results, declares the same.
 
 **Why this priority**: the issue's second point; defining a few landing pages must not invite
-crawlers into the rest of the facet space, and today search results are indexable
-(`storefront/app/(catalog)/search/page.tsx` declares itself indexable).
+crawlers into the rest of the facet space.
 
 **Independent Test**: read the head of a category page and of `/catalog` with zero, one, two and
-three active filters, and of `/search` and `/catalog` with and without a query, under each setting
-value, with the SEO module on and off, and with the landing-pages module on and off.
+three active filters and of `/catalog` with a query, under each setting value, with the SEO module on
+and off, and with the landing-pages module on and off.
 
 **Acceptance Scenarios**:
 
@@ -171,23 +173,22 @@ value, with the SEO module on and off, and with the landing-pages module on and 
    listing `noindex`, in which case there is no canonical and no alternates.
 7. **Given** the landing-pages module is switched off or was never installed, **Then** every scenario
    of this story holds unchanged *(ruling OQ-2, condition b)*.
-8. **Given** the SEO module is switched off, **Then** no listing carries the listing `noindex`; every
-   category and catalogue state canonicalises to its listing, and every search results page to
-   `/search`, as before this feature.
-9. **Given** the admin in Polish, **When** the operator opens the SEO settings, **Then** both
-   settings and their choices are labelled in Polish, and can be set for all channels and per channel.
+8. **Given** the SEO module is switched off, **Then** no category or catalogue state without a query
+   carries the filter-threshold `noindex`; each canonicalises to its listing, as before this feature.
+   `/catalog?q=…` keeps its `noindex` (scenario 11).
+9. **Given** the admin in Polish, **When** the operator opens the SEO settings, **Then** the setting
+   and its choices are labelled in Polish, and can be set for all channels and per channel; there is
+   no setting for search results *(ruling C)*.
 10. **Given** "Two or more filters", **When** `/catalog` with two or more active filter values is
     rendered, **Then** it is `noindex, follow` with no canonical and no alternates; with zero or one it
     keeps its canonical to `/catalog` — the same rule as a category, by the same code *(ruling B)*.
-11. **Given** the SEO setting "Do not index search results" is on (the default), **When**
-    `/search?q=drill` or `/catalog?q=drill` is rendered — with or without filters, sort or a cursor,
-    whatever the filter threshold — **Then** its robots directive is `noindex, follow` and it carries no
-    canonical and no language alternates *(ruling B)*.
-12. **Given** `/search` with no query (or an empty or blank `q`), **Then** its head is as today:
-    indexable, canonical `/search`, with its language alternates *(ruling B)*.
-13. **Given** "Do not index search results" is off, **Then** search results pages are as today
-    (canonical `/search` or `/catalog`), and `/catalog?q=…` with filters falls under the threshold rule
-    alone.
+11. **Given** `/catalog?q=drill` is rendered — with or without filters, sort or a cursor, whatever
+    the filter setting, with the SEO module on or off — **Then** its robots directive is `noindex,
+    follow` and it carries no canonical and no language alternates, exactly as the search page with
+    the same query *(ruling C)*. `/catalog` with an empty or blank `q` is an ordinary catalogue state.
+12. **Given** the search page, bare or with a query, **Then** its head is spec 217's (ruling OQ-13:
+    `noindex, follow`, no canonical, no alternates, declared by the route); this feature changes
+    nothing on that page.
 
 ---
 
@@ -490,7 +491,7 @@ first reports, row by row, what would be created or updated and what is refused.
 - **FR-050**: With the module off, landing addresses MUST answer "not found", query states MUST NOT
   redirect, no landing link or "popular selections" block MUST be rendered, the sitemap MUST name no
   landing-page file, the admin MUST show no surface, the API MUST answer "module disabled", and
-  nothing MUST be deleted *(ruling OQ-9)*. The SEO module's listing rules (FR-070 – FR-076) are
+  nothing MUST be deleted *(ruling OQ-9)*. The listing robots rules (FR-070 – FR-075) are
   unaffected.
 - **FR-051**: Landing pages MUST be platform configuration bound to sales channels; the storefront
   MUST receive only the landing pages of its resolved channel, and an unresolved channel MUST receive
@@ -508,13 +509,15 @@ first reports, row by row, what would be created or updated and what is refused.
   is, the address rules, indexing and canonical rules, the pagination choice, the sitemap, redirects,
   the file format, the off-state and retiring landing pages through URL redirects), and the release's
   upgrade note MUST say what a custom storefront adds to serve landing pages. The SEO module's page
-  MUST describe the listing rules, and the upgrade note MUST name them as **breaking** changes for every
-  instance with the SEO module on (rulings OQ-2, A, B): filtered category and catalogue listings at two
-  or more filters become `noindex` without canonical or alternates, and **search results drop out of
-  the index**; it MUST say how to keep today's behaviour (the filter setting at "Never", the search
-  switch off) and what a custom storefront adds to apply them.
+  MUST describe the filter-threshold rule, and the upgrade note MUST name as **breaking** (rulings
+  OQ-2, A, B, C): for every instance with the SEO module on, filtered category and catalogue listings at
+  two or more filters become `noindex` without canonical or alternates (kept as today with the setting
+  at "Never"); for every instance, catalogue pages with a search query (`/catalog?q=…`) become
+  `noindex` without canonical or alternates, with no setting. It MUST cite spec 217's upgrade note for
+  the search page (`/search`) leaving the index rather than announce it again, and say what a custom
+  storefront adds to apply both rules.
 
-**Listing robots policy (owned by the SEO module, rulings OQ-2, A and B)**
+**Listing robots policy (filter threshold owned by the SEO module, rulings OQ-2, A, B; catalogue search results route-declared, ruling C)**
 
 - **FR-070**: With the SEO setting "Do not index filtered listings" of the request's sales channel at
   "Two or more filters", a category listing state (`/c/<key>`) **or a catalogue listing state
@@ -525,23 +528,21 @@ first reports, row by row, what would be created or updated and what is refused.
 - **FR-071**: A listing state that carries a listing `noindex` (FR-070 or FR-075) MUST NOT carry a
   canonical link **or language alternates** *(ruling OQ-2, condition a; ruling A)*; a state that
   carries neither keeps its canonical and its alternates, as today.
-- **FR-072**: The rules MUST be the SEO module's: they MUST apply whether the landing-pages module is
-  on, off or not installed, and MUST be withdrawn only by switching the SEO module off, after which
-  every listing and search state behaves as before this feature *(ruling OQ-2, condition b)*.
-- **FR-073**: Both settings — "Do not index filtered listings" (default "Two or more filters") and "Do
-  not index search results" (default on) — MUST take an all-channels value and per-channel values in
-  the Settings module's SEO group, with labels, descriptions and choices in English and Polish; the SEO
-  module's description on the platform modules screen MUST say that switching it off also withdraws
-  these rules.
-- **FR-074**: A storefront that does not apply the rules, and a backend that does not offer them, MUST
-  leave listing and search states as they are today; neither side fails because the other is older.
-- **FR-075**: With "Do not index search results" on, `/search` and `/catalog` requests carrying a
-  non-blank `q` MUST carry `noindex, follow`, whatever the filter threshold and whatever other
-  parameters are present, with no canonical and no language alternates *(ruling B)*; off, they behave
-  as today.
-- **FR-076**: `/search` without a query (absent, empty or blank `q`) MUST keep today's head: indexable,
-  canonical `/search`, language alternates *(ruling B)*. Whether it is listed in the sitemap is spec
-  217's (never, as changed in parallel).
+- **FR-072**: The filter-threshold rule MUST be the SEO module's: it MUST apply whether the
+  landing-pages module is on, off or not installed, and MUST be withdrawn only by switching the SEO
+  module off, after which every category and catalogue state without a query behaves as before this
+  feature *(ruling OQ-2, condition b)*.
+- **FR-073**: The setting "Do not index filtered listings" (default "Two or more filters") MUST take an
+  all-channels value and per-channel values in the Settings module's SEO group, with label,
+  description and choices in English and Polish; the SEO module's description on the platform modules
+  screen MUST say that switching it off also withdraws this rule. There MUST be no setting for search
+  results *(ruling C)*.
+- **FR-074**: A storefront that does not apply the threshold rule, and a backend that does not offer
+  it, MUST leave filtered states as they are today; neither side fails because the other is older.
+- **FR-075**: A catalogue request (`/catalog`) carrying a non-blank `q` MUST carry `noindex, follow`
+  with no canonical and no language alternates, whatever its filters, other parameters or the SEO
+  setting, and whether the SEO module is on or off — declared by the catalogue route itself, exactly as
+  the search route declares it for every search state *(ruling C; spec 217 ruling OQ-13)*.
 
 ### Key Entities
 
@@ -551,9 +552,9 @@ first reports, row by row, what would be created or updated and what is refused.
   heading, introduction and footer content, last content change.
 - **Landing page address** — the storefront address of a version on its channel, derived from the
   category's effective key in that language and the slug; never stored as the source of truth.
-- **Listing robots policy** — two SEO settings per sales channel (with an all-channels value): "Do not
-  index filtered listings" ("Never" / "Two or more filters") and "Do not index search results"
-  (on / off). Not landing-page attributes (rulings OQ-2, B).
+- **Listing robots policy** — one SEO setting per sales channel (with an all-channels value): "Do not
+  index filtered listings" ("Never" / "Two or more filters"). Not a landing-page attribute (rulings
+  OQ-2, B). Search results have no setting (ruling C).
 
 ## Success Criteria *(mandatory)*
 
@@ -578,10 +579,10 @@ first reports, row by row, what would be created or updated and what is refused.
   defect (zero misses on the fixture); export → import of an unchanged file changes nothing.
 - **SC-007**: An operator creates a landing page with one language in under 3 minutes.
 - **SC-008**: Over a fixture of category and `/catalog` states with 0 – 3 filter values, with and
-  without a price bound, a cursor and a `q`, plus `/search` with and without a `q`, under every
-  combination of the two settings, with the SEO module on and off and the landing-pages module on and
-  off, 100 % of responses carry **either** a canonical with its alternates **or** the listing
-  `noindex` with neither, never both, and each carries the one FR-070 – FR-076 prescribe.
+  without a price bound, a cursor and a `q`, under both setting values, with the SEO module on and off
+  and the landing-pages module on and off, 100 % of responses carry **either** a canonical with its
+  alternates **or** the listing `noindex` with neither, never both, and each carries the one
+  FR-070 – FR-075 prescribe.
 
 ## Assumptions
 
@@ -590,10 +591,11 @@ first reports, row by row, what would be created or updated and what is refused.
 - Filters on the storefront keep their current parameter grammar (`filter[attr.<key>]=<value>`,
   `minPrice`, `maxPrice`); this feature reads it, it does not change it.
 - Pagination stays cursor-based; numbered pages are out of scope (ruling OQ-3; follow-up #2698).
-- The listing robots rules (filters and search results) are the SEO module's and ship with this
-  feature's integration series because the owner ruled them here; they have no dependency on landing
-  pages.
-- Spec 217 never lists `/search` in the sitemap (changed in parallel; `specs/217-sitemap-index/`).
+- The filter-threshold rule is the SEO module's and ships with this feature's integration series
+  because the owner ruled it here; it has no dependency on landing pages. The `/catalog?q=…` rule ships
+  in the same pull request but is the catalogue route's own declaration (ruling C).
+- The search page's robots and its absence from the sitemap are spec 217's (ruling OQ-13, tasks T050a
+  and T051; `specs/217-sitemap-index/`).
 - Landing pages carry no audience of their own: the page is public, and its listing shows each
   visitor what the category listing would show them.
 - Category addresses follow spec 214. Until 214 lands, a category's key is its slug in every
@@ -607,8 +609,9 @@ first reports, row by row, what would be created or updated and what is refused.
 
 - Price-range landing pages *(ruling OQ-4)*; numeric-range attribute filters.
 - Numbered pagination and self-canonical paginated pages *(ruling OQ-3)* — issue #2698.
-- Whether `/search` is listed in the sitemap: spec 217 is changed to never list it, with or without a
-  query (`specs/217-sitemap-index/`); this feature does not edit 217's files.
+- The search page (`/search`): its robots, canonical and alternates in every state, and its absence
+  from the sitemap and `llms.txt`, are spec 217's (ruling OQ-13, T050a); this feature does not edit
+  217's files or that page.
 - Landing pages on `/catalog` or the search page (no category).
 - Per-page robots overrides on landing pages (#2689).
 - Automatically generated landing pages (from search demand or analytics).
@@ -666,24 +669,35 @@ Each ruling keeps the alternatives that were considered. Tasks that implement a 
   name — and search engines disregard hreflang on a `noindex` page anyway. *Alternative considered*:
   keep the alternates (the first reading of OQ-2 (a), which named only the canonical).
 - **B — Scope widened to the catalogue listing and to search results.** **Ruling (2026-12-17):
-  widened.** The premise that search results were already kept out of the index is false today:
-  `storefront/app/(catalog)/search/page.tsx` declares itself indexable, lists hreflang alternates and
-  canonicalises every `/search?q=…` to `/search`, and `/search` is in the storefront's sitemap route
-  table (`storefront/app/sitemap.ts` `SITEMAP_STATIC_ROUTES`); `/catalog` takes the same filter, price
-  and `q` parameters as a category and canonicalises them to `/catalog`. The SEO module's rule covers
-  three surfaces: (1) `/c/<key>` — the threshold rule; (2) `/catalog` — the same threshold rule through
-  the same code; (3) `/search` and `/catalog` with a query — `noindex, follow` whenever a non-blank `q`
-  is present, whatever the threshold, with no canonical and no hreflang; `/search` without a query
-  stays as it is. (3) is a separate per-channel switch, **"Do not index search results"**
-  (`seo.noindex_search_results`, default on), rather than a third value of the filter setting:
-  the two answer different questions (how many filters vs whether a query is present), combine freely,
-  and a merged choice list would need four values to say what two switches say (research R-5). It is
-  **breaking** like OQ-2 (search results leave the index), with its own paragraph in the upgrade note
-  (FR-060). Spec 217 is changed in parallel never to list `/search` in the sitemap
-  (`specs/217-sitemap-index/`). *Alternatives considered*: leave search to its canonical (the premise
-  that turned out false — a canonical is a hint, and every result page stays crawlable as an
-  indexable page); a third value of the filter setting (rejected above); `noindex` on bare `/search`
-  too (it is one page, not an unbounded set).
+  widened** — its search part **superseded by ruling C** the same day. The premise that search results
+  were already kept out of the index is false today: `storefront/app/(catalog)/search/page.tsx`
+  declares itself indexable, lists hreflang alternates and canonicalises every `/search?q=…` to
+  `/search`, and `/search` is in the storefront's sitemap route table (`storefront/app/sitemap.ts`
+  `SITEMAP_STATIC_ROUTES`); `/catalog` takes the same filter, price and `q` parameters as a category and
+  canonicalises them to `/catalog`. What stands: the threshold rule covers `/c/<key>` and `/catalog`
+  through the same code (FR-070). What ruling C replaced: B made search results a per-channel switch,
+  "Do not index search results" (`seo.noindex_search_results`), chosen over a third value of the filter
+  setting. *Alternatives considered*: leave search to its canonical (a canonical is a hint, and every
+  result page stays crawlable as an indexable page); a third value of the filter setting.
+- **C — Search `noindex` is structural, not a setting.** **Ruling (2026-12-17).** Spec 217's ruling
+  OQ-13 (accepted) makes the search page `noindex, follow` in **every** state — bare and with a query —
+  with no canonical and no alternates, declared by the route itself (217 PR-4, task T050a), held by
+  `check:storefront-indexability`, with `llms.txt` no longer naming search
+  (`specs/217-sitemap-index/`). A switch could only be turned off by failing that check, so this
+  feature adds **no** `seo.noindex_search_results`, no header and no policy member for it, and does not
+  touch the search page; "bare `/search` keeps its head" is withdrawn — the search page's robots are
+  217's. `seo.noindex_filtered_listings` covers only the `/c/<key>` and `/catalog` filter threshold.
+  **`/catalog?q=…`, verified against the code, renders the same results as `/search?q=…`**: the search
+  page's body is `CatalogPage(props)` with the same `searchParams` between two hooks, and its only extra
+  is a fire-and-forget phrase record (`search/page.tsx` doc block: "functionally identical to
+  `/catalog?q=…`"). So `/catalog?q=…` follows the search route's rule the same way — declared by the
+  catalogue route, `noindex, follow` with no canonical and no alternates whenever `q` is non-blank,
+  whatever the filter setting and whether `seo` is on or off (FR-075). This is a change this feature
+  makes, so its upgrade note announces it; the search page leaving the index is announced by 217 and
+  cited (FR-060). *Alternatives considered*: keep the switch (it could only be turned off by failing
+  217's check); make `/catalog?q=…` settings-driven (the same results would be indexable at one address
+  and not the other); redirect `/catalog?q=…` to `/search?q=…` (changes navigation, out of this
+  ruling's scope).
 - **OQ-3 — Pagination canonical.** **Ruling: keep today's rule** (as recommended) — page 2+ of a
   category or landing page canonicalises to the first page, indexable and followed (unless the state
   carries the filtered-listing `noindex`, then without a canonical, per OQ-2 (a)). The storefront
