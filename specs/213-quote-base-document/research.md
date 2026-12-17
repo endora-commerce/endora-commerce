@@ -563,3 +563,13 @@ chain's "B's share first" failed under none of MA–ME and was proven with MF, t
   `holderOf` only once `quote_requests` is present; the checks and the link are 207's, unchanged, acting for the
   creating administrator, and a refusal's warning also names `baseQuoteRequestId`. Its PG file was run after T036;
   with the subscriber's widening reverted, four of its six cases fail.
+
+### Block B — final verification (2026-12-17)
+
+`pnpm -r run typecheck` 0 errors; lint of `contracts`, `quote_requests`, `orders`, `crm`, `projects` and `backend` exit 0;
+`check:error-translations` and `check:port-dependencies` 0 violations; `manifests:generate` and `composer:generate`
+leave no diff; `scripts/check-naming.sh` and `scripts/check-language.sh` pass. Every phase's Verification line was run.
+**Not measured:** the contract-surface comparison of `check:release-intent --since`. This clone holds no `v*` tag, so it
+refuses with "no `v*` release tag is reachable"; the new `QuoteRequestStatus` member is expected to be refused there
+until a release carries the `@extensible` marker (T002, R-01). The same run reports the missing changesets, which are
+T050's (block C).
