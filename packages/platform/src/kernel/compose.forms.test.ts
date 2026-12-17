@@ -423,19 +423,19 @@ describe('composeModules — the form registry (193 T025)', () => {
   });
 
   describe('a slot projection in a composition that mounts no form registry (#2203)', () => {
-    const slotModule = (withProjection: boolean): ModuleEntry => ({
-      id: 'acme',
+    const slotModule = (withProjection: boolean, id = 'acme'): ModuleEntry => ({
+      id,
       version: '1.0.0',
       overlay: true,
       registerModule: (ctx) =>
         ctx.commandHooks(
           fieldSlotHook({
-            id: 'acme-erp',
+            id: `${id}-erp`,
             on: [UPDATE],
             schema: z.object({ erp: z.string().optional() }),
             write: () => Promise.resolve([]),
             ...(withProjection
-              ? { projects: { fieldSet: SET, mismatchCode: 'ACME_MISMATCH', entries: [{ key: 'code', from: 'erp', project: (value: string | null) => value ?? undefined, current: () => Promise.resolve(null) }] } }
+              ? { projects: { fieldSet: SET, mismatchCode: `${id.toUpperCase()}_MISMATCH`, entries: [{ key: 'code', from: 'erp', project: (value: string | null) => value ?? undefined, current: () => Promise.resolve(null) }] } }
               : {}),
           }),
         ),
@@ -443,14 +443,20 @@ describe('composeModules — the form registry (193 T025)', () => {
     // `owner` registers a field set, which refuses without a form registry on its own;
     // the hook seal reads `widget.update` from the declarations, so a bare owner suffices.
     const bareOwner: ModuleEntry = { id: 'widgets', version: '1.0.0', registerModule: () => undefined };
-    const composeWithoutForms = (slot: ModuleEntry) => {
+    const composeWithoutForms = (...slots: ModuleEntry[]) => {
       const forms = declarations();
-      return composeModules([bareOwner, slot], {
+      return composeModules([bareOwner, ...slots], {
         container: createRootContainer(),
         eventBus: new EventBus(),
         log: quiet,
         commandHookRegistry: new CommandHookRegistry(),
-        commandHooks: { hookableActions: forms.hookableActions, moduleDependencies: forms.moduleDependencies },
+        commandHooks: {
+          hookableActions: forms.hookableActions,
+          moduleDependencies: { ...forms.moduleDependencies, zeta: ['widgets'] },
+          // `acme` and `zeta` both hook `widget.update` and neither depends on the
+          // other, so the hook seal refuses them unranked; the tie-break ranks them.
+          commandHookOrder: { 'widget.update': ['acme', 'zeta'] },
+        },
       });
     };
 
@@ -460,6 +466,22 @@ describe('composeModules — the form registry (193 T025)', () => {
           name: 'SlotProjectionWithoutFormRegistryError',
           message: expect.stringMatching(/'acme'[\s\S]*'acme-erp'[\s\S]*mounts no form registry/),
           projections: [{ moduleId: 'acme', hookId: 'acme-erp' }],
+        }),
+      );
+    });
+
+    it('names every projecting module and hook, sorted by module and then hook', () => {
+      // Registered `zeta` first, so the order below is the registry's sort, not registration's.
+      expect(() => composeWithoutForms(slotModule(true, 'zeta'), slotModule(true, 'acme'))).toThrow(
+        expect.objectContaining({
+          name: 'SlotProjectionWithoutFormRegistryError',
+          message:
+            "[kernel] module 'acme' (hook 'acme-erp'), module 'zeta' (hook 'zeta-erp') declare slot projections, " +
+            'but this composition root mounts no form registry.',
+          projections: [
+            { moduleId: 'acme', hookId: 'acme-erp' },
+            { moduleId: 'zeta', hookId: 'zeta-erp' },
+          ],
         }),
       );
     });
