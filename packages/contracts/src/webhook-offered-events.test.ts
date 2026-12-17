@@ -93,3 +93,27 @@ describe('events offered to outbound webhooks by catalog, quote_requests and cre
     }
   });
 });
+
+/**
+ * Events that stay inside the instance: emitted on the in-process bus for other modules, and
+ * offered to no webhook. A name here that turns up in a deliverable list is a published contract
+ * nobody reviewed.
+ */
+const INTERNAL_EVENT_TYPES = [
+  // `specs/213-url-redirects/contracts/events-and-ports.md` §1 — `seo` and the compile trigger read them.
+  contracts.URL_REDIRECTS_RULES_CHANGED_EVENT,
+  contracts.URL_REDIRECTS_MAP_COMPILED_EVENT,
+] as const;
+
+describe('internal events, offered to no webhook', () => {
+  it.each(INTERNAL_EVENT_TYPES)('%s is not deliverable', (name) => {
+    const deliverable = contracts.deliverableWebhookEventTypes([
+      ...contracts.CRM_WEBHOOK_EVENT_TYPES,
+      ...contracts.CATALOG_WEBHOOK_EVENT_TYPES,
+      ...contracts.QUOTE_REQUEST_WEBHOOK_EVENT_TYPES,
+      ...contracts.CREDIT_LIMIT_WEBHOOK_EVENT_TYPES,
+    ]);
+    expect(deliverable).not.toContain(name);
+    expect(contracts.WEBHOOK_BUILT_IN_EVENT_TYPES).not.toContain(name);
+  });
+});

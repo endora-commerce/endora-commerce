@@ -1,0 +1,657 @@
+import { z } from 'zod';
+import type { AggregateCommandOptions } from './aggregate-ports.js';
+import { uuidSchema } from './common.js';
+import type { CompiledRedirectMap, QueryPair } from './url-redirect-matcher.js';
+
+/**
+ * URL redirects — `specs/213-url-redirects/`: the admin API (`contracts/admin-api.md`), the CSV
+ * row (`contracts/csv-format.md`), the compiled map and the lazy resolve endpoint
+ * (`contracts/storefront-map.md`), the events, the ports and the address-source contribution
+ * (`contracts/events-and-ports.md`).
+ *
+ * The matcher itself is `url-redirect-matcher.ts`, which imports nothing — the storefront
+ * middleware imports it — so the shapes that need Zod live here.
+ */
+
+// ---------------------------------------------------------------------------
+// Vocabulary
+// ---------------------------------------------------------------------------
+
+export const URL_REDIRECT_MATCH_TYPES = ['exact', 'prefix', 'pattern'] as const;
+export const urlRedirectMatchTypeSchema = z.enum(URL_REDIRECT_MATCH_TYPES);
+
+export const URL_REDIRECT_QUERY_HANDLINGS = ['ignore', 'pass', 'match'] as const;
+export const urlRedirectQueryHandlingSchema = z.enum(URL_REDIRECT_QUERY_HANDLINGS);
+
+export const URL_REDIRECT_APPLIES = ['always', 'if_not_found'] as const;
+export const urlRedirectAppliesSchema = z.enum(URL_REDIRECT_APPLIES);
+
+export const URL_REDIRECT_STATUS_CODES = [301, 302, 307, 308, 410] as const;
+export const urlRedirectStatusCodeSchema = z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308), z.literal(410)]);
+
+export const URL_REDIRECT_ORIGINS = ['manual', 'import', 'automatic', 'not_found_log'] as const;
+export const urlRedirectOriginSchema = z.enum(URL_REDIRECT_ORIGINS);
+
+/**
+ * An address-source entity type: an **open**, validated string — `product`, `category`,
+ * `cms_page`, `blog_post`, `blog_category` today; `landing_page` (#2668) and whatever a later
+ * module registers, without a change here.
+ */
+export const urlRedirectEntityTypeSchema = z.string().regex(/^[a-z][a-z0-9_]{1,31}$/);
+
+/** The longest source, target or note a rule may carry. */
+export const URL_REDIRECT_SOURCE_MAX = 2048;
+export const URL_REDIRECT_TARGET_MAX = 2048;
+export const URL_REDIRECT_NOTE_MAX = 500;
+/** Per-channel limits (FR-009, research R-4); an all-channels rule counts against every channel. */
+export const URL_REDIRECT_RULES_PER_CHANNEL = 100_000;
+export const URL_REDIRECT_PATTERNS_PER_CHANNEL = 1_000;
+
+/** The error codes of `contracts/admin-api.md` §5 (each declared by the module's manifest). */
+export const URL_REDIRECT_ERROR_CODES = [
+  'URL_REDIRECT_RULE_NOT_FOUND',
+  'URL_REDIRECT_SOURCE_INVALID',
+  'URL_REDIRECT_SOURCE_PROTECTED',
+  'URL_REDIRECT_SOURCE_TAKEN',
+  'URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED',
+  'URL_REDIRECT_PATTERN_INVALID',
+  'URL_REDIRECT_TARGET_INVALID',
+  'URL_REDIRECT_TARGET_OFFSITE',
+  'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND',
+  'URL_REDIRECT_LOOP',
+  'URL_REDIRECT_CHAIN',
+  'URL_REDIRECT_SHADOWS_LIVE_PAGE',
+  'URL_REDIRECT_LIMIT_REACHED',
+  'URL_REDIRECT_LANGUAGE_NOT_SERVED',
+  'URL_REDIRECT_VERSION_CONFLICT',
+  'URL_REDIRECT_TEST_HOST_NOT_ALLOWED',
+  'URL_REDIRECT_TEST_LIMIT_REACHED',
+  'URL_REDIRECT_IMPORT_NOT_REVERTIBLE',
+] as const;
+export type UrlRedirectErrorCode = (typeof URL_REDIRECT_ERROR_CODES)[number];
+
+/** Warnings — reported by `validate` and dry runs, never refusals (`admin-api.md` §5). */
+export const URL_REDIRECT_WARNING_CODES = [
+  'OVERRIDES_ENTITY_REDIRECT',
+  'SHADOWED_BY_LIVE_PAGE',
+  'TARGET_UNAVAILABLE',
+  'PATTERN_TARGET_MAY_CHAIN',
+  'LAZY_RULE_OVER_LIVE_PAGE',
+  'TARGET_MOVED',
+] as const;
+export type UrlRedirectWarningCode = (typeof URL_REDIRECT_WARNING_CODES)[number];
+
+/** The derived health of a rule, read from the last compile (`data-model.md` §1). */
+export const URL_REDIRECT_HEALTH = [
+  'in_force',
+  'in_force_lazy',
+  'shadowed_by_live_page',
+  'shadows_live_page',
+  'lazy_only_when_not_found',
+  'target_moved',
+  'target_unavailable',
+  'target_missing',
+  'language_not_served',
+  'channel_inactive',
+  'dropped_loop',
+  'unsafe_target',
+  'disabled',
+  'not_compiled',
+] as const;
+export const urlRedirectHealthSchema = z.enum(URL_REDIRECT_HEALTH);
+
+/** Which tier the last compile put a rule in (research R-20). */
+export const urlRedirectTierSchema = z.enum(['public', 'lazy', 'none']);
+
+// ---------------------------------------------------------------------------
+// The admin API (`contracts/admin-api.md` §1)
+// ---------------------------------------------------------------------------
+
+export const urlRedirectTargetSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('path'),
+      path: z.string().min(1).max(URL_REDIRECT_TARGET_MAX),
+      keepRemainder: z.boolean().optional(),
+    })
+    .strict(),
+  z.object({ kind: z.literal('url'), url: z.string().min(1).max(URL_REDIRECT_TARGET_MAX) }).strict(),
+  z.object({ kind: z.literal('entity'), entityType: urlRedirectEntityTypeSchema, entityId: uuidSchema }).strict(),
+  z.object({ kind: z.literal('none') }).strict(),
+]);
+export type UrlRedirectTarget = z.infer<typeof urlRedirectTargetSchema>;
+
+const ruleInputShape = z
+  .object({
+    salesChannelId: uuidSchema.nullable(),
+    languageCode: z.string().min(1).max(16).nullable(),
+    matchType: urlRedirectMatchTypeSchema,
+    /** As typed; may include `?query` for `queryHandling: 'match'`. */
+    source: z.string().trim().min(1).max(URL_REDIRECT_SOURCE_MAX),
+    queryHandling: urlRedirectQueryHandlingSchema.default('ignore'),
+    applies: urlRedirectAppliesSchema.default('always'),
+    /** Omitted ⇒ 301 (FR-004). */
+    statusCode: urlRedirectStatusCodeSchema.default(301),
+    target: urlRedirectTargetSchema,
+    enabled: z.boolean().default(true),
+    note: z.string().max(URL_REDIRECT_NOTE_MAX).nullable().optional(),
+  })
+  .strict();
+
+/** The shape-only refusals of `admin-api.md` §5; everything that needs data is the validator's. */
+function refineRuleInput(value: z.infer<typeof ruleInputShape>, ctx: z.RefinementCtx): void {
+  if ((value.statusCode === 410) !== (value.target.kind === 'none')) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['target'],
+      message: 'A 410 rule has no target, and every other status needs one.',
+      params: { code: 'URL_REDIRECT_TARGET_INVALID' },
+    });
+  }
+  if (value.target.kind === 'path' && value.target.keepRemainder === true && value.matchType !== 'prefix') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['target', 'keepRemainder'],
+      message: 'Only a prefix rule keeps the rest of the address.',
+      params: { code: 'URL_REDIRECT_TARGET_INVALID' },
+    });
+  }
+  if (value.queryHandling === 'match' && value.matchType !== 'exact') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['queryHandling'],
+      message: 'Only an exact rule can require query parameters.',
+      params: { code: 'URL_REDIRECT_SOURCE_INVALID' },
+    });
+  }
+}
+
+export const urlRedirectRuleInputSchema = ruleInputShape.superRefine(refineRuleInput);
+export type UrlRedirectRuleInput = z.infer<typeof urlRedirectRuleInputSchema>;
+
+/** The options a save accepts beside the rule (`admin-api.md` §1). */
+const saveOptionsShape = {
+  /** Confirms an "always" rule over a live address (FR-016). */
+  confirmShadowing: z.boolean().optional(),
+  /** Re-points the upstream rule of a chain at the final target in the same save (FR-015). */
+  flattenChains: z.boolean().optional(),
+  /** Promotes a not-found log entry (research R-10). */
+  notFoundEntryId: uuidSchema.optional(),
+};
+
+export const urlRedirectCreateBodySchema = ruleInputShape.extend(saveOptionsShape).strict().superRefine(refineRuleInput);
+export type UrlRedirectCreateBody = z.infer<typeof urlRedirectCreateBodySchema>;
+
+export const urlRedirectUpdateBodySchema = ruleInputShape
+  .extend({ ...saveOptionsShape, expectedVersion: z.number().int().min(1) })
+  .strict()
+  .superRefine(refineRuleInput);
+export type UrlRedirectUpdateBody = z.infer<typeof urlRedirectUpdateBodySchema>;
+
+export const urlRedirectValidateBodySchema = ruleInputShape
+  .extend({ ...saveOptionsShape, id: uuidSchema.optional() })
+  .strict()
+  .superRefine(refineRuleInput);
+export type UrlRedirectValidateBody = z.infer<typeof urlRedirectValidateBodySchema>;
+
+export const urlRedirectBulkBodySchema = z
+  .object({
+    ids: z.array(uuidSchema).min(1).max(1000),
+    action: z.enum(['enable', 'disable', 'delete']),
+  })
+  .strict();
+export type UrlRedirectBulkBody = z.infer<typeof urlRedirectBulkBodySchema>;
+
+/** One refusal or warning: its code and the details its sentence names. */
+export const urlRedirectIssueSchema = z.object({
+  code: z.string(),
+  details: z.record(z.string(), z.unknown()).optional(),
+});
+export type UrlRedirectIssue = z.infer<typeof urlRedirectIssueSchema>;
+
+/** The target a rule resolves to, per language, from the last compile (or the validator). */
+export const urlRedirectResolvedTargetSchema = z.object({
+  languageCode: z.string().nullable(),
+  location: z.string().nullable(),
+});
+
+export const urlRedirectValidateResponseSchema = z.object({
+  refusals: z.array(urlRedirectIssueSchema),
+  warnings: z.array(urlRedirectIssueSchema),
+  normalizedSource: z.string().nullable(),
+  resolvedTarget: z.array(urlRedirectResolvedTargetSchema),
+});
+export type UrlRedirectValidateResponse = z.infer<typeof urlRedirectValidateResponseSchema>;
+
+/** A rule as the admin API answers it (`urlRedirectRuleSchema`). */
+export const urlRedirectRuleSchema = z.object({
+  id: uuidSchema,
+  salesChannelId: uuidSchema.nullable(),
+  languageCode: z.string().nullable(),
+  matchType: urlRedirectMatchTypeSchema,
+  source: z.string(),
+  sourceDisplay: z.string(),
+  queryHandling: urlRedirectQueryHandlingSchema,
+  applies: urlRedirectAppliesSchema,
+  statusCode: urlRedirectStatusCodeSchema,
+  target: urlRedirectTargetSchema,
+  enabled: z.boolean(),
+  note: z.string().nullable(),
+  origin: urlRedirectOriginSchema,
+  tier: urlRedirectTierSchema,
+  importId: uuidSchema.nullable(),
+  hitCount: z.number().int().min(0),
+  lastHitAt: z.string().nullable(),
+  version: z.number().int().min(1),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  health: urlRedirectHealthSchema,
+  /** Present only when the caller may see the entity (`admin-api.md` §5, restricted administrators). */
+  targetLabel: z.string().optional(),
+  /** `GET /rules/:id` only. */
+  resolvedTarget: z.array(urlRedirectResolvedTargetSchema).optional(),
+});
+export type UrlRedirectRule = z.infer<typeof urlRedirectRuleSchema>;
+
+const booleanQuery = z.enum(['true', 'false']).transform((v) => v === 'true');
+
+export const urlRedirectListQuerySchema = z
+  .object({
+    channelId: z.union([uuidSchema, z.literal('all')]).optional(),
+    languageCode: z.string().min(1).max(16).optional(),
+    matchType: urlRedirectMatchTypeSchema.optional(),
+    origin: z.enum([...URL_REDIRECT_ORIGINS, 'product', 'blog']).optional(),
+    statusCode: z.coerce.number().pipe(urlRedirectStatusCodeSchema).optional(),
+    enabled: booleanQuery.optional(),
+    health: urlRedirectHealthSchema.optional(),
+    q: z.string().min(1).max(200).optional(),
+    targetEntityType: urlRedirectEntityTypeSchema.optional(),
+    targetEntityId: uuidSchema.optional(),
+    sort: z.enum(['source', 'hits', 'lastHitAt', 'createdAt']).default('createdAt'),
+    order: z.enum(['asc', 'desc']).default('desc'),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    cursor: z.string().max(512).optional(),
+  })
+  .strict();
+export type UrlRedirectListQuery = z.infer<typeof urlRedirectListQuerySchema>;
+
+export const urlRedirectListResponseSchema = z.object({
+  data: z.array(urlRedirectRuleSchema),
+  nextCursor: z.string().nullable(),
+});
+
+export const urlRedirectCheckUrlBodySchema = z
+  .object({
+    channelId: uuidSchema,
+    url: z.string().min(1).max(4096),
+  })
+  .strict();
+export type UrlRedirectCheckUrlBody = z.infer<typeof urlRedirectCheckUrlBodySchema>;
+
+export const urlRedirectCheckUrlResponseSchema = z.object({
+  /** The rule that answers the address on the channel, or `null`. */
+  rule: urlRedirectRuleSchema.nullable(),
+  decision: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('redirect'), status: z.number().int(), location: z.string() }),
+      z.object({ kind: z.literal('gone') }),
+      z.object({ kind: z.literal('entity'), status: z.number().int(), entityType: z.string(), entityId: z.string() }),
+    ])
+    .nullable(),
+  /** A product or blog former key the address matches (read-only, kept by its owner). */
+  formerKey: z.object({ entityType: z.string(), entityId: z.string() }).nullable(),
+  /** Whether the address is a live page on the channel. */
+  live: z.boolean(),
+});
+export type UrlRedirectCheckUrlResponse = z.infer<typeof urlRedirectCheckUrlResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// The CSV row (`contracts/csv-format.md`)
+// ---------------------------------------------------------------------------
+
+const csvBoolean = z.enum(['true', 'false']);
+
+export const urlRedirectCsvRowSchema = z
+  .object({
+    action: z.enum(['upsert', 'delete']).default('upsert'),
+    channel: z.string().max(64).default(''),
+    language: z.string().max(16).default(''),
+    match: urlRedirectMatchTypeSchema.default('exact'),
+    source: z.string().min(1).max(URL_REDIRECT_SOURCE_MAX),
+    query: urlRedirectQueryHandlingSchema.default('ignore'),
+    applies: urlRedirectAppliesSchema.default('always'),
+    status: z.enum(['301', '302', '307', '308', '410']).default('301'),
+    target_type: z.string().max(32).optional(),
+    target: z.string().max(URL_REDIRECT_TARGET_MAX).optional(),
+    keep_remainder: csvBoolean.default('false'),
+    enabled: csvBoolean.default('true'),
+    note: z.string().max(URL_REDIRECT_NOTE_MAX).default(''),
+    /** Export only; ignored on import. */
+    origin: z.enum([...URL_REDIRECT_ORIGINS, 'product', 'blog']).optional(),
+    /** Export only; ignored on import. */
+    id: z.string().optional(),
+  })
+  .strict()
+  .superRefine((row, ctx) => {
+    if (row.status === '410' || row.action === 'delete') return;
+    if (!row.target_type || !row.target) {
+      ctx.addIssue({ code: 'custom', path: ['target'], message: 'A target is required unless the status is 410.' });
+    }
+  });
+export type UrlRedirectCsvRow = z.infer<typeof urlRedirectCsvRowSchema>;
+
+export interface UrlRedirectExportFilter {
+  readonly channelId?: string | 'all';
+  readonly languageCode?: string;
+  readonly origin?: (typeof URL_REDIRECT_ORIGINS)[number] | 'product' | 'blog';
+  readonly enabled?: boolean;
+}
+
+export interface UrlRedirectImportReportRow {
+  readonly line: number;
+  readonly outcome: 'created' | 'updated' | 'unchanged' | 'deleted' | 'refused' | 'skipped_read_only';
+  readonly code?: string;
+  readonly details?: Readonly<Record<string, unknown>>;
+  readonly warnings?: readonly string[];
+}
+
+export interface UrlRedirectImportReport {
+  readonly created: number;
+  readonly updated: number;
+  readonly unchanged: number;
+  readonly deleted: number;
+  readonly skipped: number;
+  readonly refused: number;
+  readonly rows: readonly UrlRedirectImportReportRow[];
+  readonly truncated?: number;
+  readonly importId?: string;
+}
+
+// ---------------------------------------------------------------------------
+// The compiled map and the lazy resolve endpoint (`contracts/storefront-map.md` §2, §7)
+// ---------------------------------------------------------------------------
+
+const indexArray = z.array(z.number().int().min(0));
+
+const mapShape = {
+  formatVersion: z.literal(1),
+  channelId: z.string(),
+  revision: z.number().int().min(0),
+  caseSensitive: z.boolean(),
+  notFoundLog: z.boolean(),
+  allowedHosts: z.array(z.string()),
+  languages: z.array(z.string()),
+  targets: z.array(z.string()),
+  rules: z
+    .object({
+      id: z.array(z.string()),
+      status: z.array(z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308), z.literal(410)])),
+      target: z.array(z.number().int().min(-1)),
+      language: z.array(z.string().nullable()),
+      query: z.array(z.union([z.literal(0), z.literal(1), z.literal(2)])),
+      keepRemainder: z.array(z.boolean()),
+    })
+    .strict(),
+  exact: z.record(z.string(), indexArray),
+  queryConditions: z.record(z.string(), z.array(z.tuple([z.string(), z.string()]))),
+  prefixes: z.record(z.string(), indexArray),
+  patterns: z.record(z.string(), indexArray),
+  patternSources: z.record(z.string(), z.string()),
+};
+
+/**
+ * The public map — what `GET /api/v1/storefront/url-redirects/map` answers. **Refuses
+ * `entityTargets`**: the lazy set never reaches the public payload (ruling OQ-6 as amended).
+ */
+export const compiledRedirectMapSchema = z.object(mapShape).strict();
+
+/** The backend-only lazy set: the same shape, with the entities it asks owners about. */
+export const lazyRedirectSetSchema = z
+  .object({
+    ...mapShape,
+    entityTargets: z
+      .record(z.string(), z.object({ entityType: urlRedirectEntityTypeSchema, entityId: z.string() }).strict())
+      .optional(),
+  })
+  .strict();
+
+export const urlRedirectResolveRequestSchema = z
+  .object({
+    path: z.string().min(1).max(2048),
+    search: z.string().max(1024),
+    language: z
+      .object({
+        code: z.string().min(1).max(16),
+        logicalPath: z.string().min(1).max(2048),
+        prefix: z.string().max(64),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+export type UrlRedirectResolveRequest = z.infer<typeof urlRedirectResolveRequestSchema>;
+/** The resolve endpoint's body bound, in bytes. */
+export const URL_REDIRECT_RESOLVE_BODY_LIMIT = 4096;
+
+/** One answer for every negative case — `none` (FR-022b). */
+export const urlRedirectResolveAnswerSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('redirect'),
+      status: z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308)]),
+      location: z.string(),
+    })
+    .strict(),
+  z.object({ kind: z.literal('gone') }).strict(),
+  z.object({ kind: z.literal('none') }).strict(),
+]);
+export type UrlRedirectResolveAnswer = z.infer<typeof urlRedirectResolveAnswerSchema>;
+
+// ---------------------------------------------------------------------------
+// Events (`contracts/events-and-ports.md` §1) — internal, not offered to webhooks
+// ---------------------------------------------------------------------------
+
+export const URL_REDIRECTS_RULES_CHANGED_EVENT = 'url_redirects.rules.changed.v1';
+export const URL_REDIRECTS_MAP_COMPILED_EVENT = 'url_redirects.map.compiled.v1';
+
+const eventEnvelope = { eventId: z.string().min(1), occurredAt: z.string().min(1) };
+
+/** Every committed rule Command; `null` ⇒ an all-channels rule changed. */
+export const urlRedirectRulesChangedEventSchema = z
+  .object({ ...eventEnvelope, salesChannelIds: z.array(uuidSchema).nullable() })
+  .strict();
+export type UrlRedirectRulesChangedEvent = z.infer<typeof urlRedirectRulesChangedEventSchema>;
+
+/** A compile changed either tier. No revision: the event must not say which tier moved. */
+export const urlRedirectMapCompiledEventSchema = z.object({ ...eventEnvelope, salesChannelId: uuidSchema }).strict();
+export type UrlRedirectMapCompiledEvent = z.infer<typeof urlRedirectMapCompiledEventSchema>;
+
+// ---------------------------------------------------------------------------
+// The address-source registry (research R-19)
+// ---------------------------------------------------------------------------
+
+/** What a (language, logical path) pair is on a channel: a live address, or a former key its owner keeps. */
+export type AddressClass = 'live' | 'former';
+
+/** One current address of a tracked entity (research R-8). */
+export interface TrackedAddress {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly salesChannelId: string;
+  readonly languageCode: string;
+  /** Without the language prefix. */
+  readonly logicalPath: string;
+}
+
+/** A former key an owner keeps (products, blog), for the read-only list and the export. */
+export interface FormerAddress {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly salesChannelId: string | null;
+  readonly languageCode: string | null;
+  readonly logicalPath: string;
+}
+
+export interface FormerAddressPage {
+  readonly items: readonly FormerAddress[];
+  readonly next: string | null;
+}
+
+/** The storefront visitor a lazy resolve runs for; the owner applies its own audience rules. */
+export interface StorefrontVisitorContext {
+  readonly salesChannelId: string;
+  readonly customerAccountId: string | null;
+  readonly organizationId: string | null;
+}
+
+/** The administrator a key resolution or a label is asked for; the owner applies its visibility rules. */
+export interface AdminViewerContext {
+  readonly adminUserId: string | null;
+}
+
+/** An entity's addresses on a channel, per language, and whether anonymous visitors may see it. */
+export interface CompiledEntityAddresses {
+  readonly visibility: 'public' | 'restricted';
+  /** language code → logical path. */
+  readonly paths: ReadonlyMap<string, string>;
+}
+
+/**
+ * One entity type's addresses, contributed to `urlAddressSourceRegistry` by the module that owns
+ * the entity (research R-19). A contribution descriptor, not a port: the two tracking methods are
+ * optional, and a source that declares `tracksMoves` must implement both
+ * ({@link parseUrlAddressSource}).
+ */
+export interface UrlAddressSource {
+  readonly entityType: string;
+  /** Events after which the map must recompile and the named entities be reconciled. */
+  readonly changeEvents: readonly string[];
+  /** `true` ⇒ `url_redirects` records automatic redirects for this type (research R-8). */
+  readonly tracksMoves: boolean;
+  /** Per id, its addresses and visibility on the channel; an id not on the channel is absent. */
+  compileAddresses(channelId: string, ids: readonly string[]): Promise<ReadonlyMap<string, CompiledEntityAddresses>>;
+  /** For the lazy resolve: the address if **this request's visitor** may see the entity, else `null`. */
+  visibleAddress(request: StorefrontVisitorContext, id: string, languageCode: string): Promise<string | null>;
+  /** Which of these pairs are a live address on the channel, or a former key kept by the owner. Key: `languageCode + '\n' + logicalPath`. */
+  classifyPaths(
+    channelId: string,
+    items: readonly { readonly languageCode: string; readonly logicalPath: string }[],
+  ): Promise<ReadonlyMap<string, AddressClass>>;
+  /** Entity ids from business keys, within the calling administrator's visibility. */
+  resolveKeys(keys: readonly string[], viewer: AdminViewerContext): Promise<ReadonlyMap<string, string>>;
+  /** Which of these ids the calling administrator may see. */
+  visibleToAdmin(ids: readonly string[], viewer: AdminViewerContext): Promise<ReadonlySet<string>>;
+  /** Which of these ids no longer exist. */
+  missing(ids: readonly string[]): Promise<ReadonlySet<string>>;
+  /** Former keys the owner keeps (products, blog); empty for others. */
+  formerAddresses(channelId: string | null, cursor: string | null, limit: number): Promise<FormerAddressPage>;
+  /** `tracksMoves` only: current addresses of these ids, plus — with `includeDependents` — their dependents'. */
+  addressesOf?(ids: readonly string[], options: { readonly includeDependents: boolean }): Promise<readonly TrackedAddress[]>;
+  /** `tracksMoves` only: every current address on the channel, paged. */
+  listAddresses?(channelId: string, cursor: string | null, limit: number): Promise<{ readonly items: readonly TrackedAddress[]; readonly next: string | null }>;
+}
+
+/** The key `classifyPaths` answers under. */
+export function addressClassKey(languageCode: string, logicalPath: string): string {
+  return `${languageCode}\n${logicalPath}`;
+}
+
+const isFunction = (value: unknown): boolean => typeof value === 'function';
+
+/**
+ * Checks a contributed source's shape and returns it; throws with what is missing. The registry
+ * refuses a `tracksMoves` source without `addressesOf` and `listAddresses`.
+ */
+export function parseUrlAddressSource<T extends UrlAddressSource>(source: T): T {
+  const problems: string[] = [];
+  if (!urlRedirectEntityTypeSchema.safeParse(source.entityType).success) problems.push(`entityType "${String(source.entityType)}"`);
+  if (!Array.isArray(source.changeEvents)) problems.push('changeEvents');
+  for (const method of ['compileAddresses', 'visibleAddress', 'classifyPaths', 'resolveKeys', 'visibleToAdmin', 'missing', 'formerAddresses'] as const) {
+    if (!isFunction(source[method])) problems.push(method);
+  }
+  if (source.tracksMoves) {
+    if (!isFunction(source.addressesOf)) problems.push('addressesOf (required with tracksMoves)');
+    if (!isFunction(source.listAddresses)) problems.push('listAddresses (required with tracksMoves)');
+  }
+  if (problems.length > 0) {
+    throw new Error(`URL address source "${String(source.entityType)}" is incomplete: ${problems.join(', ')}.`);
+  }
+  return source;
+}
+
+/**
+ * Container name: `urlAddressSourceRegistry`. Owner: `url_redirects`.
+ *
+ * A contribution registry: `catalog`, `cms`, `blog` and later modules push a source from a
+ * contribution-only boot hook and declare `contributes-to`. It enumerates only sources whose
+ * contributing module is effectively present; an absent owner's type is **unknown**, never
+ * **missing** (research R-8).
+ */
+export interface UrlAddressSourceRegistryPort {
+  register(source: UrlAddressSource, contributorModuleId: string): void;
+}
+
+// ---------------------------------------------------------------------------
+// Ports published by `url_redirects` (`contracts/events-and-ports.md` §2)
+// ---------------------------------------------------------------------------
+
+/** A sitemap address the backend sitemap asks about (research R-11). */
+export interface SitemapCandidate {
+  readonly languageCode: string | null;
+  readonly logicalPath: string;
+  readonly rawPath: string;
+}
+
+/**
+ * Container name: `urlRedirectMapPort`. Owner: `url_redirects`.
+ *
+ * A capability read port: the channel's public map, and the sitemap's question about it.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError` (503). `seo` resolves it per
+ * use only after `effectiveState.isPresent('url_redirects')` (degrades-without), never in a `catch`.
+ */
+export interface UrlRedirectMapPort {
+  /** The channel's public map, as the storefront receives it, or an empty map. */
+  compiledFor(salesChannelId: string): Promise<CompiledRedirectMap>;
+  /**
+   * For the backend sitemap only: whether each address would be redirected by a **public** rule in
+   * force on the channel. Lazy rules are not considered (ruling R2). Booleans only.
+   */
+  redirectSources(salesChannelId: string, items: readonly SitemapCandidate[]): Promise<boolean[]>;
+}
+
+/**
+ * Container name: `urlRedirectRuleReadPort`. Owner: `url_redirects`.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError` (503); `import_export` withdraws
+ * the entity first.
+ */
+export interface UrlRedirectRuleReadPort {
+  /** Rows the caller may see; a rule whose entity target is hidden from the caller is omitted and counted. */
+  exportRows(
+    filter: UrlRedirectExportFilter,
+    cursor: string | null,
+    limit: number,
+  ): Promise<{ rows: UrlRedirectCsvRow[]; omittedNotVisible: number; next: string | null }>;
+}
+
+/**
+ * Container name: `urlRedirectRuleCommandPort`. Owner: `url_redirects`.
+ *
+ * The rule aggregate's write port (composition item 2a): one audited Command per call
+ * (`url_redirect.import`) with the ambient actor, no permission checked (the import/export
+ * centre's route gate is `url_redirects:write`), called after the caller's own commit.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError` (503); `import_export`
+ * withdraws the entity first, so the call is not reached.
+ */
+export interface UrlRedirectRuleCommandPort {
+  /** Refusals per row are in the report, not thrown. Business keys resolve within the caller's visibility. */
+  importRules(
+    rows: readonly UrlRedirectCsvRow[],
+    options: AggregateCommandOptions & { readonly dryRun: boolean; readonly flattenChains: boolean; readonly fileName: string },
+  ): Promise<UrlRedirectImportReport>;
+}
+
+/** Re-exported for the ports' consumers. */
+export type { CompiledRedirectMap, QueryPair };
