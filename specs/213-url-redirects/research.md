@@ -1375,6 +1375,17 @@ Decisions taken while implementing, where the plan left a choice open:
 - **Undo.** The rule Commands return `RevertRecord`s and the module exports `ruleRevertHandlers`;
   no undo route is added in PR-1, and the Commands are not marked `reversible` (R-15 amendment,
   ruling Q3).
+- **`lockNaturalKeys(em, keys)`** (`services/natural-key.ts`) ships in PR-1, ahead of T125, because
+  under OD-2 the unique index cannot see two case variants racing on a case-insensitive channel. It
+  is R-22 §3 step 1's helper: one `pg_advisory_xact_lock` per distinct folded natural key, in
+  ascending order of the lock key — the first 8 bytes, as a signed bigint, of
+  `sha256('url_redirects:nk' ‖ '\n' ‖ folded key)`, where the folded key is joined exactly as
+  `naturalKeyHash` joins the natural key (channel or `*`, language or `''`, match type, folded
+  source, query key, newline-separated). Create and update (the new key and the one it leaves),
+  the rules a flattening rewrites and bulk enable take it inside the Command's transaction, before
+  the `url_redirects:rules` lock and the case-variant re-check on that transaction. PR-10's undo
+  and the import call the same helper; `backend/test/integration/url_redirects/concurrent-case-variants.test.ts`
+  races `/Race` against `/race` in both orders.
 - **Shape refusals** carrying a module code (regex source, pattern, target) answer `422` with that
   code rather than the generic `400 VALIDATION_FAILED`. An unknown sales channel answers
   `422 UNKNOWN_SALES_CHANNEL`.
