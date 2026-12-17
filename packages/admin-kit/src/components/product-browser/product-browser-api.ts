@@ -241,4 +241,3 @@ export function attributeFilterRefusal(error: unknown): AttributeFilterRefusal |
   const key = keyOf();
   return key === null ? null : { kind: 'invalidValue', key };
 }
-
