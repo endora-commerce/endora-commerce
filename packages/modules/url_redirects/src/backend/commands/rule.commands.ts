@@ -374,6 +374,8 @@ export const ruleRevertHandlers: RevertHandlers = {
     return current['version'] !== null && restorableEqual(current, before);
   },
   async restore(em, rec) {
+    // command-coverage-ignore: called only by `applyUndo` on the transactional em of the undo
+    // Command that drives it; that Command writes the audit entry for the restore.
     const before = rec.before['row'] as Record<string, unknown> | null;
     const row = await em.findOne(UrlRedirectRule, { id: rec.recordId });
     if (before === null) {

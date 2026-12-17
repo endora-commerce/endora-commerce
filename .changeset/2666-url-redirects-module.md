@@ -15,8 +15,7 @@ module's settings. A source that looks like a regular expression is refused with
 `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`; patterns use `*` and a trailing `**`.
 
 `@endora-commerce/contracts` adds `url-redirects.ts` (the admin API, CSV row, compiled map and lazy
-resolve schemas, the `UrlRedirectMapPort`, `UrlRedirectRuleReadPort` and `UrlRedirectRuleCommandPort`
-ports, the `url_redirects.rules.changed.v1` and `url_redirects.map.compiled.v1` events and the
+resolve schemas, the `url_redirects.rules.changed.v1` and `url_redirects.map.compiled.v1` events and the
 `UrlAddressSource` contribution shape), the pure matcher `@endora-commerce/contracts/url-redirect-matcher`
 (`matchRedirect`, `normalizeRequestPath`, `normalizeSource`, `validateTarget`, `trailingSlashRedirect`,
 `notFoundPathAdmissible`, `looksLikeRegex`, `looksLikeSecretSegment`), the `URL_REDIRECT_*` error

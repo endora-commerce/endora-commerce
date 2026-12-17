@@ -1117,8 +1117,16 @@ Decisions taken while implementing, where the plan left a choice open:
 - **Shape refusals** carrying a module code (regex source, pattern, target) answer `422` with that
   code rather than the generic `400 VALIDATION_FAILED`. An unknown sales channel answers
   `422 UNKNOWN_SALES_CHANNEL`.
-- **Ports.** PR-1 provides no port; the map, read and command ports arrive with the phases that
-  consume them. The storefront off-state probes (map, resolve, telemetry) arrive with those routes.
+- **Ports.** PR-1 provides no port, and so publishes no port interface either: `check:port-shape`
+  refuses a `Container name:` that nothing registers. `UrlRedirectMapPort` is added to
+  `contracts/url-redirects.ts` with T039, the read and command ports with T079. The storefront off-state probes (map, resolve, telemetry) arrive with
+  those routes.
+- **Error codes withdrawn until raised.** `URL_REDIRECT_TEST_HOST_NOT_ALLOWED`,
+  `URL_REDIRECT_TEST_LIMIT_REACHED` and `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` are not declared in
+  PR-1 — `check:error-translations` refuses a declared code nothing raises. They return, with their
+  `errors.*` sentences and routing-ledger entries, in the tester and import phases.
+- **Setting descriptions** were shortened to the 120-character `check:text-budget`; the longer
+  explanations live on the module's documentation page.
 - **Bundle keyword allowlist.** `'301'` is allowlisted in
   `backend/test/unit/_i18n/registered-bundles-shape.test.ts` because the palette keywords name the
   status; drop it if Phase 7's copy stops doing so.

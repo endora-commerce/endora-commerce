@@ -218,7 +218,7 @@ describe('RuleValidator — the target (213 T016)', () => {
     ] as const) {
       expect((await validator().validate(rule({ target }))).refusals).toEqual([]);
     }
-    const idn = await validator({ allowedExternalHosts: 'żółw.example' }).validate(rule({ target: { kind: 'url', url: 'https://żółw.example/a' } }));
+    const idn = await validator({ allowedExternalHosts: '\u017C\u00F3\u0142w.example' }).validate(rule({ target: { kind: 'url', url: 'https://\u017C\u00F3\u0142w.example/a' } }));
     expect(idn.refusals).toEqual([]);
     expect(idn.normalized?.targetUrl).toBe('https://xn--w-uga1v8h.example/a');
     const capture = await validator().validate(rule({ matchType: 'pattern', source: '/shop/*/*.html', target: { kind: 'path', path: '/p/$2' } }));

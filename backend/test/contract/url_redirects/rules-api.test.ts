@@ -128,7 +128,7 @@ describe('url_redirects rules API (213 T019)', () => {
       ['POST', `${BASE}/rules/validate`],
       ['POST', `${BASE}/rules/check-url`],
     ] as const) {
-      const res = await h.app.inject({ method, url, payload: method === 'GET' ? undefined : { junk: true } });
+      const res = await h.app.inject(method === 'GET' ? { method, url } : { method, url, payload: { junk: true } });
       expect(res.statusCode, `${method} ${url}`).toBe(401);
     }
   });

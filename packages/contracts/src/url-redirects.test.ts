@@ -194,9 +194,12 @@ describe('UrlAddressSource (research R-19)', () => {
 });
 
 describe('error codes', () => {
-  it('lists the codes of admin-api.md §5', () => {
+  // The tester and import codes join with the phases that raise them: `check:error-translations`
+  // refuses a declared code nothing raises.
+  it('lists the rule codes of admin-api.md §5', () => {
     expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED');
     expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_RULE_NOT_FOUND');
-    expect(URL_REDIRECT_ERROR_CODES).toHaveLength(18);
+    expect(URL_REDIRECT_ERROR_CODES).not.toContain('URL_REDIRECT_TEST_HOST_NOT_ALLOWED');
+    expect(URL_REDIRECT_ERROR_CODES).toHaveLength(15);
   });
 });

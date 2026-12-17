@@ -1735,12 +1735,6 @@ export const ERROR_CODES = {
   URL_REDIRECT_LANGUAGE_NOT_SERVED: 'URL_REDIRECT_LANGUAGE_NOT_SERVED',
   /** 409 — the rule changed since the caller read it (`expectedVersion`). */
   URL_REDIRECT_VERSION_CONFLICT: 'URL_REDIRECT_VERSION_CONFLICT',
-  /** 422 — the tester's base address is neither the channel's own storefront origin nor an allowed host. */
-  URL_REDIRECT_TEST_HOST_NOT_ALLOWED: 'URL_REDIRECT_TEST_HOST_NOT_ALLOWED',
-  /** 429 — a live test run is already running for this administrator, two are running, or the list is too long. */
-  URL_REDIRECT_TEST_LIMIT_REACHED: 'URL_REDIRECT_TEST_LIMIT_REACHED',
-  /** 409 — the import was already undone, or its pre-state has been purged. */
-  URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 'URL_REDIRECT_IMPORT_NOT_REVERTIBLE',
 
   // Forms (`specs/170-forms-module/`, research R-25) — the spellings of
   // `FORMS_ERROR_CODES`. Each is declared by the `forms` module's manifest and

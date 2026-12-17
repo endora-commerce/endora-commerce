@@ -108,7 +108,7 @@ describe('validateTarget (research R-6)', () => {
 });
 
 describe('matcher properties', () => {
-  const paths = ['/', '/a', '/A/b/', '//a//b', '/%61/b', '/żółw/', '/x/%C4%B0', '/a b/c', '/a\\b'];
+  const paths = ['/', '/a', '/A/b/', '//a//b', '/%61/b', '/\u017C\u00F3\u0142w/', '/x/%C4%B0', '/a b/c', '/a\\b'];
 
   it('normalisation is idempotent', () => {
     for (const caseSensitive of [false, true]) {

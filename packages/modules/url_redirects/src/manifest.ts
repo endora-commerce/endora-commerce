@@ -36,7 +36,7 @@ export const manifest = defineModuleManifest({
         code: 'url_redirects.enabled',
         name: 'URL redirects enabled',
         description:
-          'While off, the storefront applies no redirect rule, logs no address that was not found and no automatic redirect is created. Nothing is deleted.',
+          'While off, no redirect rule applies, no missing address is logged and no automatic redirect is made. Nothing is deleted.',
         groupCode: 'url_redirects',
         valueType: 'boolean',
         defaultValue: true,
@@ -45,7 +45,7 @@ export const manifest = defineModuleManifest({
         code: 'url_redirects.case_sensitive',
         name: 'Case-sensitive addresses',
         description:
-          'When on, a rule matches only an address spelled with the same capital and small letters. Off by default, because old shops and search engines mix both.',
+          'When on, a rule matches only an address with the same capital and small letters. Old shops and search engines mix both.',
         groupCode: 'url_redirects',
         valueType: 'boolean',
         defaultValue: false,
@@ -65,7 +65,7 @@ export const manifest = defineModuleManifest({
         code: 'url_redirects.allowed_external_hosts',
         name: 'Allowed external hosts',
         description:
-          'Hosts outside your sales channels that a redirect may send visitors to, one per line (for example partner.example.com). No wildcards and no IP addresses.',
+          'Hosts outside your sales channels a redirect may send visitors to, one per line. No wildcards and no IP addresses.',
         groupCode: 'url_redirects',
         valueType: 'string',
         multiline: true,
@@ -75,7 +75,7 @@ export const manifest = defineModuleManifest({
         code: 'url_redirects.not_found_log_enabled',
         name: 'Log addresses that were not found',
         description:
-          'Records the storefront addresses that answered "not found", with how often and when they were requested. No visitor data is stored.',
+          'Records storefront addresses that answered "not found", with how often and when. No visitor data is stored.',
         groupCode: 'url_redirects',
         valueType: 'boolean',
         defaultValue: true,
@@ -93,7 +93,7 @@ export const manifest = defineModuleManifest({
         code: 'url_redirects.tester_allowed_hosts',
         name: 'Tester allowed hosts',
         description:
-          'Other storefront hosts the redirect tester may call, one per line. The sales channel\'s own storefront address is always allowed.',
+          'Other storefront hosts the redirect tester may call, one per line. The channel\'s own storefront is always allowed.',
         groupCode: 'url_redirects',
         valueType: 'string',
         multiline: true,
@@ -103,7 +103,7 @@ export const manifest = defineModuleManifest({
         code: 'url_redirects.tester_basic_auth',
         name: 'Tester basic credentials',
         description:
-          'user:password the redirect tester sends to a storefront protected by basic authentication, and only to the address the test starts from.',
+          'user:password the tester sends to a storefront behind basic authentication, only to the address the test starts from.',
         groupCode: 'url_redirects',
         valueType: 'secret',
         defaultValue: '',
@@ -127,9 +127,6 @@ export const manifest = defineModuleManifest({
     { code: 'URL_REDIRECT_LIMIT_REACHED' },
     { code: 'URL_REDIRECT_LANGUAGE_NOT_SERVED' },
     { code: 'URL_REDIRECT_VERSION_CONFLICT' },
-    { code: 'URL_REDIRECT_TEST_HOST_NOT_ALLOWED' },
-    { code: 'URL_REDIRECT_TEST_LIMIT_REACHED' },
-    { code: 'URL_REDIRECT_IMPORT_NOT_REVERTIBLE' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { AggregateCommandOptions } from './aggregate-ports.js';
 import { uuidSchema } from './common.js';
 import type { CompiledRedirectMap, QueryPair } from './url-redirect-matcher.js';
 
@@ -64,9 +63,6 @@ export const URL_REDIRECT_ERROR_CODES = [
   'URL_REDIRECT_LIMIT_REACHED',
   'URL_REDIRECT_LANGUAGE_NOT_SERVED',
   'URL_REDIRECT_VERSION_CONFLICT',
-  'URL_REDIRECT_TEST_HOST_NOT_ALLOWED',
-  'URL_REDIRECT_TEST_LIMIT_REACHED',
-  'URL_REDIRECT_IMPORT_NOT_REVERTIBLE',
 ] as const;
 export type UrlRedirectErrorCode = (typeof URL_REDIRECT_ERROR_CODES)[number];
 
@@ -602,56 +598,9 @@ export interface SitemapCandidate {
   readonly rawPath: string;
 }
 
-/**
- * Container name: `urlRedirectMapPort`. Owner: `url_redirects`.
- *
- * A capability read port: the channel's public map, and the sitemap's question about it.
- *
- * **Owner off:** resolving this port throws `ModuleDisabledError` (503). `seo` resolves it per
- * use only after `effectiveState.isPresent('url_redirects')` (degrades-without), never in a `catch`.
- */
-export interface UrlRedirectMapPort {
-  /** The channel's public map, as the storefront receives it, or an empty map. */
-  compiledFor(salesChannelId: string): Promise<CompiledRedirectMap>;
-  /**
-   * For the backend sitemap only: whether each address would be redirected by a **public** rule in
-   * force on the channel. Lazy rules are not considered (ruling R2). Booleans only.
-   */
-  redirectSources(salesChannelId: string, items: readonly SitemapCandidate[]): Promise<boolean[]>;
-}
+// The interfaces of `urlRedirectMapPort`, `urlRedirectRuleReadPort` and
+// `urlRedirectRuleCommandPort` are published with the registrations that provide them (tasks T039
+// and T079): `check:port-shape` refuses a documented container name nothing registers.
 
-/**
- * Container name: `urlRedirectRuleReadPort`. Owner: `url_redirects`.
- *
- * **Owner off:** resolving this port throws `ModuleDisabledError` (503); `import_export` withdraws
- * the entity first.
- */
-export interface UrlRedirectRuleReadPort {
-  /** Rows the caller may see; a rule whose entity target is hidden from the caller is omitted and counted. */
-  exportRows(
-    filter: UrlRedirectExportFilter,
-    cursor: string | null,
-    limit: number,
-  ): Promise<{ rows: UrlRedirectCsvRow[]; omittedNotVisible: number; next: string | null }>;
-}
-
-/**
- * Container name: `urlRedirectRuleCommandPort`. Owner: `url_redirects`.
- *
- * The rule aggregate's write port (composition item 2a): one audited Command per call
- * (`url_redirect.import`) with the ambient actor, no permission checked (the import/export
- * centre's route gate is `url_redirects:write`), called after the caller's own commit.
- *
- * **Owner off:** resolving this port throws `ModuleDisabledError` (503); `import_export`
- * withdraws the entity first, so the call is not reached.
- */
-export interface UrlRedirectRuleCommandPort {
-  /** Refusals per row are in the report, not thrown. Business keys resolve within the caller's visibility. */
-  importRules(
-    rows: readonly UrlRedirectCsvRow[],
-    options: AggregateCommandOptions & { readonly dryRun: boolean; readonly flattenChains: boolean; readonly fileName: string },
-  ): Promise<UrlRedirectImportReport>;
-}
-
-/** Re-exported for the ports' consumers. */
+/** Re-exported for the map's consumers. */
 export type { CompiledRedirectMap, QueryPair };

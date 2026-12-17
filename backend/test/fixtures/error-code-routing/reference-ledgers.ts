@@ -2927,29 +2927,6 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
       'rule changed since the caller read it (`expectedVersion`).',
   },
-  URL_REDIRECT_TEST_HOST_NOT_ALLOWED: {
-    to: 'url_redirects',
-    reason:
-      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
-      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
-      'tester\'s base address is neither the channel\'s own storefront origin nor an allowed ' +
-      'host.',
-  },
-  URL_REDIRECT_TEST_LIMIT_REACHED: {
-    to: 'url_redirects',
-    reason:
-      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
-      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: a ' +
-      'live test run is already running for this administrator, two are running, or the list is ' +
-      'too long.',
-  },
-  URL_REDIRECT_IMPORT_NOT_REVERTIBLE: {
-    to: 'url_redirects',
-    reason:
-      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
-      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
-      'import was already undone, or its pre-state has been purged.',
-  },
   FORM_NOT_FOUND: {
     to: 'forms',
     reason:
