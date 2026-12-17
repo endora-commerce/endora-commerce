@@ -540,6 +540,34 @@ describe('attribute filter bar (spec 208, FR-011)', () => {
     expect(within(dialog).getByRole('button', { name: 'Filters (0)' })).toBeTruthy();
   });
 
+  // Review fix round 2 — the field accepts exactly the plain decimals the server's `DECIMAL_NUMBER`
+  // accepts, finite only: `Number()` alone also reads hexadecimal, binary, octal and `Infinity`.
+  it.each(['0x10', '0b1', '0o7', 'Infinity', '1e999', '1,5', '.', '1e'])(
+    'refuses %s as a number, without a request',
+    async (typed) => {
+      const user = userEvent.setup();
+      renderHarness(<Harness attributeFilters />);
+      const dialog = await openPicker(user);
+      await openFilters(user, dialog);
+      const before = productRequests().length;
+      await addFilter(user, dialog, 'Product', 'Weight', typed);
+      const field = within(within(dialog).getByRole('group', { name: 'Product' })).getByRole('textbox', { name: 'Value' });
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(within(dialog).getByText('Enter a number')).toBeTruthy();
+      expect(productRequests().length).toBe(before);
+    },
+  );
+
+  it.each(['-1.5e3', '.5', '+2', '1.'])('accepts the plain decimal %s', async (typed) => {
+    const user = userEvent.setup();
+    renderHarness(<Harness attributeFilters />);
+    const dialog = await openPicker(user);
+    await openFilters(user, dialog);
+    await addFilter(user, dialog, 'Product', 'Weight', typed);
+    await waitFor(() => expect(lastProductRequest().getAll('filter[attr.weight]')).toEqual([typed]));
+    expect(within(dialog).queryByText('Enter a number')).toBeNull();
+  });
+
   it('reads in Polish', async () => {
     const user = userEvent.setup();
     const { container } = renderHarness(<Harness attributeFilters />, 'pl');

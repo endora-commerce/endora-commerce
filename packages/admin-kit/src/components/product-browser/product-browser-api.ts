@@ -197,21 +197,48 @@ export async function fetchAttributeFilterOptions(attributeId: string): Promise<
 }
 
 /**
- * The attribute key a list failure refuses: a 400 `FILTER_NOT_ALLOWED` answers the key its
- * `details[].path` names (`filter[attr.<key>]`), or `''` when it names none. Any other failure
- * answers `null`. Read by shape, so it holds whichever copy of the client threw.
+ * Why the admin product list refused its attribute filter, read from a list failure
+ * (`contracts/catalog.md` §3):
+ *
+ * - `notAllowed` — a 400 `FILTER_NOT_ALLOWED`: the key its `details[].path` names
+ *   (`filter[attr.<key>]`), or `''` when it names none;
+ * - `invalidValue` — a 400 `VALIDATION_FAILED` at `filter[attr.<key>]`: a value that does not fit the
+ *   attribute, or too many values;
+ * - `tooBroad` — a 400 `VALIDATION_FAILED` with `{ path: 'filter', issue: 'attribute_filter_too_broad' }`:
+ *   the filter ran past the server's statement timeout. No key is to blame, and asking again runs the
+ *   same query again.
+ *
+ * Any other failure answers `null`. Read by shape, so it holds whichever copy of the client threw.
  */
-export function refusedAttributeFilterKey(error: unknown): string | null {
+export type AttributeFilterRefusal =
+  | { kind: 'notAllowed'; key: string }
+  | { kind: 'invalidValue'; key: string }
+  | { kind: 'tooBroad' };
+
+const FILTER_KEY_PATH = /^filter\[attr\.(.+)\]$/;
+
+export function attributeFilterRefusal(error: unknown): AttributeFilterRefusal | null {
   if (typeof error !== 'object' || error === null) return null;
   const { status, envelope } = error as { status?: unknown; envelope?: { error?: { code?: unknown; details?: unknown } } };
-  if (status !== 400 || envelope?.error?.code !== 'FILTER_NOT_ALLOWED') return null;
-  const details = envelope.error.details;
-  if (Array.isArray(details)) {
+  if (status !== 400) return null;
+  const code = envelope?.error?.code;
+  const details: unknown[] = Array.isArray(envelope?.error?.details) ? envelope.error.details : [];
+  const keyOf = (): string | null => {
     for (const detail of details) {
       const path = (detail as { path?: unknown } | null)?.path;
-      const match = typeof path === 'string' ? /^filter\[attr\.(.+)\]$/.exec(path) : null;
+      const match = typeof path === 'string' ? FILTER_KEY_PATH.exec(path) : null;
       if (match) return match[1]!;
     }
-  }
-  return '';
+    return null;
+  };
+  if (code === 'FILTER_NOT_ALLOWED') return { kind: 'notAllowed', key: keyOf() ?? '' };
+  if (code !== 'VALIDATION_FAILED') return null;
+  const tooBroad = details.some((detail) => {
+    const d = detail as { path?: unknown; issue?: unknown } | null;
+    return d?.path === 'filter' && d.issue === 'attribute_filter_too_broad';
+  });
+  if (tooBroad) return { kind: 'tooBroad' };
+  const key = keyOf();
+  return key === null ? null : { kind: 'invalidValue', key };
 }
+

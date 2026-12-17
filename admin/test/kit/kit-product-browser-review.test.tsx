@@ -555,26 +555,125 @@ describe('a refused filter', () => {
   });
 });
 
-// Review fix round 1 (finding 1) — a filter that reached the server's statement timeout is answered
-// `400 VALIDATION_FAILED` (not `FILTER_NOT_ALLOWED`: no key is refused). The list failed to load, so the
-// picker says so and offers Retry; the filter bar stays, so the filter can be narrowed.
+// Review fix round 2 — a value the server refuses (`400 VALIDATION_FAILED` at `filter[attr.<key>]`: a value
+// that does not fit the type, too many values) is that filter refused, exactly as `FILTER_NOT_ALLOWED` is:
+// the chip is marked, the old rows stay as the previous results and the selection is kept.
+describe('a refused filter value', () => {
+  it('is shown as that filter refused, not as a failed list', async () => {
+    attributeRows = ATTRS;
+    productsHook = (params): Promise<unknown> | undefined =>
+      params.has('filter[attr.brand]')
+        ? Promise.reject(
+            new ApiError(400, {
+              error: {
+                code: 'VALIDATION_FAILED',
+                message: 'x',
+                details: [{ path: 'filter[attr.brand]', issue: 'is not an option of this attribute' }],
+              },
+            } as never),
+          )
+        : undefined;
+    const user = userEvent.setup();
+    renderHarness(<Harness filters />);
+    const dialog = await openPicker(user);
+    await user.click(check('Prod 001'));
+    await openFilters(user, dialog);
+    addTextFilter(dialog, 'Product', 'Brand', 'acme');
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toBe(
+      'The filter Brand was refused: a value does not fit the attribute or there are too many values. Remove it to see results. Your selection is kept.',
+    );
+    expect(within(dialog).queryByText('Products could not be loaded.')).toBeNull();
+    const remove = within(dialog).getByRole('button', { name: 'Remove filter Brand: acme' });
+    expect(remove.getAttribute('aria-describedby')).toBe(alert.id);
+    expect(remove.closest('li')!.getAttribute('data-invalid')).toBe('true');
+    expect(screen.getByText('Prod 001').closest('[data-stale="true"]')).not.toBeNull();
+    expect(check('Prod 001').checked).toBe(true);
+  });
+});
+
+// Review fix round 2 — a filter that reached the server's statement timeout is answered `400
+// VALIDATION_FAILED` with `{ path: 'filter', issue: 'attribute_filter_too_broad' }`. Retrying would run the
+// same five-second query again, so the picker asks to narrow the filters instead: the message is an alert,
+// the old rows and the selection stay, there is no Retry, and the filter bar stays usable.
 describe('a filter past the statement timeout', () => {
-  it('is a load failure with Retry, and the filter can still be changed', async () => {
+  const tooBroad = (): Promise<never> =>
+    Promise.reject(
+      new ApiError(400, {
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'The attribute filter took too long to evaluate. Narrow it.',
+          details: [{ path: 'filter', issue: 'attribute_filter_too_broad' }],
+        },
+      } as never),
+    );
+
+  it('asks to narrow the filters, keeps the rows and the selection, and offers no Retry', async () => {
     attributeRows = ATTRS;
     let timeouts = 0;
     productsHook = (params): Promise<unknown> | undefined => {
-      if (!params.has('filter[attr.brand]')) return undefined;
+      if (!params.has('filter[attr.brand]') || params.get('q')) return undefined;
       timeouts += 1;
-      return Promise.reject(
-        new ApiError(400, {
-          error: {
-            code: 'VALIDATION_FAILED',
-            message: 'The attribute filter took too long to evaluate. Narrow it.',
-            details: [{ path: 'filter', issue: 'attribute_filter_too_broad' }],
-          },
-        } as never),
-      );
+      return tooBroad();
     };
+    const user = userEvent.setup();
+    renderHarness(<Harness filters />);
+    const dialog = await openPicker(user);
+    await user.click(check('Prod 001'));
+    await openFilters(user, dialog);
+    addTextFilter(dialog, 'Product', 'Brand', 'acme');
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toBe(
+      'These filters take too long to apply, so they were not applied. Narrow them: add a search term or use fewer values. Your selection is kept.',
+    );
+    expect(within(dialog).queryByText('Products could not be loaded.')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(within(dialog).getByText('These are the previous results: the filters are not applied.')).toBeTruthy();
+    expect(screen.getByText('Prod 001').closest('[data-stale="true"]')).not.toBeNull();
+    expect(check('Prod 001').checked).toBe(true);
+    // No chip is blamed: no single key was refused.
+    const remove = within(dialog).getByRole('button', { name: 'Remove filter Brand: acme' });
+    expect(remove.closest('li')!.getAttribute('data-invalid')).toBeNull();
+    expect(timeouts).toBe(1);
+
+    // The bar stays usable: another value can be added, and narrowing with a search term answers.
+    const fieldset = within(dialog).getByRole('group', { name: 'Product' });
+    expect(within(fieldset).getByRole('combobox', { name: 'Attribute' })).not.toBeDisabled();
+    await user.type(screen.getByRole('searchbox'), 'Prod');
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).toBeNull());
+    expect(dialog.querySelector('[data-stale="true"]')).toBeNull();
+    expect(check('Prod 001').checked).toBe(true);
+  });
+
+  it('reads in Polish', async () => {
+    attributeRows = ATTRS;
+    productsHook = (params): Promise<unknown> | undefined => (params.has('filter[attr.brand]') ? tooBroad() : undefined);
+    const user = userEvent.setup();
+    renderHarness(<Harness filters />, 'pl');
+    const dialog = await openPicker(user, 'Przeglądaj produkty');
+    await user.click(within(dialog).getByRole('button', { name: /^Filtry \(\d+\)$/ }));
+    const fieldset = await within(dialog).findByRole('group', { name: 'Produkt' });
+    const attr = within(fieldset).getByRole('combobox', { name: 'Atrybut' }) as HTMLSelectElement;
+    fireEvent.change(attr, { target: { value: 'brand' } });
+    fireEvent.change(within(fieldset).getByRole('textbox', { name: 'Wartość' }), { target: { value: 'acme' } });
+    fireEvent.click(within(fieldset).getByRole('button', { name: 'Dodaj filtr' }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toBe(
+      'Zastosowanie tych filtrów trwa zbyt długo, więc nie zostały zastosowane. Zawęź je: dodaj frazę wyszukiwania lub użyj mniejszej liczby wartości. Zaznaczenie zostaje zachowane.',
+    );
+    expect(within(dialog).getByText('To poprzednie wyniki: filtry nie zostały zastosowane.')).toBeTruthy();
+  });
+
+  it('any other validation failure stays a load failure with Retry', async () => {
+    attributeRows = ATTRS;
+    productsHook = (params): Promise<unknown> | undefined =>
+      params.has('filter[attr.brand]')
+        ? Promise.reject(
+            new ApiError(400, {
+              error: { code: 'VALIDATION_FAILED', message: 'x', details: [{ path: 'pageSize', issue: 'too big' }] },
+            } as never),
+          )
+        : undefined;
     const user = userEvent.setup();
     renderHarness(<Harness filters />);
     const dialog = await openPicker(user);
@@ -582,13 +681,7 @@ describe('a filter past the statement timeout', () => {
     addTextFilter(dialog, 'Product', 'Brand', 'acme');
     const alert = await within(dialog).findByRole('alert');
     expect(within(alert).getByText('Products could not be loaded.')).toBeTruthy();
-    expect(within(dialog).queryByText(/previous results/)).toBeNull();
-    const before = timeouts;
-    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(timeouts).toBe(before + 1));
-
-    await user.click(within(dialog).getByRole('button', { name: 'Remove filter Brand: acme' }));
-    expect(await within(dialog).findByText('Prod 001')).toBeTruthy();
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 });
 

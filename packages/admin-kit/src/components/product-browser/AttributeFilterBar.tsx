@@ -10,6 +10,7 @@ import { COARSE_POINTER_ICON_HIT_AREA } from '../RowActionMenu.js';
 import {
   fetchAttributeFilterOptions,
   fetchFilterableAttributes,
+  type AttributeFilterRefusal,
   type ProductBrowserFilterAttribute,
   type ProductBrowserFilterOption,
 } from './product-browser-api.js';
@@ -27,10 +28,11 @@ export interface AttributeFilterBarProps {
   value: readonly ProductBrowserAttributeFilter[];
   onChange: (next: ProductBrowserAttributeFilter[]) => void;
   /**
-   * The key the last list request refused (400 `FILTER_NOT_ALLOWED`), `''` when the refusal
-   * named none, `null` when nothing was refused.
+   * Why the last list request refused the filter (`attributeFilterRefusal`): a key not allowed
+   * (`''` when the refusal named none), a value refused at one key, or the whole filter too slow;
+   * `null` when nothing was refused.
    */
-  refusedKey: string | null;
+  refusal: AttributeFilterRefusal | null;
   disabled?: boolean | undefined;
 }
 
@@ -53,6 +55,15 @@ const FILTER_KEYS_MAX = 10;
 const FILTER_VALUES_PER_KEY_MAX = 20;
 const FILTER_VALUES_MAX = 50;
 
+/**
+ * A typed number the list accepts: the plain decimal the server's `DECIMAL_NUMBER` reads (catalog
+ * `admin-list-attribute-filter.ts`) — an optional sign, digits with an optional fraction or a bare
+ * fraction, an optional exponent — and finite. `Number()` alone also reads `0x10`, `0b1`, `0o7` and
+ * `Infinity`, which the server refuses.
+ */
+const DECIMAL_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const isDecimalNumber = (raw: string): boolean => DECIMAL_NUMBER.test(raw) && Number.isFinite(Number(raw));
+
 const chipKey = (filter: ProductBrowserAttributeFilter): string => `${filter.key}\u0000${filter.value}`;
 
 function labelIn(language: string, label: Readonly<Record<string, string>>, fallback: string): string {
@@ -69,14 +80,17 @@ function labelIn(language: string, label: Readonly<Record<string, string>>, fall
  *
  * The attributes are read on first expand, an attribute's options when it is chosen. Every value
  * is checked here before it is offered to the list: a typed number that is not one is refused
- * on the field, without a request. A refusal the server still answers (`refusedKey`) is shown as
- * a non-blocking alert that names the attribute, and its chip is marked; the list and the
- * selection stay. *Add filter* is disabled, with the reason, at the list route's limits (10
+ * on the field, without a request (a plain decimal, as the server reads it). A refusal the server
+ * still answers (`refusal`) is shown as a non-blocking alert: a key not allowed or a value refused
+ * names the attribute and marks its chip; a filter past the server's statement timeout asks to
+ * narrow the filters, with no Retry, since asking again reruns the same slow query. The list and
+ * the selection stay either way, and the bar stays usable. *Add filter* is disabled, with the reason, at the list route's limits (10
  * attributes, 20 values of one, 50 in all). After *Add filter* focus returns to the attribute
  * field; a removed chip hands it to the next chip, else the previous, else *Filters*.
  */
 export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
-  const { value, onChange, refusedKey, disabled = false } = props;
+  const { value, onChange, refusal, disabled = false } = props;
+  const refusedKey = refusal === null || refusal.kind === 'tooBroad' ? null : refusal.key;
   const t = useTranslation('core');
   const { language } = useTranslationContext();
   const baseId = useId();
@@ -230,11 +244,17 @@ export function AttributeFilterBar(props: AttributeFilterBarProps): ReactNode {
         ) : null}
       </div>
 
-      {refusedLabel !== null ? (
+      {refusal?.kind === 'tooBroad' ? (
+        <p id={alertId} role="alert" className="mt-2 text-sm text-destructive">
+          {t('productBrowser.filters.tooBroad')}
+        </p>
+      ) : refusedLabel !== null ? (
         <p id={alertId} role="alert" className="mt-2 text-sm text-destructive">
           {refusedLabel === ''
             ? t('productBrowser.filters.notAllowedUnknown')
-            : t('productBrowser.filters.notAllowed', { attribute: refusedLabel })}
+            : refusal?.kind === 'invalidValue'
+              ? t('productBrowser.filters.valueRefused', { attribute: refusedLabel })
+              : t('productBrowser.filters.notAllowed', { attribute: refusedLabel })}
         </p>
       ) : null}
 
@@ -344,7 +364,7 @@ function AttributeGroup(props: AttributeGroupProps): ReactNode {
     if (chosen === null || limit !== null) return;
     const raw = draft.trim();
     if (raw === '') return;
-    if (chosen.kind === 'number' && !Number.isFinite(Number(raw))) {
+    if (chosen.kind === 'number' && !isDecimalNumber(raw)) {
       setNumberInvalid(true);
       return;
     }

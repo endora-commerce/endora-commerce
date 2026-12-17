@@ -1055,6 +1055,11 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
   the hard-coded `colSpan` values at RfqDetail L1091, L1149, L1172, L1180 and L1190 with
   `columnCount = base + attributeColumns.length` passed to every spanning row (U2). Price columns stay
   separate in this spec (U1).
+  **Restore the operator wording then** (review fix round 2 wrote what was true before a screen read the
+  settings): the two settings rows in `QR/docs/quote_requests.md` and its Polish page (*Hidden for now*,
+  "the line catalogue answers these values", "no admin screen shows a per-kind summary yet") and the
+  `208-quote-requests-line-settings` changeset go back to what the operator sees on the quote lines and in
+  the per-kind summary; re-pin the Polish page.
 
 **Verification**: T067; `pnpm --filter admin exec vitest run test/modules/quote_requests/RfqDetail.reference.test.tsx test/modules/quote_requests/RfqDetail.minimum-warning.test.tsx test/modules/quote_requests/RfqDetail.groups.test.tsx`.
 
@@ -1085,6 +1090,13 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
     - dismissing adds nothing;
     - adding an accessory triggers no further suggestions.
   - **US6:** the summary follows unsaved quantity and price edits.
+  - **Restore the operator wording when this screen ships the suggestions** (review fix round 2 wrote what
+    was true while no screen suggested accessories): `productEditor.links.emptyAccessory` in
+    `CAT/i18n/{en,pl}.json` (and `AT/modules/catalog/ProductEditor.accessory-links.test.tsx`, which now
+    refuses "quote"/"suggest"), `CAT/docs/catalog/product-links.md` (the opening and the *Accessory* item),
+    the *Accessory suggestions* opening in `QR/docs/quote_requests.md`, their Polish pages under
+    `docs/i18n/pl/` (re-pinned), and the `208-catalog-accessory-links` changeset: accessories are suggested
+    to the representative on admin quotes.
   - **Layout** (U1, U2): with 4 attribute columns the editor keeps identity sticky-left and line total
     sticky-right, and every spanning editor row spans the rendered column count; an empty group's
     separator shows the "Hidden from the customer" cue.
@@ -1098,6 +1110,11 @@ route cases [PG]; `pnpm --filter @endora-commerce/mod-quote-requests run typeche
   - the body mapping via `separators.ts`.
 
   Uses only keys T066 created.
+  **Restore the operator wording of the attribute filter then** — this is the first task that passes
+  `attributeFilters` to the dialog (no H1 task does; H3 does it on the create screen): `CAT/docs/catalog.md`
+  *By attribute value* ("for integrations through the admin API; no admin screen offers this filter yet"),
+  its Polish page (re-pinned) and the `208-catalog-accessory-links` changeset ("No admin screen offers the
+  filter yet") go back to naming the quote product picker.
 - [ ] T071 [US1] [US5] Test-first in `AT/modules/quote_requests/RfqDetail.history.test.tsx` (extend), then:
   - add the five sentences to `QR/src/admin/pages/RfqHistory.tsx` `changeSentence`; the test feeds a
     title and a description holding `<script>` and `{{customerName}}` and asserts literal text (S9);

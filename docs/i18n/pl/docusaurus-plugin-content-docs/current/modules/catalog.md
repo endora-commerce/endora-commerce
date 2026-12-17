@@ -317,24 +317,30 @@ i `resolveProductIdsRequestSchema` w `@endora-commerce/contracts`.
 
 ### Według wartości atrybutu {#by-attribute-value}
 
-Lista filtruje też według wartości atrybutów, na potrzeby integracji i wyboru produktów w
-ofertach: w `GET /api/v1/admin/catalog/products` powtórz `filter[attr.<key>]=<value>`, a do
-`resolve-ids` wyślij `attributeFilters: [{ key, values }]`, aby zaznaczyć to samo.
+Lista filtruje też według wartości atrybutów, na potrzeby integracji przez API panelu; żaden
+ekran panelu nie oferuje jeszcze tego filtra. W `GET /api/v1/admin/catalog/products` powtórz
+`filter[attr.<key>]=<value>`, a do `resolve-ids` wyślij `attributeFilters: [{ key, values }]`,
+aby zaznaczyć to samo.
 
 - Kilka wartości jednego klucza pasuje, gdy pasuje **którakolwiek**; kilka kluczy musi pasować
   **wszystkie**, razem z każdym innym filtrem, zakładką statusu i wyszukiwaniem.
 - Klucz musi być atrybutem filtrowalnym (*Filtrowalny* w atrybucie); każdy inny klucz, także
   nieznany, daje `400 FILTER_NOT_ALLOWED` ze wskazaniem `filter[attr.<key>]`. Wartość musi
-  pasować do typu atrybutu: liczba musi dać się odczytać, atrybut tak/nie przyjmuje `true` albo
-  `false`, a wartość atrybutu wyboru jednokrotnego lub wielokrotnego musi być jedną z jego opcji;
-  w przeciwnym razie `400 VALIDATION_FAILED`. Najwyżej 10 kluczy, 20 wartości na klucz i 50
-  wartości łącznie.
+  pasować do typu atrybutu: liczba musi być zwykłym zapisem dziesiętnym — opcjonalny znak, cyfry z
+  opcjonalną częścią ułamkową po kropce, opcjonalny wykładnik, np. `12`, `-1.5` albo `2e3`; nie
+  `0x10` ani `Infinity` — atrybut tak/nie przyjmuje `true` albo `false`, a wartość atrybutu wyboru
+  jednokrotnego lub wielokrotnego musi być jedną z jego opcji; w przeciwnym razie
+  `400 VALIDATION_FAILED` ze wskazaniem `filter[attr.<key>]`. Najwyżej 10 kluczy, 20 wartości na
+  klucz i 50 wartości łącznie.
 - Atrybut będący **osią wariantów** (rozmiar, kolor…) jest dopasowywany do aktywnych wariantów
   produktu, a wszystkie klucze osi wariantów z żądania muszą być spełnione przez **jeden i ten
   sam** wariant: *rozmiar L i kolor czerwony* pokaże produkt z wariantem L-czerwony, ale nie
   produkt z wariantami L-niebieski i M-czerwony. Produkt bez wariantów nigdy nie pasuje do filtra
   osi wariantów. Każdy inny atrybut jest dopasowywany do wartości samego produktu. Produkt pojawia
   się na liście raz.
+- Filtr, który działa dłużej niż 5 sekund, jest przerywany i daje `400 VALIDATION_FAILED` ze
+  szczegółem `{ path: 'filter', issue: 'attribute_filter_too_broad' }`. Zawęź go — dodaj frazę
+  wyszukiwania, kategorię albo mniej wartości — zamiast wysyłać to samo żądanie ponownie.
 - Filtr zawęża stronę i `pagination.total`. Liczniki zakładek go nie uwzględniają, tak jak nie
   uwzględniają żadnego innego filtra.
 - Przy włączonym module *Reguły widoczności produktów* administrator widzi tylko widoczne dla

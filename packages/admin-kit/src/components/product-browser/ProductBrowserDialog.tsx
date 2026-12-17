@@ -24,7 +24,8 @@ import { ResponsiveTable, type ResponsiveColumn } from '../ResponsiveTable.js';
 import { useFocusTrap } from '../hooks/useFocusTrap.js';
 import {
   fetchProductBrowserPage,
-  refusedAttributeFilterKey,
+  attributeFilterRefusal,
+  type AttributeFilterRefusal,
   type ProductBrowserCounts,
   type ProductBrowserStatusFilter,
 } from './product-browser-api.js';
@@ -129,7 +130,8 @@ export interface ProductBrowserDialogProps {
   /**
    * `specs/208-quote-line-editing/` (FR-011) — the attribute filter bar (`AttributeFilterBar`):
    * filterable attributes in a *Product* and a *Variant* group, AND-ed with the search, the
-   * status tab and the type. A 400 `FILTER_NOT_ALLOWED` is shown without blocking the list.
+   * status tab and the type. A refused filter — a 400 `FILTER_NOT_ALLOWED`, a value refused at
+   * `filter[attr.<key>]`, or `attribute_filter_too_broad` — is shown without blocking the list.
    */
   attributeFilters?: boolean | undefined;
 }
@@ -194,8 +196,8 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [attrFilters, setAttrFilters] = useState<readonly ProductBrowserAttributeFilter[]>([]);
-  // The key the last list request refused (`FILTER_NOT_ALLOWED`); `''` when it named none.
-  const [refusedFilterKey, setRefusedFilterKey] = useState<string | null>(null);
+  // Why the last list request refused the attribute filter, `null` when it did not.
+  const [filterRefusal, setFilterRefusal] = useState<AttributeFilterRefusal | null>(null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState<PageSizeOption>(preferredPageSize);
   const [view, setView] = useState<'all' | 'selectedOnly'>('all');
@@ -260,16 +262,17 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
         setRows(result.rows);
         setTotal(result.total);
         setCounts(result.counts);
-        setRefusedFilterKey(null);
+        setFilterRefusal(null);
         setLoad('ready');
       },
       (error: unknown) => {
         if (cancelled) return;
         // A refused attribute filter is not a failed list: the last answer stays on screen
-        // with the selection, and the bar names the filter to remove.
-        const refused = refusedAttributeFilterKey(error);
+        // with the selection, and the bar names the filter to remove — or, for a filter past the
+        // server's statement timeout, asks to narrow the filters (a Retry would rerun that query).
+        const refused = attributeFilterRefusal(error);
         if (refused !== null) {
-          setRefusedFilterKey(refused);
+          setFilterRefusal(refused);
           setLoad('ready');
           return;
         }
@@ -508,7 +511,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
   // A refused attribute filter leaves the previous answer on screen: say so, and frame it. Not
   // dimmed — the rows stay usable, and dimming takes muted text below 4.5:1 (WCAG 1.4.3).
   // Dimming is only for the short wait while the next answer loads.
-  const stale = enhanced && view === 'all' && load === 'ready' && refusedFilterKey !== null;
+  const stale = enhanced && view === 'all' && load === 'ready' && filterRefusal !== null;
   const atCap = selection.size >= max;
   const failed = confirm.state.kind === 'failed' ? confirm.state : null;
   const confirmError =
@@ -524,7 +527,9 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
 
       {stale ? (
         <p id={staleId} className="px-3 pt-2 text-sm text-muted-foreground">
-          {t('productBrowser.filters.stale')}
+          {filterRefusal?.kind === 'tooBroad'
+            ? t('productBrowser.filters.staleTooBroad')
+            : t('productBrowser.filters.stale')}
         </p>
       ) : null}
       <div
@@ -661,7 +666,7 @@ function ProductBrowserSession(props: AnyProductBrowserDialogProps): ReactNode {
           {props.attributeFilters === true ? (
             <AttributeFilterBar
               value={attrFilters}
-              refusedKey={refusedFilterKey}
+              refusal={filterRefusal}
               disabled={pending}
               onChange={(next): void => {
                 setAttrFilters(next);

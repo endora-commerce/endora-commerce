@@ -501,7 +501,7 @@
   "productEditor.attachments.field.descriptionPlaceholder": "(optional)",
   "productEditor.links.title": "Product links",
   "productEditor.links.empty": "No links yet.",
-  "productEditor.links.emptyAccessory": "No accessories yet. Accessories are suggested to representatives on admin quotes and are never shown to customers.",
+  "productEditor.links.emptyAccessory": "No accessories yet. Accessories are kept for the admin panel and are never shown to customers.",
   "productEditor.links.error.load": "Load failed.",
   "productEditor.links.error.add": "Add failed.",
   "productEditor.links.error.delete": "Delete failed.",

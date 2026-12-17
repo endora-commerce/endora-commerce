@@ -313,22 +313,28 @@ ignoring the filter. The shapes are `adminProductListFiltersSchema` and
 
 ### By attribute value {#by-attribute-value}
 
-The list also filters by attribute values, for integrations and the quote product picker:
-repeat `filter[attr.<key>]=<value>` on `GET /api/v1/admin/catalog/products`, and send
-`attributeFilters: [{ key, values }]` to `resolve-ids` for the same selection.
+The list also filters by attribute values, for integrations through the admin API; no admin
+screen offers this filter yet. Repeat `filter[attr.<key>]=<value>` on
+`GET /api/v1/admin/catalog/products`, and send `attributeFilters: [{ key, values }]` to
+`resolve-ids` for the same selection.
 
 - Several values of one key match **any** of them; several keys must **all** match, together
   with every other filter, the status tab and the search.
 - The key must be a filterable attribute (*Filterable* on the attribute); any other key — an
   unknown one included — answers `400 FILTER_NOT_ALLOWED` naming `filter[attr.<key>]`. A value
-  must fit the attribute's type: a number must parse, a yes/no attribute takes `true` or `false`,
-  and a select or multiselect value must be one of its options; otherwise `400
-  VALIDATION_FAILED`. At most 10 keys, 20 values per key and 50 values in all.
+  must fit the attribute's type: a number must be a plain decimal — an optional sign, digits with
+  an optional fraction, an optional exponent, such as `12`, `-1.5` or `2e3`; not `0x10` or
+  `Infinity` — a yes/no attribute takes `true` or `false`, and a select or multiselect value
+  must be one of its options; otherwise `400 VALIDATION_FAILED` naming `filter[attr.<key>]`. At
+  most 10 keys, 20 values per key and 50 values in all.
 - A **variant axis** attribute (size, colour…) is matched on the product's live variants, and
   every variant-axis key of the request must hold on **one and the same** variant: *size L and
   colour red* lists a product with an L-red variant, not one with an L-blue and an M-red variant.
   A product without variants never matches a variant-axis filter. Any other attribute is matched
   on the product's own values. A product is listed once.
+- A filter that runs for more than 5 seconds is stopped and answers `400 VALIDATION_FAILED` with
+  the detail `{ path: 'filter', issue: 'attribute_filter_too_broad' }`. Narrow it — add a search
+  term, a category or fewer values — rather than send the same request again.
 - The page and `pagination.total` honour the filter. The tab counts do not, as they ignore every
   other filter.
 - With *Product visibility rules* on, an administrator sees only their visible products, and a

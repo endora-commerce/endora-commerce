@@ -5,13 +5,14 @@ title: Product links
 # Product links
 
 Directed links between Products that drive cross-merchandising on the
-PDP and cart, and accessory suggestions on admin quotes. Four kinds:
+PDP and cart, and an admin-only list of accessories. Four kinds:
 
 - **Related** — "Related products" section on the PDP
 - **Up-sell** — "You might also like" on the PDP
 - **Cross-sell** — "You may also need" on the cart page
-- **Accessory** — admin-only: suggested to the representative when the product is put on a
-  quote (the Quote Requests module's *Accessory suggestions*). Never shown to customers.
+- **Accessory** — admin-only: kept for the admin panel and never shown to customers. No admin
+  screen suggests accessories yet; the suggestions for a quote are available through the admin
+  API (the Quote Requests module's *Accessory suggestions*).
 
 In the admin, the product editor's links tab lists each kind in its own sub-table, accessories
 last, and adds a link of any kind with the same form. The same target may be linked under

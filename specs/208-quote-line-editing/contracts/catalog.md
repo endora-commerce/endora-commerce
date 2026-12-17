@@ -70,7 +70,11 @@ filter[attr.<key>]=<value>      repeatable; OR within a key, AND across keys and
   `FILTER_NOT_ALLOWED` with `details[].path = 'filter[attr.<key>]'`.
 - At most 10 keys and 20 values per key; more → 400 `VALIDATION_FAILED`.
 - `<value>` is validated by the attribute's type:
-  - number must parse (else 400);
+  - number (and price) must be a plain decimal: an optional sign, digits with an optional fraction or a
+    bare fraction, an optional exponent (`DECIMAL_NUMBER`, `/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/`
+    after trimming), and finite. `0x10`, `0b1`, `0o7`, `Infinity` and `1e999` answer 400
+    `VALIDATION_FAILED` at `filter[attr.<key>]`, as does any value that does not fit its type (review fix
+    round 2);
   - boolean must be `true`/`false` (else 400);
   - select/multiselect must be an option value;
   - any other type takes any string.
@@ -103,6 +107,12 @@ filter[attr.<key>]=<value>      repeatable; OR within a key, AND across keys and
   (and `resolveProductIds`') run with `statement_timeout = '5s'`, set with `set_config(…, true)` inside a
   transaction of their own (a savepoint inside a caller's) and put back after. All values are bound
   parameters (S8).
+- **A filter running past those 5 seconds** is not a server fault but an answer about the filter: 400
+  `VALIDATION_FAILED` with `details: [{ path: 'filter', issue: 'attribute_filter_too_broad' }]`, asking to
+  narrow it (a search term, a category, fewer values). Only SQLSTATE `57014` reached under this bound is
+  translated; the original error is logged. The admin picker shows it as a request to narrow the filters,
+  keeping the previous rows and the selection, and offers no Retry, which would rerun the same query
+  (review fix rounds 1 and 2).
 - `GET /api/v1/admin/catalog/attributes/by-flag?flag=isFilterable` returned `id`, `key`, `label`,
   `labelDefault` and `valueType` only (this line used to say it already returned `isVariantAxis`; it did
   not). Stage 4 adds, additively, `isVariantAxis` on every row and
