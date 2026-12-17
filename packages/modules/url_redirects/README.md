@@ -38,6 +38,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/migrations` ^7.2.11
 - `@mikro-orm/postgresql` ^7.2.11
 - `fastify` ^5.11.0
+- `react` ^19 — *optional*
 - `zod` ^4
 
 ## What the tarball carries

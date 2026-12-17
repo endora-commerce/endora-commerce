@@ -65,10 +65,14 @@
     "@mikro-orm/migrations": "^7.2.11",
     "@mikro-orm/postgresql": "^7.2.11",
     "fastify": "^5.11.0",
+    "react": "^19",
     "zod": "^4"
   },
   "peerDependenciesMeta": {
     "@endora-commerce/admin-kit": {
+      "optional": true
+    },
+    "react": {
       "optional": true
     }
   },
@@ -81,7 +85,9 @@
     "@mikro-orm/migrations": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
     "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
     "fastify": "^5.12.8",
+    "react": "^19.3.1",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
