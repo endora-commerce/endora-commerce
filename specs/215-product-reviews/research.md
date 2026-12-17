@@ -1029,10 +1029,12 @@ link while off, and the toggle returns with the module). A hard uninstall drops 
 then remains to withdraw, and the route is gone with the module.
 
 **Consequence for the platform documents.** This widens D-36b's stated scope from platform-reporting
-surfaces to "a legally required path that must survive deactivation". The kernel code needs no
+surfaces to a second, narrow criterion (ruling S4a): a surface the law requires to remain usable,
+which carries only a write that reduces processing, with nothing else of the module visible. The kernel code needs no
 change; the JSDoc of `ungatedRoutes` and module-activation.md's item on what an off module still
-answers get one sentence each naming this second admissible reason (task T102a), so the next module
-with the same legal need uses the same seam and the seam is not read as reporting-only.
+answers get one sentence each stating that criterion verbatim (task T102a), so the next module with
+the same legal need uses the same seam, the seam is not read as reporting-only, and it does not become
+a general escape hatch.
 
 **Test.** An off-state test (T104a): module off → every other route of the module answers `503`, the
 withdrawal route withdraws a granted consent (`200`, row's `withdrawn_at` set, audit entry written),

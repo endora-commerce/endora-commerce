@@ -976,9 +976,8 @@ this section is one of its three migration targets and moves into it unchanged w
 ### S2 — An unpaid order and the badge — ruled: option A (made on the owner's behalf; owner informed, no override)
 
 Raised by the PR #2677 review. An order earns *Verified purchase* only once it is paid, or once it
-was placed with a deferred payment method (invoice terms, trade credit and similar) — in this tree,
-the order's payment status `deferred`, which `orders` assigns at placement from the payment method's
-classification. `awaiting_payment` and `failed` orders do not count (FR-012 (d)). Re-verification
+was placed with a deferred payment method — the order's payment status `deferred`, which `orders`
+assigns at placement (today `credit_limit` only; S2a). `awaiting_payment` and `failed` orders do not count (FR-012 (d)). Re-verification
 runs in both directions on payment-status events: paid grants, failed (or a cancellation, which is
 how an unpaid order expires) revokes (FR-019). The daily repair run also covers reviews whose order
 was stuck awaiting payment. The default statement and `PRODUCT_REVIEW_VERIFICATION_RULE` say so.
@@ -993,6 +992,23 @@ kernel's one exemption seam, `ctx.ungatedRoutes(reason, …)` (D-36b), with the 
 route; withdrawal works whether the module is on or off. Nothing else is exempt: no sending, no
 granting, no review surface (FR-062; research R-29a). Option B (re-confirmation after an off period)
 is not needed.
+
+### S2a — What "deferred" means — confirmed (made on the owner's behalf; owner informed, no override)
+
+*Deferred* means exactly the orders the code marks `deferred` at placement — today only orders paid
+with the `credit_limit` payment method. Bank-transfer and pro-forma orders are not deferred: they
+earn the badge when they are paid. The default statement's wording ("deferred payment terms — trade
+credit settled by a later invoice") stands. If `orders` later marks more methods `deferred`, the rule
+follows without a change here (research R-5).
+
+### S4a — The criterion for an ungated route — confirmed (made on the owner's behalf; owner informed, no override)
+
+`ctx.ungatedRoutes(reason, …)` is accepted as the mechanism. Its documentation (the `ungatedRoutes`
+JSDoc and `specs/conventions/module-activation.md`, task T102a) names the criterion explicitly, so the
+exception cannot become a general escape hatch: **a surface the law requires to remain usable, which
+carries only a write that reduces processing, with nothing else of the module visible.** The
+withdrawal route meets it: its only write sets a consent's withdrawal, and it renders and returns
+nothing else of the module.
 
 ## Open
 
