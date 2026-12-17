@@ -170,7 +170,7 @@ A deleted category releases all of its keys.
 **Upgrading.** The upgrade that introduced these rules renamed any live category whose slug broke
 them: a duplicate that the storefront could not reach became `<parent slug>-<slug>` (or `-2`, `-3`
 when that was taken too), and a slug outside the key grammar was respelled. Each rename is recorded
-and shown on the category as a **former spelling**; the search index, menus and sitemaps catch up
+and listed as a **former spelling** of the category; the search index, menus and sitemaps catch up
 at the first boot after the upgrade.
 
 ### Managing category keys
@@ -221,7 +221,6 @@ languages.
 | --- | --- | --- |
 | `CATEGORY_SLUG_TAKEN` | 409 | The Global key is another live category's Global, Channel or Channel × language key; `details.conflicts` names each holder |
 | `CATEGORY_URL_KEY_TAKEN` | 409 | A Channel or Channel × language key is another category's key in that channel (any language), or its Global key |
-| `CATEGORY_URL_KEY_SHADOWS_REDIRECT` | 409 | The key would take over the address of an enabled URL redirects rule; send it again in `confirmRedirectShadows` |
 | `SCOPE_INVALID` | 422 | A key for a channel that does not exist, or a language the channel does not offer |
 | `NOT_FOUND` | 404 | The category of a key write does not exist, or the former spelling is not one of the category's enabled former spellings |
 | `CATEGORY_NOT_FOUND` | 404 | The category of a former-spelling disable does not exist |

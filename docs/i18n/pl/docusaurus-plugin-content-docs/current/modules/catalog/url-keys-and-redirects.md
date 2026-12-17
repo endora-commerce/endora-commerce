@@ -152,3 +152,87 @@ brakujących nazwach i kluczach w zakresie to funkcja edytora.
 `<pole>@<kod kanału>/<język>`, ze znacznikami komórek `NULL` i `INHERIT`; gramatykę opisuje strona
 modułu `import_export`. Każdy zapis trafia do dziennika zdarzeń i jest ogłaszany zdarzeniem
 `product.updated.v1`, którego `changedFields` wskazuje, co się zmieniło.
+
+## Kategorie
+
+Adres kategorii w sklepie to `/c/<klucz>`, a jej klucz podlega tym samym trzem zakresom co klucz
+produktu:
+
+- **klucz globalny** — `slug` kategorii; obowiązuje wszędzie tam, gdzie kategoria nie ma własnego
+  klucza;
+- **klucz kanału** — jeden na kanał sprzedaży, we wszystkich językach, które kanał oferuje;
+- **klucz kanału × języka** — jeden na kanał i język, zastępuje tam klucz kanału.
+
+**Klucz obowiązujący** w danym kanale sprzedaży i języku to klucz kanału × języka, w przeciwnym
+razie klucz kanału, a w ostatniej kolejności klucz globalny. Klucze kategorii są sprawdzane tylko
+względem innych kategorii: produkty, strony CMS i wpisy bloga mają inne pierwsze segmenty ścieżki.
+
+**Unikalność.** Klucz globalny należy do **jednej aktywnej (nieusuniętej) kategorii** w całym
+drzewie — a nie, jak wcześniej, do jednej pod każdą kategorią nadrzędną — i nie pokrywa się z
+kluczem kanału ani kluczem kanału × języka innej kategorii. Klucz kanału lub kanału × języka należy
+do najwyżej jednej kategorii w kanale sprzedaży, we wszystkich językach kanału, i nigdy nie pokrywa
+się z kluczem globalnym innej kategorii. Klucz składa się z małych liter i cyfr połączonych
+łącznikami, ma najwyżej 160 znaków i przed sprawdzeniem jest normalizowany (Unicode NFC, potem małe
+litery). Usunięta kategoria zwalnia wszystkie swoje klucze.
+
+**Aktualizacja.** Aktualizacja, która wprowadziła te reguły, zmieniła nazwę każdej nieusuniętej
+kategorii, której slug je łamał: duplikat, do którego sklep nie mógł dotrzeć, otrzymał
+`<slug nadrzędnej>-<slug>` (albo `-2`, `-3`, gdy i ten był zajęty), a slug spoza gramatyki klucza
+został zapisany na nowo. Każda zmiana jest zapisana i widnieje jako **dawna pisownia** kategorii;
+indeks wyszukiwarki, menu i mapy witryny nadrabiają te zmiany przy pierwszym uruchomieniu po aktualizacji.
+
+### Zarządzanie kluczami kategorii
+
+`POST /api/v1/admin/catalog/categories` i `PATCH /api/v1/admin/catalog/categories/:id`
+(`catalog:write`) przyjmują klucz globalny jako `slug`, a pozostałe klucze jako `channelUrlKeys`:
+
+```json
+{
+  "slug": "power-tools",
+  "channelUrlKeys": [
+    { "channelId": "<retail-uuid>", "key": "elektronarzedzia" },
+    { "channelId": "<retail-uuid>", "languageCode": "en-US", "key": { "inherit": true } }
+  ]
+}
+```
+
+Wpis bez `languageCode` (albo z `null`) to klucz kanału; wpis z językiem to klucz kanału × języka.
+Klucz pominięty pozostaje bez zmian; `{ "inherit": true }` usuwa klucz w tym zakresie, więc znów
+obowiązuje tam klucz dziedziczony; `null` jest odrzucany. Jedno żądanie zawiera najwyżej 2 000 wpisów.
+
+`GET /api/v1/admin/catalog/categories/:id/url-keys` (`catalog:read`) zwraca klucz globalny, własne
+klucze kanału i kanału × języka kategorii (`applies: false` oznacza klucz dla języka, którego kanał
+już nie oferuje — nadal rezerwuje on swój klucz), klucz obowiązujący, jego źródło i ścieżkę w każdym
+kanale i języku oraz `upgradeRenames`: co aktualizacja zmieniła w tej kategorii.
+`POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable` (`catalog:write`)
+sprawia, że dawna pisownia przestaje prowadzić do kategorii; polecenie
+`category.former_spelling.disable` trafia do dziennika audytu i można je cofnąć.
+
+Każdy zapis kluczy to jedno polecenie zapisywane w dzienniku audytu — `category.create`,
+`category.update` albo `category.url_keys.set` dla integracji — a zmiana dowolnego klucza ogłasza
+`category.url_keys.updated.v1`; zmiana klucza globalnego ogłasza też `category.updated.v1`.
+Aktualizacja, która niesie wyłącznie klucze i żadnego nie zmienia, nie tworzy wpisu w dzienniku
+audytu.
+
+**Z kodu serwera** `catalogCategoryCommandPort.setUrlKeys(id, writes, options?)` zapisuje klucze jako
+integracja: każdy zapis to `{ channelId, languageCode, key }`, gdzie `channelId` `null` oznacza klucz
+globalny, a `key` `null` usuwa własny klucz. Klucz integracji nigdy nie jest wymuszany — klucz
+należący do innej kategorii nie zostaje zapisany, a wynik zgłasza
+`{ written: false, issue: { kind: "current", heldByCategoryId } }`; jedno wywołanie rezerwuje
+najwyżej 1 000 nowych kluczy, pozostałe są zgłaszane jako `limit_reached`.
+`catalogCategoryReadPort.effectiveUrlKeys(categoryIds, channelId)` odczytuje klucz obowiązujący
+każdej kategorii w każdym języku kanału.
+
+### Błędy kluczy kategorii
+
+| Kod | Status | Kiedy |
+| --- | --- | --- |
+| `CATEGORY_SLUG_TAKEN` | 409 | Klucz globalny jest kluczem globalnym, kluczem kanału lub kluczem kanału × języka innej nieusuniętej kategorii; `details.conflicts` wskazuje każdą z nich |
+| `CATEGORY_URL_KEY_TAKEN` | 409 | Klucz kanału lub kanału × języka jest kluczem innej kategorii w tym kanale (w dowolnym języku) albo jej kluczem globalnym |
+| `SCOPE_INVALID` | 422 | Klucz dla kanału, który nie istnieje, albo dla języka, którego kanał nie oferuje |
+| `NOT_FOUND` | 404 | Kategoria zapisu kluczy nie istnieje albo dawna pisownia nie jest jedną z włączonych dawnych pisowni kategorii |
+| `CATEGORY_NOT_FOUND` | 404 | Kategoria wyłączanej dawnej pisowni nie istnieje |
+| `VALIDATION_FAILED` | 400 | Klucz spoza gramatyki albo więcej wpisów, niż może zawierać żądanie |
+
+Każdy wpis `details.conflicts` zawiera klucz, jego kanał i język (`null` dla klucza globalnego) oraz
+kategorię, do której należy (`heldByCategoryId`, `heldByCategoryName`).

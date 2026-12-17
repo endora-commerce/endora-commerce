@@ -886,10 +886,14 @@ make, or make differently. Each is local to PR-1 unless it says otherwise.
   contract test sets the preference.
 - **N-4 — `SCOPE_INVALID` gains the token `category`** (`details.code: 'category'`) so its sentence
   names a category key, not a product's; the manifest declares the token.
-- **N-5 — `CATEGORY_URL_KEY_SHADOWS_REDIRECT` is declared, translated and ledgered but never
-  thrown in PR-1**: spec 213's `urlRedirectRuleReadPort.rulesAtSources` does not exist yet, so the
-  writer has no rule to consult. `confirmRedirectShadows` is accepted and validated and has no
-  effect until then.
+- **N-5 — `CATEGORY_URL_KEY_SHADOWS_REDIRECT` is not declared in PR-1.** Spec 213's
+  `urlRedirectRuleReadPort.rulesAtSources` does not exist yet, so nothing can raise the code, and
+  `check:error-translations` (P7) refuses a declared code nothing names, with a ledger that may only
+  shrink. PR-1 therefore ships only the shape — `categoryUrlKeyShadowsRedirectDetailsSchema`, the
+  `shadows_redirect` write-outcome warning and the `url_key_shadows_redirect` import warning — and
+  `confirmRedirectShadows`, accepted and validated with no effect yet. The `ERROR_CODES` member,
+  the manifest declaration, the en/pl sentences and the minted-ledger entry move to the change that
+  raises it (T064/T067, PR-5); PR-3's dialog matches the code string, which also names it.
 - **N-6 — refusal statuses.** The writer's "unknown category" refusal is `404 NOT_FOUND`, the code
   every category route already answers, not `CATEGORY_NOT_FOUND`; `CATEGORY_NOT_FOUND` is what the
   former-spelling disable answers for an unknown category (its row errors stay `404 NOT_FOUND`). A
@@ -922,3 +926,17 @@ make, or make differently. Each is local to PR-1 unless it says otherwise.
   the next boot enqueues it again" is covered at the announcer and the job-options level, not
   against a live Redis. Whether `search` reindexes on activation by itself (R-22's last paragraph)
   was **not** confirmed in PR-1; it is left to the upgrade note (T058).
+- **N-12 — the Polish copies of the two docs pages land with PR-1, not PR-6.**
+  `check:docs-translations` refuses an English page whose Polish copy is stale or whose heading
+  outline differs, so T022's English fragment cannot merge alone. The Polish pages under
+  `docs/i18n/pl/` carry the same sections and are re-pinned; T057 keeps the pages PR-2 to PR-5 touch.
+- **N-13 — `catalog-bulk-update.service.ts` gains `rethrowIfModuleDisabled`** in the catch of
+  `governedScopedReactivations`. `check:port-catches` follows aliases by spelling, module-wide:
+  the migration's planner, fed by `this.execute` (an alias spelling elsewhere in catalog), made the
+  property spellings `id` and `productId` aliases, and the existing catch around the
+  `salesChannelMembership` calls was then reported. The rethrow is what the check asks for and is
+  correct in its own right (a switched-off owner is the run's answer, not a per-product failure);
+  renaming the migration's locals did not break the chain.
+- **N-14 — the announce consumer opens its system scope at the `new Worker` callback itself**
+  (`enterSystemScope` in the worker file), not through an injected `scope`, which is the site
+  `check:entry-scope` judges.
