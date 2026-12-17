@@ -8,12 +8,13 @@ import {
 import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
 
 /**
- * Issue #2474 — `tasks` is drained: its two hand-written audit sites write rows
- * about other objects on the parent Command's transaction — each relative
- * reminder removed with the due date (`tasks.task.update`), each Task moved off
- * a removed status or priority (`tasks.status.delete`, `tasks.priority.delete`)
- * — and each carries a `command-coverage-ignore` saying so. The module holds no
- * ledger entry and the check reports nothing in it, ledgered or not.
+ * Issue #2474 — `tasks` is drained: its hand-written audit sites write rows
+ * about other objects on the parent Command's transaction — such as each Task
+ * moved off a removed status or priority (`tasks.status.delete`,
+ * `tasks.priority.delete`) — and each carries a `command-coverage-ignore`
+ * saying so. Each relative reminder moved or removed with the due date is a
+ * child Command since #2535. The module holds no ledger entry and the check
+ * reports nothing in it, ledgered or not.
  */
 const MODULE_LAYOUT = await requireModuleLayout('[check-command-coverage]');
 const PREFIX = 'packages/modules/tasks/';

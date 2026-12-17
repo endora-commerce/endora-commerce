@@ -34,12 +34,33 @@ export const TASKS_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'changedFields',
   'changedCustomFields',
   'valueChangeId',
-  // Issue #505 — a code and a count on the entry of a changed time zone.
+  // Issue #505 — a code on the entry of a changed time zone. Entries written
+  // before #2535 also carry `remindersMoved`, a count nothing writes any more:
+  // each moved reminder is its own entry (TASK_REMINDER_AUDIT_KEYS), and the
+  // Task history serves stored rows without the count.
   'reason',
-  'remindersMoved',
   // The integration that wrote through `taskCommandPort`, a code
   // (`specs/186-aggregate-ports/` R-4, D-293.6).
   'source',
+]);
+
+/**
+ * Every top-level key the entry of a reminder written with its Task's due
+ * moment may hold — `tasks.reminder.moved_with_due` and `.removed_with_due`
+ * (issue #2535): the ids of the reminder, its setter and recipients, its mode,
+ * offset and moment, and the closed `reason` code (`due_changed`,
+ * `time_zone_changed`). `TASKS_AUDIT_KEYS` describes the Task's own snapshot,
+ * so these are listed apart; `task-audit-sentinels.test.ts` holds the entries
+ * to this list.
+ */
+export const TASK_REMINDER_AUDIT_KEYS: ReadonlySet<string> = new Set([
+  'reminderId',
+  'mode',
+  'remindAt',
+  'offsetMinutes',
+  'recipientIds',
+  'createdById',
+  'reason',
 ]);
 
 /** What an audit entry says of a value change: the names, and the store row. */

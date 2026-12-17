@@ -150,9 +150,6 @@ describe('tasks — a changed time zone re-derives due dates and reminders (#505
     expect(moved[0]).toMatchObject({
       objectType: 'task',
       objectId: dateOnly.id,
-      actorAdminUserId: null,
-      ipAddress: null,
-      userAgent: null,
       stateBefore: {
         reminderId: relative.id,
         mode: 'relative',
@@ -171,6 +168,10 @@ describe('tasks — a changed time zone re-derives due dates and reminders (#505
         reason: 'time_zone_changed',
       },
     });
+    // Run as the system, outside any request: no actor and no network details.
+    expect(moved[0]!.actorAdminUserId ?? null).toBeNull();
+    expect(moved[0]!.ipAddress ?? null).toBeNull();
+    expect(moved[0]!.userAgent ?? null).toBeNull();
   });
 
   it("re-derives due_on of a Task with a due time as that time's date in the new zone", async () => {
