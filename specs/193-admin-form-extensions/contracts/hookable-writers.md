@@ -35,6 +35,12 @@ it, because D-300.10's guard stops only admin, API-key and impersonated actors, 
 storefront-route inventory test is what keeps it to storefront callers. Slot hooks still run, and
 they see no `extensions`.
 
+A save that changes nothing is still a write: `customer_account.update_profile` and
+`customer.custom_fields.update` record their entry, run each present `beforeCommit` hook once with
+empty `changedFields` and `changedCustomFields`, and write one outbox row with those empty lists per
+present `afterCommit` handler, as the tax-ID correction does in
+`specs/176-command-hooks-outbox/contracts/organization-hookable-actions.md`.
+
 ## §2 `crm`, in `opportunity-hooks.ts`
 
 ```ts

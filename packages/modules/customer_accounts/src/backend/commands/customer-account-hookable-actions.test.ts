@@ -95,7 +95,7 @@ class FakeEm {
 
   /** A transaction that throws takes its rows with it, as a rollback does. */
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
-    const snapshot = new Map([...this.tables].map(([name, rows]) => [name, [...rows]] as const));
+    const snapshot = new Map<string, Row[]>([...this.tables].map(([name, rows]) => [name, [...rows]]));
     try {
       return await fn(this);
     } catch (err) {
