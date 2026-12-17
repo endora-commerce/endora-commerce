@@ -1,7 +1,7 @@
 # Research: Category URL keys per sales channel and language (feature 214)
 
 **Measured against**: `origin/master` `d7693f88` (2026-12-17), and `origin/feat/213-url-redirects`
-`57bf65b1` for spec 213 (read with `git show`, not checked out). Every file cited was read there.
+`f7982b61` (re-read after its review round; first read at `57bf65b1`) for spec 213 (read with `git show`, not checked out). Every file cited was read there.
 Each decision is **Decision → Rationale → Alternatives rejected**. Owner questions are `OQ-n`
 (spec.md § *Questions for the owner*); the design proceeds on each recommendation.
 
@@ -25,7 +25,7 @@ Each decision is **Decision → Rationale → Alternatives rejected**. Owner que
 | Products file grammar `<field>@<channel>` / `<field>@<channel>/<language>`, tokens `INHERIT`/`NULL`, key conflicts skipped and reported | `import_export/src/backend/services/adapters/products-csv-grammar.ts` |
 | Category Commands: `category.create/update/delete/content.update/inventory_thresholds.set`, shared by admin routes and `catalogCategoryCommandPort` | `packages/modules/catalog/src/backend/commands/category.commands.ts` |
 | `category.updated.v1` ⇒ storefront `catalog:categories` revalidation **and** search re-index of the subtree; content saves use a separate event to avoid the re-index | `catalog/src/backend/index.ts:1542-1557`, `search/src/backend/services/search-event-subscriber.ts:233` |
-| Spec 213: categories get **no** former-address table; a category slug change emits `storefront_address.moved.v1`; `url_redirects` makes "only when not found" 308 entity-target rules; `categoryStorefrontPaths(categoryIds, channel)` is the one catalog function for category addresses; T090 hands the decision to 214 | 213 `research.md` R-3, R-8, R-19; `contracts/events-and-ports.md` §1, §3; `tasks.md` T041, T084, T090 |
+| Spec 213 (at `f7982b61`): categories get **no** former-address table; `url_redirects` **observes** moves — a known-addresses table compared with the category source's answer, triggered by the source's `changeEvents` and a 15-minute sweep — and makes "only when not found" 308 entity-target rules; owners emit no new event; hidden-target rules resolve lazily in the routes' not-found branch (`notFoundOrRedirect`, incl. `/c/[slug]`); `categoryStorefrontPaths(categoryIds, channel)` is the one catalog function for category addresses; T090 hands the decision to 214 | 213 `research.md` R-3, R-8, R-19, R-20, R-21; `contracts/events-and-ports.md` §1, §3; `contracts/storefront-map.md` §7; `tasks.md` T041, T084, T090 |
 
 ---
 
@@ -146,13 +146,16 @@ lookup per step (R-14); no tree walk on the storefront.
 
 ## R-5 — A former key is kept through spec 213, not reserved by `catalog`
 
-**Decision**: categories get **no** former-key table. When a write changes a category's effective
-key at (C, L), the Command emits `storefront_address.moved.v1` with one move per changed (C, L)
-(`formerPath = /c/<old effective key>`, `currentPath = /c/<new effective key>`, logical paths).
-Spec 213's subscriber turns each into an automatic "only when not found" 308 rule targeting the
-category. A former key reserves nothing: another category may take it, and is then served (213
-Story 4 scenario 4). This is the path spec 213 T090 describes as the default — **the emission stays,
-and its trigger widens** from "the slug changed" to "an effective key changed" ([OQ-4]).
+**Decision**: categories get **no** former-key table and **emit no move event**. Spec 213 observes
+category addresses itself (213 R-8 at `f7982b61`): its catalog `category` source (`tracksMoves:
+true`) answers every effective path per channel × language through `categoryStorefrontPaths`
+(R-10), `url_redirects` compares that with its known-addresses table, and a difference becomes an
+automatic "only when not found" 308 rule targeting the category. 214's part is (a) the address
+functions of R-10 and (b) announcing every key change on an event the source lists in its
+`changeEvents` — `category.url_keys.updated.v1` (any key change) and `category.updated.v1` (Global
+key, activation, parent) — so a move becomes a rule in seconds; 213's 15-minute sweep repairs a
+lost event. A former key reserves nothing: another category may take it, and is then served (213
+Story 4 scenario 4). This is the path spec 213 T090 calls the default: `tracksMoves: true` ([OQ-4]).
 
 **Rationale**:
 - The issue asks for it ("through #2666, targeting the category, not a path").
@@ -163,18 +166,22 @@ and its trigger widens** from "the slug changed" to "an effective key changed" (
   213's "only when not found" rule gives exactly that: the redirect lives until a category takes the
   address.
 - No new table, no takeover flow, no redirect list in the category panel, no `seo` gate, no
-  50-per-channel cap: the product machinery's cost buys nothing here.
+  50-per-channel cap, no event of 214's own for 213: the product machinery's cost buys nothing here.
 - The rule targets the category (entity target), so `a → b → c` never chains.
 
 **Consequences, accepted** ([OQ-4]): with `url_redirects` off a key change leaves no redirect (213
-R-7, "off means absent"); before spec 213's PR-7 ships, a key change leaves no redirect at all —
-exactly today's slug behaviour, so not a regression.
+R-7, "off means absent"; on re-enable 213 re-baselines without rules); before spec 213's automatic
+redirects ship, a key change leaves no redirect at all — exactly today's slug behaviour, so not a
+regression; a move whose events were lost becomes a rule within one 213 sweep (15 minutes).
 
 **Alternatives rejected**:
 - *`category_url_redirects` with reservation, the product shape*: duplicates spec 213 for one
-  entity, needs a takeover flow and its admin UI, and would make spec 213 drop the category move
-  event and read former keys through `formerAddresses` (213 T090's other branch) — more code in
-  both specs for no visitor-visible gain.
+  entity, needs a takeover flow and its admin UI, and would switch 213's category source to
+  `tracksMoves: false` with former keys through `formerAddresses` (213 T090's other branch) — more
+  code in both specs for no visitor-visible gain.
+- *Emitting a move event from 214's Commands* (this spec's first draft, matching 213's first draft):
+  213 dropped `storefront_address.moved.v1` because the in-process bus is not durable (213 review
+  B3); observation through the source is durable and needs nothing from 214 beyond R-10 and R-9.
 - *Both (catalog-owned former keys and rules)*: two answers to "why does `/c/x` redirect".
 
 ## R-6 — Emitters: `slug` stays the Global key; `urlKey` and `path` are added
@@ -222,7 +229,7 @@ On the caller's Command `em`: plan the rows and the Global key after the writes,
 touches (`pg_advisory_xact_lock(hashtextextended('catalog.category-url-key:' || key, 0))`, sorted,
 `lock_timeout` 5 s — the product helper `lockUrlKeys` generalised by prefix), check I-1 – I-3 under
 the locks, write, flush (a residual `23P01`/`23505` is a taken key, never a 500), and return
-`{ changed, before, after, moves, issues }`. Modes as for products: `interactive` throws
+`{ changed, before, after, issues }`. Modes as for products: `interactive` throws
 `409 CATEGORY_URL_KEY_TAKEN` (Channel/Channel × language) or `409 CATEGORY_SLUG_TAKEN` (Global — the
 existing code, kept for clients); `integration` skips and reports. The pure helpers `effectiveKeyAt`
 and `keysInChannel` of `url-key.service.ts` are reused (they are typed on `KeyRowLike`).
@@ -285,7 +292,8 @@ unique only on the storefront's first-match rule* — the defect itself; *rename
   `MegamenuInvalidator` drops every cached resolved menu (Redis) and posts its storefront tag — also
   on `category.updated.v1`, `category.created.v1` and `category.deleted.v1`, closing today's gap where
   a renamed category stayed in the cached menu; `seo` → `seoSitemapService.markAllStale()`.
-- `storefront_address.moved.v1` per changed effective (C, L) (R-5), chunked at 500 moves.
+- No address-move event: spec 213 observes moves through its category source, triggered by
+  `category.url_keys.updated.v1` and `category.updated.v1` in the source's `changeEvents` (R-5, R-10).
 
 **Rationale**: a Channel key change does not touch any product document, so re-indexing a subtree
 for it (`category.updated.v1`'s search consumer) would be waste — the reason `category.content.updated.v1`
@@ -297,24 +305,28 @@ key edit; *a `changedFields` array on `category.updated.v1`* — changes the pay
 consumers parse strictly (contract surface: domain events add fields under review; a new event is
 cleaner).
 
-## R-10 — `categoryStorefrontPaths`: the seam shared with spec 213
+## R-10 — The category address functions: the seam shared with spec 213
 
-**Decision**: catalog exports (internally) one function,
+**Decision**: catalog exports (internally) three functions over the same key reads —
+`categoryStorefrontPaths(em, categoryIds, channel)` (effective logical path per channel language of
+each **reachable** category), `listCategoryStorefrontPaths(em, channel, cursor, limit)` (the same,
+paged, for 213's sweep) and `classifyCategoryPaths(em, channel, items)` (which (language, path)
+pairs are live: resolve steps 1–2, not step 3). The resolve answer's `paths`, `effectiveUrlKeys`
+and spec 213's catalog `category` source (`compileAddresses`, `classifyPaths`, `addressesOf`,
+`listAddresses`) are built on them; signatures and the adapter table in
+`contracts/ports-and-events.md` §4. Whichever of 214 PR-1 and 213 PR-2 lands first creates
+`packages/modules/catalog/src/backend/services/category-storefront-paths.ts`; the other imports it.
 
-```ts
-categoryStorefrontPaths(em, categoryIds, channel: { id; languages; defaultLanguage }):
-  Promise<Map<categoryId, Map<languageCode, logicalPath>>>
-```
+**Composition on the storefront** (`ports-and-events.md` §6): 213's middleware public map first,
+where automatic rules are compiled out while the address is live per `classifyCategoryPaths`; then
+214's resolve; then 213's lazy `notFoundOrRedirect` only on the resolve's 404. Every target on both
+sides is an effective path, so no chain forms; two bounded two-hop cases (the recompile window and a
+trailing slash on a non-effective current key) are documented.
 
-answering the effective logical path per channel language for every **reachable** category among
-the ids (unreachable ones absent). It is what the resolve answer's `paths`, the move computation
-(before/after of a write), spec 213's catalog address source (`compileAddresses`, `classifyPaths`)
-and `effectiveUrlKeys` are built on. Whichever of 214 PR-1 and 213 PR-2 lands first creates it at
-`packages/modules/catalog/src/backend/services/category-storefront-paths.ts` with this signature;
-the other uses it.
-
-**Rationale**: spec 213 T041 asks for exactly one such function so 214 changes it in one place; 214
-defines its signature so both specs agree before either is built.
+**Rationale**: spec 213 T041 asks for exactly one place that computes category addresses so 214
+changes it once; defining the signatures here makes both specs agree before either is built.
+Classifying every current key as live (not only the effective one) is what keeps an automatic rule
+from firing on an address 214 serves or redirects itself.
 
 ## R-11 — Admin: a section in the category panel, saved with it
 
@@ -379,7 +391,7 @@ always present. The interplay with switchable modules:
 
 | Module off | Effect |
 | --- | --- |
-| `url_redirects` | Key changes still emit `storefront_address.moved.v1`; nothing consumes it, no rule is made, nothing is replayed when it comes back (213 R-7). A former key answers 404 unless it is still a current key (FR-009). |
+| `url_redirects` | Its subscription to `category.url_keys.updated.v1` / `category.updated.v1` is gated with it; no rule is made, and on re-enable 213 re-baselines without replaying (213 R-7, R-8). A former key answers 404 unless it is still a current key (FR-009). |
 | `seo` | No effect on category keys or redirects (unlike product former keys). The backend sitemap is absent as today. |
 | `megamenu` | Its subscription is gated; no menu cache. |
 | `import_export` | No categories file; the port write still works. |
@@ -438,7 +450,7 @@ No `@deprecated` is needed: nothing is removed or narrowed.
 - **#2673 / spec 216 (SEO metadata bulk)**: the `@<channel>/<language>` grammar of R-12 is the one
   216 extends for meta titles and descriptions in the same file; nothing here claims a `meta*` column.
 - **#2668 / spec 218 (landing pages)**: `/c/<key>/…` stays unclaimed; landing pages register their own
-  address source and emit their own moves (213 R-19).
+  address source; 213 observes their moves (213 R-8, R-19).
 - **#2667 (sitemap index)**: the backend sitemap emits one URL per channel language on the effective
   key; an index or `xhtml:link` alternates build on that without touching keys.
 

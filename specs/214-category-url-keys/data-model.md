@@ -62,9 +62,11 @@ is what releases them, so the constraint never holds a deleted category's key.
 - **Effective key** at (C, L) = C×L row of L → C row → `slug` (`effectiveKeyAt`, reused).
 - **Effective logical path** = `categoryLogicalPath(effectiveKey)` = `/c/<encodeURIComponent(key)>`.
 - **Reachable** = `deleted_at is null and is_active` and every ancestor the same (the tree's rule).
-- **Address moves** of a write = for every sales channel C and every language L of C:
-  `before(C, L) ≠ after(C, L)` and the category is reachable ⇒ one move
-  `{ salesChannelId: C, languageCode: L, formerPath: /c/<before>, currentPath: /c/<after> }`.
+- **Live addresses** at (C, L) = the logical paths of a reachable category's current keys at L —
+  its effective key, its Channel key, its Global key (`classifyCategoryPaths`). A key that is only
+  another language's effective key is not live at L.
+- **Address moves** are not computed by `catalog`: spec 213 derives them by comparing its
+  known-addresses table with `categoryStorefrontPaths` (213 R-8).
 
 ## 5. Upgrade data step (same migration, research R-8, [OQ-1])
 
@@ -105,6 +107,5 @@ A `category.update` whose only payload is `channelUrlKeys` that change nothing w
 
 | Event | Payload | Emitted by | Consumers |
 | --- | --- | --- | --- |
-| `category.url_keys.updated.v1` (new) | `{ categoryId }` (+ `eventId`, `occurredAt` envelope) | every Command whose key write changed something | `catalog` (storefront revalidation), `megamenu` (cache drop), `seo` (`markAllStale`) |
-| `category.updated.v1` (existing) | unchanged | additionally when the Global key changed through any writer | as today (search re-index, revalidation, price lists) |
-| `storefront_address.moved.v1` (spec 213) | 213's schema | the same Commands, when moves exist | `url_redirects` |
+| `category.url_keys.updated.v1` (new) | `{ categoryId }` (+ `eventId`, `occurredAt` envelope) | every Command whose key write changed something | `catalog` (storefront revalidation), `megamenu` (cache drop), `seo` (`markAllStale`), `url_redirects` (spec 213: recompile + reconcile through the category source's `changeEvents`) |
+| `category.updated.v1` (existing) | unchanged | additionally when the Global key changed through any writer | as today (search re-index, revalidation, price lists), and `url_redirects` through `changeEvents` |

@@ -38,7 +38,8 @@ served under `/en`.
 ## 5. With spec 213 (US6)
 
 With URL redirects on: change `drills` → `power-drills`. Within 60 s `/en/c/drills` → 308
-`/en/c/power-drills`. Switch URL redirects off, change it again → the former key answers 404.
+`/en/c/power-drills` (spec 213 observed it through `category.url_keys.updated.v1`). `/en/c/wiertarki`
+still answers 214's own 308 (a current key) — no automatic rule fires there. Switch URL redirects off, change it again → the former key answers 404.
 
 ## 6. Off-states
 

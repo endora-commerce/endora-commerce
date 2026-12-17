@@ -208,8 +208,9 @@ An editor changes the English key of *Wiertarki* from `drills` to `power-drills`
 address answers a permanent redirect straight to the new one — through the URL redirects module
 (spec 213), exactly as a slug change does there.
 
-**Why this priority**: the issue requires it; spec 213 already designs the mechanism, and the key
-model only has to announce the right moves.
+**Why this priority**: the issue requires it; spec 213 already designs the mechanism — it observes
+each category's addresses — and the key model only has to report every address correctly and
+announce every key change.
 
 **Independent Test**: with the URL redirects module on, change a Global key, a Channel key and a
 Channel × language key; request every former address in every language of every channel.
@@ -217,8 +218,9 @@ Channel × language key; request every former address in every language of every
 **Acceptance Scenarios**:
 
 1. **Given** URL redirects is on, **When** a category's effective key at *Retail* × English changes
-   from `drills` to `power-drills`, **Then** `/en/c/drills` on *Retail* answers a permanent redirect
-   to `/en/c/power-drills`, and no other channel or language gains a rule.
+   from `drills` to `power-drills`, **Then** within spec 213's bound `/en/c/drills` on *Retail*
+   answers a permanent redirect to `/en/c/power-drills`, and no other channel or language gains a
+   rule.
 2. **Given** a Global key change from `wiertarki` to `wiertarki-akumulatorowe` on a category with
    no narrower keys, **When** it is saved, **Then** the former address redirects in every language
    of every sales channel where it was the effective key, and nowhere else.
@@ -235,7 +237,7 @@ Channel × language key; request every former address in every language of every
 ### Edge Cases
 
 - **A category moved under another parent** keeps its keys and its address: keys are flat, not
-  paths. Nothing is announced to URL redirects.
+  paths. Its addresses do not change, so URL redirects observes no move.
 - **A deleted category** releases its Global, Channel and Channel × language keys at once, as a
   deleted category releases its slug today; its former addresses answer "not found" and spec 213
   removes its automatic rules.
@@ -324,10 +326,11 @@ Channel × language key; request every former address in every language of every
   after; a write that changes nothing MUST record nothing.
 - **FR-018**: A key write MUST announce the change so the storefront category cache, the menu
   cache and the sitemaps refresh within their existing bounds.
-- **FR-019**: When a category's **effective** address at a sales channel and language changes, the
-  write MUST announce that move per channel and language through spec 213's
-  `storefront_address.moved.v1`, from inside the same Command; with URL redirects off, nothing
-  consumes it (spec 213 R-7).
+- **FR-019**: Every key change MUST be announced on an event spec 213's category address source
+  lists among its change events (`category.url_keys.updated.v1`; `category.updated.v1` for a Global
+  key change), and catalog MUST report to that source, per channel and language, every live category
+  address — the effective one, and the other current keys as live — so spec 213 can observe every
+  move and never fire an automatic rule on an address this feature serves or redirects.
 
 **Admin**
 
@@ -367,8 +370,8 @@ Channel × language key; request every former address in every language of every
 - **Category URL key** — a category's key at one sales channel (Channel key) or one sales channel
   and language (Channel × language key). The Global key stays on the category.
 - **Effective category key** — derived per (category, channel, language); not stored.
-- **Category address move** — the announcement that a category's effective address at one
-  channel and language changed, consumed by spec 213.
+- **Category address (for spec 213)** — a category's effective path at one channel and language,
+  reported to spec 213's address source; spec 213 records it and turns a change into a redirect.
 
 ## Success Criteria *(mandatory)*
 
@@ -391,7 +394,8 @@ Channel × language key; request every former address in every language of every
 - **SC-006**: A categories file of 5 000 rows with 4 key columns imports in under 30 seconds, and
   re-exports cell-identical.
 - **SC-007**: With URL redirects on, 100 % of former effective addresses answer one permanent
-  redirect to the new address within spec 213's 60-second bound.
+  redirect to the new address within spec 213's bound (60 seconds on the event path, one 15-minute
+  sweep if an event was lost).
 
 ## Assumptions
 
@@ -444,5 +448,6 @@ answer is tagged `[OQ-n]` in tasks.md.
 - **OQ-4 — Former keys through URL redirects, not reserved like products.** The issue asks for the
   spec 213 mechanism. Consequence the owner should accept knowingly: a changed category key leaves
   a redirect only while URL redirects is on, a former key does not stop another category from
-  taking it, and until spec 213's automatic redirects ship, a key change leaves no redirect at all
-  (as a slug change today). **Recommendation**: accept (research R-5).
+  taking it, until spec 213's automatic redirects ship a key change leaves no redirect at all (as a
+  slug change today), and if a change event is lost the redirect appears at spec 213's next
+  15-minute sweep instead of within seconds. **Recommendation**: accept (research R-5).

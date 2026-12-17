@@ -59,7 +59,8 @@ A consumer built before 214 keeps working: `slug` is still a valid address (it r
 - `storefront/app/(catalog)/c/[slug]/resolution.ts` (new, the product twin): `categoryForKey(key, ctx)`
   calls §2; on `redirect` re-checks `^(\/[a-z]{2,3}(-[a-z0-9]{1,8})*)?\/c\/[^/\\?#]+(\?[^\\#]*)?$`, then
   `permanentRedirect` (308) or `redirect` (307), carrying the request's query string (filters, sort,
-  cursor) over; a 404 ⇒ `notFound()`.
+  cursor) over; a 404 ⇒ `notFound()` — or, once spec 213 has landed, its `notFoundOrRedirect`, called
+  **only** after the resolve answered 404 (order of checks: `ports-and-events.md` §6).
 - `page.tsx`: metadata canonical = `paths.canonical`, alternates = `paths.alternates` + `x-default`;
   the node for name and product count is found **by id** in the tree; `listProducts({ categorySlug:
   globalKey })`; `basePath` and pagination use `paths.canonical`'s logical form.
@@ -75,4 +76,6 @@ A consumer built before 214 keeps working: `slug` is still a valid address (it r
 - `megamenu`: `localizedCategoryLink` takes the effective key map for the menu's channel and
   language, from the same port, and builds `categoryLogicalPath(key)` (the storefront localises menu
   URLs as today).
-- 213's catalog address source: `categoryStorefrontPaths` (ports-and-events.md §4).
+- 213's catalog address source: `categoryStorefrontPaths`, `listCategoryStorefrontPaths`,
+  `classifyCategoryPaths` (ports-and-events.md §4); 213 observes changes through
+  `category.url_keys.updated.v1` and `category.updated.v1` (§5).

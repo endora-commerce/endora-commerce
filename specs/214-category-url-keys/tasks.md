@@ -7,7 +7,7 @@ description: "Task list for feature 214 — category URL keys per sales channel 
 **Input**: `specs/214-category-url-keys/` — `plan.md`, `spec.md`, `research.md` (R-1 – R-18),
 `data-model.md`, `contracts/` (`admin-api.md`, `storefront-api.md`, `ports-and-events.md`,
 `csv-format.md`), `quickstart.md`.
-**Measured against**: `origin/master` `d7693f88`; spec 213 at `origin/feat/213-url-redirects` `57bf65b1`.
+**Measured against**: `origin/master` `d7693f88`; spec 213 at `origin/feat/213-url-redirects` `f7982b61`.
 
 **Tests**: required — Constitution III (TDD, NN). In every phase a test task comes **before** the
 implementation task it proves and must be seen **failing** first. Each PR ends with its own
@@ -32,7 +32,7 @@ recommendations and carry `[OQ-n]` so an answer that differs finds every task it
 | **PR-2** resolution and emitters | 4 | resolve endpoint, read fields, storefront page and every emitter, `seo`, `megamenu`, guard, bench | PR-1; **same release as PR-1** |
 | **PR-3** admin section | 5 | category panel section, i18n, a11y | PR-1 |
 | **PR-4** categories file | 6 | adapter columns, id identity, conflicts | PR-1 |
-| **PR-5** address moves | 7 | `storefront_address.moved.v1` from every key write | PR-1 + spec 213 PR-1 (event schema); coordinated with 213 PR-7 |
+| **PR-5** spec 213 interplay | 7 | 213's category source on 214's address functions, check order in `/c/[slug]`, observed-move tests | PR-1, PR-2 + spec 213 PR-2 (sources) and PR-7 (automatic redirects) |
 | **PR-6** docs and upgrade note | 8 | catalog + import_export pages EN/PL, upgrade note | all |
 
 Every PR: its own changeset under `.changeset/`, its own docs fragment, and — when it adds a
@@ -65,11 +65,11 @@ with the generated files committed.
 
 **The one writer**
 
-- [ ] T011 [US2] Failing `CAT/src/backend/services/category-url-key.service.test.ts` (unit, pure planning) and `BT/integration/catalog/category-url-key-writer.test.ts` (database): effective key rule (C×L → C → Global); I-1, I-2, I-3 refusals in `interactive` mode with `CATEGORY_SLUG_TAKEN` / `CATEGORY_URL_KEY_TAKEN` and `conflicts[]` naming holder id + name; same text at several scopes of one category accepted; `integration` mode skips and reports (`written: false`, `kind: 'current'`) and writes the rest; `SCOPE_INVALID` for an unknown channel or a language not offered; `{ inherit: true }` removes; an orphan row (language dropped) can be removed and keeps reserving; normalisation (NFC, case); a residual `23P01`/`23505` maps to 409; `changed: false` for a no-op; `before`/`after` lists sorted; `moves` computed per data-model.md §4 (only reachable categories, only changed (C, L)); every sales channel accepted, no membership check [OQ-2]; the 1 000-new-keys limit in integration mode.
+- [ ] T011 [US2] Failing `CAT/src/backend/services/category-url-key.service.test.ts` (unit, pure planning) and `BT/integration/catalog/category-url-key-writer.test.ts` (database): effective key rule (C×L → C → Global); I-1, I-2, I-3 refusals in `interactive` mode with `CATEGORY_SLUG_TAKEN` / `CATEGORY_URL_KEY_TAKEN` and `conflicts[]` naming holder id + name; same text at several scopes of one category accepted; `integration` mode skips and reports (`written: false`, `kind: 'current'`) and writes the rest; `SCOPE_INVALID` for an unknown channel or a language not offered; `{ inherit: true }` removes; an orphan row (language dropped) can be removed and keeps reserving; normalisation (NFC, case); a residual `23P01`/`23505` maps to 409; `changed: false` for a no-op; `before`/`after` lists sorted; every sales channel accepted, no membership check [OQ-2]; the 1 000-new-keys limit in integration mode.
 - [ ] T012 [US2] Failing concurrency test `BT/integration/catalog/category-url-key-concurrency.test.ts`: 100 parallel writes giving two categories the same Global key, and the same Channel key, never both succeed (SC-004).
 - [ ] T013 [US2] Generalise `lockUrlKeys` in `CAT/src/backend/services/url-key.service.ts` with a prefix parameter (default the product prefix; no behaviour change — the product tests stay green untouched).
 - [ ] T014 [US2] Implement `CAT/src/backend/services/category-url-key.service.ts` (`lockAndCheck`, `read` for the admin GET, `effectiveKeysFor(categoryIds, channel)`), reusing `effectiveKeyAt`/`keysInChannel`; lock prefix `catalog.category-url-key:`. T011, T012 green.
-- [ ] T015 [P] [US2] Implement `CAT/src/backend/services/category-storefront-paths.ts` with the signature of `contracts/ports-and-events.md` §4 (or adopt spec 213's file if its PR-2 landed first — same signature); failing-first test `category-storefront-paths.test.ts`: reachable only (inactive ancestor ⇒ absent), every channel language, logical paths.
+- [ ] T015 [P] [US6] Implement `CAT/src/backend/services/category-storefront-paths.ts` — `categoryStorefrontPaths`, `listCategoryStorefrontPaths`, `classifyCategoryPaths` with the signatures of `contracts/ports-and-events.md` §4 (or extend spec 213's file if its PR-2 landed first — same signatures); failing-first test `category-storefront-paths.test.ts`: reachable only (inactive ancestor ⇒ absent), every sales channel × language with no membership filter [OQ-2], effective logical paths, stable paging by id; `classifyCategoryPaths` marks live the effective key, an overridden Channel key and an overridden Global key at L, and **not** a key that is only another language's effective key (resolve step 3) nor an inactive category's key.
 - [ ] T016 [US2] Failing `BT/unit/catalog/category-url-key-writer-ownership.test.ts` (the `url-key-writer-ownership.test.ts` precedent): no file of `CAT/src` other than the writer writes `category_url_keys` or assigns `Category.slug` (the migration excepted). Green after T017.
 
 ## Phase 3: Commands, admin API, ports, events (PR-1)
@@ -122,23 +122,28 @@ with the generated files committed.
 - [ ] T048 [P] [US5] Docs fragment in `IE/docs/import_export.md` (the categories file's new columns and identity rule), English.
 - [ ] T049 PR-4 verification: as T023 for `mod-import-export` and `mod-catalog`.
 
-## Phase 7: Address moves through spec 213 — US6 (PR-5)
+## Phase 7: Former keys through spec 213 — US6 (PR-5)
 
-Precondition: spec 213 PR-1 on `master` (`storefront_address.moved.v1` schema in `CON/storefront-address.ts`). Coordinate with spec 213 T084/T090 (`contracts/ports-and-events.md` §6): if 213 PR-7 merged first, this phase moves its emission into the writer path; if not, 213 T090 implements against this phase's helper.
+Spec 213 (at `f7982b61`) **observes** address changes; 214 emits no move event. Precondition: spec
+213's catalog address sources (213 PR-2, T041/T084/T090) and automatic redirects (213 PR-7) on
+`master`, with the edits of `contracts/ports-and-events.md` §7. If 213 landed its category source
+against Global keys only, this phase switches it to 214's functions; if 214 PR-1 landed first, 213
+builds on them and this phase only verifies.
 
-- [ ] T050 [P] [US6] Add `.changeset/2670-category-url-keys-moves.md` (`@endora-commerce/mod-catalog`: minor).
-- [ ] T051 [US6] Failing `CAT/src/backend/commands/category-address-moved.test.ts` (supersedes 213 T084's file if present): `category.update` (Global key), `category.update` with `channelUrlKeys`, `category.url_keys.set`, and `catalog.categories.import` each emit `storefront_address.moved.v1` with one move per (channel, language) whose effective path changed and none other; a Channel key set where a C×L key already overrides at L ⇒ no move at L; a hidden (inactive) category ⇒ no event; parent move ⇒ no event; chunks of 500; nothing on rollback; payload parses with 213's schema [OQ-4].
-- [ ] T052 [US6] Implement `categoryAddressMoves(before, after)` beside the writer and attach the event in each Command's outcome (outbox, co-transactional); JSDoc on `categoryStorefrontPaths` and on the helper: "spec 214 chose spec 213 rules over reserved former keys (research R-5); the emission stays". T051 green.
-- [ ] T053 [US6] Failing then green `BT/integration/url_redirects/category-url-key-moves.test.ts` (with `url_redirects` installed): a C×L key change ⇒ an automatic rule from `/en/c/drills` to the category within the compile bound; `a → b → c` ⇒ two rules, both to the category; a former key taken by another category ⇒ that category served; `url_redirects` off during a change ⇒ no rule, none after switching on, former key 404 unless still current (SC-007, spec 213 Story 4 scenario 6) [OQ-4].
-- [ ] T054 PR-5 verification: as T023, plus the `url_redirects` integration suite's category cases.
+- [ ] T050 [P] [US6] Add `.changeset/2670-category-url-keys-redirects.md` (`@endora-commerce/mod-catalog`: patch; `storefront`: none — not published).
+- [ ] T051 [US6] Failing additions to `CAT/src/backend/services/url-address-sources.test.ts` (213's file): the `category` source lists `category.updated.v1` **and** `category.url_keys.updated.v1` (plus `category.created.v1`, `category.deleted.v1`) in `changeEvents`; `tracksMoves: true`; `compileAddresses` = `categoryStorefrontPaths` with `visibility: 'public'`, inactive ⇒ absent; `classifyPaths` = `classifyCategoryPaths` (`live`, never `former`); `addressesOf`/`listAddresses` one `TrackedAddress` per (category, channel, language) with the effective path; `formerAddresses` empty; `resolveKeys` accepts a bare Global key and the slug path [OQ-2, OQ-4].
+- [ ] T052 [US6] Wire the `category` source in `CAT/src/backend/services/url-address-sources.ts` to the three functions of T015; JSDoc: "spec 214 chose spec 213's observed rules over reserved former keys (214 research R-5); `tracksMoves: true`". T051 green.
+- [ ] T053 [US6] Failing `SF/test/catalog/category-not-found-order.test.ts`: in `SF/app/(catalog)/c/[slug]/page.tsx` `notFoundOrRedirect` is reached **only** after the category resolve answered 404 — never for a served key, a 308 or a 307; then make it so (213's T052a replaced `notFound()`; this asserts the order).
+- [ ] T054 [US6] Failing then green `BT/integration/url_redirects/category-url-key-moves.test.ts` (with `url_redirects` installed): a Channel × language key change ⇒ an automatic rule from `/en/c/drills` (en) to the category within 60 s, driven by `category.url_keys.updated.v1` alone (no `category.updated.v1` emitted); the same with the event dropped ⇒ rule after the next periodic reconcile; a Global key overridden at en by a new C×L key ⇒ `/en/c/<global>` is classified live, so no automatic rule fires and 214's own 308 answers; `a → b → c` ⇒ two rules, both to the category, each one hop; a former key taken by another category ⇒ that category served; `url_redirects` off during a change ⇒ no rule, none after re-enable (baseline), former key 404 unless still current (SC-007, 213 Story 4 scenario 6) [OQ-4].
+- [ ] T055 PR-5 verification: as T023, plus the `url_redirects` integration suite's category cases and the storefront suite.
 
 ## Phase 8: Documentation and upgrade note (PR-6)
 
-- [ ] T055 [P] Complete `CAT/docs/catalog/url-keys-and-redirects.md` (rename the page's scope to products **and categories**: key model, uniqueness, resolution and its 307/308, the admin section, the file columns, the port, how a former key is kept through URL redirects and what happens with it off), `CAT/docs/catalog.md` (one paragraph + link), `CAT/docs/catalog/category-server-side-writes.md` (`setUrlKeys`, integration mode).
-- [ ] T056 [P] Polish: update the matching cache entries and materialised files under `docs/i18n/pl/` for every page touched in T022, T048, T055; run `pnpm --filter backend run check:docs-translations`.
-- [ ] T057 Upgrade note in `docs/docs/upgrading-an-instance/0.116.0.md` (or the page of the release then open) + Polish copy: **Data** (new table; duplicate live slugs renamed — the rule, and the read-only query to list them before upgrading: `select slug, count(*) from categories where deleted_at is null group by slug having count(*) > 1`) [OQ-1]; **Operators** (per-channel/language keys, where to edit them; a key change leaves a redirect only while URL redirects is on [OQ-4]); **API clients and integrations** (Global key now unique among all live categories — `409 CATEGORY_SLUG_TAKEN` where per-parent duplicates used to be accepted; new fields `urlKey`, `path`; new endpoints and codes; `slug` unchanged); **Storefronts** (adopt `GET …/categories/resolve/:key`, render by id, emit `path`; an unchanged custom storefront keeps working on Global keys, with one 308 where a narrower key exists); **Module authors** (`effectiveUrlKeys`, `setUrlKeys`, `category.url_keys.updated.v1`).
-- [ ] T058 [P] Run `quickstart.md` end to end on a local stack; fix every divergence in docs or code.
-- [ ] T059 Final checks: `pnpm run build:packages`; `pnpm -r run typecheck`; `pnpm -r run lint`; `pnpm --filter backend run test:unit:fast`; `pnpm --filter '!backend' run test`; targeted contract/integration suites of `catalog`, `import_export`, `seo`, `megamenu`, `url_redirects`; `pnpm run check:naming && pnpm run check:language`; `check:module-docs`; grep `BT/**` for every removed or renamed path (`findCategory`, `categories_parent_slug_unique`); generators produce no diff; `pnpm changeset:status` lists the expected packages.
+- [ ] T056 [P] Complete `CAT/docs/catalog/url-keys-and-redirects.md` (rename the page's scope to products **and categories**: key model, uniqueness, resolution and its 307/308, the admin section, the file columns, the port, how a former key is kept through URL redirects and what happens with it off), `CAT/docs/catalog.md` (one paragraph + link), `CAT/docs/catalog/category-server-side-writes.md` (`setUrlKeys`, integration mode).
+- [ ] T057 [P] Polish: update the matching cache entries and materialised files under `docs/i18n/pl/` for every page touched in T022, T048, T056; run `pnpm --filter backend run check:docs-translations`.
+- [ ] T058 Upgrade note in `docs/docs/upgrading-an-instance/0.116.0.md` (or the page of the release then open) + Polish copy: **Data** (new table; duplicate live slugs renamed — the rule, and the read-only query to list them before upgrading: `select slug, count(*) from categories where deleted_at is null group by slug having count(*) > 1`) [OQ-1]; **Operators** (per-channel/language keys, where to edit them; a key change leaves a redirect only while URL redirects is on [OQ-4]); **API clients and integrations** (Global key now unique among all live categories — `409 CATEGORY_SLUG_TAKEN` where per-parent duplicates used to be accepted; new fields `urlKey`, `path`; new endpoints and codes; `slug` unchanged); **Storefronts** (adopt `GET …/categories/resolve/:key`, render by id, emit `path`; an unchanged custom storefront keeps working on Global keys, with one 308 where a narrower key exists); **Module authors** (`effectiveUrlKeys`, `setUrlKeys`, `category.url_keys.updated.v1`).
+- [ ] T059 [P] Run `quickstart.md` end to end on a local stack; fix every divergence in docs or code.
+- [ ] T060 Final checks: `pnpm run build:packages`; `pnpm -r run typecheck`; `pnpm -r run lint`; `pnpm --filter backend run test:unit:fast`; `pnpm --filter '!backend' run test`; targeted contract/integration suites of `catalog`, `import_export`, `seo`, `megamenu`, `url_redirects`; `pnpm run check:naming && pnpm run check:language`; `check:module-docs`; grep `BT/**` for every removed or renamed path (`findCategory`, `categories_parent_slug_unique`); generators produce no diff; `pnpm changeset:status` lists the expected packages.
 
 ---
 
@@ -146,7 +151,7 @@ Precondition: spec 213 PR-1 on `master` (`storefront_address.moved.v1` schema in
 
 - Phase 1 → 2 → 3 (PR-1). PR-2 (Phase 4) needs PR-1 and ships in the same release.
 - PR-3 (Phase 5) and PR-4 (Phase 6) need PR-1; independent of each other and of PR-2.
-- PR-5 (Phase 7) needs PR-1 and spec 213 PR-1; its T053 needs spec 213 PR-7.
+- PR-5 (Phase 7) needs PR-1, PR-2 and spec 213 PR-2 (sources); its T054 needs spec 213 PR-7.
 - PR-6 last; earlier PRs carry their English fragments.
 
 Story completion: US2 + US3 after PR-1; US1 after PR-2; US4 after PR-3; US5 after PR-4; US6 after PR-5.
@@ -162,7 +167,8 @@ Story completion: US2 + US3 after PR-1; US1 after PR-2; US4 after PR-3; US5 afte
 
 MVP = PR-1 + PR-2: unique, per-channel and per-language category addresses served and emitted
 everywhere, with the upgrade changing no reachable address (US1, US2, US3). PR-3 makes it usable
-for operators, PR-4 for migrations, PR-5 closes the former-address gap with spec 213.
+for operators, PR-4 for migrations, PR-5 closes the former-address gap with spec 213, which observes category addresses through the
+functions PR-1 builds.
 
 ## Traceability
 
@@ -175,17 +181,17 @@ for operators, PR-4 for migrations, PR-5 closes the former-address gap with spec
 | FR-011 | T027, T028, T029, T031, T032, T033, T037 |
 | FR-012 – FR-014 | T005, T027 |
 | FR-015 – FR-018 | T011, T016, T017, T021, T028, T029 |
-| FR-019 | T051, T052, T053 |
+| FR-019 | T015, T017, T051, T052, T053, T054 |
 | FR-020 – FR-023 | T018, T019, T040, T041, T042 |
 | FR-024 – FR-025 | T020, T045, T046, T047 |
 | FR-026 – FR-027 | T007, T008, T037 |
-| FR-028 | T022, T048, T055, T056, T057 |
+| FR-028 | T022, T048, T056, T057, T058 |
 
 ## Owner-question index
 
 | Question | Tasks |
 | --- | --- |
-| OQ-1 — duplicate slugs renamed `<parent>-<slug>`, the shown one keeps it | T007, T008, T057 |
-| OQ-2 — keys on every channel, no membership | T011, T018, T020 (and spec 213's category source, `ports-and-events.md` §6.3) |
+| OQ-1 — duplicate slugs renamed `<parent>-<slug>`, the shown one keeps it | T007, T008, T058 |
+| OQ-2 — keys on every channel, no membership | T011, T015, T018, T020, T051 (and spec 213's category source, `ports-and-events.md` §7 item 2) |
 | OQ-3 — file rows matched by `id`; `urlKey` alias of `slug` | T045, T046, T047 |
-| OQ-4 — former keys through spec 213 rules, no reservation | T051, T052, T053, T057 |
+| OQ-4 — former keys through spec 213's observed rules, no reservation | T051, T052, T054, T058 |

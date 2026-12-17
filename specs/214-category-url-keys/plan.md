@@ -3,7 +3,7 @@
 **Branch**: `feat/214-category-url-keys` | **Date**: 2026-12-17 | **Spec**: [spec.md](./spec.md)
 **Input**: `specs/214-category-url-keys/spec.md`; issue #2670 (owner approval to build, 2026-12-17).
 **Measured against**: `origin/master` `d7693f88`; spec 213 at `origin/feat/213-url-redirects`
-`57bf65b1`. Every file cited was read at those commits.
+`f7982b61` (re-read after its review round; first read at `57bf65b1`). Every file cited was read at those commits.
 **Owner questions**: OQ-1 – OQ-4 (spec.md § *Questions for the owner*) are open; the plan proceeds
 on each recommendation, and tasks.md tags the dependent tasks `[OQ-n]`.
 
@@ -24,10 +24,13 @@ Keys are flat — `/c/<key>`, one segment (R-2).
 - **One writer**, `CategoryUrlKeyService.lockAndCheck`, for the admin create/update, the command
   port's new `setUrlKeys`, and the categories file — advisory locks, invariants under the locks,
   interactive vs integration mode (R-7).
-- **Former keys go through spec 213**: no category redirect table; a change of an effective address
-  emits `storefront_address.moved.v1` per channel and language, which `url_redirects` turns into
-  automatic "only when not found" rules targeting the category (R-5). Spec 213 keeps its category
-  emission and widens its trigger (contracts/ports-and-events.md §6).
+- **Former keys go through spec 213**: no category redirect table and no move event. Spec 213
+  observes category addresses through its catalog `category` source, which 214 feeds with three
+  address functions (`categoryStorefrontPaths`, `listCategoryStorefrontPaths`,
+  `classifyCategoryPaths`), and is triggered by `category.url_keys.updated.v1` /
+  `category.updated.v1` plus its own 15-minute sweep (R-5, R-10). On the storefront 213's public map
+  runs first (automatic rules compiled out while the address is live), then 214's resolve, then 213's
+  lazy branch only on 404 — one hop (contracts/ports-and-events.md §6; the edits 213 needs are §7).
 - **Upgrade**: one `catalog` migration creates the table, de-duplicates live slugs (the category the
   storefront showed keeps its slug — [OQ-1]) and swaps the per-parent unique index for a global one.
   Zero address change for every category that was reachable (R-8).
@@ -102,7 +105,7 @@ specs/214-category-url-keys/
 ├── contracts/
 │   ├── admin-api.md
 │   ├── storefront-api.md
-│   ├── ports-and-events.md   # incl. §6, the hand-off to spec 213
+│   ├── ports-and-events.md   # §4 address functions, §6 check order, §7 edits spec 213 needs
 │   └── csv-format.md
 ├── checklists/requirements.md
 └── tasks.md
@@ -123,7 +126,7 @@ packages/modules/catalog/
 ├── src/backend/entities/category-url-key.entity.ts             # NEW
 ├── src/backend/entities/category.entity.ts                     # doc comment
 ├── src/backend/services/category-url-key.service.ts            # NEW: the one writer + read for the admin
-├── src/backend/services/category-storefront-paths.ts           # NEW (or 213's, same signature): reachable effective paths
+├── src/backend/services/category-storefront-paths.ts           # NEW (or 213's, same signatures): paths, paged list, live classification
 ├── src/backend/services/category-url-key-resolution.service.ts # NEW: resolve
 ├── src/backend/services/url-key.service.ts                     # lockUrlKeys gains a prefix parameter (no behaviour change)
 ├── src/backend/services/catalog-query.service.ts               # tree + product categories carry urlKey/path
@@ -158,7 +161,7 @@ the new seam.
 | **PR-2** resolution and emitters | resolve endpoint, `urlKey`/`path` on reads, storefront page + resolution, every storefront and `cms-components` emitter, the emitter guard, `seo` sitemap, `megamenu` links + cache invalidation, perf bench | PR-1 — **must ship in the same release as PR-1** (PR-1 accepts narrower keys the storefront honours only after PR-2) |
 | **PR-3** admin section | the panel section, i18n, a11y | PR-1 (PR-2 for correct previews of storefront behaviour, not for code) |
 | **PR-4** categories file | adapter columns, id identity, conflict reporting | PR-1 |
-| **PR-5** address moves (spec 213 interplay) | move computation + `storefront_address.moved.v1` from every key-writing Command; 213 hand-off applied | PR-1 **and** spec 213 PR-1 (event schema); coordinated with spec 213 PR-7 (T084/T090) |
+| **PR-5** spec 213 interplay | 213's catalog `category` source on 214's three address functions (built in PR-1) with `category.url_keys.updated.v1` in its `changeEvents`, `notFoundOrRedirect` only after the resolve's 404 in `/c/[slug]`, end-to-end tests of observed moves and of the check order | PR-1, PR-2 **and** spec 213's catalog source (213 PR-2) and automatic redirects (213 PR-7) |
 | **PR-6** docs and upgrade note | catalog pages EN + PL, `import_export` page, upgrade note (data, uniqueness, API fields, storefront) | all |
 
 Each PR carries its own changeset and the docs fragment for what it ships; PR-6 completes and
@@ -174,8 +177,10 @@ manifest field (PR-1; re-checked in the others).
   break (research R-8). The categories file reports it per row.
 - **PR-1 without PR-2 in a release** — narrower keys would be stored but not served; the PR table
   forbids it, and PR-1's admin API documents the dependency.
-- **Spec 213 and 214 both editing the category Command** — resolved by §6 of
-  `contracts/ports-and-events.md` and PR-5's dependency; whichever lands second adapts.
+- **Spec 213 and 214 both editing `category-storefront-paths.ts` and `/c/[slug]/page.tsx`** —
+  signatures fixed in `contracts/ports-and-events.md` §4 and the check order in §6; whichever lands
+  second adapts. 213 must list `category.url_keys.updated.v1` in the category source's
+  `changeEvents` (§7 item 1), or Channel-level key changes wait for its 15-minute sweep.
 
 ## Complexity Tracking
 
@@ -183,9 +188,9 @@ No Constitution violation; nothing to justify. No new runtime dependency.
 
 ## Handoff summary for `endora-commerce-dev`
 
-Build PR-1 → PR-2 (same release) → PR-3 / PR-4 in parallel → PR-5 when spec 213's PR-1 is on
-`master` → PR-6. Read first: research R-3 (invariants), R-4 (resolution order), R-5 (why no
-redirect table), R-6 (why `slug` keeps its meaning), R-7 (the writer), R-8 (migration). The product
+Build PR-1 → PR-2 (same release) → PR-3 / PR-4 in parallel → PR-5 when spec 213's catalog source and
+automatic redirects are on `master` → PR-6. Read first: research R-3 (invariants), R-4 (resolution order), R-5 (why no
+redirect table and no move event), R-10 (the address functions and the check order with spec 213), R-6 (why `slug` keeps its meaning), R-7 (the writer), R-8 (migration). The product
 implementation is the reference for everything shaped alike: `url-key.service.ts`,
 `url-key-resolution.service.ts`, `storefront/app/(catalog)/p/[slug]/resolution.ts`,
 `products-csv-grammar.ts`. Owner questions OQ-1 – OQ-4 are open; build on the recommendations and

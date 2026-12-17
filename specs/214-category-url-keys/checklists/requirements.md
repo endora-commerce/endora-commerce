@@ -32,6 +32,6 @@
 
 ## Notes
 
-- Status codes (307/308/409/422) and the event name `storefront_address.moved.v1` appear in the
-  spec because they are the observable contract with crawlers and with spec 213, not an
-  implementation choice.
+- Status codes (307/308/409/422) and the event names `category.url_keys.updated.v1` /
+  `category.updated.v1` appear in the spec because they are the observable contract with crawlers
+  and with spec 213, not an implementation choice.

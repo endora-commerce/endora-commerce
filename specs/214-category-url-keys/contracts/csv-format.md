@@ -41,8 +41,8 @@ The formula guard applies both ways (keys cannot start with `=`, `+`, `-`, `@` a
 | more than 1 000 new keys in one file | cell, beyond the 1 000th | `fieldErrors` code `limit_reached` (the product issue kind and limit, `URL_KEYS_PER_RUN_MAX`) |
 
 The import is still one Command (`catalog.categories.import`), now applying keys through the writer
-in integration mode, emitting `category.url_keys.updated.v1` once per touched category and spec
-213's move event per changed effective address.
+in integration mode, emitting `category.url_keys.updated.v1` once per touched category (which spec
+213 observes; no move event exists).
 
 ## Round trip
 
