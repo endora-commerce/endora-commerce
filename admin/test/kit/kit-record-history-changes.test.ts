@@ -4,9 +4,9 @@ import { recordHistoryChanges } from '@endora-commerce/admin-kit/components';
 /**
  * Issue #1989 — a removal's after-state is `null` or carries only notes about
  * the write (`specs/conventions/audit-state.md` §8): a caller's `source`, a
- * `reason`, a hook's `extensions`. A state with no field outside `silent` is
- * read as no state, so a removal draws "the fields it had" whichever of the
- * two it recorded — never every field as "value → none".
+ * `reason`, a hook's `extensions`. An after-state with no field outside
+ * `silent` is read as no after-state, so a removal draws "the fields it had"
+ * whichever of the two it recorded — never every field as "value → none".
  */
 describe('recordHistoryChanges — a removal whose after-state is not null (#1989)', () => {
   const removal = { before: { documentKind: 'order', syncStatus: 'linked' }, after: null };
@@ -22,8 +22,11 @@ describe('recordHistoryChanges — a removal whose after-state is not null (#198
     );
   });
 
-  it('reads an empty before-state as no before-state, so a creation draws what it arrived with', () => {
-    expect(recordHistoryChanges({ before: {}, after: { title: 'T' } })).toEqual([{ field: 'title', after: 'T' }]);
+  it('reads a before-state as recorded, so a status change still lists what arrived as "none → value"', () => {
+    const silent = new Set(['status']);
+    expect(recordHistoryChanges({ before: { status: 'new' }, after: { status: 'won', note: 'n' } }, silent)).toEqual([
+      { field: 'note', before: null, after: 'n' },
+    ]);
   });
 
   it('still compares two states that each carry a shown field', () => {
