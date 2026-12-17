@@ -395,6 +395,12 @@ operator imports it: a dry run lists every refused row with its reason before an
   bundle reload, storefront catalogue refresh, an instance override change beneath a channel
   override) each override MUST be classified as current, needs review, incompatible or orphaned, as
   defined in `research.md` § R6.
+  *Amended (issue #2483):* after a module install or upgrade through `module:install`, the
+  classification is completed by the next startup or bundle reload (`i18n:reload`), not by the
+  install itself: the install runs in a command that composes no platform, so it can reach neither
+  the Command Bus nor the sales channels. The install publishes the module state change, on which
+  every running backend drops its translation snapshot, and when it changed a bundle the database
+  already held it prints an `i18n:reload` hint.
 - **FR-042**: A *needs review* override MUST keep applying; an *incompatible* or *orphaned* one MUST
   NOT apply.
 - **FR-043**: The editor MUST show the non-current overrides as a filter and as a count on the
@@ -435,6 +441,8 @@ operator imports it: a dry run lists every refused row with its reason before an
 - **FR-070**: The operator MUST be able to export the filtered list to CSV and import a CSV of the
   same shape, with a dry run that reports every refused row before writing.
 - **FR-071**: A module MAY declare renamed keys so that overrides follow a rename on upgrade.
+  *Amended (issue #2483):* the overrides follow the rename at the next startup or bundle reload
+  (`i18n:reload`) after the upgrade, for the reason FR-041's amendment gives.
 
 ### Key Entities
 
