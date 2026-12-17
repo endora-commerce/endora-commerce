@@ -4,6 +4,7 @@
 
 import { Readable } from 'node:stream';
 import { LockMode, UniqueConstraintViolationException } from '@mikro-orm/core';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -27,8 +28,6 @@ import { assetIdsAmong, idNotAmong } from './asset-id-sets.js';
 import type { AdapterRegistry } from './storage/adapter-registry.js';
 import type { AssetReferenceRegistry } from './reference-registry.js';
 import { UploadPipeline, type UploadInput, type UploadPolicy } from './upload-pipeline.js';
-import { LegacyAssetCannotHardenError } from './storage/errors.js';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
 import { permalinkUrl, signedResponseHeaders, versionedAssetUrl } from './asset-urls.js';
 import {
   isReplaceableInPlace,
@@ -39,7 +38,13 @@ import {
   type RestorePreviousVersionInput,
 } from './asset-replace.js';
 import { ObjectCleanupLedger } from './object-cleanup-ledger.js';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import {
+  makeMoveAssetCommand,
+  makeMoveManyAssetsCommand,
+  makePatchAssetCommand,
+  makeRestoreAssetCommand,
+  makeSoftDeleteAssetCommand,
+} from '../commands/asset.commands.js';
 
 export class NotImplementedYet extends Error {
   override readonly name = 'NotImplementedYet';
@@ -66,14 +71,12 @@ export interface AssetsLibraryServiceDeps {
   loadUploadPolicy: () => Promise<UploadPolicy>;
   /** Live retention setting; omitted by standalone consumers to keep the 30-day default. */
   loadRetentionDays?: () => Promise<number>;
-  /** Feature 054 — audits asset writes co-transactionally when provided. */
-  auditLog?: AuditPort;
   /**
-   * Runs the Commands of feature 156 (`asset.replace`). Optional so a
-   * composition that never replaces a file needs none; `replace` refuses
-   * without it.
+   * Runs every write of an asset as a Command, which records its one audit
+   * entry: an upload, an edit, a soft delete, a restore, a move and a move of
+   * many (issue #2474), a replace and a permalink change (feature 156).
    */
-  commandBus?: AssetReplaceDeps['commandBus'];
+  commandBus: Pick<CommandBus, 'run'>;
   /** Where a failed replace compensation is reported. */
   logError?: (message: string, context: Record<string, unknown>) => void;
   /**
@@ -107,29 +110,10 @@ export class AssetsLibraryService {
 
   constructor(private readonly deps: AssetsLibraryServiceDeps) {
     this.pipeline = new UploadPipeline({
-      emFactory: deps.emFactory,
       adapters: deps.adapters,
       loadPolicy: deps.loadUploadPolicy,
-      ...(deps.auditLog ? { auditLog: deps.auditLog } : {}),
+      commandBus: deps.commandBus,
     });
-  }
-
-  #audit(
-    em: EntityManager,
-    action: string,
-    objectId: string,
-    stateBefore: Record<string, unknown> | null,
-    stateAfter: Record<string, unknown> | null,
-  ): void {
-    if (this.deps.auditLog) {
-      recordAuditFromContext(this.deps.auditLog, em, {
-        action,
-        objectType: 'asset',
-        objectId,
-        stateBefore,
-        stateAfter,
-      });
-    }
   }
 
   /**
@@ -165,7 +149,7 @@ export class AssetsLibraryService {
   }
 
   async #replace(input: ReplaceAssetFileInput): Promise<AssetDetail> {
-    const row = await replaceAssetFile(this.#swapDeps('replace'), input);
+    const row = await replaceAssetFile(this.#swapDeps(), input);
     await this.#announce(row.id);
     return this.detail(row);
   }
@@ -175,7 +159,7 @@ export class AssetsLibraryService {
    * (FR-023). Runs Command `asset.restore_previous_version`.
    */
   async restorePreviousVersion(input: RestorePreviousVersionInput): Promise<AssetDetail> {
-    const row = await restorePreviousVersion(this.#swapDeps('restorePreviousVersion'), input);
+    const row = await restorePreviousVersion(this.#swapDeps(), input);
     await this.#announce(row.id);
     return this.detail(row);
   }
@@ -199,7 +183,7 @@ export class AssetsLibraryService {
     }
     const permalink = input.permalink;
     const lower = permalink.toLowerCase();
-    const commandBus = this.#commandBus('setPermalink');
+    const commandBus = this.deps.commandBus;
     let row: Asset;
     try {
       row = await commandBus.run<Asset>({
@@ -272,8 +256,7 @@ export class AssetsLibraryService {
 
   /** Remove the asset's permalink — Command `asset.permalink_remove`; none set is a no-op. */
   async removePermalink(assetId: string): Promise<AssetDetail> {
-    const commandBus = this.#commandBus('removePermalink');
-    const row = await commandBus.run<Asset>({
+    const row = await this.deps.commandBus.run<Asset>({
       action: 'asset.permalink_remove',
       objectType: 'asset',
       objectId: assetId,
@@ -343,31 +326,22 @@ export class AssetsLibraryService {
     await this.deps.announceAssetsChanged?.([assetId]);
   }
 
-  #commandBus(method: string): NonNullable<AssetsLibraryServiceDeps['commandBus']> {
-    const commandBus = this.deps.commandBus;
-    if (!commandBus) {
-      throw new Error(`AssetsLibraryService.${method}: no command bus is wired into this composition.`);
-    }
-    return commandBus;
-  }
-
-  #swapDeps(method: string): AssetReplaceDeps {
-    const commandBus = this.deps.commandBus;
-    if (!commandBus) {
-      throw new Error(`AssetsLibraryService.${method}: no command bus is wired into this composition.`);
-    }
+  #swapDeps(): AssetReplaceDeps {
     return {
       emFactory: this.deps.emFactory,
       adapters: this.deps.adapters,
       stage: (stageInput) => this.pipeline.stage(stageInput),
       ledger: new ObjectCleanupLedger(this.deps.emFactory),
-      commandBus,
+      commandBus: this.deps.commandBus,
       ...(this.deps.logError ? { logError: this.deps.logError } : {}),
       ...(this.deps.loadRetentionDays ? { loadRetentionDays: this.deps.loadRetentionDays } : {}),
     };
   }
 
-  /** Upload entry point — runs the atomic put + insert + compensating-delete pipeline. */
+  /**
+   * Upload entry point — runs the atomic put + insert + compensating-delete
+   * pipeline; the insert is Command `asset.upload` (issue #2474).
+   */
   async upload(input: UploadInput): Promise<AssetDetail> {
     const asset = await this.pipeline.run(input);
     return this.detail(asset);
@@ -490,61 +464,12 @@ export class AssetsLibraryService {
       altText?: Record<string, string> | null;
     },
   ): Promise<AssetDetail> {
-    const em = this.deps.emFactory();
-    // A visibility change takes the row lock a replace takes, so the ACL a
-    // replace copies with is never stale (specs/156-asset-stable-url/ R-18).
-    // A pessimistic lock needs a transaction; the other edits do not.
-    const locking = patch.visibility !== undefined;
-    const apply = async (tx: EntityManager): Promise<Asset> => {
-      const a = await tx.findOne(
-        Asset,
-        { id: assetId },
-        locking ? { lockMode: LockMode.PESSIMISTIC_WRITE } : {},
-      );
-      if (!a) throw assetNotFound(assetId);
-
-      if (patch.filename !== undefined) a.filename = patch.filename;
-      if (patch.label !== undefined) a.label = patch.label;
-      if (patch.altText !== undefined) a.altText = patch.altText;
-      if (patch.mimeType !== undefined) {
-        a.mimeType = patch.mimeType;
-        a.mimeTypeOverridden = true;
-      }
-      if (patch.folderId !== undefined) a.folderId = patch.folderId;
-
-      if (patch.visibility !== undefined && patch.visibility !== a.visibility) {
-        // Refuse to flip a `legacy` asset to private — we cannot sign URLs we
-        // didn't issue.
-        if (a.storageBackend === 'legacy' && patch.visibility === 'private') {
-          throw new HttpError(
-            409,
-            ERROR_CODES.ASSET_LEGACY_LOCATOR_CANNOT_HARDEN,
-            'Cannot mark a `legacy` asset as private — re-upload it through the active adapter first.',
-          );
-        }
-        const adapter = await this.deps.adapters.getForBackend(
-          a.storageBackend as 'local' | 's3' | 'gcs' | 'legacy',
-        );
-        // Cloud adapters update object ACLs; local FS no-ops (visibility is
-        // enforced by routes.public.ts on every request).
-        if ('setVisibility' in adapter && typeof adapter.setVisibility === 'function') {
-          try {
-            await adapter.setVisibility({ locator: a.storageLocator || a.storageUrl, visibility: patch.visibility });
-          } catch (err) {
-            if (err instanceof LegacyAssetCannotHardenError) {
-              throw new HttpError(409, ERROR_CODES.ASSET_LEGACY_LOCATOR_CANNOT_HARDEN, err.message);
-            }
-            throw err;
-          }
-        }
-        a.visibility = patch.visibility;
-      }
-
-      this.#audit(tx, 'asset.update', a.id, null, { filename: a.filename, visibility: a.visibility });
-      await tx.flush();
-      return a;
-    };
-    const a = locking ? await em.transactional((tx) => apply(tx)) : await apply(em);
+    // Command `asset.update` (issue #2474). A visibility change takes the row
+    // lock a replace takes, so the ACL a replace copies with is never stale
+    // (specs/156-asset-stable-url/ R-18).
+    const a = await this.deps.commandBus.run(
+      makePatchAssetCommand({ adapters: this.deps.adapters }, assetId, patch),
+    );
     // A folder is not part of what an embed renders; every other field is.
     const rendered =
       patch.filename !== undefined ||
@@ -562,92 +487,46 @@ export class AssetsLibraryService {
 
   // — US2 — soft-delete / restore / move ------------------------------------
 
+  /**
+   * Command `asset.soft_delete` (issue #2474). An asset already deleted is
+   * answered as it is and records nothing; one still in use is refused.
+   */
   async softDelete(assetId: string): Promise<{ deletedAt: Date; purgeAfterAt: Date }> {
-    const em = this.deps.emFactory();
-    if (!isUuidShape(assetId)) throw assetNotFound(assetId);
-    const a = await em.findOne(Asset, { id: assetId });
-    if (!a) throw assetNotFound(assetId);
     const retentionDays = this.deps.loadRetentionDays ? await this.deps.loadRetentionDays() : 30;
-    const purgeAfter = (deletedAt: Date) =>
-      new Date(deletedAt.getTime() + retentionDays * 24 * 60 * 60 * 1000);
-    if (a.deletedAt) {
-      // Idempotent. The date reported follows the setting as read now — what
-      // the retention sweep uses (specs/156-asset-stable-url/ owner ruling P1);
-      // the stored `purgeAfterAt` keeps the first value as a rollback snapshot.
-      return { deletedAt: a.deletedAt, purgeAfterAt: purgeAfter(a.deletedAt) };
-    }
-    // Reference protection (FR-030): every reference counts, whoever asks and
-    // whatever they may see (`specs/166-asset-reference-visibility/` FR-008).
-    // The refusal names only the references the caller may see (R-8); the
-    // asset is visible to them (the by-id guard ran), so by invariant I-1 at
-    // least one is named — a hidden record is neither named nor counted.
-    const refs = await this.deps.referenceRegistry.findReferences(assetId);
-    if (refs.length > 0) {
-      const visible = await this.deps.visibility.visibleReferences(assetId);
-      throw new HttpError(
-        409,
-        ERROR_CODES.ASSET_REFERENCED,
-        `Asset is in use by ${visible.length} record(s); detach those first.`,
-        visible.slice(0, 20).map((r) => ({
-          path: r.kind,
-          issue: r.label,
-        })),
-      );
-    }
-    const now = new Date();
-    a.deletedAt = now;
-    // Written at deletion for a rollback; no longer read (research R-13).
-    a.purgeAfterAt = purgeAfter(now);
-    this.#audit(em, 'asset.soft_delete', a.id, { filename: a.filename }, null);
-    await em.flush();
-    await this.#announce(a.id);
-    return { deletedAt: a.deletedAt, purgeAfterAt: a.purgeAfterAt };
+    const out = await this.deps.commandBus.run(
+      makeSoftDeleteAssetCommand(
+        { referenceRegistry: this.deps.referenceRegistry, visibility: this.deps.visibility },
+        assetId,
+        retentionDays,
+      ),
+    );
+    if (out.deleted) await this.#announce(assetId);
+    return { deletedAt: out.deletedAt, purgeAfterAt: out.purgeAfterAt };
   }
 
+  /** Command `asset.restore` (issue #2474). */
   async restore(assetId: string): Promise<AssetDetail> {
-    const em = this.deps.emFactory();
-    if (!isUuidShape(assetId)) throw assetNotFound(assetId);
-    const a = await em.findOne(Asset, { id: assetId });
-    if (!a) throw assetNotFound(assetId);
-    a.deletedAt = null;
-    a.purgeAfterAt = null;
-    a.pendingCleanup = false;
-    this.#audit(em, 'asset.restore', a.id, null, { filename: a.filename });
-    await em.flush();
+    const a = await this.deps.commandBus.run(makeRestoreAssetCommand(assetId));
     await this.#announce(a.id);
     return this.detail(a);
   }
 
+  /** Command `asset.move` (issue #2474). */
   async move(assetId: string, folderId: string | null): Promise<AssetDetail> {
-    const em = this.deps.emFactory();
-    if (!isUuidShape(assetId)) throw assetNotFound(assetId);
-    const a = await em.findOne(Asset, { id: assetId });
-    if (!a) throw assetNotFound(assetId);
-    a.folderId = folderId;
-    this.#audit(em, 'asset.move', a.id, null, { folderId });
-    await em.flush();
+    const a = await this.deps.commandBus.run(makeMoveAssetCommand(assetId, folderId));
     return this.detail(a);
   }
 
   /**
-   * Move what exists and the caller may see. An id the caller may not see is
+   * Move what exists and the caller may see — one Command, `asset.move_many`,
+   * with one entry for the batch (issue #2474). An id the caller may not see is
    * skipped exactly as a missing one is — not moved, not counted, not in the
    * audit row (`specs/166-asset-reference-visibility/` R-9).
    */
   async moveMany(assetIds: string[], folderId: string | null): Promise<{ movedCount: number }> {
-    const em = this.deps.emFactory();
-    const found = await em.find(Asset, { id: { $in: assetIds } });
-    const hidden = await this.deps.visibility.hiddenAmong(found.map((a) => a.id));
-    const assets = found.filter((a) => !hidden.has(a.id));
-    for (const a of assets) a.folderId = folderId;
-    if (assets.length > 0) {
-      this.#audit(em, 'asset.move_many', folderId ?? 'root', null, {
-        folderId,
-        assetIds: assets.map((a) => a.id),
-      });
-    }
-    await em.flush();
-    return { movedCount: assets.length };
+    return this.deps.commandBus.run(
+      makeMoveManyAssetsCommand({ visibility: this.deps.visibility }, assetIds, folderId),
+    );
   }
 
   // — Serialization helpers --------------------------------------------------

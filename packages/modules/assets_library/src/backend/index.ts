@@ -12,7 +12,6 @@ import type {
   PermissionReadPort,
   SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import {
@@ -68,7 +67,7 @@ type AssetsLibraryResult = ReturnType<typeof assetsLibraryModule>;
 
 export interface AssetsLibraryCradle {
   readonly emFactory: () => EntityManager;
-  readonly auditLogService: AuditPort;
+  /** Runs every asset and folder write as a Command, which records its audit entry (issue #2474). */
   readonly commandBus: CommandBus;
   /** The host's in-process bus — where a committed asset write is announced (issue #363). */
   readonly eventBus: EventBus<Record<string, EventBase>>;
@@ -83,7 +82,7 @@ export interface AssetsLibraryCradle {
 export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     assetsLibrary: ctx
-      .asFunction(({ emFactory, auditLogService, commandBus }: AssetsLibraryCradle) =>
+      .asFunction(({ emFactory, commandBus }: AssetsLibraryCradle) =>
         assetsLibraryModule({
           emFactory,
           // Issue #333 — every `assets.*` setting through the platform's read,
@@ -105,7 +104,6 @@ export function registerModule(ctx: ModuleContext): void {
           // goes away. This indirection is what the gate being non-optional
           // buys — there is one guard, and it is always the live one.
           requireAdmin: deferRequireAdmin(() => ctx.cradle<AssetsLibraryCradle>().requireAdmin),
-          auditLog: auditLogService,
           commandBus,
           logError: (message, context) => ctx.log.error(context, message),
           // Who replaced an asset's previous version (feature 156, research

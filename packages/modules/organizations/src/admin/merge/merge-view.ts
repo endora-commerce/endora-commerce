@@ -3,8 +3,8 @@ import {
   RECORD_MERGE_HOST_STRUCTURE_KEY,
   type OrganizationMergePreview,
   type RecordMergeChoice,
-  type RecordMergeStep,
-  type RecordMergeRecord,
+  type RecordMergeStepView,
+  type RecordMergeRecordView,
 } from '@endora-commerce/contracts';
 
 /**
@@ -196,14 +196,15 @@ export function totalMoving(preview: OrganizationMergePreview): number {
  * no step has started moving records — the rule the server applies, so the
  * button is not offered where it would be refused.
  */
-export function isCancellable(merge: Pick<RecordMergeRecord, 'state' | 'steps'>): boolean {
+export function isCancellable(merge: Pick<RecordMergeRecordView, 'state' | 'steps'>): boolean {
   if (merge.state !== 'running' && merge.state !== 'needs_attention') return false;
-  return merge.steps.every((step) => (step.state === 'pending' || step.state === 'deferred') && step.movedCount === 0);
+  // A step named without its count (issue #2071) is judged by its state; the server holds the rest.
+  return merge.steps.every((step) => (step.state === 'pending' || step.state === 'deferred') && (step.movedCount ?? 0) === 0);
 }
 
 export interface MergePhaseView {
   readonly phase: string;
-  readonly steps: readonly RecordMergeStep[];
+  readonly steps: readonly RecordMergeStepView[];
   /** `done` when every step is done or deferred; `failed` when one failed; `running` when one runs; else `pending`. */
   readonly state: 'pending' | 'running' | 'done' | 'failed';
 }
@@ -213,7 +214,7 @@ export interface MergePhaseView {
  * own: it is done when the merge completed. A phase with no step is left out,
  * except `finalize`.
  */
-export function phasesOf(merge: Pick<RecordMergeRecord, 'state' | 'steps'>): MergePhaseView[] {
+export function phasesOf(merge: Pick<RecordMergeRecordView, 'state' | 'steps'>): MergePhaseView[] {
   const out: MergePhaseView[] = [];
   for (const phase of ORGANIZATION_MERGE_PHASES) {
     if (phase === 'finalize') {
@@ -235,13 +236,13 @@ export function phasesOf(merge: Pick<RecordMergeRecord, 'state' | 'steps'>): Mer
 }
 
 /** How far the merge is: finished steps (done or deferred) of all, finalize counted as one. */
-export function progressOf(merge: Pick<RecordMergeRecord, 'state' | 'steps'>): { done: number; total: number } {
+export function progressOf(merge: Pick<RecordMergeRecordView, 'state' | 'steps'>): { done: number; total: number } {
   const done = merge.steps.filter((s) => s.state === 'done' || s.state === 'deferred').length + (merge.state === 'completed' ? 1 : 0);
   return { done, total: merge.steps.length + 1 };
 }
 
 /** Whether a step is the host's own structure work rather than a module's. */
-export function isHostStep(step: Pick<RecordMergeStep, 'key'>): boolean {
+export function isHostStep(step: Pick<RecordMergeStepView, 'key'>): boolean {
   return step.key === RECORD_MERGE_HOST_STRUCTURE_KEY;
 }
 

@@ -30,6 +30,7 @@ import {
   errorShape,
   setProjectsVisibility,
 } from './helpers.js';
+import { assetsLibraryTransactionBoundCommandBus } from '../../helpers/assets-library-command-bus.js';
 
 /**
  * User Story 7 — files attached to a Project
@@ -370,6 +371,8 @@ describe('projects — attachments (US7)', () => {
             tenantContext: () => ({ actor: { kind: 'system' } }),
           }),
           loadUploadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+          // Issue #2474 — the library's writes are Commands; this suite calls it with no request around it.
+          commandBus: assetsLibraryTransactionBoundCommandBus(() => h.em()),
         });
 
       async function bootProjectsInto(own: AssetReferenceRegistry): Promise<void> {

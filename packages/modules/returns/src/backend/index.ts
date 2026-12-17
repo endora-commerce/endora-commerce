@@ -39,7 +39,6 @@ import type {
   SettingWriteValidatorRegistryPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
@@ -146,8 +145,10 @@ import {
  * whether anything passes a given argument, and the container makes that
  * visible by refusing to register a name nothing provides.
  *
- * `auditLog` stops being optional. FR-041 requires status changes *and*
- * settlement to be recorded, and settlement is where the money moved.
+ * `auditLog` is gone (issue #2474). FR-041 requires status changes *and*
+ * settlement to be recorded, and settlement is where the money moved: both are
+ * Commands now, and the Command Bus records their entries, so the module takes no
+ * audit-log writer of its own.
  */
 
 /**
@@ -166,8 +167,7 @@ import {
 export interface ReturnsCradle {
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
-  readonly auditLogService: AuditPort;
-  /** The platform's Command Bus: the consent writes run through it (issue #905). */
+  /** The platform's Command Bus: every write of this module runs through it (issues #905, #2474). */
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
@@ -238,7 +238,7 @@ function enqueueAfterCommit(
 export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     returns: ctx
-      .asFunction(({ emFactory, eventBus, auditLogService, commandBus }: ReturnsCradle) => {
+      .asFunction(({ emFactory, eventBus, commandBus }: ReturnsCradle) => {
         const cradle = (): ReturnsCradle => ctx.cradle<ReturnsCradle>();
         /**
          * The customer notification, built here rather than handed in (T143c).
@@ -275,7 +275,6 @@ export function registerModule(ctx: ModuleContext): void {
           emFactory,
           eventBus,
           log: ctx.log,
-          auditLog: auditLogService,
           settingsService: lazyPort<ReturnsModuleOptions['settingsService']>(
             ctx,
             'settingsReadPort',
