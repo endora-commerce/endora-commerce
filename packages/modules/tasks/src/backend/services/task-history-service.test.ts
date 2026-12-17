@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
-import { TaskHistoryService, withStoredValues } from './task-history-service.js';
+import { showsReminder, TaskHistoryService, withStoredValues } from './task-history-service.js';
 
 /**
  * Issue #470 (D-288) — a Task's audit entry names what changed and points at
@@ -129,5 +129,51 @@ describe('TaskHistoryService — custom fields need custom_fields:read', () => {
   it('still hides the names when no row is found', async () => {
     const page = await build([{ before: null, after: { changedCustomFields: ['risk'] } }], [], true, false).list();
     expect(page.data[0]?.after).toEqual({});
+  });
+});
+
+/**
+ * Issue #1989 — a removal's after-state may carry write notes (a port caller's
+ * `source`) and no field of the removed reminder (`specs/conventions/audit-state.md`
+ * §8). Who set the reminder and whom it names are read from the side that
+ * carries them, not from whichever side is not null.
+ */
+describe('showsReminder — reads the side that names the reminder (#1989)', () => {
+  const READER = '00000000-0000-4000-8000-0000000019a1';
+  const removed = {
+    reminderId: '00000000-0000-4000-8000-0000000019b1',
+    mode: 'absolute',
+    recipientIds: [READER],
+    createdById: READER,
+  };
+
+  it('shows a removal its setter reads, when the after-state carries only the caller’s source', () => {
+    expect(
+      showsReminder({ action: 'tasks.reminder.remove', stateBefore: removed, stateAfter: { source: 'x' } }, READER),
+    ).toBe(true);
+  });
+
+  it('shows a removal to a recipient, when the after-state carries only the caller’s source', () => {
+    expect(
+      showsReminder(
+        { action: 'tasks.reminder.remove', stateBefore: { ...removed, createdById: ADMIN }, stateAfter: { source: 'x' } },
+        READER,
+      ),
+    ).toBe(true);
+  });
+
+  it('still hides a removal from a reader it does not name', () => {
+    expect(
+      showsReminder({ action: 'tasks.reminder.remove', stateBefore: removed, stateAfter: { source: 'x' } }, ADMIN),
+    ).toBe(false);
+  });
+
+  it('reads an addition from its after-state, its setter being the actor', () => {
+    expect(
+      showsReminder(
+        { action: 'tasks.reminder.add', actorAdminUserId: READER, stateBefore: null, stateAfter: { recipientIds: [] } },
+        READER,
+      ),
+    ).toBe(true);
   });
 });
