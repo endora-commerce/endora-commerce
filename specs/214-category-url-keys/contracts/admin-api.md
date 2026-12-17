@@ -36,7 +36,12 @@ categoryUrlKeysResponseSchema = z.object({ data: z.object({
     path: z.string(),                // categoryPath(): with the language prefix, e.g. "/en/c/drills"
   })),
   /** Ruling OQ-1 — renames made by the upgrade's de-duplication; usually empty. */
-  upgradeRenames: z.array(z.object({ oldSlug: z.string(), newSlug: z.string(), renamedAt: isoDateTimeSchema })),
+  upgradeRenames: z.array(z.object({
+    oldSlug: z.string(), newSlug: z.string(), renamedAt: isoDateTimeSchema,
+    reason: z.enum(['grammar', 'duplicate', 'grammar_and_duplicate']),
+    tie: z.boolean(),                // review S1: the storefront's order was undefined — check it
+    legacyRedirect: z.boolean(),     // the old spelling answers a 308 to this category (research R-21)
+  })),
 }) });
 ```
 
@@ -66,7 +71,7 @@ confirmRedirectShadows: z.array(categoryUrlKeySchema).max(200).optional(),
 | --- | --- | --- | --- |
 | 409 | `CATEGORY_SLUG_TAKEN` (existing) | the Global key is another live category's Global key or one of its key rows | `{ slug, conflicts: [{ channelId: null \| uuid, languageCode: null \| string, key, heldByCategoryId, heldByCategoryName }] }` — `slug` kept for existing clients |
 | 409 | `CATEGORY_URL_KEY_TAKEN` (new) | a Channel or Channel × language key is another live category's key on that channel or its Global key | `{ conflicts: [ …same entry shape… ] }` |
-| 409 | `CATEGORY_URL_KEY_SHADOWS_REDIRECT` (new, ruling OQ-4a) | only while `url_redirects` is present: an address the write makes live is the exact source of an enabled rule on that channel (or all channels), in that language (or none), not targeting this category, and its key is not in `confirmRedirectShadows` | `{ shadows: [{ channelId, languageCode, key, path, ruleId, applies: 'always' \| 'only_when_not_found' }] }` — no rule target or name |
+| 409 | `CATEGORY_URL_KEY_SHADOWS_REDIRECT` (new, ruling OQ-4a) | only while `url_redirects` is present: an address the write makes live is the exact source of an enabled rule on that channel (or all channels), in that language (or none), not targeting this category, and its key is not in `confirmRedirectShadows` | `{ shadows: [{ channelId, languageCode, key, path, ruleId, applies: 'always' \| 'if_not_found' }] }` — no rule target or name |
 | 422 | `SCOPE_INVALID` (existing) | the channel does not exist, or does not offer `languageCode` | `{ channelId, languageCode?, reason: 'unknown_channel' \| 'language_not_offered' }` |
 | 422 | `VALIDATION_FAILED` | grammar, length, `null` key, duplicate scope in one request | field path |
 

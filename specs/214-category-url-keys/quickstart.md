@@ -12,8 +12,19 @@ served under `/en`.
 2. Upgrade (`pnpm --filter backend run migrate`). The category that was shown keeps `akcesoria`; the
    other is now `<parent slug>-akcesoria` — it was unreachable before (`/c/akcesoria` showed the
    first), so no live address changed. Every other URL in both sitemaps is unchanged.
-3. The migration output carries a NOTICE for the rename; `select category_id, old_slug, new_slug,
-   renamed_at from category_upgrade_slug_renames` returns one row; the renamed category's panel
+3. Before upgrading, also create a category with slug `Wiertarki_Akumulatorowe` (through the
+   categories file — the admin refuses it) and note `/c/Wiertarki_Akumulatorowe` shows it. Run the
+   pre-upgrade queries of data-model.md §5b: the grammar query lists it; the tie query lists the
+   `akcesoria` pair with `tie = false` (give the two parents distinct `sort_order` first if it says
+   `true`). After upgrading: its slug is `wiertarki-akumulatorowe`; `/c/Wiertarki_Akumulatorowe` and
+   `/en/c/Wiertarki_Akumulatorowe` answer 308 to `/c/wiertarki-akumulatorowe` and
+   `/en/c/wiertarki-akumulatorowe`, also with URL redirects switched off. `/c/Akcesoria` (case only)
+   answers 308 to `/c/akcesoria`.
+4. Start the stack once: search for a product of the renamed `akcesoria` category filtered by the new
+   key finds it; the menu shows the new link without a cache flush.
+5. The migration output carries a NOTICE for each rename; `select category_id, old_slug, new_slug,
+   reason, tie, legacy_redirect, renamed_at, announced_at from category_upgrade_slug_renames` returns
+   two rows (`duplicate`, `grammar`), both announced; the renamed category's panel
    shows *Address changed by the upgrade: akcesoria → <parent slug>-akcesoria* (ruling OQ-1).
 
 ## 2. Per-language key (US1)

@@ -32,7 +32,7 @@ interface CategoryUrlKeyWrite { channelId: string | null; languageCode: string |
 type CategoryUrlKeyWriteOutcome =
   | { channelId: string | null; languageCode: string | null; key: string | null; written: true;
       /** Ruling OQ-4a — present only while url_redirects is present and the address is a rule's source. */
-      warnings?: Array<{ kind: 'shadows_redirect'; ruleId: string; applies: 'always' | 'only_when_not_found' }> }
+      warnings?: Array<{ kind: 'shadows_redirect'; ruleId: string; applies: 'always' | 'if_not_found' }> }
   | { channelId: string | null; languageCode: string | null; key: string; written: false;
       issue: { kind: 'current'; heldByCategoryId: string } | { kind: 'limit_reached' } };
 
@@ -181,57 +181,42 @@ Known two-hop cases, accepted and documented:
 
 ## 7. What spec 213 has to change (hand-off; 214 does not edit 213's files)
 
-Against `origin/feat/213-url-redirects` `f7982b61`:
+Re-based on `origin/feat/213-url-redirects` `c128a4ab28`, the approved head that merges (review S6).
+213 folded items 1–8 of this list (as it stood at `1eb71b0101`) into its tasks — its own index,
+`specs/213-url-redirects/tasks.md` § *Spec 214 hand-off*, maps each to tasks. Only item 9 is open.
 
-1. **Category source `changeEvents`** (research R-8/R-19, `contracts/events-and-ports.md` §3, T036,
-   T041, T090) must include **`category.url_keys.updated.v1`** beside `category.updated.v1` (and,
-   recommended, `category.created.v1` and `category.deleted.v1`). Without it a Channel or Channel ×
-   language key change is picked up only by the 15-minute sweep, and the public map keeps a stale
-   target until then (§6, recompile window).
-2. **Which channels** — `events-and-ports.md` §3 ("category membership and slug"), T035 (category
-   bullet: "membership through the accessor") and T084 ("per carrying channel"): replace with
-   "every sales channel where `categoryStorefrontPaths` answers the category". The storefront serves
-   categories on every channel regardless of `sales_channel_categories` (214 research R-3, ruling OQ-2); a
-   membership-filtered source would mark working category pages "target unavailable" and miss moves.
-3. **Address functions** — T041/T084/T090 adopt the signatures of §4 (`categoryStorefrontPaths`,
-   `listCategoryStorefrontPaths`, `classifyCategoryPaths`) and the adapter table of §4.
-4. **`classifyPaths` for categories** answers `live` for every **current** key at (C, L) — effective,
-   Channel or Global — not only the effective path (§6 step 1); otherwise an automatic rule could
-   fire on an address 214 serves.
-5. **`compileAddresses` visibility** for categories is always `public` (no audience), so category
-   rules never go to the lazy set for visibility reasons; an unreachable category is absent
-   (`missing` target ⇒ lazy set, as 213 R-20 says).
-6. **T090's hand-off note** — take the `tracksMoves: true` branch; drop "if #2670 gives categories
-   reserved … keys … switches to `tracksMoves: false`": 214 chose rules (214 research R-5).
-7. **Optional** — FR-030 / `contracts/csv-format.md`: accept a bare Global key as the category
-   business key (unique after 214), beside the slug path.
-8. **Optional, documentation** — note the two accepted two-hop cases of §6 in 213's docs beside R-21.
-9. **New port method `urlRedirectRuleReadPort.rulesAtSources`** (ruling OQ-4a, §8) — additive on
-   213's published read port (or, if 213 publishes no read port, a new `urlRedirectRuleReadPort`
-   registered by `url_redirects` and listed in its manifest's `provides`). Answers, per item, the
-   enabled rules whose **exact** source is that logical path on the channel or on all channels, in
-   that language or language-neutral, excluding rules whose target is `exceptTarget`. The same
-   matching as 213's `LAZY_RULE_OVER_LIVE_PAGE` check, read the other way round. Without it 214
-   ships the admin and import with the warning inert (the catalog test of the absent port still
-   passes) — so it is a **release-gate** item too (plan § Release gate).
+| # | Edit | State at `c128a4ab28` |
+| --- | --- | --- |
+| 1 | `category.url_keys.updated.v1` (and `category.created.v1`, `category.deleted.v1`) in the category source's `changeEvents` and the recompile | **adopted** — 213 T036, T041 |
+| 2 | Every sales channel where `categoryStorefrontPaths` answers the category, no `sales_channel_categories` filter (214 research R-3, ruling OQ-2; issue #2680) | **adopted** — 213 T035, T084 |
+| 3 | The address functions of §4 (`categoryStorefrontPaths`, `listCategoryStorefrontPaths`, `classifyCategoryPaths`); whichever PR lands first creates `category-storefront-paths.ts` | **adopted** — 213 T041 |
+| 4 | Category visibility always `public`; an unreachable category absent | **adopted** — 213 T035 |
+| 5 | `classifyPaths` answers `live` for every current key at (C, L); `formerAddresses` empty; `resolveKeys` by bare Global key | **adopted** — 213 T035, T075, T077 |
+| 6 | `tracksMoves: true` kept (T090) | **adopted** — 213 T090 |
+| 7 | CSV target accepts a bare category Global key | **adopted** — 213 T075, T077 |
+| 8 | The two accepted two-hop cases of §6 documented | **adopted** — 213 T109 |
+| 9 | **`urlRedirectRuleReadPort.rulesAtSources`** (§8; ruling OQ-4a) — additive on 213's published `UrlRedirectRuleReadPort` (213 `contracts/events-and-ports.md`), answering per item the enabled rules whose **exact** source is that logical path on the channel or on all channels, in that language or language-neutral, excluding rules targeting `exceptTarget`; `applies` in 213's values `always` \| `if_not_found` (213 data-model.md, `url_redirect_rules.applies`) | **open — issue #2682** (213's contracts + a task). PR #2676 is frozen at its approved head, so the amendment lands as its own change on `integration/213-url-redirects` or on `master` after it; either way before 214's integration MR (plan.md § *Release gate*, T061) |
 
-Ruling OQ-4b: 214 does not ship in a release before 213's automatic redirects (213 PR-7) — items 1–6
-and 9 are therefore all on master before 214's integration branch merges (plan § Release gate).
+Also expected, nothing for 213 to change (review N4): with 213 installed when 214's upgrade runs,
+213's reconcile observes the upgrade's renames as moves and creates an automatic `if_not_found` rule
+from each renamed category's old path — dormant for a duplicate (the kept category is live at that
+address), and agreeing with catalog's legacy-spelling 308 for a normalised slug (research R-21).
+214's T054 expects both.
 
-Obsolete since `f7982b61` and **withdrawn** from the previous list: the `storefront_address.moved.v1`
-trigger widening and moving its emission into 214's writer — 213 no longer has the event.
+Obsolete since `f7982b61` and **withdrawn**: the `storefront_address.moved.v1` trigger widening and
+moving its emission into 214's writer — 213 no longer has the event.
 
 ## 8. The redirect-shadow check (ruling OQ-4a)
 
 ```ts
-// Published by url_redirects (213), consumed by catalog as `degrades-without`.
+// Published by url_redirects (213), consumed by catalog as `degrades-without`. Issue #2682.
 interface UrlRedirectRuleReadPort {
   // …213's methods…
   rulesAtSources(
     salesChannelId: string,
     items: ReadonlyArray<{ languageCode: string | null; logicalPath: string }>,
     exceptTarget?: { entityType: string; entityId: string },
-  ): Promise<Array<Array<{ ruleId: string; applies: 'always' | 'only_when_not_found' }>>>;
+  ): Promise<Array<Array<{ ruleId: string; applies: 'always' | 'if_not_found' }>>>;
 }
 ```
 

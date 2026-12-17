@@ -2,8 +2,9 @@
 
 **Branch**: `feat/214-category-url-keys` | **Date**: 2026-12-17 | **Spec**: [spec.md](./spec.md)
 **Input**: `specs/214-category-url-keys/spec.md`; issue #2670 (owner approval to build, 2026-12-17).
-**Measured against**: `origin/master` `d7693f88`; spec 213 at `origin/feat/213-url-redirects`
-`f7982b61` (re-read after its review round; first read at `57bf65b1`). Every file cited was read at those commits.
+**Measured against**: `origin/master` `d7693f88`, re-checked at `f3825832ea` for the review of
+`819af306ad`; spec 213 at `origin/feat/213-url-redirects` `c128a4ab28` (the approved, merging head;
+earlier reads at `57bf65b1` and `f7982b61`). Every file cited was read at those commits.
 **Rulings**: Rulings dated 2026-12-17, made on the owner's behalf; owner informed, no override —
 OQ-1 – OQ-4 (spec.md § *Rulings*). The owner's direction is that breaking changes belong in now,
 while adoption is low: the feature is delivered and marked **breaking** (research R-8, R-16).
@@ -32,10 +33,15 @@ Keys are flat — `/c/<key>`, one segment (R-2).
   `category.updated.v1` plus its own 15-minute sweep (R-5, R-10). On the storefront 213's public map
   runs first (automatic rules compiled out while the address is live), then 214's resolve, then 213's
   lazy branch only on 404 — one hop (contracts/ports-and-events.md §6; the edits 213 needs are §7).
-- **Upgrade**: one `catalog` migration creates the table, de-duplicates live slugs (the category the
-  storefront showed keeps its slug — ruling OQ-1) and swaps the per-parent unique index for a global one.
-  Zero address change for every category that was reachable (R-8). Every rename is recorded in
-  `category_upgrade_slug_renames` and echoed as a migration NOTICE; the category panel shows it.
+- **Upgrade**: one `catalog` migration creates the table, brings every live slug into the key grammar
+  (the categories file never enforced it — review B1), de-duplicates on the result (the category the
+  storefront showed keeps its slug — ruling OQ-1), flags tie-decided renames (S1) and swaps the
+  per-parent unique index for a global one.
+  No served address stops working (R-8): a duplicate renamed was unreachable at its address; a
+  normalised slug's old spelling answers a catalog-owned 308 (R-21, open question OQ-5); a tie is
+  flagged for the operator. Every change is recorded in `category_upgrade_slug_renames` with its
+  reason and echoed as a migration NOTICE; the category panel shows it; catalog's boot announces
+  each changed category once so search, menus, sitemaps and spec 213 catch up (R-22).
 - **Redirect-shadow warning** (ruling OQ-4a, R-19): while `url_redirects` is present, a new key
   whose address is the exact source of a redirect rule asks the admin for confirmation and is a
   per-row warning in the file; through an optional `degrades-without` port, absent ⇒ no warning.
@@ -72,7 +78,8 @@ existing field's meaning; no dependency on `seo` or `url_redirects` for current-
 
 ## Constitution Check
 
-*Gate before Phase 0; re-checked after Phase 1 design — **passes**, no deviation to justify.*
+*Gate before Phase 0; re-checked after Phase 1 design and after the review of `819af306ad` — **passes**,
+with one recorded XIII exception (§ *Complexity Tracking*).*
 
 | Principle | Verdict | How |
 | --- | --- | --- |
@@ -86,7 +93,7 @@ existing field's meaning; no dependency on `seo` or `url_redirects` for current-
 | X. Queue consumers | N/A | No long-running work: keys are written synchronously; the migration's de-dup is one statement set. |
 | XI. Multi-tenant (NN) | Pass | `@GlobalEntity()` channel-scoped configuration like `product_url_keys`; no organisation path exists or is needed (research R-15). |
 | XII. Channel scoping (NN) | Pass | Resolve reads the kernel-resolved request channel, fails closed; keys are rows of `catalog`'s own table keyed by channel; no bridge is read by hand (ruling OQ-2 keeps membership semantics unchanged). |
-| XIII. Command Bus auditing (NN) | Pass | Every key write is inside `category.create` / `category.update` / `category.url_keys.set` / `category.delete` / `catalog.categories.import`; before/after carry keys (data-model.md §6). The migration's data step is not a domain write (upgrade, documented). |
+| XIII. Command Bus auditing (NN) | Pass, one recorded exception | Every key write is inside `category.create` / `category.update` / `category.url_keys.set` / `category.delete` / `catalog.categories.import`; before/after carry keys (data-model.md §6). The migration's data step writes `categories.slug` outside the Command Bus — recorded in § *Complexity Tracking*, with the rename table as the audit substitute. |
 | XIV. Entity-agnostic extensibility | Pass | Keys are a first-class address model, not a "field"; spec 213's open `entityType` is used, nothing hard-codes categories into `url_redirects`. |
 | XV. Untouched core / overlay | Pass | A deployment customises addresses by data (keys) or by an overlay registering its own 213 address source; nothing requires editing core. |
 | XVI. Command palette | Pass | No new screen; the category tree's existing palette action reaches the panel. |
@@ -107,7 +114,7 @@ copies, upgrade note), contract surface (additions only, R-16), release intent (
 specs/214-category-url-keys/
 ├── spec.md
 ├── plan.md
-├── research.md            # R-1 – R-20
+├── research.md            # R-1 – R-22
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/
@@ -134,6 +141,7 @@ packages/modules/catalog/
 ├── src/backend/entities/category-url-key.entity.ts             # NEW
 ├── src/backend/entities/category-upgrade-slug-rename.entity.ts # NEW (ruling OQ-1)
 ├── src/backend/services/category-redirect-shadows.ts           # NEW: findRedirectShadows over the optional port (ruling OQ-4a)
+├── src/backend/services/category-upgrade-announcer.ts          # NEW: boot announcer of the upgrade's renames (research R-22)
 ├── src/backend/entities/category.entity.ts                     # doc comment
 ├── src/backend/services/category-url-key.service.ts            # NEW: the one writer + read for the admin
 ├── src/backend/services/category-storefront-paths.ts           # NEW (or 213's, same signatures): paths, paged list, live classification
@@ -167,8 +175,8 @@ the new seam.
 
 | PR | Ships | Depends on |
 | --- | --- | --- |
-| **PR-1** model, migration, writer, admin API | contracts, tables + migration (de-dup with rename record, index swap), the shadow 409 / warning shapes (contracts only), `CategoryUrlKeyService`, Commands through the writer, `GET …/url-keys`, `channelUrlKeys` on POST/PATCH, `setUrlKeys`, `effectiveUrlKeys`, events, error codes, docs fragment | — |
-| **PR-2** resolution and emitters | resolve endpoint, `urlKey`/`path` on reads, storefront page + resolution, every storefront and `cms-components` emitter, the emitter guard, `seo` sitemap, `megamenu` links + cache invalidation, perf bench | PR-1 — **must ship in the same release as PR-1** (PR-1 accepts narrower keys the storefront honours only after PR-2) |
+| **PR-1** model, migration, writer, admin API | contracts, tables + migration (grammar normalisation, de-dup, tie flag, rename record, index swap), the upgrade announcer, the shadow 409 / warning shapes (contracts only), `CategoryUrlKeyService`, Commands through the writer, `GET …/url-keys`, `channelUrlKeys` on POST/PATCH, `setUrlKeys`, `effectiveUrlKeys`, events, error codes, docs fragment | — |
+| **PR-2** resolution and emitters | resolve endpoint (with the legacy-spelling 308 and the case redirect), `urlKey`/`path` on reads, storefront page + resolution, every storefront and `cms-components` emitter, the emitter guard, `seo` sitemap, `megamenu` links + cache invalidation, perf bench | PR-1 — **must ship in the same release as PR-1** (PR-1 accepts narrower keys the storefront honours only after PR-2) |
 | **PR-3** admin section | the panel section, the shadow confirmation dialog (against the 409 shape of PR-1; live once PR-5 lands), the upgrade-rename notice, i18n, a11y | PR-1 (PR-2 for correct previews of storefront behaviour, not for code) |
 | **PR-4** categories file | adapter columns, `urlKey` alias and the both-columns refusal, id identity and the export round trip, conflict reporting | PR-1 |
 | **PR-5** spec 213 interplay | 213's catalog `category` source on 214's three address functions (built in PR-1) with `category.url_keys.updated.v1` in its `changeEvents`, `notFoundOrRedirect` only after the resolve's 404 in `/c/[slug]`, end-to-end tests of observed moves and of the check order; the redirect-shadow check over `urlRedirectRuleReadPort.rulesAtSources` (degrades-without edge, admin 409, port and file warnings — it needs 213's published port type, so it cannot land earlier); the release-gate test | PR-1, PR-2 **and** spec 213's catalog source (213 PR-2) and automatic redirects (213 PR-7) |
@@ -195,7 +203,7 @@ port to call. The gate has two parts, both required:
    `backend/test/unit/catalog/category-url-keys-release-gate.test.ts`, asserts on the composed
    registries that the `url_redirects` manifest exists, that its catalog `category` address source
    has `tracksMoves: true` and lists `category.url_keys.updated.v1` in `changeEvents`, and that
-   `urlRedirectRuleReadPort` declares `rulesAtSources`. It is written in PR-5 (which rebases the
+   `urlRedirectRuleReadPort` declares `rulesAtSources` (issue #2682, the 213 amendment). It is written in PR-5 (which rebases the
    integration branch onto a `master` holding 213), so the integration branch cannot reach `master`
    green while 213 is absent. Once both are on `master` it stays as a regression guard of the
    hand-off (contracts/ports-and-events.md §7).
@@ -206,8 +214,15 @@ which `quality` does run.
 ## Risks
 
 - **Duplicate slugs in production data** — handled by the deterministic rename (ruling OQ-1), recorded
-  per category; the upgrade note gives the read-only pre-upgrade query and says a renamed category
+  per category; the upgrade note gives the read-only pre-upgrade query and says a renamed duplicate
   was unreachable before, so no live address changes.
+- **Slugs outside the key grammar** (review B1) — normalised with `slugify`, old spelling kept as a
+  308 (R-21). Pre-upgrade query in the upgrade note.
+- **Ties in the storefront's order** (review S1) — the migration cannot know which sibling production
+  showed; flagged rows, a panel notice, and a pre-upgrade query so the operator can set `sort_order`
+  first. SC-001 excludes them.
+- **Stale search and menus after the upgrade** (review S2) — the boot announcer (R-22); a manual
+  `search:reindex` only where `search` was off during the upgrade.
 - **Integrations relying on per-parent uniqueness** — now `409`; documented as the one behavioural
   break (research R-8). The categories file reports it per row.
 - **PR-1 without PR-2 in a release**, or **214 before 213** — impossible by delivery shape: every PR
@@ -222,7 +237,15 @@ which `quality` does run.
 
 ## Complexity Tracking
 
-No Constitution violation; nothing to justify. No new runtime dependency.
+No new runtime dependency. One recorded exception to a principle:
+
+| Exception | Why it is needed | Substitute / simpler alternative rejected |
+| --- | --- | --- |
+| **XIII (NN) — the upgrade migration writes `categories.slug` outside the Command Bus** (review S7), and catalog's boot announcer emits `category.updated.v1` outside a Command | A data migration has no actor, no composed container and no Command Bus; it runs before the application composes. The announcer writes no domain data — it only announces what the migration already wrote (research R-22) | **Audit substitute**: `category_upgrade_slug_renames` — one durable row per change (category id, old slug, new slug, reason, tie, when), read back in the admin panel and by the upgrade note's queries; plus one `NOTICE` per row in the migration output. `category-url-key-writer-ownership.test.ts` excepts the migration file **by path** (one entry, this reason). Rejected: hand-written rows in `audit_log_entries` (a kernel table a Command writes — the bypass XIII forbids, R-8); replaying the renames as Commands at boot (a second deferred write of a fact the migration knows, R-8). |
+
+The legacy-spelling 308 (research R-21) is not a principle exception but departs from ruling
+OQ-4's "no catalog-owned redirect" stance; it is put to the owner as **OQ-5** and built on the
+recommendation.
 
 ## Handoff summary for `endora-commerce-dev`
 

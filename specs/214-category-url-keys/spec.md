@@ -2,7 +2,8 @@
 
 **Feature Branch**: `feat/214-category-url-keys`
 **Created**: 2026-12-17
-**Status**: Draft — owner questions ruled 2026-12-17 (§ *Rulings*)
+**Status**: Draft — OQ-1 – OQ-4 ruled 2026-12-17; review of `819af306ad` folded in; OQ-5 open,
+proceeding on the recommendation (§ *Rulings*)
 **Input**: GitHub issue #2670 ("Category URL keys per sales channel and language"), building approved
 by the owner on 2026-12-17. Must agree with `specs/213-url-redirects/` (issue #2666, PR #2676) on how
 a category's former address is kept. Related, out of scope: #2667 (sitemap index), #2668
@@ -104,8 +105,11 @@ channel, and the same key on two different channels; read the answers; open each
 
 ### User Story 3 — Upgrading changes no address (Priority: P1)
 
-An instance upgrades. Every category it served keeps exactly the address it had; nothing an
-operator, a crawler, a menu or a page-builder link relied on breaks.
+An instance upgrades. Every address at which it served a category keeps leading to that category —
+directly, or, for a slug the upgrade had to respell, with one permanent redirect; nothing an
+operator, a crawler, a menu or a page-builder link relied on breaks. The one case the upgrade
+cannot decide — two categories whose order on the storefront was undefined — is flagged for the
+operator.
 
 **Why this priority**: the owner's condition for building this; a broken upgrade costs every
 existing shop its category rankings.
@@ -123,13 +127,28 @@ storefront and both sitemaps emit before the upgrade, upgrade, and list them aga
    keeps it, and the other one receives a new, unique Global key built from its parent's key
    (ruling OQ-1). The renamed category was unreachable before the upgrade — its address showed the
    other category — so no live address changes. Every rename is recorded (category id, old slug,
-   new slug) where an operator can read it after the upgrade, and the upgrade note gives the
+   new slug, reason) where an operator can read it after the upgrade, and the upgrade note gives the
    read-only query that lists the affected categories before upgrading.
-3. **Given** page-builder links, menu items, e-mail links and integrations that name a category by
+3. **Given** a live category whose slug is outside the key format (`Akcesoria`,
+   `akcesoria_ogrod`, `wiertarki.html` — the categories file accepted any slug), **When** the instance
+   is upgraded, **Then** its Global key becomes the normalised spelling (`akcesoria`,
+   `akcesoria-ogrod`, `wiertarki-html`), de-duplicated against every other category as in scenario 2,
+   and its old address answers one permanent redirect to the new one on every channel and in every
+   language — whether or not URL redirects is installed (open question OQ-5). The change is
+   recorded with the reason.
+4. **Given** two categories sharing a slug whose order on the storefront could not be determined
+   (equal sort order under the deciding parent), **When** the instance is upgraded, **Then** the
+   rename is still made deterministically but is flagged as a tie: the category panel says the
+   storefront's order was undefined and names the other category, and the upgrade note's
+   pre-upgrade query lists such pairs so the operator can set a sort order before upgrading.
+5. **Given** the upgrade changed some slugs, **When** the platform starts after it, **Then** search
+   results, menus, sitemaps and URL redirects reflect the new slugs without an operator action
+   (except a search re-index where search was switched off during the upgrade).
+6. **Given** page-builder links, menu items, e-mail links and integrations that name a category by
    its slug, **When** the instance is upgraded, **Then** they keep working: the slug is the Global
    key, and a Global key overridden by a narrower key still answers with one permanent redirect to
    the effective address (User Story 1 scenario 2).
-4. **Given** API clients that read `slug` from the category tree, a product's categories or the
+7. **Given** API clients that read `slug` from the category tree, a product's categories or the
    category read port, **When** the instance is upgraded, **Then** `slug` still carries the Global
    key; the effective key and the ready-made path arrive in new fields beside it.
 
@@ -276,6 +295,10 @@ Channel × language key; request every former address in every language of every
   first path segment, always under `/c/`.
 - **An address with more than one segment under `/c/`** (`/c/a/b`) is not a category address; it
   stays "not found" and is left to #2668 (landing pages).
+- **An address spelled differently from the key only in letter case** (`/c/Drills` for `drills`)
+  answers one permanent redirect to the canonical spelling; it is never served as a second address.
+- **A Channel × language key of a language the channel no longer offers** never answers — neither
+  served nor redirected to.
 - **Language codes** compare case-insensitively (`en-US` = `en-us`) and are stored in the channel's
   spelling, as for products.
 - **The same text in two scopes of one category** (Global `x`, Channel `x`) is allowed and
@@ -314,7 +337,8 @@ Channel × language key; request every former address in every language of every
   keys MUST answer exactly like a key of no category.
 - **FR-009**: The redirects of FR-007 MUST work whatever the state of the `seo` and `url_redirects`
   modules: they serve a category's **current** keys, not former ones.
-- **FR-010**: Resolution MUST be one indexed lookup per key and channel, with no walk of the
+- **FR-010**: Resolution MUST be one indexed lookup per key and channel (one more for an address
+  outside the key format), with no walk of the
   category tree (SC-003).
 
 **Emitters**
@@ -376,28 +400,39 @@ Channel × language key; request every former address in every language of every
 **Upgrade**
 
 - **FR-026**: The upgrade MUST turn every live category's slug into its Global key and MUST NOT
-  change the address of any category the storefront served before the upgrade (US3).
+  break any address at which the storefront served a category before the upgrade: the address
+  either still shows that category or answers one permanent redirect to it (FR-030); a tie of
+  FR-029 is flagged instead (US3).
 - **FR-027**: Live categories sharing a slug MUST be made unique by the upgrade, keeping the slug
   on the category the storefront served at that address, and renaming the others
   deterministically (ruling OQ-1).
-- **FR-029**: Every rename made by the upgrade MUST be recorded durably (category id, old slug, new
+- **FR-028**: Every rename made by the upgrade MUST be recorded durably (category id, old slug, new
   slug, when), readable by an operator after the upgrade in the admin and by a read-only query
   (ruling OQ-1).
+- **FR-029**: Every live slug outside the key format MUST be given the normalised spelling by the
+  upgrade, de-duplicated against all other categories under the rule of FR-027 (which therefore
+  also compares spellings that differ only in case or punctuation); a decision the storefront's
+  previous order did not determine MUST be flagged as a tie in the record and shown to the operator.
+- **FR-030**: An address the upgrade respelled MUST keep answering one permanent redirect to its
+  category's current address, on every channel and language, independent of URL redirects, for as
+  long as the category is reachable (open question OQ-5).
+- **FR-031**: After the upgrade, every category it changed MUST be announced once, so search,
+  menus, sitemaps and URL redirects reflect the change without an operator action.
 
 **Interplay with URL redirects**
 
-- **FR-030**: When a key write would make a category live at an address that is the source of an
+- **FR-032**: When a key write would make a category live at an address that is the source of an
   existing URL redirects rule on that channel (and language, or a rule for all channels or all
   languages), the admin MUST require explicit confirmation naming the rule and its effect, and the
   categories file and the command port MUST write the key and report a warning. A rule that already
   targets the same category is not reported. With URL redirects off or absent, nothing is checked
   and nothing is reported; catalog MUST NOT depend on URL redirects to save a key (ruling OQ-4a).
-- **FR-031**: The implementation MUST NOT reach a release before spec 213's automatic redirects
+- **FR-033**: The implementation MUST NOT reach a release before spec 213's automatic redirects
   (ruling OQ-4b).
 
 **Documentation**
 
-- **FR-028**: The catalog module's pages MUST describe category keys, resolution, the admin
+- **FR-034**: The catalog module's pages MUST describe category keys, resolution, the admin
   section, the file columns and the port in English and Polish; the upgrade note MUST describe the
   data change, the stricter uniqueness, the new response fields and what a custom storefront has
   to change.
@@ -416,9 +451,11 @@ Channel × language key; request every former address in every language of every
 
 - **SC-001**: On an instance that sets no narrower key, every category URL in the storefront tree,
   the menu, both sitemaps and every page head shows the same category before and after the upgrade
-  (fixture: 2 000 categories, 3 channels, 3 languages, including two pairs of duplicate slugs). The
-  only URLs that differ are the renamed categories' new ones; their links before the upgrade led to
-  another category.
+  (fixture: 2 000 categories, 3 channels, 3 languages, including two pairs of duplicate slugs with
+  distinct sort orders, and three slugs outside the key format). The only URLs that differ are
+  (a) renamed duplicates' new ones — their links before the upgrade led to another category — and
+  (b) respelled slugs' new ones, whose old URLs answer one 308 to them. Duplicates flagged as a tie
+  are excluded from this criterion and listed instead (100 % of tie-decided renames are flagged).
 - **SC-002**: With narrower keys set, 100 % of category URLs emitted by the surfaces of FR-011 for a
   channel and language use the effective key there (same fixture, keys set on 30 % of categories).
 - **SC-003**: Resolving a category key answers in under 20 ms at p95 on the backend with 20 000
@@ -441,6 +478,8 @@ Channel × language key; request every former address in every language of every
 - A category's audience is not restricted per customer; whether the category page lists any
   products for a buyer is the listing's business, not the key's.
 - Keys are flat; the category tree is shown by breadcrumbs, not by the address.
+- Existing slugs may be outside the key format: only the admin and the command port ever enforced
+  it, the categories file did not.
 - Products' former keys stay as they are (`product_url_redirects`, `seo` gate); this feature does
   not touch them.
 - The storefront is the reference storefront; a custom storefront adopts the resolve endpoint and
@@ -489,3 +528,18 @@ is blocked.
   - **(b) Release gate.** 214's implementation does not ship in a release before spec 213's automatic
     redirects (213 PR-7; spec 213 reaches `master` as one merge request from
     `integration/213-url-redirects`). plan.md § *Release gate*; enforced by tasks T061–T062.
+
+### Open question for the owner (proceeding on the recommendation)
+
+- **OQ-5 — A catalog-owned permanent redirect for slugs the upgrade respells.** Review B1 found that
+  live slugs outside the key format (`Akcesoria`, `akcesoria_ogrod`, `wiertarki.html`) exist and are
+  served today; the upgrade must respell them, and their old addresses must keep working. Ruling
+  OQ-4 sends former keys through URL redirects and earlier drafts said categories get no
+  catalog-owned redirect. **Recommendation: allow this one narrow exception** — catalog answers the
+  exact old spelling with a 308, read from the upgrade's own rename record, independent of URL
+  redirects (FR-030). It is written once by the upgrade, never by an operator, lies outside the key
+  format so it can never collide with or reserve a key, and has no growth path; every key change
+  after the upgrade still goes through URL redirects as OQ-4 ruled. Without it, an instance
+  without URL redirects loses those addresses on upgrade. Alternatives (keep serving such slugs
+  unchanged; create rules in URL redirects from the migration; refuse to upgrade) are weighed in
+  research R-21. Dependent tasks are tagged `[OQ-5]`.

@@ -68,41 +68,116 @@ is what releases them, so the constraint never holds a deleted category's key.
 - **Address moves** are not computed by `catalog`: spec 213 derives them by comparing its
   known-addresses table with `categoryStorefrontPaths` (213 R-8).
 
-## 5. Upgrade data step (same migration, research R-8, ruling OQ-1)
+## 5. Upgrade data step (same migration, research R-8, ruling OQ-1, review B1/S1/N3)
 
 ```text
-for each slug S held by ≥ 2 live categories:
-  rank them: reachable first; then depth-first position in the tree as getCategoryTree orders it
-             (sort_order, created_at, id at each level)
-  rank 1 keeps S
-  every other category c:
-    candidate = trimHyphens(cut160(parentSlug(c) + "-" + S))   -- root: S
-    while candidate is any live slug or a planned new slug: candidate = cut(S…) + "-" + n (n = 2, 3, …)
-    c.slug = candidate
+G = ^[a-z0-9]+(-[a-z0-9]+)*$ , length ≤ 160
+live = categories where deleted_at is null, in getCategoryTree's depth-first order
+       (reachable first; then sort_order, created_at, id at each level)
+
+target(c)  = c.slug                                   if c.slug matches G
+           = slugify(c.slug, { maxLength: 160 })     otherwise   -- contracts' one slug builder
+           = 'category-' + first8hex(c.id)            if that is empty
+servedAt(s) = the first live category in that order whose stored slug is exactly s, if reachable
+tieAt(s)    = servedAt(s) was decided against another reachable holder by created_at / id
+              (their depth-first positions differ only below an equal sort_order)
+
+for each category c, top-down (parents before children):
+  group = live categories with target = target(c)
+  keeper(group) = first by: [stored slug = target and servedAt(target) = it]
+                            > [servedAt(its own stored slug) = it]  > the rest ; then the order above
+  if c = keeper:  final(c) = target(c)
+  else:           cand = trimHyphens(cut160(final(parent(c)) + "-" + target(c)))   -- root: target(c)
+                  while cand ∈ (stored slugs ∪ planned finals): cand = cut(target…) + "-" + n  (n = 2, 3, …)
+                  final(c) = cand
+  if final(c) ≠ c.slug:
+     reason = grammar               if c.slug ∉ G and final(c) = target(c)
+            | duplicate             if c.slug ∈ G
+            | grammar_and_duplicate otherwise
+     tie    = keeper decided against c by created_at / id between two reachable members, or tieAt(c.slug)
+     legacy_redirect = c.slug ∉ G and servedAt(c.slug) = c
+     insert category_upgrade_slug_renames row; raise notice; c.slug = final(c)
 then: drop index categories_parent_slug_unique; create unique index categories_slug_live_unique
 ```
 
-Written as SQL (a recursive CTE for the depth-first rank, a loop in PL/pgSQL `do $$ … $$` for the
-suffixes) inside `up()`; it writes only `categories`, which `catalog` owns (its migrations already
-alter it), so `check:module-boundary` R2 is satisfied. Deterministic and idempotent (a second run
-finds no duplicates). `down()` drops `category_url_keys` and restores the per-parent index; renamed
-slugs stay renamed (doc block says so).
+Written in TypeScript inside `up()` — `this.execute` reads the live rows (id, parent, slug,
+`sort_order`, `created_at`, `is_active`), the plan is computed in memory (a tree of at most tens of
+thousands of rows), and parameterised `update categories` / `insert into
+category_upgrade_slug_renames` statements apply it (research R-8). It writes only `catalog`'s own
+tables, so `check:module-boundary` R2 is satisfied. Deterministic and idempotent: a second run finds
+every slug inside G and unique, and writes nothing. `down()` drops `category_url_keys` and restores
+the per-parent index; renamed slugs stay renamed and the record stays (doc block says so).
 
-## 5a. `category_upgrade_slug_renames` (new) — entity `CategoryUpgradeSlugRename` (ruling OQ-1)
+## 5a. `category_upgrade_slug_renames` (new) — entity `CategoryUpgradeSlugRename` (ruling OQ-1, review B1/S1/S2)
 
 | Column | Type | Null | Notes |
 | --- | --- | --- | --- |
 | `id` | uuid | no | PK |
 | `category_id` | uuid | no | **no FK** — the record outlives a later delete of the category |
-| `old_slug` | varchar(160) | no | the shared slug the category lost |
+| `old_slug` | varchar(160) | no | the stored slug before the upgrade, exactly as it was (case and all) |
 | `new_slug` | varchar(160) | no | the slug the upgrade gave it |
+| `reason` | varchar(24) | no | `grammar` \| `duplicate` \| `grammar_and_duplicate` (check constraint) |
+| `tie` | boolean | no | the storefront's order between this category and another holder was undefined (S1) |
+| `legacy_redirect` | boolean | no | `old_slug` is outside the key grammar and the storefront served this category there: the resolve answers it with a 308 (research R-21) |
 | `renamed_at` | timestamptz | no | the migration's `now()` |
+| `announced_at` | timestamptz | yes | set by catalog's boot announcer once `category.updated.v1` went out (research R-22) |
 
-Index `(category_id)`. Written only by the upgrade migration (one row per rename, in the same
-`do $$ … $$` block that renames, with a `raise notice` per rename as a best-effort echo); read by
-`GET …/categories/:id/url-keys` (`upgradeRenames`) and by the upgrade note's query. `down()` keeps
-it. `@GlobalEntity()`; never written by a Command (it records a schema upgrade, not a domain write —
-research R-8).
+Indexes: `(category_id)`; **unique** `(old_slug) where legacy_redirect` — the resolve's legacy
+lookup, and the guarantee that one old spelling leads to one category; `(renamed_at) where
+announced_at is null` for the announcer. Written by the upgrade migration (rows) and by the
+announcer (`announced_at` only); read by `GET …/categories/:id/url-keys` (`upgradeRenames`), the
+resolve (legacy step) and the upgrade note's queries. `down()` keeps it. `@GlobalEntity()`; never
+written by a Command (it records a schema upgrade, not a domain write — research R-8, plan.md
+§ *Complexity Tracking*).
+
+## 5b. Operator queries for the upgrade note (read-only; review B1, S1)
+
+Before upgrading — slugs outside the key grammar:
+
+```sql
+select id, parent_category_id, slug from categories
+where deleted_at is null and slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+order by slug;
+```
+
+Before upgrading — duplicate groups (exact and case-only; the migration also groups spellings that
+normalise alike, e.g. `akcesoria_ogrod` and `akcesoria-ogrod`), and **ties** the operator can remove
+by giving the siblings distinct `sort_order` values:
+
+```sql
+with recursive t as (
+  select id, slug, is_active as reachable, array[sort_order] as sort_path, array[id] as id_path
+  from categories where parent_category_id is null and deleted_at is null
+  union all
+  select c.id, c.slug, c.is_active and t.reachable, t.sort_path || c.sort_order, t.id_path || c.id
+  from categories c join t on c.parent_category_id = t.id where c.deleted_at is null
+)
+select lower(a.slug) as key, a.id, b.id as other_id,
+       (a.reachable and b.reachable
+        and a.sort_path[d.i] = b.sort_path[d.i]) as tie
+from t a
+join t b on lower(a.slug) = lower(b.slug) and a.id < b.id
+cross join lateral (
+  select min(i) as i from generate_series(1, least(cardinality(a.id_path), cardinality(b.id_path))) i
+  where a.id_path[i] is distinct from b.id_path[i]
+) d
+order by key;
+```
+
+(`d.i` is the level where the two categories' ancestor chains part; equal `sort_order` there means
+the storefront's order between them was heap order. A null `d.i` — one is the other's ancestor — is
+never a tie.)
+
+After upgrading:
+
+```sql
+select category_id, old_slug, new_slug, reason, tie, legacy_redirect, renamed_at, announced_at
+from category_upgrade_slug_renames order by renamed_at, old_slug;
+```
+
+T007 runs the first two against its fixture and asserts that the first lists exactly the rows the
+migration records with a `grammar*` reason, and that the second's `tie` agrees with the migration's
+`tie` flag for every exact or case-only duplicate pair.
 
 ## 6. Audit state
 

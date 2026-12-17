@@ -14,7 +14,9 @@
 ## Requirement Completeness
 
 - [x] No [NEEDS CLARIFICATION] markers remain — the four former owner questions are settled by
-  rulings dated 2026-12-17, made on the owner's behalf; owner informed, no override (spec.md § *Rulings*)
+  rulings dated 2026-12-17, made on the owner's behalf; owner informed, no override (spec.md § *Rulings*);
+  OQ-5 (a catalog-owned 308 for slugs the upgrade respells, from review B1) is open with a
+  recommendation the design proceeds on
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic
