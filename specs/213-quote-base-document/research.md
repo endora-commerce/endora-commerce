@@ -573,3 +573,14 @@ leave no diff; `scripts/check-naming.sh` and `scripts/check-language.sh` pass. E
 refuses with "no `v*` release tag is reachable"; the new `QuoteRequestStatus` member is expected to be refused there
 until a release carries the `@extensible` marker (T002, R-01). The same run reports the missing changesets, which are
 T050's (block C).
+
+## Block B review findings, closed (2026-12-17)
+
+- **The PDF send holds no row lock while mail is sent.** It held the quote's row `for share` from before the first
+  recipient's SMTP call to its commit, so accept, reject, modify, cancel and a share closing the quote waited on the mail
+  server, and a share waiting there also held `orders`' lock and stalled placement. The send now asks
+  `assertNotSuperseded` on the row as read and once more, **without a lock**, right before the first e-mail leaves. A
+  mail that leaves in the same moment as the closure is accepted: the customer may receive the PDF of a quote superseded
+  a moment later, which the quote's own page then states. `CTT/quote_requests/pdf-send.test.ts` holds the send at
+  the mail server and takes the row `for update nowait` meanwhile; with the old `for share` it fails with
+  `could not obtain lock on row`.

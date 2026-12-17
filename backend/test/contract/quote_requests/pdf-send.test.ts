@@ -32,10 +32,19 @@ import {
  * without; it is `test/integration/quote_requests/pdf-send-rate-limit.test.ts`.
  */
 
-/** Delivers to every address except those containing `bounce`, which the "server" refuses. */
+/**
+ * Delivers to every address except those containing `bounce`, which the "server" refuses. An
+ * address containing `slow` waits until the test calls `release`, as a slow mail server would.
+ */
 class BouncingMailer extends InMemoryMailer {
+  slow: { reached: () => void; released: Promise<void> } | null = null;
+
   override async send(input: MailerSendInput): Promise<MailerSendOutcome> {
     if (input.to.includes('bounce')) throw new Error('550 mailbox unavailable (test)');
+    if (input.to.includes('slow') && this.slow) {
+      this.slow.reached();
+      await this.slow.released;
+    }
     return super.send(input);
   }
 }
@@ -227,6 +236,31 @@ describe('quote request PDF — Send PDF to customer, route Q4 (spec 153, owner 
     const all = await pdfEvents();
     expect(all).toHaveLength(events + 1);
     expect(all.at(-1)!.payload['recipients']).toEqual(['ok@example.com']);
+  });
+
+  it('holds no lock on the quote row while the mail server answers, so a closure or an accept need not wait (spec 213)', async () => {
+    let reached!: () => void;
+    let release!: () => void;
+    const atServer = new Promise<void>((resolve) => (reached = resolve));
+    mailer.slow = { reached, released: new Promise<void>((resolve) => (release = resolve)) };
+    const sending = send(quote, { recipients: ['slow@example.com'] });
+    let locked: unknown;
+    try {
+      await atServer;
+      // What a share closing this quote, or an accept, takes on its row; `nowait` fails at once on any held lock.
+      locked = await h
+        .em()
+        .fork()
+        .transactional((em) => em.execute(`select "id" from "quote_requests" where "id" = ? for update nowait`, [quote]))
+        .catch((error: unknown) => (error instanceof Error ? error.message : error));
+    } finally {
+      release();
+      mailer.slow = null;
+    }
+    const res = await sending;
+    expect(locked).toEqual([{ id: quote }]);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(mailsTo('slow@example.com')).toHaveLength(1);
   });
 
   it('every recipient bouncing: 502, and nothing is recorded', async () => {

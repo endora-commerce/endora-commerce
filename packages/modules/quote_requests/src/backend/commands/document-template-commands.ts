@@ -145,9 +145,15 @@ export interface SendDocumentInput {
 
 const UNAVAILABLE = new Set(['deactivated', 'no_transport', 'no_definition']);
 
-async function assertNotSupersededLocked(em: Parameters<Command['run']>[0]['em'], quoteRequestId: string): Promise<void> {
+/**
+ * `specs/213-quote-base-document/` (FR-054) — the status as stored now, read **without** a lock right
+ * before the first e-mail leaves. A lock held here would last through every recipient's mail server
+ * and make a share closing this quote, an accept or a reject wait on it. A mail that leaves in the
+ * same moment as the closure is accepted (research, block C notes).
+ */
+async function assertNotSupersededNow(em: Parameters<Command['run']>[0]['em'], quoteRequestId: string): Promise<void> {
   const [row] = await em.execute<Array<{ status: QuoteRequest['status'] }>>(
-    `select "status" from "quote_requests" where "id" = ? for share`,
+    `select "status" from "quote_requests" where "id" = ?`,
     [quoteRequestId],
   );
   if (row) assertNotSuperseded(row);
@@ -191,9 +197,7 @@ export function makeSendDocumentCommand(
     run: async ({ em, actor }) => {
       const quote = await findVisible(em, actor, deps, input.quoteRequestId);
       // `specs/213-quote-base-document/` (FR-054) — a replaced quote is not sent to its customer.
-      // Asked on the row as locked, `for share`: a share closing it holds it `for update`, so the
-      // two take turns, and a send after the closure is refused for it.
-      await assertNotSupersededLocked(em, quote.id);
+      assertNotSuperseded(quote);
       assertSharedForSend(quote);
       const sender = deps.sender();
       const unavailable = (code: string): HttpError =>
@@ -204,6 +208,9 @@ export function makeSendDocumentCommand(
           { code },
         );
       if (!sender) throw unavailable('no_transport');
+      // Asked again just before sending, on the row as it is now: the read above may be old by the
+      // time the PDF is attached.
+      await assertNotSupersededNow(em, quote.id);
 
       const sent: string[] = [];
       const failed: string[] = [];
