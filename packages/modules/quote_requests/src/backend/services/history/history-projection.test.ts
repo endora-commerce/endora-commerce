@@ -699,6 +699,7 @@ describe('213 — the chain in the admin history (FR-013, FR-014, FR-058; T012)'
     expect(seen[0]).toMatchObject({ kind: 'resubmitted', relatedQuote: BASE, relatedQuoteRequestId: BASE.id });
     const unseen = projectHistory([created, resubmitted], [], directory(), new Map(), {
       base: null,
+      hasBase: true,
       derived: [],
       readable: new Map(),
       windowStart: null,
@@ -712,5 +713,17 @@ describe('213 — the chain in the admin history (FR-013, FR-014, FR-058; T012)'
       windowStart: null,
     });
     expect(operator[0]).toMatchObject({ kind: 'created', relatedQuote: BASE });
+  });
+
+  it('a quote with no base names no related quote on its creation: the key is absent, never null (null is out of reach)', () => {
+    const entries = projectHistory([event('created', { admin: ADMIN })], [], directory(), new Map(), {
+      base: null,
+      hasBase: false,
+      derived: [],
+      readable: new Map(),
+      windowStart: null,
+    });
+    expect(entries[0]!.kind).toBe('created');
+    expect(entries[0]).not.toHaveProperty('relatedQuote');
   });
 });

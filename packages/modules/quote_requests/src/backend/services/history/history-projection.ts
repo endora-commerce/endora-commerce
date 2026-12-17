@@ -88,6 +88,11 @@ export interface HistoryDirectory {
 export interface HistoryChainInput {
   /** The quote this one is based on, when the reader may open it. */
   readonly base: RelatedQuote | null;
+  /**
+   * Whether this quote has a base at all, readable or not. Without one its creation entries carry no
+   * `relatedQuote` key; with one the reader may not open, they carry `null`. Defaults to `base !== null`.
+   */
+  readonly hasBase?: boolean;
   /** The readable quotes based on this one: each becomes a projected `derived_quote_created` entry. */
   readonly derived: ReadonlyArray<{
     readonly quote: RelatedQuote;
@@ -377,7 +382,7 @@ function toEntry(
     customFieldCarry: kind === 'custom_field_carry_skipped' ? customFieldCarryOf(first) : null,
     ...(kind === 'parties_changed' || kind === 'parties_filled' ? { parties: partyChangesOf(first, ctx.directory) } : {}),
     ...(deliveries.length > 0 ? { deliveries } : {}),
-    ...(CREATION_KINDS.has(kind) ? { relatedQuote: ctx.chain.base } : {}),
+    ...(CREATION_KINDS.has(kind) && (ctx.chain.hasBase ?? ctx.chain.base !== null) ? { relatedQuote: ctx.chain.base } : {}),
     ...(kind === 'superseded' ? { relatedQuote: readableQuote(firstUuid(group, 'supersededByRfqId'), ctx.chain) } : {}),
   };
 }

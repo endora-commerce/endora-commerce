@@ -740,6 +740,7 @@ export class RfqAdminService {
         deliveriesByEvent(deliveries, { admins: adminDirectory, customers: customerDirectory }),
         {
           base: chain.baseQuote,
+          hasBase: chain.baseQuote !== null || chain.baseQuoteOutOfReach,
           derived,
           readable: chain.readable,
           windowStart: truncated ? (events[0]?.createdAt ?? null) : null,
