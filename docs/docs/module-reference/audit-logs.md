@@ -33,7 +33,9 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 ## Permissions
 
-_None._
+| Code | Label | Also needs |
+| --- | --- | --- |
+| `audit_log:read` | View audit log | `admin_users:read`, `customers:read` |
 
 ## Command palette
 

@@ -31,9 +31,14 @@ import {
   lazyPort,
   requireModuleEnabled,
   deferRequireAdmin,
+  deferRequireAdminAny,
 } from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type {
+  RequireAdminAnyFactory,
+  RequireAdminFactory,
+  SettingsReadPort,
+} from '@endora-commerce/platform/kernel';
 import { adminModule } from './plugin.js';
 import { AdminUser } from './entities/admin-user.entity.js';
 import { AdminUserPreference } from './entities/admin-user-preference.entity.js';
@@ -92,6 +97,7 @@ export interface AdminUsersCradle {
   readonly auditLogService: AuditPort;
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
+  readonly requireAdminAny: RequireAdminAnyFactory;
   /** Who the acting admin is — production reads `actor`, the harness `testActor`. */
   readonly adminContextResolver: (req: FastifyRequest) => { adminUserId: string };
   readonly authSessionPort: AuthSessionPort;
@@ -173,6 +179,9 @@ export function registerModule(ctx: ModuleContext): void {
           ),
           organizationRoleReadPort: lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort'),
           requireAdmin: deferRequireAdmin(() => ctx.cradle<AdminUsersCradle>().requireAdmin),
+          requireAdminAny: deferRequireAdminAny(
+            () => ctx.cradle<AdminUsersCradle>().requireAdminAny,
+          ),
           resolveAdminContext: (req) => ctx.cradle<AdminUsersCradle>().adminContextResolver(req),
           // D-96 — the degrade is performed by **not resolving**. The port's
           // gate throws `ModuleDisabledError` when `mfa` is absent, and there

@@ -9,11 +9,14 @@ import { manifest } from '../manifest.js';
  * prices without it gets a grid whose *Add lines → Products* and *Show
  * variants* are absent. That the code exists is held by the permission
  * inventory (`backend/test/contract/admin_users/permission-inventory.test.ts`).
+ *
+ * Issue #177 — `price_lists:read` advises the price explainer's customer and
+ * product pickers: `customers:read` and `catalog:read`.
  */
 describe('price_lists permission requirements', () => {
-  it('advises catalog:read beside price_lists:write, and nothing beside price_lists:read', () => {
+  it('advises catalog:read beside price_lists:write, and the explainer pickers beside price_lists:read', () => {
     const byCode = new Map((manifest.permissions ?? []).map((p) => [p.code, p]));
     expect(byCode.get('price_lists:write')?.requires).toEqual(['catalog:read']);
-    expect(byCode.get('price_lists:read')?.requires).toBeUndefined();
+    expect(byCode.get('price_lists:read')?.requires).toEqual(['customers:read', 'catalog:read']);
   });
 });

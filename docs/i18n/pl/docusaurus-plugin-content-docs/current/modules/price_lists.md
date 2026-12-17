@@ -363,7 +363,7 @@ odniesienia i przegrane linie.
 
 | Uprawnienie | Daje |
 | --- | --- |
-| `price_lists:read` | listę cenników, ustawienia i ceny każdego cennika, ceny bazowe, wyjaśnienie ceny, *Ustawienia cenowe* |
+| `price_lists:read` | listę cenników, ustawienia i ceny każdego cennika, ceny bazowe, wyjaśnienie ceny, *Ustawienia cenowe*. Wyjaśnienie ceny wybiera kupującego i produkt selektorami klienta i produktu, więc rola czytająca cenniki potrzebuje także `customers:read` i `catalog:read` (mówi o tym edytor ról na `/admin-roles`). |
 | `price_lists:write` | tworzenie, zmienianie, aktywowanie, planowanie, duplikowanie, importowanie i usuwanie cenników; ceny bazowe; tryby prezentacji; ustawienie ceny katalogowej. Dodawanie linii produktów korzysta też z przeglądarki produktów katalogu, więc rola edytująca cenniki potrzebuje także `catalog:read` (mówi o tym edytor ról na `/admin-roles`). |
 
 **Handlowcy** — administratorzy, których rola ogranicza do organizacji, do których sięgają:
