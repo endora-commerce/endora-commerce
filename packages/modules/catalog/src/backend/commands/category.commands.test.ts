@@ -99,6 +99,37 @@ describe('category.update — the custom-field merge', () => {
     expect(row.customFieldValues).toEqual({ note: 'mutated in place', extra: 1 });
   });
 
+  it('takes the category-tree lock before it reads anything when it moves a category under a parent (issue #1999)', async () => {
+    const calls: string[] = [];
+    const parent = categoryRow({ id: '00000000-0000-4000-8000-0000000c0002' });
+    const em = {
+      execute: vi.fn(async (sql: string, params: unknown[]) => {
+        calls.push(`execute ${sql} ${JSON.stringify(params)}`);
+        return [];
+      }),
+      findOne: vi.fn(async (_entity: unknown, where: { id: string }) => {
+        calls.push(`findOne ${where.id}`);
+        return where.id === ID ? categoryRow() : parent;
+      }),
+      count: vi.fn(async () => 1),
+      flush: vi.fn(async () => undefined),
+    } as unknown as EntityManager;
+    const ctx: CommandContext = { em, actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' } };
+    await makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never },
+      { categoryId: ID, patch: { parentCategoryId: parent.id } },
+    ).run(ctx);
+    expect(calls[0]).toBe('execute select pg_advisory_xact_lock(hashtextextended(?, 0)) ["catalog.category-tree"]');
+    expect(calls.filter((c) => c.startsWith('execute'))).toHaveLength(1);
+
+    // A write that does not move the category under a parent takes no lock.
+    calls.length = 0;
+    for (const patch of [{ sortOrder: 2 }, { parentCategoryId: null }]) {
+      await makeUpdateCategoryCommand({ linkableAssets: () => ({}) as never }, { categoryId: ID, patch }).run(ctx);
+    }
+    expect(calls.filter((c) => c.startsWith('execute'))).toEqual([]);
+  });
+
   it('announces category.updated.v1 for the subtree re-index and the navigation flush', () => {
     const command = makeUpdateCategoryCommand({ linkableAssets: () => ({}) as never }, { categoryId: ID, patch: {} });
     expect(command.event?.(categoryRow())).toMatchObject({
@@ -208,6 +239,66 @@ describe('catalogCategoryCommandPort — call-level refusals', () => {
     await expect(port.move(ID, { parentId: null, position: 1.5 })).rejects.toMatchObject({ statusCode: 422 });
     await expect(port.setInventoryThresholds(ID, { high: 'x' } as never)).rejects.toMatchObject({ statusCode: 422 });
     expect(service.update).not.toHaveBeenCalled();
+    expect(service.setInventoryThresholds).not.toHaveBeenCalled();
+  });
+
+  it('refuses a malformed expectedVersion 422, as the Product port does, and otherwise ignores it (issue #1999)', async () => {
+    for (const expectedVersion of [-1, 1.5, Number.NaN, '3' as never]) {
+      await expect(port.update(ID, { sortOrder: 1 }, { expectedVersion })).rejects.toMatchObject({
+        statusCode: 422,
+        code: ERROR_CODES.VALIDATION_FAILED,
+        details: [{ path: 'expectedVersion', issue: 'invalid_type' }],
+      });
+      await expect(port.delete(ID, { expectedVersion })).rejects.toMatchObject({ statusCode: 422 });
+    }
+    expect(service.update).not.toHaveBeenCalled();
+    expect(service.softDelete).not.toHaveBeenCalled();
+
+    service.update.mockResolvedValue(categoryRow());
+    await port.update(ID, { sortOrder: 1 }, { expectedVersion: 0 });
+    await port.update(ID, { sortOrder: 1 }, { expectedVersion: 99 });
+    expect(service.update).toHaveBeenLastCalledWith(ID, { sortOrder: 1 }, { source: undefined, extensions: undefined });
+  });
+
+  it('treats an undefined custom-field value in update as an absent key, not a clear (issue #1999)', async () => {
+    service.update.mockResolvedValue(categoryRow());
+    await port.update(ID, { customFieldValues: { note: undefined, other: 'kept', cleared: null } });
+    expect(service.update).toHaveBeenLastCalledWith(
+      ID,
+      { customFieldValues: { other: 'kept', cleared: null } },
+      { source: undefined, extensions: undefined },
+    );
+    // `toHaveBeenLastCalledWith` does not tell an `undefined` value from an absent key.
+    expect(Object.keys(service.update.mock.lastCall![1].customFieldValues)).toEqual(['other', 'cleared']);
+  });
+
+  it('creates a root category for a parentCategoryId given as undefined (issue #1999)', async () => {
+    service.create.mockResolvedValue(categoryRow());
+    await port.create({ name: { en: 'Bolts' }, slug: 'bolts', parentCategoryId: undefined });
+    expect(service.create).toHaveBeenLastCalledWith(
+      { name: { en: 'Bolts' }, slug: 'bolts' },
+      { source: undefined, extensions: undefined },
+    );
+    expect(Object.keys(service.create.mock.lastCall![0])).not.toContain('parentCategoryId');
+  });
+
+  it('sets thresholds as before the port: unknown keys ignored, integer strings accepted, a non-integer refused (issue #1999)', async () => {
+    service.setInventoryThresholds.mockResolvedValue(categoryRow());
+    await port.setInventoryThresholds(ID, { high: 20, lowStock: 3 } as never);
+    expect(service.setInventoryThresholds).toHaveBeenLastCalledWith(ID, { high: 20 }, { source: undefined, extensions: undefined });
+    await port.setInventoryThresholds(ID, { high: '5', medium: ' 7 ', low: null } as never);
+    expect(service.setInventoryThresholds).toHaveBeenLastCalledWith(
+      ID,
+      { high: 5, medium: 7, low: null },
+      { source: undefined, extensions: undefined },
+    );
+    service.setInventoryThresholds.mockClear();
+    for (const high of [1.5, '1.5', 'x', '', true]) {
+      await expect(port.setInventoryThresholds(ID, { high } as never)).rejects.toMatchObject({
+        statusCode: 422,
+        code: ERROR_CODES.VALIDATION_FAILED,
+      });
+    }
     expect(service.setInventoryThresholds).not.toHaveBeenCalled();
   });
 
