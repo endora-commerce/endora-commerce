@@ -22,9 +22,11 @@ links are named in the guard as Global keys (review N5).
 
 Context: the request's resolved sales channel and language (as `…/products/resolve/:key`); an
 unresolved channel answers 404. `channel` and `language` are cache discriminators (review S5): the
-storefront's Data Cache keys a `fetch` by its URL, so the reference storefront always sends both;
-the backend refuses `400 VALIDATION_FAILED` when either names another channel or language than the
-one it resolved, and uses the resolved context when they are absent. `:key` is decoded once (a
+storefront's Data Cache keys a `fetch` by its URL, so the reference storefront always sends both.
+`channel` must equal the resolved channel's code (case-insensitive), else `400 VALIDATION_FAILED`.
+`language` is the requested tag: L = `resolveScopeLanguage(channel, language ?? Accept-Language)` —
+`en` on an `en-US` channel is `en-US`, a tag the channel does not offer is the channel default; never
+a 400 (re-review N-A). `:key` is decoded once (a
 malformed escape ⇒ 404); over 160 code points ⇒ 404 without a read.
 
 ```ts

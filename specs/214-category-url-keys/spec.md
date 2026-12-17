@@ -2,8 +2,8 @@
 
 **Feature Branch**: `feat/214-category-url-keys`
 **Created**: 2026-12-17
-**Status**: Draft — OQ-1 – OQ-4 ruled 2026-12-17; review of `819af306ad` folded in; OQ-5 open,
-proceeding on the recommendation (§ *Rulings*)
+**Status**: Draft — OQ-1 – OQ-4 ruled 2026-12-17; review of `819af306ad` folded in; OQ-5 ruled
+2026-12-17 (§ *Rulings*)
 **Input**: GitHub issue #2670 ("Category URL keys per sales channel and language"), building approved
 by the owner on 2026-12-17. Must agree with `specs/213-url-redirects/` (issue #2666, PR #2676) on how
 a category's former address is kept. Related, out of scope: #2667 (sitemap index), #2668
@@ -134,8 +134,9 @@ storefront and both sitemaps emit before the upgrade, upgrade, and list them aga
    is upgraded, **Then** its Global key becomes the normalised spelling (`akcesoria`,
    `akcesoria-ogrod`, `wiertarki-html`), de-duplicated against every other category as in scenario 2,
    and its old address answers one permanent redirect to the new one on every channel and in every
-   language — whether or not URL redirects is installed (open question OQ-5). The change is
-   recorded with the reason.
+   language — whether or not URL redirects or SEO is installed or on, always to the category's current
+   address (ruling OQ-5). The change is recorded with the reason, and the old spelling is listed
+   read-only in the category editor, where an operator may switch it off.
 4. **Given** two categories sharing a slug whose order on the storefront could not be determined
    (equal sort order under the deciding parent), **When** the instance is upgraded, **Then** the
    rename is still made deterministically but is flagged as a tie: the category panel says the
@@ -414,8 +415,11 @@ Channel × language key; request every former address in every language of every
   also compares spellings that differ only in case or punctuation); a decision the storefront's
   previous order did not determine MUST be flagged as a tie in the record and shown to the operator.
 - **FR-030**: An address the upgrade respelled MUST keep answering one permanent redirect to its
-  category's current address, on every channel and language, independent of URL redirects, for as
-  long as the category is reachable (open question OQ-5).
+  category's effective address at the request's channel and language, on every channel and
+  language, independent of URL redirects and SEO, for as long as the category is reachable and the
+  operator has not switched it off (ruling OQ-5). It MUST match the exact stored spelling; it MUST
+  never appear in a sitemap, an hreflang alternate or a canonical; the category editor MUST list it
+  read-only as "Former spellings (upgrade)", and switching one off MUST be an audited Command.
 - **FR-031**: After the upgrade, every category it changed MUST be announced once, so search,
   menus, sitemaps and URL redirects reflect the change without an operator action.
 
@@ -529,17 +533,14 @@ is blocked.
     redirects (213 PR-7; spec 213 reaches `master` as one merge request from
     `integration/213-url-redirects`). plan.md § *Release gate*; enforced by tasks T061–T062.
 
-### Open question for the owner (proceeding on the recommendation)
-
-- **OQ-5 — A catalog-owned permanent redirect for slugs the upgrade respells.** Review B1 found that
-  live slugs outside the key format (`Akcesoria`, `akcesoria_ogrod`, `wiertarki.html`) exist and are
-  served today; the upgrade must respell them, and their old addresses must keep working. Ruling
-  OQ-4 sends former keys through URL redirects and earlier drafts said categories get no
-  catalog-owned redirect. **Recommendation: allow this one narrow exception** — catalog answers the
-  exact old spelling with a 308, read from the upgrade's own rename record, independent of URL
-  redirects (FR-030). It is written once by the upgrade, never by an operator, lies outside the key
-  format so it can never collide with or reserve a key, and has no growth path; every key change
-  after the upgrade still goes through URL redirects as OQ-4 ruled. Without it, an instance
-  without URL redirects loses those addresses on upgrade. Alternatives (keep serving such slugs
-  unchanged; create rules in URL redirects from the migration; refuse to upgrade) are weighed in
-  research R-21. Dependent tasks are tagged `[OQ-5]`.
+- **OQ-5 — A catalog-owned permanent redirect for slugs the upgrade respells (review B1).**
+  Ruling dated 2026-12-17, made on the owner's behalf; owner informed, no override: **allowed, with conditions** —
+  (1) it targets the category's effective key at the request's channel and language, never a stored
+  path, so later key changes never create a chain; (2) it matches the exact stored spelling and adds
+  no case folding beyond what URL redirects' normalisation does upstream — URL redirects' middleware
+  runs first, then the category resolve; (3) the category editor shows the rows read-only as
+  "Former spellings (upgrade)" (Polish translation), with no create or edit; switching one off is
+  allowed as an audited Command; (4) old spellings never appear in a sitemap, hreflang or canonical;
+  (5) it works whether URL redirects or SEO is on or off, and the documentation names it as the one
+  category redirect catalog owns; (6) the migration's tie case is tested with its deterministic
+  winner. Research R-21; FR-030.

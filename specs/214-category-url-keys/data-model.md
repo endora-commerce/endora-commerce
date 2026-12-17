@@ -96,9 +96,14 @@ for each category c, top-down (parents before children):
             | grammar_and_duplicate otherwise
      tie    = keeper decided against c by created_at / id between two reachable members, or tieAt(c.slug)
      legacy_redirect = c.slug ∉ G and servedAt(c.slug) = c
-     insert category_upgrade_slug_renames row; raise notice; c.slug = final(c)
-then: drop index categories_parent_slug_unique; create unique index categories_slug_live_unique
+     insert category_upgrade_slug_renames row; c.slug = final(c)
+finally: one do $$ … $$ block raises a NOTICE for each row inserted by this run (renamed_at = this run)
+then: drop index if exists categories_parent_slug_unique;
+      create unique index if not exists categories_slug_live_unique
 ```
+
+DDL for `category_upgrade_slug_renames` and its indexes is `if not exists`, because `down()` keeps the
+table: `up → down → up` must succeed and, finding nothing to change, insert nothing (re-review N-B).
 
 Written in TypeScript inside `up()` — `this.execute` reads the live rows (id, parent, slug,
 `sort_order`, `created_at`, `is_active`), the plan is computed in memory (a tree of at most tens of
@@ -118,17 +123,19 @@ the per-parent index; renamed slugs stay renamed and the record stays (doc block
 | `new_slug` | varchar(160) | no | the slug the upgrade gave it |
 | `reason` | varchar(24) | no | `grammar` \| `duplicate` \| `grammar_and_duplicate` (check constraint) |
 | `tie` | boolean | no | the storefront's order between this category and another holder was undefined (S1) |
-| `legacy_redirect` | boolean | no | `old_slug` is outside the key grammar and the storefront served this category there: the resolve answers it with a 308 (research R-21) |
+| `legacy_redirect` | boolean | no | `old_slug` is outside the key grammar and the storefront served this category there: the resolve answers it with a 308 to the category's effective address (research R-21, ruling OQ-5). Set false by `category.former_spelling.remove` |
+| `legacy_redirect_removed_at` | timestamptz | yes | when an operator switched the 308 off (the row itself is never deleted) |
 | `renamed_at` | timestamptz | no | the migration's `now()` |
-| `announced_at` | timestamptz | yes | set by catalog's boot announcer once `category.updated.v1` went out (research R-22) |
+| `announced_at` | timestamptz | yes | set by the announce job when the row's chunk commits (research R-22) |
 
 Indexes: `(category_id)`; **unique** `(old_slug) where legacy_redirect` — the resolve's legacy
-lookup, and the guarantee that one old spelling leads to one category; `(renamed_at) where
-announced_at is null` for the announcer. Written by the upgrade migration (rows) and by the
-announcer (`announced_at` only); read by `GET …/categories/:id/url-keys` (`upgradeRenames`), the
-resolve (legacy step) and the upgrade note's queries. `down()` keeps it. `@GlobalEntity()`; never
-written by a Command (it records a schema upgrade, not a domain write — research R-8, plan.md
-§ *Complexity Tracking*).
+lookup, and the guarantee that one old spelling leads to one category; `(renamed_at, id) where
+announced_at is null` for the announce job. Written by the upgrade migration (rows), by the
+announce job (`announced_at` only) and by the `category.former_spelling.remove` Command
+(`legacy_redirect`, `legacy_redirect_removed_at` only; undo restores them); read by `GET …/categories/:id/url-keys` (`upgradeRenames`), the
+resolve (legacy step) and the upgrade note's queries. `down()` keeps it. `@GlobalEntity()`; rows are
+created only by the migration (a schema upgrade, not a domain write — research R-8, plan.md
+§ *Complexity Tracking*) and never deleted.
 
 ## 5b. Operator queries for the upgrade note (read-only; review B1, S1)
 
@@ -180,6 +187,10 @@ migration records with a `grammar*` reason, and that the second's `tie` agrees w
 `tie` flag for every exact or case-only duplicate pair.
 
 ## 6. Audit state
+
+`category.former_spelling.remove` (ruling OQ-5): `before` `{ renameId, categoryId, oldSlug, legacyRedirect: true }`,
+`after` the same with `legacyRedirect: false` and `removedAt`; undoable.
+
 
 All values may be recorded (platform-global records, `specs/conventions/audit-state.md`).
 

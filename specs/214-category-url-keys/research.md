@@ -6,7 +6,7 @@ earlier reads at `57bf65b1` and `f7982b61`) for spec 213 (read with `git show`, 
 Each decision is **Decision → Rationale → Alternatives rejected**. **Rulings dated 2026-12-17, made
 on the owner's behalf; owner informed, no override** (spec.md § *Rulings*): OQ-1 – OQ-3 as
 recommended, OQ-4 accepted with two conditions (R-19, R-20). Review of `819af306ad` (B1, S1–S7,
-N1–N6) is folded in; R-21 raises open question OQ-5. The owner added that breaking changes
+N1–N6) is folded in; R-21 carries ruling OQ-5 (the legacy-spelling 308, allowed with six conditions). The owner added that breaking changes
 belong in now, while adoption is low. Decisions that implement a ruling cite it as `ruling OQ-n`.
 
 ## What exists today (grounding)
@@ -118,10 +118,14 @@ the blog prefix), so no cross-entity check exists (FR-006).
 (storefront scope, the request's resolved channel and language — the product resolve's context).
 The two query parameters exist for the storefront's Data Cache, which keys a `fetch` by its URL
 (`storefront/lib/api/catalog.ts` `setCurrency`, `storefront/lib/api/forms.ts` `getPublicForm` — the
-same reason, review S5): the backend still decides C and L from the request (Constitution XII) and
-refuses `400 VALIDATION_FAILED` when a parameter names another channel or language than the one
-resolved, so an answer can never be cached under the wrong context. Absent parameters are allowed
-(non-reference clients that do not cache by URL). For a `:key` inside the key grammar it answers,
+same reason, review S5). The backend still decides C from the request (Constitution XII) and
+refuses `400 VALIDATION_FAILED` when `channel` names another channel than the one resolved (codes
+compared case-insensitively). `language` is the **requested tag**, not a claim to check: L =
+`resolveScopeLanguage(channel, language ?? Accept-Language)` (`packages/contracts/src/product-scopes.ts`)
+— the channel's language matching it case-insensitively, else one sharing its base language (`en` →
+`en-US`), else the channel default — the product resolve's rule (re-review N-A). The answer is a
+function of (key, C, requested tag), which is exactly the cache key, so it is never cached under the
+wrong context. Absent parameters are allowed (non-reference clients that do not cache by URL). For a `:key` inside the key grammar it answers,
 in order:
 1. the reachable category whose **effective** key at (C, L) is `key` → `{ kind: 'category',
    categoryId, key, globalKey, paths }`;
@@ -139,8 +143,9 @@ spec.md).
 **A `:key` outside the grammar** (anything a visitor or an old link can send: `Akcesoria`,
 `akcesoria_ogrod`, `wiertarki.html`), at most 160 code points, else 404 with no read:
 5. the **legacy spelling** of research R-21 — `category_upgrade_slug_renames.old_slug = :key`
-   (exact, case-sensitive) on a row marked `legacy_redirect` — whose category is reachable ⇒
-   `redirect` `permanent: true` to its effective address at (C, L); unreachable ⇒ 404;
+   (exact stored string, no folding) on a row marked `legacy_redirect` — whose category is reachable
+   ⇒ `redirect` `permanent: true` to its effective address at (C, L), computed now (ruling OQ-5);
+   unreachable ⇒ 404;
 6. else the spelling normalised (NFC, lower case): when that is inside the grammar and steps 1–3
    answer for it ⇒ `redirect` to that answer's address at (C, L) — `permanent: true` for a step-1 or
    step-2 answer, the step-3 answer's own `permanent: false` otherwise. A key that differs from a
@@ -211,7 +216,7 @@ regression; a move whose events were lost becomes a rule within one 213 sweep (1
 slug outside the key grammar — keep a catalog-owned 308, because they are not an operator's key
 change and must keep working whether or not `url_redirects` is installed. It is written once by the
 migration, reserves nothing and has no write path; R-5's rule holds for every key change made after
-the upgrade. (Open question OQ-5 in spec.md, proceeding on the recommendation.)
+the upgrade. (Ruling OQ-5: allowed, with the conditions R-21 implements.)
 
 **Alternatives rejected**:
 - *`category_url_redirects` with reservation, the product shape*: duplicates spec 213 for one
@@ -334,7 +339,9 @@ category_url_keys`; no number is chosen):
    deleted_at is null`.
 
 Steps 2–5 run in TypeScript inside `up()` (`this.execute` reads the live categories, computes the
-plan, and writes it with parameterised updates and inserts — the read-then-write shape of
+plan, and writes it with parameterised updates and inserts; the NOTICEs come from one closing
+`do $$ … $$` block that loops over the rows this run inserted — `where renamed_at = <this run's
+timestamp>` — and raises one `NOTICE` each, so the TypeScript plan and the echo cannot disagree — the read-then-write shape of
 `packages/modules/crm/src/migrations/20261208T130308_crm_quote_led_mode.ts`), because a second,
 SQL-side slug builder is exactly what `check:diacritic-folds` exists to prevent (`unaccent` is not
 installed and would not fold `ł` either). The migration imports `slugify` from
@@ -348,7 +355,12 @@ from `<old>`" with the reason and, on a tie, "the storefront's order between thi
 `<other>` was undefined; check which one should hold `<slug>`"; the resolve's legacy step (R-21); and
 the upgrade note's queries. `down` restores the per-parent index and drops `category_url_keys`; it
 keeps renamed slugs and keeps `category_upgrade_slug_renames` (the record outlives a rollback;
-stated in the doc block).
+stated in the doc block). **After `down()` an old spelling no longer resolves**: the rolled-back
+storefront serves stored slugs by exact match, and the stored slug is the new one — the doc block and
+the upgrade note say so. **`up → down → up` works** (re-review N-B): the table and its indexes are
+created `if not exists`, `categories_slug_live_unique` with `create unique index if not exists` and
+the per-parent index dropped `if exists`; the second `up` finds every slug already in the grammar and
+unique, so it plans nothing and inserts no row.
 
 After the migration, catalog's boot announces each recorded category once (R-22), so search, the
 menu cache, the sitemaps and spec 213 catch up with slugs SQL changed behind their backs.
@@ -679,15 +691,68 @@ present* — couples a non-deactivatable module's behaviour to a switchable one'
 XVII; *merging 214's PRs to `master` one by one behind docs saying "do not use yet"* — the release
 PR would carry them regardless.
 
-## R-21 — Legacy spellings: a catalog-owned 308, written once by the upgrade (review B1; open question OQ-5)
+## R-21 — Legacy spellings: the one category redirect catalog owns (review B1; ruling OQ-5)
+
+**Ruling OQ-5** — Ruling dated 2026-12-17, made on the owner's behalf; owner informed, no override: the legacy 308 is **allowed**, with six conditions, each
+implemented below and held by a test.
 
 **Decision**: the old spelling of a slug the upgrade normalised (R-8 step 2) keeps answering a
-**308** to its category's effective address at the request's (C, L), on every channel and in every
-language — the slug was channel- and language-agnostic, so it was served everywhere. The data is
-the rename record itself: rows with `legacy_redirect = true` (one per old spelling, held by a
-partial unique index on `old_slug`), read by the resolve's step 5 (R-4) and by nothing else. No
-admin screen edits it, no Command writes it, no setting turns it off; deleting the category ends it
-(the category is no longer reachable ⇒ 404).
+**308**, on every channel and in every language — the slug was channel- and language-agnostic, so it
+was served everywhere. The data is the rename record itself: rows with `legacy_redirect = true` (one
+per old spelling, held by a partial unique index on `old_slug`), read by the resolve's step 5 (R-4).
+It is **the one category redirect catalog owns**; every other former category address goes through
+URL redirects (ruling OQ-4).
+
+1. **Target = the effective key, computed per request** (condition 1). The row stores the category
+   id, never a path: the answer is the category's effective address at the request's (C, L), built
+   with `categoryPath` exactly as a current-key 308 is. A key changed after the upgrade (Global,
+   Channel or Channel × language) therefore moves the target with it — the old spelling answers one
+   hop to the **new** effective key, never a chain through the upgrade's spelling. Test: T025.
+2. **Exact match on the stored string** (condition 2). `old_slug = :key`, byte for byte as stored
+   (case, `_`, `.`); the lookup adds no case folding of its own. **What runs first**: spec 213's
+   middleware, on every document request, *before* the page — its normalisation (213 R-5: percent
+   re-encoding, trailing slash, and lower-casing unless the channel's `url_redirects.case_sensitive`
+   is on) is used **only to match rules**; a request no rule answers reaches the category page with
+   the segment as the visitor sent it, and only then does 214's resolve run. So:
+   - `/c/Akcesoria` (recorded legacy spelling) — 213: its automatic rule from the old path is stored
+     normalised as `/c/akcesoria` under the case-insensitive default, which is a live address (the
+     category that kept `akcesoria`), so it is compiled out and does not answer; the request reaches
+     the resolve, whose exact legacy lookup answers 308 to the right category. With
+     `case_sensitive` on, the automatic rule is `/c/Akcesoria` and answers first — to the same
+     category (an entity target resolves to its effective address). Either way, one hop, same place.
+   - `/c/akcesoria_ogrod` (legacy, lower case) — 213's automatic rule (not live, so active) answers
+     first when `url_redirects` is on; the resolve's legacy step answers when it is off. Same target.
+   - `/c/AKCESORIA_OGROD` (a case variant of a legacy spelling) — **not** answered by catalog: the
+     lookup is exact, and the N1 fold that follows only reaches *current* keys (`akcesoria_ogrod` is
+     not in the grammar ⇒ 404). With `url_redirects` on and its case-insensitive default, 213's
+     automatic rule matches it upstream. This is deliberate: catalog adds no folding beyond 213's.
+   - **N1 is unchanged and separate**: after a legacy miss, a key that is a *current* key up to case
+     (`/c/Drills`) answers one 308 to the canonical spelling. That fold applies to current keys only,
+     never to the legacy lookup, and it is what keeps one address per page whether or not 213 is
+     installed.
+3. **Editor: read-only rows, one removal Command** (condition 3). The category panel shows the
+   category's rows with `legacy_redirect = true` in a read-only list **"Former spellings (upgrade)"**
+   (`pl`: **"Dawne zapisy adresu (aktualizacja)"**) — old spelling, the address it now leads to, when
+   the upgrade made it. No create, no edit. **Removal is allowed because it is cheap**: one Command,
+   `category.former_spelling.remove`, over catalog's own row, behind the existing `catalog:write`,
+   through one route (`DELETE …/categories/:id/former-spellings/:renameId`) and one button with a
+   confirmation. It does **not** delete the row — the row is the XIII audit substitute of the
+   migration (plan.md § *Complexity Tracking*) and must survive — it sets `legacy_redirect = false`
+   and `legacy_redirect_removed_at`; the audit entry records `before`/`after` (`{ renameId, oldSlug,
+   legacyRedirect }`) and the Command's undo sets the flag back (safe: the partial unique index has
+   no other holder for that spelling, and an old spelling can never be a key). After removal the old
+   spelling answers 404 (or a 213 rule, if one exists). The rename notice (R-8) still shows.
+4. **Never emitted** (condition 4). An old spelling is never a sitemap URL, an hreflang alternate, a
+   canonical or an `x-default`: every emitter builds from effective keys (R-6), and the 308 response
+   carries no document. A test asserts it across the storefront sitemap, the backend sitemap, the
+   category page head and the megamenu (T070).
+5. **Independent of `url_redirects` and `seo`** (condition 5), like the current-key redirects of
+   R-4 steps 2–3 and like products' current keys: it lives in catalog's resolve and reads catalog's
+   table. Off-state tests in T035; the module page says so and names it as the one category
+   redirect catalog owns (T056).
+6. **The tie case is tested** (condition 6): T007 case (q) asserts the deterministic winner of a
+   tie-flagged pair — the earlier `created_at`, then the lower `id` — and that the result is
+   identical on a second copy of the same data.
 
 **Why catalog, not url_redirects**:
 - FR-026 is "the upgrade changes no address the storefront served" — it must hold with
@@ -697,17 +762,15 @@ admin screen edits it, no Command writes it, no setting turns it off; deleting t
   module's data (Constitution I, and `check:module-boundary` R2); doing it through 213's command
   port needs a composed container a migration does not have.
 - When `url_redirects` **is** present, 213's observation also sees the move and creates an
-  automatic `if_not_found` rule from the old path (review N4); 213's public map runs first and sends
-  the visitor to the same category. Two answers to one question, consistent by construction; the
-  catalog step is the one that survives `url_redirects` being off.
+  automatic `if_not_found` rule from the old path (review N4); point 2 above shows the two never
+  disagree on the target.
 
 **Why this does not contradict ruling OQ-4** ("former keys through URL redirects, no reservation";
 R-5): OQ-4 is about keys an **operator** changes after 214. Legacy spellings are created once, by
 the upgrade, for addresses the upgrade takes away; they lie **outside** the key grammar, so no
 current or future key can ever equal one — they reserve nothing, need no takeover flow and cannot
-collide with a key or with 213's precedence for current keys. The table has no growth path. Still, it
-is a catalog-owned redirect where the ruling said there would be none, so it is put to the owner as
-**OQ-5** (spec.md § *Rulings*), and the design proceeds on the recommendation.
+collide with a key or with 213's precedence for current keys. The table has no growth path (rows are
+only ever switched off).
 
 **Alternatives rejected**:
 - *Keep serving non-grammar slugs as they are* (relax the grammar for legacy keys): the resolve would
@@ -719,30 +782,56 @@ is a catalog-owned redirect where the ruling said there would be none, so it is 
 - *Rules in url_redirects created by the migration*: above.
 - *Answer old spellings by case-folding only*: misses `_` and `.html`, and sends `Akcesoria` to the
   wrong category when `akcesoria` also existed.
+- *Store the target path at upgrade time*: a later key change would make the legacy 308 point at a
+  former key, a two-hop chain (condition 1).
+- *Delete the row on removal*: erases the migration's only audit record (XIII substitute).
 
-## R-22 — Announcing the upgrade's changes once (review S2)
+## R-22 — Announcing the upgrade's changes once, as a chunked queue job (review S2, re-review N-C)
 
-**Decision**: the migration's SQL emits no event, so search documents keep the old `categorySlugs`,
-the megamenu Redis cache keeps old links, the sitemaps stay fresh-looking, and spec 213 waits for its
-sweep. catalog's `ctx.onBoot` runs an **upgrade announcer**: in one transaction it selects the rows
-of `category_upgrade_slug_renames` with `announced_at is null` `for update skip locked` (the instance
-composes in two processes, `start` and `worker`; whichever gets the rows announces them), emits
-`category.updated.v1 { categoryId }` once per distinct category through the `EventBus`, sets
-`announced_at = now()`, and commits. A crash between emit and commit re-announces on the next boot —
-harmless, every consumer is idempotent. On an instance with no renames it is one empty select.
+**Decision**: the migration emits no event, so search documents keep the old `categorySlugs`, the
+megamenu Redis cache keeps old links, the sitemaps stay fresh-looking, and spec 213 waits for its
+sweep. An instance whose slugs came from files may have most of its categories renamed, so the
+announcement is **bounded work on a queue**, not a boot step (Constitution X; the pattern of
+`packages/modules/quote_requests/src/backend/workers/rfq-expiry-sweep-worker.ts` — a queue factory,
+a consumer built only when the process runs workers, the queue closed on shutdown):
 
-Consumers already on `category.updated.v1`: search marks the category subtree's products for
-re-index (`search-event-subscriber.ts`), catalog revalidates `catalog:categories`, megamenu drops its
-caches (T029 adds the subscription), seo marks sitemaps stale (T028 adds it), spec 213 recompiles
-(its `changeEvents`). Each subscription is `ctx.subscribe`, so a module that is off misses the
-announcement — the upgrade note tells an operator whose `search` was off during the upgrade to run
+- **Boot only enqueues.** catalog's `ctx.onBoot` runs one `select exists(… where announced_at is
+  null)`; when true it adds one job to the `catalog-category-upgrade-announce` queue with the fixed
+  `jobId` `catalog-category-upgrade-announce`, so the `start` and `worker` processes booting together
+  enqueue it once (BullMQ refuses a duplicate id while the job exists). Boot never waits for it. No
+  rows ⇒ one select, nothing enqueued.
+- **The job works in chunks of 200, each committed on its own.** Per chunk, in one transaction: take
+  up to 200 rows `where announced_at is null order by renamed_at, id for update skip locked`; set
+  `announced_at = now()`; commit; then emit. A second consumer (or a retried job) skips locked rows,
+  so two processes never announce one row twice; a crash after the commit and before the emits loses
+  that chunk's events — repaired by 213's 15-minute sweep for 213, and documented for the rest (the
+  upgrade note's `search:reindex` sentence covers search). Emit-after-commit is chosen over
+  emit-before-commit because a re-run of a large chunk would repeat the expensive subtree re-indexes.
+  The job loops until a chunk comes back empty.
+- **No subtree is re-indexed twice.** A category with a renamed **ancestor** (any row of the table)
+  gets `category.url_keys.updated.v1` instead of `category.updated.v1`: the ancestor's
+  `category.updated.v1` already makes search re-index the whole subtree, while the lighter event
+  still reaches catalog's revalidation, megamenu, seo and spec 213 (both are in its `changeEvents`).
+  Only the topmost renamed categories cause re-indexing.
+- **Revalidation once per chunk.** The chunk's emits run inside `catalogCategoryRevalidator.batch()`
+  — a small catalog-internal scope that collects the `catalog:categories` revalidations its own
+  subscribers request and posts the tag once when the scope ends. Megamenu's drop and seo's
+  `markAllStale` stay per event: each is idempotent and cheap (Redis deletes, one update), and the
+  job's concurrency of 1 bounds the rate; noted in plan.md § *Risks*.
+- **Full envelopes.** Each event is `{ eventId: randomUUID(), occurredAt: <ISO now>, categoryId }`,
+  parsed against `categoryUpdatedEventSchema` / `categoryUrlKeysUpdatedEventSchema` before it is
+  emitted — the shapes Commands publish (consumers parse strictly, issue #2428).
+
+Each consumer subscription is `ctx.subscribe`, so a module that is off misses the announcement; the
+upgrade note tells an operator whose `search` was off during the upgrade to run
 `pnpm --filter backend run search:reindex` after switching it on (search does not reindex on
 activation by itself — confirm while implementing, and drop the sentence if it does).
 
-catalog is non-deactivatable, so the boot hook is outside `check:entry-presence`'s population; it
-does work, not contribution, and is a separate `onBoot` from any contribution hook (the
-mixed-boot-hook rule).
+catalog is non-deactivatable, so its enqueueing boot hook is outside `check:entry-presence`'s
+population; it is a separate `onBoot` from any contribution hook (the mixed-boot-hook rule).
 
-**Alternatives rejected**: *an explicit upgrade-note step only* — operators skip notes, and the
-stale menu is visible to every visitor; *emitting from the migration* — no bus in a migration;
-*a full search reindex at boot* — far more work than the subtrees involved, on every instance.
+**Alternatives rejected**: *emit from `onBoot` in one transaction* (the previous revision) —
+unbounded, blocks boot, and fires every consumer synchronously for every renamed category;
+*an explicit upgrade-note step only* — operators skip notes, and the stale menu is visible to every
+visitor; *emitting from the migration* — no bus in a migration; *a full search reindex* — far more
+work than the subtrees involved, on every instance.
