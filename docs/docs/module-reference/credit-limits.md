@@ -36,7 +36,9 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 ## Permissions
 
-_None._
+| Code | Label | Also needs |
+| --- | --- | --- |
+| `credit_limits:manage` | Grant + adjust credit limits | `customers:read` |
 
 ## Command palette
 

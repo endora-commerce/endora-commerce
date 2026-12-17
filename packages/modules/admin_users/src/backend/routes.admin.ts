@@ -23,6 +23,7 @@ import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.
 import { roleTwoFactorRefusal, turnsTwoFactorOn } from './services/role-two-factor.js';
 import {
   type PlatformLogger,
+  type RequireAdminAnyFactory,
   type RequireAdminFactory,
   type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
@@ -32,7 +33,8 @@ import type { AdminPreferenceService } from './services/admin-preference-service
 
 /**
  * Admin user + role CRUD (T193 / FR-080..FR-083). All gated by
- * `admin_users:manage`, and every write is further held to the acting
+ * `admin_users:manage` — the administrators list also answers
+ * `admin_users:read` (issue #177) — and every write is further held to the acting
  * administrator's own permissions: only a holder of the wildcard `*` may grant
  * it, assign a role holding it, or manage an account whose role holds it.
  */
@@ -45,6 +47,8 @@ export interface AdminUsersAdminDeps {
   permissionCataloguePort: PermissionCataloguePort;
   permissionService: PermissionReadPort;
   requireAdmin: RequireAdminFactory;
+  /** The any-of gate — the administrators list answers a read or a manage code. */
+  requireAdminAny: RequireAdminAnyFactory;
   /** Resolves the current admin's id — reads `request.actor` in production
    *  and `request.testActor` under the test harness. */
   resolveAdminContext: (req: FastifyRequest) => { adminUserId: string };
@@ -87,6 +91,7 @@ export async function registerAdminUsersAdminRoutes(
     permissionCataloguePort,
     permissionService,
     requireAdmin,
+    requireAdminAny,
     resolveAdminContext,
     twoFactorEnrolments,
     settingsReadPort,
@@ -236,9 +241,13 @@ export async function registerAdminUsersAdminRoutes(
   );
 
   // --- Admin users -----------------------------------------------------------
+  // Issue #177 — the list behind the shared `AdminUserPicker` also answers
+  // `admin_users:read`, so a screen that filters by administrator (the audit
+  // log) does not need the right to manage accounts. Every write below, and
+  // the single-account read, stays on `admin_users:manage`.
   app.get(
     '/api/v1/admin/admin-users',
-    { preHandler: requireAdmin('admin_users:manage') },
+    { preHandler: requireAdminAny(['admin_users:read', 'admin_users:manage']) },
     async (request) => {
       const q = (request.query ?? {}) as Record<string, string | undefined>;
       const search = q['q']?.trim();

@@ -59,7 +59,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `rfqs:handle` | Handle quote requests | `price_lists:read` |
+| `rfqs:handle` | Handle quote requests | `price_lists:read`, `customers:read`, `catalog:read` |
 
 ## Command palette
 
