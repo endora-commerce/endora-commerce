@@ -103,7 +103,12 @@ export interface CommandOutcome<TResult> {
    * are present — lets a command that computes before+after in one pass supply both.
    */
   readonly before?: AuditState;
-  /** Snapshot recorded as the audit `stateAfter`. Omit/`null` when there is nothing to record. */
+  /**
+   * Snapshot recorded as the audit `stateAfter`. Omit/`null` when there is nothing to record.
+   * `null` is not a removal marker: a removal's after-state may come out as `{ source }`
+   * (a port caller's code) or `{ extensions }` (hook notes), and a reader tells a removal by
+   * the entry's action (`specs/conventions/audit-state.md` §8).
+   */
   readonly after?: AuditState;
   /**
    * When true, the bus commits the transaction and returns the result but writes

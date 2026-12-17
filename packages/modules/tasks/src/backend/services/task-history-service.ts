@@ -121,14 +121,26 @@ function taskIdsOf(state: unknown): string[] {
  * Whether `reader` may be shown a reminder entry: they set the reminder or it
  * names them. The setter is recorded as `createdById`; an entry recording a
  * reminder being set names no setter but its actor, who set it.
+ *
+ * Both are read from the side that carries them, not from whichever side is
+ * not `null`: a removal written through a port records `stateAfter: { source }`
+ * — a note about the write, never a field of the removed reminder
+ * (`specs/conventions/audit-state.md` §8) — beside the reminder in
+ * `stateBefore` (issue #1989).
  */
-function showsReminder(
+export function showsReminder(
   entry: { action: string; actorAdminUserId?: string | null; stateBefore?: unknown; stateAfter?: unknown },
   reader: string | null,
 ): boolean {
   if (!entry.action.startsWith(REMINDER_ACTION_PREFIX)) return true;
   if (reader === null) return false;
-  const state = asRecord(entry.stateAfter) ?? asRecord(entry.stateBefore);
+  const namesReminder = (record: Record<string, unknown> | null): Record<string, unknown> | null =>
+    record && ('createdById' in record || 'recipientIds' in record) ? record : null;
+  const state =
+    namesReminder(asRecord(entry.stateAfter)) ??
+    namesReminder(asRecord(entry.stateBefore)) ??
+    asRecord(entry.stateAfter) ??
+    asRecord(entry.stateBefore);
   if (!state) return false;
   const setter = typeof state['createdById'] === 'string'
     ? state['createdById']

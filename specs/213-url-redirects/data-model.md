@@ -11,6 +11,9 @@ Migration plan (by ownership and dependency, not by number):
 1. `url_redirects_init` — the seven tables of §1–§5a. Depends on nothing but `core` (the `sales_channels`
    kernel table is referenced by id only, no foreign key, as `product_url_redirects` does).
 2. No data migration: product and blog former keys are not moved (research R-3).
+3. `url_redirects_operations` — the table of §5b (owner ruling OD-1, research R-22), its own migration
+   in its own PR (tasks.md Phase 13); depends only on `url_redirects_init`, in the same module, so
+   the module's timestamps order it. Additive: no existing table changes.
 
 ## 1. `url_redirect_rules` — `UrlRedirectRule`
 
@@ -179,6 +182,47 @@ language_code, path_hash)`. Not audited (a derived observation, like the compile
 automatic rules it leads to are Commands. Rows of an entity type whose source is absent are left
 untouched; rows of an entity the source reports `missing` are deleted with its automatic rules.
 
+## 5b. `url_redirect_operations` — `UrlRedirectOperation` (owner ruling OD-1, research R-22)
+
+One row per bulk delete of rules, written by the same `url_redirect.bulk_update` Command that
+deletes them, holding what `url_redirect.operation.undo` restores. Platform-global
+(`@GlobalEntity()`), like the rules it restores (research R-14; spec FR-043): rules are channel
+configuration, not organisation data, so no tenant column exists or is needed. Classified in the
+entity-classification ledger.
+
+| Column | Type | Null | Notes |
+| --- | --- | --- | --- |
+| `id` | uuid PK | no | also the bulk delete's audit `objectId`, and the undo's |
+| `kind` | varchar(16) | no | `bulk_delete`; a `check` allows only that value, so a second kind is a deliberate migration |
+| `rule_count` | integer | no | rules the delete removed (1 – 1 000) |
+| `revert_state` | jsonb | no | never returned by any route; `RevertRecord[]` (`@endora-commerce/platform/commands`), one per deleted rule: PR-1's `before: { version, row }` plus `before.telemetry: { hitCount, lastHitAt, createdAt }`, `after: { version: null }`. Never copied into an audit entry (audit-state.md §4) |
+| `requested_by_admin_user_id` | uuid | yes | who deleted; `null` for a system actor. For "deleted by" in the list; the audit entry is authoritative |
+| `restored_rule_ids` | uuid[] | no | default `'{}'`; every rule id this operation has restored, in any call. A retry considers only records whose id is not in it, so a rule restored and deleted again is never brought back (research R-22 §3 step 2) |
+| `undo_status` | varchar(20) | no | `none` (default) \| `reverted` \| `partially_reverted` — computed over the **whole operation** from `restored_rule_ids` against `rule_count`, never from one call's `applyUndo` result (R-22 §3) |
+| `undone_at` | timestamptz | yes | last undo that restored at least one rule |
+| `undo_operation_id` | uuid | yes | links that undo's audited action, as the precedents do |
+| `last_conflicts` | jsonb | yes | the last undo's conflicts — the union of the module's checks and `applyUndo`'s — `[{ ruleId, sourceDisplay, reason, details }]`, shown on the *Bulk deletions* page; `null` before any undo and after a full one |
+| `expires_at` | timestamptz | no | `created_at` + 180 days |
+| `created_at` | timestamptz | no | |
+
+Indexes: `(created_at desc)` for the list; `(expires_at)` for the purge. No foreign key: the rules it
+names are deleted when the row is written, and `requested_by_admin_user_id` is an id of the kernel's
+admin users, held by id as `url_redirect_test_runs` holds its creator.
+
+**Retention**: the daily `url_redirects.maintenance` job deletes rows with `expires_at < now()` by a
+raw statement in batches of at most 500 rows (`delete … where id in (select id … where expires_at <
+now() order by expires_at limit 500)`), repeated until a batch deletes fewer than 500 — retention, not an operator decision, so not a Command (audit-coverage ledger entry
+with that reason, beside the test-run expiry). Not run while the module is off (the worker is
+gated); nothing is deleted while off, and the window is not paused.
+
+**Concurrency**: the undo loads the row with `PESSIMISTIC_WRITE`; two undos of one operation run one
+after the other, and the second finds `reverted` (`409`) or retries only records never restored.
+Against rule writers, the undo and every path that writes a natural key take
+`pg_advisory_xact_lock` per folded natural key in ascending lock-key order (research R-22 §3 step 1),
+so a concurrent create is either seen as `source_taken` or refused itself — the undo never meets
+`23505`. A restored rule's `natural_key_hash` is recomputed, never copied from `revert_state`
+(owner ruling OD-2).
+
 ## 6. Redis keys (derived, not authoritative)
 
 | Key | Content | Writer |
@@ -203,5 +247,7 @@ Losing Redis loses at most five minutes of telemetry and forces a recompile on t
 - Rule → entity: `(target_entity_type, target_entity_id)` resolved through the address-source
   registry; no FK into another module's table (Principle I).
 - Rule → import: `import_id`, set null when the import is purged.
+- Operation → rules: by id inside `revert_state` only; a restored rule keeps its id. A restored rule's
+  `import_id` is written only while that import row exists, otherwise `null` (research R-22 §4).
 - Not-found path → rule: `resolved_rule_id`, set null if the rule is deleted.
 - Known address → entity: `(entity_type, entity_id)` through the registry; no FK.
