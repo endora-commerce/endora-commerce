@@ -65,7 +65,15 @@ export interface BulkImportReport {
    * write encoding; the row's other fields apply).
    */
   cellCounts?: Array<{ column: string; null: number; inherit: number }>;
-  warnings?: Array<{ kind: 'unmapped_locale'; locale: string; sourceChannel: string | null; products: number }>;
+  warnings?: Array<
+    | { kind: 'unmapped_locale'; locale: string; sourceChannel: string | null; products: number }
+    /**
+     * Feature 214, ruling OQ-4a — categories imports: a written URL key whose address is the exact
+     * source of an enabled URL redirects rule. The key is written; the rule is reported, never
+     * changed.
+     */
+    | { kind: 'url_key_shadows_redirect'; index: number; column: string; key: string; ruleIds: string[] }
+  >;
   fieldErrors?: Array<{ index: number; column: string; code: string }>;
   /**
    * Feature 174 — products imports only: how many `errors` / `fieldErrors` the report left out

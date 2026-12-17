@@ -12,6 +12,8 @@ import {
   type CategoryMoveInput,
   type CreateCategoryRequest,
   type CustomFieldMerge,
+  type CategoryUrlKeyWrite,
+  type CategoryUrlKeyWriteOutcome,
   type UpdateCategoryInput,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -170,5 +172,13 @@ export class CatalogCategoryCommandService implements CatalogCategoryCommandPort
     const caller = callerOf(options);
     const body = definedOnly(parseOrRefuse(thresholdPatchSchema, patch ?? {})) as CategoryInventoryThresholdPatch;
     return toCatalogCategoryRecord(await this.getService().setInventoryThresholds(id, body, caller));
+  }
+
+  async setUrlKeys(
+    _id: string,
+    _writes: readonly CategoryUrlKeyWrite[],
+    _options: AggregateCommandOptions = {},
+  ): Promise<{ outcomes: CategoryUrlKeyWriteOutcome[] }> {
+    throw new Error('setUrlKeys: not implemented yet');
   }
 }

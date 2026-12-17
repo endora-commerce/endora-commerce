@@ -85,6 +85,10 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
     return this.#attach(categories.map(toCatalogCategoryRecord), options, em);
   }
 
+  async effectiveUrlKeys(_categoryIds: readonly string[], _channelId: string): Promise<Map<string, Map<string, string>>> {
+    throw new Error('effectiveUrlKeys: not implemented yet');
+  }
+
   async listWithInventoryThresholds(): Promise<CatalogCategoryRecord[]> {
     const categories = await this.emFactory().find(Category, {
       $or: [
