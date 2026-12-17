@@ -3,10 +3,12 @@
 **Feature Branch**: `feat/215-product-reviews`
 **Feature directory**: `specs/215-product-reviews/`
 **Created**: 2026-12-17
-**Status**: Draft — design approved for build by the owner on 2026-12-17; the questions in
-§ *Questions for the owner* are open and the design proceeds on each recommendation
+**Status**: Draft, revision 2 — design approved for build by the owner on 2026-12-17; the six
+original questions are ruled (§ *Rulings dated 2026-12-17*); two questions this revision raised are
+open (§ *Open*), and the design proceeds on their recommendations
 **Input**: GitHub issue endora-commerce/endora-commerce#2671 — *"Product reviews module"*. Related:
-the Magento SEO migration issues #2666, #2667, #2668.
+the Magento SEO migration issues #2666, #2667, #2668; the v1 exclusions are tracked in #2678
+(§ *Follow-up issue*).
 
 ## Context
 
@@ -30,42 +32,54 @@ respect the organisation-as-tenant model (Principle XI) and sales-channel scopin
 | **Review** | One rating (1–5 stars) with an optional title and text, about one product, written in one language on one sales channel. |
 | **Author** | The signed-in customer account that wrote the review. Imported reviews have no author account, only an author display name. |
 | **Display name** | The name shown beside a review. Defaults to the author's first name and last-name initial; the author may change it. Never the e-mail address or the organisation name. |
-| **Verified purchase** | A badge on a review whose author had, when writing it, an order containing the product (rule: FR-012). |
+| **Verified purchase** | A badge on a review whose author, when writing it, could read an order containing the product that is not cancelled, not refunded as a whole, and of whose lines for that product at least one unit was not returned (rule: FR-012). Re-evaluated when that order is cancelled, refunded or returned (FR-019). |
+| **Verification marker** | What a public review says about its verification: *Verified purchase*, *Verified purchase (previous shop)*, *Imported, not verified*, or nothing (FR-092). |
+| **Verification statement** | The text shown beside the reviews that tells consumers whether and how the shop checks that reviews come from people who bought or used the product (FR-090). |
 | **Moderation status** | `pending`, `approved` or `rejected`. Only `approved` reviews are public. |
 | **Reply** | One public answer from the shop to a review, written by an operator. |
+| **Redaction** | An operator's edit of a review's title, text or display name to remove personal data or offensive words; the rating is never edited; the review is publicly marked as edited by the shop (FR-027). |
+| **Review-request consent** | A customer's explicit, recorded agreement to receive review-request e-mails, given by ticking an unticked box at checkout or switching on an unticked toggle in the account area, and withdrawable at any time (FR-064). |
 | **Review pool** | The set of sales channels whose approved reviews a channel shows. A channel either keeps its own reviews or shares one pool with every other sharing channel (FR-031). |
 | **Rating summary** | Average rating, number of ratings and the 1–5 distribution for one product as seen on one channel (and, when the channel shows the page language only, in one language). |
-| **Review request** | An optional e-mail asking a customer, some days after their order reached a configured status, to review what they bought. |
+| **Review request** | An optional e-mail asking a customer who gave review-request consent, some days after their order reached a configured status, to review what they bought. |
 
 ## Scope
 
 In scope:
 
 1. A new detachable module `product_reviews` (Constitution I, XVII) that owns reviews, replies,
-   abuse reports, rating summaries, review requests and their opt-outs.
+   abuse reports, rating summaries, review requests and review-request consents.
 2. Writing, editing and deleting one's own review on the storefront (signed-in customers only).
-3. Moderation: an admin queue, approve / reject / reply / delete, bulk approve and reject,
-   automatic approval by setting, a blocked-terms list that forces manual moderation, admin
-   notification of new pending reviews.
+3. Moderation: an admin queue, approve / reject (on a stated reason only) / reply / redact / delete,
+   bulk approve and reject, automatic approval by setting, a blocked-terms list that forces manual
+   moderation, admin notification of new pending reviews.
 4. Storefront display: rating summary and paginated list on the product page, server-rendered and
    indexable; rating stars on listing tiles; a review form; the customer's own reviews in the
-   account area; a statement of how reviews are verified.
+   account area.
 5. Structured data: `aggregateRating` and `review` nested in the product's `Product` JSON-LD,
    only when the reviews are rendered on that page, never on any `Organization`.
 6. Abuse reporting by signed-in shoppers.
 7. CSV import of historical reviews (and export) through the existing import/export centre, with a
    dry run and a documented mapping from Magento's `review`, `review_detail`, `review_store` and
    `rating_option_vote` tables.
-8. Optional review-request e-mails after an order reaches a configured status, with an opt-out.
-9. Privacy: a customer's reviews are anonymised when the customer account is anonymised.
+8. Optional review-request e-mails after an order reaches a configured status, sent only to
+   customers who gave explicit consent (checkout checkbox or account toggle), each with a withdrawal
+   link.
+9. Privacy: a customer's reviews are anonymised when the customer account is anonymised; operators
+   can redact personal data left in a review's text.
 10. Domain events for notifications and later feeds; pl + en for every string; documentation in
     English and Polish.
+11. Consumer-law transparency (Directive (EU) 2019/2161 as implemented in Polish consumer law,
+    enforced by UOKiK, in force since 2023): a per-channel review verification statement beside the
+    reviews, a verification marker on every review, imported reviews marked as such, rejection only
+    on stated grounds and never because of the rating, and an operator warning in the documentation.
 
-Out of scope (each with its reason in `research.md`):
+Out of scope (each with its reason in `research.md`; the ones the owner ruled out of v1 are tracked
+in #2678, § *Follow-up issue*):
 
 - **Photos and video in reviews** (R-16) — moderation burden, storage, personal data in images; a
   later feature on `assets_library`.
-- **Guest (signed-out) reviews** — OQ-1, recommended out of v1.
+- **Guest (signed-out) reviews** — ruled out of v1 (OQ-1).
 - **Helpful / not-helpful votes, review sorting by helpfulness, Q&A** (R-17).
 - **Multi-criteria ratings** (Magento's several rating codes per review) — imported as one
   averaged rating (R-13).
@@ -108,6 +122,14 @@ absent from the public list; editing it keeps it `pending`; deleting it removes 
    bought the product can review it, and a submission is refused.
 6. **Given** the customer has a qualifying order (FR-012), **When** they submit, **Then** the review
    carries the *Verified purchase* badge.
+6a. **Given** the customer's only order of the product was returned in full (every unit of its lines
+   for that product came back through a settled return) or the order was refunded as a whole,
+   **When** they submit, **Then** the review carries no badge (and under *verified buyers only* it is
+   refused).
+6b. **Given** a review with the badge, **When** the order it was verified by is later cancelled,
+   refunded as a whole, or its lines for that product are fully returned, **Then** the badge is
+   re-evaluated: it stays only if another qualifying order placed before the review was written
+   exists, and is removed otherwise; the review's status does not change (FR-019).
 7. **Given** an approved review, **When** the author edits its rating or text and moderation is
    manual, **Then** it returns to `pending` and leaves the public list until approved again; the
    rating summary changes accordingly.
@@ -149,6 +171,14 @@ action buttons and gets 403 from the write routes.
 6. **Given** an operator approved a review by mistake, **When** they reject it (or a rejected one,
    approve it), **Then** the status changes back and both decisions stay in the audit trail; there
    is no separate undo (research R-11).
+6a. **Given** a review, **When** the operator tries to reject it without a reason code, or with
+   reason *other* and no internal note, **Then** the rejection is refused; no reason code refers to
+   the rating (FR-094).
+6b. **Given** a review whose text names a person or a phone number (for instance an anonymised
+   customer's review), **When** an operator with the moderation permission redacts it with reason
+   *personal data*, **Then** the public review shows the edited text and *Edited by the shop*, its
+   rating is unchanged, and neither the review, a history store nor the audit entry keeps the
+   original text (FR-027).
 7. **Given** a review is submitted while moderation is manual, **When** the module's admin
    notification setting is on, **Then** operators get one bell notification naming the product,
    never the review text.
@@ -196,8 +226,12 @@ A's reviews appear; with the module off the HTML contains none of it.
 8. **Given** a category listing on a channel with listing stars on, **When** it is rendered, **Then**
    each tile of a product with visible reviews shows its average as stars and its count, and a tile
    of a product without any shows nothing.
-9. **Given** the reviews section, **When** it is rendered, **Then** it states how reviews are
-   checked (the verification statement for the channel's policy, FR-036).
+9. **Given** the reviews section, **When** it is rendered (also with no reviews yet), **Then** it
+   shows the channel's verification statement in the page language — the operator's text for that
+   language, or else the built-in default for the channel's submission policy (FR-090).
+9a. **Given** reviews with each verification marker, **When** they are listed, **Then** each shows
+   exactly its marker: *Verified purchase*, *Verified purchase (previous shop)*, *Imported, not
+   verified*, or none (FR-092).
 10. **Given** a review is approved, rejected, edited or deleted, **When** the storefront next
     renders that product page, **Then** the change is visible without waiting for the cache window.
 
@@ -229,8 +263,11 @@ reviews exist with their original dates; import it again — still 995.
    reviews have no author account and are marked as imported.
 3. **Given** rows carrying a `source` and `external_id`, **When** the file is imported twice,
    **Then** the second run updates nothing it already created and reports them as skipped.
-4. **Given** a row marked as verified in the source system, **When** imported, **Then** it carries
-   the verified badge only if the operator set the column to true; the default is not verified.
+4. **Given** a row whose `verified_at_source` column is `true`, **When** imported, **Then** the review
+   shows *Verified purchase (previous shop)*; a row with the column empty or `false` shows *Imported,
+   not verified*. An imported review is never shown as verified by this shop's orders.
+4a. **Given** a row with an empty `author_name`, **When** imported, **Then** the review is stored
+   without a name and shown as *Anonymous customer* (OQ-1 ruling).
 5. **Given** an operator without `product_reviews:import`, **When** they open the import centre,
    **Then** *Product reviews* is not offered for import.
 6. **Given** reviews exist, **When** an operator exports *Product reviews*, **Then** they get a CSV in
@@ -266,34 +303,53 @@ count 2 and both reasons; dismissing clears the flag; the same customer reportin
 
 ---
 
-### User Story 6 — Customers are asked to review what they bought (Priority: P3)
+### User Story 6 — Customers who consented are asked to review what they bought (Priority: P3)
 
-When enabled, a customer whose order reached the configured status (default *completed*) receives,
-after a configured delay (default 7 days), one e-mail per order listing the order's products they
-have not yet reviewed, each linking to that product's review form. The e-mail carries an opt-out
-link; a customer who opted out receives no further requests.
+When enabled, a customer who gave review-request consent and whose order reached the configured
+status (default *completed*) receives, after a configured delay (default 7 days), one e-mail per
+order listing the order's products they have not yet reviewed, each linking to that product's
+review form. Consent is given only by an explicit act — ticking an unticked checkbox at checkout or
+switching on an unticked toggle in the account area — and is recorded with its time, source and the
+exact text shown. Every e-mail carries a withdrawal link; withdrawing stops every further request.
 
-**Why this priority**: increases review volume, but is optional, off by default, and subject to the
-owner's ruling on its lawful basis (OQ-3).
+**Why this priority**: increases review volume, but is optional and off by default. The owner ruled
+(OQ-3) that it requires prior consent: under the Polish Electronic Communications Law (*Prawo
+komunikacji elektronicznej*, art. 398) a review request is direct marketing by e-mail.
 
-**Independent Test**: with requests on and delay 0, moving an order to *completed* schedules one
-request; the sweep sends it once in the customer's language through the operator-editable e-mail
-template; a second status change does not schedule another; after opting out, a new order schedules
-nothing.
+**Independent Test**: with requests on and delay 0, a customer without consent completes an order —
+nothing is scheduled; the customer ticks the checkout box on the next order — one consent record
+with source *checkout* exists, and moving that order to *completed* schedules one request; the sweep
+sends it once in the customer's language through the operator-editable template; the withdrawal
+link withdraws the consent and a later completed order schedules nothing.
 
 **Acceptance Scenarios**:
 
-1. **Given** requests are on for the order's channel, **When** an order moves to the trigger status,
-   **Then** one request is scheduled for the order's placing customer, due after the delay.
-2. **Given** a due request, **When** the sweep runs, **Then** the e-mail is sent once, in the
-   customer's preferred language on the order's channel, listing only products still available on
-   that channel and not yet reviewed by that customer; if none remain, nothing is sent.
-3. **Given** the customer clicks the opt-out link, **When** the page loads, **Then** they are
-   opted out of review requests (not of any other e-mail) and told so; later requests are skipped.
-4. **Given** a request became due long ago (the module was off or the worker stopped), **When** the
+1. **Given** requests are on for the channel and the signed-in customer has no active consent,
+   **When** they open checkout, **Then** an **unticked** checkbox asks for consent to review-request
+   e-mails, separate from the terms and from any newsletter consent; **Given** they already consented,
+   **Then** no checkbox is shown.
+2. **Given** the customer ticks the box and places the order, **When** the placement succeeds,
+   **Then** one consent is recorded with source *checkout*, the time, the channel, the language and
+   the text shown; **When** they leave it unticked, **Then** nothing is recorded. Recording the
+   consent never delays or fails the order; if it cannot be recorded, the customer has no consent.
+3. **Given** the account area, **When** the customer switches the unticked *Review requests* toggle
+   on, **Then** a consent with source *account* is recorded; switching it off withdraws it.
+4. **Given** requests are on for the order's channel and the placing customer holds an active
+   consent, **When** an order moves to the trigger status, **Then** one request is scheduled, due
+   after the delay; without consent, nothing is scheduled.
+5. **Given** a due request, **When** the sweep runs, **Then** consent is checked again; the e-mail is
+   sent once, in the customer's preferred language on the order's channel, listing only products
+   still available on that channel and not yet reviewed by that customer; if none remain, or the
+   consent was withdrawn, nothing is sent.
+6. **Given** the customer clicks the withdrawal link in an e-mail, **When** the page loads and they
+   confirm, **Then** their consent is withdrawn (no other e-mail is affected), the withdrawal is
+   recorded with its time and source, and they are told so; pending requests are not sent.
+7. **Given** a request became due long ago (the module was off or the worker stopped), **When** the
    sweep reaches it past the grace period, **Then** it is closed without sending.
-5. **Given** the order is cancelled before the request is due, **When** the sweep reaches it,
+8. **Given** the order is cancelled before the request is due, **When** the sweep reaches it,
    **Then** nothing is sent.
+9. **Given** the module is off, **When** checkout or the account area is rendered, **Then** neither
+   the checkbox nor the toggle is shown.
 
 ---
 
@@ -301,33 +357,41 @@ nothing.
 
 When a customer account is anonymised (the platform's existing erasure path), the customer's reviews
 lose every link to the person: the author account and organisation are removed, and the display name
-is replaced by a neutral *Anonymous customer* label. The reviews' rating and text remain unless an
-operator deletes them (OQ-2). Their abuse reports, review requests and opt-out are deleted.
+is replaced by a neutral *Anonymous customer* label. The reviews' rating and text remain (owner ruling
+OQ-2). Because detached text can still contain personal data (a name, a phone number), operators can
+redact it (US2 scenario 6b). The customer's abuse reports, review requests and review-request consent
+records are deleted.
 
 **Why this priority**: personal-data obligations are not optional once reviews exist.
 
-**Independent Test**: anonymise an account with two reviews, one report and one pending request;
-the reviews show *Anonymous customer* and carry no author ids, the report and request are gone, one
-audit entry with counts only is recorded; anonymising while the module is off erases on the next
-maintenance run after it is switched back on.
+**Independent Test**: anonymise an account with two reviews, one report, one pending request and one
+consent; the reviews show *Anonymous customer* and carry no author ids, the report, request and
+consent are gone, one audit entry with counts only is recorded; anonymising while the module is off
+erases on the next maintenance run after it is switched back on; an operator then redacts a phone
+number from one of the anonymised reviews.
 
 **Acceptance Scenarios**:
 
 1. **Given** a customer with reviews, **When** their account is anonymised, **Then** each review's
-   author link and organisation are cleared, the display name is cleared, and the review stays with
-   its rating, text, status and verified flag.
+   author link and organisation are cleared, the display name is cleared, the link to the order it
+   was verified by is cleared, and the review stays with its rating, text, status and verification
+   marker.
 2. **Given** the module is off at the moment of anonymisation, **When** it is switched back on,
    **Then** the daily maintenance run erases what was missed.
 3. **Given** a customer deletes their own review on the storefront, **When** the deletion completes,
    **Then** the review, its reply and its reports are gone.
+4. **Given** an anonymised review whose text names the former author, **When** an operator redacts
+   the name, **Then** the stored and public text no longer contains it, and no copy of the original
+   remains in the module's data or in the audit log.
 
 ---
 
 ### User Story 8 — The module can be switched off and on (Priority: P2)
 
 An operator switches *Product reviews* off on the platform modules screen. Everything it contributes
-disappears — storefront summary, list, form, listing stars and structured-data rating; admin
-sidebar, palette, product and customer tabs, import entity, settings group; API routes answer the
+disappears — storefront summary, list, form, verification statement, listing stars, structured-data
+rating, the checkout consent checkbox and the account consent toggle; admin sidebar, palette, product
+and customer tabs, import entity, settings group; API routes answer the
 module-disabled response; workers and subscribers stop. Nothing is deleted. Switching it back on
 restores everything.
 
@@ -343,6 +407,46 @@ see the feature.
 2. **Given** the module is off, **When** any of its routes is called, **Then** it answers 503
    `MODULE_DISABLED`; **When** it is switched on again, **Then** every review, setting and summary is
    as it was.
+3. **Given** the module is off, **When** checkout and the account area are rendered, **Then** there is
+   no review-request consent checkbox and no consent toggle, and the checkout submits no consent;
+   recorded consents are kept and apply again when the module is switched on.
+
+---
+
+### User Story 9 — Shoppers are told how reviews are checked (Priority: P1)
+
+The Omnibus Directive (EU) 2019/2161, as implemented in Polish consumer law and enforced by UOKiK
+since 2023, requires a trader who gives access to consumer reviews to say whether and how it ensures
+that they come from consumers who used or bought the product, and forbids presenting fake or
+distorted reviews, which includes suppressing negative ones. A shopper reading reviews therefore sees
+a statement of how this shop checks reviews, a marker on each review saying how it was verified, and
+can trust that no review was hidden because of its rating.
+
+**Why this priority**: a legal precondition for publishing reviews to consumers in Poland and the EU;
+a shop cannot switch reviews on without it.
+
+**Independent Test**: on a channel with policy *signed in*, the product page shows the built-in
+statement in English and in Polish; the operator sets a Polish text for the channel — the Polish page
+shows it and the English page still shows the default; reviews verified by order, imported as
+verified at source, imported unverified and unverified show their four markers; a rejection without a
+reason is refused; the automatic decision for every rating 1–5 with otherwise equal input is the same.
+
+**Acceptance Scenarios**:
+
+1. **Given** a channel with no operator statement, **When** the reviews section is rendered in
+   English or Polish, **Then** it shows the default statement for the channel's submission policy in
+   that language, beside the reviews (FR-090, FR-091).
+2. **Given** an operator statement for Polish on the channel, **When** the Polish page is rendered,
+   **Then** it shows that text; a language without operator text shows the default.
+3. **Given** the four kinds of review, **When** listed, **Then** each shows its marker (FR-092).
+4. **Given** a verified review whose order is later returned in full, **When** the page is rendered
+   after the return is settled, **Then** the review no longer shows *Verified purchase* (FR-019).
+5. **Given** any moderation mode and any review, **When** only the rating differs, **Then** the
+   automatic decision is the same; and no setting, filter-wide action or reason code lets an operator
+   reject reviews by rating (FR-094).
+6. **Given** the module documentation in English and Polish, **When** an operator reads the
+   moderation section, **Then** it warns that rejecting or hiding reviews because they are negative is
+   a misleading practice under the Directive and Polish law, and explains the statement (FR-095).
 
 ---
 
@@ -375,6 +479,24 @@ see the feature.
 - An imported row names a channel code or language the deployment does not have: refused in the
   dry run report.
 - An imported review whose SKU is a variant SKU: attached to the variant's product.
+- An order that verified a review is cancelled, refunded as a whole, or its lines for the product are
+  fully returned: the badge is re-evaluated against the author's other orders placed before the
+  review was written (FR-019); the review is not re-moderated.
+- A partial return (some units kept): the order still counts.
+- A complaint settled with money while the buyer keeps the goods: the order still counts (the buyer
+  bought and used the product) — open question OQ-7.
+- The `returns` module is off when a review is verified: returned quantities cannot be read, so the
+  order counts as if nothing was returned, and the review is re-checked by the daily maintenance run
+  once `returns` is present again.
+- A customer writes a review, then buys the product: the later order does not verify the review
+  (verification looks only at orders placed before the review was written or last edited by its
+  author).
+- An anonymised author's verified review: the link to the verifying order is cleared and the marker
+  is kept as it was at anonymisation; it is no longer re-evaluated.
+- A customer ticks the consent box but the placement fails: no consent is recorded.
+- A customer withdraws consent and later grants it again: both records are kept; the new grant counts.
+- An operator redacts a review and the author later edits it: the author's edit replaces the text and
+  re-enters moderation as any edit; the *Edited by the shop* marker is cleared.
 
 ## Requirements *(mandatory)*
 
@@ -391,14 +513,16 @@ see the feature.
   reviews (default on), the submission policy (`signed_in` | `verified_buyers`, default
   `signed_in`), the moderation mode (`manual` | `auto_approve_verified` | `auto_approve_all`,
   default `manual`), the review pool (`own` | `shared`, default `own`), the language display
-  (`all` | `page_language`, default `all`), the page size (default 10, 1–50) and listing stars
-  (default on).
+  (`all` | `page_language`, default `all`), the page size (default 10, 1–50), listing stars
+  (default on) and the verification statement per language (default: none, so the built-in default
+  text for the policy is shown — FR-090).
 - **FR-004**: The operator MUST be able to configure, platform-wide: a blocked-terms list, whether
-  operators are notified of pending reviews (default on), review requests on/off (default off),
-  the order status that triggers a request (default `completed`) and the delay in days (default 7,
-  0–90).
-- **FR-005**: No setting MAY make approval depend on the rating given (no "auto-approve 4 stars and
-  above"): suppressing negative reviews is a misleading practice the feature must not offer.
+  operators are notified of pending reviews (default on), the order status that triggers a request
+  (default `completed`) and the delay in days (default 7, 0–90); and per channel, review requests
+  on/off (default off).
+- **FR-005**: No setting MAY make approval or rejection depend on the rating given (no "auto-approve
+  4 stars and above"): suppressing negative reviews is a misleading practice the feature must not
+  offer. Made testable by FR-094.
 
 #### Writing reviews
 
@@ -409,10 +533,13 @@ see the feature.
   characters), a text (optional, ≤ 5 000 characters), a display name (1–60 characters, defaulted
   from the account), the request's sales channel and content language, the product, and timestamps.
   Title and text are plain text; markup is stored as typed and rendered escaped.
-- **FR-012**: A review MUST be marked *verified purchase* when, at the time of writing, the author
-  can read an order (the storefront's own order-visibility rule) that contains the product or one of
-  its variants and is not cancelled (OQ-4). The flag is recomputed when the author edits the review
-  and never set from the request.
+- **FR-012**: A review MUST be marked *verified purchase* when the author can read an order (the
+  storefront's own order-visibility rule: their own, or their organisation's when their role allows)
+  that (a) was placed no later than the review was written or last edited by its author, (b)
+  contains the product or one of its variants, (c) is not cancelled, (d) is not refunded as a whole,
+  and (e) of whose lines for that product at least one unit was not returned through a settled
+  return (owner ruling OQ-4). Evaluated when the author writes or edits, stored with the order that
+  qualified, and never set from the request.
 - **FR-013**: Under `verified_buyers`, a submission without a qualifying order MUST be refused with
   `PRODUCT_REVIEW_PURCHASE_REQUIRED`.
 - **FR-014**: A customer MAY hold at most one review per product, across all channels; a second
@@ -428,6 +555,12 @@ see the feature.
   and reply, edit a review (which re-applies FR-012, FR-017 and moderation: an edited approved
   review under manual moderation returns to `pending`), and delete it (hard delete with its reply
   and reports).
+- **FR-019**: A stored verification MUST be re-evaluated when the order it was verified by is
+  cancelled, refunded (in full or in part) or has a return settled, and by the daily maintenance run
+  for reviews whose last check could not read returns or is older than 30 days. Re-evaluation applies
+  FR-012 (including its cut-off: orders placed no later than the author's last write); it changes only the
+  verification marker and the rating summary's verified count, never the moderation status. A change
+  is one audited system write.
 
 #### Moderation
 
@@ -435,24 +568,34 @@ see the feature.
   verified, reported, source (`storefront` | `import`) and product, sorted oldest-pending first by
   default, with the review, product, channel, language, display name, author link (when present),
   verified flag, report count and reply.
-- **FR-021**: Operators with the moderation permission MUST be able to approve, reject (closed set
-  of reason codes: `spam`, `offensive`, `off_topic`, `personal_data`, `not_a_product_review`,
-  `other`, plus an optional internal note ≤ 1 000 characters), reply (≤ 2 000 characters, one reply
-  per review, editable and removable), dismiss reports and delete a review.
+- **FR-021**: Operators with the moderation permission MUST be able to approve, reject (a reason code
+  is required, from the closed set `spam`, `offensive`, `off_topic`, `personal_data`,
+  `not_a_product_review`, `other`; an internal note ≤ 1 000 characters is optional, and required
+  with `other`), reply (≤ 2 000 characters, one reply per review, editable and removable), redact
+  (FR-027), dismiss reports and delete a review.
 - **FR-022**: Bulk approve and bulk reject (≤ 200 reviews) MUST apply one audited write per review
   and report per-review failures.
 - **FR-023**: Every moderation decision MUST be correctable by the opposite decision (reject an
   approved review, approve a rejected one), itself audited; deletion is final and asks for
   confirmation. No platform undo is offered (research R-11).
-- **FR-024**: Every write — submit, edit, delete, approve, reject, reply, dismiss, report, import,
-  erase, request scheduling and sending, opt-out — MUST be one Command with one audit entry whose
-  state names fields, codes, counts and ids only, never a title, text, display name, reply, note,
-  e-mail address or the review's own tenant anchor (`audit-state.md`).
+- **FR-024**: Every write — submit, edit, delete, approve, reject, reply, redact, dismiss, report,
+  import, erase, re-verification, request scheduling and sending, consent grant and withdrawal — MUST
+  be one Command with one audit entry whose state names fields, codes, counts and ids only, never a
+  title, text, display name, reply, note, consent text, e-mail address or the review's own tenant
+  anchor (`audit-state.md`).
 - **FR-025**: When a review enters `pending` and the notification setting is on, operators MUST be
   notified once through the admin notification bell (product name and channel, no review text);
   when `admin_notifications` is off the review is still stored.
 - **FR-026**: The product editor MUST offer a *Reviews* tab and the customer detail a *Reviews* tab,
   contributed by this module, showing the record's reviews and (product) its per-channel summary.
+- **FR-027**: Operators with the moderation permission MUST be able to redact a review — replace its
+  title, text or display name (an empty display name renders *Anonymous customer*) — with a reason
+  code (`personal_data`, `offensive`, or `other` with an internal note), for any review including
+  authorless ones. The rating MUST NOT be editable by an operator. A redacted review is publicly
+  marked *Edited by the shop*. The original text MUST NOT be kept anywhere by the module — not on the
+  review, not in a history store, not in the audit entry, which records the changed field names and
+  the reason code only (owner ruling OQ-2; research R-15). The documentation tells operators that a
+  redaction removes data and must not change the review's meaning (FR-095).
 
 #### Display and scoping
 
@@ -469,13 +612,13 @@ see the feature.
   page can list (same channel pool, same language rule), so the number stated, the list and the
   structured data agree.
 - **FR-034**: Public review data MUST NOT expose any customer account id, organisation id or e-mail;
-  only display name, rating, title, text, language, date, verified flag and reply.
+  only display name, rating, title, text, language, date, verification marker, edited-by-the-shop
+  marker and reply.
 - **FR-035**: The product page MUST server-render the summary and the first page of reviews (newest
   first) and link further pages with a URL that the server renders as well; the canonical URL of
   every reviews page stays the product URL.
-- **FR-036**: The reviews section MUST show a short statement of how reviews are checked, derived
-  from the channel's submission policy and the verified badge (consumer-law information on review
-  verification), in the page language.
+- **FR-036**: The reviews section MUST show the channel's verification statement (FR-090) in the
+  page language, beside the reviews, also when the product has no reviews yet.
 - **FR-037**: Listing tiles (category, search, catalogue listings rendered by the reference
   storefront) MUST show average stars and count for products with visible reviews when the channel's
   listing-stars setting is on, using one batched read per listing page.
@@ -500,35 +643,55 @@ see the feature.
   `product_reviews:read`) and import (permission `product_reviews:import`) while the module is
   present.
 - **FR-051**: The import MUST accept the columns `sku, rating, title, body, author_name, created_at,
-  language, channel, status, verified, source, external_id, reply, reply_at`; `sku`, `rating`,
-  `created_at`, `language` and `channel` are required; status defaults to `approved`.
+  language, channel, status, verified_at_source, source, external_id, reply, reply_at`; `sku`,
+  `rating`, `created_at`, `language` and `channel` are required; status defaults to `approved`;
+  `verified_at_source` defaults to `false`; an empty `author_name` imports an anonymous review.
 - **FR-052**: A dry run MUST validate every row and write nothing; the report lists every refused
   row with its spreadsheet row number and reason.
 - **FR-053**: A row with a `source` + `external_id` already imported MUST be skipped (idempotent
   re-import).
 - **FR-054**: Imported reviews keep their original `created_at`, have no author account and source
-  `import`; rating summaries are recomputed for every touched product after the import.
+  `import`; they are shown *Verified purchase (previous shop)* when `verified_at_source` is true and
+  *Imported, not verified* otherwise, are never verified against this shop's orders and never
+  re-evaluated; rating summaries are recomputed for every touched product after the import.
 - **FR-055**: The documentation MUST give a Magento 2 mapping (tables, status ids, store-to-channel
   mapping, multi-rating averaging) with an example query.
 
 #### Review requests
 
-- **FR-060**: When requests are on, an order reaching the trigger status MUST schedule at most one
-  request per order, for the order's placing customer, due after the delay.
+- **FR-060**: When requests are on for the order's channel, an order reaching the trigger status
+  MUST schedule at most one request per order, for the order's placing customer, due after the delay
+  — and only when that customer holds an active review-request consent at that moment.
 - **FR-061**: A due request MUST be sent once, through an operator-editable e-mail template in
-  English and Polish, in the customer's preferred language on the order's channel; it lists only
-  products available on that channel and not yet reviewed by the customer; with none, nothing is
+  English and Polish, in the customer's preferred language on the order's channel, only if the
+  customer's consent is still active; it lists only products available on that channel and not yet
+  reviewed by the customer; with none, nothing is sent.
+- **FR-062**: Each e-mail MUST carry a consent withdrawal link that withdraws the consent without
+  signing in; the account area MUST offer the same toggle. A withdrawal stops every request not yet
   sent.
-- **FR-062**: Each e-mail MUST carry an opt-out link; an opted-out customer receives no further
-  request. The account area MUST offer the same switch.
 - **FR-063**: A request found more than 14 days past due, or whose order is cancelled, MUST be closed
   without sending.
+- **FR-064**: Consent MUST be given only by an explicit act of the customer: an **unticked** checkbox
+  at checkout (shown to a signed-in customer only while requests are on for the channel and the
+  customer holds no active consent) or an **unticked** toggle in the account area. It is never
+  pre-ticked, never bundled with accepting terms or a newsletter consent, and never inferred from a
+  purchase (owner ruling OQ-3).
+- **FR-065**: Each consent MUST be stored with the time it was given, its source (`checkout` |
+  `account`), the sales channel, the language and the exact text shown; a withdrawal with its time and
+  source (`email_link` | `account`). Records are kept as a history: a renewed consent is a new record.
+- **FR-066**: Recording a checkout consent MUST NOT delay, change or fail the order placement; when it
+  cannot be recorded, the customer has no consent.
+- **FR-067**: The documentation (EN, PL) MUST state that review requests require prior consent and
+  cite the Polish Electronic Communications Law (*Prawo komunikacji elektronicznej*, art. 398) as the
+  reason.
 
 #### Privacy
 
 - **FR-070**: On customer-account anonymisation the module MUST clear each of the customer's reviews'
-  author link, organisation and display name (rendered *Anonymous customer*) and delete their
-  reports, review requests and opt-out, in one audited write (OQ-2).
+  author link, organisation, display name (rendered *Anonymous customer*) and the link to the
+  verifying order, keep the rating, text, status and verification marker, and delete the customer's
+  reports, review requests and review-request consent records, in one audited write (owner ruling
+  OQ-2).
 - **FR-071**: An anonymisation missed while the module was off MUST be caught by the daily
   maintenance run.
 
@@ -537,15 +700,46 @@ see the feature.
 - **FR-080**: While the module is not effectively present: its API answers 503 `MODULE_DISABLED`; its
   workers and subscribers do not run; the admin shows no sidebar entry, palette action, product or
   customer tab, settings group or import entity; the storefront renders no summary, list, form,
-  listing stars or rating in structured data; nothing is deleted. Switching it on restores all.
+  verification statement, listing stars, rating in structured data, checkout consent checkbox or
+  account consent toggle; nothing is deleted. Switching it on restores all.
 - **FR-081**: Every operator-facing and shopper-facing string MUST exist in English and Polish.
 - **FR-082**: The module MUST be documented on its own page in English and Polish, including the
   import format and the Magento mapping.
 
+#### Consumer-law transparency (Directive (EU) 2019/2161; Polish implementation)
+
+- **FR-090**: Wherever reviews are shown on the product page, the storefront MUST show a review
+  verification statement saying whether and how the shop checks that reviews come from consumers who
+  bought or used the product. The operator MAY set the statement per channel and per language
+  (`product_reviews.verification_statement`); a language without operator text MUST show the built-in
+  default for the channel's submission policy, shipped in English and Polish.
+- **FR-091**: The built-in default statements MUST describe what the system actually does: who can
+  write a review, what *Verified purchase* means (an order in this shop, not cancelled, refunded or
+  fully returned), how imported reviews are marked, and that reviews are rejected only for the listed
+  reasons and never because of their rating.
+- **FR-092**: Every public review MUST carry exactly one verification marker, exposed by the public
+  API and rendered on the page: *Verified purchase* (verified by an order, FR-012), *Verified
+  purchase (previous shop)* (imported with `verified_at_source`), *Imported, not verified* (imported
+  otherwise), or none (a storefront review without a qualifying order). A review edited by the shop
+  additionally shows *Edited by the shop* (FR-027).
+- **FR-093**: Verification MUST be evaluated when the author writes and stored, and re-evaluated on
+  the events of FR-019; a revoked badge disappears from the storefront once the re-evaluation is
+  processed, and at the latest after the next daily maintenance run.
+- **FR-094**: A rejection MUST carry a reason code (FR-021); no reason code refers to the rating. No
+  moderation path — automatic decision, operator action, bulk action, setting — MAY take the rating
+  as input: the automatic decision is a function of the moderation mode, the verification and the
+  hold rules only; bulk actions act on explicitly selected reviews, with no "reject everything
+  matching the filter" action; the settings manifest declares no rating-related setting.
+- **FR-095**: The module documentation (EN, PL) MUST warn operators that rejecting, hiding or
+  redacting reviews because they are negative is a misleading practice under the Directive as
+  implemented in Polish law (UOKiK), explain the verification statement and the operator's
+  responsibility for a custom text, and list the rejection reasons.
+
 ### Key Entities
 
 - **Review**: product, sales channel written on, language, rating, title, text, display name,
-  status, rejection reason and internal note, verified flag, source (`storefront` | `import`),
+  status, rejection reason and internal note, verification (basis `order` | `source` | none, the
+  verifying order, last check), redaction (reason, time, operator), source (`storefront` | `import`),
   external source and id (import), author account and organisation (null for imported and
   anonymised reviews), report counts, timestamps (created — the original date for imports —,
   updated, status changed).
@@ -555,8 +749,9 @@ see the feature.
 - **Rating summary**: product × channel × language → count, sum, 1–5 distribution, verified count;
   derived, recomputable.
 - **Review request**: order, customer, organisation, channel, due time, status (`scheduled` |
-  `sent` | `skipped` | `cancelled`), opt-out token, sent time.
-- **Review-request opt-out**: customer account, time.
+  `sent` | `skipped` | `cancelled`), withdrawal token, sent time.
+- **Review-request consent**: customer account, time given, source, channel, language, text shown,
+  withdrawal time and source.
 
 ## Success Criteria *(mandatory)*
 
@@ -578,7 +773,19 @@ see the feature.
 - **SC-007**: With the module off, zero review elements are present in storefront HTML and zero
   module routes answer anything but `MODULE_DISABLED`; after switching on, 100 % of data is back.
 - **SC-008**: No audit entry written by the module contains review text, title, display name, reply,
-  note or e-mail (sentinel tests).
+  note, consent text or e-mail (sentinel tests), including the redaction entry, which holds neither the
+  original nor the new text.
+- **SC-009**: 100 % of product pages that show reviews show a verification statement in the page
+  language, and 100 % of listed reviews show the marker their stored verification implies (storefront
+  tests over all four kinds).
+- **SC-010**: For every moderation mode, the automatic decision is identical across ratings 1–5 for
+  otherwise identical input (property test over the full input space), and 0 rejections are accepted
+  without a reason code.
+- **SC-011**: A verified review whose verifying order is fully returned, refunded or cancelled loses
+  its badge within one minute of the event being processed, and within 24 hours when the event was
+  missed.
+- **SC-012**: 0 review-request e-mails are sent to a customer without an active consent recorded
+  before the send (sweep tests), and 100 % of consents have a time, source, language and text.
 
 ## Assumptions
 
@@ -593,66 +800,106 @@ see the feature.
   low thousands at most (catalogue up to hundreds of thousands of products).
 - The import/export centre's existing CSV parsing, profile-less import and dry-run path are reused.
 
-## Questions for the owner
+## Rulings dated 2026-12-17
 
-Each question has a recommendation; the design and tasks proceed on it. Tasks that depend on an
-answer are tagged `[OQ-n]` in `tasks.md`, so a different ruling changes those tasks and no others.
+The six questions of the first revision are ruled. OQ-1, OQ-4, OQ-5 and OQ-6 were relayed from the
+migration session on 2026-12-17; OQ-2 and OQ-3 are **owner rulings** of 2026-12-17. A ruled question
+no longer tags tasks in `tasks.md`; the tasks that carry a ruling out cite the FR it produced.
 
-### OQ-1 — Guest (signed-out) reviews
+### OQ-1 — Guest (signed-out) reviews — ruled: as recommended
 
-Magento allows guest reviews by default. Allowing them means an author with no account and no
-organisation, an e-mail verification step against spam, a second erasure path keyed by e-mail, and
-no verified-purchase check for most guests.
+Only signed-in customers write reviews (FR-010); every author is a customer account with its
+organisation (Principle XI). Each channel may additionally require verified buyers
+(`submission_policy = verified_buyers`, FR-003, FR-013). Imported reviews may be anonymous
+(FR-051: an empty `author_name` imports a review shown as *Anonymous customer*). Guest submission
+with e-mail verification is a later feature (the `specs/181-guest-complaints/` precedent).
 
-**Recommendation: not in v1.** Only signed-in customers write reviews (FR-010). Every transacting
-customer already has an organisation (Principle XI), verification is reliable, and spam is bounded by
-accounts. Imported guest reviews from Magento are still imported (as authorless reviews). A later
-feature can add guest submission with e-mail verification on the returns-module guest-verification
-precedent (`specs/181-guest-complaints/`).
+### OQ-2 — What anonymisation does to a customer's reviews — owner ruling: as recommended, plus redaction
 
-### OQ-2 — What anonymisation does to a customer's reviews
+When an account is anonymised the review stays, the person is detached, and the rating and text are
+kept and shown as *Anonymous customer* (FR-070). Because detached text can still hold personal data
+(a name, a phone number), operators get a redaction action (FR-027): a Command, audited with the
+changed field names and a reason code only. **Decided** (research R-15): the audit state does not
+keep the redacted original, and no value store keeps it either — `specs/conventions/audit-state.md`
+list 2 excludes free text from tenant-scoped audit state, and a §3 value store holding the original
+would defeat the redaction it records.
 
-(a) Detach the person and keep the review's rating and text (*Anonymous customer*); (b) delete the
-reviews; (c) a setting choosing between them.
+### OQ-3 — Lawful basis of review-request e-mails — owner ruling: consent, not opt-out
 
-**Recommendation: (a)**, because the review is published content whose removal would silently change
-other shoppers' information and the product's rating, while the link to the person is what the
-erasure must remove; the customer can delete any review themselves before or instead (FR-018), and
-an operator can delete a review that names the person in its text. The docs say so plainly.
+Review-request e-mails go only to customers who gave explicit consent: an unticked checkbox at
+checkout and an unticked toggle in the account area (FR-064). Every e-mail carries a withdrawal link
+(FR-062). The feature stays off by default. The documentation cites the Polish Electronic
+Communications Law (*Prawo komunikacji elektronicznej*, art. 398) as the reason (FR-067). Consent is
+stored with its time, source, channel, language and the text shown, on the model of
+`specs/196-newsletter-consents/`'s subscriber consents, in a table of this module's own (research
+R-28 says why the newsletter's table is not reused). The checkout checkbox is a presence-gated
+storefront section plus a separate consent write after placement, with no change to `orders`
+(research R-29; OQ-8 below).
 
-### OQ-3 — Lawful basis of review-request e-mails
+### OQ-4 — What counts as a verified purchase — ruled: as recommended, plus a returns condition
 
-Some EU guidance treats a post-purchase review request as direct marketing that needs prior consent
-(in Poland, the electronic-communications rules on unsolicited commercial information); others treat
-it as a service message about the purchase with an opt-out.
+An order the author may read (their own, or their organisation's when their role allows), any
+status but cancelled — **and** not an order whose lines for that product were fully returned or
+refunded (FR-012). Decided in research R-5: `orders` answers the candidate orders (its own facts:
+visibility, cancellation, whole-order refund status, the product's line quantities) through a new
+`orderReadPort` read; `product_reviews` subtracts the returned quantities that `returns` publishes
+through its existing `returnRefundReadPort.listReturnedQuantities`, as a `degrades-without` edge.
+No module reads another's tables. Verification is stored at writing and re-evaluated when the
+verifying order is cancelled, refunded or returned (FR-019, research R-5a).
 
-**Recommendation:** ship it **off by default**, as an opt-out model with a one-click opt-out in every
-e-mail and in the account, and say in the documentation that the operator decides whether their
-jurisdiction requires consent before switching it on. Do not couple it to the newsletter module's
-consents in v1 (no published consent read port exists; a dependency would make `newsletter`'s
-switch also govern this). If the owner rules consent is required, a follow-up adds a
-`newsletter` consent check as a `degrades-without` read and refuses to send without consent.
+### OQ-5 — Default activation on upgrade — ruled: off
 
-### OQ-4 — What counts as a verified purchase
+`product_reviews.enabled` defaults to `false` (FR-002).
 
-(a) An order **the author placed** containing the product; (b) an order the author **may read** —
-their own, or their organisation's when their organisation role holds *view organisation orders*
-(the rule `orderReadPort.findByIdForCustomer` already applies); and in both, which statuses count:
-any status but cancelled, or only completed.
+### OQ-6 — Photos and the other v1 exclusions — ruled: out of v1
 
-**Recommendation: (b), any status but cancelled.** In B2B the person who uses and reviews a product is
-often not the purchaser, and the organisation-wide rule is already the platform's definition of whose
-orders a member may see. "Not cancelled" keeps the rule independent of operator-configured status
-graphs; the badge text says *Verified purchase*, not *Verified delivery*.
+No photos, helpful votes, Q&A, rating sort or Google Merchant ratings feed in v1. They are listed in
+§ *Follow-up issue*.
 
-### OQ-5 — Default activation on upgrade
+## Open
 
-**Recommendation: off** (FR-002). An existing B2B deployment that upgrades must not suddenly show
-review forms; the operator switches the module on from the platform modules screen and each channel
-can still opt out (`product_reviews.channel_enabled`).
+Raised by this revision; the design proceeds on each recommendation, and the tasks that depend on one
+are tagged with it.
 
-### OQ-6 — Photos in reviews
+### OQ-7 — Does a complaint settled with money count as "refunded"?
 
-**Recommendation: out of v1** (Scope). Magento core has no review photos, so migration parity does
-not need them; they add image moderation, storage, and personal data in images. A later feature on
-`assets_library` can add them without changing this data model.
+`returns` records two kinds of money back per order line: a **return** (the goods came back —
+`listReturnedQuantities`) and a **complaint price reduction** (the buyer keeps the goods and gets
+money for a defect — `listPriceReductions`). The ruling says "fully returned or refunded".
+
+**Recommendation:** count only returns and a whole-order refund (FR-012 (d), (e)). A buyer
+compensated for a defect bought and used the product, which is exactly what the Directive's
+verification is about, and their review is often the most informative one; treating it as
+unverified would systematically strip the badge from critical reviews. If the owner rules
+otherwise, a line whose complaint money reaches its paid amount is excluded too — a change to the
+verification service only.
+
+### OQ-8 — The checkout checkbox has no slot to plug into
+
+The ruling asks for the checkbox through an existing extension point — checkout custom fields, a form
+extension or a storefront slot. None of the three exists for checkout today (research R-29):
+custom-field buyer input is offered only on `organization.register`; form extensions
+(`specs/193-admin-form-extensions/`) are admin-side; the reference storefront has no slot registry.
+The backend extension point that does exist — the `order.place` hookable action with
+`extensions.<moduleId>` (`packages/contracts/src/order-hooks.ts`) — is not reachable from the buyer's
+placement route, whose body (`placeOrderRequestSchema`) carries no `extensions`.
+
+**Recommendation:** no change to `orders` or to placement: the storefront checkout gains one
+presence-gated module section — the pattern `storefront/app/(commerce)/checkout/page.tsx` already
+uses for `related_payers` and `quote_requests` — and, after a successful placement, calls this
+module's consent endpoint, the way the storefront registration records a newsletter consent with
+`source: 'registration'` (`specs/196-newsletter-consents/` research R-7). The storefront is the
+reference application, not core; the platform's checkout code is untouched. If the owner wants a
+generic storefront checkout slot instead, that is a separate feature and this section moves into it
+unchanged.
+
+## Follow-up issue
+
+Ruled out of v1 (OQ-6) and tracked in **#2678**:
+
+- photos and video in reviews (on `assets_library`);
+- helpful / not-helpful votes and sorting by helpfulness;
+- product questions and answers (Q&A);
+- search sorting and filtering by rating, and a rating facet;
+- the Google Merchant Center product-ratings feed (through `product_feeds`, from this feature's
+  events).

@@ -8,7 +8,7 @@ Rules: `specs/conventions/module-admin-surfaces.md`, `module-activation.md`, `mo
   `i18n: { bundlesDir: 'i18n' }`, `docs: { dir: 'docs' }`.
 - `activation: { settingCode: 'product_reviews.enabled', default: false }` (OQ-5).
 - `dependencies`: research R-2. `nonBindingDependencies`: `admin_notifications` /
-  `adminNotificationRecordPort` (`degrades-without`).
+  `adminNotificationRecordPort` and `returns` / `returnRefundReadPort` (both `degrades-without`).
 - `permissions`:
 
   | Code | Label (en) | `requires` |
@@ -53,6 +53,15 @@ Rules: `specs/conventions/module-admin-surfaces.md`, `module-activation.md`, `mo
   built from `lucide-react`'s `Star` (a new tiny `RatingStars` component inside the module unless
   `admin-kit` already has one — checked in T-setup; the storefront has its own).
 - Write controls render only when `hasPermission('product_reviews:moderate')`.
+- Reject dialog: reason select (required; no rating-based option), internal note (required when the
+  reason is *Other*). Bulk reject acts on the selected rows only; there is no "select all matching".
+- Drawer action *Edit text* (redaction): title, text and display name fields prefilled, a reason
+  select (*Personal data*, *Offensive*, *Other* + note), no rating field, and a confirmation stating that
+  the original will not be kept anywhere. The drawer shows the verification basis, the verifying
+  order (a link to the order when the operator may open it), the last check time, and *Edited by the
+  shop* with reason and time.
+- Settings group shows `verification_statement` with the per-language JSON editor of the generic
+  Settings screen and a description pointing to the docs' legal note.
 
 ## 3. Bundles (`i18n/en.json`, `i18n/pl.json`, flat)
 
@@ -60,7 +69,9 @@ Key families: `adminRoles.permission.product_reviews:{read,moderate,import}`,
 `actions.openProductReviews.{label,description,keywords}`,
 `actions.openReportedProductReviews.{label,description,keywords}`, `nav.*`, `tabs.reviews.label`,
 `settingLabels.<code>.{name,description}` for every setting, `status.*`, `rejectionReason.*`,
-`reportReason.*`, `source.*`, `list.*`, `detail.*`, `bulk.*`, `reply.*`, `confirmDelete.*`,
+`reportReason.*`, `redactionReason.*`, `verification.*`, `source.*`, `list.*`, `detail.*`, `bulk.*`,
+`reply.*`, `redact.*`, `confirmDelete.*`, `requestConsent.text` (the consent text the backend stores
+and serves, research R-28),
 `notifications.pending.{title,body}`, `errors.<CODE>` for every declared code. Text budget:
 `check:text-budget`.
 

@@ -10,7 +10,10 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
 - `storefront/app/(account)/reviews/layout.tsx` calls `requireModulePresent('product_reviews')`
   (not-found while off), and the account navigation entry in `storefront/app/(account)/layout.tsx`
   is conditioned on the same presence.
-- `storefront/app/reviews/opt-out/page.tsx` (PR E) likewise.
+- `storefront/app/reviews/consent/withdraw/page.tsx` (PR E) likewise.
+- The checkout's `ReviewRequestConsentField` and the account page's consent toggle (PR E) render only
+  under the same presence, and the checkout server action posts a consent only when the field was
+  rendered and ticked (§7).
 - A channel whose public read answers `offered: false` renders nothing.
 
 ## 2. Product page (`storefront/app/(catalog)/p/[slug]/page.tsx`)
@@ -22,10 +25,12 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
   when `reviewCount > 0`.
 - Section `<section id="reviews" aria-labelledby="reviews-heading">` placed before the related-products
   hook: heading, `RatingSummary` (average, count, 1–5 distribution bars with text equivalents), the
-  verification statement (FR-036: one of two catalogue messages by `policy`), the list (`<article>`
+  the verification statement directly above the list (FR-090: `verificationStatement` when not null,
+  else the built-in default for `policy` in the page language, §6), the list (`<article>`
   per review: stars with `aria-label` "Rated 4 out of 5", title as `<h3>`, body as escaped text with
   line breaks, display name or *Anonymous customer*, `<time datetime>`, language label when it differs
-  from the page, *Verified purchase* badge, the shop reply), pagination links
+  from the page, the verification marker of FR-092 mapped from `verification` + `imported`, the
+  *Edited by the shop* marker when `editedByShop`, the shop reply), pagination links
   `?reviewsPage=N#reviews` (`rel="prev"/"next"` not used; plain links), and the write area:
   - anonymous → *Sign in to write a review* link to the sign-in page with a return path;
   - signed-in → `ReviewForm` (client component: star radio group as `fieldset` with five labelled
@@ -94,13 +99,53 @@ export function withProductReviewsJsonLd(
 
 - `/account/reviews` (route group `(account)`): own reviews with status, rejection reason label,
   reply; edit (same form) and delete (confirm). PR C.
-- PR E adds the request-preference switch on the same page.
+- PR E adds the *Review requests* consent toggle on the same page: unticked unless a consent is
+  active; switching on posts `{ source: 'account' }`, switching off sends `DELETE`; the consent text
+  from the state read is shown beside it; shown while `offered || active`.
 
 ## 6. Messages
 
 `storefront/lib/i18n/messages/reviews.ts` (`defineMessages`, `en-US` + `pl-PL`): section heading,
 summary texts with `{count}` / `{average}`, distribution labels, verification statements
 (`policy.signed_in`, `policy.verified_buyers`), verified badge, anonymous author, language label,
-form labels, validation messages per error code, report reasons, account page copy, opt-out page
-copy. Error codes are mapped to keys; an unknown code renders the generic failure (module-i18n URL
+form labels, validation messages per error code, report reasons, account page copy, withdrawal page
+copy, the verification markers (`marker.order`, `marker.source`, `marker.imported`, `marker.edited`)
+and the two built-in verification statements. The consent **text** itself is not storefront copy: it
+comes from the backend state read (research R-28), so the stored text is the shown text.
+
+Built-in statements (FR-091), en-US and pl-PL (quoted copy):
+
+- `statement.signed_in` — en: "Reviews are written by customers signed in to their account in this
+  shop. A review marked 'Verified purchase' comes from a customer whose order of this product in our
+  shop we have confirmed — orders that were cancelled, refunded or fully returned do not count.
+  Reviews marked 'Imported' come from our previous shop; 'Verified purchase (previous shop)' means
+  that shop confirmed the purchase. We publish positive and negative reviews alike and reject a review
+  only for a listed reason (spam, offensive content, off-topic, personal data, not about the
+  product), never because of its rating." — pl: "Opinie wystawiają klienci zalogowani na swoje konto
+  w naszym sklepie. Opinia oznaczona „Zweryfikowany zakup” pochodzi od klienta, którego zamówienie
+  tego produktu w naszym sklepie potwierdziliśmy — zamówienia anulowane, zwrócone w całości lub z
+  pełnym zwrotem pieniędzy nie są brane pod uwagę. Opinie oznaczone „Zaimportowana” pochodzą z
+  naszego poprzedniego sklepu; „Zweryfikowany zakup (poprzedni sklep)” oznacza, że zakup potwierdził
+  tamten sklep. Publikujemy opinie pozytywne i negatywne i odrzucamy opinię wyłącznie z podanego
+  powodu (spam, treści obraźliwe, nie na temat, dane osobowe, nie dotyczy produktu), nigdy z powodu
+  wystawionej oceny."
+- `statement.verified_buyers` — the same, with the first two sentences replaced — en: "Only customers
+  who bought this product in our shop can review it: we check every review against our orders, and
+  orders that were cancelled, refunded or fully returned do not count." — pl: "Opinię może wystawić
+  wyłącznie klient, który kupił ten produkt w naszym sklepie: każdą opinię sprawdzamy w naszych
+  zamówieniach, a zamówienia anulowane, zwrócone w całości lub z pełnym zwrotem pieniędzy nie są brane
+  pod uwagę."
+
+## 7. Checkout consent field (PR E; research R-29, OQ-8)
+
+- `storefront/components/reviews/ReviewRequestConsentField.tsx`, rendered by
+  `storefront/app/(commerce)/checkout/page.tsx` beside the existing optional-module sections, only when
+  `modules.isPresent('product_reviews')`, the shopper is signed in, and the consent state read answers
+  `offered && !active`. A native, **unticked** checkbox `name="reviewRequestConsent"` in its own
+  `fieldset`, with the backend's consent text as its label; not pre-ticked, not required, not grouped
+  with the terms acceptance or a newsletter box.
+- The checkout server action, **after** `placeOrder` succeeds and only when the box was ticked, calls
+  `POST /api/v1/me/product-reviews/request-consent` with `{ source: 'checkout', orderId }`; a failure is
+  logged and swallowed — the confirmation is shown either way (FR-066).
+- With the module absent nothing is fetched or rendered and the action never posts a consent. Error codes are mapped to keys; an unknown code renders the generic failure (module-i18n URL
 rule).

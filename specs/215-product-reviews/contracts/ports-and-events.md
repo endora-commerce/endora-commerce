@@ -1,30 +1,92 @@
 # Contract: ports, Commands, events, cache tags
 
-## 1. `OrderReadPort.findPurchaseOfProductForCustomer` — added to `orders` (PR B)
+## 1. `OrderReadPort.listPurchasesOfProductForCustomer` — added to `orders` (PR B)
 
 In `packages/contracts/src/orders.ts`, on the existing `OrderReadPort` (container `orderReadPort`,
 owner `orders`):
 
 ```ts
+/** One candidate order of {@link OrderReadPort.listPurchasesOfProductForCustomer}. */
+export interface OrderProductPurchase {
+  orderId: string;
+  placedAt: Date;
+  /** The order's lines of the product (itself or any of its variants); at least one. */
+  lines: Array<{ orderItemId: string; quantity: number }>;
+}
+
 /**
- * Whether this customer may read — the rule {@link findByIdForCustomer} applies — at least one order
- * that is not cancelled and holds a line of `productId` (the product itself or any of its variants).
- * Answers the most recently placed such order, or `null`.
+ * The orders this customer may read — the rule {@link findByIdForCustomer} applies — that were placed
+ * no later than `options.placedAtOrBefore`, hold a line of `productId` (the product itself or any of
+ * its variants), are not cancelled (this module's own status definition) and are not refunded as a
+ * whole (`paymentStatus` `refunded`). Newest first, at most `options.limit` (1–20).
+ *
+ * Answers `orders`' own facts only: whether goods came back is `returns`' to say
+ * (`ReturnRefundReadPort.listReturnedQuantities`), and a caller that needs it composes the two.
  *
  * Published for `product_reviews`' verified-purchase badge (`specs/215-product-reviews/` research
- * R-5). "Cancelled" is this module's own status definition, never a string a caller compares.
+ * R-5).
  */
-findPurchaseOfProductForCustomer(
+listPurchasesOfProductForCustomer(
   customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
   productId: string,
-): Promise<{ orderId: string; placedAt: Date } | null>;
+  options: { placedAtOrBefore: Date; limit: number },
+): Promise<OrderProductPurchase[]>;
 ```
 
 Additive (a new method on a published port is not a contract break, `contract-surface.md`); changesets
 `@endora-commerce/contracts` minor, `@endora-commerce/mod-orders` minor. `orders` is
-non-deactivatable, so no consumer probes presence. Tests: a contract case in `orders`' port tests
-(own order, organisation order with and without `orders.view_organization`, cancelled order, variant
-line, another organisation's order → `null`).
+non-deactivatable, so no consumer probes presence. Tests in `orders`' port tests: own order;
+organisation order with and without `orders.view_organization`; another organisation's order → none;
+cancelled order → excluded; payment status `refunded` → excluded; variant line → included with its
+`orderItemId`; two lines of the product → both; `placedAtOrBefore` cut-off; newest first; `limit`
+honoured and refused outside 1–20.
+
+### 1a. Composition in `product_reviews` (`src/backend/services/purchase-verification.service.ts`)
+
+```ts
+verify(author, productId, cutOff): Promise<{
+  verified: boolean; verifiedOrderId: string | null; returnsChecked: boolean;
+}>
+// 1. candidates = orderReadPort.listPurchasesOfProductForCustomer(author, productId,
+//      { placedAtOrBefore: cutOff, limit: 20 })
+// 2. returnsPresent = effectiveState.isPresent('returns')
+// 3. for each candidate (newest first):
+//      returned = returnsPresent ? returnRefundReadPort.listReturnedQuantities(orderId) : []
+//      kept = Σ line.quantity − Σ returned[line.orderItemId] over candidate.lines
+//      if kept > 0 → { verified: true, verifiedOrderId: orderId, returnsChecked: returnsPresent }
+// 4. → { verified: false, verifiedOrderId: null, returnsChecked: returnsPresent }
+```
+
+`returnRefundReadPort` is never resolved while `returns` is absent, and its refusal is never caught
+(`module-composition.md`; `check:port-catches`).
+
+### 1b. `returns` — `return.refund.settled.v1` gains `orderId` (PR B)
+
+In `packages/modules/returns/src/backend/services/return-settlement-service.ts` (`emitSettled`), the
+payload gains `orderId: string | null` (null for a case without a platform order,
+`specs/180-off-platform-complaints/`). The payload type is published in
+`packages/contracts/src/returns.ts`:
+
+```ts
+export const RETURN_REFUND_SETTLED_EVENT = 'return.refund.settled.v1';
+export interface ReturnRefundSettledEventV1 {
+  eventId: string; occurredAt: string; returnCaseId: string;
+  /** Added by `specs/215-product-reviews/` (additive). Null for a case without a platform order. */
+  orderId: string | null;
+  refundId: string | null; resolutionType: string | null; amount: number; currency: string;
+  settlementState: string | null;
+}
+```
+
+Additive; changesets `@endora-commerce/contracts` minor, `@endora-commerce/mod-returns` minor. Test:
+`returns`' settlement test asserts the emitted payload carries the case's order id.
+
+### 1c. Re-verification subscribers (PR B)
+
+`ctx.subscribe` on `order.cancelled.v1`, `payment.refunded.v1` and `return.refund.settled.v1`; each
+reads `orderId` defensively (`typeof === 'string'`, else ignore), selects the reviews with
+`verified_order_id = orderId` under `enterSystemScope(PRODUCT_REVIEWS_REVERIFY_REASON)`, and runs one
+`product_review.reverify` Command per review (R-5a).
 
 ## 2. `productReviewImportPort` — published by `product_reviews` (PR D)
 
@@ -49,7 +111,7 @@ export interface ProductReviewImportPort {
 
 export interface ProductReviewImportRow {
   sku: string; rating: string; title: string; body: string; authorName: string; createdAt: string;
-  language: string; channel: string; status: string; verified: string; source: string;
+  language: string; channel: string; status: string; verifiedAtSource: string; source: string;
   externalId: string; reply: string; replyAt: string;
 }
 
@@ -72,6 +134,8 @@ or exported', reason: … }]`.
 | `product_review.delete` | `product_review` | customer (author) | `product_review.deleted.v1` |
 | `product_review.approve` | `product_review` | admin | `product_review.status_changed.v1` |
 | `product_review.reject` | `product_review` | admin | `product_review.status_changed.v1` |
+| `product_review.redact` | `product_review` | admin | `product_review.redacted.v1` |
+| `product_review.reverify` | `product_review` | system | `product_review.verification_changed.v1` (only when `verified` or the basis changed) |
 | `product_review.reply_set` / `.reply_remove` | `product_review` | admin | — (revalidation is driven by a module-internal after-commit) |
 | `product_review.reports_dismiss` | `product_review` | admin | — |
 | `product_review.remove` | `product_review` | admin | `product_review.deleted.v1` |
@@ -81,7 +145,8 @@ or exported', reason: … }]`.
 | `product_review.merge_reassign` | `organization` (objectId = survivor) | system | — |
 | `product_review_request.schedule` | `product_review_request` | system | — |
 | `product_review_request.send` / `.skip` | `product_review_request` | system | — |
-| `product_review_request.opt_out` / `.opt_in` | `product_review_request_opt_out` | customer / system (token) | — |
+| `product_review_request.consent_grant` | `product_review_request_consent` | customer | — |
+| `product_review_request.consent_withdraw` | `product_review_request_consent` | customer (account) / system (e-mail token) | — |
 
 `erasureActions: ['product_review.erase_personal_data']` in the manifest; the Command carries the
 kernel's grant from `ctx.erasureGrant(…)`.
@@ -93,12 +158,15 @@ export const PRODUCT_REVIEW_EVENTS = {
   SUBMITTED: 'product_review.submitted.v1',
   STATUS_CHANGED: 'product_review.status_changed.v1',
   DELETED: 'product_review.deleted.v1',
+  VERIFICATION_CHANGED: 'product_review.verification_changed.v1',
+  REDACTED: 'product_review.redacted.v1',
 } as const;
 // payloads: EventBase & { reviewId, productId, salesChannelId } plus
-//   submitted: { status }, status_changed: { from, to }. Ids and codes only.
+//   submitted: { status }, status_changed: { from, to }, verification_changed: { verified }.
+//   Ids and codes only.
 ```
 
-Subscribers in this module: revalidation (all three), admin notification (`submitted` with status
+Subscribers in this module: revalidation (all five), admin notification (`submitted` with status
 `pending`, and `status_changed` to `pending` after an author edit).
 
 ## 5. Storefront cache tags (`packages/contracts/src/storefront-cache-tags.ts`)

@@ -25,7 +25,10 @@ export const productReviewPublicSchema = z.object({
   body: z.string().nullable(),
   displayName: z.string().nullable(),          // null → render "Anonymous customer"
   language: z.string(),
-  verified: z.boolean(),
+  verification: z.enum(['order', 'source', 'none']), // FR-092: order → "Verified purchase",
+                                                      // source → "Verified purchase (previous shop)"
+  imported: z.boolean(),                              // none + imported → "Imported, not verified"
+  editedByShop: z.boolean(),                          // FR-027 redaction marker
   createdAt: z.string().datetime(),
   reply: z.object({ body: z.string(), repliedAt: z.string().datetime() }).nullable(),
 }).strict();
@@ -41,7 +44,8 @@ export const productReviewSummarySchema = z.object({
 export const productReviewsPageSchema = z.object({
   productId: z.string().uuid(),
   offered: z.boolean(),                               // channel_enabled
-  policy: z.enum(['signed_in', 'verified_buyers']),   // drives the verification statement (FR-036)
+  policy: z.enum(['signed_in', 'verified_buyers']),   // selects the built-in statement (FR-091)
+  verificationStatement: z.string().nullable(),       // operator text for the page language; null → built-in default (FR-090)
   languageDisplay: z.enum(['all', 'page_language']),
   summary: productReviewSummarySchema,
   reviews: z.array(productReviewPublicSchema),
@@ -51,7 +55,8 @@ export const productReviewsPageSchema = z.object({
 }).strict();
 ```
 
-Order: newest first; under `all`, reviews in the page language first. No account or organisation id
+`offered: false` answers `verificationStatement: null` and renders nothing. Order: newest first;
+under `all`, reviews in the page language first. No account or organisation id
 is ever present (FR-034). Cache tag: `product_reviews:product:<productId>`.
 
 ### `GET /api/v1/product-reviews/summaries?productIds=<uuid>,<uuid>,…`
@@ -85,7 +90,7 @@ export const productReviewEligibilitySchema = z.object({
   canReview: z.boolean(),
   reason: z.enum(['ok', 'already_reviewed', 'purchase_required', 'not_offered']),
   existingReviewId: z.string().uuid().nullable(),
-  wouldBeVerified: z.boolean(),
+  wouldBeVerified: z.boolean(),   // the R-5 evaluation with cut-off = now
   defaultDisplayName: z.string(),
   canReport: z.boolean(),   // a signed-in shopper may report reviews on this page (US5)
 }).strict();
@@ -129,8 +134,9 @@ export const productReviewOwnSchema = productReviewPublicSchema.extend({
 ### `PATCH /api/v1/me/product-reviews/:id`
 
 Body: `productReviewUpdateInputSchema` = `{ rating?, title?, body?, displayName?, expectedVersion }`
-(strict, at least one field). Re-applies verified (FR-012) and moderation (FR-018). `404` when not the
-caller's (indistinguishable from missing), `409 VERSION_CONFLICT`.
+(strict, at least one field). Re-applies verification with cut-off = now (FR-012) and moderation
+(FR-018); clears the redaction marker. `404` when not the caller's (indistinguishable from missing),
+`409 VERSION_CONFLICT`.
 
 ### `DELETE /api/v1/me/product-reviews/:id`
 
@@ -142,18 +148,40 @@ Body `{ reason: 'spam' | 'offensive' | 'off_topic' | 'personal_data' | 'other' }
 already reported by this shopper — idempotent, nothing written the second time). `404` unless the
 review is approved and visible on the request channel. `422 PRODUCT_REVIEW_OWN_REVIEW` for the author.
 
-### Review requests (PR E)
+### Review-request consent (PR E)
 
-- `GET /api/v1/me/product-reviews/request-preference` → `{ optedOut: boolean }`
-- `PUT /api/v1/me/product-reviews/request-preference` body `{ optedOut: boolean }` → same
-- `POST /api/v1/product-reviews/requests/opt-out` (anonymous) body `{ token: string (43 chars,
-  base64url) }` → `204` whether or not the token matched (no oracle); a matching token opts the
-  request's customer out.
+- `GET /api/v1/me/product-reviews/request-consent` →
+
+  ```ts
+  export const productReviewRequestConsentStateSchema = z.object({
+    offered: z.boolean(),            // requests_enabled on the request channel
+    active: z.boolean(),             // an active consent exists
+    grantedAt: z.string().datetime().nullable(),
+    source: z.enum(['checkout', 'account']).nullable(),
+    text: z.string(),                // the consent text in the request language (backend bundle copy)
+    textVersion: z.string(),
+  }).strict();
+  ```
+
+  The checkout renders the checkbox only when `offered && !active`; the account page renders the
+  toggle when `offered || active` (a customer can always withdraw).
+- `POST /api/v1/me/product-reviews/request-consent` body `{ source: 'checkout' | 'account', orderId?:
+  uuid }` (strict; `orderId` only with `checkout`, and it must be an order the caller may read —
+  `orderReadPort.findByIdForCustomer` — else `404 ORDER_NOT_FOUND`) → the state. Stores the backend's
+  text for the request language (never a text from the body). A grant while one is active writes
+  nothing and answers the state. `422 PRODUCT_REVIEW_REQUESTS_NOT_OFFERED` when requests are off on
+  the channel.
+- `DELETE /api/v1/me/product-reviews/request-consent` → the state (`withdrawal_source = 'account'`);
+  nothing to withdraw → the state, nothing written.
+- `POST /api/v1/product-reviews/requests/withdraw-consent` (anonymous) body `{ token: string (43
+  chars, base64url) }` → `204` whether or not the token matched (no oracle); a matching token withdraws
+  the active consent of the request's customer (`withdrawal_source = 'email_link'`).
 
 ## 3. Error codes (declared in `packages/contracts/src/errors.ts`, the manifest `errorCodes`, and `errors.<CODE>` in both bundles, each in the PR adding its first raise site)
 
 `PRODUCT_REVIEW_NOT_FOUND`, `PRODUCT_REVIEW_ALREADY_EXISTS`, `PRODUCT_REVIEW_PURCHASE_REQUIRED`,
 `PRODUCT_REVIEW_RATE_LIMITED`, `PRODUCT_REVIEWS_NOT_OFFERED`, `PRODUCT_REVIEW_OWN_REVIEW`,
-`PRODUCT_REVIEW_INVALID_TRANSITION`. `PRODUCT_NOT_FOUND`, `VERSION_CONFLICT` and
+`PRODUCT_REVIEW_INVALID_TRANSITION`, `PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED`,
+`PRODUCT_REVIEW_REQUESTS_NOT_OFFERED`. `ORDER_NOT_FOUND` is `orders`' and is raised, not declared. `PRODUCT_NOT_FOUND`, `VERSION_CONFLICT` and
 `VALIDATION_FAILED` are existing codes of `catalog` and the platform and are raised, not declared
 (D-95.2).

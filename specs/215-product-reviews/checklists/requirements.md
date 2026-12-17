@@ -34,7 +34,9 @@
 - Repository convention (as in `specs/196-newsletter-consents/` and `specs/170-forms-module/`) names
   error codes, setting codes and the structured-data vocabulary in the spec, because they are the
   operator- and integrator-visible contract; that is accepted here, not counted as leaked detail.
-- The open owner questions are recorded as OQ-1 … OQ-6 under *Questions for the owner*, each with a
-  recommendation the design proceeds on, instead of `[NEEDS CLARIFICATION]` markers (the caller's
-  instruction: do not stop on them). Tasks depending on them are tagged `[OQ-n]`.
+- Revision 2 (2026-12-17): OQ-1 … OQ-6 are ruled and recorded under *Rulings dated 2026-12-17*
+  (OQ-2 and OQ-3 as owner rulings); the two questions revision 2 raised (OQ-7, OQ-8) are under *Open*,
+  each with a recommendation the design proceeds on, instead of `[NEEDS CLARIFICATION]` markers. Only
+  tasks depending on an open question are tagged `[OQ-n]`. The Omnibus requirement is US9 and
+  FR-090 – FR-095, with SC-009 – SC-011; consent is FR-060 – FR-067 and SC-012.
 - SC-004 (Rich Results test) is verified manually against a staging URL; SC-003 is automated.

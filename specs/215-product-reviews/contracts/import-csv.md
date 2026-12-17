@@ -17,7 +17,7 @@ adapter maps columns and `productReviewImportPort` validates against stored data
 | `language` | yes | A language the row's channel offers (primary-language match). | `language not offered by channel: …` |
 | `channel` | yes | A sales channel **code**. | `unknown channel: …` |
 | `status` | no | `approved` (default) \| `pending` \| `rejected`. Rejected rows get reason `other`. | `invalid status: …` |
-| `verified` | no | `true` \| `false` (default `false`). The operator attests it. | `invalid verified: …` |
+| `verified_at_source` | no | `true` \| `false` (default `false`). The operator attests that the previous shop verified the purchase; `true` → *Verified purchase (previous shop)*, otherwise *Imported, not verified* (FR-092). Never matched against this shop's orders. | `invalid verified_at_source: …` |
 | `source` | no | ≤ 64, `[a-z0-9_-]`; required when `external_id` is set. | `source required with external_id` |
 | `external_id` | no | ≤ 128. With `source`, makes the row idempotent. | — (duplicates are skipped and counted) |
 | `reply` | no | ≤ 2 000. | `reply too long` |
@@ -30,7 +30,8 @@ each; summaries of touched products recomputed at the end of each batch.
 
 Export writes the same header; `source`/`external_id` export the stored provenance (`storefront`
 reviews export `source = endora`, `external_id` = review id), so an export re-imported elsewhere is
-idempotent too.
+idempotent too. `verified_at_source` exports `true` for a review verified by an order here or at its
+source, `false` otherwise.
 
 ## 2. Magento 2 mapping (for the module documentation)
 
@@ -46,7 +47,7 @@ idempotent too.
 | `review_detail.store_id` | `channel`, `language` | via the operator's store → channel code map and the store's locale (`core_config_data` `general/locale/code`) |
 | `rating_option_vote.value` (per `rating_id`) | `rating` | **average** of the review's votes, rounded half up |
 | `review_store` | — | visibility in several stores is not copied; choose channel pools instead (research R-7) |
-| — | `verified` | Magento core has no verified flag; leave `false` |
+| — | `verified_at_source` | Magento core has no verified flag; leave `false` (the reviews show *Imported, not verified*) |
 
 Example query (MySQL 8) given in the docs:
 
@@ -57,7 +58,7 @@ SELECT p.sku,
        DATE_FORMAT(r.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at,
        :language AS language, :channel AS channel,
        CASE r.status_id WHEN 1 THEN 'approved' WHEN 2 THEN 'pending' ELSE 'rejected' END AS status,
-       'false' AS verified, 'magento2' AS source, r.review_id AS external_id,
+       'false' AS verified_at_source, 'magento2' AS source, r.review_id AS external_id,
        '' AS reply, '' AS reply_at
 FROM review r
 JOIN review_entity e ON e.entity_id = r.entity_id AND e.entity_code = 'product'

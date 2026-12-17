@@ -26,13 +26,24 @@ customer and a product available on the default channel.
 3. Product editor → *Reviews* tab shows the review and a one-row channel summary (1 review, 4.0).
 4. Settings → *Product reviews* → set `moderation_mode` to `auto_approve_all` for the channel; a new
    review from another customer is approved at once; one containing `http://` stays pending.
-5. Switch the module off: `GET /api/v1/admin/product-reviews` → 503 `MODULE_DISABLED`; sidebar,
+5. Reject a review without a reason (refused), with *Other* and no note (refused), with *Spam* (done).
+6. Open an approved review → *Edit text*: replace a phone number in the text with reason *Personal
+   data*; the drawer shows *Edited by the shop*; the audit entry shows `changedFields: ["body"]` and
+   the reason code, and neither the old nor the new text.
+7. Verification: the customer of step 1 has a completed order of the product, so the review is
+   verified. Create and settle a return of all its units for that order (admin → Returns): within a
+   minute the review's verification shows none and the product's verified count drops; its status is
+   unchanged.
+8. Switch the module off: `GET /api/v1/admin/product-reviews` → 503 `MODULE_DISABLED`; sidebar,
    palette and both tabs are gone; switch on: all back.
 
 ## After PR C — storefront
 
 1. Open the product page without JavaScript: summary near the title, *Reviews* section with the
-   approved review, *Sign in to write a review*.
+   verification statement above the list (the built-in text for the channel's policy, in English and,
+   on the Polish page, in Polish), the approved review with its marker, *Sign in to write a review*.
+   Set `verification_statement` for the channel to `{"pl-PL": "…"}`: the Polish page shows it, the
+   English page still shows the default.
 2. View source: one `application/ld+json` with `"@type":"Product"` containing `aggregateRating`
    (`ratingCount` equal to the stated count) and a `review` array. Paste the URL into Google's Rich
    Results test (staging) — *Review snippets* valid.
@@ -46,12 +57,19 @@ customer and a product available on the default channel.
 
 1. Admin → *Import / export* → *Product reviews* → upload `fixtures/product-reviews-sample.csv`
    (in the module's test fixtures) with *Dry run*: the report lists the intentionally bad rows.
-2. Import: reviews appear with their original dates; import again: `skippedDuplicates` equals the row
-   count, no new reviews.
+2. Import: reviews appear with their original dates; rows with `verified_at_source = true` show
+   *Verified purchase (previous shop)* on the product page, the others *Imported, not verified*;
+   import again: `skippedDuplicates` equals the row count, no new reviews.
 
-## After PR E — review requests
+## After PR E — review requests with consent
 
 1. Settings: `requests_enabled` on for the channel, `request_delay_days` 0.
-2. Move an order of the customer to *completed*; within 15 minutes (or trigger the scheduler in dev)
-   the dev mail catcher shows one e-mail listing the order's products with links to the review form.
-3. Click the opt-out link: confirmation page; a new completed order produces no e-mail.
+2. As a customer without consent, complete an order: nothing is scheduled.
+3. Checkout again: an **unticked** *review requests* checkbox appears; tick it and place the order. The
+   database holds one `product_review_request_consents` row with source `checkout`, the order id, the
+   language and the text shown. Account → *My reviews* shows the toggle on.
+4. Move that order to *completed*; within 15 minutes (or trigger the scheduler in dev) the dev mail
+   catcher shows one e-mail listing the order's products with review links and a withdrawal link.
+5. Follow the withdrawal link and confirm: the consent row has `withdrawn_at` and `email_link`; a new
+   completed order produces no e-mail, and checkout shows the unticked box again.
+6. Switch the module off: checkout and the account page show neither the box nor the toggle.
