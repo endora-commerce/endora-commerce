@@ -466,7 +466,7 @@ export function makeBuyerPatchDraftCommand(
     objectType: 'quote_request',
     objectId: quoteRequestId,
     run: async ({ em }) => {
-      await lockUnchangedRow(em, input.quoteRequest);
+      await lockUnchangedRow(em, input.quoteRequest, { refuseSuperseded: true });
       const rfq = await em.findOneOrFail(QuoteRequest, { id: quoteRequestId });
       const [current] = await em.execute<Array<{ awaiting: boolean }>>(
         `select "awaiting_customer_revision_acceptance" as "awaiting" from "quote_requests" where "id" = ?`,
@@ -538,7 +538,7 @@ export function makeBuyerRespondToRevisionCommand(
     objectType: 'quote_request',
     objectId: input.quoteRequest.id,
     run: async ({ em }) => {
-      await lockUnchangedRow(em, input.quoteRequest);
+      await lockUnchangedRow(em, input.quoteRequest, { refuseSuperseded: true });
       const rfq = await em.findOneOrFail(QuoteRequest, { id: input.quoteRequest.id });
       if (decision === 'accept') {
         rfq.status = 'Approved';

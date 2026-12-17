@@ -2597,6 +2597,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'of a quote request with a base quote or with derived quotes. The noun is the base-document link, ' +
       '`quote_requests`\' own column, and the one raise site is its change-parties Command.',
   },
+  RFQ_SUPERSEDED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/213-quote-base-document/` (FR-054) for an action on a quote request that a newer ' +
+      'quote replaced: accept, reject, edit, modify, share, approve, cancel, a party change, the PDF send ' +
+      'and both baskets. The noun is the quote request\'s own `Superseded` status; every raise site is ' +
+      '`quote_requests`\' one guard.',
+  },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
     reason:

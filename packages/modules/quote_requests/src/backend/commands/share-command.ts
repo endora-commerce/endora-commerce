@@ -23,6 +23,7 @@ import {
 } from '../services/operator-quote-sharing.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import { payerFreezeRefusal } from '../services/party-rules.js';
+import { assertNotSuperseded } from '../services/superseded-guard.js';
 
 /**
  * `quote_request.share` — an operator shares an unshared quote with its
@@ -93,6 +94,9 @@ export function makeShareQuoteRequestCommand(
         deps.isPlatformAdmin ?? isPlatformWideScope,
       );
       if (!reach) throw notFound();
+      // `specs/213-quote-base-document/` (FR-054) — on the row as locked, after visibility and
+      // before every other check.
+      assertNotSuperseded(quote);
       if (quote.sharedWithCustomer) {
         throw new HttpError(409, ERROR_CODES.RFQ_ALREADY_SHARED, 'Quote Request is already shared with its customer.');
       }

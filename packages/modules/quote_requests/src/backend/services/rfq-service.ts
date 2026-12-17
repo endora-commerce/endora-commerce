@@ -91,6 +91,7 @@ import {
   pickKeys,
 } from './customer-projection.js';
 import { assertDraftOpenForCustomer, submissionRecordProposals } from './draft-guard.js';
+import { assertNotSuperseded } from './superseded-guard.js';
 import {
   carriesPackagingReference,
   packagingMismatchError,
@@ -292,6 +293,8 @@ export interface RfqServiceDeps {
  * (`specs/199-quote-request-parties/` fix round item 5).
  */
 export function assertApprovedForBasket(rfq: Pick<QuoteRequest, 'status'>): void {
+  // `specs/213-quote-base-document/` (FR-054) — a replaced quote says so, before "not approved".
+  assertNotSuperseded(rfq);
   if (rfq.status !== 'Approved') {
     throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not approved.');
   }
@@ -753,6 +756,8 @@ export class RfqService {
   ): Promise<RfqDto> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForCustomer(em, rfqId, ctx);
+    // `specs/213-quote-base-document/` (FR-054) — after visibility, before the status.
+    assertNotSuperseded(rfq);
     if (rfq.status !== 'Pending') {
       throw new HttpError(409, ERROR_CODES.RFQ_NOT_DRAFT, 'Quote Request is not editable.');
     }
@@ -1123,6 +1128,8 @@ export class RfqService {
   ): Promise<RfqDto> {
     const em = this.deps.emFactory();
     const rfq = await this.findVisibleForCustomer(em, rfqId, ctx, { contactAcrossSubtree: true });
+    // `specs/213-quote-base-document/` (FR-054) — after visibility, before the status.
+    assertNotSuperseded(rfq);
 
     if (rfq.status !== 'Pending' && rfq.status !== 'Created from admin') {
       throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not awaiting your decision.');
@@ -1327,6 +1334,14 @@ export class RfqService {
     owner: { customerAccountId: string; organizationId: string; salesChannelId: string },
   ): Promise<{ cartId: string; itemCount: number; quoteLineCount: number; consolidateLines: boolean }> {
     assertApprovedForBasket(rfq);
+    // `specs/213-quote-base-document/` (FR-054) — asked again on the row as locked, `for share`, on
+    // the seeding Command's transaction: a share that closes this quote holds it `for update`, so a
+    // closure and a seed take turns, and a seed after the closure is refused for it.
+    const [locked] = await em.execute<Array<{ status: QuoteRequest['status'] }>>(
+      `select "status" from "quote_requests" where "id" = ? for share`,
+      [rfq.id],
+    );
+    if (locked) assertApprovedForBasket(locked);
     // The seller's price commitment is *consumed* here, not at acceptance:
     // this is the call that seeds a cart at `agreedUnitPrice`, which `orders`
     // then copies onto the order line without recomputing. So the deadline

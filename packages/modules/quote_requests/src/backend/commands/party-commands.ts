@@ -14,6 +14,7 @@ import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
 import { partyChangeEvent, partyChangeRefusal, type PartyChangeFacts, type PartyRow } from '../services/party-rules.js';
 import { lockUnchangedRow } from '../services/transition-lock.js';
+import { assertNotSuperseded } from '../services/superseded-guard.js';
 import { assertAssigneeEligible } from '../services/assignee-eligibility.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import type { QuoteRequestAdminCommandDeps, QuoteRequestWriteOptions } from './quote-request-admin-commands.js';
@@ -142,6 +143,9 @@ export function makeChangeQuoteRequestPartiesCommand(
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId });
       if (!quote || !(await reaches(quote.organizationId))) throw notFound();
+      // `specs/213-quote-base-document/` (FR-054) — after visibility, before the version; asked
+      // again under the row lock below.
+      assertNotSuperseded(quote);
       if (input.expectedVersion !== null && quote.version !== input.expectedVersion) {
         throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
       }
@@ -188,7 +192,7 @@ export function makeChangeQuoteRequestPartiesCommand(
         await assertAssigneeEligible(deps.assigneeEligibility, quote.assignedAdminUserId, branchId);
       }
 
-      await lockUnchangedRow(em, quote);
+      await lockUnchangedRow(em, quote, { refuseSuperseded: true });
       // `specs/213-quote-base-document/` T020 (FR-009, Q-B) — a quote with a base, or with derived
       // quotes whatever their status, keeps its buyer Organization: a link never crosses
       // Organizations. Read after the row lock, in a statement of its own: creating a quote based

@@ -201,12 +201,12 @@ re-run. Findings are closed before phase 5.
 
 ## Phase 5 — A *Superseded* quote refuses
 
-- [ ] T021 [Q] [PG] Failing test `IT/quote_requests/superseded-refusals.test.ts`, one case per verb of FR-054:
+- [x] T021 [Q] [PG] Failing test `IT/quote_requests/superseded-refusals.test.ts`, one case per verb of FR-054:
   accept, reject, customer edit, modify, share, approve, cancel, change parties, send PDF, customer and
   representative basket give `409 RFQ_SUPERSEDED` and change nothing. For **every** one of them, a caller who may
   not see the quote gets the `404` of an unknown id, byte for byte. Reading, PDF download, assignment, derivation
   and *Submit again* work. The expiry sweep leaves it. (FR-014, FR-023, FR-054, FR-057, SC-008)
-- [ ] T022 [Q] Implement `assertNotSuperseded` and call it in each path **after** the visibility check and before any
+- [x] T022 [Q] Implement `assertNotSuperseded` and call it in each path **after** the visibility check and before any
   status or version check, on the row as locked; `assertApprovedForBasket` and the PDF send included.
   (FR-014, FR-023, FR-054)
 - [ ] T023 [Q] Status name everywhere a server writes it, tests first beside each: `admin-search-provider.ts`,

@@ -646,6 +646,7 @@ export const manifest = defineModuleManifest({
     // owner and reason in `MINTED_ERROR_CODES`.
     { code: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH' },
     { code: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED' },
+    { code: 'RFQ_SUPERSEDED' },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries

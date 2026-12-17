@@ -66,6 +66,8 @@ function harness(options: {
     nativeUpdate: vi.fn(() => {
       throw new Error('nativeUpdate bypasses the org write guard');
     }),
+    // The send asks the locked row's status (spec 213, FR-054).
+    execute: vi.fn(async () => [{ status: (quote as { status?: string }).status ?? 'Approved' }]),
   };
   const sent: TransactionalEmailSendInput[] = [];
   const outcomes = [...(options.outcomes ?? [])];

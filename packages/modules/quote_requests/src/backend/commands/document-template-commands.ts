@@ -11,6 +11,7 @@ import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import { adminCanSeeOrganization, isPlatformWideScope } from '../services/admin-org-visibility.js';
+import { assertNotSuperseded } from '../services/superseded-guard.js';
 
 /**
  * Feature 153 — the two audited writes of the quote PDF
@@ -144,6 +145,14 @@ export interface SendDocumentInput {
 
 const UNAVAILABLE = new Set(['deactivated', 'no_transport', 'no_definition']);
 
+async function assertNotSupersededLocked(em: Parameters<Command['run']>[0]['em'], quoteRequestId: string): Promise<void> {
+  const [row] = await em.execute<Array<{ status: QuoteRequest['status'] }>>(
+    `select "status" from "quote_requests" where "id" = ? for share`,
+    [quoteRequestId],
+  );
+  if (row) assertNotSuperseded(row);
+}
+
 /**
  * `specs/192-quote-request-draft-share/` (FR-007, research R-13) — a quote its
  * customer cannot see yet is not sent to them. Preview and download stay open.
@@ -181,6 +190,10 @@ export function makeSendDocumentCommand(
     ...(input.source !== undefined ? { callerSource: input.source } : {}),
     run: async ({ em, actor }) => {
       const quote = await findVisible(em, actor, deps, input.quoteRequestId);
+      // `specs/213-quote-base-document/` (FR-054) — a replaced quote is not sent to its customer.
+      // Asked on the row as locked, `for share`: a share closing it holds it `for update`, so the
+      // two take turns, and a send after the closure is refused for it.
+      await assertNotSupersededLocked(em, quote.id);
       assertSharedForSend(quote);
       const sender = deps.sender();
       const unavailable = (code: string): HttpError =>

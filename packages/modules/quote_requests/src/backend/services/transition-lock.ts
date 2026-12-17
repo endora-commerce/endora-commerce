@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
+import { supersededError } from './superseded-guard.js';
 
 /**
  * Take one Quote Request's row inside the caller's transaction, having checked
@@ -50,11 +51,23 @@ import type { QuoteRequest } from '../entities/quote-request.entity.js';
  * notifies nobody, and `RfqService.patchDraft` still appends its revision and
  * history entry after the Command commits.)
  */
-export async function lockUnchangedRow(em: EntityManager, rfq: Pick<QuoteRequest, 'id' | 'version'>): Promise<void> {
-  const rows = await em.execute<Array<{ version: number | string }>>(
-    `select "version" from "quote_requests" where "id" = ? for update`,
+export async function lockUnchangedRow(
+  em: EntityManager,
+  rfq: Pick<QuoteRequest, 'id' | 'version'>,
+  options: {
+    /**
+     * `specs/213-quote-base-document/` (FR-054, research R-07) — a path that a *Superseded* quote
+     * refuses asks the locked row's status before its version: a quote superseded between the
+     * caller's read and this lock answers `RFQ_SUPERSEDED`, the reason, not `VERSION_CONFLICT`.
+     */
+    refuseSuperseded?: boolean;
+  } = {},
+): Promise<void> {
+  const rows = await em.execute<Array<{ version: number | string; status: string }>>(
+    `select "version", "status" from "quote_requests" where "id" = ? for update`,
     [rfq.id],
   );
+  if (options.refuseSuperseded && rows.length === 1 && rows[0]!.status === 'Superseded') throw supersededError();
   if (rows.length !== 1 || Number(rows[0]!.version) !== rfq.version) {
     throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
   }

@@ -91,6 +91,12 @@ class FakeEm {
     return row;
   }
 
+  /** The locked status read of a path a *Superseded* quote refuses (spec 213, FR-054). */
+  async execute(sql: string): Promise<Row[]> {
+    const quote = this.table('QuoteRequest')[0] as unknown as { status: string; version: number } | undefined;
+    return sql.includes('"status"') && quote ? [{ status: quote.status, version: quote.version }] : [];
+  }
+
   persist(row: object): this {
     const rows = this.table(row.constructor.name);
     if (!rows.includes(row as Row)) rows.push(row as Row);
@@ -396,7 +402,8 @@ describe('quote_requests buyer and basket Commands carry names, never values (#2
   class CommandEm extends FakeEm {
     async execute(sql: string): Promise<Row[]> {
       const quote = this.table('QuoteRequest')[0] as unknown as QuoteRequest;
-      return sql.includes('"version"') ? [{ version: quote.version }] : [{ awaiting: quote.awaitingCustomerRevisionAcceptance }];
+      if (sql.includes('"version"')) return [{ version: quote.version, status: quote.status }];
+      return sql.includes('"status"') ? [{ status: quote.status }] : [{ awaiting: quote.awaitingCustomerRevisionAcceptance }];
     }
 
     async findOneOrFail(entity: { name: string }, where: Row): Promise<Row> {

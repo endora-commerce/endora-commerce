@@ -52,6 +52,7 @@ import type { RfqNotificationService } from '../services/rfq-notification-servic
 import type { RfqRevisionService } from '../services/rfq-revision-service.js';
 import type { RfqService } from '../services/rfq-service.js';
 import { lockUnchangedRow } from '../services/transition-lock.js';
+import { assertNotSuperseded } from '../services/superseded-guard.js';
 import { normaliseShareValidityDays, operatorQuoteStartsUnshared } from '../services/operator-quote-sharing.js';
 import type { QuoteLineVisibility } from '../services/admin-product-visibility.js';
 
@@ -301,13 +302,15 @@ export function makeApproveQuoteRequestCommand(
     run: async ({ em }) => {
       const { operator } = input;
       const rfq = await findVisible(em, deps, operator, input.quoteRequestId);
+      // `specs/213-quote-base-document/` (FR-054) — after visibility, before the status.
+      assertNotSuperseded(rfq);
       if (rfq.status !== 'Pending') {
         throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not pending approval.');
       }
       assertVersion(rfq, input.expectedVersion);
       const lines = await em.find(QuoteRequestItem, { quoteRequestId: rfq.id }, { orderBy: LINE_STORAGE_ORDER });
       if (hasUnpricedLine(lines)) throw quoteIncompleteError();
-      await lockUnchangedRow(em, rfq);
+      await lockUnchangedRow(em, rfq, { refuseSuperseded: true });
       await freezePayerOnFirstResponse(deps, rfq, new Date());
 
       rfq.status = 'Approved';
@@ -364,11 +367,12 @@ export function makeCancelQuoteRequestCommand(
     run: async ({ em }) => {
       const { operator } = input;
       const rfq = await findVisible(em, deps, operator, input.quoteRequestId);
+      assertNotSuperseded(rfq);
       if (rfq.status !== 'Pending' && rfq.status !== 'Created from admin') {
         throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request cannot be canceled in its current state.');
       }
       assertVersion(rfq, input.expectedVersion);
-      await lockUnchangedRow(em, rfq);
+      await lockUnchangedRow(em, rfq, { refuseSuperseded: true });
 
       rfq.status = 'Canceled';
       rfq.canceledAt = new Date();
@@ -538,11 +542,12 @@ export function makeModifyQuoteRequestCommand(
     run: async ({ em }) => {
       const { operator } = input;
       const rfq = await findVisible(em, deps, operator, input.quoteRequestId);
+      assertNotSuperseded(rfq);
       if (rfq.status !== 'Pending' && rfq.status !== 'Created from admin') {
         throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is not editable.');
       }
       assertVersion(rfq, input.expectedVersion);
-      await lockUnchangedRow(em, rfq);
+      await lockUnchangedRow(em, rfq, { refuseSuperseded: true });
       await freezePayerOnFirstResponse(deps, rfq, new Date());
 
       // Research R7 — a validity change is recorded on the event, since no
