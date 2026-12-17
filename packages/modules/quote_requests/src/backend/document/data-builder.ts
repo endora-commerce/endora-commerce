@@ -28,6 +28,7 @@ import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js'
 import { localized } from './texts.js';
 import { displayAttributeValue, mergedAttributeValues } from '../services/line-attribute-values.js';
 import type { PartiesQuote } from '../services/party-candidates-service.js';
+import { rfqAudience } from '../services/rfq-service.js';
 
 /**
  * Builds the data one quote PDF prints (`data-model.md` §4.1, research R-12).
@@ -50,6 +51,12 @@ import type { PartiesQuote } from '../services/party-candidates-service.js';
  * effective URL key, on `sales_channels.storefront_url`, else
  * `STOREFRONT_BASE_URL`), and none for a deleted product.
  *
+ * Issue #1932 — only for a product the quote's Organization can open there:
+ * the ids are narrowed with `filterAvailable` at the channel, the scope
+ * language and the quote Organization's audience before the URL keys are read,
+ * as the `effectiveKeys` contract asks of a buyer-facing caller. A line whose
+ * product is not available keeps its name, SKU and attributes.
+ *
  * Every owner read here is a binding dependency of this module; `catalog`,
  * `custom_fields` and `sales_channels` are non-deactivatable.
  */
@@ -62,8 +69,11 @@ export interface QuoteDocumentDataBuilderDeps {
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
   readonly adminUsers: Pick<AdminUserReadPort, 'findById'>;
   readonly salesChannels: Pick<SalesChannelResolutionPort, 'getById' | 'getSystemDefault'>;
-  /** Issue #1904 — the effective product names at (channel, language). */
-  readonly catalogTexts: Pick<CatalogProductAvailabilityPort, 'effectiveTexts'>;
+  /**
+   * Issue #1904 — the effective product names at (channel, language); issue
+   * #1932 — which products the quote's Organization can open there.
+   */
+  readonly catalogTexts: Pick<CatalogProductAvailabilityPort, 'effectiveTexts' | 'filterAvailable'>;
   /** Issue #1904 — the effective URL keys per channel language. */
   readonly catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   /**
@@ -199,6 +209,7 @@ export class QuoteDocumentDataBuilder {
       channel ?? (await this.deps.salesChannels.getSystemDefault()),
       products.filter((product) => !product.deletedAt),
       language,
+      quote.organizationId,
     );
 
     const attributeValues = (line: QuoteDocumentLine): Record<string, string> => {
@@ -314,12 +325,16 @@ export class QuoteDocumentDataBuilder {
    * `channel`. Names only where the channel offers the language (else the
    * catalogue's answer would be another language's); pages in the language the
    * channel resolves it to, on its storefront — none without a storefront
-   * address, and none for a product the channel does not carry.
+   * address, none for a product the channel does not carry, and (issue #1932)
+   * none for a product `organizationId` cannot open there: archived, switched
+   * off in the scope language, outside its window or its audience. No
+   * `admitRuleExcluded`: the buyer cannot open a page a website rule leaves out.
    */
   private async catalogueLinks(
     channel: ScopeChannel,
     products: readonly Pick<CatalogProductRecord, 'id' | 'slug'>[],
     language: string,
+    organizationId: string,
   ): Promise<{ names: Map<string, string>; urls: Map<string, string> }> {
     const names = new Map<string, string>();
     const urls = new Map<string, string>();
@@ -336,8 +351,18 @@ export class QuoteDocumentDataBuilder {
     for (const [id, text] of texts ?? []) if (text.name.trim() !== '') names.set(id, text.name);
     const base = origin?.trim().replace(/\/+$/, '') ?? '';
     if (base === '') return { names, urls };
-    const keys = await this.deps.catalogUrlKeys.effectiveKeys(ids, channel.id);
-    for (const product of products) {
+    const available = await this.deps.catalogTexts.filterAvailable(ids, {
+      channelId: channel.id,
+      languageCode: scopeLanguage,
+      audience: rfqAudience({ organizationId }),
+    });
+    const linkable = products.filter((product) => available.has(product.id));
+    if (linkable.length === 0) return { names, urls };
+    const keys = await this.deps.catalogUrlKeys.effectiveKeys(
+      linkable.map((product) => product.id),
+      channel.id,
+    );
+    for (const product of linkable) {
       // A product the channel does not carry has no keys there, and no page.
       const channelKeys = keys.get(product.id);
       const key = channelKeys ? (channelKeys.get(scopeLanguage) ?? product.slug) : null;
