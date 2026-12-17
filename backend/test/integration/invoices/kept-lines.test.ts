@@ -629,21 +629,29 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
       await seedComplaint(orderId, widget, { approved: '12.30' });
 
       const invoice = await issueInvoice(orderId);
-      expect(invoice.lines.map((l) => [l.name, l.quantity, l.unitNetPrice, l.netValue, l.grossValue])).toEqual([
-        ['Widget', 3, 10, 30, 36.9],
-        ['Gadget', 1, 20, 20, 24.6],
+      const row = (l: IssuedInvoice['lines'][number]) => [l.name, l.quantity, l.unitNetPrice, l.netValue, l.grossValue];
+      // After the goods, whatever order the order lists them in.
+      expect(row(invoice.lines.at(-1)!)).toEqual(
         // −10.00 over the 3 units kept: informational.
         ['Obniżka ceny (reklamacja): Widget', 0, -3.3333, -10, -12.3],
+      );
+      expect(invoice.lines.slice(0, -1).map(row).sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
+        ['Gadget', 1, 20, 20, 24.6],
+        ['Widget', 3, 10, 30, 36.9],
       ]);
       const stored = await withSystemScope('test: read the stored lines', async () => {
         const em = h.em().fork();
         const issued = await em.findOneOrFail(Invoice, { orderId, kind: 'invoice' });
         return em.find(InvoiceLine, { invoiceId: issued.id }, { orderBy: { ordinal: 'asc' } });
       });
-      expect(stored.map((l) => [l.lineKind, l.orderItemId, l.taxRate, l.unit])).toEqual([
-        ['goods', widget, '0.2300', stored[0]!.unit],
-        ['goods', expect.any(String), '0.2300', stored[1]!.unit],
-        ['price_reduction', widget, '0.2300', stored[0]!.unit],
+      const goods = stored.find((l) => l.orderItemId === widget && l.lineKind === 'goods')!;
+      expect(stored.map((l) => l.lineKind)).toEqual(['goods', 'goods', 'price_reduction']);
+      // The goods' order line, rate and unit.
+      expect([stored[2]!.orderItemId, stored[2]!.taxRate, stored[2]!.unit, stored[2]!.quantity]).toEqual([
+        widget,
+        goods.taxRate,
+        goods.unit,
+        '0.000',
       ]);
       expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 40, vatAmount: 9.2, grossTotal: 49.2 }]);
       expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([49.2, 49.2, 0, 0]);
