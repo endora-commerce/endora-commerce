@@ -11,8 +11,8 @@ import { checkRuleGraph, memoryGraphStore, type GraphChannel, type GraphRule, ty
 const A = '21300000-0000-4000-8000-0000000000a1';
 const B = '21300000-0000-4000-8000-0000000000b1';
 const CHANNELS: GraphChannel[] = [
-  { id: A, defaultLanguage: 'en-US', hosts: ['a.example'] },
-  { id: B, defaultLanguage: 'en-US', hosts: ['b.example'] },
+  { id: A, defaultLanguage: 'en-US', hosts: ['a.example'], caseSensitive: false },
+  { id: B, defaultLanguage: 'en-US', hosts: ['b.example'], caseSensitive: false },
 ];
 const ALLOWED = ['a.example', 'b.example', 'partner.example'];
 
@@ -26,6 +26,7 @@ function rule(id: string, source: string, target: string | null, overrides: Part
     languageCode: null,
     matchType: 'exact',
     sourcePath: source,
+    sourcePathFolded: source.toLowerCase(),
     sourceQuery: null,
     queryHandling: 'ignore',
     keepRemainder: false,
@@ -181,5 +182,19 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
     const report = await run([rule('new', '/a', '/b'), rule('feeder', '/z', '/a')], ['new'], undefined, store);
     expect(report.chains.map((c) => [c.ruleId, c.via])).toEqual([['feeder', ['new']]]);
     expect([...new Set(asked)]).toEqual([A]);
+  });
+
+  it('reads case sensitivity per channel: /Old → /old is a loop only where case is ignored (ruling Q4)', async () => {
+    const rules = [rule('r1', '/Old', '/old')];
+    const insensitive = await run(rules, ['r1']);
+    expect(insensitive.loops).toEqual([['r1']]);
+    const sensitive = await checkRuleGraph({
+      changed: rules,
+      store: memoryGraphStore(rules),
+      channels: CHANNELS.map((c) => ({ ...c, caseSensitive: true })),
+      allowedHosts: ALLOWED,
+    });
+    expect(sensitive.loops).toEqual([]);
+    expect(sensitive.chains).toEqual([]);
   });
 });

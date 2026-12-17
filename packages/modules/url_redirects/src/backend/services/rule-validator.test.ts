@@ -33,6 +33,10 @@ interface FakeOptions {
   readonly counts?: Record<string, { rules: number; patterns: number }>;
   /** `channel|language|path` → class */
   readonly classes?: Record<string, AddressClass>;
+  /** Channels whose `url_redirects.case_sensitive` is on. */
+  readonly caseSensitive?: readonly string[];
+  /** Enabled rules of the same scope, language, match type and query whose folded source is the asked one. */
+  readonly variants?: Array<{ id: string; sourcePath: string; salesChannelId: string | null; sourcePathFolded: string }>;
 }
 
 function productSource(classes: Record<string, AddressClass>): UrlAddressSource {
@@ -78,6 +82,7 @@ function validator(options: FakeOptions = {}): RuleValidator {
           'blog.url_prefix_by_language': {},
           'url_redirects.allowed_external_hosts': options.allowedExternalHosts ?? 'partner.example',
           'sales_channels.storefront_url': channelId === null ? '' : (storefrontUrls[channelId] ?? ''),
+          'url_redirects.case_sensitive': channelId !== null && (options.caseSensitive ?? []).includes(channelId),
         };
         return new Map(codes.map((code) => [code, code in values ? { ok: true as const, value: values[code] } : { ok: false as const, error: 'not_registered' as const }]));
       },
@@ -87,6 +92,11 @@ function validator(options: FakeOptions = {}): RuleValidator {
       findIdByNaturalKeyHash: async (hash) => options.taken?.get(hash) ?? null,
       countInForce: async (channelIds) =>
         new Map(channelIds.map((id) => [id, options.counts?.[id] ?? { rules: 0, patterns: 0 }])),
+      findCaseVariants: async (key, excludeId) =>
+        (options.variants ?? [])
+          .filter((v) => v.salesChannelId === key.salesChannelId && v.sourcePathFolded === key.sourcePathFolded)
+          .filter((v) => v.id !== excludeId && v.sourcePath !== key.sourcePath)
+          .map((v) => ({ id: v.id, sourcePath: v.sourcePath })),
     },
   };
   return new RuleValidator(deps);
@@ -162,7 +172,7 @@ describe('RuleValidator — the source (213 T016)', () => {
   });
 
   it('refuses a source another rule already holds, naming that rule', async () => {
-    const hash = naturalKeyHash({ salesChannelId: CHANNEL_A, languageCode: null, matchType: 'exact', sourcePath: '/old-page', sourceQueryKey: '' });
+    const hash = naturalKeyHash({ salesChannelId: CHANNEL_A, languageCode: null, matchType: 'exact', sourcePath: '/Old-Page', sourceQueryKey: '' });
     const result = await validator({ taken: new Map([[hash, 'other-rule']]) }).validate(rule({ source: '/Old-Page/' }));
     expect(result.refusals).toEqual([{ code: 'URL_REDIRECT_SOURCE_TAKEN', details: { ruleId: 'other-rule' } }]);
     // The rule itself is not "another rule".
@@ -180,14 +190,15 @@ describe('RuleValidator — the source (213 T016)', () => {
     expect(result.refusals).toEqual([{ code: 'URL_REDIRECT_PATTERN_INVALID', details: { reason } }]);
   });
 
-  it('normalises the source and computes the natural key hash', async () => {
+  it('normalises the source with its case kept, and computes the natural key hash on that (owner ruling OD-2)', async () => {
     const result = await validator().validate(rule({ source: '/Old-Page/', languageCode: 'pl-PL' }));
     expect(result.normalized).toMatchObject({
-      sourcePath: '/old-page',
+      sourcePath: '/Old-Page',
+      sourcePathFolded: '/old-page',
       sourceDisplay: '/Old-Page/',
       sourceQuery: null,
       sourceQueryKey: '',
-      naturalKeyHash: naturalKeyHash({ salesChannelId: CHANNEL_A, languageCode: 'pl-PL', matchType: 'exact', sourcePath: '/old-page', sourceQueryKey: '' }),
+      naturalKeyHash: naturalKeyHash({ salesChannelId: CHANNEL_A, languageCode: 'pl-PL', matchType: 'exact', sourcePath: '/Old-Page', sourceQueryKey: '' }),
     });
     const match = await validator().validate(rule({ source: '/list?b=2&a=1', queryHandling: 'match' }));
     expect(match.normalized).toMatchObject({ sourcePath: '/list', sourceQuery: [['a', '1'], ['b', '2']], sourceQueryKey: 'a=1&b=2' });
@@ -359,5 +370,37 @@ describe('RuleValidator — live pages and warnings (213 T016)', () => {
     );
     expect(result.refusals).toEqual([]);
     expect(codes(result.warnings)).toEqual(['TARGET_UNAVAILABLE']);
+  });
+});
+
+describe('RuleValidator — case variants per channel (owner ruling OD-2, ruling Q4)', () => {
+  const variantOnA = [{ id: 'lower', sourcePath: '/foo', salesChannelId: CHANNEL_A, sourcePathFolded: '/foo' }];
+
+  it('lets /Foo and /foo coexist on a case-sensitive channel', async () => {
+    const result = await validator({ caseSensitive: [CHANNEL_A], variants: variantOnA }).validate(rule({ source: '/Foo' }));
+    expect(result.refusals).toEqual([]);
+  });
+
+  it('refuses /Foo beside /foo on a case-insensitive channel, naming the rule and the channel', async () => {
+    const result = await validator({ variants: variantOnA }).validate(rule({ source: '/Foo' }));
+    expect(result.refusals).toEqual([
+      { code: 'URL_REDIRECT_SOURCE_CASE_VARIANT', details: { ruleId: 'lower', sourcePath: '/foo', salesChannelIds: [CHANNEL_A] } },
+    ]);
+    // A disabled rule is not in force, so it collides with nothing yet; enabling it is checked.
+    expect((await validator({ variants: variantOnA }).validate(rule({ source: '/Foo', enabled: false }))).refusals).toEqual([]);
+    // Editing a rule is not a variant of itself.
+    expect((await validator({ variants: variantOnA }).validate(rule({ source: '/FOO' }), { id: 'lower' })).refusals).toEqual([]);
+  });
+
+  it('checks an all-channels rule on each case-insensitive channel it covers', async () => {
+    const variants = [{ id: 'all-lower', sourcePath: '/foo', salesChannelId: null, sourcePathFolded: '/foo' }];
+    const mixed = await validator({ caseSensitive: [CHANNEL_A, CHANNEL_B], variants }).validate(rule({ salesChannelId: null, source: '/Foo' }));
+    expect(mixed.refusals).toEqual([
+      { code: 'URL_REDIRECT_SOURCE_CASE_VARIANT', details: { ruleId: 'all-lower', sourcePath: '/foo', salesChannelIds: [CLOSED] } },
+    ]);
+    const sensitive = await validator({ caseSensitive: [CHANNEL_A, CHANNEL_B, CLOSED], variants }).validate(
+      rule({ salesChannelId: null, source: '/Foo' }),
+    );
+    expect(sensitive.refusals).toEqual([]);
   });
 });
