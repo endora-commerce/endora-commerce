@@ -1574,6 +1574,16 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
+   * Feature 214 (`specs/214-category-url-keys/` `contracts/ports-and-events.md` §5) — a change of a
+   * category's Channel or Channel × language URL key announces only `category.url_keys.updated.v1`,
+   * not `category.updated.v1` (it changes no product document, so search has nothing to re-index),
+   * and the storefront's category reads are under the same tag. Internal: not offered to webhooks.
+   */
+  ctx.subscribe('category.url_keys.updated.v1', () => {
+    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+  });
+
+  /**
    * Feature 163 (T155 finding CACHE-1) — a product's storefront page follows its
    * availability at once. Every committed write that can change whether or where a
    * product is available announces `product.updated.v1` (status at any scope, window,
