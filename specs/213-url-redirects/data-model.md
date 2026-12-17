@@ -53,13 +53,13 @@ Migration plan (by ownership and dependency, not by number):
   change → recompile), `(import_id)`, `(origin)`, `(last_hit_at)`.
 
 **Validation (service, before the Command writes; errors in `contracts/admin-api.md` §5)**:
-source rules FR-013 and research R-4; target rules FR-019/FR-020 and research R-6; the graph check
+source rules FR-013 and research R-4 (incl. the regex-looking refusal, Ruling OQ-2); target rules FR-019/FR-020 and research R-6; the graph check
 of research R-12; per-channel limits (100 000 rules, 1 000 `prefix`+`pattern`); the language must be
 one of the channel's languages (for an all-channels rule: of any channel's); the entity must exist
 (registry `missing`).
 
 **State**: `enabled` true/false only. Derived (not stored) health, computed at compile and read from
-`url_redirect_channel_states.warnings`: `in_force`, `shadowed_by_live_page` (if_not_found over a live
+`url_redirect_channel_states.warnings`: `in_force`, `in_force_resolve` (published source-only, research R-20), `shadowed_by_live_page` (if_not_found over a live
 address), `shadows_live_page` (always over a live address), `target_unavailable`, `target_missing`,
 `language_not_served`, `channel_inactive`, `dropped_loop`, `unsafe_target`.
 
@@ -104,9 +104,12 @@ offered; documented).
 | `dismissed_at` | timestamptz null | |
 | `resolved_rule_id` | uuid null | set when a rule is created from it |
 
-Unique `(sales_channel_id, path)`. Bound: ≤ 20 000 rows per channel (lowest `hits`, then oldest
-`last_seen_at` dropped first), rows with `last_seen_at` older than the retention setting deleted
-(research R-10). No personal data column exists.
+Unique `(sales_channel_id, path)`; index `(sales_channel_id, hits = 1, last_seen_at)` for eviction.
+Bound (Ruling OQ-4): ≤ 20 000 rows per channel; at the bound the least recently hit rows are evicted,
+rows with `hits = 1` before rows hit more often (`selectEvictions`, research R-10); ≤ 2 000 new paths
+per channel per five-minute window; rows with `last_seen_at` older than the retention setting
+(default 90 days) deleted. The row holds path, hits, first seen, last seen and the dismiss/resolve
+markers — no personal data column exists.
 
 ## 5. `url_redirect_test_runs` / `url_redirect_test_results`
 

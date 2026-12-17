@@ -40,6 +40,7 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 ```
 
 Response row (`urlRedirectRuleSchema`): the input fields plus `id`, `sourceDisplay`, `origin`,
+`publication` (`public` \| `resolve` — whether the storefront's public map carries the target or only the source, research R-20),
 `importId`, `hitCount`, `lastHitAt`, `version`, `createdAt`, `updatedAt`, `health`, and for entity
 targets `targetLabel` — the entity's name from its owner's admin read **only when the caller may see
 it** (product visibility rules; otherwise absent, the address is shown instead).
@@ -83,6 +84,7 @@ the permission inventory reads.
 | `URL_REDIRECT_SOURCE_INVALID` | 422 | empty, `/`, not a path, too long, `.`/`..` segments, invalid encoding |
 | `URL_REDIRECT_SOURCE_PROTECTED` | 422 | technical address or reserved storefront area (`details.segment`) |
 | `URL_REDIRECT_SOURCE_TAKEN` | 409 | same natural key exists (`details.ruleId`) |
+| `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED` | 422 | the source looks like a regular expression (research R-4; Ruling OQ-2); the sentence names `*` and `**` and percent-encoding for literal characters (`details.token`) |
 | `URL_REDIRECT_PATTERN_INVALID` | 422 | bad wildcard placement, > 8 wildcards, no leading literal |
 | `URL_REDIRECT_TARGET_INVALID` | 422 | malformed path/URL, `$n` beyond the pattern's captures, missing target for non-410 |
 | `URL_REDIRECT_TARGET_OFFSITE` | 422 | protocol-relative, backslash, non-https, host not allowed (`details.host`) |
@@ -93,7 +95,8 @@ the permission inventory reads.
 | `URL_REDIRECT_LIMIT_REACHED` | 422 | `details.limit` (`rules` 100 000 \| `patterns` 1 000) |
 | `URL_REDIRECT_LANGUAGE_NOT_SERVED` | 422 | language not offered by the channel |
 | `URL_REDIRECT_VERSION_CONFLICT` | 409 | `expectedVersion` stale |
-| `URL_REDIRECT_TEST_HOST_NOT_ALLOWED` | 422 | tester base URL host not allowed or resolves to a private address |
+| `URL_REDIRECT_TEST_HOST_NOT_ALLOWED` | 422 | tester base URL host not on `url_redirects.tester_allowed_hosts`, or resolves to a private address while not listed |
+| `URL_REDIRECT_TEST_LIMIT_REACHED` | 429 | a live run is already running for this administrator, two are running on the instance, or the list exceeds 10 000 addresses (`details.limit`) |
 | `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` | 409 | already reverted or pre-state purged |
 
 Warnings (in `validate` and dry runs, never refusals): `OVERRIDES_ENTITY_REDIRECT`,

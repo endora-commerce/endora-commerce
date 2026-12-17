@@ -3,8 +3,12 @@
 **Branch**: `feat/213-url-redirects` | **Date**: 2026-12-17 | **Spec**: [spec.md](./spec.md)
 **Input**: `specs/213-url-redirects/spec.md`; issue #2666 (owner approval to build, 2026-12-17).
 **Measured against**: `origin/master` `d7693f88`. Every file cited was read at that commit.
-**Owner questions** (spec.md § *Questions for the owner*, OQ-1 – OQ-6): open; this plan proceeds on
-each recommendation, and names the tasks a different answer would change.
+**Rulings** (spec.md § *Rulings*, 2026-12-17, ruled by the migration session under the
+decisions-via-architect rule; owner informed, may override): OQ-1 – OQ-5 as recommended, with
+additions (independent switches stated in both module pages; regex-looking sources refused per row;
+"no rules ⇒ exactly as before"; least-recently-hit eviction resistant to floods; tester allow-list
+only, every hop re-checked, per-run and per-second limits). OQ-6 accepted with a redesign —
+source-only **resolve entries** for targets only some buyers may see (research R-20).
 
 ## Summary
 
@@ -61,7 +65,8 @@ exact + 1 000 pattern/prefix rules (SC-001); rule change in force ≤ 60 s (SC-0
 rules ≤ 10 s; dry run of 50 000 rows ≤ 60 s (SC-003); map 304 check is one Redis-free in-process
 lookup on the API.
 **Constraints**: no backend call per visitor request; off ⇒ byte-identical storefront answers
-(SC-007); no open redirect (R-6); no hidden-entity disclosure (FR-022); no personal data in the
+(SC-007), also with the module on and no rules (Ruling OQ-3); no open redirect (R-6); no hidden-entity
+address in any public payload (FR-022, R-20); no enumeration oracle in the resolve endpoint (FR-022b); no personal data in the
 404 log (R-10).
 **Scale/Scope**: ≤ 100 000 rules per channel; ≤ 1 000 pattern/prefix rules per channel; ≤ 20 000
 not-found paths per channel; ≤ 10 000 rows per tester run. Estimated ~40 backend files, ~15 admin
@@ -82,7 +87,7 @@ Complexity Tracking.*
 | VII SEO / performance | Pass | One-hop permanent redirects for every variant (R-5); 410 with `noindex`; redirected addresses removed from both sitemaps (R-11); storefront latency budget SC-001 measured by a bench before merge. The middleware gains no backend round trip (the map read joins the existing parallel reads and is normally a cache hit). |
 | IX UI reuse | Pass | Rule list on the admin-kit data table and saved views; forms with kit fields; entity target picker through the existing admin pickers / admin global search; no new primitive. Designer review of the rule form (warnings while typing) and the tester report. |
 | X Queues | Pass | `url_redirects.compile` (de-duplicated per channel), `url_redirects.test_run`, `url_redirects.maintenance` (telemetry persistence every 5 min, daily purge) are BullMQ workers through `ctx.worker`; producers only enqueue. |
-| XI Tenancy (NN) | Pass | All tables platform-global (`@GlobalEntity`), classified; rules are channel configuration matched before any session exists (R-14). Workers under `enterSystemScope(reason)`. No "no-organization" path is introduced — no tenant-scoped data is touched. |
+| XI Tenancy (NN) | Pass — the resolve endpoint (R-20) runs in the visitor's ordinary storefront context, so audience rules apply through the owners' own reachability checks; | All tables platform-global (`@GlobalEntity`), classified; rules are channel configuration matched before any session exists (R-14). Workers under `enterSystemScope(reason)`. No "no-organization" path is introduced — no tenant-scoped data is touched. |
 | XII Channel scoping (NN) | Pass | Every rule carries its channel (or all); the map endpoint resolves the request channel and fails closed to an empty map; entity availability is decided by owners through the membership accessor. Cross-channel tests: a rule of channel A never in B's map; unresolved channel ⇒ empty. |
 | XIII Command Bus (NN) | Pass, one stated exception | Every rule, import, undo, automatic record/purge, dismissal and test run is a Command (R-15). Exception: hit counters and not-found aggregates are telemetry written by the maintenance worker without a Command — recorded in the audit-coverage ledger with its reason. |
 | XIV Entity-agnostic | Pass | Entity targets and automatic moves are entity-type agnostic (registry + generic event). |
@@ -101,14 +106,16 @@ latency target is protected by SC-001's bench, which gates the storefront phase.
 | R-2 | Where matching happens | Storefront middleware, from a backend-compiled per-channel map with ETag + 15 s conditional refresh; O(1) exact; no backend call per request. |
 | R-3 | Product/blog redirects | Not migrated (key reservation, per-request audience, `seo` gate); listed and exported read-only. |
 | R-4 | Patterns | `exact`, `prefix`, segment `pattern` (`*`, trailing `**`); ≤ 8 wildcards, ≤ 1 000 per channel; no regex; exact > pattern > prefix. |
+| R-4a | Regex-looking sources | Refused with `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`, in the form and per import row (Ruling OQ-2). |
 | R-5 | Normalisation | One function: decode/re-encode, collapse slashes, drop trailing slash, case-insensitive by default; query ignore (tracking kept) / pass / match (subset). |
 | R-6 | Open redirect | Path targets cannot become `//` or `/\`; absolute targets `https` only, host = a channel storefront host or the allow-list; storefront re-validates every `Location`. |
 | R-7 | Off-state | As never installed; existing product/blog redirects unchanged (they follow `seo`). |
 | R-8 | Automatic redirects | Generic `storefront_address.moved.v1` from `catalog`/`cms` Commands → "only when not found" 308 entity rules; open to landing pages. |
-| R-9 | Tester | Simulate (matcher, no network) and live (worker, allow-listed hosts, SSRF guard, ≤ 10 hops). |
-| R-10 | 404 log | Storefront aggregation → Redis → Postgres every 5 min; path only; reserved areas excluded; ≤ 20 000 per channel; 90-day retention; promote to rule. |
+| R-9 | Tester | Simulate (matcher, no network) and live (worker; hosts only from the `settings:write` allow-list; every hop re-checked at connection time; ≤ 10 hops; per run ≤ 10 000 addresses / 50 000 requests, one live run per admin and two per instance; ≤ 5 req/s per host). |
+| R-10 | 404 log | Storefront aggregation → Redis → Postgres every 5 min; path, hits, first/last seen only; reserved areas excluded; ≤ 20 000 per channel with least-recently-hit eviction (single-hit first) and ≤ 2 000 new paths per window; 90-day retention; promote to rule. |
 | R-11 | Sitemaps | Both sitemaps filter with the same matcher over the compiled map; `seo` marks stale on rule and map changes. |
 | R-12 – R-19 | Chains/loops, statuses, tenancy, Command Bus, CSV, admin surfaces, matcher location, address sources | See research.md. |
+| R-20 | Hidden targets, closed channels (Ruling OQ-6) | A target anonymous visitors may not see is published as a source-only resolve entry; a hit asks `POST …/resolve` with the visitor's session (rule id from the public map only, one `none` answer for hidden/missing/unknown, rate-limited, `private, no-store`). A closed channel's map is served with resolve entries only; anonymous visitors go to sign-in and come back to the old address. Resolve sources are excluded from sitemaps. |
 
 ## Project Structure
 
@@ -177,6 +184,10 @@ committed in the same merge request that adds the package.
 
 ## Phases (for `/speckit.tasks`)
 
+`tasks.md` is authoritative for the task order and the split into pull requests (PR-1 – PR-9);
+the list below is the design-time outline it was generated from. The resolve endpoint and resolve
+entries (R-20) belong to the compiler phase; their middleware half to the storefront phase.
+
 Each phase opens with failing tests and ends with typecheck, lint, the targeted tests and, from
 Phase 2 on, `pnpm --filter '!backend' run test` for the touched packages.
 
@@ -235,7 +246,8 @@ Phases 1–5 are the MVP (Stories 1, 3, 8); 6–7 complete Story 2; 8–10 are S
 | Deviation | Why needed | Simpler alternative rejected because |
 | --- | --- | --- |
 | Telemetry writes (rule hit counts, not-found aggregates) outside the Command Bus | Operational counters flushed every five minutes; auditing them would add an audit row per flush per channel recording no operator decision | Running them as Commands floods the audit log; not counting at all loses the cleanup and 404 features the issue asks for |
-| A public, unauthenticated map endpoint and telemetry endpoint | The storefront has no server credential towards the backend; the middleware must read the map for anonymous visitors | A storefront-to-backend secret is new deployment infrastructure for every instance; the data is what any visitor can observe by requesting URLs (OQ-6), and hidden-entity targets are never compiled |
+| A public, unauthenticated map endpoint and telemetry endpoint (Ruling OQ-6) | The storefront has no server credential towards the backend; the middleware must read the map for anonymous visitors | A storefront-to-backend secret is new deployment infrastructure for every instance; the public map holds only what any visitor can observe by requesting URLs, and restricted targets are source-only resolve entries (R-20) |
+| A per-request backend call for resolve entries (R-20) | A redirect to a target only some buyers may see depends on the visitor and cannot be in a public map | Dropping such rules breaks B2B migrations; per-audience maps multiply compile cost and memory; the call happens only on a hit of such an entry, with a session, as the product page already does for its own former keys |
 | A matcher function shipped in `@endora-commerce/contracts` (code, not only schemas) | One function must give the same answer in the middleware, both sitemaps, the dry run and the tester | Separate implementations would drift; contracts already publishes pure helpers the storefront imports by subpath (`accept-language`, `seo`) |
 
 No new runtime dependency.
@@ -246,7 +258,7 @@ Build in phase order; Phases 1–5 first as one merge request series (MVP), each
 Before Phase 4 merges, the SC-001 bench result goes into the merge request description. Read
 `specs/conventions/module-composition.md`, `module-activation.md`, `module-migrations.md`,
 `module-admin-surfaces.md`, `audit-state.md`, `module-i18n.md` and `module-documentation.md` before
-the phases that touch them. Owner questions OQ-1 – OQ-6 are open; a ruling different from the
-recommendation affects: OQ-1 → Phase 2 manifest edge + Phase 4 off-state; OQ-2 → Phase 1 matcher;
-OQ-3 → Phase 2 manifest default + upgrade note; OQ-4 → Phase 9 constants; OQ-5 → Phase 10 guard;
-OQ-6 → Phase 3/4 (a storefront credential would be a separate feature).
+the phases that touch them. The rulings OQ-1 – OQ-6 are settled (owner may still override); tasks.md
+keeps `(ruling OQ-n)` beside each task that implements one, so an override finds its tasks. The
+resolve design (R-20) touches PR-1 (contracts, matcher), PR-2 (compiler, sources, resolve endpoint),
+PR-3 (middleware) and PR-4 (sitemaps).

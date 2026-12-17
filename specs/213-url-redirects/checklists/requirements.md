@@ -33,5 +33,5 @@
 
 - The spec names HTTP statuses (301/302/307/308/410/404) and URL shapes because they are the
   user-visible behaviour of a redirect feature, not implementation choices.
-- Six owner questions (OQ-1 – OQ-6) are recorded in the spec with recommendations instead of
-  `[NEEDS CLARIFICATION]` markers; the plan proceeds on the recommendations.
+- Six questions (OQ-1 – OQ-6) were ruled on 2026-12-17 (spec.md § *Rulings*); no
+  `[NEEDS CLARIFICATION]` marker remains.

@@ -68,10 +68,17 @@ expected final address, and a "gone" answer for the gone rule.
 6. **Given** a rule is saved, **When** at most one minute has passed, **Then** every storefront
    process of that channel applies it; a deleted or disabled rule stops applying within the same
    bound.
-7. **Given** a rule whose target is a product not available to anonymous visitors on the channel
-   (out of the channel, unpublished, archived, outside its window or restricted to an audience),
-   **When** its source is requested, **Then** the answer is the storefront's ordinary "not found"
-   — never a redirect that discloses the hidden product's address.
+7. **Given** a rule whose target is a product that does not exist on the channel (out of the
+   channel, unpublished, archived, outside its window), **When** its source is requested, **Then**
+   the answer is the storefront's ordinary "not found".
+8. **Given** a rule whose target is a product restricted to an audience (not visible to anonymous
+   visitors), **When** a signed-in buyer who may see the product requests the source, **Then** they
+   get the redirect to the product; **when** an anonymous visitor or a buyer who may not see it
+   requests it, **then** the answer is the same as for a source with no rule — and nothing the
+   storefront downloads publicly reveals the product's address (Ruling OQ-6).
+9. **Given** a sales channel closed to anonymous visitors, **When** an anonymous visitor requests a
+   rule's source, **Then** they are sent to the sign-in page and, after signing in, back to the old
+   address, which then redirects them to its target — so a B2B migration keeps working.
 
 ---
 
@@ -238,14 +245,15 @@ a storefront the platform knows, and download the report.
 
 **Acceptance Scenarios**:
 
-1. **Given** a list of addresses and a storefront address that is one of the channels' storefront
-   addresses or on the tester's allowed-hosts list, **When** the run completes, **Then** each row
+1. **Given** a list of addresses and a storefront address on the tester's allowed-hosts list, **When** the run completes, **Then** each row
    shows first status, final address, final status, hop count and pass/fail against the expected
    target.
 2. **Given** an address that loops, **When** it is tested, **Then** the row is reported as a loop
    after at most 10 hops.
 3. **Given** a storefront address on any other host, or one that resolves to a private network
-   address without being explicitly allowed, **When** a run is started, **Then** it is refused.
+   address without being explicitly allowed, **When** a run is started, **Then** it is refused; and
+   **given** an allowed address that redirects to a host off the list, **then** that hop is not
+   requested and the row ends as "left the allowed hosts".
 4. **Given** the operator only wants to check the rules, not a live storefront, **When** they
    choose **Simulate**, **Then** the list is evaluated against the rules as stored, without any
    network request, and the same report is produced.
@@ -290,8 +298,11 @@ a storefront the platform knows, and download the report.
 - **The storefront cannot reach the backend at start-up**: it serves no redirects until its first
   successful read (bounded wait of two seconds once), then keeps serving the last known rules while
   the backend is unreachable.
-- **A closed store** (anonymous access off): a matched rule still answers in one hop; the sign-in
-  redirect is computed on the rule's target.
+- **A closed store** (anonymous access off): an anonymous visitor on a rule's source goes to the
+  sign-in page with the old address as the return address; after sign-in the rule applies
+  (Story 1 scenario 9). Nothing about the targets is in the channel's public data.
+- **A rule whose target is visible only to some buyers wins precedence and the visitor may not see
+  the target**: no other rule is tried; the address behaves as if it had no rule.
 - **A product's former key covered by a manual rule**: the manual rule wins (it is evaluated first);
   the rule list shows the override.
 - **An "always" rule over a live page**: the page is no longer reachable at that address; the rule
@@ -354,8 +365,10 @@ a storefront the platform knows, and download the report.
 **Safety**
 
 - **FR-013**: A source MUST be refused when it is empty, `/`, longer than 2 048 characters, not a
-  path, a technical storefront address or under an area the deployment reserves (Edge Cases), or
-  when it duplicates another rule's source at the same scope.
+  path, a technical storefront address or under an area the deployment reserves (Edge Cases), when
+  it duplicates another rule's source at the same scope, or when it looks like a regular expression
+  (for example `^`, `.*`, `\d`, `(…|…)`, `[a-z]`, `{2}`) — refused with a message saying regular
+  expressions are not supported and naming the wildcards to use instead (Ruling OQ-2).
 - **FR-014**: A rule MUST be refused when it forms a **loop** with existing rules (following exact
   and prefix targets, and pattern targets after substitution where they are literal).
 - **FR-015**: A rule MUST be refused when it creates a **chain** (its target is another rule's
@@ -375,8 +388,17 @@ a storefront the platform knows, and download the report.
   configured storefront addresses or appears on the operator's allowed-hosts list.
 - **FR-021**: The storefront MUST re-check every target at match time against FR-019 and the
   allowed hosts it was given, and MUST NOT redirect when the check fails.
-- **FR-022**: An entity target that is not available to anonymous visitors on the channel MUST NOT
-  be redirected to (Story 1 scenario 7).
+- **FR-022**: The address of an entity that anonymous visitors may not see MUST NOT appear in
+  anything the storefront downloads without a session. Such a rule MUST still redirect a visitor
+  who may see the entity, decided per request with that visitor's own session; to everyone else the
+  source MUST behave as if it had no rule (Story 1 scenarios 7–8, Ruling OQ-6).
+- **FR-022a**: On a channel closed to anonymous visitors, the channel's public redirect data MUST
+  hold no target at all; an anonymous visitor on a rule's source MUST be sent to sign-in with the old
+  address as the return address (Story 1 scenario 9).
+- **FR-022b**: Asking the backend for a visitor's redirect MUST be possible only for a rule the
+  channel's public data already lists, MUST answer the same way for a hidden target, a missing
+  target and an unknown rule, and MUST be rate-limited — it must not let anyone discover addresses
+  the public data does not already show.
 
 **Automatic redirects**
 
@@ -404,8 +426,9 @@ a storefront the platform knows, and download the report.
   filtered rules) and import (create, update by natural key, delete) of a CSV file of at most
   100 000 rows.
 - **FR-029**: An import MUST support a dry run reporting per row: created, updated, unchanged,
-  deleted, refused (with reason: invalid source, protected source, invalid target, off-site
-  target, unknown target, duplicate in file, loop, chain, limit) and warnings (shadows a live
+  deleted, refused (with reason: invalid source, protected source, regular expression not
+  supported, invalid target, off-site target, unknown target, duplicate in file, loop, chain,
+  limit) and warnings (shadows a live
   page, overrides a product or blog redirect, target unavailable on the channel).
 - **FR-030**: Entity targets in a file MUST be addressable by the entity's id or a business key:
   product SKU, category path of slugs, CMS page slug, blog entry slug.
@@ -417,10 +440,13 @@ a storefront the platform knows, and download the report.
 - **FR-032**: The storefront MUST report, per channel, addresses that answered "not found"
   (path only, normalised, no query string), excluding areas the deployment reserves and technical
   addresses; the backend MUST aggregate them into hit count, first seen and last seen per address.
-- **FR-033**: The log MUST be bounded (at most 20 000 addresses per channel, the least recently
-  and least often seen dropped first) and expire entries not seen for the retention period
-  (setting, default 90 days); it MUST store no IP address, user agent, cookie, referrer or
-  customer identity.
+- **FR-033**: The log MUST be bounded at 20 000 addresses per channel and keep, per address, only
+  the path, hit count, first seen and last seen. At the bound the least recently hit addresses are
+  evicted, addresses seen only once going first, so a flood of one-off junk addresses cannot push out
+  addresses that keep being requested; the number of new addresses accepted per channel per
+  five-minute window is capped too. Entries not seen for the retention period (setting, default 90
+  days) expire. It MUST store no IP address, user agent, cookie, referrer or customer identity
+  (Ruling OQ-4).
 - **FR-034**: The operator MUST be able to dismiss an entry and to create a rule from it; creating
   the rule MUST resolve the entry.
 - **FR-035**: Every rule MUST show its hit count and last hit, counted by the storefront; counts are
@@ -431,10 +457,13 @@ a storefront the platform knows, and download the report.
 - **FR-036**: The operator MUST be able to run a list of up to 10 000 addresses (pasted or a CSV
   with optional expected targets) either **simulated** against the stored rules or **live** against
   a storefront address, and download the per-row report described in User Story 7.
-- **FR-037**: A live run MUST only call hosts that are a channel's storefront address or on the
-  tester's allowed-hosts list, MUST refuse hosts resolving to private or loopback addresses unless
-  that host is explicitly listed, MUST follow at most 10 hops, MUST be rate-limited, and MAY send
-  HTTP basic credentials stored as a secret setting.
+- **FR-037**: A live run MUST only call hosts on the tester's allowed-hosts setting, which only an
+  administrator with `settings:write` can change; MUST re-check every request, each redirect hop
+  included, against that list and refuse a host resolving to a private or loopback address unless it
+  is listed; MUST follow at most 10 hops; MUST respect a per-run limit (10 000 addresses, 50 000
+  requests, one live run at a time per administrator, two per instance) and a per-second limit
+  (5 requests per second per host across all runs); and MAY send HTTP basic credentials stored as a
+  secret setting (Ruling OQ-5).
 
 **Sitemaps**
 
@@ -492,7 +521,8 @@ a storefront the platform knows, and download the report.
   permanent redirect to the new address within 60 seconds.
 - **SC-007**: With the module off, the storefront's answers to a fixed list of 200 addresses
   (rule sources, live pages, product former keys, unknown paths) are byte-identical in status and
-  `Location` to an instance where the module was never installed.
+  `Location` to an instance where the module was never installed — and so are they with the module
+  **on and no rule defined** (Ruling OQ-3).
 - **SC-008**: An operator can turn a "not found" entry into a working redirect in under 30 seconds
   from the log.
 
@@ -505,7 +535,8 @@ a storefront the platform knows, and download the report.
 - Hit counts and not-found counts are operational telemetry, not business records: approximate,
   unaudited, and lost on a storefront crash between flushes (at most one minute of counts).
 - Rule sources are compared after normalisation; the original spelling is kept for display.
-- Rules apply to anonymous and signed-in visitors alike; there is no per-organisation redirect.
+- Rules apply to anonymous and signed-in visitors alike, except that a rule whose target only some
+  buyers may see redirects only those buyers (FR-022); there is no per-organisation rule.
 - The tester's live mode is for the operator's own storefronts (production or staging); it is not a
   general crawler.
 
@@ -520,31 +551,29 @@ a storefront the platform knows, and download the report.
   `new-shop.example` is DNS/CDN configuration — a channel can only redirect requests that reach it).
 - Removing redirected addresses from `llms.txt` (follow-up; noted in research R-11).
 
-## Questions for the owner
+## Rulings
 
-Each question has the architect's recommendation; the design proceeds on the recommendation until
-the owner rules otherwise.
+Ruled on 2026-12-17 by the migration session under the decisions-via-architect rule; the owner was
+informed and may override. Each was an open question of the first draft of this spec; the ids are
+kept for traceability (`OQ-n` in research.md, plan.md and tasks.md).
 
-- **OQ-1 — Does switching `seo` off also stop the new rules?** Product and blog former-key
-  redirects are served only while `seo` is on (spec 163 Q-C). *Recommendation*: **no** — the new
-  module is its own switch; a migration map is business continuity, not SEO garnish, and coupling
-  would make `seo`'s switch silently withdraw a merchant's whole migration. Product and blog
-  redirects keep their `seo` dependency unchanged.
-- **OQ-2 — Pattern language.** *Recommendation*: segment wildcards (`*`, trailing `**`) and prefix
-  rules only, no regular expressions in this feature. Regular expressions would need a linear-time
-  engine (a new native dependency) to be safe against catastrophic backtracking, and every
-  migration family in the issue's examples is expressible without them.
-- **OQ-3 — Default activation.** *Recommendation*: **on** for new and upgraded instances. With no
-  rules it changes nothing for visitors except that category and CMS address changes start leaving
-  redirects behind and "not found" addresses start being logged (path only).
-- **OQ-4 — Not-found log retention and bound.** *Recommendation*: 90 days (setting), at most 20 000
-  addresses per channel, no query strings, no visitor data.
-- **OQ-5 — Tester against hosts on a private network** (a staging storefront behind a VPN).
-  *Recommendation*: allowed only for hosts explicitly listed in the tester's allowed-hosts setting
-  (which needs `settings:write`); every other host resolving to a private or loopback address is
-  refused.
-- **OQ-6 — Is the published rule map acceptable as a public document?** The storefront reads the
-  channel's rules anonymously (there is no storefront-server credential), so anyone can download a
-  channel's redirect sources and targets, as anyone can read its sitemap. *Recommendation*: accept
-  and document it; hidden-entity targets are never compiled into the map (FR-022), and redirects are
-  not a place for secret addresses.
+- **OQ-1 — `seo` and URL redirects are independent switches.** Switching `seo` off does not stop
+  the rules of this module; switching this module off does not stop the product and blog former-key
+  redirects, which keep their `seo` dependency. Both modules' documentation pages say so.
+- **OQ-2 — No regular expressions.** Prefix and segment wildcards (`*`, trailing `**`) only; no
+  regular-expression engine and no new dependency. A source that looks like a regular expression is
+  refused with a clear message, in the form and per row in an import (FR-013).
+- **OQ-3 — On by default**, for new and upgraded instances. An instance with no rules answers every
+  storefront request exactly as before; the upgrade note says so, and says that category and CMS
+  address changes start leaving automatic redirects and that "not found" paths start being logged.
+- **OQ-4 — Not-found log**: 90 days, 20 000 paths per channel, path only, with hit count, first
+  seen and last seen. At the bound, least-recently-hit paths are evicted (one-off paths first), so a
+  junk flood cannot push out real ones (FR-033).
+- **OQ-5 — Tester hosts**: an allow-list setting that only `settings:write` can change; every hop,
+  redirects included, is re-checked against it; per-run and per-second request limits (FR-037).
+- **OQ-6 — The public per-channel map is accepted, redesigned**: a rule whose target anonymous
+  visitors may not see is published as its source only, marked "resolve", with no target; on a hit
+  the storefront asks the backend with the visitor's own session, as the product page resolves a key
+  today. The public data never reveals a hidden entity's address, and signed-in buyers who may see
+  it still get the redirect (FR-022, FR-022b). A channel closed to anonymous visitors still serves
+  its map, but every entry in it is source-only, so B2B migrations keep working (FR-022a).

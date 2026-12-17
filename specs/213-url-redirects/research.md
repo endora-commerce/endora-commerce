@@ -1,5 +1,8 @@
 # Research: URL redirects (feature 213)
 
+**Rulings**: OQ-1 – OQ-6 were ruled on 2026-12-17 (spec.md § *Rulings*). Where a decision below
+cites an `OQ-n`, it now follows that ruling; R-20 is the redesign the OQ-6 ruling asked for.
+
 **Measured against**: `origin/master` `d7693f88` (2026-12-17). Every file cited below was read at
 that commit. Decisions are numbered R-n; R-1 to R-11 answer the eleven scoping questions of the
 task in order, R-12 onwards the cross-cutting ones.
@@ -65,8 +68,9 @@ so the middleware bundle stays small — the same reason `crawler-policy.ts` res
 - **Backend side**: a BullMQ worker (`url_redirects.compile`, job id per channel, de-duplicated,
   2 s delay to coalesce bursts) reads the channel's rules plus all-channels rules, resolves every
   entity target to its current address per language through the address-source registry (R-19),
-  drops rules whose target is unavailable to anonymous visitors (FR-022) or whose "only when not
-  found" source is currently live (FR-008, R-8), detects exact-target chains/loops left by races
+  drops rules whose entity target does not exist on the channel or whose "only when not found"
+  source is currently live (FR-008, R-8), publishes rules whose target anonymous visitors may not
+  see as **source-only resolve entries** (R-20, FR-022), detects exact-target chains/loops left by races
   (R-12), and writes the result to Redis (`url_redirects:map:<channelId>` = `{ revision, json }`)
   and a summary row to `url_redirect_channel_states` (revision, counts, warnings, compiled_at). It
   then publishes `b2b:url_redirects:map-changed` (the `custom_fields` pattern) so every API process
@@ -204,10 +208,19 @@ Determinism and linear cost matter more than expressiveness at the edge.
   catastrophic backtracking would stall the middleware for every visitor.
 - *Regex through RE2 (`re2` native binding or `re2-wasm`)*: a new runtime dependency (Principle IV),
   a native/wasm module in the middleware runtime, for expressiveness nobody has asked for with an
-  example. Recorded as OQ-2 for the owner.
+  example. **Ruled (OQ-2)**: no regex, no RE2.
 - *A "safe regex" validator (star-height check)*: heuristics miss super-linear cases; the risk is
   per request at the edge, so "probably safe" is not enough.
 - *Unlimited pattern count*: a channel with 50 000 patterns would make every request a linear scan.
+
+**Regex-looking sources are refused, not guessed at** (Ruling OQ-2). A migration file exported from
+an nginx or `.htaccess` map often carries regular expressions. Silently treating `^/shop/(.*)\.html$`
+as a literal path would create a rule that never matches. So the validator (form and import alike)
+refuses a source containing any of: a leading `^`, a trailing unescaped `$`, `.*`, `.+`, `\d`, `\w`,
+`\s`, `\.`, `(?`, a group with `|`, a bracket class `[…]`, or a quantifier `{n}` / `{n,m}`, with
+`URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`. The message, per import row too, says regular expressions
+are not supported and names `*` and `**`. A literal character from that set in a real address is
+entered percent-encoded (`%28`, `%5B`, …), which normalisation then matches as the same address.
 
 ## R-5 — Normalisation: case, slashes, encoding, query string
 
@@ -258,7 +271,8 @@ dropped.
   channels), or (b) on `url_redirects.allowed_external_hosts` (exact host names, no wildcards,
   edited by `settings:write`). `http://`, user-info (`user@host`), ports other than 443, IP literals
   and IDN homograph spellings are refused (host compared after IDNA `toASCII`).
-- The compiled map carries the allowed host set; the **storefront re-validates** every target it is
+- The compiled map carries the allowed host set (empty on a closed channel, R-20, where a resolve
+  answer carries the hosts its one target needs); the **storefront re-validates** every target it is
   about to send in `Location` (FR-021) — the same defence-in-depth the product page applies
   (`isProductPagePath`, `resolution.ts:79`). A failing target is not redirected and the rule is
   flagged in the next compile's warnings.
@@ -304,7 +318,7 @@ observable within a bounded time, the same bound as a rule change.
 **Alternatives rejected**:
 - *Keep serving the last map while off*: an operator switching the module off to stop a bad import
   would see no effect.
-- *Make `url_redirects` depend on `seo`* (one gate for all redirects): see OQ-1; recorded for the
+- *Make `url_redirects` depend on `seo`* (one gate for all redirects): rejected by Ruling OQ-1; both modules' pages state that the switches are independent. Originally recorded for the
   owner, not adopted.
 - *Back-fill automatic rules for moves made while off* (replay): would need `catalog`/`cms` to keep
   address history for a module that might never be on — the "as if never installed" rule says no.
@@ -363,14 +377,19 @@ with reservation (key re-use) and pointer-to-entity (chains).
 - **Live** (BullMQ worker `url_redirects.test_run`, ≤ 10 000 rows): `GET` each URL with
   `redirect: 'manual'`, follow `Location` up to 10 hops, record first status, each hop, final URL and
   status, loop detection (repeated URL), timing; compare with the optional expected target
-  (normalised). Concurrency 4 per run, ≥ 100 ms between requests to one host, 10 s timeout per
+  (normalised). Limits (Ruling OQ-5): per run ≤ 10 000 addresses and ≤ 50 000 requests in total,
+  concurrency 4; one live run at a time per administrator and two per instance; per second ≤ 5
+  requests per host across all runs (a Redis token bucket keyed by host); 10 s timeout per
   request, `User-Agent: EndoraRedirectTester/1`, optional HTTP basic credentials from the secret
   setting `url_redirects.tester_basic_auth`.
-- **SSRF guard**: the base URL's host must be a channel's storefront host or on
-  `url_redirects.tester_allowed_hosts`; every hop is re-checked against the same set (a redirect off
-  the set ends the row with outcome `left_allowed_hosts`, not a fetch); DNS is resolved once per host
-  and private/loopback/link-local addresses are refused unless the host is on the explicit list
-  (OQ-5).
+- **SSRF guard** (Ruling OQ-5): the base URL's host must be on `url_redirects.tester_allowed_hosts`,
+  a setting only `settings:write` can change (channel storefront hosts are **not** implicitly
+  allowed — the operator lists them once). **Every** request is checked before it is made, each
+  redirect hop included: the hop's host must be on the list (otherwise the row ends with
+  `left_allowed_hosts` and the hop is not fetched), and its resolved addresses are checked at
+  connection time (the check runs in the socket's `lookup`, so a DNS answer that changes between
+  check and connect cannot slip a private address through). Private, loopback, link-local and
+  unique-local addresses are refused unless the host is on the list.
 - Results in `url_redirect_test_results`, downloadable as CSV; runs expire after 14 days (maintenance
   job).
 
@@ -403,9 +422,17 @@ the issue. Running live tests from the backend avoids browser CORS and keeps cre
   hash for first/last seen) — O(1) per path, no Postgres write per report.
 - **Persistence**: the maintenance worker every 5 minutes moves Redis aggregates into
   `url_redirect_not_found_paths` (upsert: hits += n, last_seen = max) and rule hits into
-  `url_redirect_rules.hit_count / last_hit_at` (a plain counter update, R-15); then trims to 20 000
-  rows per channel (lowest hits, then oldest last-seen first) and deletes rows unseen for the
-  retention period (`url_redirects.not_found_retention_days`, default 90).
+  `url_redirect_rules.hit_count / last_hit_at` (a plain counter update, R-15); then deletes rows
+  unseen for the retention period (`url_redirects.not_found_retention_days`, default 90) and trims
+  to 20 000 rows per channel.
+- **Eviction at the bound** (Ruling OQ-4), a pure function `selectEvictions(rows, cap)` so it is
+  unit-tested without a database: evict **least recently hit first**, and among them entries hit
+  only once go before entries hit more than once. A flood of one-off junk paths therefore evicts
+  older junk, then itself, but never a path that keeps being requested. Two more guards bound
+  churn: at most 2 000 **new** paths per channel are accepted per five-minute persistence window
+  (the rest are counted as dropped and shown as a number on the log screen), and the storefront
+  aggregator holds at most 1 000 distinct paths per flush. Each row keeps only path, hits,
+  first seen and last seen (and dismiss/resolve markers).
 - **Aggregation key**: normalised path (R-5) per channel; no language split (the prefix is part of
   the path).
 - **Privacy**: no IP, user agent, cookie, referrer or customer id is stored anywhere (the IP is used
@@ -447,7 +474,10 @@ ingest endpoint grants nothing more than browsing does (counts are advisory, doc
   same matcher before returning entries; with no map it filters nothing.
 - Because "only when not found" rules whose source is live are dropped at compile (R-2), the only
   rules that can hit a sitemap URL are "always" rules (and rules whose target is a live page are by
-  definition not sitemap URLs). The filter does not need to know which kind matched.
+  definition not sitemap URLs). The filter does not need to know which kind matched — and a
+  **resolve entry** (R-20) counts as a match: its source is a redirect source for somebody, so it
+  is excluded from both sitemaps too (the matcher answers `{ kind: 'resolve' }`, which the filter
+  treats like any other decision).
 - Test fixture (SC-005): an "always" rule over a live address of each entity type, a pattern and a
   prefix rule covering live addresses, asserted absent from both sitemaps; deleting the rules
   restores them.
@@ -507,7 +537,10 @@ scoping (XII): each rule carries `sales_channel_id` (or null = all channels), th
 resolves the request channel through the kernel's resolver and fails closed (unresolved ⇒ empty map,
 never all channels' rules); entity-target availability is decided by each owner's source using the
 sanctioned membership accessor (`SalesChannelMembershipPort`), never by `url_redirects` reading a
-bridge table. Workers run under `enterSystemScope(reason)`. Audit state may carry full values (the
+bridge table. Workers run under `enterSystemScope(reason)`. The one request-scoped read is R-20's
+resolve endpoint: it runs in the visitor's ordinary storefront context (customer session,
+organisation, channel), and the owner's `visibleAddress` applies the owner's own audience rules there.
+So a buyer is redirected only to what their organisation may open. Audit state may carry full values (the
 records are platform-global, `specs/conventions/audit-state.md`).
 
 **Alternatives rejected**: *organisation-scoped rules* (a B2B customer's private catalogue
@@ -602,8 +635,14 @@ registry like `adminSearchProviderRegistry`. A source registers per entity type:
 interface UrlAddressSource {
   readonly entityType: string;            // 'product' | 'category' | 'cms_page' | 'blog_post' | 'blog_category' | …
   readonly changeEvents: readonly string[]; // events after which the map of a channel must recompile
-  /** Current public addresses (logical path per language) of entities available to anonymous visitors on the channel. */
-  currentAddresses(channelId: string, ids: readonly string[]): Promise<Map<string, Map<string, string>>>;
+  /**
+   * For compiling: per id, its addresses (logical path per language) when anonymous visitors may see
+   * it on the channel, `restricted` when it exists there but only some buyers may see it; an id that
+   * does not exist on the channel is absent.
+   */
+  compileAddresses(channelId: string, ids: readonly string[]): Promise<Map<string, { kind: 'public'; paths: Map<string, string> } | { kind: 'restricted' }>>;
+  /** For R-20's resolve: the entity's address in `languageCode` if **this request's visitor** may see it, else null. Runs in the storefront request scope. */
+  visibleAddress(request: StorefrontVisitorContext, id: string, languageCode: string): Promise<string | null>;
   /** Which of these (language, logical path) pairs are a live address on the channel, or a former key kept by the owner. */
   classifyPaths(channelId: string, items: readonly { languageCode: string; logicalPath: string }[]): Promise<Map<string, AddressClass>>;
   /** Entity ids from business keys (SKU, slug path, slug) for the CSV. */
@@ -630,3 +669,75 @@ so each source is a thin adapter over existing services.
 `cmsPageReadPort` … directly* — one `degrades-without` edge and one code path per entity type in
 `url_redirects`, closed to new types without editing it; *storing target paths instead of entities*
 — reintroduces chains whenever an entity moves (the very defect products avoid).
+
+## R-20 — Targets only some buyers may see: source-only resolve entries (Ruling OQ-6)
+
+**Decision**: the per-channel map stays public, and it never holds an address an anonymous
+visitor may not see.
+
+1. **Compile.** A rule whose entity target the source reports `restricted` (exists on the channel,
+   not visible to anonymous visitors — an audience-restricted product, a page for signed-in buyers)
+   is published as a **resolve entry**: its source, match type, language, query handling and
+   precedence position, with `resolve: true`, no target, and no status. A rule whose target does not
+   exist on the channel is dropped, as before.
+2. **Closed channel** (anonymous access off). The endpoint **answers**. The alternative — refusing
+   the map — would leave a B2B migration with no redirects, because the middleware reads the map
+   before any session exists. Instead, **every** entry of a closed channel's map is a resolve entry,
+   including path, URL and 410 rules, and `allowedHosts` is empty. The public payload is then only
+   the list of old source paths, which were the old shop's public addresses anyway. This is the whole
+   payload for a closed channel.
+3. **Matching.** The matcher answers `{ kind: 'resolve', ruleId }` for a resolve entry, in the same
+   precedence as any rule. A resolve entry that wins decides the request: if the visitor may not see
+   the target, **no other rule is tried** and the request proceeds as if it had no rule. Falling back
+   to a lower rule would make what an anonymous visitor sees depend on the hidden target.
+4. **Middleware.**
+   - No session cookie on an open channel: the call is skipped and the request proceeds unchanged.
+     The answer could only be "none", and skipping saves the round trip.
+   - No session cookie on a closed channel: the visitor is sent to sign-in with the requested URL as
+     the return address. After sign-in the return lands on the old address, which now resolves.
+   - A session: one backend call, `POST /api/v1/storefront/url-redirects/resolve`, with a 1.5 s
+     timeout. On failure the request proceeds unchanged and nothing is cached.
+   - A redirect obtained this way carries `Cache-Control: private, no-store` and `Vary: Cookie`
+     whatever its status: it depends on the visitor.
+5. **Resolve endpoint** (`contracts/storefront-map.md` §7):
+   - **Caller.** It runs with the visitor's own session (the storefront transport forwards it, as for
+     every server call). The channel comes from the request scope. It has the platform's normal
+     channel access, not `open`, so an anonymous caller on a closed channel is refused before it
+     runs.
+   - **Request.** It takes `{ ruleId, revision, languageCode, search }` and **no path**. `ruleId`
+     must be a resolve entry of the channel's current (or immediately previous) compiled map, so it
+     can only ask about rules the public map already lists.
+   - **What it computes.** It loads the rule and asks the source's `visibleAddress` in the visitor's
+     context. For a closed channel's path, URL or 410 rule, it answers the rule's own target once the
+     visitor passes the channel access check. It then composes the query and validates the target.
+   - **Answer shape.** Always `200`: either `{ kind: 'redirect', status, location }`,
+     `{ kind: 'gone' }`, or `{ kind: 'none' }`. The `none` answer is the same for a hidden target, a
+     missing target, a rule that is not a resolve entry, an unknown rule and a stale revision. No
+     timing branch reads the entity for an unknown rule.
+   - **Limits.** Rate-limited per client IP and per session (60 per minute). The answer is
+     `Cache-Control: private, no-store`.
+6. **Oracle analysis.** The only input is a rule id taken from the public map. The only extra output
+   is the target, and only for a visitor who may open that target anyway — the same disclosure the
+   product page's own resolve makes. The public payload reveals that *some* rule exists for an old
+   path whose target is not public. It does not reveal what or where that target is. That is
+   accepted.
+7. **Sitemaps** exclude resolve-entry sources (R-11). **Hit counts** count only redirects actually
+   given. The **tester** in simulate mode reports `resolve (depends on the visitor)`. In live mode it
+   sees what an anonymous client sees, plus basic auth: the report notes that such rows need a
+   signed-in check.
+
+**Rationale**: it keeps the cheap public map, which is what makes middleware matching possible
+(R-2), and moves only the rare visitor-dependent decision to a per-request call that the product page
+already makes for its own former keys. FR-022's guarantee becomes structural: the compiler never
+writes a restricted address into the public payload.
+
+**Alternatives rejected**:
+- *Drop restricted targets* (the first draft): signed-in B2B buyers lose redirects to their own
+  catalogue, which breaks B2B migrations.
+- *Per-session maps*: a map per customer group or organisation multiplies compile and memory by the
+  number of audiences, and puts organisation-dependent data in a storefront cache.
+- *Refuse the map on closed channels*: no redirects at all for closed B2B stores.
+- *A resolve endpoint that takes a path*: it would be an oracle for which arbitrary paths have
+  hidden rules.
+- *Encrypting targets in the public map*: the key would have to be in the storefront, so it would be
+  obfuscation, not protection.

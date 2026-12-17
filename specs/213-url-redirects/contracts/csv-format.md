@@ -31,7 +31,8 @@ are skipped on import and counted as `skipped_read_only`.
 **Dry-run report** (`UrlRedirectImportReport`): `{ created, updated, unchanged, deleted, skipped,
 refused, rows: [{ line, outcome: 'created' | 'updated' | 'unchanged' | 'deleted' | 'refused' |
 'skipped_read_only', code?, details?, warnings?: string[] }] }` — refusal codes are the error codes
-of `admin-api.md` §5 plus `DUPLICATE_IN_FILE`; the rows list is truncated after 5 000 refusals and
+of `admin-api.md` §5 plus `DUPLICATE_IN_FILE` — a regex-looking source is refused per row with
+`URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED` and its sentence (Ruling OQ-2), never imported as a literal; the rows list is truncated after 5 000 refusals and
 warnings with a count, as the products report is. With `flattenChains`, flattened rows report
 `updated` with warning `CHAIN_FLATTENED` and the final target.
 

@@ -16,6 +16,11 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
 5. Add `/OLD-Page/` → path `/kontakt`. `curl -sI '…/old-page?utm_source=x&SID=1'` → `301`,
    `Location: /kontakt?utm_source=x`.
 6. Try target `//evil.example/x` → refused `URL_REDIRECT_TARGET_OFFSITE`.
+7. Add `/b2b-old` → a product restricted to one organisation's audience. `curl -s …/api/v1/storefront/url-redirects/map`
+   shows the source with `resolve: true` and **no** product address anywhere in the body. Anonymous
+   `curl -sI …/b2b-old` → the storefront's normal answer for that path; signed in as a buyer of that
+   organisation (browser) → redirected to the product (research R-20).
+8. Try source `^/shop/(.*)\.html$` → refused `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`.
 
 ## 2. Import with a dry run (User Story 2)
 

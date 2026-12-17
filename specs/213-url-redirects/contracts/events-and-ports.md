@@ -57,12 +57,14 @@ module off ⇒ `MODULE_DISABLED` (the centre withdraws the entity first, so the 
 
 ## 3. Registry owned by `url_redirects`: `urlAddressSourceRegistry`
 
-Interface `UrlAddressSource` in `packages/contracts/src/url-redirects.ts` (research R-19). The
+Interface `UrlAddressSource` in `packages/contracts/src/url-redirects.ts` (research R-19, with
+`compileAddresses` answering `public` addresses or `restricted`, and `visibleAddress` evaluated in
+the visitor's request context for the resolve endpoint, research R-20). The
 registry enumerates only sources whose contributing module is effectively present. Contributions:
 
 | Contributor | Entity types | Built over |
 | --- | --- | --- |
-| `catalog` | `product`, `category` | `ProductUrlKeyReadService.effectiveKeys`, product availability (anonymous audience, window, status, membership), category membership and slug; former keys from `product_url_redirects` |
+| `catalog` | `product`, `category` | `ProductUrlKeyReadService.effectiveKeys`, product availability (anonymous audience ⇒ `public`, other audiences ⇒ `restricted`, window, status, membership; `visibleAddress` through the product page's own reachability check, `UrlKeyResolutionService`'s `assertReachable`), category membership and slug; former keys from `product_url_redirects` |
 | `cms` | `cms_page` | `page-paths.ts` public paths, published + member of channel; slug lookup |
 | `blog` | `blog_post`, `blog_category` | blog key service, presence of the channel's blog routing; former keys from `blog_url_redirects` |
 
