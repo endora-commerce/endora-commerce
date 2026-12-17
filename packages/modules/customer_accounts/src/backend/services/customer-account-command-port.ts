@@ -20,7 +20,6 @@ import {
 } from '@endora-commerce/contracts';
 import type { BuyerSelfServiceGrant, Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { hashPassword } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { assertCallerSource, withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { makeAnonymizeCustomerAccountCommand } from '../commands/customer-account-anonymize.command.js';
@@ -215,20 +214,30 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
     // D-300.10 as amended — set by the storefront caller only, and checked here
     // before anything is hashed or built (189 D-296.15).
     const claim = this.#claim('registerStandalone', options.buyerSelfService);
-    const { password, ...rest } = input;
-    const passwordHash = await (this.deps.hash ?? hashPassword)(password);
-    const account = await this.#run(
+    const { email, password, firstName, lastName, preferredLanguage } = input;
+    // Issue #2023 — the account is the registration's child `customer_account.create`,
+    // prepared (and its password hashed) before any transaction opens. It is
+    // handed no grant and names no caller: it inherits the registration's
+    // claim, and only the registration's entry names the caller (#2250).
+    const account = await prepareCustomerAccountCreate(
+      { email, password, firstName, lastName, ...(preferredLanguage === undefined ? {} : { preferredLanguage }) },
+      {
+        // Created inside this call: nobody has enrolled a second factor against it.
+        toRecord: (row) => toCustomerAccountRecord(row, false),
+        personalMembership: () => this.deps.personalOrganizations,
+        ...(this.deps.hash ? { hash: this.deps.hash } : {}),
+      },
+    );
+    return this.#run(
       makeRegisterStandaloneCommand(
         { personalOrganizations: this.deps.personalOrganizations },
-        { ...rest, passwordHash },
+        { email, firstName, lastName, ...(preferredLanguage === undefined ? {} : { preferredLanguage }), account },
         // The claim is this module's grant (189 D-296.14); the entry names
         // the caller (issue #2250).
         claim ? { buyerSelfService: claim.grant, buyerSelfServiceCaller: claim.caller } : {},
       ),
       caller,
     );
-    // Created inside this call: nobody has enrolled a second factor against it.
-    return toCustomerAccountRecord(account, false);
   }
 
   async updateProfile(
