@@ -138,7 +138,8 @@ import { CatalogCategoryCommandService } from './services/catalog-category-comma
 import { AttributeSetService } from './services/attribute-set.service.js';
 import { GalleryService } from './services/gallery.service.js';
 import { AttachmentService } from './services/attachment.service.js';
-import { ProductLinkService } from './services/product-link.service.js';
+import { ProductLinkService, publicLinkRows } from './services/product-link.service.js';
+import { PUBLIC_LINK_KINDS } from './services/public-link-kinds.js';
 import { GroupedService } from './services/grouped.service.js';
 import { BundleService } from './services/bundle.service.js';
 import { PackagingUnitService } from './services/packaging-unit.service.js';
@@ -1284,6 +1285,11 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
             // Feature 174 (FR-119) — a duplicate made through the port copies SEO as well.
             copySeoProductMeta,
+            // No stock filter and no admin visibility on the published port (the admin routes' alone).
+            undefined,
+            undefined,
+            // Spec 208 — an attribute filter that reached its statement timeout is logged here.
+            ctx.log,
           ),
       )
       .singleton(),
@@ -1372,10 +1378,15 @@ export function registerModule(ctx: ModuleContext): void {
         );
         // Spec 202 (FR-080) — the published port answers as the system: no administrator's
         // visibility narrows a caller that holds no admin scope. The admin routes pass theirs.
+        // Spec 208 (R-5, FR-035) — a narrowing adapter over the internal service: the port reads and
+        // writes the public kinds only. The admin routes keep the module's own instance, which reads and
+        // writes `accessory` too.
         return {
           listForAdmin: (sourceProductId, kind) => links.listForAdmin(sourceProductId, kind, NO_PRODUCT_HIDDEN),
-          bulkCreate: (sourceProductId, inputs) => links.bulkCreate(sourceProductId, inputs, NO_PRODUCT_HIDDEN),
-          removeLink: (sourceProductId, linkId) => links.removeLink(sourceProductId, linkId, NO_PRODUCT_HIDDEN),
+          bulkCreate: async (sourceProductId, inputs) =>
+            publicLinkRows(await links.bulkCreate(sourceProductId, inputs, NO_PRODUCT_HIDDEN)),
+          removeLink: (sourceProductId, linkId) =>
+            links.removeLink(sourceProductId, linkId, NO_PRODUCT_HIDDEN, PUBLIC_LINK_KINDS),
         };
       })
       .singleton(),

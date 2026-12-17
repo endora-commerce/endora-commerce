@@ -2327,3 +2327,114 @@ export const quoteRequestPdfSendResultSchema = z.object({
   requestedTemplateMissing: z.boolean(),
 });
 export type QuoteRequestPdfSendResult = z.infer<typeof quoteRequestPdfSendResultSchema>;
+
+// ---------------------------------------------------------------------------
+// Spec 208 — the line catalogue (contracts/quote-line-api.md §3, research R-7)
+// ---------------------------------------------------------------------------
+
+/** The most lines `POST /api/v1/admin/quote-requests/line-catalog` answers in one batch. */
+export const QUOTE_LINE_CATALOG_LINES_MAX = 200;
+
+/**
+ * `POST /api/v1/admin/quote-requests/line-catalog` (`rfqs:handle` and `catalog:read`) — the
+ * identification data of lines not saved yet. Ids are lower-cased at parse, so the reply's keys
+ * are always lower case. `salesChannelId` decides the thumbnail's channel when given; else the
+ * platform default channel's.
+ */
+export const quoteLineCatalogRequestSchema = z
+  .object({
+    salesChannelId: uuidSchema.optional(),
+    lines: z
+      .array(z.object({ productId: canonicalUuidSchema, variantId: canonicalUuidSchema.nullable() }).strict())
+      .min(1)
+      .max(QUOTE_LINE_CATALOG_LINES_MAX),
+  })
+  .strict();
+export type QuoteLineCatalogRequest = z.infer<typeof quoteLineCatalogRequestSchema>;
+
+/** One line's identification data. `exists: false` is the neutral entry ({@link QUOTE_LINE_CATALOG_NEUTRAL_ENTRY}). */
+export const quoteLineCatalogEntrySchema = z.object({
+  /** `false`: the neutral entry — no link, a placeholder image, empty cells. */
+  exists: z.boolean(),
+  /** The variant's sku, else the product's. */
+  sku: z.string().nullable(),
+  /** The product's primary image (thumbnail → base_image → first → legacy); `null` = placeholder. */
+  thumbnailUrl: z.string().nullable(),
+  /** Per configured column key, the value as formatted text in the admin's language. */
+  values: z.record(z.string(), z.string().nullable()),
+  /** The option value of the kind attribute; `null` = unclassified. */
+  kindValue: z.string().nullable(),
+});
+export type QuoteLineCatalogEntry = z.infer<typeof quoteLineCatalogEntrySchema>;
+
+/**
+ * The one answer for a line that is unknown, deleted, archived, or that the requesting
+ * administrator may not see (spec 208 Q-13, S2). Byte-identical in every case, from the GET and
+ * the POST alike, so visibility cannot be probed through it.
+ */
+export const QUOTE_LINE_CATALOG_NEUTRAL_ENTRY: Readonly<QuoteLineCatalogEntry> = Object.freeze({
+  exists: false,
+  sku: null,
+  thumbnailUrl: null,
+  values: Object.freeze({}) as Record<string, string | null>,
+  kindValue: null,
+});
+
+/** The reply of both line-catalogue routes. */
+export const quoteLineCatalogSchema = z.object({
+  /** The configured extra columns that resolve, in setting order. */
+  columns: z.array(z.object({ key: z.string(), label: z.string() })),
+  /** `null` = no per-kind summary: none chosen, the attribute is missing, or it is no longer single-select. */
+  kind: z
+    .object({
+      key: z.string(),
+      label: z.string(),
+      options: z.array(z.object({ value: z.string(), label: z.string() })),
+    })
+    .nullable(),
+  /** Keyed {@link quoteLineCatalogKey}: `${productId}:${variantId ?? '-'}`. */
+  entries: z.record(z.string(), quoteLineCatalogEntrySchema),
+});
+export type QuoteLineCatalog = z.infer<typeof quoteLineCatalogSchema>;
+
+/** The key of a line in {@link QuoteLineCatalog}`.entries`: `${productId}:${variantId ?? '-'}`. */
+export function quoteLineCatalogKey(productId: string, variantId: string | null | undefined): string {
+  return `${productId}:${variantId ?? '-'}`;
+}
+
+// ---------------------------------------------------------------------------
+// Spec 208 — accessory suggestions (contracts/quote-line-api.md §4, research R-10)
+// ---------------------------------------------------------------------------
+
+/** The most product ids `POST /api/v1/admin/quote-requests/accessory-suggestions` takes in one request. */
+export const QUOTE_ACCESSORY_SUGGESTIONS_PRODUCTS_MAX = 200;
+
+/**
+ * `POST /api/v1/admin/quote-requests/accessory-suggestions` (`rfqs:handle` and `catalog:read`) — the
+ * products whose accessories to suggest, typically the batch just added to a quote. Ids are lower-cased
+ * at parse. Nothing is written.
+ */
+export const quoteAccessorySuggestionsRequestSchema = z
+  .object({
+    productIds: z.array(canonicalUuidSchema).min(1).max(QUOTE_ACCESSORY_SUGGESTIONS_PRODUCTS_MAX),
+  })
+  .strict();
+export type QuoteAccessorySuggestionsRequest = z.infer<typeof quoteAccessorySuggestionsRequestSchema>;
+
+/**
+ * The reply: each accessory once, ordered by its first suggesting product's index in `productIds`, then
+ * by link position. Accessories that are inactive, archived, deleted or hidden from the administrator are
+ * left out, and a hidden source product suggests nothing. One level only: an accessory's own accessories
+ * are not listed. An empty list is the "no suggestion" case.
+ */
+export const quoteAccessorySuggestionsSchema = z.object({
+  suggestions: z.array(
+    z.object({
+      /** The accessory, with its Global name. */
+      product: z.object({ id: uuidSchema, sku: z.string(), name: z.string(), slug: z.string() }),
+      /** The requested products that link to it, in request order. */
+      suggestedBy: z.array(uuidSchema).min(1),
+    }),
+  ),
+});
+export type QuoteAccessorySuggestions = z.infer<typeof quoteAccessorySuggestionsSchema>;

@@ -1923,7 +1923,9 @@ function ScopedProductEditor({
 // surfaces SELF_LINK_NOT_ALLOWED / LINK_ALREADY_EXISTS / TARGET_NOT_FOUND.
 // ---------------------------------------------------------------------------
 
-const LINK_KINDS = ['related', 'up_sell', 'cross_sell'] as const;
+// Spec 208 (FR-033) — `accessory` is admin-only: it drives quote accessory suggestions and never
+// reaches a storefront. Same sub-table, add and remove as the other kinds.
+const LINK_KINDS = ['related', 'up_sell', 'cross_sell', 'accessory'] as const;
 type LinkKind = (typeof LINK_KINDS)[number];
 
 interface AdminProductLink {
@@ -2050,8 +2052,10 @@ function ProductLinksSection({ productId, readOnly = false }: { productId: strin
       related: [],
       up_sell: [],
       cross_sell: [],
+      accessory: [],
     };
-    for (const link of links) result[link.kind].push(link);
+    // A kind this screen does not know is not drawn, rather than breaking the panel.
+    for (const link of links) result[link.kind]?.push(link);
     for (const kind of LINK_KINDS) {
       result[kind].sort((a, b) => a.position - b.position);
     }
@@ -2074,83 +2078,115 @@ function ProductLinksSection({ productId, readOnly = false }: { productId: strin
       ) : (
         <div className="space-y-(--section-gap)">
           {LINK_KINDS.map((kind) => (
-            <EditorSection key={kind} as="h3" title={`${t(`productEditor.links.kind.${kind}`)} (${byKind[kind].length})`}>
-              {byKind[kind].length === 0 ? (
-                <p className="text-xs text-muted-foreground">{t('productEditor.links.empty')}</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t('productEditor.links.column.target')}</TableHead>
-                      <TableHead>{t('productEditor.links.column.sku')}</TableHead>
-                      <TableHead>{t('productEditor.links.column.position')}</TableHead>
-                      {readOnly ? null : <TableHead className="w-[1%] whitespace-nowrap">{t('productEditor.links.column.actions')}</TableHead>}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {byKind[kind].map((link) => {
-                      const target = targetsById.get(link.targetProductId);
-                      const isMissing = !target;
-                      // `inactive` is plain off; archived is its own fact.
-                      const isInactive = target?.status === 'inactive';
-                      const isArchived = target?.archivedAt != null;
-                      return (
-                        <TableRow key={link.id}>
-                          <TableCell>
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={
-                                  isMissing || isInactive || isArchived ? 'text-muted-foreground' : ''
-                                }
-                              >
-                                {target
-                                  ? pickProductName(target.name, target.slug)
-                                  : `${link.targetProductId.slice(0, 8)}…`}
-                              </span>
-                              {isMissing ? (
-                                <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
-                                  {t('productEditor.links.badge.missing')}
-                                </span>
-                              ) : null}
-                              {isInactive ? (
-                                <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
-                                  {t('productEditor.links.badge.inactive')}
-                                </span>
-                              ) : null}
-                              {isArchived ? (
-                                <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
-                                  {t('productEditor.links.badge.archived')}
-                                </span>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                          <TableCell className="font-mono text-xs">
-                            {target?.sku ?? '—'}
-                          </TableCell>
-                          <TableCell>{link.position}</TableCell>
-                          {readOnly ? null : (
-                            <TableCell>
-                              <RowRemoveButton
-                                label={t('productEditor.links.action.removeFor', {
-                                  product: target ? pickProductName(target.name, target.slug) : `${link.targetProductId.slice(0, 8)}…`,
-                                })}
-                                onClick={() => void handleDelete(link.id)}
-                              />
-                            </TableCell>
-                          )}
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              )}
-            </EditorSection>
+            <ProductLinkSubTable
+              key={kind}
+              kind={kind}
+              links={byKind[kind]}
+              targetsById={targetsById}
+              readOnly={readOnly}
+              onRemove={(linkId) => void handleDelete(linkId)}
+            />
           ))}
         </div>
       )}
 
       {readOnly ? null : <CreateProductLinkInline onCreate={handleCreate} sourceProductId={productId} />}
       {removalDialog}
+    </EditorSection>
+  );
+}
+
+/**
+ * One kind's sub-table of the links panel — the same component for every kind, accessories included
+ * (spec 208 FR-033). An empty accessory list says what accessories are for (U5).
+ */
+function ProductLinkSubTable({
+  kind,
+  links,
+  targetsById,
+  readOnly,
+  onRemove,
+}: {
+  kind: LinkKind;
+  links: readonly AdminProductLink[];
+  targetsById: ReadonlyMap<string, AdminProductSummary>;
+  readOnly: boolean;
+  onRemove: (linkId: string) => void;
+}): ReactNode {
+  const t = useTranslation('catalog');
+  return (
+    <EditorSection as="h3" title={`${t(`productEditor.links.kind.${kind}`)} (${links.length})`}>
+      {links.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {t(kind === 'accessory' ? 'productEditor.links.emptyAccessory' : 'productEditor.links.empty')}
+        </p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('productEditor.links.column.target')}</TableHead>
+              <TableHead>{t('productEditor.links.column.sku')}</TableHead>
+              <TableHead>{t('productEditor.links.column.position')}</TableHead>
+              {readOnly ? null : <TableHead className="w-[1%] whitespace-nowrap">{t('productEditor.links.column.actions')}</TableHead>}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {links.map((link) => {
+              const target = targetsById.get(link.targetProductId);
+              const isMissing = !target;
+              // `inactive` is plain off; archived is its own fact.
+              const isInactive = target?.status === 'inactive';
+              const isArchived = target?.archivedAt != null;
+              return (
+                <TableRow key={link.id}>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={
+                          isMissing || isInactive || isArchived ? 'text-muted-foreground' : ''
+                        }
+                      >
+                        {target
+                          ? pickProductName(target.name, target.slug)
+                          : `${link.targetProductId.slice(0, 8)}…`}
+                      </span>
+                      {isMissing ? (
+                        <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                          {t('productEditor.links.badge.missing')}
+                        </span>
+                      ) : null}
+                      {isInactive ? (
+                        <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                          {t('productEditor.links.badge.inactive')}
+                        </span>
+                      ) : null}
+                      {isArchived ? (
+                        <span className="rounded border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                          {t('productEditor.links.badge.archived')}
+                        </span>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {target?.sku ?? '—'}
+                  </TableCell>
+                  <TableCell>{link.position}</TableCell>
+                  {readOnly ? null : (
+                    <TableCell>
+                      <RowRemoveButton
+                        label={t('productEditor.links.action.removeFor', {
+                          product: target ? pickProductName(target.name, target.slug) : `${link.targetProductId.slice(0, 8)}…`,
+                        })}
+                        onClick={() => onRemove(link.id)}
+                      />
+                    </TableCell>
+                  )}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
     </EditorSection>
   );
 }
