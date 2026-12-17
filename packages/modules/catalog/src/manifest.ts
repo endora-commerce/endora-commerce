@@ -638,10 +638,11 @@ export const manifest = defineModuleManifest({
    * its admin writes. Each arrives with a token-free sentence in both bundles —
    * their `details` carry channel ids, keys and product names, never a `code`.
    *
-   * **Three were minted by feature 214** (`specs/214-category-url-keys/`
-   * `contracts/admin-api.md` §3, §3a): `CATEGORY_URL_KEY_TAKEN`, `CATEGORY_URL_KEY_SHADOWS_REDIRECT`
-   * (raised once spec 213's rule read port exists) and `CATEGORY_NOT_FOUND`, D-121 T1 — category
-   * keys are rows of this module. Each arrives with a sentence in both bundles. The same
+   * **Two were minted by feature 214** (`specs/214-category-url-keys/`
+   * `contracts/admin-api.md` §3, §3a): `CATEGORY_URL_KEY_TAKEN` and `CATEGORY_NOT_FOUND`, D-121 T1 —
+   * category keys are rows of this module. Its third, the redirect-shadow refusal, is declared by
+   * the change that raises it (PR-5, over spec 213's rule read port): a declared code nothing
+   * raises fails `check:error-translations` (P7). Each arrives with a sentence in both bundles. The same
    * feature gives `SCOPE_INVALID` the token `category`, carried in the category key writer's
    * `details.code`, so a category refusal does not read as a product's.
    */
@@ -689,7 +690,6 @@ export const manifest = defineModuleManifest({
     // Feature 214 — the category URL keys: a Channel or Channel × language key another category
     // holds, and an unknown category on the routes that name one apart from the Global key's.
     { code: 'CATEGORY_NOT_FOUND' },
-    { code: 'CATEGORY_URL_KEY_SHADOWS_REDIRECT' },
     { code: 'CATEGORY_URL_KEY_TAKEN' },
     // Issue #1218 (#86) — a capability a stored content attribute holds off.
     { code: 'CONTENT_ATTRIBUTE_CAPABILITY_LOCKED' },

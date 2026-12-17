@@ -185,12 +185,6 @@ export const ERROR_CODES = {
    */
   CATEGORY_URL_KEY_TAKEN: 'CATEGORY_URL_KEY_TAKEN',
   /**
-   * 409 — a category URL key would make the category live at the exact source of an enabled URL
-   * redirects rule, and the operator has not confirmed it (feature 214, ruling OQ-4a;
-   * `details.shadows[]`).
-   */
-  CATEGORY_URL_KEY_SHADOWS_REDIRECT: 'CATEGORY_URL_KEY_SHADOWS_REDIRECT',
-  /**
    * 404 — no live, reachable category answers the key or id (feature 214: the storefront resolve and
    * the former-spelling route).
    */

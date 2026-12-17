@@ -3082,13 +3082,6 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'category key another live category holds on that channel, or as its Global key. The noun ' +
       'is a category URL key, a `catalog` row; the one raise site is the category key writer.',
   },
-  CATEGORY_URL_KEY_SHADOWS_REDIRECT: {
-    to: 'catalog',
-    reason:
-      'Minted by feature 214 (ruling OQ-4a) for a category key write that would make live an ' +
-      'address an enabled URL redirects rule answers, unconfirmed. The noun is the category URL ' +
-      'key; `catalog` raises it once spec 213\'s rule read port exists.',
-  },
   CATEGORY_NOT_FOUND: {
     to: 'catalog',
     reason:
