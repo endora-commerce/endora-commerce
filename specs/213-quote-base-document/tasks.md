@@ -329,7 +329,7 @@ The tasks say what to build and prove, not how it reads.
 
 - [x] T037 [A] Check whether 208 phases H1–H3 have landed on `origin/master`. If so, use their line components and
   drop what they cover from T039. Record it in research R-13.
-- [x] T038 [A] Failing tests `AT/quote_requests/RfqCreatePage.base-quote.test.tsx`: opened with `?baseQuoteId=`, the
+- [ ] T038 [A] Failing tests `AT/quote_requests/RfqCreatePage.base-quote.test.tsx`: opened with `?baseQuoteId=`, the
   screen shows every prefilled field and names A as a link; left-out lines are named; dropped contact, payer and
   channel ask for a choice; the branch is locked with the reason; changing the channel to another currency clears
   the copied prices and says so; replacing a line's product drops its `baseLineId`; leaving writes nothing; an
@@ -376,18 +376,18 @@ The tasks say what to build and prove, not how it reads.
 
 ## Phase 11 — The customer's account
 
-- [ ] T045 [S] Failing tests `ST/rfq/rfq-base-quote.test.tsx`, and extend `ST/rfq/rfq-detail-actions.test.tsx`,
+- [x] T045 [S] Failing tests `ST/rfq/rfq-base-quote.test.tsx`, and extend `ST/rfq/rfq-detail-actions.test.tsx`,
   `ST/checkout/checkout-quote-validity.test.tsx`, `ST/account/i18n/quote-requests.test.tsx`: *Based on* and *Newer
   quote* links; nothing rendered when the API sends nothing; history entries with links; *Superseded* badge with its
   tone in list and detail. The "replaced by a newer quote" notice shows on **every** *Superseded* quote, with a link
   and without one. Only *Submit again* is offered; for a viewer of another Organization it is disabled, and the
   existing note says why. Accessibility of the new section and the notice as ui.md §3 says: roles, link names,
   reading order. (FR-021 – FR-023, FR-025, FR-050, FR-054)
-- [ ] T046 [S] Implement in `lib/api/rfq.ts`, `lib/account/labels.tsx`, both pages under
+- [x] T046 [S] Implement in `lib/api/rfq.ts`, `lib/account/labels.tsx`, both pages under
   `app/(account)/quote-requests/`, a new `components/rfq/RfqRelatedQuotes.tsx`, and `lib/i18n/messages/account.ts`
   (EN, PL), by ui.md §1 and §6: the links, the notice for every *Superseded* quote, and the status in the `tone` map
   of both pages. Server-rendered; colours through semantic tokens only. (FR-021, FR-022, FR-045, FR-050)
-- [ ] T047 [S] The refusal, and *Superseded* in `outsideOrgActionStatus`, in `components/rfq/RfqDetailActions.tsx`;
+- [x] T047 [S] The refusal, and *Superseded* in `outsideOrgActionStatus`, in `components/rfq/RfqDetailActions.tsx`;
   the refusal in `lib/quote-requests/{validity,quote-request-errors}.ts`, `lib/api/orders.ts` and
   `components/checkout/QuoteValidityNotice.tsx`. (FR-054, SC-008)
 

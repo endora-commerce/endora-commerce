@@ -149,6 +149,8 @@ function RfqStatusBadge({
     Completed: 'industria-status--delivered',
     Canceled: 'industria-status--draft',
     Expired: 'industria-status--draft',
+    // `specs/213-quote-base-document/` (FR-050) — closed, as Canceled and Expired.
+    Superseded: 'industria-status--draft',
   };
   const cls = tone[status] ?? 'industria-status--draft';
   return <span className={`industria-status ${cls}`}>{quoteRequestStatusLabel(t, status)}</span>;

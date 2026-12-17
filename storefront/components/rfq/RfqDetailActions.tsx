@@ -79,11 +79,12 @@ export function RfqDetailActions({
    */
   const anythingBlocked = gate.acceptBlocked || gate.convertBlocked;
   /**
-   * Approved / Canceled — statuses where Place order and/or Submit again are the expected
-   * actions for the quote organization (issue #2371.3; the issue says "Rejected", the
-   * storefront status is `Canceled`).
+   * Approved / Canceled / Superseded — statuses where Place order and/or Submit again are the
+   * expected actions for the quote organization (issue #2371.3; the issue says "Rejected", the
+   * storefront status is `Canceled`). On a Superseded quote *Submit again* is the only action
+   * left (`specs/213-quote-base-document/`, FR-054).
    */
-  const outsideOrgActionStatus = status === 'Approved' || status === 'Canceled';
+  const outsideOrgActionStatus = status === 'Approved' || status === 'Canceled' || status === 'Superseded';
   const showConvertRefusal = status === 'Approved' && canConvert && convertRefusal !== null;
   const showResubmitRefusal = canResubmit && convertRefusal !== null && outsideOrgActionStatus;
   // Note even when both abilities are off: the sentence still explains why the actions are gone.

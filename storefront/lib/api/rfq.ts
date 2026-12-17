@@ -1,4 +1,8 @@
-import { storefrontQuoteRequestNegotiationSchema, type QuoteRequestParties } from '@endora-commerce/contracts';
+import {
+  storefrontQuoteRequestNegotiationSchema,
+  type QuoteRequestParties,
+  type RelatedQuote,
+} from '@endora-commerce/contracts';
 import { apiGetAuthed, apiMutate } from './mutations';
 import { backendBaseUrl } from '../env.mjs';
 import { activeChannelHeaders } from './channel-headers';
@@ -23,7 +27,15 @@ export type RfqStatus =
   | 'Canceled'
   | 'Approved'
   | 'Completed'
-  | 'Expired';
+  | 'Expired'
+  /** `specs/213-quote-base-document/` (FR-050) — closed and final: a newer quote replaced it. */
+  | 'Superseded';
+
+/**
+ * `specs/213-quote-base-document/` (customer-api.md §1) — another quote of the chain, only ever one
+ * this user may open: its id, number (`businessId`) and status.
+ */
+export type { RelatedQuote };
 
 export interface RfqItem {
   id: string;
@@ -71,6 +83,11 @@ export interface RfqEvent {
   actorRoleLabel: string | null;
   payload: Record<string, unknown>;
   revisionId: string | null;
+  /**
+   * `specs/213-quote-base-document/` (customer-api.md §2) — the quote this entry names, resolved for
+   * this user: `null` when they may not open it, absent on an entry that names none.
+   */
+  relatedQuote?: RelatedQuote | null;
   createdAt: string;
 }
 
@@ -151,6 +168,13 @@ export interface RfqDetail {
    * an older backend.
    */
   parties?: Pick<QuoteRequestParties, 'branch' | 'payer' | 'contact'>;
+  /**
+   * `specs/213-quote-base-document/` (FR-021 – FR-023) — the quote this one is based on and the
+   * quotes based on it (newest first), each only when this user may open it; a quote they may not
+   * open is absent and unannounced. Absent on an older backend.
+   */
+  baseQuote?: RelatedQuote | null;
+  derivedQuotes?: RelatedQuote[];
   createdAt: string;
   updatedAt: string;
   version: number;

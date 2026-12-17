@@ -169,12 +169,16 @@ export const core = defineMessages({
     'checkout.quoteEnded.heading.lapsed': 'The quote has expired',
     'checkout.quoteEnded.heading.withdrawn': 'The quote is no longer in force',
     'checkout.quoteEnded.heading.unavailable': 'Quote prices cannot be confirmed',
+    // `specs/213-quote-base-document/` (FR-054) — the quote was closed by the share of a newer one.
+    'checkout.quoteEnded.heading.superseded': 'The quote was replaced by a newer one',
     'checkout.quoteEnded.body.lapsed':
       'The prices in your basket were agreed on a quote whose validity date has passed, so the order cannot be placed at them. Ask your sales representative for a new quote, or remove the quoted items from your basket.',
     'checkout.quoteEnded.body.withdrawn':
       'The prices in your basket were agreed on a quote that no longer applies, so the order cannot be placed at them. Ask your sales representative for a new quote, or remove the quoted items from your basket.',
     'checkout.quoteEnded.body.unavailable':
       'The prices in your basket were agreed on a quote that cannot be confirmed at the moment. Remove the quoted items from your basket to order at current prices.',
+    'checkout.quoteEnded.body.superseded':
+      'The prices in your basket were agreed on a quote that was replaced by a newer one, so the order cannot be placed at them. Ask your sales representative about the newer quote, or remove the quoted items from your basket.',
     'checkout.quoteEnded.toQuotes': 'Your quote requests',
     'checkout.quoteEnded.toCart': 'Go to basket',
     'checkout.quoteEnded.blocked': 'The prices in your basket come from a quote that can no longer be ordered.',
@@ -758,12 +762,15 @@ export const core = defineMessages({
     'checkout.quoteEnded.heading.lapsed': 'Oferta straciła ważność',
     'checkout.quoteEnded.heading.withdrawn': 'Oferta już nie obowiązuje',
     'checkout.quoteEnded.heading.unavailable': 'Nie można potwierdzić cen z oferty',
+    'checkout.quoteEnded.heading.superseded': 'Oferta została zastąpiona nowszą',
     'checkout.quoteEnded.body.lapsed':
       'Ceny w koszyku uzgodniono w ofercie, której termin ważności upłynął, więc nie można złożyć zamówienia po tych cenach. Poproś opiekuna handlowego o nową ofertę albo usuń z koszyka pozycje z oferty.',
     'checkout.quoteEnded.body.withdrawn':
       'Ceny w koszyku uzgodniono w ofercie, która już nie obowiązuje, więc nie można złożyć zamówienia po tych cenach. Poproś opiekuna handlowego o nową ofertę albo usuń z koszyka pozycje z oferty.',
     'checkout.quoteEnded.body.unavailable':
       'Ceny w koszyku uzgodniono w ofercie, której nie można teraz potwierdzić. Usuń z koszyka pozycje z oferty, aby zamówić po aktualnych cenach.',
+    'checkout.quoteEnded.body.superseded':
+      'Ceny w koszyku uzgodniono w ofercie, która została zastąpiona nowszą, więc nie można złożyć zamówienia po tych cenach. Zapytaj opiekuna handlowego o nowszą ofertę albo usuń z koszyka pozycje z oferty.',
     'checkout.quoteEnded.toQuotes': 'Twoje zapytania ofertowe',
     'checkout.quoteEnded.toCart': 'Przejdź do koszyka',
     'checkout.quoteEnded.blocked': 'Ceny w koszyku pochodzą z oferty, której nie można już zamówić.',

@@ -42,6 +42,8 @@ const QUOTE_REQUEST_STATUS_KEYS: Readonly<Record<string, MessageKey>> = {
   Completed: 'account.quoteRequestStatus.completed',
   Canceled: 'account.quoteRequestStatus.canceled',
   Expired: 'account.quoteRequestStatus.expired',
+  // `specs/213-quote-base-document/` (FR-050) — replaced by a newer quote.
+  Superseded: 'account.quoteRequestStatus.superseded',
 };
 
 /** A quote request status in the page's language, or the status itself for one this catalogue does not know. */
@@ -69,6 +71,10 @@ const QUOTE_REQUEST_EVENT_KEYS: Readonly<Record<string, MessageKey>> = {
   // `specs/199-quote-request-parties/` (hole 5) — the customer sees only a contact change,
   // without names; a payer fill never reaches them.
   'parties-changed': 'account.quoteRequest.event.partiesChanged',
+  // `specs/213-quote-base-document/` (customer-api.md §2) — a newer quote was made from this one
+  // (projected at read time), and this one was closed by its share.
+  'derived-quote-created': 'account.quoteRequest.event.derivedQuoteCreated',
+  superseded: 'account.quoteRequest.event.superseded',
 };
 
 /** A quote-request history event in the page's language, or its type for one this catalogue does not know. */

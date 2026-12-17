@@ -9,6 +9,8 @@ export const QUOTE_REQUEST_ERRORS = defineUrlErrors({
   api: {
     RFQ_EXPIRED: 'account.quoteRequest.error.RFQ_EXPIRED',
     RFQ_NOT_QUOTED: 'account.quoteRequest.error.RFQ_NOT_QUOTED',
+    // `specs/213-quote-base-document/` (FR-054) — accept, reject and convert on a Superseded quote.
+    RFQ_SUPERSEDED: 'account.quoteRequest.error.RFQ_SUPERSEDED',
     QUOTE_INCOMPLETE: 'account.quoteRequest.error.QUOTE_INCOMPLETE',
     VERSION_CONFLICT: 'account.quoteRequest.error.VERSION_CONFLICT',
     QUOTE_VALIDITY_ENDED: 'commerce.error.QUOTE_VALIDITY_ENDED',

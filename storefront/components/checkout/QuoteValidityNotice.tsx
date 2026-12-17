@@ -9,11 +9,11 @@ const LINK_CLASS =
 /**
  * Issue #167 — the basket is priced at a quote that no longer binds (the checkout preview's
  * `quoteCommitmentRefusal`), so placement will refuse it with `410 QUOTE_VALIDITY_ENDED`. Says
- * which of the three it is and what to do, above the Place Order button it describes while
- * blocked.
+ * which refusal it is and what to do, above the Place Order button it describes while blocked.
  *
- * Server component, static, rendered like `BelowMinimumSummary` beside it. A lapsed or withdrawn
- * quote leads to the buyer's quote requests, where a new one is asked for; while quote prices
+ * Server component, static, rendered like `BelowMinimumSummary` beside it. A lapsed, withdrawn or
+ * superseded (`specs/213-quote-base-document/`, FR-054) quote leads to the buyer's quote requests,
+ * where a new one is asked for or the newer one is; while quote prices
  * cannot be confirmed at all (the quote desk is switched off) that page is not there to lead to,
  * so only the basket is offered. Renders nothing without a refusal.
  *

@@ -3,6 +3,8 @@ import { renderToString } from 'react-dom/server';
 import { QuoteValidityNotice } from '../../components/checkout/QuoteValidityNotice';
 import { blockTitle, placeOrderBlock } from '../../lib/checkout/place-order-gate';
 import { tForLocale } from '../../lib/i18n/messages';
+import { StorefrontApiError } from '../../lib/api/client';
+import { CHECKOUT_ERRORS } from '../../lib/commerce-errors';
 
 /**
  * Issue #167 — the checkout preview's `quoteCommitmentRefusal`: the basket is priced at a quote
@@ -37,7 +39,7 @@ describe('placeOrderBlock — a quote that no longer binds', () => {
 });
 
 describe('QuoteValidityNotice', () => {
-  const render = (refusal: 'lapsed' | 'withdrawn' | 'unavailable' | null, locale = 'en-US') =>
+  const render = (refusal: 'lapsed' | 'withdrawn' | 'unavailable' | 'superseded' | null, locale = 'en-US') =>
     renderToString(<QuoteValidityNotice id="checkout-quote-ended" refusal={refusal} locale={locale} quoteRequestsPresent />);
 
   it('renders nothing when the quote prices still bind', () => {
@@ -69,5 +71,22 @@ describe('QuoteValidityNotice', () => {
     expect(html).toContain('Quote prices cannot be confirmed');
     expect(html).not.toContain('href="/quote-requests"');
     expect(html).toContain('href="/cart"');
+  });
+
+  // `specs/213-quote-base-document/` (FR-054) — a quote replaced by a newer one: the newer quote is in
+  // the buyer's quote requests, so that is where the notice leads.
+  it('leads a superseded quote to the quote requests, where the newer one is', () => {
+    const html = render('superseded');
+    expect(html).toContain('href="/quote-requests"');
+    expect(html).toContain('href="/cart"');
+  });
+});
+
+describe('placement refused because the quote was superseded', () => {
+  it('carries the superseded refinement of 410 QUOTE_VALIDITY_ENDED, not the expiry sentence', () => {
+    const refusal = new StorefrontApiError(410, 'QUOTE_VALIDITY_ENDED', 'x', undefined, { code: 'superseded' });
+    const code = CHECKOUT_ERRORS.failureCode(refusal, 'PLACE_FAILED');
+    expect(code).toBe('QUOTE_VALIDITY_ENDED.superseded');
+    expect(CHECKOUT_ERRORS.errorKey(code)).toBe('commerce.error.QUOTE_VALIDITY_ENDED.superseded');
   });
 });

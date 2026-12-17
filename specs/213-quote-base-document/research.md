@@ -644,3 +644,19 @@ T050's (block C).
 - **Confirmation sentence**: `baseQuoteShareSentence` in `share-confirm.ts` (closes / stays open / already closed /
   nothing), shared with phase 10. A base that is open but will not be closed (choice `null`, a merge half-way) gets
   no sentence rather than "already closed".
+
+### Phase 11 (T045–T047)
+
+- **Checkout sentence of `superseded`** follows the existing `checkout.quoteEnded` heading + body pattern; it asks the
+  customer to ask their representative about the newer quote rather than "see the newer quote", which DR-9 may not
+  let them open.
+- **Module absent**: the quote pages are gated at `app/(account)/quote-requests/layout.tsx`, already covered by
+  `test/account/module-presence-nav.test.tsx`; nothing new renders with the module off, so no case was added.
+- **Open — contrast (needs a design decision, not taken):** ui.md §3 assumed `industria-status--draft`
+  (`bg-surface-alt text-muted`) passes AA. It does in industria light and dark and nordic dark, but in **nordic light**
+  it measures **4.41:1** (`#71717a` on `#f1f5f9`) for 11 px text, below 4.5:1. Canceled and Expired already use the
+  class, so it predates this feature. Options: a different tone class for the badge (for example the `fg-soft` tone
+  Completed uses) or a darker nordic ink / lighter `--surface-alt`. A check through the existing helpers in
+  `storefront/test/components/status-notices.css.test.tsx` reproduces it; it is not committed red.
+- A refused action redirected with `?error=RFQ_SUPERSEDED` onto a now Superseded quote shows the existing alert and the
+  new note with the same sentence; both kept (the alert says the action failed, the note states the quote).

@@ -217,13 +217,16 @@ describe('Place order for a quote of another organization (199 D-8)', () => {
     expect(pl).toMatch(/role="note"/);
   });
 
-  it('explains the missing Submit again on a Canceled quote for a head-office viewer (issue #2371.3)', () => {
-    const html = render({ status: 'Canceled', awaiting: false, expiresAt: FUTURE, convertRefusal: 'head_office_contact' });
+  // `specs/213-quote-base-document/` (FR-054) — *Submit again* is all a Superseded quote keeps, so
+  // a head-office viewer meets it disabled and told why, as on a Canceled one.
+  it.each(['Canceled', 'Superseded'] as const)('explains the missing Submit again on a %s quote for a head-office viewer (issue #2371.3)', (status) => {
+    const html = render({ status, awaiting: false, expiresAt: FUTURE, convertRefusal: 'head_office_contact' });
     expect(html).toContain(sentence('en-US'));
     expect(html).toMatch(/role="note"/);
     expect(html).toContain('>Submit again<');
     expect(html).not.toContain('Place order from this quote');
     expect(disabledCount(html)).toBe(1);
+    expect(html).toContain('aria-describedby="rfq-convert-refusal-notice"');
   });
 
   it('says nothing about it while the quote is still awaiting a decision', () => {

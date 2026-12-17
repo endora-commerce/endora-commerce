@@ -257,4 +257,41 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
       detail.events = original;
     }
   });
+
+  // `specs/213-quote-base-document/` (FR-050, contracts/ui.md §5, §6) — the new status, the note on a
+  // Superseded quote, the chain's terms and its history entries read in the shop language.
+  it('renders a Superseded quote and its chain in Polish, with no English left', async () => {
+    const newer = { id: 'bbbbbbbb-0000-4000-8000-000000000001', businessId: 'RFQ-0009', status: 'Pending' as const };
+    const base = { id: 'aaaaaaaa-0000-4000-8000-000000000001', businessId: 'RFQ-0005', status: 'Completed' as const };
+    const original = { status: detail.status, events: detail.events };
+    Object.assign(detail, {
+      status: 'Superseded',
+      baseQuote: base,
+      derivedQuotes: [newer],
+      events: [
+        { ...original.events[0]!, id: 'e1', eventType: 'created', relatedQuote: base },
+        { ...original.events[0]!, id: 'e2', eventType: 'derived-quote-created', relatedQuote: newer },
+        { ...original.events[0]!, id: 'e3', eventType: 'superseded', relatedQuote: null },
+      ],
+    });
+    rows = [{ ...summary, status: 'Superseded' }];
+    try {
+      locale = 'pl-PL';
+      const list = await renderList();
+      expect(list).toContain('Zastąpione');
+      expect(list).not.toContain('Superseded');
+
+      const pl = await renderDetail();
+      expect(pl).toContain('Zastąpione');
+      expect(pl).toContain('Ta oferta została zastąpiona nowszą.');
+      expect(pl).toContain('Na bazie oferty #RFQ-0005');
+      expect(pl).toContain('Nowsza oferta #RFQ-0009');
+      expect(pl).toContain('Na bazie wcześniejszej oferty #RFQ-0005');
+      expect(pl).toContain('Na bazie tej oferty powstała nowsza');
+      expect(pl).toContain('Zastąpiona nowszą ofertą');
+      expect(pl).not.toMatch(/Superseded|superseded|derived-quote-created|Based on|Newer quote|replaced/);
+    } finally {
+      Object.assign(detail, { ...original, baseQuote: undefined, derivedQuotes: undefined });
+    }
+  });
 });
