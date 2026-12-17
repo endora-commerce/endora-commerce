@@ -242,6 +242,9 @@
   "sidebar.main.category.upgrading-an-instance": {
     "message": "Aktualizacja instancji"
   },
+  "sidebar.main.category.url_redirects": {
+    "message": "Przekierowania URL"
+  },
   "sidebar.main.category.webhooks": {
     "message": "Webhooki"
   }
