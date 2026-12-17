@@ -241,6 +241,23 @@ export class ModuleLifecycleOrchestrator {
             { cause, revertedMigrations: [] },
           );
         }
+        // Issue #2483 — announced like a first install, and for the same
+        // reason: the participant pass above may have rewritten this module's
+        // `translation_bundles` and `module_actions` rows, and every running
+        // backend serves those from an in-process cache that only this message
+        // drops (D-174). `endora upgrade --finish` reaches every module through
+        // this branch, so without it a backend kept serving the translations it
+        // built before the upgrade until it was restarted. The row did not move,
+        // so `newState` repeats it; the subscribers read no payload — the
+        // kernel's drops every cache registered for a module state change and
+        // re-reads `module_registrations`, both idempotent — and no audit entry
+        // is written for an install that did not happen. After the refresh,
+        // never before it: a backend that drops its cache on the message must
+        // rebuild it from the rows written above.
+        await publishStateChanged(this.deps.redis, {
+          moduleId,
+          newState: 'installed',
+        });
         return {
           moduleId,
           version: existing.version,
