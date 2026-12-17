@@ -66,7 +66,9 @@ The last parameter of every method:
   actor. It is what tells two integrations apart when both write as the system.
   Any other value is refused with `422 VALIDATION_FAILED` before anything is
   read or written.
-- `expectedVersion` — ignored: a category has no version.
+- `expectedVersion` — ignored: a category has no version. A value that is not
+  a non-negative integer is still refused with `422 VALIDATION_FAILED` before
+  anything is read or written, as on `catalogProductCommandPort`.
 - `extensions` — input for command hooks. No category action accepts hooks
   yet, so any key is refused with `422 COMMAND_EXTENSION_UNCLAIMED` before
   anything is written.
@@ -78,6 +80,12 @@ when you pass `position`, the sort order the tree is ordered by among its
 siblings. It is the admin's edit of the same two fields, so it is recorded as
 `category.update`.
 
+Moves in the tree run one at a time: a move under a parent, from the port, the
+admin or a category import, waits for one already in progress to finish, then
+checks the tree as that one left it. So two moves at once, A under B and B
+under A, cannot both succeed — the second is refused with
+`409 CATEGORY_MOVE_CYCLE`. There is no limit on the depth of the tree.
+
 **Custom fields.** `setCustomFieldValues` loads the category, calls your
 `merge` with a copy of its current values and stores what `merge` returns, in
 one write. It does not check the values: call
@@ -86,10 +94,15 @@ reaches you unchanged with nothing written. It is recorded as
 `category.update`, like the admin edit, so a command hook on that action sees
 both.
 
+In `update`, `customFieldValues` is a patch: a key you leave out — or pass
+with the value `undefined` — is left as it is, and `null` clears the field.
+
 **Inventory thresholds.** `setInventoryThresholds` sets the category's three
 stock display-band thresholds. A key you leave out is left as it is, and
-`null` clears the category's own value. A call that changes nothing records
-nothing. The Inventory module's threshold screen writes the category rows
+`null` clears the category's own value. Each value is an integer, or an
+integer written as a string (`"5"`); any other key in the patch is ignored. A
+non-integer is refused with `422 VALIDATION_FAILED`. A call that changes
+nothing records nothing. The Inventory module's threshold screen writes the category rows
 through this method, and its own `low_stock_threshold.update` entry records
 only the global and per-product thresholds.
 

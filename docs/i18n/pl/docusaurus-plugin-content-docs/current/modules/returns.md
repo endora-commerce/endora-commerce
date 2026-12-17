@@ -430,8 +430,11 @@ reguła ich nie przepuści.
   środkami na koncie zostawia towary u kupującego, więc na zafakturowanym zamówieniu jej korekta
   uznaje zatwierdzoną kwotę według stawki VAT pozycji jako obniżkę ceny: ilość 0, bez części rabatu
   zamówienia i bez wpływu na ilość, od której liczony jest późniejszy zwrot tej pozycji. Reklamacja
-  rozwiązana wymianą albo naprawą nie powoduje korekty. Reklamacja, za którą zwrócono pieniądze
-  przed wystawieniem faktury, jest obecnie widoczna na fakturze jako kwota do zapłaty.
+  rozwiązana wymianą albo naprawą nie powoduje korekty. Reklamacja rozliczona zwrotem pieniędzy albo
+  środkami na koncie przed wystawieniem faktury, niezależnie od tego, czy pieniądze zostały już
+  wypłacone, jest pokazywana na fakturze wystawionej później i na fakturze proforma jako obniżka ceny
+  pozycji według jej stawki VAT (ilość 0, bez rabatu), rozliczona z tym, co zatrzymał zwrot tej samej
+  pozycji (zob. *Faktury*).
 - **Domyślna kwota zwrotu jest przeliczana przy rozliczeniu** — kwota, którą sprawa pokazuje po
   otwarciu, jest wstępna. Rozliczenie przelicza ją, jedno rozliczenie zamówienia naraz, na podstawie
   spraw rozliczonych do tej chwili. Towary z tego, co kupujący zatrzymuje, zdejmuje tylko zwrot

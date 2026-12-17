@@ -23,6 +23,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { rethrowIfModuleDisabled, SalesChannel } from '@endora-commerce/platform/kernel';
+import { lockCategoryTree } from '../commands/category.commands.js';
 import { Category } from '../entities/category.entity.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
@@ -136,6 +137,10 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
       // The run, not a row: a bulk command's `objectId` is the operation id.
       objectId: randomUUID(),
       run: async ({ em, actor }) => {
+        // Issue #1999 — a row can move an existing category under a parent,
+        // so the import takes the tree lock a move takes before it reads the
+        // tree, and waits for a move in flight to commit.
+        if (rows.some((row) => row.parentSlug !== undefined)) await lockCategoryTree(em);
         const existing = await em.find(Category, {});
         const bySlug = new Map(existing.map((category) => [category.slug, category]));
 

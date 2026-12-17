@@ -1265,6 +1265,25 @@ export interface ReturnRefundReadPort {
    * only what is left of each.
    */
   listRefundedCharges(orderId: string): Promise<OrderRefundedCharges>;
+  /**
+   * The complaint money of each order line, one entry per line with any
+   * (issue #1364), so an invoice issued afterwards — when there is no invoice
+   * to correct yet — shows it as a price reduction of the goods the buyer
+   * keeps, at the line's VAT rate. It counts the order's `complaint` cases
+   * settled with a refund or a credit, whether or not the money has been paid
+   * out yet: an unsettled, rejected, cancelled, replaced or repaired complaint
+   * counts nothing, and a return never. Per line, the sum of those cases' line
+   * approved amounts: the set and the amounts the default refund counts
+   * against the line. A complaint carries no discount.
+   */
+  listPriceReductions(orderId: string): Promise<OrderPriceReduction[]>;
+}
+
+/** One order line's complaint money (issue #1364). */
+export interface OrderPriceReduction {
+  orderItemId: string;
+  /** The gross refunded or credited for the line, as a two-place decimal string, greater than 0. */
+  gross: string;
 }
 
 /** What settled returns refunded of an order's charges (issue #876): two-place decimal strings, `0.00` for none. */

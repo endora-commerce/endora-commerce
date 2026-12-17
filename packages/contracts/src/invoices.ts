@@ -92,8 +92,13 @@ export const invoiceLineSchema = z.object({
   name: z.string().max(512),
   unit: z.string().max(32),
   /**
-   * On a correction, a goods line with quantity 0 is a price reduction (issue
-   * #885): its value changed, not its quantity.
+   * On any document (invoice, proforma or correction), a line with quantity 0
+   * and a non-zero `netValue` is a price reduction of goods listed on that
+   * document or on the original it corrects: their value changed, not their
+   * quantity (issue #885). On an invoice or proforma it is negative and taxed
+   * at the goods' rate: a complaint refunded before the invoice was issued
+   * (issue #1364). Read its value from `netValue` / `grossValue`;
+   * `unitNetPrice` is informational.
    */
   quantity: z.number().finite(),
   unitNetPrice: z.number().finite(),
