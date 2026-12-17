@@ -40,6 +40,8 @@ import {
 import { resolveOverlay } from '../src/overlay/resolve-overlay.js';
 import {
   claimFileOnce,
+  divergenceFindingCounts,
+  isDivergenceError,
   moduleContextSeams,
   routeIdentities,
   type DivergenceFinding,
@@ -530,7 +532,24 @@ export async function renderDivergence(
 }
 
 function describeFinding(finding: DivergenceFinding): string {
-  return `  - ${finding.where}: ${finding.detail}`;
+  return `  [${finding.kind}] ${finding.where}: ${finding.detail}`;
+}
+
+/**
+ * What the generator prints about its findings: nothing over none, and
+ * otherwise `check:divergence`'s own counts — `findings=` the errors and
+ * `warnings=` the warnings, never one total of both (issue #1994) — then the
+ * errors, then the warnings under their own heading.
+ */
+export function generatorFindingLines(findings: readonly DivergenceFinding[]): string[] {
+  if (findings.length === 0) return [];
+  const counts = divergenceFindingCounts(findings);
+  const warnings = findings.filter((finding) => !isDivergenceError(finding));
+  return [
+    `${PREFIX} findings=${counts.errors} warnings=${counts.warnings} (see check:divergence)`,
+    ...findings.filter(isDivergenceError).map(describeFinding),
+    ...(warnings.length === 0 ? [] : ['warnings:', ...warnings.map(describeFinding)]),
+  ];
 }
 
 async function main(): Promise<void> {
@@ -548,12 +567,7 @@ async function main(): Promise<void> {
   // The generator writes the artefact whatever it found; the findings are
   // `check:divergence`'s to fail on. It prints them anyway, because an author
   // running the generator is the person who can fix them.
-  if (rendered.result.findings.length > 0) {
-    console.log(`${PREFIX} findings=${rendered.result.findings.length} (see check:divergence)`);
-    for (const finding of rendered.result.findings) {
-      console.log(`  [${finding.kind}]${describeFinding(finding).slice(1)}`);
-    }
-  }
+  for (const line of generatorFindingLines(rendered.result.findings)) console.log(line);
 }
 
 // Only write when executed directly (not when imported by a check).
