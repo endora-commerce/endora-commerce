@@ -72,7 +72,7 @@ import {
   type EntityExtensionReads,
   deferRequireAdmin,
 } from '@endora-commerce/platform/kernel';
-import { effectiveState, enterSystemScope } from '@endora-commerce/platform/kernel';
+import { effectiveState } from '@endora-commerce/platform/kernel';
 import { CATALOG_MERGE_PARTICIPATION_KEY, CatalogMergeParticipant } from './merge/organization-merge-participant.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -138,7 +138,6 @@ import {
 import { CategoryAdminService, type CategoryEventBus } from './services/category-admin.service.js';
 import { revalidateCategories, withCategoryRevalidationBatch } from './services/category-revalidation-batch.js';
 import {
-  CATEGORY_UPGRADE_ANNOUNCE_SCOPE_REASON,
   CategoryUpgradeAnnouncer,
   createCategoryUpgradeAnnounceQueue,
   enqueueCategoryUpgradeAnnounce,
@@ -1713,7 +1712,6 @@ export function registerModule(ctx: ModuleContext): void {
       processRunsWorkers: c.processRunsWorkers,
       moduleQueueRedis: c.moduleQueueRedis,
       announcer: categoryUpgradeAnnouncer(),
-      scope: (fn) => enterSystemScope(CATEGORY_UPGRADE_ANNOUNCE_SCOPE_REASON, fn),
       log: ctx.log,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
       onClose: (close) => {

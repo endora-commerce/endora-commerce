@@ -58,7 +58,6 @@ describe('runCategoryUpgradeAnnounceJob — a failed job is logged and retried',
       runCategoryUpgradeAnnounceJob({
         announcer: { run: async () => Promise.reject(failure), remaining: async () => 42 },
         log: { error, info: vi.fn(), warn: vi.fn() } as never,
-        scope: (fn) => fn(),
       }),
     ).rejects.toBe(failure);
     expect(error).toHaveBeenCalledWith(expect.objectContaining({ remaining: 42 }), expect.stringContaining('announce'));

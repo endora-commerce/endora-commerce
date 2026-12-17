@@ -115,7 +115,7 @@ describe('214 T011 — CategoryUrlKeyService against the database', () => {
 
     const byRow = await refusal(() => write(id, [{ channelId: null, languageCode: null, key: k('saws-pro') }]));
     expect([byRow.statusCode, byRow.code]).toEqual([409, ERROR_CODES.CATEGORY_SLUG_TAKEN]);
-    expect((byRow.details as ConflictDetails).conflicts).toEqual([
+    expect((byRow.details as unknown as ConflictDetails).conflicts).toEqual([
       { channelId: null, languageCode: null, key: k('saws-pro'), heldByCategoryId: holder, heldByCategoryName: 'Saws' },
     ]);
     // Nothing was written.
@@ -126,7 +126,7 @@ describe('214 T011 — CategoryUrlKeyService against the database', () => {
     const holder = await category(k('saws'), 'Saws');
     const id = await category(k('mine'));
     const error = await refusal(() => writer.lockAndCheck(em, id, [{ channelId: null, languageCode: null, key: k('saws') }], { mode: 'interactive', language: 'pl' }));
-    expect((error.details as ConflictDetails).conflicts[0]).toMatchObject({ heldByCategoryId: holder, heldByCategoryName: 'Saws PL' });
+    expect((error.details as unknown as ConflictDetails).conflicts[0]).toMatchObject({ heldByCategoryId: holder, heldByCategoryName: 'Saws PL' });
   });
 
   it('I-1 — a Channel or Channel × language key another category holds on that channel is refused CATEGORY_URL_KEY_TAKEN; another channel is free', async () => {
@@ -150,7 +150,7 @@ describe('214 T011 — CategoryUrlKeyService against the database', () => {
     for (const channelId of [web, b2b]) {
       const error = await refusal(() => write(id, [{ channelId, languageCode: null, key: k('global') }]));
       expect([error.statusCode, error.code]).toEqual([409, ERROR_CODES.CATEGORY_URL_KEY_TAKEN]);
-      expect((error.details as ConflictDetails).conflicts[0]).toMatchObject({ channelId, heldByCategoryId: holder });
+      expect((error.details as unknown as ConflictDetails).conflicts[0]).toMatchObject({ channelId, heldByCategoryId: holder });
     }
   });
 

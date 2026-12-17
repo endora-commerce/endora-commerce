@@ -4,7 +4,7 @@ import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { categoryUrlKeysUpdatedEventSchema } from '@endora-commerce/contracts';
 import type { EventBus } from '@endora-commerce/platform/events';
-import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
+import { enterSystemScope, rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 
 /**
  * Feature 214 (research R-22, review S2, delta review F2/F3) — announcing the upgrade's renames.
@@ -176,14 +176,12 @@ export class CategoryUpgradeAnnouncer {
 export interface CategoryUpgradeAnnounceJobDeps {
   announcer: Pick<CategoryUpgradeAnnouncer, 'run' | 'remaining'>;
   log: PlatformLogger;
-  /** The system scope the job runs in (`enterSystemScope`); a test runs `fn` as it is. */
-  scope: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
 /** One job: announce everything unannounced; a failure is logged with what is left and rethrown, so BullMQ retries. */
 export async function runCategoryUpgradeAnnounceJob(deps: CategoryUpgradeAnnounceJobDeps): Promise<void> {
   try {
-    const result = await deps.scope(() => deps.announcer.run());
+    const result = await deps.announcer.run();
     if (result.announced > 0) deps.log.info({ ...result }, 'catalog: announced the category URL key upgrade');
   } catch (error) {
     rethrowIfModuleDisabled(error);
@@ -217,7 +215,6 @@ export function createCategoryUpgradeAnnounceQueue(redis: Redis, prefix?: string
 export async function startCategoryUpgradeAnnounce(input: {
   readonly announcer: Pick<CategoryUpgradeAnnouncer, 'run' | 'remaining'>;
   readonly log: PlatformLogger;
-  readonly scope?: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
   readonly attach: (worker: Worker<CategoryUpgradeAnnounceJobData>) => void;
@@ -226,11 +223,14 @@ export async function startCategoryUpgradeAnnounce(input: {
 }): Promise<boolean> {
   const { processRunsWorkers, moduleQueueRedis, queuePrefix } = input;
   if (!processRunsWorkers || moduleQueueRedis === undefined) return false;
-  const scope = input.scope ?? ((fn) => fn());
   input.attach(
     new Worker<CategoryUpgradeAnnounceJobData>(
       CATEGORY_UPGRADE_ANNOUNCE_QUEUE,
-      () => runCategoryUpgradeAnnounceJob({ announcer: input.announcer, log: input.log, scope }),
+      // The job has no caller, so it runs as the system.
+      () =>
+        enterSystemScope(CATEGORY_UPGRADE_ANNOUNCE_SCOPE_REASON, () =>
+          runCategoryUpgradeAnnounceJob({ announcer: input.announcer, log: input.log }),
+        ),
       { connection: moduleQueueRedis, concurrency: 1, ...(queuePrefix !== undefined ? { prefix: queuePrefix } : {}) },
     ),
   );

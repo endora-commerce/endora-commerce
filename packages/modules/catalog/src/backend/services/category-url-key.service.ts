@@ -496,6 +496,7 @@ export class CategoryUrlKeyService {
 
   /** Flushes; a residual constraint violation (a race the locks did not see) is a taken key, holder unknown. */
   async #flush(em: EntityManager, slug: string): Promise<void> {
+    // command-coverage-ignore: flushes only the caller's Command `em` (create, update, delete, url_keys.set).
     try {
       await em.flush();
     } catch (err) {
