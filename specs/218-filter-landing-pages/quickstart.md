@@ -28,16 +28,31 @@ curl -sI 'https://retail.localhost/c/wiertarki?filter%5Battr.brand%5D=bosch&sort
 #   308 Location: /c/wiertarki/bosch?sort=price_asc
 curl -sI https://retail.localhost/c/wiertarki/BOSCH                       # 308 → /c/wiertarki/bosch
 curl -sI https://retail.localhost/c/wiertarki/bosch-drills                # 307 → /c/wiertarki/bosch
-curl -s 'https://retail.localhost/c/wiertarki?filter%5Battr.brand%5D=bosch&filter%5Battr.voltage%5D=18v' \
-  | grep robots                                                           # noindex, follow
+curl -s 'https://retail.localhost/c/wiertarki/bosch?sort=price_asc' | grep canonical
+#   canonical is /c/wiertarki/bosch — no query part (ruling OQ-5)
 ```
 
 The category page shows "Popular selections: Wiertarki Bosch".
 
+## 3a. Filtered-listing robots (SEO module, ruling OQ-2; independent of landing pages)
+
+```bash
+curl -s 'https://retail.localhost/c/wiertarki?filter%5Battr.brand%5D=bosch&filter%5Battr.voltage%5D=18v' \
+  | grep -E 'robots|canonical|hreflang'            # noindex, follow — and no canonical, no hreflang
+curl -s 'https://retail.localhost/c/wiertarki?filter%5Battr.voltage%5D=18v' | grep canonical
+#   one filter: canonical /c/wiertarki, as before
+```
+
+Settings → SEO → "Do not index filtered listings" → *Never* on *Retail*: the first request is back to
+today's head within a minute. Switch *Filter landing pages* off: nothing in this section changes.
+Switch *SEO* off: every state canonicalises to the category again.
+
 ## 4. Sitemap (US4, after spec 217)
 
-Fetch `/sitemap.xml`; it names `sitemap-landing-1.xml`; that file lists both addresses with
-alternates equal to the page head's.
+Fetch `/sitemap.xml`; it names `sitemap-landing-1.xml` (between the `cms` and `products` files —
+the index orders by type code); that file lists both addresses with alternates equal to the page
+head's. Change the Polish heading and save: after 217's dirty render, only that file's `lastmod`
+moves.
 
 ## 5. Redirects (US6, with URL redirects on)
 
@@ -51,6 +66,7 @@ the report; apply; export again and compare.
 
 ## 7. Off-state (US8)
 
-`/platform/modules` → switch *Filter landing pages* off. `/c/wiertarki/wiertarki-bosch` → 404; the
-query form is served without redirect and without the filter-count `noindex`; no sidebar entry, no ⌘K
+`/platform/modules` → read the *Filter landing pages* description: it warns that every landing
+address will answer "not found". Switch it off. `/c/wiertarki/wiertarki-bosch` → 404; the query form
+is served without redirect (the SEO module's filtered-listing rule still applies to it, §3a); no sidebar entry, no ⌘K
 action, no import entity; `sitemap.xml` names no landing file. Switch it on again: everything is back.

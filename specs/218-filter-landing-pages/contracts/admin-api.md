@@ -86,6 +86,12 @@ Audit state: `data-model.md` §8.
 ## 4. Manifest (`packages/modules/filter_landing_pages/src/manifest.ts`)
 
 - `id: 'filter_landing_pages'`, `dependencies: ['auth', 'catalog', 'settings']`.
+- `description` (shown beside the switch on the platform modules screen; `module.description` in
+  `i18n/{en,pl}.json` carries the same sentence) — ruling OQ-9, FR-052. English, e.g.: "Filter landing
+  pages: chosen filter combinations of a category, each with its own address, content and sitemap
+  entry. Switching it off makes every landing page address answer "not found"; to retire landing pages,
+  import redirect rules for their addresses into URL redirects first." Polish: the same sentence,
+  naming *strony docelowe* and *nie znaleziono*.
 - `permissions`: `filter_landing_pages:read` (label "View filter landing pages"),
   `filter_landing_pages:write` ("Manage filter landing pages"), both `requires: ['catalog:read']`;
   labels `adminRoles.permission.<code>` in `i18n/{en,pl}.json`.
@@ -94,7 +100,8 @@ Audit state: `data-model.md` §8.
     (already in `KnownIconNameSchema`), keywords `['landing pages', 'filter', 'facet', 'seo']`,
     `keywordsKey` with Polish words (`strony docelowe, filtry, fasety`);
   - `new-filter-landing-page` → `/filter-landing-pages/new`, `filter_landing_pages:write`.
-- `settings`: research R-18; group `filter_landing_pages`.
+- `settings`: the activation setting only (research R-18). The filtered-listing robots setting is
+  `seo`'s (ruling OQ-2 (b); `seo-listing-robots.md`).
 - `activation: { settingCode: 'filter_landing_pages.enabled', default: true }` `[OQ-10]`.
 - `errorCodes`: `contracts/storefront-api.md` §6 + `FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED`.
 - `i18n: { bundlesDir: 'i18n' }`, `docs: { dir: 'docs' }`.

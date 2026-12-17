@@ -2,12 +2,14 @@
 
 **Feature**: `specs/218-filter-landing-pages/` | **Date**: 2026-12-17
 **Measured against**: `origin/master` `84b4071b9e`; spec 214 at `origin/feat/214-category-url-keys`
-(PR #2679, approved, not merged); spec 217 at `origin/feat/217-sitemap-index` `399ce1d7d8`
-(PR #2696, rulings being recorded). Every file cited was read at those commits.
+(PR #2679, approved, not merged); spec 217 at `origin/feat/217-sitemap-index` `959ff08228`
+(PR #2696, owner rulings recorded, in another review round — its head may move; R-17 lists what this
+design takes from it); spec 213 at `origin/feat/213-url-redirects` `c128a4ab28` plus the #2682
+amendment as agreed. Every file cited was read at those commits.
 
-Each decision: **Decision → Rationale → Alternatives rejected**. Owner questions are spec.md
-§ *Questions for the owner*; the design follows each recommendation, and the tasks that depend on
-one are tagged `[OQ-n]`.
+Each decision: **Decision → Rationale → Alternatives rejected**. Owner rulings OQ-1 – OQ-10 were
+recorded 2026-12-17 (spec.md § *Owner rulings*); the tasks that implement one keep their `[OQ-n]`
+tag for traceability.
 
 ## Grounding — what exists today
 
@@ -26,10 +28,15 @@ one are tagged `[OQ-n]`.
 | Storefront Data Cache tags are shared constants; the backend drops them through `StorefrontRevalidator` | `packages/contracts/src/storefront-cache-tags.ts`, `packages/platform/src/http/storefront-revalidator.ts`, `catalogCategoryRevalidator` in `packages/modules/catalog/src/backend/index.ts` |
 | Cross-process cache invalidation over Redis pub/sub | `CUSTOM_FIELDS_CHANGED_CHANNEL` (`packages/modules/custom_fields/src/backend/services/custom-field-definitions-cache.ts`) |
 | Language prefixes and channel URL facts | `packages/contracts/src/storefront-language-path.ts` (`storefrontPagePath`, `channelUrlLanguages`) |
-| Every indexable storefront route is classified and its pattern is in the sitemap route table | `backend/scripts/check-storefront-indexability.ts`; `SITEMAP_DYNAMIC_ROUTES` (`storefront/app/sitemap.ts`, moved by spec 217 to `storefront/lib/seo/sitemap-routes.ts`) |
+| Every indexable storefront route is classified and its pattern is in the storefront's route table | `backend/scripts/check-storefront-indexability.ts`; `SITEMAP_DYNAMIC_ROUTES` (`storefront/app/sitemap.ts` today; spec 217 T051 moves it to `storefront/lib/seo/sitemap-routes.ts` and keeps it as the storefront's route table, the check's second author — 217 research R-1, R-16) |
+| A channel's crawler policy is `seo`'s: setting `seo.default_robots` (all-channels + per channel), interpreted only in `robots-policy.ts`, served at `GET /api/v1/storefront/seo/robots-policy` | `packages/modules/seo/src/manifest.ts`, `packages/modules/seo/src/backend/services/robots-policy.ts`, `packages/modules/seo/src/backend/routes.ts` |
+| The robots-policy answer is tolerant of members a reader does not know, by design (an additive member is safe) | `packages/contracts/src/seo.ts` `storefrontRobotsPolicySchema` doc block |
+| The storefront reads that policy once per channel per minute, and the middleware hands it to the render in a request header it writes or deletes on every request; `seo` off (`503 MODULE_DISABLED`) is "no policy, definitively" | `storefront/lib/seo/crawler-policy.ts`, `storefront/lib/seo/robots-directive.ts` (`forwardRobotsDefault`), `storefront/middleware.ts` |
+| `sales_channels.membership_changed` payload: `{ channelId, entityType, entityId, op }` | `packages/platform/src/kernel/sales-channels/sales-channel-membership.service.ts` `emitMembershipChanged` |
 | Spec 214 leaves `/c/<key>/…` unclaimed for this feature | `specs/214-category-url-keys/research.md` R-2, R-17; spec.md Edge Cases |
 | Spec 213's address-source registry is open to landing pages | `specs/213-url-redirects/research.md` R-8, R-19; spec FR-026 |
-| Spec 217 reserves the sitemap type `landing` and expects 218 to append its events | `specs/217-sitemap-index/plan.md` (cross-spec section), `contracts/sitemap-sources.md` §1 |
+| Spec 217's declared registry `seoSitemapSourceRegistry`: a source is `{ contributorModuleId, type, list, connect }`, built around `createSitemapChangeRelay()`; the contributor reports its own changes; no list of types or change events exists; the index orders files by type code; `landing` named as 218's type | `specs/217-sitemap-index/contracts/sitemap-sources.md` §1, §2a; `spec.md` FR-080 – FR-082; `research.md` R-2, R-4 (branch `origin/feat/217-sitemap-index`) |
+| Spec 213's address source names `changeEvents`; the ids an event names are read by `entityIdsFrom(eventName, payload)` (agreed in the #2682 amendment); the 15-minute reconcile is the bound | `specs/213-url-redirects/contracts/events-and-ports.md` §3; issue #2682 |
 
 ## R-1 — A new module, `filter_landing_pages` (OQ-7)
 
@@ -38,8 +45,8 @@ one are tagged `[OQ-n]`.
 other relation is non-binding (R-8, R-9, R-10, R-13).
 
 **Rationale**: the domain is "operator-chosen listing pages with content": it owns records,
-addresses, content, a storefront contract, a sitemap type, an address source, an import entity and a
-listing robots policy. That is ownership, not code size (agent rules). Its one hard need — categories
+addresses, content, a storefront contract, a sitemap type, an address source and an import entity. It
+does **not** own the filtered-listing robots policy (ruling OQ-2 (b), R-5). That is ownership, not code size (agent rules). Its one hard need — categories
 and attributes — is `catalog`, which is `nonDeactivatable`, so the binding edge costs no operator a
 switch. `settings` is likewise non-deactivatable. It is switchable on its own (XVII).
 
@@ -143,6 +150,11 @@ On a landing page the filter form submits to the **category** path with the land
 selected values, so an unchanged submit returns through the redirect and a changed one lands on the
 category state or on another landing page.
 
+The landing page's canonical is its **bare** address — never the carried parameters (ruling OQ-5,
+spec FR-018): the landing route builds the canonical from the resolve answer's `paths.canonical`, which
+has no query part, and ignores `searchParams` when building metadata. A shared vector set asserts it
+for `sort`, `limit`, `view`, `cursor`, `utm_*` and `gclid`.
+
 **Rationale**: the panel is a no-JavaScript GET form (Principle VII), so the only way a submit reaches
 the clean address is a redirect. One address per chosen state consolidates links. 308 is what the
 storefront already answers for permanent moves (`permanentRedirect`, spec 214).
@@ -155,30 +167,90 @@ storefront already answers for permanent moves (`permanentRedirect`, spec 214).
   the page already makes.
 - *Rewriting the form action client-side*: needs JavaScript; does not cover typed or shared links.
 
-## R-5 — Indexing of other states and pagination (OQ-2, OQ-3)
+## R-5 — Filtered-listing robots: a listing SEO policy owned by `seo` (ruling OQ-2); pagination (OQ-3)
 
-**Decision**:
-- Every category state keeps canonicalising to the category (unchanged).
-- Setting `filter_landing_pages.noindex_filtered_listings` (`never` | `two_or_more_filters`, default
-  `two_or_more_filters`, all-channels and per-channel values) is read by the backend and returned in
-  the category landing index response (R-7) as `listingPolicy.noindexFromFilterCount: 2 | null`. The
-  category page's `generateMetadata` sets `robots: { index: false, follow: true }` when the active
-  count — attribute values plus one for any price bound, the same count the UI shows — reaches it.
-  `seo`'s default robots is applied on top by the existing layer; the stricter wins.
-- Pagination: a cursor state's canonical is the first page's address — the category's or the landing
-  page's — and its robots directive is the one its filter state gives (OQ-3).
+**Ruling** (spec.md § *Owner rulings*, OQ-2): `noindex, follow` on category listing states with two or
+more active filter values, behind a per-channel setting defaulting to "two or more"; breaking, shipped
+through the integration branch with an upgrade note; **(a)** no canonical beside that `noindex`;
+**(b)** the rule is a listing SEO policy owned by `seo`, or by `catalog`'s listing route if `seo`
+cannot own it cleanly — never by `filter_landing_pages`, because it must apply whether or not
+landing pages are on.
 
-**Rationale**: OQ-2 — those states already canonicalise away, so `noindex, follow` converts a hint
-into a directive and stops crawl budget leaking into the facet space, while `follow` keeps product
-discovery. It is this module's setting because it is part of the faceted-navigation SEO policy the
-module introduces; off ⇒ withdrawn, exactly as never installed. OQ-3 — a cursor is opaque and
+**Decision — owner: `seo`.** `seo` can own it cleanly, and it is the module that already owns every
+other per-channel crawler directive.
+
+- **Setting** `seo.noindex_filtered_listings` in `seo`'s manifest (group `seo`), `valueType: 'string'`,
+  `enumOptions: ['never', 'two_or_more_filters']`, `defaultValue: 'two_or_more_filters'`, all-channels
+  value plus per-channel values like `seo.default_robots`. Label, description and choice labels in
+  `packages/modules/seo/i18n/{en,pl}.json` (`settingLabels.seo.noindex_filtered_listings.*`). Its
+  admin surface is the Settings module's SEO group — no new screen.
+- **Interpretation** in `packages/modules/seo/src/backend/services/robots-policy.ts`, the one place
+  `seo` reads stored robots tokens (its own doc block): `filteredListingPolicyForToken(token) →
+  { noindexFromFilterCount: 2 | null }`.
+- **Wire**: the answer of `GET /api/v1/storefront/seo/robots-policy` gains an **optional** member
+  `filteredListings: { noindexFromFilterCount: number | null }` (`storefrontRobotsPolicySchema` in
+  `packages/contracts/src/seo.ts`; additive — the schema's documented tolerance makes an older
+  storefront drop it, and a newer storefront reading an older backend sees it absent and applies
+  nothing, FR-074). An unreadable stored value omits the member and is logged; it never costs the
+  channel its default robots (`index`/`follow` keep their own 500 rule).
+- **Storefront**: `storefront/lib/seo/crawler-policy.ts` carries the member in its cached read; the
+  middleware forwards it to the render in a request header `x-robots-filtered-listings` that it writes
+  **or deletes on every request** (the `forwardRobotsDefault` rule in `robots-directive.ts`, so a
+  client cannot choose it). The category page's `generateMetadata`
+  (`storefront/app/(catalog)/c/[slug]/page.tsx`) counts the state with the pure
+  `filteredListingFilterCount({ attributeFilters, hasPriceBound })` — attribute values plus one for
+  any price bound, the count the UI shows; sort, `limit`, `view` and `cursor` never count — and, at or
+  above the threshold, returns `robots: { index: false, follow: true }` and **no `alternates` at all**
+  (no canonical, no language alternates). Below the threshold the metadata is today's, byte for byte.
+  The helpers live in `packages/contracts/src/seo.ts` (pure, no Zod use) so a custom storefront applies
+  the same count.
+- **Stricter wins**: the channel's default robots reaches the response through the existing seam
+  (`X-Robots-Tag` and the layout's meta); the listing directive is the page's own. Both only restrict;
+  crawlers apply the most restrictive.
+- **Scope**: category listings (`/c/<key>`). A landing address never takes the rule (spec FR-019): it
+  is a different route, and a category state equal to a landing page redirects before metadata (R-4).
+  `/catalog` and search listings are out of scope (spec § *Out of scope*).
+- **Off-state (Principle XVII)**: `seo` off ⇒ its routes answer `503 MODULE_DISABLED` ⇒ the reader
+  holds "no policy, definitively" ⇒ the header is deleted ⇒ every category state is as before this
+  feature (canonical to the category, no filter-count `noindex`) — the same withdrawal `seo`'s
+  description already states for the default robots, now named in that description too (FR-073).
+  `filter_landing_pages` on, off or absent changes nothing (FR-072).
+- **Delivery**: its own pull request in `seo` (with its contract member and its storefront half),
+  `plan.md` PR-9, on the integration branch; no task of it depends on any landing-page task.
+
+**Rationale for `seo` over `catalog`'s listing route**:
+1. `seo` already owns per-channel crawler policy end to end — `seo.default_robots`, `robots.txt`,
+   `llms.txt`, the sitemap — with an endpoint, a per-minute storefront reader, a middleware seam and
+   the "only adds restrictions" contract. The filtered-listing rule is one more answer in that pipeline:
+   no new endpoint, no new request per page, no new cache.
+2. It needs no catalogue data: the threshold is configuration, and the count is a function of the
+   request's query, computed where the query grammar lives (the storefront's category page). `seo`
+   gains no port and no edge.
+3. The off-state is the one operators already expect: the SEO switch withdraws robots policy; it is
+   written in the description beside that switch.
+4. `catalog` is non-deactivatable, so a `catalog`-owned rule could only be withdrawn by its setting;
+   `catalog` would own a crawler setting beside its data model, splitting robots policy between two
+   modules whose answers the storefront would have to combine; and its storefront listing responses
+   are Data-Cached and tag-revalidated, so a setting change would need revalidation plumbing the
+   robots-policy reader does not.
+
+**Alternatives rejected**:
+- *`filter_landing_pages` owns the setting* (this design's first draft): switching landing pages off
+  would have withdrawn a policy that has nothing to do with them; ruled out by OQ-2 (b).
+- *`catalog`'s listing route owns it*: see rationale 4.
+- *A new `seo` endpoint for the listing policy*: a second per-minute read per channel for one number
+  the existing answer can carry additively.
+- *`noindex` beside the canonical to the category*: contradictory signals (ruling OQ-2 (a)).
+- *Keep language alternates on a `noindex` state*: they name the bare category in other languages —
+  the canonical's signal by another name; search engines ignore hreflang on `noindex` pages anyway.
+- *Counting attributes instead of values*: disagrees with the chip count the visitor sees.
+
+**Pagination (ruling OQ-3)**: a cursor state's canonical is the first page's address — the category's
+or the landing page's — and its robots directive is the one its filter state gives; on a state that
+carries the filtered-listing `noindex`, there is no canonical (OQ-2 (a)). A cursor is opaque and
 unstable (it moves as products change), so a self-canonical would name an address that drifts; stable
-numbered pages would have to come first, which is a listing feature of its own.
-
-**Alternatives rejected**: a `seo` setting (would survive this module being off, so "off" would not
-be "never installed" for the listing policy it introduces); counting attributes instead of values
-(disagrees with the chip count the visitor sees); `noindex` on page 2+ (long-lived `noindex` pages
-are treated as `nofollow` over time).
+numbered pages are issue #2698. *Rejected*: `noindex` on page 2+ (long-lived `noindex` pages are
+treated as `nofollow` over time).
 
 ## R-6 — Content model (OQ-6)
 
@@ -208,9 +280,9 @@ directly (the `cms` owner is switchable; `catalog` took the zone route for the s
 channel answers 404), shared-cacheable per (channel, language) because they hold no personal data:
 
 - `GET /api/v1/storefront/filter-landing-pages/categories/:categoryId` — the category's active, valid
-  landing pages served in L (`id`, `signature`, `path`, `heading`, `position`) and the
-  `listingPolicy`. Used by the category route (matching, links, robots) and the landing route
-  (popular selections on the landing page too).
+  landing pages served in L (`id`, `signature`, `path`, `heading`, `position`). Used by the category
+  route (matching, links) and the landing route (popular selections on the landing page too). It
+  carries **no** robots policy: that is `seo`'s (R-5).
 - `GET /api/v1/storefront/filter-landing-pages/resolve` — R-2 step 3.
 
 The reference storefront fetches both with `revalidate: 300` and tags
@@ -231,37 +303,68 @@ to answer before rendering on every request; landing matching is only needed on 
 which render anyway; embedding landing pages in `catalog`'s category tree response — would make
 `catalog` read this module.
 
-## R-8 — Sitemap: a contributed `landing` source (spec 217)
+## R-8 — Sitemap: a contributed `landing` source in spec 217's declared registry (ruling OQ-7)
 
-**Decision**: the module pushes one `SitemapSource` into `seoSitemapSourceRegistry` from a
-contribution-only boot hook, declared as `nonBindingDependencies: [{ moduleId: 'seo', name:
-'seoSitemapSourceRegistry', kind: 'contributes-to', reason: 'lists filter landing pages in each
-channel sitemap' }]`:
+Designed against `specs/217-sitemap-index/contracts/sitemap-sources.md` §1 and §2a (branch
+`origin/feat/217-sitemap-index`, `959ff08228`), spec 217 FR-080 – FR-082, research R-4, tasks T007 /
+T007a.
 
-- `type: 'landing'` (the slot 217 reserved), `contributorModuleId: 'filter_landing_pages'`.
-- `list(channel, range, limit)`: keyset over landing page ids of the channel that are active and
-  valid; per page, one entry per version whose language the channel serves **and** whose category the
-  categories file lists in that language — asked of `catalog` through the new additive port method
-  `catalogCategoryReadPort.reachableStorefrontPaths(ids, channelId, { memberOnly: true })` (R-16), so
-  "landing entries ⊆ category entries" holds by construction; `path`, `logicalPath`, `lastModified =
-  version.contentChangedAt`, `xDefaultPath` = the default language's path when it has a version.
-- `changeEvents`: `filter_landing_pages.changed.v1` (new, R-9) and `sales_channels.membership_changed`.
-  `dirtyFrom`: our event ⇒ `{ salesChannelIds, entityIds: landingPageIds }`; a category membership
-  change ⇒ the whole `landing` type of that channel.
-- The redirect filter, closed-channel and channel-`noindex` gates, chunking and rendering are 217's,
-  applied centrally — nothing here re-implements them.
+**Decision**: the module builds one `SitemapSource` around `createSitemapChangeRelay()` and pushes it
+into `seoSitemapSourceRegistry` from a contribution-only boot hook, declared as
+`nonBindingDependencies: [{ moduleId: 'seo', name: 'seoSitemapSourceRegistry', kind: 'contributes-to',
+reason: 'lists filter landing pages in each channel sitemap' }]` (217 contract §5):
 
-217 requires every `changeEvents` name to be in the published `SITEMAP_SOURCE_CHANGE_EVENTS` and
-refuses the source otherwise. So PR-4 **appends** `'filter_landing_pages.changed.v1'` to that
-constant in `packages/contracts/src/seo-sitemap.ts` — the additive step 217's plan reserves for this
-feature ("contributes a `landing` source and appends its events"). See R-17 for what that requires
-of 217 so that no `seo` file changes.
+- `contributorModuleId: 'filter_landing_pages'`; `type: 'landing'` (matches `^[a-z][a-z0-9]{1,23}$`,
+  is not `pages`; 217 research R-2 names it as this feature's type; the registry refuses a duplicate,
+  so a unit test asserts the source registers).
+- `list(channel, { after, before }, limit)` → `{ entities, next }`: keyset over landing page ids of
+  `channel.id` (key = the id as text, strictly increasing, `after < key < before`), active pages with
+  valid filters, at most `limit` entities. Per page one `SitemapEntity` with one `SitemapEntry` per
+  version whose language is among `channel.languages`, is servable (data-model §3) and whose category
+  `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id, { memberOnly: true })` answers in
+  that language (R-16) — so "landing entries ⊆ category entries" holds by construction. `path` is the
+  prefixed path, `logicalPath` the path without the prefix, `lastModified` the version's
+  `contentChangedAt` (never "now", 217 FR-030), no `images`. `xDefaultPath` is the
+  `channel.defaultLanguage` entry's path when it has one — exactly where the landing page head declares
+  `x-default` — else `null`. A page with no listable entry is not an entity. One keyset query plus one
+  catalog port call per `list`.
+- `list` applies the owner's reachability only. It applies **no** crawler policy — no redirect filter,
+  no channel gate, no indexability, no de-duplication: 217's central pipeline (§2a) applies those to
+  every source, this one included (spec FR-021).
+- `connect` is the relay's `connect`; the registry calls it once on acceptance. When `seo` is not in
+  the composition the push is dropped and `notify` reports to nobody.
+- **Change reporting** — the module's own `ctx.subscribe` handlers in
+  `packages/modules/filter_landing_pages/src/backend/index.ts`, gated on this module's presence, call
+  the relay's `notify` after commit:
+  - `filter_landing_pages.changed.v1` (R-9; emitted by every landing Command and re-emitted on the
+    category events with the affected landing ids) ⇒ `notify({ salesChannelIds, entityIds:
+    landingPageIds })`;
+  - `sales_channels.membership_changed` with `entityType: 'category'` ⇒ the landing ids of
+    (`channelId`, `entityId`) from the index ⇒ `notify({ salesChannelIds: [channelId], entityIds })`,
+    nothing when there are none.
+  Not reported here, by design: a channel's languages, URL or robots (`seo`'s own channel-wide
+  triggers), this module being switched on or off (`seo` reacts to `module.activation.changed` for
+  any module that registered a source — derived from the registry), and attribute-definition changes
+  that make a page "needs attention" (no event exists; 217's 6-hour reconcile is the bound).
+- **Index position**: none to choose — the index orders files by type code, then part, so
+  `sitemap-landing-<n>.xml` sorts between `cms` and `products`.
+- **Admin label**: none added. 217 FR-082 shows an unlabelled type by its code; a label in `seo`'s
+  admin card (`SEO/src/admin/lib/labels.ts`) is optional copy in `seo`, a follow-up, not this feature.
 
-**Rationale**: FR-080 of 217 — a module that owns indexable pages contributes a type without changing
-`seo`. The owner decides what is listable (217 R-5).
+Nothing here edits `seo`, `packages/contracts/src/seo-sitemap.ts` or the storefront's sitemap proxy;
+217's structural test (T007a) would refuse a contributor's event name in those files, and nothing
+needs one.
+
+**Rationale**: 217 FR-080/FR-081 — a module that owns indexable pages contributes a type, keeps it
+fresh and has it withheld while off, without changing `seo`; the owner decides what is listable (217
+R-5) and knows which of its writes change its pages (217 R-4).
 
 **Alternatives rejected**: `seo` reading this module's tables (Principle I); listing landing pages in
-the categories file (they are a type of their own in Search Console and change on their own cadence).
+the categories file (they are a type of their own in Search Console and change on their own cadence);
+calling `notify` from the write path rather than from subscribers to the module's own event (two code
+paths for one fact, and the category re-emission would need a third); reporting every change as the
+whole type (`entityIds: null`) — correct but re-renders every landing part of the channel on each
+edit.
 
 ## R-9 — Automatic redirects: a tracked address source (spec 213) and the module's change event
 
@@ -271,6 +374,7 @@ only, `contributes-to` edge), `entityType: 'filter_landing_page'`, `tracksMoves:
 | Member | Answer |
 | --- | --- |
 | `changeEvents` | `['filter_landing_pages.changed.v1']` |
+| `entityIdsFrom(eventName, payload)` | for `filter_landing_pages.changed.v1`: the payload's `landingPageIds` (parsed with the event schema); a payload that does not parse ⇒ `null` (spec 213 then leaves the entities to its reconcile) — the member agreed in the #2682 amendment |
 | `compileAddresses(channelId, ids)` | per servable id, `visibility: 'public'` and its logical path per language; unservable ids absent |
 | `visibleAddress(req, id, L)` | the path at L when servable, else `null` |
 | `classifyPaths(channelId, items)` | `live` for every current landing address; never `former` |
@@ -288,8 +392,9 @@ webhooks). This is how a category key change reaches 213's fast path **with land
 213 putting category ids in the landing type's pending set.
 
 **Rationale**: FR-026 of 213 — automatic redirects by registration; categories already work this way.
-Re-emitting with our own ids keeps 213's "the event names the source's entities" assumption true.
-Durability is 213's 15-minute reconcile, which needs no event.
+Re-emitting with our own ids keeps 213's "the event names the source's entities" assumption true, and
+`entityIdsFrom` (#2682) is how 213 reads them, so SC-005 holds within seconds. Durability is 213's
+15-minute reconcile, which needs no event and stays the safety net.
 
 **Alternatives rejected**: listing the category events in `changeEvents` (213 would add **category**
 ids to the landing type's pending set — the reconcile would find nothing and the fast path would be
@@ -371,8 +476,15 @@ targets as unknown (no redirect, nothing purged); the import/export entity is wi
 the boot work hook are gated; admin surfaces absent; nothing deleted. Retiring landing pages for good is
 documented as: export, import the addresses into URL redirects, then switch off.
 
+The manifest `description` — what the platform modules screen shows beside the switch — and
+`module.description` in `i18n/{en,pl}.json` warn that switching off makes every landing address answer
+"not found" and say to retire landing pages through URL redirects first (ruling OQ-9, FR-052), in the
+manner of spec 217's T057a for `seo`. On by default (ruling OQ-10): with the filtered-listing robots
+rule in `seo` (R-5), this module being on changes no storefront answer until a landing page exists
+(FR-053, SC-004).
+
 **Rationale**: XVII. **Alternatives rejected**: storefront fallbacks to the category while off (an off
-module would still shape responses).
+module would still shape responses); off by default (no upgrade effect left to protect against).
 
 ## R-15 — Tenancy and channel scoping
 
@@ -405,41 +517,41 @@ cheaper to reason about and the operator sees the state).
 
 ## R-17 — Compatibility with specs 213, 214, 216, 217
 
-- **213 (URL redirects)**: entity type `filter_landing_page` registered through the registry (R-9);
-  `/c/` sources are allowed by 213 FR-013; automatic rules for landing moves are exact, language-scoped,
-  "only when not found" 308s, compiled out while the address is live (`classifyPaths`). **Gap found**:
-  213's contract says the fast path "adds each named entity id" from a `changeEvents` payload but does
-  not say **how** a source's ids are read from a payload. This design emits its own event carrying
-  `landingPageIds` (R-9) and asks 213 to state the rule — either a source method
-  `entityIdsFrom(eventName, payload): string[] | null` (the shape of 217's `dirtyFrom`) or a payload
-  field the source names. Until then SC-005 holds through the 15-minute reconcile. `rulesAtSources`
-  (issue #2682) is consumed as `degrades-without` (R-10).
+- **213 (URL redirects)**: entity type `filter_landing_page` registered through the address-source
+  registry (R-9); `/c/` sources are allowed by 213 FR-013; automatic rules for landing moves are exact,
+  language-scoped, "only when not found" 308s, compiled out while the address is live
+  (`classifyPaths`). How the fast path reads a source's ids from a `changeEvents` payload is settled by
+  the #2682 amendment: `UrlAddressSource.entityIdsFrom(eventName, payload)`, which this source
+  implements over `landingPageIds`; the 15-minute reconcile stays the safety net. `rulesAtSources`
+  (same amendment) is consumed as `degrades-without` (R-10).
 - **214 (category URL keys)**: `/c/<key>/<slug>` uses the space 214 left free; landing addresses use
   the effective key per language (`reachableStorefrontPaths`, R-16); the storefront reuses
   `categoryForKey` (R-2). No change to 214's files; one additive catalog port method in this feature.
 - **216 (SEO metadata import/export)**: no interaction; landing pages are not `seo` override rows
   (R-6), so the SEO sheet does not list them.
-- **217 (sitemap index)**: type `landing` (reserved), contributed without editing `seo`'s code. Two
-  additive edits in files 217 creates are unavoidable and both are invited by 217's own design:
-  1. `SITEMAP_SOURCE_CHANGE_EVENTS` gains `'filter_landing_pages.changed.v1'`
-     (`packages/contracts/src/seo-sitemap.ts`). **Request to 217**: its T033 says "one static
-     `ctx.subscribe` per event name"; for a contributor's append to change no `seo` file, the
-     subscription must iterate the constant (`for (const name of SITEMAP_SOURCE_CHANGE_EVENTS)
-     ctx.subscribe(name, …)`), which `check:subscribe-seam` accepts (it requires `ctx.subscribe`, not a
-     literal). If 217 keeps hand-written calls, 218 PR-4 must add one line to
-     `packages/modules/seo/src/backend/index.ts`.
-  2. `SITEMAP_DYNAMIC_ROUTES` gains `'/c/[slug]/[landing]'` (`storefront/lib/seo/sitemap-routes.ts`
-     after 217, `storefront/app/sitemap.ts` before) — the route table `check:storefront-indexability`
-     reconciles; adding an indexable route requires it whatever the sitemap design.
+- **217 (sitemap index)**: the `landing` source plugs into the declared registry with its own change
+  relay (R-8) and edits no file of 217 — no `seo` file, no contracts file, no storefront sitemap file.
+  The two requests this design's first draft made of 217 (append to `SITEMAP_SOURCE_CHANGE_EVENTS`;
+  make `seo` subscribe by iterating it) are **withdrawn**: 217's current design has no such list and
+  `seo` subscribes to nothing for sources. One storefront edit remains, and it is the landing route's,
+  not the sitemap's: `SITEMAP_DYNAMIC_ROUTES` — which 217 keeps as the storefront's route table, the
+  second author of `check:storefront-indexability` (217 research R-1, R-16) — gains
+  `'/c/[slug]/[landing]'` in the PR that adds the route (PR-4), in `storefront/lib/seo/sitemap-routes.ts`
+  once 217's T051 has moved it there, else in `storefront/app/sitemap.ts`. Until PR-5 merges the table
+  claims a route the sitemap does not list yet; documented (spec Assumptions).
+- **217 and the `seo` listing rule (R-5)**: 217's PR-4 rewrites `seo`'s manifest description and
+  `module.description` (217 T057a/T057b) and edits `storefront/lib/seo/crawler-policy.ts` (217 T057);
+  this feature's PR-9 edits the same description and the same file. Whichever lands second merges both
+  sentences and both members; neither replaces the other.
 
 ## R-18 — Settings
 
-| Code | Type | Scope | Default |
-| --- | --- | --- | --- |
-| `filter_landing_pages.enabled` | boolean | platform | `true` (activation, OQ-10) |
-| `filter_landing_pages.noindex_filtered_listings` | string enum `never`, `two_or_more_filters` | all channels + per channel | `two_or_more_filters` (OQ-2) |
+| Code | Owner | Type | Scope | Default |
+| --- | --- | --- | --- | --- |
+| `filter_landing_pages.enabled` | `filter_landing_pages` | boolean | platform | `true` (activation, ruling OQ-10) |
+| `seo.noindex_filtered_listings` | `seo` (R-5, ruling OQ-2 (b)) | string enum `never`, `two_or_more_filters` | all channels + per channel | `two_or_more_filters` |
 
-No secrets. Read through `settingsReadPort` inside the module.
+No secrets. `filter_landing_pages` reads no robots setting.
 
 ## R-19 — Performance
 

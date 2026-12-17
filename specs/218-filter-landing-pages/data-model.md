@@ -45,7 +45,7 @@ Indexes and constraints:
 | `heading` | varchar(255) | no | `<h1>` |
 | `intro_content` | jsonb | yes | Page Builder document, ≤ `PAGE_BUILDER_CONTENT_MAX_BYTES` |
 | `footer_content` | jsonb | yes | Page Builder document, ≤ `PAGE_BUILDER_CONTENT_MAX_BYTES` |
-| `content_changed_at` | timestamptz | no | moved by a change of slug, title, description, heading, either document, or the parent's filters/active flag; the sitemap's `lastmod` |
+| `content_changed_at` | timestamptz | no | moved by a change of slug, title, description, heading, either document, or the parent's filters/active flag; the sitemap entry's `lastModified` (spec 217 `SitemapEntry`) |
 | `created_at` / `updated_at` | timestamptz | no | |
 
 Indexes and constraints:
@@ -64,7 +64,8 @@ Indexes and constraints:
 - **Servable** (page, L): `is_active` ∧ filters valid against `catalogAttributeReadPort` ∧ the
   category reachable on the channel ∧ L a language the channel offers ∧ a version at L ∧ the channel
   active.
-- **Listable** (sitemap): servable ∧ the category a member of the channel (217 ruling OQ-6).
+- **Listable** (sitemap): servable ∧ the category a member of the channel (217 ruling OQ-6). The
+  sitemap source's keyset key is the page id as text (`SitemapEntity.key`).
 - **Admin state** of a page: `ok`, `inactive`, `needs_attention` (with reasons:
   `attribute_not_filterable`, `attribute_missing`, `value_missing`), `category_unavailable`
   (`deleted`, `inactive`, `unreachable`), `channel_unavailable`, `language_not_offered` (per version).
@@ -88,8 +89,13 @@ fixing the attribute or the category brings the page back without an operator wr
 
 | Code | Value type | Default |
 | --- | --- | --- |
-| `filter_landing_pages.enabled` | boolean | `true` |
-| `filter_landing_pages.noindex_filtered_listings` | string, `enumOptions: ['never', 'two_or_more_filters']` | `two_or_more_filters` |
+| `filter_landing_pages.enabled` | boolean | `true` (ruling OQ-10) |
+
+The filtered-listing robots setting is **not** this module's (ruling OQ-2 (b)): it is
+`seo.noindex_filtered_listings` in `seo`'s manifest — string, `enumOptions: ['never',
+'two_or_more_filters']`, default `two_or_more_filters`, all-channels and per-channel values — with no
+table of its own (the Settings module stores it). See research R-5 and
+`contracts/seo-listing-robots.md`.
 
 ## 6. Redis
 

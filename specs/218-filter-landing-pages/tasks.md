@@ -6,25 +6,27 @@ description: "Task list for feature 218 — filter landing pages"
 
 **Input**: `specs/218-filter-landing-pages/` — `plan.md`, `spec.md`, `research.md` (R-1 – R-19),
 `data-model.md`, `contracts/` (`admin-api.md`, `storefront-api.md`, `sources-and-events.md`,
-`csv-format.md`), `quickstart.md`.
-**Measured against**: `origin/master` `84b4071b9e`.
+`csv-format.md`, `seo-listing-robots.md`), `quickstart.md`.
+**Measured against**: `origin/master` `84b4071b9e`; spec 217 at `origin/feat/217-sitemap-index`
+`959ff08228` (in review — `plan.md` § *Cross-spec findings* lists what Phase 7 takes from it).
 
 **Tests**: required — Constitution III (TDD, NN). In every phase a test task comes **before** the
 implementation task it proves and must be seen **failing** first. Each PR ends with its own
 verification task (typecheck, lint, targeted tests, `pnpm --filter '!backend' run test` for touched
 packages).
 
-**Owner questions**: OQ-1 – OQ-10 (spec.md). The design follows each recommendation; a task that
-implements one carries `[OQ-n]`, and the index at the end lists them, so an override finds every task
-it touches.
+**Owner rulings**: OQ-1 – OQ-10, recorded 2026-12-17 (spec.md § *Owner rulings*). A task that
+implements a ruling keeps its `[OQ-n]` tag for traceability; none is blocked. The index at the end
+lists them.
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: parallelisable (different files, no dependency on an unfinished task)
 - **[USn]**: user story of spec.md (US1 landing page served, US2 link consolidation, US3 other states
-  out of the index, US4 sitemap, US5 admin, US6 automatic redirects, US7 file, US8 off-state)
+  out of the index — the SEO module's rule, US4 sitemap, US5 admin, US6 automatic redirects, US7 file,
+  US8 off-state)
 - Paths: `CON/` = `packages/contracts/src/`, `FLP/` = `packages/modules/filter_landing_pages/`,
-  `CAT/` = `packages/modules/catalog/`, `CMS/` = `packages/modules/cms/`,
+  `CAT/` = `packages/modules/catalog/`, `CMS/` = `packages/modules/cms/`, `SEO/` = `packages/modules/seo/`,
   `IE/` = `packages/modules/import_export/`, `SF/` = `storefront/`, `BT/` = `backend/test/`
 
 ## Shipping: phases → pull requests
@@ -34,15 +36,18 @@ it touches.
 | **PR-1** contracts + module core | 1, 2 | contracts, catalog port method, module, migrations, writer, Commands, admin API, off-state (API) | — | integration |
 | **PR-2** storefront API | 3 | index, storefront endpoints, change event, category subscribers, revalidation | PR-1 | integration |
 | **PR-3** admin UI | 4 | list, editor, content zone (+ `cms`), palette, nav, i18n | PR-1 (PR-2) | integration |
-| **PR-4** reference storefront | 5 | landing route, redirect, robots, links, route table, benches | PR-2; spec 214 merged | integration |
-| **PR-8** docs (core) | 6 | module page EN + PL, upgrade note EN + PL | PR-1 – PR-4 | integration |
-| **PR-5** sitemap source | 7 | `landing` source, constant append | core merged; spec 217 PR-1 + PR-2 | master |
-| **PR-6** automatic redirects | 8 | address source, redirect-shadow warning | core merged; spec 213 PR-2 + PR-7, issue #2682 | master |
+| **PR-9** `seo` filtered-listing robots policy | 11 | `seo` setting, robots-policy member, contract schema + helpers, storefront header + category metadata, `seo` description, docs, upgrade note (breaking) | — (independent of every other PR) | integration |
+| **PR-4** reference storefront | 5 | landing route, redirect, links, bare canonical, route table, benches | PR-2; spec 214 merged | integration |
+| **PR-8** docs (core) | 6 | module page EN + PL, upgrade note EN + PL (landing sections) | PR-1 – PR-4 | integration |
+| **PR-5** sitemap source | 7 | `landing` source on 217's relay, own subscribers | core merged; spec 217's registry merged (its PR-1 + PR-2) | master |
+| **PR-6** automatic redirects | 8 | address source incl. `entityIdsFrom`, redirect-shadow warning | core merged; spec 213 PR-2 + PR-7 and the #2682 amendment | master |
 | **PR-7** import/export | 9 | ports, adapter, dry run | core merged | master |
 
-- [ ] T000 Create `integration/218-filter-landing-pages` from `origin/master`; PR-1 – PR-4 and PR-8
-  target it; it is rebased on `master` between PRs; the backend suite (`backend-suite.yml`,
-  `workflow_dispatch`) runs on it before the single merge request into `master` (D-198).
+- [ ] T000 Create `integration/218-filter-landing-pages` from `origin/master`; PR-1 – PR-4, PR-8 and
+  PR-9 target it; it is rebased on `master` between PRs; the backend suite (`backend-suite.yml`,
+  `workflow_dispatch`) runs on it before the single merge request into `master` (D-198). PR-9 rides
+  this branch because ruling OQ-2 ships the breaking robots change with this release's upgrade note;
+  it does not depend on any landing-page task.
 
 ---
 
@@ -61,7 +66,8 @@ it touches.
 - [ ] T003 [P] Failing `CON/filter-landing-pages.test.ts` over `CON/filter-landing-pages.vectors.ts`:
   `canonicalLandingFilters`, `landingFilterSignature`, `parseLandingFilters` (round trip, escaping of
   `% ; | =`, order and duplicate insensitivity, malformed input), `requestLandingSignature` (price bound
-  ⇒ null, > 8 values ⇒ null, empty ⇒ null), `activeFilterCount` (values + 1 for a price bound) `[OQ-2]` `[OQ-4]`.
+  ⇒ null, > 8 values ⇒ null, empty ⇒ null) `[OQ-4]`. (The filter count for the robots rule is `seo`'s
+  — T102 — ruling OQ-2 (b).)
 - [ ] T004 Implement the pure helpers in `CON/filter-landing-pages.ts` (Zod-free section, exported on a
   Zod-free subpath too); T003 green.
 - [ ] T005 [P] Failing schema tests in `CON/filter-landing-pages.test.ts`: create/update requests (1–8
@@ -79,11 +85,18 @@ it touches.
 - [ ] T008 Add `reachableStorefrontPaths` to `CatalogCategoryReadPort` (`CON/catalog.ts`) and implement it
   in `CAT/` over `categoryStorefrontPaths` (create `category-storefront-paths.ts` with 214's signatures if
   neither spec 214 nor spec 213 has landed it yet) and the sanctioned membership accessor; T007 green.
-- [ ] T009 Manifest `FLP/src/manifest.ts` `[OQ-7]`: id, description sentence (what switching off withdraws),
-  `dependencies: ['auth', 'catalog', 'settings']`, permissions with advisory `requires`, settings
-  `filter_landing_pages.enabled` and `filter_landing_pages.noindex_filtered_listings` `[OQ-2]`,
-  `activation` default `true` `[OQ-10]`, `errorCodes`, `i18n`, `docs`; permission and setting labels
-  in `FLP/i18n/{en,pl}.json`; co-located `manifest.test.ts`.
+- [ ] T009a [P] [US8] Failing `FLP/src/manifest.test.ts` `[OQ-9]` (FR-052): the manifest `description` —
+  what the platform modules screen shows beside the switch — warns that switching the module off makes
+  every landing page address answer "not found" and says to retire landing pages through URL redirects
+  first; `module.description` in `FLP/i18n/en.json` equals it, and `FLP/i18n/pl.json` carries the Polish
+  sentence (asserted to differ from the English and to name *nie znaleziono*); the manifest declares
+  exactly one setting, `filter_landing_pages.enabled`, with `activation` default `true` `[OQ-10]`
+  (no robots setting — ruling OQ-2 (b)). Keys as `packages/platform/src/lifecycle/module-text.ts` reads
+  them.
+- [ ] T009 Manifest `FLP/src/manifest.ts` `[OQ-7]`: id, the T009a description, `dependencies: ['auth',
+  'catalog', 'settings']`, permissions with advisory `requires`, the activation setting
+  `filter_landing_pages.enabled` and `activation` default `true` `[OQ-10]`, `errorCodes`, `i18n`,
+  `docs`; permission labels and `module.description` in `FLP/i18n/{en,pl}.json` `[OQ-9]`; T009a green.
 - [ ] T010 Scaffold the module's migration with `pnpm --filter backend run migration:new` and write the
   two tables of `data-model.md` §1–§2 (indexes, checks, cascade) `[OQ-1]`; entities
   `filter-landing-page.entity.ts`, `filter-landing-page-language.entity.ts` (`@GlobalEntity()`); the
@@ -121,9 +134,8 @@ it touches.
 - [ ] T020 [P] [US1] Failing `FLP/src/backend/services/landing-page-index.test.ts`: per-channel index
   (category → servable pages with paths per language on effective keys via `reachableStorefrontPaths`),
   servable rules of `data-model.md` §3, drop on `b2b:filter_landing_pages:changed`, 60 s TTL fallback.
-- [ ] T021 [P] [US1] [US2] [US3] Failing `BT/contract/filter_landing_pages/storefront-api.test.ts`:
-  `…/categories/:categoryId` (order, only servable in L, empty for unknown category, `listingPolicy`
-  per channel setting `[OQ-2]`), `…/resolve` steps 1–4 of `contracts/storefront-api.md` §3 (case ⇒
+- [ ] T021 [P] [US1] [US2] Failing `BT/contract/filter_landing_pages/storefront-api.test.ts`:
+  `…/categories/:categoryId` (order, only servable in L, empty for unknown category, no robots member), `…/resolve` steps 1–4 of `contracts/storefront-api.md` §3 (case ⇒
   permanent, other-language slug ⇒ temporary, 404 cases) `[OQ-1]`, `channel` mismatch ⇒ 400,
   **channel isolation**: a page of channel A is never answered on B; unresolved channel ⇒ 404.
 - [ ] T022 Implement `landing-page-addresses.ts` and `landing-page-index.ts`; T020 green.
@@ -176,13 +188,19 @@ it touches.
   landing ⇒ one permanent redirect to the canonical; resolve redirect ⇒ one hop; inactive / invalid /
   unreachable / missing language ⇒ 404; metadata (title, description, canonical, alternates,
   `x-default`, OG, robots "index, follow"); cursor ⇒ canonical first page `[OQ-3]`; heading, intro above,
-  footer below; JSON-LD `BreadcrumbList` + `ItemList`; channel isolation through the API mock `[OQ-1]`.
-- [ ] T042 [P] [US2] [US3] Failing `SF/test/app/category-route-landing.test.ts`: matching state ⇒
+  footer below; JSON-LD `BreadcrumbList` + `ItemList`; channel isolation through the API mock `[OQ-1]`;
+  robots "index, follow" for a page with 2, 3 and 8 filter values, and the `x-robots-filtered-listings`
+  header never read on this route (FR-019).
+- [ ] T041a [P] [US1] [US2] Failing `SF/test/app/landing-canonical.test.ts` `[OQ-5]` (FR-018): for each of
+  `sort`, `limit`, `view`, `cursor`, `utm_source`, `gclid` and an unknown parameter, alone and combined,
+  the landing page's canonical is `paths.canonical` with **no** query part; the same holds after
+  following the category route's 308 with those parameters carried.
+- [ ] T042 [P] [US2] Failing `SF/test/app/category-route-landing.test.ts`: matching state ⇒
   `308` to the landing path with non-filter parameters in order `[OQ-5]`; order/duplicate-insensitive;
   no redirect with a price bound, an extra value, another attribute, or no version in L; redirect not
-  storable beyond one hour; robots `noindex, follow` at ≥ 2 values (price bound counts) only while the
-  policy says so `[OQ-2]`; canonical unchanged; chip and clear links resolve through `landingHref`;
-  "popular selections" rendered in position order, absent when empty.
+  storable beyond one hour; the category route's robots and canonical are whatever PR-9's rule gives
+  (this module adds nothing to them); chip and clear links resolve through `landingHref`; "popular
+  selections" rendered in position order, absent when empty.
 - [ ] T043 Extract `SF/components/CategoryListing.tsx` from `SF/app/(catalog)/c/[slug]/page.tsx` with no
   behaviour change (existing storefront tests green before any new code).
 - [ ] T044 Implement `SF/lib/api/filter-landing-pages.ts`; T040 green.
@@ -190,13 +208,15 @@ it touches.
 - [ ] T046 Implement the category route changes, `FilterPanel` (`landingHref`, `formAction`),
   `SF/components/LandingPageLinks.tsx`, `commerce.listing.popularSelections` in
   `SF/lib/i18n/messages/commerce.ts` (EN + PL); T042 green.
-- [ ] T047 [P] Add `'/c/[slug]/[landing]'` to `SITEMAP_DYNAMIC_ROUTES` (`SF/lib/seo/sitemap-routes.ts`
-  after spec 217, `SF/app/sitemap.ts` before) and keep `check:storefront-indexability` and its test
-  green.
+- [ ] T047 [P] Add `'/c/[slug]/[landing]'` to `SITEMAP_DYNAMIC_ROUTES` — the storefront's route table,
+  which `check:storefront-indexability` reconciles with the route files — in `SF/lib/seo/sitemap-routes.ts`
+  if spec 217's T051 has moved it there, else in `SF/app/sitemap.ts`; keep the check and
+  `BT/unit/scripts/check-storefront-indexability.test.ts` green. Required by the new route, not by the
+  sitemap source (research R-17); landing pages are in no sitemap until PR-5.
 - [ ] T048 [P] [US8] SC-004 equivalence test `SF/test/app/landing-off-state.test.ts`: 100 addresses
-  (landing, matching query states, plain states) — module off ⇒ identical status, `Location` and
-  robots to a tree without the module; module on with no landing page and the setting at `never` ⇒
-  identical too `[OQ-9]`.
+  (landing, matching query states, plain states) — module off ⇒ identical status, `Location`, robots
+  and canonical to a tree without the module under the same `seo` policy `[OQ-9]`; module on with no
+  landing page ⇒ identical too, for the `seo` setting at both values `[OQ-10]`.
 - [ ] T049 SC-003 bench `BT/perf/filter_landing_pages/category-render.bench.ts` (500 pages on one
   category, p95 with vs without ≤ 20 ms); must pass before PR-4 merges.
 - [ ] T050 PR-4 verification incl. `pnpm --filter storefront run test` and `pnpm --filter storefront run build`.
@@ -204,48 +224,71 @@ it touches.
 ## Phase 6: Documentation, core (PR-8)
 
 - [ ] T051 [P] `FLP/docs/filter-landing-pages.md` (English): what a landing page is, address rules
-  `[OQ-1]`, filters and the no-price rule `[OQ-4]`, redirect of the query form `[OQ-5]`, indexing of
-  other states and the setting `[OQ-2]`, pagination `[OQ-3]`, content `[OQ-6]`, sitemap (after spec
-  217), automatic redirects (with URL redirects), the file `[OQ-8]` and the Magento mapping, off-state
-  and retiring landing pages through URL redirects `[OQ-9]`, the custom-storefront contract; no link to
-  a sibling module page or the site tree (`specs/conventions/module-documentation.md`).
+  `[OQ-1]`, filters and the no-price rule `[OQ-4]`, redirect of the query form and the bare canonical
+  `[OQ-5]`, landing pages are always indexable and other filtered states follow the SEO module's setting
+  (named, not linked) `[OQ-2]`, pagination and follow-up #2698 `[OQ-3]`, content `[OQ-6]`, sitemap
+  (after spec 217), automatic redirects (with URL redirects), the file `[OQ-8]` and the Magento
+  mapping, off-state and retiring landing pages through URL redirects `[OQ-9]`, the custom-storefront
+  contract; no link to a sibling module page or the site tree
+  (`specs/conventions/module-documentation.md`).
 - [ ] T052 [P] Polish page under `docs/i18n/pl/…` (cache entry + materialised file);
   `check:docs-translations`.
 - [ ] T053 Upgrade note in the open release's `docs/docs/upgrading-an-instance/<version>.md` + Polish:
-  **Operators** (new module, on by default `[OQ-10]`; filtered listings with two or more filter values now
-  `noindex, follow` unless the setting is `never` `[OQ-2]`); **Storefronts** (the two endpoints, the
-  landing route, the category redirect, cache tags; an unchanged custom storefront serves no landing
-  pages and keeps today's behaviour); **Module authors** (`reachableStorefrontPaths`, the event, the zone).
+  **Operators** (new module, on by default, no storefront change until a landing page is defined
+  `[OQ-10]`); **Storefronts** (the two endpoints, the landing route, the category redirect, the bare
+  canonical, cache tags; an unchanged custom storefront serves no landing pages and keeps today's
+  behaviour); **Module authors** (`reachableStorefrontPaths`, the event, the zone). The filtered-listing
+  robots section is PR-9's (T111), in the same file.
 - [ ] T054 `check:module-docs`, `build:docs`; changesets completed; PR-8 verification.
 
 ## Phase 7: Sitemap source (PR-5) — US4
 
-- [ ] T060 [P] [US4] Failing `FLP/src/backend/services/sitemap-source.test.ts`: `list` keyset over
-  active, valid pages; entries only for servable languages whose category
-  `reachableStorefrontPaths(…, { memberOnly: true })` answers; alternates and `xDefaultPath` equal to the
-  resolve endpoint's `paths` for the same page; `lastModified = contentChangedAt`; `dirtyFrom` for our
-  event and for category membership; the source registers (a registry stub refuses a malformed one).
-- [ ] T061 Append `'filter_landing_pages.changed.v1'` to `SITEMAP_SOURCE_CHANGE_EVENTS` in
-  `CON/seo-sitemap.ts` and extend 217's `CON/seo-sitemap.test.ts` expectation; if `seo` subscribes by
-  name rather than by iterating the constant, add the one `ctx.subscribe` line to
-  `packages/modules/seo/src/backend/index.ts` (cross-spec finding 1 in plan.md).
-- [ ] T062 Implement `sitemap-source.ts`, the contribution-only boot hook, and the `contributes-to` edge
-  in the manifest; T060 green.
+Against `specs/217-sitemap-index/contracts/sitemap-sources.md` §1 (`SitemapSource`,
+`createSitemapChangeRelay()`) and research R-8. No file of `seo`, of `CON/seo-sitemap.ts` or of the
+storefront's sitemap is edited; 217's structural test T007a must stay green.
+
+- [ ] T060 [P] [US4] Failing `FLP/src/backend/services/sitemap-source.test.ts` `[OQ-7]`: `type` `'landing'`,
+  `contributorModuleId` `'filter_landing_pages'`; `list` keyset over active, valid pages of the channel
+  (`after < key < before`, at most `limit`, `next` set while more remain, key = id text, strictly
+  increasing); entries only for servable languages in `channel.languages` whose category
+  `reachableStorefrontPaths(…, { memberOnly: true })` answers; `path` prefixed and `logicalPath`
+  unprefixed; alternates and `xDefaultPath` equal to the resolve endpoint's `paths` for the same page;
+  `lastModified = contentChangedAt`, never "now"; no `images`; a page with no listable entry is not an
+  entity; `list` applies no redirect filter, channel gate or de-duplication (a stub port that would
+  redirect an address is never called).
+- [ ] T060a [P] [US4] Failing `FLP/src/backend/sitemap-relay.test.ts`: with a registry stub that records
+  `connect`, `filter_landing_pages.changed.v1` ⇒ `notify({ salesChannelIds, entityIds: landingPageIds })`
+  (both causes, `write` and `category`); `sales_channels.membership_changed` with `entityType: 'category'`
+  ⇒ `notify({ salesChannelIds: [channelId], entityIds })` with that category's landing ids on that
+  channel, nothing when it has none, nothing for another `entityType`; a `notify` before `connect` is
+  a no-op and throws nothing; the subscribers are registered through `ctx.subscribe` in
+  `FLP/src/backend/index.ts` (presence-gated); the source registers with a stub registry (and a
+  malformed duplicate is refused by the stub, as 217's registry does).
+- [ ] T061 Implement `FLP/src/backend/services/sitemap-source.ts` around `createSitemapChangeRelay()`, the
+  contribution-only boot hook pushing it into `seoSitemapSourceRegistry`, the two subscribers calling
+  `notify`, and the `contributes-to` edge in `FLP/src/manifest.ts`; T060, T060a green;
+  `check:subscribe-seam`, `check:port-dependencies`, `check:entry-presence`.
 - [ ] T063 [P] [US4] [US8] Failing then green `BT/integration/filter_landing_pages/sitemap.test.ts`: the
-  channel index names `sitemap-landing-1.xml`; a redirect rule served to everyone removes an address
-  (217's central filter); module off ⇒ no landing file from the next request, others unchanged; no
-  active page ⇒ no file.
-- [ ] T064 Docs fragment (EN + PL), changeset (`mod-filter-landing-pages`, `contracts`: minor); PR-5
-  verification.
+  channel index names `sitemap-landing-1.xml`, between the `cms` and `products` files (alphabetical by
+  type code); a public "always" redirect rule over one landing address removes it while a lazy rule's
+  live source stays (217's central pipeline, applied with no code here); editing one landing page
+  re-renders only its part and moves only its entries' `lastmod`; a category key change moves the
+  landing entries' paths after the dirty render; module off ⇒ no landing file from the next request,
+  others unchanged; back on ⇒ listed again; no active page ⇒ no file.
+- [ ] T064 Docs fragment (EN + PL) in `FLP/docs/filter-landing-pages.md` (sitemap section: what is listed,
+  freshness, the unlabelled type on the SEO admin card until `seo` adds a label — 217 FR-082),
+  changeset (`mod-filter-landing-pages`: minor); PR-5 verification incl. 217's
+  `BT/unit/seo/sitemap-no-type-list.test.ts`.
 
 ## Phase 8: Automatic redirects (PR-6) — US6, US5
 
-- [ ] T070 [P] [US6] Failing `FLP/src/backend/services/address-source.test.ts`: every member of research
-  R-9's table (`compileAddresses` public + paths, `classifyPaths` live, `resolveKeys` by
-  `<channel>/<code>` and id, `missing`, empty `formerAddresses`, `addressesOf`, `listAddresses` paging).
-- [ ] T071 Implement `address-source.ts`, its contribution-only boot hook and the `contributes-to` edge;
-  T070 green. If spec 213 has adopted `entityIdsFrom` (cross-spec finding 3), implement it over
-  `landingPageIds`.
+- [ ] T070 [P] [US6] Failing `FLP/src/backend/services/address-source.test.ts` `[OQ-7]`: every member of
+  research R-9's table (`compileAddresses` public + paths, `classifyPaths` live, `resolveKeys` by
+  `<channel>/<code>` and id, `missing`, empty `formerAddresses`, `addressesOf`, `listAddresses` paging),
+  and `entityIdsFrom` (#2682): our event ⇒ its `landingPageIds` for both causes; a malformed payload or
+  another event name ⇒ `null`.
+- [ ] T071 Implement `address-source.ts` (including `entityIdsFrom` per the #2682 amendment's signature),
+  its contribution-only boot hook and the `contributes-to` edge; T070 green.
 - [ ] T072 [P] [US5] Failing tests: `validate` returns `LANDING_ADDRESS_SHADOWS_REDIRECT` from
   `urlRedirectRuleReadPort.rulesAtSources`; create/update without the accepted rule ids ⇒ `428`; with
   them ⇒ saved; URL redirects absent ⇒ no warning and no `428`.
@@ -253,7 +296,9 @@ it touches.
   `degrades-without` edge; `check:port-dependencies`, `check:port-catches`; T072 green.
 - [ ] T074 [US6] `BT/integration/filter_landing_pages/redirects.test.ts` with `url_redirects` on: slug change
   ⇒ one permanent redirect to the new address; category key change ⇒ every landing page's former address
-  redirects in one hop; `a → b → c`; URL redirects off during a change ⇒ no rule later (SC-005).
+  redirects in one hop; `a → b → c`; URL redirects off during a change ⇒ no rule later; the rule exists
+  within seconds through `entityIdsFrom`, and with the event dropped in the fixture the 15-minute
+  reconcile still creates it (SC-005).
 - [ ] T075 Docs fragment, changeset; PR-6 verification.
 
 ## Phase 9: Import and export (PR-7) — US7
@@ -275,16 +320,73 @@ it touches.
 
 ## Phase 10: Close
 
-- [ ] T090 Open the integration merge request into `master` after PR-8; run `backend-suite.yml` on the
-  integration branch first and attach the run.
+- [ ] T090 Open the integration merge request into `master` after PR-8 and PR-9; run `backend-suite.yml`
+  on the integration branch first and attach the run.
 - [ ] T091 Update this file's FR → test map with the final test paths.
+
+## Phase 11: `seo` filtered-listing robots policy (PR-9) — US3 `[OQ-2]`
+
+Owner `seo` (ruling OQ-2 (b), research R-5, `contracts/seo-listing-robots.md`). No task here touches
+`FLP/` or depends on a landing-page task; it can start right after T000.
+
+- [ ] T100 [P] [US3] Failing additions to `SEO/src/backend/services/robots-policy.test.ts`:
+  `filteredListingPolicyForToken` (`two_or_more_filters` ⇒ 2, `never` ⇒ `null`, anything else ⇒
+  `UnknownFilteredListingsTokenError`); the manifest's `enumOptions` for `seo.noindex_filtered_listings`
+  equal the map's tokens; default `two_or_more_filters`.
+- [ ] T101 Add the setting to `SEO/src/manifest.ts` and the interpretation to
+  `SEO/src/backend/services/robots-policy.ts`; labels and choice labels in `SEO/i18n/{en,pl}.json`
+  (`specs/conventions/module-i18n.md`); T100 green.
+- [ ] T102 [P] [US3] Failing additions to `CON/seo.test.ts` over new `CON/seo-filtered-listings.vectors.ts`:
+  `storefrontRobotsPolicySchema` accepts the answer with and without `filteredListings` and drops an
+  unknown member; `filteredListingFilterCount` (values de-duplicated per key, + 1 for any price bound,
+  `sort` / `limit` / `view` / `cursor` never counted); `filteredListingIsNoindex` for policy `2`, `null`
+  and absent.
+- [ ] T103 Implement the schema member and the pure helpers in `CON/seo.ts`; T102 green.
+- [ ] T104 [P] [US3] Failing additions to `BT/contract/seo/robots-policy.contract.test.ts` and
+  `BT/integration/seo/robots-policy-channel-scope.test.ts`: `filteredListings` per channel value, else
+  the all-channels value, else the default; an unreadable stored value ⇒ the member omitted, a log
+  entry, `200` with `index`/`follow` intact; `filter_landing_pages` on, off or absent ⇒ an identical
+  answer (FR-072); and in `BT/integration/seo/off-state.test.ts`: `seo` off ⇒ `503 MODULE_DISABLED`.
+- [ ] T105 Implement in `SEO/src/backend/routes.ts`; regenerate `BT/fixtures/openapi-baseline.json` the way
+  its test says; T104 green.
+- [ ] T106 [P] [US3] Failing storefront tests: `SF/test/seo/crawler-policy.test.ts` (member carried
+  through the cached read; absent ⇒ absent); `SF/test/seo/robots-directive.test.ts` and
+  `SF/test/seo/middleware-robots.test.ts` (`x-robots-filtered-listings` written or **deleted** on every
+  request — a client-supplied value never reaches the render; only a positive integer is accepted);
+  new `SF/test/app/category-filtered-listing-robots.test.ts`, the SC-008 matrix: 0 – 3 values, a price
+  bound, a cursor, policy `2` / `null` / absent ⇒ either `robots: { index: false, follow: true }` with
+  **no canonical and no alternates** (ruling OQ-2 (a)), or today's metadata byte for byte — never both;
+  `seo` off ⇒ today's metadata for every state.
+- [ ] T107 Implement `SF/lib/seo/crawler-policy.ts`, `SF/lib/seo/robots-directive.ts`, `SF/middleware.ts`
+  and the category page's `generateMetadata` (`SF/app/(catalog)/c/[slug]/page.tsx`); T106 green; the
+  conformance spec `SF/test/conformance/robots-directive.spec.ts` stays green.
+- [ ] T108 [P] [US3] [US8] Failing addition to `seo`'s manifest test (`SEO/src/backend/manifest.test.ts`,
+  or `SEO/src/manifest.test.ts` if spec 217's T057a has created it): the description and
+  `module.description` in `SEO/i18n/{en,pl}.json` say that switching `seo` off also withdraws the
+  "do not index filtered listings" directive (FR-073), beside the existing sentences.
+- [ ] T109 Rewrite the description in `SEO/src/manifest.ts` and `module.description` in
+  `SEO/i18n/{en,pl}.json` — keeping spec 217's T057b clause when it has landed (research R-17);
+  `manifests:generate`; T108 green.
+- [ ] T110 [P] Docs: `SEO/docs/seo.md` (English) and its Polish page — the rule, the threshold, no
+  canonical on a `noindex` state and why, the setting, the off-state, the custom-storefront contract
+  (`contracts/seo-listing-robots.md` §3 – §4); `check:docs-translations`.
+- [ ] T111 Upgrade note section in the open release's `docs/docs/upgrading-an-instance/<version>.md` +
+  Polish, marked **breaking**: every instance with `seo` on starts sending `noindex, follow` and drops
+  the canonical on category states with two or more filter values; to keep today's behaviour set
+  "Do not index filtered listings" to *Never* (all channels or per channel); what a custom storefront
+  adds (the header and the metadata rule) and that an unchanged one keeps today's behaviour. Changeset
+  `.changeset/2668-seo-filtered-listings.md` (`@endora-commerce/mod-seo`, `@endora-commerce/contracts`:
+  minor; the body names the behaviour change) per `specs/conventions/release-intent.md`.
+- [ ] T112 PR-9 verification: typecheck, lint, `pnpm --filter storefront run test` and `build`, the `seo`
+  and contracts package tests, `check:language`, `check:naming`, the targeted backend contract and
+  integration files of T104 with `TEST_DATABASE_URL`.
 
 ## Dependencies & execution order
 
 - PR-1 → PR-2 → PR-4 (and spec 214 merged before PR-4); PR-3 after PR-1 (paths in the editor need PR-2);
-  PR-8 after PR-4; then the integration MR.
-- PR-5 after the core and spec 217 PR-1 + PR-2; PR-6 after the core and spec 213 PR-2 + PR-7 + issue
-  #2682; PR-7 after the core. PR-5, PR-6, PR-7 are independent of each other.
+  PR-8 after PR-4; PR-9 any time after T000, independent of PR-1 – PR-8; then the integration MR.
+- PR-5 after the core and spec 217's registry (its PR-1 + PR-2); PR-6 after the core and spec 213 PR-2 +
+  PR-7 + the #2682 amendment; PR-7 after the core. PR-5, PR-6, PR-7 are independent of each other.
 - Inside a phase, `[P]` test tasks can be written in parallel; each implementation task waits for its
   test task.
 
@@ -292,12 +394,14 @@ it touches.
 
 - PR-1: T003, T005, T007, T011, T013, T015, T017 (tests in different files) together; then T004, T006,
   T008 in parallel; T012 → T014 → T016.
-- PR-4: T040, T041, T042, T047 together, after T043.
+- PR-4: T040, T041, T041a, T042, T047 together, after T043.
+- PR-9: T100, T102, T104, T106, T108 together; then T101, T103 in parallel; T105 and T107 after T103.
 
 ## Implementation strategy
 
-MVP = PR-1 + PR-2 + PR-3 + PR-4 (+ PR-8 docs): operators create landing pages and the storefront serves,
-links, redirects and indexes them correctly (US1, US2, US3, US5, US8). Sitemap (US4), automatic redirects
+MVP = PR-1 + PR-2 + PR-3 + PR-4 (+ PR-8 docs) + PR-9: operators create landing pages and the storefront
+serves, links, redirects and indexes them correctly, and the rest of the facet space stays out of the
+index (US1, US2, US3, US5, US8). Sitemap (US4), automatic redirects
 (US6) and the file (US7) follow as their external dependencies land.
 
 ## FR → test map
@@ -307,27 +411,35 @@ links, redirects and indexes them correctly (US1, US2, US3, US5, US8). Sitemap (
 | FR-001 – FR-005 | T011, T013, T015 |
 | FR-010 – FR-013 | T020, T021, T041 |
 | FR-014 – FR-016 | T042 |
-| FR-017 | T021, T042 |
-| FR-020 – FR-022 | T060, T063 |
+| FR-017 | T042, T106 |
+| FR-018 | T041a |
+| FR-019 | T041 |
+| FR-020 – FR-022 | T060, T060a, T063 |
 | FR-030 – FR-031 | T070, T072, T074 |
-| FR-040 – FR-042, FR-044 | T009, T013, T015, T030, T031, T035, T037 |
+| FR-040 – FR-042 | T009, T013, T015, T030, T031, T035, T037 |
 | FR-043 | T080, T082 |
+| FR-044 | retired (ruling OQ-2 (b)) — see FR-073 |
 | FR-050 | T017, T037, T048, T063 |
 | FR-051 | T021, T041 |
-| FR-060 | T051 – T054 |
-| SC-003, SC-004, SC-006 | T049, T048, T084 |
+| FR-052, FR-053 | T009a, T048 |
+| FR-060 | T051 – T054, T110, T111 |
+| FR-070, FR-071 | T102, T106 |
+| FR-072 | T104, T106 |
+| FR-073 | T100, T101, T108 |
+| FR-074 | T102, T106 |
+| SC-003, SC-004, SC-006, SC-008 | T049, T048, T084, T106 |
 
-## Owner-question index
+## Owner-ruling index (ruled 2026-12-17; tags kept for traceability)
 
-| OQ | Tasks |
+| Ruling | Tasks |
 | --- | --- |
-| OQ-1 address shape | T010, T011, T021, T041, T051 |
-| OQ-2 `noindex` at 2+ filters | T003, T009, T021, T042, T051, T053 |
-| OQ-3 pagination canonical | T041, T051 |
+| OQ-1 address shape: nested `/c/<key>/<slug>` | T010, T011, T021, T041, T051 |
+| OQ-2 `noindex, follow` at 2+ filters, `seo`-owned, no canonical beside it | T100 – T112 (PR-9); T003 and T009 no longer carry it; T042, T048, T051 name it |
+| OQ-3 pagination canonical kept; #2698 follow-up | T041, T051 |
 | OQ-4 attributes only, no price | T003, T011, T051 |
-| OQ-5 query form redirects | T042, T051 |
+| OQ-5 308 with carried parameters; bare canonical | T041a, T042, T051 |
 | OQ-6 content model | T033, T051 |
-| OQ-7 new module | T001, T009 (the whole module layout) |
+| OQ-7 new module; 217 sitemap registry; 213 address registry | T001, T009, T060, T060a, T070 |
 | OQ-8 file format | T080, T051 |
-| OQ-9 off-state destination | T048, T051 |
-| OQ-10 on by default | T009, T053 |
+| OQ-9 404 while off; description warns | T009a, T009, T048, T051 |
+| OQ-10 on by default; no effect until a landing page exists | T009a, T009, T048, T053 |

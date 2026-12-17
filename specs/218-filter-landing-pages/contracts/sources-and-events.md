@@ -1,6 +1,8 @@
 # Contract: event, ports, the two contributed sources, and manifest edges
 
 Contract-surface rules: `specs/conventions/contract-surface.md`. Everything here is an addition.
+Owner rulings OQ-1 – OQ-10 recorded 2026-12-17 (`spec.md` § *Owner rulings*). The filtered-listing
+robots rule is `seo`'s, not this module's: `seo-listing-robots.md`.
 
 ## 1. Event `filter_landing_pages.changed.v1` (owner: `filter_landing_pages`)
 
@@ -22,9 +24,10 @@ Emitted after commit by every landing Command, and by the module's own subscribe
 `cause: 'category'` (nothing when it has none). Internal: not offered to webhooks; added to the internal
 list in `webhook-offered-events.test.ts`.
 
-Subscribers: this module (in-process index drop + `b2b:filter_landing_pages:changed` publish +
-storefront revalidation); `seo` through the `landing` sitemap source (§3); `url_redirects` through the
-address source (§4).
+Subscribers: this module only — in-process index drop, `b2b:filter_landing_pages:changed` publish,
+storefront revalidation, and the sitemap relay's `notify` (§3). `url_redirects` names it in the address
+source's `changeEvents` and reads its ids through `entityIdsFrom` (§4). `seo` subscribes to nothing of
+this module's.
 
 ## 2. Ports published by `filter_landing_pages` (`ctx.di.providePort`, gated on presence)
 
@@ -51,30 +54,47 @@ export interface FilterLandingPageCommandPort {
 
 ## 3. Contribution to spec 217: `seoSitemapSourceRegistry`
 
-One `SitemapSource` (`packages/contracts/src/seo-sitemap.ts` types), pushed from a contribution-only
-boot hook (no presence probe; `specs/conventions/module-activation.md` boot-hook rule):
+Interface: `specs/217-sitemap-index/contracts/sitemap-sources.md` §1 (types `SitemapSource`,
+`SitemapSourceChannel`, `SitemapEntity`, `SitemapEntry`, `SitemapChange`, and
+`createSitemapChangeRelay()` in `packages/contracts/src/seo-sitemap.ts`). Designed against branch
+`origin/feat/217-sitemap-index` `959ff08228`; 217 is in review, so `plan.md` § *Cross-spec findings*
+lists what this section takes from it.
+
+```ts
+// packages/modules/filter_landing_pages/src/backend/services/sitemap-source.ts
+const relay = createSitemapChangeRelay();
+
+export const landingSitemapSource: SitemapSource = {
+  contributorModuleId: 'filter_landing_pages',
+  type: 'landing',
+  list: (channel, range, limit) => /* research R-8 */,
+  connect: relay.connect,
+};
+export const notifyLandingSitemap = relay.notify; // called by this module's own subscribers only
+```
+
+Pushed from a contribution-only boot hook (no presence probe; `specs/conventions/module-activation.md`
+boot-hook rule; dropped silently when `seo` is not in the composition).
 
 | Member | Value |
 | --- | --- |
-| `contributorModuleId` | `'filter_landing_pages'` |
-| `type` | `'landing'` (reserved by 217) |
-| `changeEvents` | `['filter_landing_pages.changed.v1', 'sales_channels.membership_changed']` |
-| `list(channel, range, limit)` | keyset over page ids of the channel, active, filters valid; entries per servable language whose category `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id, { memberOnly: true })` answers; `path`, `logicalPath`, `lastModified: contentChangedAt`, `xDefaultPath` |
-| `dirtyFrom` | our event ⇒ `{ salesChannelIds, entityIds: landingPageIds }`; `sales_channels.membership_changed` with `entityType` of a category ⇒ `{ salesChannelIds: [that channel], entityIds: null }`; anything else ⇒ `null` |
+| `contributorModuleId` | `'filter_landing_pages'` — while it is not effectively present the registry withholds the type |
+| `type` | `'landing'` |
+| `list(channel, { after, before }, limit)` | keyset over page ids of `channel.id` (key = id text, `after < key < before`), active, filters valid; per page the entries of every servable version whose language is in `channel.languages` and whose category `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id, { memberOnly: true })` answers there; `path` (prefixed), `logicalPath` (unprefixed), `lastModified: contentChangedAt`, no `images`; `xDefaultPath` = the `channel.defaultLanguage` entry's path or `null`; `next` = the last key when more remain. No crawler policy (217 §2a applies it) |
+| `connect(notify)` | the relay's `connect` |
 
-Required additive edit in a file spec 217 creates (217 plan: "218 … appends its events to
-`SITEMAP_SOURCE_CHANGE_EVENTS`"):
+Change reporting (this module's `ctx.subscribe`, after commit, presence-gated):
 
-```ts
-export const SITEMAP_SOURCE_CHANGE_EVENTS = [
-  // …217's list unchanged…
-  'filter_landing_pages.changed.v1',      // spec 218
-] as const;
-```
+| Event | `notify(...)` |
+| --- | --- |
+| `filter_landing_pages.changed.v1` | `{ salesChannelIds, entityIds: landingPageIds }` |
+| `sales_channels.membership_changed`, `entityType: 'category'` | `{ salesChannelIds: [channelId], entityIds: <landing ids of (channelId, entityId)> }`; nothing when none |
 
-It lands in the same pull request as the source (the registry refuses a source naming an event outside
-the constant). It changes no `seo` file **provided** `seo` subscribes by iterating the constant — the
-request recorded in research R-17.
+Not reported, by design: channel languages / URL / robots and this module's activation (`seo`'s own
+channel-wide triggers; the activation set is derived from the registry), attribute-definition changes
+(no event; 217's 6-hour reconcile).
+
+No edit to `seo`, to `packages/contracts/src/seo-sitemap.ts` or to the storefront's sitemap files.
 
 ## 4. Contribution to spec 213: `urlAddressSourceRegistry`
 
@@ -84,9 +104,16 @@ One `UrlAddressSource` (`packages/contracts/src/url-redirects.ts` types), contri
 redirect rule file may therefore target a landing page as `target_type` `filter_landing_page`, `target` `<channel>/<code>` in
 213's target grammar.
 
-Open point for 213 (research R-17): how the fast path reads entity ids from a `changeEvents` payload.
-This design's payload carries `landingPageIds`; the suggested 213 addition is
-`entityIdsFrom?(eventName: string, payload: unknown): string[] | null` on `UrlAddressSource`.
+`changeEvents: ['filter_landing_pages.changed.v1']`, and the member agreed in issue #2682's amendment
+to spec 213:
+
+```ts
+entityIdsFrom(eventName: string, payload: unknown): string[] | null
+// 'filter_landing_pages.changed.v1' ⇒ filterLandingPagesChangedEventSchema.safeParse(payload)
+//   success ⇒ data.landingPageIds; failure or another name ⇒ null (213's 15-minute reconcile is the bound)
+```
+
+The exact signature is 213's (#2682); this source follows it if the amendment words it differently.
 
 ## 5. Manifest edges
 
@@ -94,7 +121,7 @@ This design's payload carries `landingPageIds`; the suggested 213 addition is
 
 | Edge | Kind | `whenAbsent` / reason |
 | --- | --- | --- |
-| `auth`, `catalog`, `settings` | `dependencies` | `auth` owns `requireAdmin`; `catalog` (non-deactivatable) owns categories, attributes and the product filter port; `settings` (non-deactivatable) stores the two settings |
+| `auth`, `catalog`, `settings` | `dependencies` | `auth` owns `requireAdmin`; `catalog` (non-deactivatable) owns categories, attributes and the product filter port; `settings` (non-deactivatable) stores the activation setting |
 | `seo` → `seoSitemapSourceRegistry` | `contributes-to` | "Lists filter landing pages in each channel's sitemap." |
 | `url_redirects` → `urlAddressSourceRegistry` | `contributes-to` | "Gives filter landing pages automatic redirects when their address changes." |
 | `url_redirects` → `urlRedirectRuleReadPort` | `degrades-without` | "No warning is given when a landing page address is a URL redirect rule source." |

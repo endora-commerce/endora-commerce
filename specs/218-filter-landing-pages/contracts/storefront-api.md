@@ -3,7 +3,8 @@
 Zod schemas and pure helpers in `packages/contracts/src/filter-landing-pages.ts` (new, exported from
 the package index; the signature helpers also from a Zod-free subpath so the storefront bundle stays
 small — the `url-redirect-matcher` precedent of spec 213). Contract-surface rules:
-`specs/conventions/contract-surface.md`; everything here is an addition.
+`specs/conventions/contract-surface.md`; everything here is an addition. The filtered-listing robots
+rule is not part of this module's contract (ruling OQ-2 (b)): `seo-listing-robots.md`.
 
 ## 1. The filter signature (pure, shared)
 
@@ -28,12 +29,6 @@ export function requestLandingSignature(input: {
   attributeFilters: Readonly<Record<string, readonly string[]>>;
   hasPriceBound: boolean;
 }): string | null;
-
-/** Active filter count for the robots policy: attribute values + 1 if any price bound. */
-export function activeFilterCount(input: {
-  attributeFilters: Readonly<Record<string, readonly string[]>>;
-  hasPriceBound: boolean;
-}): number;
 ```
 
 Shared vectors: `packages/contracts/src/filter-landing-pages.vectors.ts`, run by the contracts,
@@ -59,10 +54,6 @@ export const storefrontCategoryLandingIndexSchema = z.object({
     heading: z.string(),
     position: z.number().int(),
   })),          // active, valid, served in languageCode; ordered by position, then heading
-  listingPolicy: z.object({
-    /** `2` while the channel's setting is `two_or_more_filters`; `null` for `never`. */
-    noindexFromFilterCount: z.number().int().min(1).nullable(),
-  }),
 });
 // response: { data: StorefrontCategoryLandingIndex }
 ```
@@ -74,7 +65,7 @@ without a read. L as in §2.
 
 ```ts
 export const storefrontLandingPathsSchema = z.object({
-  canonical: z.string(),                                               // the version's path at L
+  canonical: z.string(),                                               // the version's path at L, never a query part (FR-018)
   alternates: z.array(z.object({ languageCode: z.string(), path: z.string() })), // every servable language
   xDefault: z.string().nullable(),                                     // the default language's logical path, if servable
 });
@@ -129,15 +120,17 @@ handles (research R-7).
 | File | Change |
 | --- | --- |
 | `storefront/lib/api/filter-landing-pages.ts` (new) | `getCategoryLandingIndex(categoryId, ctx)`, `resolveLandingPage(categoryId, segment, ctx)`; `revalidate: 300`, tags §4; both return the empty answer when `filter_landing_pages` is not in the request's module presence, on `503 MODULE_DISABLED` and on failure (the category page must never fail because of this module) |
-| `storefront/app/(catalog)/c/[slug]/page.tsx` | before render: `requestLandingSignature` vs the index ⇒ `permanentRedirect(path + carried query)` (FR-014); `generateMetadata`: robots `{ index: false, follow: true }` when `activeFilterCount ≥ noindexFromFilterCount` (FR-017); pass `landingHref` to `FilterPanel`; render `LandingPageLinks` |
-| `storefront/app/(catalog)/c/[slug]/[landing]/page.tsx` + `seo.ts` (new) | resolution order research R-2; metadata from §3 (title, description, canonical, alternates, `x-default`, OG); body: the shared listing with the landing filters, heading, intro above, footer below; `seo.route: '/c/[slug]/[landing]'`, JSON-LD `BreadcrumbList` (Home › Catalogue › category › heading) and `ItemList` |
+| `storefront/app/(catalog)/c/[slug]/page.tsx` | before render: `requestLandingSignature` vs the index ⇒ `permanentRedirect(path + carried query)` (FR-014); pass `landingHref` to `FilterPanel`; render `LandingPageLinks`. Its robots and canonical are `seo-listing-robots.md`'s, not this module's |
+| `storefront/app/(catalog)/c/[slug]/[landing]/page.tsx` + `seo.ts` (new) | resolution order research R-2; metadata from §3 (title, description, canonical = `paths.canonical` exactly, never with the request's query (FR-018), alternates, `x-default`, OG, robots "index, follow" whatever the filter count (FR-019)); body: the shared listing with the landing filters, heading, intro above, footer below; `seo.route: '/c/[slug]/[landing]'`, JSON-LD `BreadcrumbList` (Home › Catalogue › category › heading) and `ItemList` |
 | `storefront/components/CategoryListing.tsx` (new, extracted) | the listing body both routes render; props: heading, intro, footer, `basePath` for chrome links (the landing path on a landing page), `formAction` (always the category path), selected filters |
 | `storefront/components/FilterPanel.tsx` | optional `landingHref?: (state) => string \| null`, consulted where chip and clear links are built; optional `formAction` |
 | `storefront/components/LandingPageLinks.tsx` (new) | "popular selections" list; renders nothing for an empty list |
-| `storefront/lib/seo/sitemap-routes.ts` (217) | `SITEMAP_DYNAMIC_ROUTES` += `'/c/[slug]/[landing]'` |
+| `storefront/lib/seo/sitemap-routes.ts` (after spec 217 T051; `storefront/app/sitemap.ts` before) | `SITEMAP_DYNAMIC_ROUTES` += `'/c/[slug]/[landing]'` — the storefront route table `check:storefront-indexability` reconciles; required by the new route, not by the sitemap source |
 | `storefront/lib/i18n/messages/commerce.ts` | `commerce.listing.popularSelections` (English and Polish) |
 
-Carried query on the redirect: every parameter except `filter[attr.*]`, in the request's order.
+Carried query on the redirect: every parameter except `filter[attr.*]`, in the request's order. The
+page it lands on still declares the bare address as canonical (ruling OQ-5, FR-018); shared vectors
+cover `sort`, `limit`, `view`, `cursor`, `utm_*` and `gclid`.
 
 ## 6. Error codes (module `errorCodes`, sentences in `i18n/{en,pl}.json`)
 

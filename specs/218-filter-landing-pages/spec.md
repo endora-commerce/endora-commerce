@@ -2,15 +2,18 @@
 
 **Feature Branch**: `feat/218-filter-landing-pages`
 **Created**: 2026-12-17
-**Status**: Draft — owner questions recorded below (§ *Questions for the owner*) with
-recommendations; the design proceeds on the recommendations, and every dependent task is tagged
-`[OQ-n]`.
+**Status**: owner rulings recorded 2026-12-17 (§ *Owner rulings*), made on the owner's behalf; the
+owner asked for breaking changes to be made now. Ruling OQ-2 moved the filtered-listing robots rule out
+of this feature's module into the SEO module (FR-070 – FR-074). Tasks that implement a ruling keep their
+`[OQ-n]` tag for traceability; none is blocked.
 **Input**: GitHub issue #2668 ("Indexable filter-combination landing pages"). Related:
 #2666 → `specs/213-url-redirects/` (automatic redirects when an address changes; the redirect-rule
 read port, amended by issue #2682 with `rulesAtSources`), #2670 → `specs/214-category-url-keys/`
 (category addresses per sales channel × language; PR #2679), #2667 → `specs/217-sitemap-index/`
 (the sitemap source registry; PR #2696), #2673 → `specs/216-seo-metadata-import-export/`, #2689
-(per-page robots `noindex`, future).
+(per-page robots `noindex`, future), #2698 (stable numbered pagination with self-canonical pages,
+follow-up of ruling OQ-3), #2682 (spec 213 amendment: `rulesAtSources` and
+`UrlAddressSource.entityIdsFrom`).
 
 ## Context
 
@@ -77,7 +80,11 @@ read the status, the listing, the heading, the content and the page head.
 9. **Given** a visitor on the landing page adds a second filter or changes the sort order, **Then**
    adding a filter takes them to the category's ordinary filtered listing (or to another landing
    page whose filters then match exactly, Story 2), and a sort, page size, view or next page stays
-   on the landing page's address with the canonical still the landing page's address.
+   on the landing page's address with the canonical still the landing page's bare address, without
+   any query parameter *(ruling OQ-5)*.
+10. **Given** the landing page's filters hold two or more values (*Brand = Bosch* and *Voltage =
+   18 V*), **When** its head is read, **Then** it is indexable with its self canonical — the SEO
+   module's filtered-listing rule (Story 3) applies to category listings, never to a landing page.
 
 ---
 
@@ -100,9 +107,11 @@ form directly.
 
 1. **Given** a landing page for *Wiertarki* + *Brand = Bosch*, **When** a visitor requests
    `/c/wiertarki?filter[attr.brand]=bosch`, **Then** the answer is one permanent redirect to
-   `/c/wiertarki/bosch` *(OQ-5)*.
+   `/c/wiertarki/bosch` *(ruling OQ-5)*.
 2. **Given** the same, **When** the request also carries `sort`, `limit`, `view`, `cursor` or
-   tracking parameters (`utm_*`, `gclid`, …), **Then** the redirect carries them over unchanged.
+   tracking parameters (`utm_*`, `gclid`, …), **Then** the redirect carries them over unchanged, and
+   the page it lands on declares its bare clean address — `/c/wiertarki/bosch`, without those
+   parameters — as its canonical *(ruling OQ-5)*.
 3. **Given** a state that differs in any filter — an extra value, another attribute, a price bound —
    **When** it is requested, **Then** it is served as today (no redirect).
 4. **Given** the filter values arrive in another order or repeated
@@ -125,27 +134,42 @@ A shop with 40 filterable attributes produces millions of filter states. Only th
 pages are meant to be indexed; every other state keeps pointing at its category, and states with two
 or more active filters tell search engines not to index them while still following their links.
 
+This rule is the SEO module's listing policy, not part of the landing-pages module *(ruling OQ-2)*:
+it applies whether landing pages are on, off or never installed, and only the SEO module being off
+withdraws it.
+
 **Why this priority**: the issue's second point; defining a few landing pages must not invite
 crawlers into the rest of the facet space.
 
 **Independent Test**: read the head of a category page with zero, one, two and three active filters,
-with and without a landing page for one of the states, under each setting value.
+under each setting value, with the SEO module on and off, and with the landing-pages module on and
+off.
 
 **Acceptance Scenarios**:
 
-1. **Given** no landing page matches, **When** a category page with any filter, sort or cursor is
-   rendered, **Then** its canonical is the category's own address (as today).
-2. **Given** the setting "Do not index filtered listings" is "Two or more filters" (the
-   recommended default, *OQ-2*), **When** a category page with two or more active filter values (a
-   price bound counts as one) is rendered, **Then** its robots directive is `noindex, follow`; with
-   one active filter value it is unchanged.
-3. **Given** the setting is "Never", **Then** no category page's robots directive changes.
+1. **Given** no landing page matches, **When** a category page with zero or one active filter value,
+   any sort or a cursor is rendered, **Then** its canonical is the category's own address (as today)
+   and its robots directive is unchanged.
+2. **Given** the SEO setting "Do not index filtered listings" is "Two or more filters" (the default,
+   *ruling OQ-2*), **When** a category page with two or more active filter values (a price bound
+   counts as one) is rendered, **Then** its robots directive is `noindex, follow` and it carries **no
+   canonical link and no language alternates** — never a `noindex` beside a canonical to the category
+   *(ruling OQ-2, condition a)*.
+3. **Given** the setting is "Never", **Then** no category page's robots directive or canonical
+   changes.
 4. **Given** the channel's default robots already forbids indexing, **Then** the stricter directive
-   wins on every page (the `seo` rule "it only adds restrictions").
+   wins on every page (the SEO rule "it only adds restrictions").
 5. **Given** sort, page size, view and the cursor, **Then** they never count as filters.
 6. **Given** page 2 or later of a category or landing page (a request carrying a cursor), **When**
-   its head is read, **Then** the canonical is the first page's address — the category's or the
-   landing page's *(OQ-3)* — and the robots directive is what that page's filter state gives.
+   its head is read, **Then** the robots directive is what that page's filter state gives, and the
+   canonical is the first page's address — the category's or the landing page's *(ruling OQ-3)* —
+   unless the state carries the filtered-listing `noindex`, in which case there is no canonical.
+7. **Given** the landing-pages module is switched off or was never installed, **Then** scenarios 1 –
+   6 hold unchanged *(ruling OQ-2, condition b)*.
+8. **Given** the SEO module is switched off, **Then** no category page carries the filtered-listing
+   `noindex`, and every filter state canonicalises to its category, as before this feature.
+9. **Given** the admin in Polish, **When** the operator opens the SEO settings, **Then** the setting
+   and its two choices are labelled in Polish, and can be set for all channels and per channel.
 
 ---
 
@@ -258,7 +282,7 @@ first reports, row by row, what would be created or updated and what is refused.
 **Acceptance Scenarios**:
 
 1. **Given** landing pages exist, **When** they are exported, **Then** the file holds one row per
-   landing page and language *(OQ-8)*, carrying channel, page code, category, filters, active flag,
+   landing page and language *(ruling OQ-8)*, carrying channel, page code, category, filters, active flag,
    slug, title, meta description and heading; the introduction and footer documents are not in the
    file.
 2. **Given** that file is imported unchanged, **Then** nothing changes (round trip).
@@ -279,18 +303,26 @@ first reports, row by row, what would be created or updated and what is refused.
 **Acceptance Scenarios**:
 
 1. **Given** the module is switched off, **When** any landing page address is requested, **Then**
-   the answer is "not found" — exactly as if the module had never been installed *(OQ-9)*.
+   the answer is "not found" — exactly as if the module had never been installed *(ruling OQ-9)*.
 2. **Given** it is off, **When** a query state that matched a landing page is requested, **Then** it
-   is served as today, with no redirect, no landing links and no "popular selections" list; and no
-   `noindex` is added for filter count.
-3. **Given** it is off, **Then** the admin shows no sidebar entry, ⌘K action, settings group or
+   is served as today, with no redirect, no landing links and no "popular selections" list. The SEO
+   module's filtered-listing robots rule (Story 3) applies to it exactly as it would with this module
+   on — it is not this module's to withdraw *(ruling OQ-2, condition b)*.
+3. **Given** it is off, **Then** the admin shows no sidebar entry, ⌘K action or
    import/export entity, its API answers "module disabled", and the sitemap names no landing-page
    file.
-4. **Given** it is switched back on, **Then** every landing page, version and setting is as it was,
+4. **Given** it is switched back on, **Then** every landing page and version is as it was,
    and the storefront serves them again within the cache bound.
 5. **Given** a slug changed while URL redirects was on and this module is then switched off, **Then**
    the URL redirects rule targeting the landing page resolves to nothing and does not redirect (the
    target is unknown, not deleted), and is not removed.
+6. **Given** the operator is about to switch the module off on the platform modules screen, **When**
+   they read its description beside the switch, in English or Polish, **Then** it warns that every
+   landing page address will answer "not found" while the module is off, and points to retiring them
+   through URL redirects first *(ruling OQ-9)*.
+7. **Given** an instance upgraded with the module on (the default, *ruling OQ-10*) and no landing page
+   defined, **Then** its storefront answers exactly as before the upgrade, as far as this module is
+   concerned (the SEO module's filtered-listing rule is a separate change, Story 3).
 
 ### Edge Cases
 
@@ -328,6 +360,8 @@ first reports, row by row, what would be created or updated and what is refused.
 - **A cached redirect from the query form after the landing page is deactivated**: the permanent
   redirect is never storable for longer than one hour, so for at most that long a browser may still go
   to the clean address and receive "not found"; documented.
+- **A landing page with two or more filter values**: indexable with its self canonical; the SEO
+  module's filtered-listing rule concerns category listing states, never a landing address.
 - **A closed channel** (anonymous access off): landing pages answer the sign-in redirect like every
   other catalogue page, and the sitemap lists nothing (spec 217 FR-025).
 - **A headless or custom storefront** that does not implement the landing route: the addresses
@@ -346,18 +380,18 @@ first reports, row by row, what would be created or updated and what is refused.
 - **FR-002**: A landing page's filter set MUST hold between 1 and 8 values over at most 4 attributes,
   each attribute filterable and value-based (an option of the attribute, or a boolean), compared as a
   set; brand is an attribute like any other, and a price range is not part of a landing page
-  *(OQ-4)*.
+  *(ruling OQ-4)*.
 - **FR-003**: Two landing pages of one channel MUST NOT have the same category and filter set.
 - **FR-004**: A version MUST have a slug, a title, a heading, and MAY have a meta description, an
-  introduction and a footer content *(OQ-6)*. The slug MUST be lower-case words joined by hyphens,
+  introduction and a footer content *(ruling OQ-6)*. The slug MUST be lower-case words joined by hyphens,
   at most 160 characters, compared after normalisation (lower case, NFC), and unique among the
-  versions of one category, channel and language *(OQ-1)*.
+  versions of one category, channel and language *(ruling OQ-1)*.
 - **FR-005**: A channel MUST hold at most 20 000 landing pages.
 
 **Storefront**
 
 - **FR-010**: A version MUST be served at the category's effective address in that language followed
-  by its slug — `/<language prefix>/c/<category key>/<slug>` *(OQ-1)* — while the page is active,
+  by its slug — `/<language prefix>/c/<category key>/<slug>` *(ruling OQ-1)* — while the page is active,
   its filters valid, its category reachable on the channel, and the language offered by the channel;
   otherwise the address MUST answer "not found".
 - **FR-011**: The served page MUST list exactly the products the category listing shows with the
@@ -365,7 +399,7 @@ first reports, row by row, what would be created or updated and what is refused.
   heading, introduction above the listing and footer content below it.
 - **FR-012**: The served page's head MUST carry the version's title and meta description, a
   self-referencing canonical (the first page's address for every sort, page-size, view or cursor
-  state, *OQ-3*), language alternates for every language in which the page is served, `x-default`
+  state, *ruling OQ-3*; see FR-018), language alternates for every language in which the page is served, `x-default`
   when the channel's default language is one of them, social-preview title and description equal to
   the title and meta description, and the robots directive "index, follow" subject to the channel's
   default robots.
@@ -375,36 +409,45 @@ first reports, row by row, what would be created or updated and what is refused.
   answer one permanent redirect to the landing address under the effective key — never two hops.
 - **FR-014**: A category request whose filter state equals an active landing page's filter set,
   in a language the page is served in, MUST answer one permanent redirect to the landing address,
-  carrying every non-filter parameter over *(OQ-5)*. The redirect MUST NOT be storable by any cache
+  carrying every non-filter parameter over *(ruling OQ-5)*. The redirect MUST NOT be storable by any cache
   for longer than one hour.
 - **FR-015**: Every link the listing renders to a filter state that equals a landing page's (active
   chips, clear links) MUST point at the landing address.
 - **FR-016**: A category page MUST list, in a "popular selections" block, links to the active
   landing pages of that category served in the request's language, by heading, in the operator's
   order.
-- **FR-017**: Filter, sort, page-size, view or cursor states of a category MUST keep canonicalising
-  to the category's address; with the channel setting "Do not index filtered listings" at "Two or
-  more filters", a category state with two or more active filter values (a price bound counting as
-  one) MUST carry `noindex, follow` *(OQ-2)*. The stricter of this and the channel's default robots
-  applies.
+- **FR-017**: Filter, sort, page-size, view or cursor states of a category that no landing page
+  matches MUST keep canonicalising to the category's address, except a state that carries the SEO
+  module's filtered-listing `noindex` (FR-071), which carries no canonical.
+- **FR-018**: A landing page's canonical MUST be its bare address — the language prefix, `/c/`, the
+  category's effective key and the slug, with **no query parameter** — whatever parameters the request
+  carries, including the sort, page-size, view, cursor and tracking parameters the FR-014 redirect
+  carried over *(ruling OQ-5)*.
+- **FR-019**: A landing page MUST be indexable ("index, follow", subject only to the channel's
+  default robots) whatever the number of its filter values; the filtered-listing rule of FR-070
+  never applies to a landing address.
 
 **Sitemap**
 
-- **FR-020**: The module MUST contribute a landing-page content type to the channel sitemap
-  (spec 217) listing, per active landing page, one entry per language in which it is served and whose
+- **FR-020**: The module MUST contribute a landing-page content type to the channel sitemap through
+  spec 217's declared source registry *(ruling OQ-7)*, listing, per active landing page, one entry per language in which it is served and whose
   category the categories file lists in that language, with the same alternates as the page head and
   the version's last content change as its last-modified time.
 - **FR-021**: Addresses redirected by a URL redirect rule served to everyone MUST NOT be listed
   (applied centrally by spec 217).
 - **FR-022**: A landing-page change, and a category change that moves or hides landing pages, MUST
-  reach the sitemap within its freshness bound.
+  reach the sitemap within its freshness bound; the module reports these changes itself, through the
+  source it contributes (spec 217's change relay), and nothing in the SEO module names them.
 
 **Redirects (spec 213)**
 
 - **FR-030**: The module MUST register its addresses with URL redirects as a tracked entity type, so
   that a slug change or a category address change leaves a permanent redirect from each former
   address to the landing page's current address, in one hop, while URL redirects is on — and so that
-  a redirect rule may target a landing page.
+  a redirect rule may target a landing page *(ruling OQ-7)*. The registration MUST tell URL redirects
+  which landing pages each of its change announcements names (spec 213's `entityIdsFrom`, agreed in
+  the #2682 amendment), so a move is redirected within seconds; spec 213's periodic reconcile remains
+  the bound when an announcement is lost.
 - **FR-031**: Saving a version whose address is the source of a URL redirect rule MUST ask for
   confirmation in the editor and MUST produce a per-row warning in an import; with URL redirects off
   or absent, nothing is asked.
@@ -420,26 +463,56 @@ first reports, row by row, what would be created or updated and what is refused.
   Command with before/after values.
 - **FR-043**: "Filter landing pages" MUST be an entity of the import/export centre with export (all
   or filtered) and import (create and update by channel and code) of a CSV file of at most 50 000 rows,
-  with a dry run reporting per row *(OQ-8)*.
-- **FR-044**: The channel setting "Do not index filtered listings" MUST be editable per channel and
-  for all channels in the Settings module.
+  with a dry run reporting per row *(ruling OQ-8)*.
+- **FR-044**: *(Retired by ruling OQ-2, condition b: the setting "Do not index filtered listings" is
+  the SEO module's — FR-073.)*
 
 **Off-state and scoping**
 
 - **FR-050**: With the module off, landing addresses MUST answer "not found", query states MUST NOT
-  redirect, no landing link, "popular selections" block or filter-count `noindex` MUST be rendered,
-  the sitemap MUST name no landing-page file, the admin MUST show no surface, the API MUST answer
-  "module disabled", and nothing MUST be deleted *(OQ-9)*.
+  redirect, no landing link or "popular selections" block MUST be rendered, the sitemap MUST name no
+  landing-page file, the admin MUST show no surface, the API MUST answer "module disabled", and
+  nothing MUST be deleted *(ruling OQ-9)*. The SEO module's filtered-listing rule (FR-070 – FR-072) is
+  unaffected.
 - **FR-051**: Landing pages MUST be platform configuration bound to sales channels; the storefront
   MUST receive only the landing pages of its resolved channel, and an unresolved channel MUST receive
   none.
+- **FR-052**: The module's description on the platform modules screen (the activation control), in
+  English and Polish, MUST warn that switching it off makes every landing page address answer "not
+  found", and say that landing pages are retired by importing redirect rules into URL redirects first
+  *(ruling OQ-9)*.
+- **FR-053**: The module MUST be on by default for new and upgraded instances *(ruling OQ-10)*. Being
+  on MUST change no storefront answer until a landing page is defined.
 
 **Documentation**
 
 - **FR-060**: The module MUST ship a documentation page in English and Polish (what a landing page
   is, the address rules, indexing and canonical rules, the pagination choice, the sitemap, redirects,
-  the file format, the off-state), and the release's upgrade note MUST say what a custom storefront
-  adds to serve landing pages and what changes for existing filtered listings.
+  the file format, the off-state and retiring landing pages through URL redirects), and the release's
+  upgrade note MUST say what a custom storefront adds to serve landing pages. The SEO module's page
+  MUST describe the filtered-listing rule, and the upgrade note MUST name it as a **breaking** change
+  for every instance with the SEO module on (ruling OQ-2), with how to keep today's behaviour (the
+  setting at "Never") and what a custom storefront adds to apply it.
+
+**Filtered-listing robots policy (owned by the SEO module, ruling OQ-2)**
+
+- **FR-070**: With the SEO setting "Do not index filtered listings" of the request's sales channel at
+  "Two or more filters", a category listing state with two or more active filter values — attribute
+  values, plus one for any price bound; sort, page size, view and cursor never count — MUST carry the
+  robots directive `noindex, follow`; at "Never" no directive is added. The stricter of this and the
+  channel's default robots applies.
+- **FR-071**: A listing state that carries FR-070's `noindex` MUST NOT carry a canonical link or
+  language alternates; a state below the threshold keeps its canonical to the category and its
+  alternates, as today *(ruling OQ-2, condition a)*.
+- **FR-072**: The rule MUST be the SEO module's: it MUST apply whether the landing-pages module is
+  on, off or not installed, and MUST be withdrawn only by switching the SEO module off, after which
+  every category state behaves as before this feature *(ruling OQ-2, condition b)*.
+- **FR-073**: The setting MUST take an all-channels value and per-channel values in the Settings
+  module's SEO group, default "Two or more filters", with its label, description and choices in
+  English and Polish; the SEO module's description on the platform modules screen MUST say that
+  switching it off also withdraws this rule.
+- **FR-074**: A storefront that does not apply the rule, and a backend that does not offer it, MUST
+  leave category states as they are today; neither side fails because the other is older.
 
 ### Key Entities
 
@@ -449,6 +522,8 @@ first reports, row by row, what would be created or updated and what is refused.
   heading, introduction and footer content, last content change.
 - **Landing page address** — the storefront address of a version on its channel, derived from the
   category's effective key in that language and the slug; never stored as the source of truth.
+- **Filtered-listing robots policy** — an SEO setting per sales channel (with an all-channels value):
+  "Never" or "Two or more filters". Not a landing-page attribute (ruling OQ-2).
 
 ## Success Criteria *(mandatory)*
 
@@ -464,13 +539,18 @@ first reports, row by row, what would be created or updated and what is refused.
   landing pages.
 - **SC-004**: With the module off, the storefront's answers to a fixed list of 100 addresses
   (landing addresses, matching query states, plain category states) are identical in status,
-  `Location` and robots directive to an instance where the module was never installed; with the
-  module on, no landing page defined and the setting at "Never", they are identical too.
+  `Location`, robots directive and canonical to an instance where the module was never installed with
+  the same SEO settings; with the module on and no landing page defined, they are identical too,
+  whatever the SEO setting is (ruling OQ-10).
 - **SC-005**: After a slug or category key change with URL redirects on, 100 % of former addresses
   answer one permanent redirect to the current address within spec 213's bound.
 - **SC-006**: A dry run of a 10 000-row file completes in under 60 seconds and reports every planted
   defect (zero misses on the fixture); export → import of an unchanged file changes nothing.
 - **SC-007**: An operator creates a landing page with one language in under 3 minutes.
+- **SC-008**: Over a fixture of category states with 0 – 3 filter values, with and without a price
+  bound and a cursor, under both setting values, with the SEO module on and off and the landing-pages
+  module on and off, 100 % of responses carry **either** a canonical **or** the filtered-listing
+  `noindex`, never both, and each carries the one FR-070 – FR-072 prescribe.
 
 ## Assumptions
 
@@ -478,7 +558,9 @@ first reports, row by row, what would be created or updated and what is refused.
   calling the same published endpoints (upgrade note).
 - Filters on the storefront keep their current parameter grammar (`filter[attr.<key>]=<value>`,
   `minPrice`, `maxPrice`); this feature reads it, it does not change it.
-- Pagination stays cursor-based; numbered pages are out of scope.
+- Pagination stays cursor-based; numbered pages are out of scope (ruling OQ-3; follow-up #2698).
+- The filtered-listing robots rule is the SEO module's and ships with this feature's integration
+  series because the owner ruled it here; it has no dependency on landing pages.
 - Landing pages carry no audience of their own: the page is public, and its listing shows each
   visitor what the category listing would show them.
 - Category addresses follow spec 214. Until 214 lands, a category's key is its slug in every
@@ -490,89 +572,126 @@ first reports, row by row, what would be created or updated and what is refused.
 
 ## Out of scope
 
-- Price-range landing pages *(OQ-4)*; numeric-range attribute filters.
-- Numbered pagination and self-canonical paginated pages *(OQ-3)*.
+- Price-range landing pages *(ruling OQ-4)*; numeric-range attribute filters.
+- Numbered pagination and self-canonical paginated pages *(ruling OQ-3)* — issue #2698.
+- The filtered-listing robots rule on listings other than category listings (the `/catalog` and
+  search listings).
 - Landing pages on `/catalog` or the search page (no category).
 - Per-page robots overrides on landing pages (#2689).
 - Automatically generated landing pages (from search demand or analytics).
 - A record tab on the category screen listing its landing pages (follow-up).
-- SEO metadata overrides of landing pages through the `seo` module *(OQ-6)*.
+- SEO metadata overrides of landing pages through the `seo` module *(ruling OQ-6)*.
 - Undoing an import as a whole (each row is audited; follow-up if asked).
 
-## Questions for the owner
+## Follow-ups
 
-Each is decided on its recommendation; dependent tasks are tagged `[OQ-n]`, so an override changes
-only those tasks.
+- **#2698** — stable numbered pagination (`?page=N`) with self-canonical pages, the alternative to
+  ruling OQ-3 that needs a listing change of its own.
+- An admin action converting landing pages into URL redirect rules before switching the module off
+  (ruling OQ-9, alternative b).
+- A "Landing pages" record tab on the category screen; an admin global-search provider.
+- Per-page robots (#2689) for landing pages.
 
-- **OQ-1 — Address shape.** *Recommendation*: **nested under the category**,
+## Owner rulings
+
+Recorded 2026-12-17, made on the owner's behalf; the owner asked for breaking changes to be made now.
+Each ruling keeps the alternatives that were considered. Tasks that implement a ruling keep their
+`[OQ-n]` tag in `tasks.md` for traceability; none is blocked.
+
+- **OQ-1 — Address shape.** **Ruling: nested under the category** (as recommended),
   `/c/<category key>/<slug>`, slug unique per category, channel and language. It keeps the category
   in the address (relevance, breadcrumbs), uses the `/c/<key>/…` space spec 214 left free on purpose,
   collides with nothing (CMS pages, products and blog all live elsewhere), and a category move moves
-  its landing pages, which spec 213 redirects. *Alternatives*: (a) an **operator slug at the root**
-  (`/wiertarki-bosch`) — collides with the CMS catch-all route and the reserved storefront segments,
-  needs a cross-module uniqueness check against CMS pages, and loses the category context; (b)
-  **both**, per page — two resolution paths, two uniqueness rules and a choice operators have to
+  its landing pages, which spec 213 redirects. *Alternatives considered*: (a) an **operator slug at
+  the root** (`/wiertarki-bosch`) — collides with the CMS catch-all route and the reserved storefront
+  segments, needs a cross-module uniqueness check against CMS pages, and loses the category context;
+  (b) **both**, per page — two resolution paths, two uniqueness rules and a choice operators have to
   understand, for a marginal gain.
-- **OQ-2 — `noindex, follow` on filtered listings.** *Recommendation*: **yes, at two or more active
-  filter values**, behind a per-channel setting of this module ("Never" / "Two or more filters"),
-  **default "Two or more filters"**. Those states already canonicalise to the category, so this turns
-  a hint into a directive and stops crawl budget leaking into the facet space, while `follow` keeps
-  link equity flowing to products. It is the one behaviour an upgraded instance sees without defining
-  a landing page; the upgrade note says so. *Alternatives*: default "Never" (opt-in, byte-identical
-  upgrade); a threshold of one filter (de-indexes states some shops rank for today); no setting at
-  all.
-- **OQ-3 — Pagination canonical.** *Recommendation*: **keep today's rule** — page 2+ of a category
-  or landing page canonicalises to the first page, indexable and followed. The storefront paginates by
-  an opaque cursor that changes when the catalogue changes, so "page 2" has no stable address a
-  self-canonical could name; the products themselves are in the sitemap. *Alternatives*: (a)
+- **OQ-2 — `noindex, follow` on filtered listings.** **Ruling: yes, at two or more active filter
+  values, behind a per-channel setting ("Never" / "Two or more filters") defaulting to "Two or more
+  filters".** It is **breaking** (filtered listings of every upgraded instance change robots) and
+  ships through this feature's integration branch with an upgrade note (FR-060). Those states already
+  canonicalise to the category, so this turns a hint into a directive and stops crawl budget leaking
+  into the facet space, while `follow` keeps link equity flowing to products. Two binding conditions:
+  - **(a) No mixed signals.** A listing state that carries `noindex, follow` carries **no** canonical
+    to the category — the canonical is omitted there (and so are its language alternates, which would
+    name the bare category in other languages: the same signal by another name). Below the threshold,
+    today's canonical to the category stays (FR-071).
+  - **(b) The rule is a listing SEO policy owned by the SEO module**, not by the landing-pages module,
+    because it must apply whether or not landing pages are on (FR-072). The setting, its admin
+    surface (the Settings module's SEO group), its tests and its off-state (SEO off ⇒ withdrawn, every
+    state as before this feature) are the SEO module's; it ships as its own pull request in that
+    module (`plan.md` PR-9). Research R-5 records why `seo` and not `catalog`'s listing route.
+
+  *Alternatives considered*: default "Never" (opt-in, byte-identical upgrade); a threshold of one
+  filter (de-indexes states some shops rank for today); no setting at all; the setting in the
+  landing-pages module (the first draft — switching landing pages off would have withdrawn a policy
+  that has nothing to do with them); `noindex` beside the canonical (contradictory signals: the
+  canonical says "index the category instead", the directive says "do not index this").
+- **OQ-3 — Pagination canonical.** **Ruling: keep today's rule** (as recommended) — page 2+ of a
+  category or landing page canonicalises to the first page, indexable and followed (unless the state
+  carries the filtered-listing `noindex`, then without a canonical, per OQ-2 (a)). The storefront
+  paginates by an opaque cursor that changes when the catalogue changes, so "page 2" has no stable
+  address a self-canonical could name; the products themselves are in the sitemap. Follow-up: issue
+  **#2698** (stable numbered pagination with self-canonical pages). *Alternatives considered*: (a)
   self-canonical per page, Google's current guidance — only meaningful with numbered, stable page
-  addresses (`?page=N`), a listing change that is its own feature; (b) `noindex, follow` on page 2+ —
-  long-standing `noindex` pages are eventually treated as `nofollow`, which cuts product discovery.
-- **OQ-4 — Brand and price range.** *Recommendation*: **attribute values only**. The platform has no
-  brand entity: brand is an attribute, so "brand" landing pages are attribute landing pages. **No
-  price range**: a listing narrowed by price depends on the visitor's price book, currency and whether
-  price ordering is offered at all (feature 086 FR-023), so a "under 500 zł" page shows different
-  products to different visitors — not a stable indexable page. *Alternatives*: allow a stored price
-  range evaluated for the anonymous audience in the channel's default currency; add a brand concept.
-- **OQ-5 — The query-parameter form of a landing state.** *Recommendation*: **a permanent redirect
-  to the clean address**, carrying sort, page size, view, cursor and tracking parameters. The filter
-  panel is a plain GET form (it works without JavaScript), so a submit can only reach the clean
-  address through a redirect; a redirect consolidates links, and the cache bound (one hour) limits the
-  effect of a later deactivation. *Alternatives*: (a) a canonical to the clean address only — the
-  same content at two addresses, and every submit leaves the visitor on the query form; (b) a
-  temporary redirect — weaker consolidation signal, no browser-cache risk.
-- **OQ-6 — Content model.** *Recommendation*: **the landing page's own fields** for title, meta
-  description and heading, and **Page Builder documents** for the introduction and the footer — the
-  model category content already uses (`CategoryContent`, the `category.content.editor` zone filled
-  by `cms`), so blocks, sanitisation and the editor are the existing ones. Title and description are
-  the page's defining content rather than overrides of a derived value, so they are not `seo`
-  override rows (the `seo` entity type list stays closed). *Alternatives*: (a) rich text (a second
-  content model the storefront does not use for listings); (b) title and description as `seo`
-  overrides with a new `landing_page` entity type — makes `seo` resolve this module's pages and
-  makes the page's head depend on `seo` being on.
-- **OQ-7 — Which module owns it.** *Recommendation*: **a new module, `filter_landing_pages`**,
-  depending on `catalog` (non-deactivatable). It owns its records, the storefront contract, the
-  filtered-listing robots setting, its sitemap source and address source; it is switchable on its own.
-  *Alternatives*: (a) **inside `seo`** — `seo` describes pages; this one owns pages with content and
-  addresses, and switching off robots and sitemaps would withdraw shop pages with them; (b) **inside
-  `catalog`** — `catalog` is non-deactivatable, so landing pages could never be switched off
-  (Principle XVII), and `catalog` would own marketing content and an import entity it has no use for.
-- **OQ-8 — File format.** *Recommendation*: **one row per landing page and language** — columns
-  `channel`, `code`, `language`, `category`, `filters`, `active`, `position`, `slug`, `title`,
+  addresses (`?page=N`), a listing change that is its own feature (#2698); (b) `noindex, follow` on
+  page 2+ — long-standing `noindex` pages are eventually treated as `nofollow`, which cuts product
+  discovery.
+- **OQ-4 — Brand and price range.** **Ruling: attribute values only, no price range** (as
+  recommended). The platform has no brand entity: brand is an attribute, so "brand" landing pages are
+  attribute landing pages. A listing narrowed by price depends on the visitor's price book, currency
+  and whether price ordering is offered at all (feature 086 FR-023), so an "under 500 zł" page shows
+  different products to different visitors — not a stable indexable page. *Alternatives considered*:
+  a stored price range evaluated for the anonymous audience in the channel's default currency; a
+  brand concept.
+- **OQ-5 — The query-parameter form of a landing state.** **Ruling: a permanent redirect (308) to the
+  clean address** (as recommended), carrying sort, page size, view, cursor and tracking parameters
+  (FR-014). **The clean address's canonical stays its bare address, without those parameters**
+  (FR-018). The filter panel is a plain GET form (it works without JavaScript), so a submit can only
+  reach the clean address through a redirect; a redirect consolidates links, and the cache bound (one
+  hour) limits the effect of a later deactivation. *Alternatives considered*: (a) a canonical to the
+  clean address only — the same content at two addresses, and every submit leaves the visitor on the
+  query form; (b) a temporary redirect — weaker consolidation signal, no browser-cache risk.
+- **OQ-6 — Content model.** **Ruling: as recommended** — **the landing page's own fields** for title,
+  meta description and heading, and **Page Builder documents** for the introduction and the footer,
+  the model category content already uses (`CategoryContent`, the `category.content.editor` zone filled
+  by `cms`). Title and description are the page's defining content rather than overrides of a derived
+  value, so they are not `seo` override rows (the `seo` entity type list stays closed). *Alternatives
+  considered*: (a) rich text (a second content model the storefront does not use for listings); (b)
+  title and description as `seo` overrides with a new `landing_page` entity type — makes `seo` resolve
+  this module's pages and makes the page's head depend on `seo` being on.
+- **OQ-7 — Which module owns it.** **Ruling: a new module, `filter_landing_pages`** (as recommended),
+  depending on `catalog` (non-deactivatable). It owns its records, the storefront contract, its sitemap
+  source — registered with spec 217's declared source registry — and its address source — registered
+  with spec 213's address-source registry; it is switchable on its own. It does **not** own the
+  filtered-listing robots rule (OQ-2 (b)). *Alternatives considered*: (a) **inside `seo`** — `seo`
+  describes pages; this one owns pages with content and addresses, and switching off robots and
+  sitemaps would withdraw shop pages with them; (b) **inside `catalog`** — `catalog` is
+  non-deactivatable, so landing pages could never be switched off (Principle XVII), and `catalog`
+  would own marketing content and an import entity it has no use for.
+- **OQ-8 — File format.** **Ruling: one row per landing page and language** (as recommended) —
+  columns `channel`, `code`, `language`, `category`, `filters`, `active`, `position`, `slug`, `title`,
   `metaDescription`, `heading` — with `filters` as `key=value|value;key2=value` (attribute keys and
   option values, the storefront's own spellings), the page's shared columns repeated on each of its
   rows and required to agree, and the Page Builder documents left out of the file. It is the shape a
   Magento store-view export produces (one row per store view) and keeps long text one cell per row.
-  *Alternatives*: (a) one row per landing page with `slug@<language>` columns (the grammar of specs
-  214 and 216) — wide files with many long text columns; (b) a JSON `filters` column — unfriendly in
-  a spreadsheet; (c) carry the Page Builder documents as JSON cells — large, fragile in spreadsheets.
-- **OQ-9 — Where landing addresses go while the module is off.** *Recommendation*: **"not found"**,
-  as if never installed (Principle XVII), and documented: to retire landing pages for good, export
-  them and import redirect rules into URL redirects first (the documentation gives the column
-  mapping). *Alternatives*: (a) the storefront redirects landing addresses to their category while
+  *Alternatives considered*: (a) one row per landing page with `slug@<language>` columns (the grammar
+  of specs 214 and 216) — wide files with many long text columns; (b) a JSON `filters` column —
+  unfriendly in a spreadsheet; (c) carry the Page Builder documents as JSON cells — large, fragile in
+  spreadsheets.
+- **OQ-9 — Where landing addresses go while the module is off.** **Ruling: "not found"** (as
+  recommended), as if never installed (Principle XVII), documented: to retire landing pages for good,
+  export them and import redirect rules into URL redirects first (the documentation gives the column
+  mapping). **The module's description on the activation control (`module.description`, English and
+  Polish) warns that switching off makes every landing address answer "not found"** (FR-052).
+  *Alternatives considered*: (a) the storefront redirects landing addresses to their category while
   the module is off — an off module would still shape responses, which XVII forbids; (b) an admin
   action that converts landing pages into URL redirect rules before switching off — useful, deferred
   as a follow-up.
-- **OQ-10 — Activation default.** *Recommendation*: **on** for new and upgraded instances; with no
-  landing page defined the only effect is OQ-2's directive, which the setting can turn off.
-  *Alternative*: off by default (operators opt in; no upgrade effect at all).
+- **OQ-10 — Activation default.** **Ruling: on** for new and upgraded instances. Because the
+  filtered-listing robots rule lives in the SEO module (OQ-2 (b)), being on changes **nothing** for a
+  shop until it defines a landing page (FR-053, SC-004); the robots change an upgraded shop sees is the
+  SEO module's, and the setting there turns it off. *Alternative considered*: off by default
+  (operators opt in) — it would buy no upgrade safety now that the module has no effect without a
+  landing page, and would hide the feature.
