@@ -388,8 +388,9 @@ PR #2388 included). Spec id 213 is still free.
   no longer a candidate and a deactivated channel each offered as `null`, and each kept while usable; an archived
   product kept; a product hidden from a restricted administrator by `product_visibility_rules` left out and named for
   them, and kept for the platform administrator.
-- **"Custom-field values the caller may write"** is A's stored bag as an administrator reads it; the create
-  Command validates it with the administrator's rules (`validateAndMerge`) as for any operator quote.
+- **The draft's custom-field values** are A's stored bag as an administrator's detail of A answers it, every value,
+  not only those the caller may write (contracts/admin-api.md §1 said so until the block A review corrected it); the
+  create Command validates the bag with the administrator's rules (`validateAndMerge`) as for any operator quote.
 - **T017 covers** the link, the choice and the creation in one write, the default and the closed-base choice, the
   copied variant, label and packaging with no discount, the reference price captured and the agreed price kept, the
   three refused base lines alike, `404` and `422`, the assignee, a new quote's default validity rather than A's, the
@@ -418,3 +419,37 @@ PR #2388 included). Spec id 213 is still free.
     key is a second guard on one of them.
   - *Notifications unchanged* (T019): the source gets no notification row, and the new request tells exactly whom the
     source's own submission told, on the same channels (`resubmit-event.test.ts`).
+
+## Block B — build notes
+
+### Step 0: the rebased tip (2026-12-17)
+
+Rebuilt and re-run on the rebased branch before any block B change: the module's unit suite, every `[PG]` file of block
+A's Verification lines (17 files, 495 tests) and `pnpm -r run typecheck` all passed; the rebase broke nothing.
+
+- **`transition-lock.ts`** now holds `lockUnchangedRow` only (`underRowLock` and `inTransaction` are gone). Block A
+  never called either; block B uses `lockUnchangedRow` (the completion reactor, T024) or locks rows itself (T029).
+- **Audit state records names, never values** (`specs/conventions/audit-state.md`). Block A's states hold ids, codes,
+  counts and field names only (`baseQuoteRequestId`, `baseQuoteOnShare`); the sentinel test passes unchanged. The new
+  Commands of block B record the same kinds.
+- **Cart line writes, cart approval and administrators' decisions run as Commands** upstream. Placement still reads the
+  basket and its approval **without a row lock** before it takes the quote's advisory lock
+  (`readActiveForPlacement`, `awaitsApproval`), so placement's lock order is unchanged: advisory lock(s), then
+  `stock_levels`, then its own rows. R-06's order and T025–T027 still describe the code; no drift touches the lock
+  design.
+- **R-07** still matches: `assertSharedForSend` checks no status, `quote-commitment.ts` refuses a non-`IN_FORCE`
+  status as `withdrawn`.
+
+### Block A review findings, closed
+
+- `readDerivationBase`: for the system operator a base of another Organization now answers the `404` of an unknown id,
+  body for body (T017's port case compares both refusals); an administrator who may open the base still gets `422`.
+- `withReadableRelatedIds` has its own unit cases; a version that keeps every id fails five of them.
+- contracts/admin-api.md §1: the draft's `customFieldValues` are A's stored values as the admin detail answers them.
+- **Defect found while proving the forwarding case**: `rfq.created_by_admin.v1` never carried `baseQuoteRequestId`
+  (FR-042; T017 listed "event carries the base" but only the stored history payload was asserted). The Command now
+  adds it, and `derive-quote.test.ts` asserts it with and without a base.
+- `base-quote-event-forwarding.test.ts`: with a platform-wide subscription to every offered event, no webhook job, no
+  notification record, e-mail, centre entry or storefront feed names an unshared A, by id or by number, after B is
+  created from it and shared. Controls: the stored `created` payload and the in-process event carry A's id, a
+  customer's own submission reaches the subscription, and B's customer notifications exist.

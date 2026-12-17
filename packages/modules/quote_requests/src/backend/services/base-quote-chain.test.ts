@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RfqService } from './rfq-service.js';
 import { RfqAdminService } from './rfq-admin-service.js';
-import { readQuoteChain, readableQuotes, type QuoteReader } from './base-quote-chain.js';
+import {
+  RELATED_QUOTE_PAYLOAD_KEYS,
+  readQuoteChain,
+  readableQuotes,
+  withReadableRelatedIds,
+  type QuoteReader,
+} from './base-quote-chain.js';
 
 // The administrator's reach is the sales-rep assignment alone here: no tenant context, so no
 // platform-wide scope (the rule itself is `adminCanSeeOrganization`'s, unchanged).
@@ -276,5 +282,42 @@ describe('batch reads', () => {
     expect(em.reads).toEqual(['find']);
     expect((await readableQuotes(em as never, asCustomer(MEMBER, BRANCH), [])).size).toBe(0);
     expect(em.reads).toEqual(['find']);
+  });
+
+  describe('withReadableRelatedIds', () => {
+    const READABLE = id(501);
+    const UNREADABLE = id(502);
+    const readable = new Map([[READABLE, { id: READABLE, businessId: 'RFQ-501', status: 'Pending' as const }]]);
+
+    it('leaves out each related-quote key whose quote the reader may not open, and keeps the readable ones', () => {
+      for (const key of RELATED_QUOTE_PAYLOAD_KEYS) {
+        expect(withReadableRelatedIds({ type: 'created', [key]: UNREADABLE }, readable)).toEqual({ type: 'created' });
+        expect(withReadableRelatedIds({ type: 'created', [key]: READABLE }, readable)).toEqual({ type: 'created', [key]: READABLE });
+      }
+    });
+
+    it('judges every key on its own: one readable and one unreadable id in one payload', () => {
+      expect(
+        withReadableRelatedIds({ type: 're-submitted', sourceRfqId: READABLE, newRfqId: UNREADABLE, baseRfqId: UNREADABLE, supersededByRfqId: READABLE }, readable),
+      ).toEqual({ type: 're-submitted', sourceRfqId: READABLE, supersededByRfqId: READABLE });
+    });
+
+    it('reads an id case-insensitively, and leaves out one that is malformed or not a string', () => {
+      expect(withReadableRelatedIds({ sourceRfqId: READABLE.toUpperCase() }, readable)).toEqual({ sourceRfqId: READABLE.toUpperCase() });
+      expect(withReadableRelatedIds({ sourceRfqId: 'not-a-uuid', newRfqId: 42, baseRfqId: null, supersededByRfqId: { id: READABLE } }, readable)).toEqual({});
+    });
+
+    it('touches no other key, never adds a key, and does not change the stored payload', () => {
+      const stored = { type: 'created', orderId: UNREADABLE, note: 'kept', sourceRfqId: UNREADABLE };
+      const out = withReadableRelatedIds(stored, readable);
+      expect(out).toEqual({ type: 'created', orderId: UNREADABLE, note: 'kept' });
+      expect(stored).toEqual({ type: 'created', orderId: UNREADABLE, note: 'kept', sourceRfqId: UNREADABLE });
+      expect(withReadableRelatedIds({ type: 'created' }, new Map())).toEqual({ type: 'created' });
+    });
+
+    it('an empty readable set leaves out every related key', () => {
+      const all = Object.fromEntries(RELATED_QUOTE_PAYLOAD_KEYS.map((key) => [key, READABLE]));
+      expect(withReadableRelatedIds({ type: 'superseded', ...all }, new Map())).toEqual({ type: 'superseded' });
+    });
   });
 });

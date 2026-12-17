@@ -45,7 +45,11 @@ export interface DerivationDraftInput {
   readonly payerIsCandidate: boolean;
   /** The base's channel, while still an active channel of the Organization. */
   readonly channelActive: boolean;
-  /** The custom-field values the caller may write. */
+  /**
+   * A's stored custom-field values, every one, as the administrator's detail of A answers them. Not
+   * filtered by what the caller may write: the create Command validates the bag with the caller's
+   * rules on save, as for any operator quote.
+   */
   readonly customFieldValues: Record<string, unknown>;
 }
 

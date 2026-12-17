@@ -18,7 +18,7 @@ The prefill of the create screen. Reads only; nothing is stored or recorded.
   salesChannelId: string | null,         // null: no longer an active channel of the Organization
   currency: string,                      // A's; applies while the channel is A's
   headerNote: string | null,
-  customFieldValues: Record<string, unknown>,   // only those the caller may write
+  customFieldValues: Record<string, unknown>,   // A's stored values, every one, as the admin detail of A answers them
   groups: Array<{ key: string, name: string }>,
   lines: Array<{
     baseLineId: string, productId: string, productName: string,
@@ -34,7 +34,9 @@ The prefill of the create screen. Reads only; nothing is stored or recorded.
 }
 ```
 
-The customer's proposed price is not in the reply, not even as `null`. Validity is not in the reply:
+`customFieldValues` is not filtered by what the caller may write: the save validates the bag with the caller's
+rules (`validateAndMerge`), as for any operator quote, and refuses a value it may not write. The customer's proposed
+price is not in the reply, not even as `null`. Validity is not in the reply:
 the screen uses `create-defaults` as today (FR-005). A separator whose following lines were all left out
 moves before the next remaining line of its group.
 
@@ -51,8 +53,10 @@ copied: it follows from the new line's own reference price. A `variantId` sent o
 fields are the screen's.
 
 Refusals, before anything is written: `422 RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH` (*new*): "The buyer of a
-quote based on another one cannot be changed. Start a new quote instead." The same fields are accepted by
-`quoteRequestCommandPort.create`, which checks no reader.
+quote based on another one cannot be changed. Start a new quote instead." It answers an administrator who may
+open the base. The same fields are accepted by `quoteRequestCommandPort.create`, which checks no reader. For the
+system operator (an API key, a worker) no reach gates the base, so a base of another Organization answers the
+`404 NOT_FOUND` of an unknown id, body for body: the refusal never tells that the id names a quote.
 
 ## 3. `PUT /api/v1/admin/quote-requests/:id/base-quote-choice` — new
 

@@ -870,6 +870,8 @@ export function makeCreateOnBehalfCommand(
         adminUserId: operator.adminUserId,
         // Handed on as it came: this module validates its shape and reads nothing in it.
         origin: body.origin ?? null,
+        // `specs/213-quote-base-document/` FR-042 — the base, as stored; absent without one.
+        ...(rfq.baseQuoteRequestId ? { baseQuoteRequestId: rfq.baseQuoteRequestId } : {}),
       } satisfies RfqCreatedByAdminEventPayload),
     run: async ({ em }) => {
       // Visibility on the target organization: only a sales representative is
@@ -1244,6 +1246,10 @@ async function readDerivationBase(
     throw notFound();
   }
   if (base.organizationId !== body.organizationId) {
+    // The system operator (an API key, a worker) is gated by nobody's reach, so for it "a base of
+    // another Organization" would tell that the id names a quote at all. It gets the unknown id's
+    // `404`; only an administrator who may open the base is told why it cannot be used.
+    if (operator.kind === 'system') throw notFound();
     throw new HttpError(
       422,
       ERROR_CODES.RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH,

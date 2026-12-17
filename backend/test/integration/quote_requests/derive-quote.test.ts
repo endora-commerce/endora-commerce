@@ -9,6 +9,7 @@ import { quoteFootprint } from '../../helpers/base-quote-footprint.js';
 import { shareQuoteRequestForTest } from '../../helpers/quote-request-share.js';
 import { ensureSalesChannel } from '../../helpers/sales-channel-fixtures.js';
 import { addOrganizationChannels } from '../../helpers/sales-channel-access.js';
+import { eventsDispatchedBy } from '../../helpers/webhook-deliveries.js';
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
 const CUSTOMER = { b2b_session: 'stub-customer-session' };
@@ -195,7 +196,7 @@ describe('creating a quote based on another one', () => {
     }
   });
 
-  it('quoteRequestCommandPort.create takes a base: links it, copies the base line; refuses another Organization and a foreign line alike', async () => {
+  it('quoteRequestCommandPort.create takes a base: links it, copies the base line; a base of another Organization is the unknown id’s 404, a foreign line the 400 of the route', async () => {
     const port = h.container.resolve<QuoteRequestCommandPort>('quoteRequestCommandPort');
     const asSystem = <T>(work: () => Promise<T>) => withSystemScope('213 T017: a worker creates a quote based on another', work);
     // The route's body, as the port's caller types it.
@@ -230,12 +231,48 @@ describe('creating a quote based on another one', () => {
     expect(foreignLine).toMatchObject({ statusCode: 400, code: 'VALIDATION_FAILED' });
     await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [randomUUID(), base]);
     try {
+      // The system operator gates on nobody's reach: a base of another Organization answers
+      // exactly as an unknown id does, so the refusal never tells that the id names a quote.
       const mismatch = await refusal(asSystem(() => port.create(input({ salesChannelId }, [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }]))));
-      expect(mismatch).toMatchObject({ statusCode: 422, code: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH' });
+      const unknown = await refusal(
+        asSystem(() =>
+          port.create(input({ salesChannelId, baseQuoteRequestId: randomUUID() }, [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }])),
+        ),
+      );
+      expect(mismatch).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
+      const shape = (error: unknown) => {
+        const { statusCode, code, message, details } = error as Record<string, unknown>;
+        return { statusCode, code, message, details };
+      };
+      expect(shape(mismatch)).toEqual(shape(unknown));
     } finally {
       await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [TEST_ORGANIZATION_ID, base]);
     }
     expect(await count()).toBe(total);
+  });
+
+  it('rfq.created_by_admin.v1 names the base (FR-042), and has no such key for a quote without one', async () => {
+    const derived = await eventsDispatchedBy(h, 'rfq.created_by_admin.v1', () => create(body()), 100);
+    expect(derived.result.statusCode, derived.result.body).toBe(201);
+    const id = (derived.result.json() as { data: { id: string } }).data.id;
+    expect(derived.seen.find((event) => event['rfqId'] === id)).toMatchObject({ rfqId: id, baseQuoteRequestId: base });
+
+    const plain = await eventsDispatchedBy(
+      h,
+      'rfq.created_by_admin.v1',
+      () =>
+        create({
+          organizationId: TEST_ORGANIZATION_ID,
+          customerAccountId: TEST_CUSTOMER_ID,
+          items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 5 }],
+        }),
+      100,
+    );
+    expect(plain.result.statusCode, plain.result.body).toBe(201);
+    const plainId = (plain.result.json() as { data: { id: string } }).data.id;
+    const announced = plain.seen.find((event) => event['rfqId'] === plainId);
+    expect(announced).toBeDefined();
+    expect('baseQuoteRequestId' in announced!).toBe(false);
   });
 
   it('validity: the default of any new quote, never the base’s', async () => {
