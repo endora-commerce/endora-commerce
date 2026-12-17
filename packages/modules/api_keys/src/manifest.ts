@@ -42,7 +42,17 @@ export const manifest = defineModuleManifest({
   // either surface is on. This half is what the core row already says; it is
   // written out anyway, because a shared code owned by one manifest and one
   // hard-coded core row is the arrangement that produced the asymmetry.
-  permissions: [{ code: 'integrations:manage', label: 'Manage API keys + webhooks' }],
+  //
+  // Issue #177 (advisory, D-175) — the create screen scopes a key with the
+  // shared organization and customer pickers, which list through
+  // `customers:read`.
+  permissions: [
+    {
+      code: 'integrations:manage',
+      label: 'Manage API keys + webhooks',
+      requires: ['customers:read'],
+    },
+  ],
   /**
    * The module's command-palette entry — feature 091, Phase 4 (the plan's
    * batch 6), and one of the fifteen Principle XVI entries

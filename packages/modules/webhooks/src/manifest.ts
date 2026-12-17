@@ -56,7 +56,16 @@ export const manifest = defineModuleManifest({
   // it grantable while either surface is on. Without this line, switching
   // `api_keys` off would take the code off the role editor while every route in
   // `webhooks/routes.ts` went on enforcing it — a gate nobody can be granted.
-  permissions: [{ code: 'integrations:manage', label: 'Manage API keys + webhooks' }],
+  //
+  // Issue #177 (advisory, D-175) — the create screen scopes a subscription with
+  // the shared organization picker, which lists through `customers:read`.
+  permissions: [
+    {
+      code: 'integrations:manage',
+      label: 'Manage API keys + webhooks',
+      requires: ['customers:read'],
+    },
+  ],
   /**
    * The module's command-palette entry — feature 091, Phase 4 (the plan's
    * batch 6), and one of the fifteen Principle XVI entries

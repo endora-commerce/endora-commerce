@@ -73,7 +73,10 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 ## Permissions
 
-_None._
+| Code | Label | Also needs |
+| --- | --- | --- |
+| `orders:read` | View orders | `customers:read` |
+| `orders:write` | Edit orders / change status | `customers:read`, `catalog:read` |
 
 ## Command palette
 

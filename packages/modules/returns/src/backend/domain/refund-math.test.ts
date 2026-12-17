@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   approvedAmount,
-  carriedDiscount,
   exceedsCap,
+  returnedLineDiscount,
   settlementApproved,
   sumApproved,
 } from './refund-math.js';
@@ -47,21 +47,19 @@ describe('refund math — exact decimal amounts (#417)', () => {
 
 });
 
-describe('carriedDiscount (#417)', () => {
-  it('scales the discount a default refund carries to the amount approved', () => {
-    expect(carriedDiscount('25.00', '36.50', 36.5)).toBe('25.00');
-    expect(carriedDiscount('25.00', '36.50', 18.25)).toBe('12.50');
-    expect(carriedDiscount('25.00', '36.50', 0)).toBe('0.00');
-    expect(carriedDiscount('0', '36.50', 36.5)).toBe('0.00');
+describe('returnedLineDiscount (#854, #1365)', () => {
+  it('is the line\'s whole default discount, whatever was approved', () => {
+    expect(returnedLineDiscount('25.00')).toBe('25.00');
+    expect(returnedLineDiscount('2.31')).toBe('2.31');
+    expect(returnedLineDiscount(2.305)).toBe('2.31');
   });
 
   // Review of PR #865 (F2) — a line whose discount share takes its whole value
-  // refunds 0.00 by default and still carries its discount back: an invoice
-  // issued after the return takes it off the discount line.
-  it('carries the whole default discount of a 0.00 default refund approved as it is', () => {
-    expect(carriedDiscount('25.00', '0.00', 0)).toBe('25.00');
-    expect(carriedDiscount('0.01', '0.00', '0.00')).toBe('0.01');
-    expect(carriedDiscount('0.00', '0.00', 0)).toBe('0.00');
+  // refunds 0.00 by default and still gives its discount back.
+  it('carries a 0.01 share back, and nothing for a line with no discount', () => {
+    expect(returnedLineDiscount('0.01')).toBe('0.01');
+    expect(returnedLineDiscount('0')).toBe('0.00');
+    expect(returnedLineDiscount('0.00')).toBe('0.00');
   });
 });
 

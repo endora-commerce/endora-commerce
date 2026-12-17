@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { decimalSum, grossFromNetHalfUp, lineAmountHalfUp, moneyDifference, roundHalfUp, taxAmountExact, vatByRate } from '@endora-commerce/contracts';
 import {
-  carriedDiscount,
   caseDefaultRefunds,
   effectiveDefaultRefunds,
   lineValue,
+  returnedLineDiscount,
   settlementApproved,
   type RefundOrderLine,
 } from './refund-math.js';
@@ -100,9 +100,9 @@ function returnAll(order: Order, next: () => number): string[][] & { discounts: 
         net: lineAmountHalfUp(l.unitNetPrice, remaining.get(l.orderItemId)!),
         rate: l.taxRate,
       }));
-      // The discount as the invoice reads it back: each case line's carried
-      // discount at its default refund, approved as it is (review of PR #865, F2).
-      const carried = earlier.map((e) => carriedDiscount(e.defaultDiscountAmount, e.defaultRefundAmount, e.defaultRefundAmount));
+      // The discount as the invoice reads it back: each case line's whole
+      // default discount (review of PR #865, F2; issue #1365).
+      const carried = earlier.map((e) => returnedLineDiscount(e.defaultDiscountAmount));
       const keptInvoice = moneyDifference(
         vatByRate(keptNets, 'fraction').gross,
         moneyDifference(order.discountTotal, decimalSum('0', ...carried)),
@@ -282,7 +282,7 @@ describe('caseDefaultRefunds — the refund is the drop in the kept goods’ val
     const [r] = caseDefaultRefunds({ ...o, orderLines: o.lines, earlier: [], current: [{ orderItemId: 'a', quantity: 1 }] });
     expect(r).toEqual({ refund: '0.00', discount: '0.01' });
     // What the invoice reads back: the 0.05 kept, less 0.05 − 0.01 of discount, is the 0.01 paid.
-    const carried = carriedDiscount(r!.discount, r!.refund, r!.refund);
+    const carried = returnedLineDiscount(r!.discount);
     expect(moneyDifference('0.05', moneyDifference('0.05', carried))).toBe(moneyDifference(o.productsPaidTotal, r!.refund));
   });
 
@@ -413,7 +413,7 @@ describe('caseDefaultRefunds and the line ceiling — complaints outside the kep
     const [a] = defaults(twoRate, 'return', [{ orderItemId: 'A', quantity: 3 }], [], complaints);
     // The default is still the goods' value, and stays the stored figure; the ceiling binds.
     expect(a).toEqual({ refund: '33.07', discount: '3.87', effective: '26.92', ceiling: '26.92' });
-    // Approved at the effective default, it carries its full default discount: the goods leave.
+    // Approved at the effective default, or at any amount (#1365), it carries its full default discount: the goods leave.
     const approved = settlementApproved({
       requested: a!.refund,
       previousDefault: a!.refund,
@@ -422,7 +422,7 @@ describe('caseDefaultRefunds and the line ceiling — complaints outside the kep
       zeroIsAmount: false,
     });
     expect(approved).toEqual({ approved: '26.92' });
-    expect(carriedDiscount(a!.discount, a!.effective, '26.92')).toBe('3.87');
+    expect(returnedLineDiscount(a!.discount)).toBe('3.87');
     const [b] = defaults(
       twoRate,
       'return',
@@ -609,7 +609,7 @@ describe('settlement on the settled kept state, with complaints and the line cei
               net: lineAmountHalfUp(l.unitNetPrice, l.purchasedQty - (returned.get(l.orderItemId) ?? 0)),
               rate: l.taxRate,
             }));
-            const carried = kept.map((k) => carriedDiscount(k.defaultDiscountAmount, k.defaultRefundAmount, k.defaultRefundAmount));
+            const carried = kept.map((k) => returnedLineDiscount(k.defaultDiscountAmount));
             expect(
               moneyDifference(o.productsPaidTotal, decimalSum('0', ...kept.map((k) => k.defaultRefundAmount))),
               `seed ${seed}: the kept invoice`,
@@ -685,7 +685,7 @@ describe('a consumer withdrawal in partial cases, with the delivery and the surc
           expect(cents(money), `seed ${seed}: refunded more than the order total`).toBeLessThanOrEqual(cents(orderTotal));
 
           const keptNets = order.lines.map((l) => ({ net: lineAmountHalfUp(l.unitNetPrice, remaining.get(l.orderItemId)!), rate: l.taxRate }));
-          const carried = earlier.map((e) => carriedDiscount(e.defaultDiscountAmount, e.defaultRefundAmount, e.defaultRefundAmount));
+          const carried = earlier.map((e) => returnedLineDiscount(e.defaultDiscountAmount));
           const keptInvoice = decimalSum(
             moneyDifference(vatByRate(keptNets, 'fraction').gross, moneyDifference(order.discountTotal, decimalSum('0', ...carried))),
             moneyDifference(delivery, refundedCharges.delivery),

@@ -19,7 +19,10 @@ a klienta zapisuje w `impersonatedCustomerAccountId`; `actorCustomerAccountId` p
 
 ## API publiczne
 
-Wymaga uprawnienia `audit_log:read`.
+Wymaga uprawnienia `audit_log:read`. Filtr administratora w przeglądarce dziennika pobiera
+listę administratorów przez `admin_users:read`, a filtr klienta — listę klientów przez
+`customers:read`; `audit_log:read` deklaruje oba, więc edytor ról proponuje ich dodanie. Rola bez
+nich otwiera przeglądarkę z pustymi tymi dwoma filtrami.
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |

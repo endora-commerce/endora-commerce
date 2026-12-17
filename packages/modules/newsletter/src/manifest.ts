@@ -278,6 +278,9 @@ export const manifest = defineModuleManifest({
     {
       code: 'newsletter:write',
       label: 'Manage newsletter subscribers, campaigns, automations, and provider',
+      // Issue #177 (advisory, D-175) — the e-mail builder's image field
+      // chooses from the assets library.
+      requires: ['assets.read'],
     },
   ],
   actions: [
