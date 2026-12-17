@@ -21,6 +21,7 @@ import { expectNoAuditValues, type AuditSentinel } from '@endora-commerce/test-k
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { makeSendDocumentCommand, type DocumentCommandDeps } from '../commands/document-template-commands.js';
+import { makeSupersedeQuoteRequestCommand } from '../commands/supersede-command.js';
 import { makePrepareCustomerBasketCommand } from '../commands/quote-request-admin-commands.js';
 import {
   makeBuyerConvertToOrderCommand,
@@ -387,6 +388,35 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     expect(QUOTE_REQUEST_AUDIT_KEYS.has('baseQuoteOnShare')).toBe(true);
     // An id and a code: never the base's number or status.
     expect(Object.keys(entries[0]!.stateAfter)).not.toContain('baseQuoteBusinessId');
+  });
+
+  it('spec 213 — .supersede records the status, the moment, the version and the derived quote by id; never a number (T029)', async () => {
+    const h = harness();
+    const quote = seedQuote(h.em);
+    const derived = randomUUID();
+    const append = vi.fn(async () => ({ id: 'event' }));
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeSupersedeQuoteRequestCommand(
+          { quoteRequestId: quote.id, supersededByQuoteRequestId: derived, actor: { adminUserId: ADMIN, roleLabel: S.label }, now: new Date('2026-12-17T10:00:00.000Z') },
+          { eventService: { append } as never },
+        ),
+      ),
+    );
+    expectNoAuditValues(h.entries, [...SENTINELS, 'QR-000470']);
+    expectOnlyAllowedKeys(h.entries);
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({
+      action: 'quote_request.supersede',
+      objectId: quote.id,
+      stateBefore: { status: 'Pending', version: 3 },
+      stateAfter: { status: 'Superseded', supersededAt: '2026-12-17T10:00:00.000Z', version: 4, supersededByQuoteRequestId: derived },
+    });
+    expect(quote).toMatchObject({ status: 'Superseded', awaitingCustomerRevisionAcceptance: false, version: 4 });
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({ quoteRequestId: quote.id, eventType: 'superseded', payload: { type: 'superseded', supersededByRfqId: derived } }),
+      expect.anything(),
+    );
   });
 });
 

@@ -47,6 +47,7 @@
   "errors.RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH": "Nabywcy oferty utworzonej na bazie innej nie można zmienić. Utwórz nową ofertę.",
   "errors.RFQ_BASE_QUOTE_ORGANIZATION_FIXED": "Nabywcy oferty utworzonej na bazie innej nie można zmienić. Utwórz nową ofertę.",
   "errors.RFQ_SUPERSEDED": "Ta oferta została zastąpiona nowszą.",
+  "errors.RFQ_BASE_QUOTE_ACCEPTED": "Klient w międzyczasie zaakceptował ofertę bazową. Potwierdź ponownie, aby ją zamknąć, albo zostaw otwartą.",
   "nav.quoteRequests.label": "Zapytania ofertowe",
   "organizationSales.title": "Nowe zapytanie ofertowe",
   "organizationSales.description": "Przygotuj zapytanie ofertowe dla tej organizacji.",

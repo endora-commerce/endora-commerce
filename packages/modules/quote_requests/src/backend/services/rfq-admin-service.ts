@@ -30,6 +30,8 @@ import {
   type AdminQuoteRequestBranchSearchResponse,
   type AdminQuoteRequestPartyCandidatesQuery,
   type AdminQuoteRequestPartyCandidatesResponse,
+  type OrderQuoteSourcePort,
+  type RfqStatus,
 } from '@endora-commerce/contracts';
 import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -270,6 +272,11 @@ export interface RfqAdminServiceDeps {
    * contacts), read by the create, the share, the first response and the party-candidates route.
    */
   partyCandidates: PartyCandidatesService;
+  /**
+   * `specs/213-quote-base-document/` (research R-06) — `orders`' lock on a base quote, taken by a
+   * share that closes it. Composed always (`orders` is non-deactivatable); optional for unit fakes.
+   */
+  orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
 }
 
 export class RfqAdminService {
@@ -981,17 +988,29 @@ export class RfqAdminService {
    * The answer is the shared quote as the Command wrote it, built inside the
    * Command (issue #2390); the Command checked the operator's reach to it.
    */
-  async share(ctx: AdminContext, rfqId: string, expectedVersion: number | null): Promise<RfqDto> {
+  async share(
+    ctx: AdminContext,
+    rfqId: string,
+    expectedVersion: number | null,
+    options: { confirmedBaseQuoteStatus?: RfqStatus | undefined } = {},
+  ): Promise<RfqDto> {
     const { answer } = await this.runWrite(
       answeredInWrite(
         makeShareQuoteRequestCommand(
-          { quoteRequestId: rfqId, expectedVersion, roleLabel: ctx.roleLabel },
+          {
+            quoteRequestId: rfqId,
+            expectedVersion,
+            roleLabel: ctx.roleLabel,
+            ...(options.confirmedBaseQuoteStatus ? { confirmedBaseQuoteStatus: options.confirmedBaseQuoteStatus } : {}),
+          },
           {
             salesRepScope: this.deps.salesRepAssignment,
             eventService: this.deps.eventService,
             notificationService: this.deps.notificationService,
             revisionService: this.deps.revisionService,
             partyCandidates: this.deps.partyCandidates,
+            ...(this.deps.orderQuoteSource ? { orderQuoteSource: this.deps.orderQuoteSource } : {}),
+            log: { warn: (context, message) => this.deps.log.warn(context, message) },
           },
         ),
         (em, { quote }) => this.#answer(ctx, em, quote),

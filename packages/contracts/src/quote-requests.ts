@@ -2260,6 +2260,27 @@ export const RfqSharedEventV1Schema = z
   .strict();
 export type RfqSharedEvent = z.infer<typeof RfqSharedEventV1Schema>;
 
+/**
+ * `specs/213-quote-base-document/` (FR-059) — a base quote was closed as *Superseded* by the share of a
+ * quote derived from it (`quote_request.supersede`, a child of `quote_request.share`). Emitted once,
+ * after the share's transaction commits, whether or not anyone listens. Not offered to webhooks. A
+ * customer-facing subscriber must check `sharedWithCustomer` of both quotes.
+ */
+export const RFQ_SUPERSEDED_EVENT = 'rfq.superseded.v1' as const;
+
+/** Payload of `rfq.superseded.v1`. */
+export const RfqSupersededEventV1Schema = z
+  .object({
+    ...quoteRequestDomainEventEnvelopeShape,
+    /** The base quote, now *Superseded*. */
+    rfqId: uuidSchema,
+    /** The derived quote whose share closed it. */
+    supersededByRfqId: uuidSchema,
+    organizationId: uuidSchema,
+  })
+  .strict();
+export type RfqSupersededEvent = z.infer<typeof RfqSupersededEventV1Schema>;
+
 /** The contact, the branch or the payer of a quote changed (`change_parties`, `fill_parties`). */
 export const RFQ_PARTIES_CHANGED_EVENT = 'rfq.parties_changed.v1' as const;
 

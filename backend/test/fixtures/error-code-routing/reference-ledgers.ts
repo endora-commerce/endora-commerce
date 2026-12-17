@@ -2605,6 +2605,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'and both baskets. The noun is the quote request\'s own `Superseded` status; every raise site is ' +
       '`quote_requests`\' one guard.',
   },
+  RFQ_BASE_QUOTE_ACCEPTED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/213-quote-base-document/` (FR-055) for the share of a derived quote that would ' +
+      'close a base quote the customer accepted after the share confirmation was shown. The noun is the ' +
+      'base-document link, `quote_requests`\' own column, and the one raise site is its share Command.',
+  },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
     reason:

@@ -242,7 +242,7 @@ tests, found with `egrep -rl "QUOTE_VALIDITY_ENDED|sourceQuoteRequestId" backend
 
 ## Phase 7 — Sharing B closes A
 
-- [ ] T028 [Q] [PG] Failing test `IT/quote_requests/supersede-on-share.test.ts`: each open status of A closes,
+- [x] T028 [Q] [PG] Failing test `IT/quote_requests/supersede-on-share.test.ts`: each open status of A closes,
   a revision awaiting the customer and a passed validity date included; each closed status only links; *keep
   open* leaves A alone; an unshared A closes unseen; discarding B leaves A; B then C both set to close; a
   refused share and a share vetoed by a hook change nothing; accepted A refused, then accepted when
@@ -253,7 +253,7 @@ tests, found with `egrep -rl "QUOTE_VALIDITY_ENDED|sourceQuoteRequestId" backend
   although it is `Approved`, and reply, error and history never hold A's status, number or id. In one Organization,
   both kinds of B close A. **Final**: neither audit entry offers an undo, and cancelling, rejecting or expiring B
   leaves A *Superseded*. (FR-014, FR-051, FR-055 – FR-059, SC-006)
-- [ ] T029 [Q] Implement `commands/supersede-command.ts` and extend `share-command.ts` in the lock order of
+- [x] T029 [Q] Implement `commands/supersede-command.ts` and extend `share-command.ts` in the lock order of
   research R-06. When the choice read under the row lock is *close* and the orders lock was not taken in step 2,
   refuse `409 VERSION_CONFLICT` and change nothing. Before A's status is read, require under the row locks that
   A and B share an Organization and that the administrator can see A; otherwise share B with the link only and log a

@@ -382,6 +382,15 @@ export const manifest = defineModuleManifest({
         'the event that triggers it cannot be emitted by an absent orders module, so the ' +
         'acknowledged edge adds no refusal that was reachable before.',
     },
+    {
+      moduleId: 'orders',
+      port: 'orderQuoteSourcePort',
+      reason:
+        'specs/213-quote-base-document/ (research R-06): sharing a quote based on another one closes the ' +
+        'base under the lock order placement takes before it relies on a quote, so the share asks orders ' +
+        'for that lock on its own transaction. Declaring it closes a cycle through carts, as for ' +
+        'orderReadPort. orders is non-deactivatable, so the share never meets an absent owner.',
+    },
   ],
   // This module offers two of its events to outbound webhooks by pushing their
   // names into `webhooks`' registry from a contribution-only boot hook. A push,
@@ -647,6 +656,7 @@ export const manifest = defineModuleManifest({
     { code: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH' },
     { code: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED' },
     { code: 'RFQ_SUPERSEDED' },
+    { code: 'RFQ_BASE_QUOTE_ACCEPTED' },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries

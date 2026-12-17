@@ -230,8 +230,8 @@ export async function registerQuoteRequestsAdminRoutes(
       const ctx = await resolveAdminContext(request);
       // No body, or an empty object; parsed here because an absent body
       // reaches the handler as `null`.
-      adminShareQuoteRequestSchema.parse(request.body ?? {});
-      const rfq = await adminService.share(ctx, request.params.id, parseIfMatch(request));
+      const body = adminShareQuoteRequestSchema.parse(request.body ?? {});
+      const rfq = await adminService.share(ctx, request.params.id, parseIfMatch(request), body);
       setEtag(reply, rfq.version);
       return { data: rfq };
     },

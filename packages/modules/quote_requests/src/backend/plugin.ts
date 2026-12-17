@@ -16,6 +16,7 @@ import type {
   CustomFieldListFilterPort,
   CustomFieldValuePort,
   OrderReadPort,
+  OrderQuoteSourcePort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
@@ -158,6 +159,8 @@ export interface QuoteRequestsModuleOptions {
   organizations: OrganizationDetailsPort;
   adminUsers: AdminUserReadPort;
   orders: OrderReadPort;
+  /** `specs/213-quote-base-document/` (research R-06) — `orders`' lock on a base quote a share closes. */
+  orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
   /**
    * `specs/199-quote-request-parties/` (FR-006) — the payer's billing address on the quote.
    */
@@ -436,6 +439,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     // Never absent: a failed marker read after a committed write is swallowed, so it must be said.
     log: options.log ?? consoleLogger,
     partyCandidates,
+    ...(options.orderQuoteSource ? { orderQuoteSource: options.orderQuoteSource } : {}),
   });
 
   const expiryWorker = new RfqExpiryWorker({

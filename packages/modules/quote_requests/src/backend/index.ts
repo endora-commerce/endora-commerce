@@ -37,6 +37,7 @@ import type {
   DocumentTypeRegistryPort,
   EmailDefaultsRegistryPort,
   OrderReadPort,
+  OrderQuoteSourcePort,
   OrganizationDetailsPort,
   AddressReadPort,
   RelatedPayerLinkReadPort,
@@ -550,6 +551,8 @@ export function registerModule(ctx: ModuleContext): void {
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          // `specs/213-quote-base-document/` (research R-06) — acknowledged beside `orderReadPort`.
+          orderQuoteSource: lazyPort<OrderQuoteSourcePort>(ctx, 'orderQuoteSourcePort'),
           // `specs/199-quote-request-parties/` — the payer's address (`addresses` is a binding
           // dependency) and the branch's payer links. `related_payers` is switchable and declared
           // `degrades-without`: its port is asked only while it is present, else no linked payers

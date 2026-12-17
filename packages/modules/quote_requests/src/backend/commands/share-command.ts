@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { LockMode } from '@mikro-orm/core';
 import {
   ERROR_CODES,
+  OPEN_QUOTE_REQUEST_STATUSES,
   QUOTE_REQUEST_HOOKABLE_ACTIONS,
   RFQ_SHARED_EVENT,
+  type OrderQuoteSourcePort,
   type QuoteRequestShareHookData,
   type RfqSharedEvent,
+  type RfqStatus,
   type SalesRepAssignmentPort,
   isUuidShape,
 } from '@endora-commerce/contracts';
@@ -24,6 +27,7 @@ import {
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import { payerFreezeRefusal } from '../services/party-rules.js';
 import { assertNotSuperseded } from '../services/superseded-guard.js';
+import { makeSupersedeQuoteRequestCommand } from './supersede-command.js';
 
 /**
  * `quote_request.share` — an operator shares an unshared quote with its
@@ -58,6 +62,14 @@ export interface ShareCommandDeps extends ApplyShareDeps {
   readonly isPlatformAdmin?: () => boolean;
   /** The share's moment. Injectable for the unit test only. */
   readonly now?: () => Date;
+  /**
+   * `specs/213-quote-base-document/` (FR-056, research R-06) — `orders`' lock on the base quote,
+   * taken on this transaction before any quote row is locked. Asked only when a share would close
+   * a base quote; `orders` is non-deactivatable, so it is always composed.
+   */
+  readonly orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
+  /** Where a share that keeps the link only, because the base is out of reach, is said. */
+  readonly log?: { warn(context: Record<string, unknown>, message: string): void };
 }
 
 export interface ShareQuoteRequestInput {
@@ -66,6 +78,11 @@ export interface ShareQuoteRequestInput {
   readonly expectedVersion: number | null;
   /** Recorded on the `shared` entry as the actor's role, as every admin entry is. */
   readonly roleLabel: string | null;
+  /**
+   * `specs/213-quote-base-document/` (FR-055, research R-11) — the base quote's status as the share
+   * confirmation showed it. An `Approved` base is closed only when this says `Approved`.
+   */
+  readonly confirmedBaseQuoteStatus?: RfqStatus;
 }
 
 export interface ShareQuoteRequestResult {
@@ -73,6 +90,16 @@ export interface ShareQuoteRequestResult {
 }
 
 const notFound = (): HttpError => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request not found.');
+
+const OPEN = new Set<string>(OPEN_QUOTE_REQUEST_STATUSES);
+
+interface LockedRow {
+  readonly id: string;
+  readonly organization_id: string;
+  readonly status: string;
+  readonly base_quote_request_id: string | null;
+  readonly base_quote_on_share: 'close' | 'keep_open' | null;
+}
 
 export function makeShareQuoteRequestCommand(
   input: ShareQuoteRequestInput,
@@ -82,8 +109,38 @@ export function makeShareQuoteRequestCommand(
     action: QUOTE_REQUEST_HOOKABLE_ACTIONS.share.action,
     objectType: QUOTE_REQUEST_HOOKABLE_ACTIONS.share.objectType,
     objectId: input.quoteRequestId,
-    run: async ({ em, actor }) => {
+    run: async ({ em, actor, run }) => {
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
+      // `specs/213-quote-base-document/` research R-06 — the lock order every share takes:
+      //  1. B read plainly for its base and its choice (the base id never changes; the choice is
+      //     read again under the row lock);
+      //  2. with a base and the choice *close*: `orders`' lock on A, on this transaction, and
+      //     whether an Order names A;
+      //  3. both quote rows `for update`, in id order, in one statement;
+      //  4. the share's own checks on B, in today's order;
+      //  5. whether this share may close A at all; 6. A's status, then B, then A.
+      // The rows are read past the tenant filter: A may be out of this administrator's reach, which
+      // step 5 judges and nothing tells.
+      const [plain] = await em.execute<LockedRow[]>(
+        `select "id", "organization_id", "status", "base_quote_request_id", "base_quote_on_share" from "quote_requests" where "id" = ?`,
+        [input.quoteRequestId],
+      );
+      const baseId = plain?.base_quote_request_id ?? null;
+      const closingAtStart = baseId !== null && plain?.base_quote_on_share === 'close';
+      let orderExists = false;
+      if (closingAtStart) {
+        if (!deps.orderQuoteSource) throw new Error('quote_request.share: orderQuoteSourcePort is not composed.');
+        ({ orderExists } = await deps.orderQuoteSource.lockForSupersession({ quoteRequestId: baseId, tx: em }));
+      }
+      const locked = new Map(
+        (
+          await em.execute<LockedRow[]>(
+            `select "id", "organization_id", "status", "base_quote_request_id", "base_quote_on_share" from "quote_requests"
+              where "id" in (${baseId === null ? '?' : '?, ?'}) order by "id" for update`,
+            baseId === null ? [input.quoteRequestId] : [input.quoteRequestId, baseId],
+          )
+        ).map((row) => [row.id, row]),
+      );
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
       if (!quote) throw notFound();
       // A quote of an organisation the caller may not see answers as an unknown one.
@@ -119,6 +176,37 @@ export function makeShareQuoteRequestCommand(
       const { eligibility } = await deps.partyCandidates.contactFacts(quote.customerAccountId, quote.organizationId);
       if (eligibility !== 'eligible') throw customerUnavailableError(eligibility);
 
+      // `specs/213-quote-base-document/` (FR-051, FR-053, FR-055, FR-056; research R-06 steps 3, 5, 6).
+      const base = baseId === null ? undefined : locked.get(baseId);
+      const closing = base !== undefined && quote.baseQuoteOnShare === 'close';
+      // The choice became *close* after step 1 read *keep open*: the orders lock was not taken, and
+      // taking it now would invert the order. The caller reads again and repeats.
+      if (closing && !closingAtStart) {
+        throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
+      }
+      // Step 5, before A's status is looked at, so no refusal can depend on it: A and B of one
+      // Organization, read from the locked rows, and A in this administrator's reach.
+      const mayClose =
+        closing &&
+        base.organization_id === quote.organizationId &&
+        (await adminCanSeeOrganization(deps.salesRepScope, actor.actorAdminUserId, base.organization_id, deps.isPlatformAdmin ?? isPlatformWideScope));
+      if (closing && !mayClose) {
+        deps.log?.warn(
+          { quoteRequestId: quote.id, baseQuoteRequestId: base.id, organizationId: quote.organizationId },
+          'quote_requests: a derived quote was shared with its link only; its base quote is out of reach or of another Organization',
+        );
+      }
+      // Step 6. An Order that names A wins (FR-056): A counts as completed, whatever its status says.
+      const supersede = mayClose && !orderExists && OPEN.has(base.status);
+      if (supersede && base.status === 'Approved' && input.confirmedBaseQuoteStatus !== 'Approved') {
+        throw new HttpError(
+          409,
+          ERROR_CODES.RFQ_BASE_QUOTE_ACCEPTED,
+          'The customer accepted the base quote in the meantime. Confirm again to close it, or keep it open.',
+          { status: base.status },
+        );
+      }
+
       const now = (deps.now ?? (() => new Date()))();
       quote.payerFixedAt = now;
       const before = {
@@ -134,6 +222,20 @@ export function makeShareQuoteRequestCommand(
         deps,
       );
       await em.flush();
+      if (supersede) {
+        if (!run) throw new Error('quote_request.share: closing the base quote needs the Command Bus (ctx.run).');
+        await run(
+          makeSupersedeQuoteRequestCommand(
+            {
+              quoteRequestId: base.id,
+              supersededByQuoteRequestId: quote.id,
+              actor: { adminUserId: actor.actorAdminUserId, roleLabel: input.roleLabel },
+              now,
+            },
+            deps,
+          ),
+        );
+      }
       return {
         result: { quote },
         // `specs/conventions/audit-state.md` list 1: a boolean, a date, a count.
