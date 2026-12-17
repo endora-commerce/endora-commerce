@@ -9,7 +9,7 @@ rules per sales channel and language — exact, prefix and segment-pattern sourc
 307, 308 and 410, and targets that are a storefront path, an allowed `https://` address or an entity
 (`kind: 'entity'`, resolved through the `urlAddressSourceRegistry` other modules contribute to). This
 release ships the rules themselves: the admin API under `/api/v1/admin/url-redirects/rules` with its
-validation endpoint, the `url_redirect.create`, `.update`, `.delete` and `.bulk_update` Commands, the
+validation and check-url endpoints, the `url_redirect.create`, `.update`, `.delete` and `.bulk_update` Commands, the
 `url_redirects:read` and `url_redirects:write` permissions, four command-palette actions and the
 module's settings. A source that looks like a regular expression is refused with
 `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`; patterns use `*` and a trailing `**`.

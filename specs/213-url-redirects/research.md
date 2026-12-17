@@ -1093,3 +1093,32 @@ tester's live mode before relying on it.
    matches; these keys are not rules and the middleware does not know them, so the promise does not
    cover them. Making them one hop would need the middleware to know catalogue keys — the cost R-2
    avoids.
+
+## Implementation notes — PR-1 (module core, Phases 1–3)
+
+Decisions taken while implementing, where the plan left a choice open:
+
+- **Error code rename.** `URL_REDIRECT_NOT_FOUND` collided in meaning with the catalogue's
+  not-found codes and with the not-found log this feature adds; the shipped code is
+  `URL_REDIRECT_RULE_NOT_FOUND`.
+- **Natural key.** `natural_key_hash` is the SHA-256 of channel (`*` for all channels), language,
+  match type, normalised source and query key, joined with a newline rather than a NUL byte, so the
+  database check constraint can compute the same value with `chr(10)`. `source_path` is stored in
+  its case-folded normalised form while `url_redirects.case_sensitive` is off.
+- **Placeholders until the compiler (PR-2).** A rule's `tier` is `none` and its `health` is
+  `not_compiled` (or `disabled`); the list cursor is an opaque offset; the graph check loads every
+  enabled rule of the affected channels on each save and compares case-insensitively.
+- **Entity labels.** `UrlAddressSource` has no "name" method, so `targetLabel` is the entity's
+  current storefront address, given only when `visibleToAdmin` admits the id.
+- **`check-url`** reports `formerKey: null` — `classifyPaths` returns a classification, not an
+  entity id. The product/blog `origin` filter lists nothing until those sources exist.
+- **Undo.** The rule Commands return `RevertRecord`s and the module exports `ruleRevertHandlers`;
+  no undo route is added in PR-1.
+- **Shape refusals** carrying a module code (regex source, pattern, target) answer `422` with that
+  code rather than the generic `400 VALIDATION_FAILED`. An unknown sales channel answers
+  `422 UNKNOWN_SALES_CHANNEL`.
+- **Ports.** PR-1 provides no port; the map, read and command ports arrive with the phases that
+  consume them. The storefront off-state probes (map, resolve, telemetry) arrive with those routes.
+- **Bundle keyword allowlist.** `'301'` is allowlisted in
+  `backend/test/unit/_i18n/registered-bundles-shape.test.ts` because the palette keywords name the
+  status; drop it if Phase 7's copy stops doing so.
