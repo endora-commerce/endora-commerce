@@ -241,6 +241,8 @@ describe('issue #241 — the bulk field mutations write each product through the
     expect(h.actions).toEqual([
       { action: 'product.bulk_update.item', objectId: A, audited: true },
       { action: 'product.bulk_update.item', objectId: B, audited: true },
+      // Issue #2474 — the run's summary, its own Command after the per-product ones.
+      { action: 'product.bulk_update', objectId: expect.any(String), audited: true },
     ]);
     expect(result.summary).toMatchObject({ total: 2, succeeded: 2 });
   });
@@ -248,7 +250,10 @@ describe('issue #241 — the bulk field mutations write each product through the
   it('a product already holding the value runs the Command but records no entry', async () => {
     const h = harness([editable(A, 'logged_in_only')]);
     await h.tool('catalog.set_products_visibility').execute({ productIds: [A], visibility: 'logged_in_only' }, toolCtx);
-    expect(h.actions).toEqual([{ action: 'product.bulk_update.item', objectId: A, audited: false }]);
+    expect(h.actions).toEqual([
+      { action: 'product.bulk_update.item', objectId: A, audited: false },
+      { action: 'product.bulk_update', objectId: expect.any(String), audited: true },
+    ]);
   });
 });
 
