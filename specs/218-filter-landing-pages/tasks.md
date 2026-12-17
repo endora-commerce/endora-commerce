@@ -57,7 +57,8 @@ lists them.
 - [ ] T001 Create the module package `FLP/` (`package.json` as `@endora-commerce/mod-filter-landing-pages`
   with `endora.id: 'filter_landing_pages'`, `tsconfig.json`, `README.md`, `src/manifest.ts` stub,
   `src/backend/index.ts` stub, `i18n/{en,pl}.json` empty flat maps, `docs/filter-landing-pages.md`
-  stub); follow `specs/conventions/building-packages.md` `[OQ-7]`.
+  stub **and its Polish counterpart** — cache entry and materialised file under `docs/i18n/pl/`,
+  `check:docs-translations` green (review S4: no English-only page ever lands)); follow `specs/conventions/building-packages.md` `[OQ-7]`.
 - [ ] T002 [P] Changeset `.changeset/2668-filter-landing-pages.md` (`@endora-commerce/mod-filter-landing-pages`
   and `@endora-commerce/contracts`: minor; `@endora-commerce/mod-catalog`: minor) per
   `specs/conventions/release-intent.md`.
@@ -67,7 +68,10 @@ lists them.
 - [ ] T003 [P] Failing `CON/filter-landing-pages.test.ts` over `CON/filter-landing-pages.vectors.ts`:
   `canonicalLandingFilters`, `landingFilterSignature`, `parseLandingFilters` (round trip, escaping of
   `% ; | =`, order and duplicate insensitivity, malformed input), `requestLandingSignature` (price bound
-  ⇒ null, > 8 values ⇒ null, empty ⇒ null) `[OQ-4]`. (The filter count for the robots rule is `seo`'s
+  ⇒ null, > 8 values ⇒ null, empty ⇒ null) `[OQ-4]`; casing and encoding: `filter[attr.brand]=BOSCH`
+  does not match a page stored with `bosch`, mixed case likewise, `%`-encoded and `+`-encoded values
+  decode once and then match exactly, a double-encoded value does not (research R-3); the 214
+  composition table of `contracts/storefront-api.md` §3 (permanent + temporary ⇒ temporary). (The filter count for the robots rule is `seo`'s
   — T102 — ruling OQ-2 (b).)
 - [ ] T004 Implement the pure helpers in `CON/filter-landing-pages.ts` (Zod-free section, exported on a
   Zod-free subpath too); T003 green.
@@ -98,8 +102,14 @@ lists them.
   'catalog', 'settings']`, permissions with advisory `requires`, the activation setting
   `filter_landing_pages.enabled` and `activation` default `true` `[OQ-10]`, `errorCodes`, `i18n`,
   `docs`; permission labels and `module.description` in `FLP/i18n/{en,pl}.json` `[OQ-9]`; T009a green.
+- [ ] T010a [P] Failing `BT/integration/filter_landing_pages/migration.test.ts`: on a fresh database
+  the module's migration creates both tables of `data-model.md` §1–§2 with their columns, unique
+  indexes, checks and cascade (deleting a page deletes its language rows; a duplicate code per channel,
+  a duplicate signature per (channel, category) and a duplicate slug per (channel, category, language)
+  are refused), and `down` removes
+  them; red until T010.
 - [ ] T010 Scaffold the module's migration with `pnpm --filter backend run migration:new` and write the
-  two tables of `data-model.md` §1–§2 (indexes, checks, cascade) `[OQ-1]`; entities
+  two tables of `data-model.md` §1–§2 (indexes, checks, cascade) `[OQ-1]`; T010a green; entities
   `filter-landing-page.entity.ts`, `filter-landing-page-language.entity.ts` (`@GlobalEntity()`); the
   tenancy classification entry the platform requires for a new entity.
 - [ ] T011 [P] Failing `FLP/src/backend/services/landing-page-writer.test.ts`: slug normalisation and
@@ -117,8 +127,11 @@ lists them.
 - [ ] T015 [P] [US5] Failing `BT/contract/filter_landing_pages/admin-api.test.ts`: every route of
   `contracts/admin-api.md` §2 with its gate (`401`/`403` before validation), list filters and states,
   `409`/`422` codes with holder details, `428 …_REDIRECT_CONFIRMATION_REQUIRED` shape (no rules while
-  URL redirects is absent), `validate` (paths per language, refusals, `matchingProducts` through
-  `catalogProductFilterPort.countSellable` over the subtree ∩ channel membership),
+  URL redirects is absent), `validate` (paths per language, refusals, `matchingProducts` per language through
+  `catalogProductFilterPort.countSellable` with `scope: { channelId, languageTag }` over the subtree ∩
+  channel membership, each marked `approximate: true`, beside the category's own count;
+  `LANDING_NO_MATCHING_PRODUCTS` when a language's count is 0 and `LANDING_DUPLICATES_CATEGORY` when it
+  equals the category's own count — warnings, never refusals; FR-041, research R-11),
   `filterable-attributes` (value-based types only, labels in the requested language).
 - [ ] T016 Implement `FLP/src/backend/routes.admin.ts` and the composition in `FLP/src/backend/index.ts`
   (`ctx.routes`, `ctx.di`, `lazyPort` for catalog ports); T015 green.
@@ -134,7 +147,10 @@ lists them.
 
 - [ ] T020 [P] [US1] Failing `FLP/src/backend/services/landing-page-index.test.ts`: per-channel index
   (category → servable pages with paths per language on effective keys via `reachableStorefrontPaths`),
-  servable rules of `data-model.md` §3, drop on `b2b:filter_landing_pages:changed`, 60 s TTL fallback.
+  servable rules of `data-model.md` §3, drop on `b2b:filter_landing_pages:changed`, 60 s TTL fallback;
+  the emptiness record of research R-20 (one `listSellable` with `limit: 1` and the channel/language
+  scope per (page, L), refreshed when missing or older than 15 minutes, at most 8 reads in flight, a
+  read failure leaving the previous answer and a first failure counting as non-empty).
 - [ ] T021 [P] [US1] [US2] Failing `BT/contract/filter_landing_pages/storefront-api.test.ts`:
   `…/categories/:categoryId` (order, only servable in L, empty for unknown category, no robots member), `…/resolve` steps 1–4 of `contracts/storefront-api.md` §3 (case ⇒
   permanent, other-language slug ⇒ temporary, 404 cases) `[OQ-1]`, `channel` mismatch ⇒ 400,
@@ -142,8 +158,13 @@ lists them.
 - [ ] T022 Implement `landing-page-addresses.ts` and `landing-page-index.ts`; T020 green.
 - [ ] T023 Implement `FLP/src/backend/routes.storefront.ts`; T021 green.
 - [ ] T024 [P] [US6] Failing `FLP/src/backend/subscribers.test.ts`: `category.updated.v1`,
-  `category.url_keys.updated.v1`, `category.deleted.v1` ⇒ `filter_landing_pages.changed.v1` with the
-  category's landing ids (`cause: 'category'`), nothing for a category without pages; every Command ⇒
+  `category.url_keys.updated.v1`, `category.deleted.v1` ⇒ `filter_landing_pages.changed.v1` with
+  `cause: 'category'`, nothing when no landing page is affected; `category.updated.v1` on a parent ⇒ the
+  landing ids of the parent **and every descendant** (fixture: deactivating a parent, re-activating it,
+  and moving a child under an inactive parent each re-emit the grandchild's landing pages — review S2);
+  `category.url_keys.updated.v1` ⇒ the category's own pages only; `category.deleted.v1` ⇒ its own pages
+  plus those of categories left with a missing or inactive ancestor; more than 1 000 ids ⇒ several
+  events (research R-9); every Command ⇒
   the event after commit (`cause: 'write'`); both ⇒ pub/sub publish and storefront revalidation of
   `all` + `category(id)`.
 - [ ] T025 Implement the subscribers (`ctx.subscribe` in `backend/index.ts`, under `enterSystemScope`),
@@ -188,7 +209,10 @@ lists them.
 - [ ] T041 [P] [US1] Failing `SF/test/app/landing-route.test.ts`: research R-2 order; 214 redirect +
   landing ⇒ one permanent redirect to the canonical; resolve redirect ⇒ one hop; inactive / invalid /
   unreachable / missing language ⇒ 404; metadata (title, description, canonical, alternates,
-  `x-default`, OG, robots "index, follow"); cursor ⇒ canonical first page `[OQ-3]`; heading, intro above,
+  `x-default`, OG, robots "index, follow"); a version whose listing renders no product ⇒ status 200,
+  robots `noindex, follow`, no canonical and no alternates, while its non-empty other-language version
+  names no alternate for it (FR-023, review S1); 214 permanent + resolve temporary ⇒ one 307, both
+  permanent ⇒ one 308 (research R-2 step 4); cursor ⇒ canonical first page `[OQ-3]`; heading, intro above,
   footer below; JSON-LD `BreadcrumbList` + `ItemList`; channel isolation through the API mock `[OQ-1]`;
   robots "index, follow" for a page with 2, 3 and 8 filter values, and the `x-robots-filtered-listings`
   header never read on this route (FR-019).
@@ -201,7 +225,8 @@ lists them.
   no redirect with a price bound, an extra value, another attribute, or no version in L; redirect not
   storable beyond one hour; the category route's robots and canonical are whatever PR-9's rule gives
   (this module adds nothing to them); chip and clear links resolve through `landingHref`; "popular
-  selections" rendered in position order, absent when empty.
+  selections" rendered in position order, at most 24 links with 30 pages on the category (FR-016),
+  absent when empty.
 - [ ] T043 Extract `SF/components/CategoryListing.tsx` from `SF/app/(catalog)/c/[slug]/page.tsx` with no
   behaviour change (existing storefront tests green before any new code).
 - [ ] T044 Implement `SF/lib/api/filter-landing-pages.ts`; T040 green.
@@ -229,7 +254,9 @@ lists them.
   `[OQ-5]`, landing pages are always indexable and other filtered states follow the SEO module's setting
   (named, not linked) `[OQ-2]`, pagination and follow-up #2698 `[OQ-3]`, content `[OQ-6]`, sitemap
   (after spec 217), automatic redirects (with URL redirects), the file `[OQ-8]` and the Magento
-  mapping, off-state and retiring landing pages through URL redirects `[OQ-9]`, the custom-storefront
+  mapping, off-state and retiring landing pages through URL redirects `[OQ-9]` — including that a browser which
+  cached a 308 from the category route keeps following it after a landing page is switched off **and
+  after the module itself is switched off**, and that a temporary URL redirects rule is the remedy, the custom-storefront
   contract; no link to a sibling module page or the site tree
   (`specs/conventions/module-documentation.md`).
 - [ ] T052 [P] Polish page under `docs/i18n/pl/…` (cache entry + materialised file);
@@ -256,7 +283,8 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
   unprefixed; alternates and `xDefaultPath` equal to the resolve endpoint's `paths` for the same page;
   `lastModified = contentChangedAt`, never "now"; no `images`; every `path`, `logicalPath` and
   `xDefaultPath` is bare — no `?`, no `#` (217 FR-018); a page with no listable entry is not an
-  entity; `list` applies no redirect filter, channel gate or de-duplication (a stub port that would
+  entity; a version the emptiness record marks empty is not an entry and no other entry names it as an
+  alternate (FR-023, research R-20); `list` applies no redirect filter, channel gate or de-duplication (a stub port that would
   redirect an address is never called).
 - [ ] T060a [P] [US4] Failing `FLP/src/backend/sitemap-relay.test.ts`: with a registry stub that records
   `connect`, `filter_landing_pages.changed.v1` ⇒ `notify({ salesChannelIds, entityIds: landingPageIds })`
@@ -275,7 +303,8 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
   `check:subscribe-seam`, `check:port-dependencies`, `check:entry-presence`.
 - [ ] T063 [P] [US4] [US8] Failing then green `BT/integration/filter_landing_pages/sitemap.test.ts`: the
   channel index names `sitemap-landing-1.xml`, between the `cms` and `products` files (alphabetical by
-  type code); a public "always" redirect rule over one landing address removes it while a lazy rule's
+  type code); a landing page with products in English and none in Polish lists the English address
+  only, with no Polish alternate (FR-023); a public "always" redirect rule over one landing address removes it while a lazy rule's
   live source stays (217's central pipeline, applied with no code here); editing one landing page
   re-renders only its part and moves only its entries' `lastmod`; a category key change moves the
   landing entries' paths after the dirty render; a committed import (PR-7, when merged) marks only the
@@ -292,7 +321,9 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
 ## Phase 8: Automatic redirects (PR-6) — US6, US5
 
 - [ ] T070 [P] [US6] Failing `FLP/src/backend/services/address-source.test.ts` `[OQ-7]`: every member of
-  research R-9's table (`compileAddresses` public + paths, `classifyPaths` live, `resolveKeys` by
+  research R-9's table (`compileAddresses` public + paths, `classifyPaths` live **only** for a servable
+  version's current address — an inactive page, a needs-attention page, a page whose category is
+  inactive or unreachable, and a language with no version each ⇒ not `live` (FR-032, review S3), `resolveKeys` by
   `<channel>/<code>` and id, `missing`, empty `formerAddresses`, `addressesOf`, `listAddresses` paging),
   and `entityIdsFrom` (#2682): our event ⇒ its `landingPageIds` for both causes; a malformed payload or
   another event name ⇒ `null`.
@@ -307,8 +338,12 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
   ⇒ one permanent redirect to the new address; category key change ⇒ every landing page's former address
   redirects in one hop; `a → b → c`; URL redirects off during a change ⇒ no rule later; the rule exists
   within seconds through `entityIdsFrom`, and with the event dropped in the fixture the 15-minute
-  reconcile still creates it (SC-005).
-- [ ] T075 Docs fragment, changeset; PR-6 verification.
+  reconcile still creates it (SC-005); deactivating a landing page whose former address has a rule ⇒
+  `classifyPaths` no longer answers `live` for its current address, and the former address's rule
+  still redirects to it in one hop rather than being compiled away as pointing at a live page
+  (FR-032).
+- [ ] T075 Docs fragment in English **and** Polish (`docs/i18n/pl/` cache entry + materialised file,
+  `check:docs-translations`; review S4), changeset; PR-6 verification.
 
 ## Phase 9: Import and export (PR-7) — US7
 
@@ -324,7 +359,8 @@ storefront's sitemap is edited; 217's structural test T007a must stay green.
 - [ ] T083 Implement the adapter and the `degrades-without` edges in `IE/src/manifest.ts`; T082 green.
 - [ ] T084 SC-006 bench `BT/perf/filter_landing_pages/import-dry-run.bench.ts` (10 000 rows < 60 s,
   zero missed planted defects).
-- [ ] T085 Docs fragment (file format, Magento mapping), changesets (`mod-import-export`: minor); PR-7
+- [ ] T085 Docs fragment (file format, Magento mapping) in English **and** Polish (`docs/i18n/pl/`,
+  `check:docs-translations`; review S4), changesets (`mod-import-export`: minor); PR-7
   verification.
 
 ## Phase 10: Close
@@ -448,8 +484,10 @@ index (US1, US2, US3, US5, US8). Sitemap (US4), automatic redirects
 | FR-017 | T042, T106 |
 | FR-018 | T041a |
 | FR-019 | T041 |
-| FR-020 – FR-022 | T060, T060a, T063 |
+| FR-020 – FR-022 | T024, T060, T060a, T063 |
+| FR-023 | T020, T041, T060, T063 |
 | FR-030 – FR-031 | T070, T072, T074 |
+| FR-032 | T070, T074 |
 | FR-040 – FR-042 | T009, T013, T015, T030, T031, T035, T037 |
 | FR-043 | T080, T082 |
 | FR-044 | retired (ruling OQ-2 (b)) — see FR-073 |

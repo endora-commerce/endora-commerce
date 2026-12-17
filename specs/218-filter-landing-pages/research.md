@@ -55,8 +55,7 @@ switch. `settings` is likewise non-deactivatable. It is switchable on its own (X
 
 **Alternatives rejected**:
 - *Inside `seo`*: `seo` describes pages (meta, robots, sitemaps, crawler files); this feature
-  *serves* pages. Switching `seo` off would withdraw shop pages along with robots policy, and `seo`'s
-  binding on `cms` would make landing pages depend on CMS being on.
+  *serves* pages. Switching `seo` off would withdraw shop pages along with robots policy.
 - *Inside `catalog`*: non-deactivatable, so landing pages could never be switched off (XVII); it
   would own marketing content and an import entity unrelated to the catalogue model.
 - *Inside `cms`*: CMS pages are free-form documents at their own paths; a landing page is a listing
@@ -77,7 +76,11 @@ response is committed:
    (`contracts/storefront-api.md` §3): `landing` with `paths` built from the **effective** category key,
    `redirect` (case variant ⇒ permanent; a slug of another language of the page ⇒ temporary), or 404.
 4. One response: a 214 redirect or a resolve redirect ⇒ one redirect to the landing page's canonical
-   path at L (always built on the effective key, so never a second hop); otherwise render.
+   path at L (always built on the effective key, so never a second hop); otherwise render. When both
+   apply, the one redirect is **temporary (307) if either part is temporary, else permanent (308)**: a
+   temporary answer must not be made permanent by composition (214's redirect for a non-effective key
+   is permanent; the resolve's other-language redirect is temporary, so their composition is
+   temporary). Vectors in `contracts/storefront-api.md` §3.
 
 Trailing-slash variants get the storefront's own slash-removing permanent redirect (spec 213 R-21
 reproduces it after the rule step), whose target is then served — one hop.
@@ -115,6 +118,15 @@ with `%`, `;`, `|` and `=` percent-encoded inside keys and values, sorting by co
 grammar is the CSV `filters` cell (R-13). The database holds a unique index on
 (channel, category, signature). Shared vectors (`filter-landing-pages.vectors.ts`) are run by the
 contracts, backend and storefront tests so the three sides cannot drift.
+
+**Casing and encoding** (review nit): values are compared exactly as the catalogue listing compares
+them — `attributeFilterMatches` (`packages/modules/catalog/src/backend/services/attribute-filter-match.ts`)
+is an exact, case-sensitive string match — so the signature applies **no** case folding and no Unicode
+normalisation to keys or values. A request value is the query value decoded exactly once (as
+`URLSearchParams` does: `%62osch` ⇒ `bosch`, `+` ⇒ space). So `filter[attr.brand]=BOSCH` does not equal
+a landing page stored with `bosch` and is not redirected; it is a different listing state (which lists
+the products whose value is `BOSCH`). The vectors cover upper case, mixed case, percent-encoded and
+`+`-encoded values, and values containing `%`, `;`, `|`, `=`.
 
 Validity is evaluated at read time against `catalogAttributeReadPort` (definitions ride the
 custom-fields cache, 5 s TTL): an attribute no longer filterable, deleted, of another type, or a value
@@ -313,7 +325,8 @@ channel answers 404), shared-cacheable per (channel, language) because they hold
   landing pages served in L (`id`, `signature`, `path`, `heading`, `position`). Used by the category
   route (matching, links) and the landing route (popular selections on the landing page too). It
   carries **no** robots policy: that is `seo`'s (R-5).
-- `GET /api/v1/storefront/filter-landing-pages/resolve` — R-2 step 3.
+- `GET /api/v1/storefront/filter-landing-pages/resolve` — R-2 step 3. Its `paths.alternates` and
+  `xDefault` leave out versions the index records as empty (R-20).
 
 The reference storefront fetches both with `revalidate: 300` and tags
 `FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS.all` (`'filter-landing-pages'`),
@@ -380,7 +393,8 @@ reason: 'lists filter landing pages in each channel sitemap' }]` (217 contract �
   valid filters, at most `limit` entities. Per page one `SitemapEntity` with one `SitemapEntry` per
   version whose language is among `channel.languages`, is servable (data-model §3) and whose category
   `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id, { memberOnly: true })` answers in
-  that language (R-16) — so "landing entries ⊆ category entries" holds by construction. `path` is the
+  that language (R-16) — so "landing entries ⊆ category entries" holds by construction — and whose
+  emptiness record says it lists at least one product (R-20, review S1). `path` is the
   prefixed path, `logicalPath` the path without the prefix, `lastModified` the version's
   `contentChangedAt` (never "now", 217 FR-030), no `images`. `xDefaultPath` is the
   `channel.defaultLanguage` entry's path when it has one — exactly where the landing page head declares
@@ -436,7 +450,7 @@ only, `contributes-to` edge), `entityType: 'filter_landing_page'`, `tracksMoves:
 | `entityIdsFrom(eventName, payload)` | for `filter_landing_pages.changed.v1`: the payload's `landingPageIds` (parsed with the event schema); a payload that does not parse ⇒ `null` (spec 213 then leaves the entities to its reconcile) — the member agreed in the #2682 amendment |
 | `compileAddresses(channelId, ids)` | per servable id, `visibility: 'public'` and its logical path per language; unservable ids absent |
 | `visibleAddress(req, id, L)` | the path at L when servable, else `null` |
-| `classifyPaths(channelId, items)` | `live` for every current landing address; never `former` |
+| `classifyPaths(channelId, items)` | `live` only for the current address of a version that is **servable** at (channel, L) — the data-model §3 predicate `compileAddresses` already applies (active, filters valid, category reachable, language offered, channel active); otherwise not `live`, so 213 does not compile away a rule whose source answers 404 (review S3, spec FR-032). Never `former` |
 | `resolveKeys(keys, viewer)` | `<channel code>/<page code>` or the id |
 | `visibleToAdmin(ids)` | every existing id (landing pages carry no visibility rule) |
 | `missing(ids)` | deleted ids |
@@ -446,8 +460,17 @@ only, `contributes-to` edge), `entityType: 'filter_landing_page'`, `tracksMoves:
 **Change event** `filter_landing_pages.changed.v1` — `{ eventId, occurredAt, landingPageIds,
 salesChannelIds, categoryIds, cause: 'write' | 'category' }` — emitted after commit by every landing
 Command, and by the module's subscribers to `category.updated.v1`, `category.url_keys.updated.v1` and
-`category.deleted.v1`, which look up the landing pages of that category. It is internal (not offered to
-webhooks). This is how a category key change reaches 213's fast path **with landing ids**, rather than
+`category.deleted.v1`, which look up the landing pages affected. It is internal (not offered to
+webhooks). **Which landing pages a category event affects** (review S2): `category.updated.v1` carries
+only `categoryId` (`packages/modules/catalog/src/backend/commands/category.commands.ts`), so it cannot
+say whether activation or the parent changed; and either change makes every **descendant** reachable or
+unreachable. The subscriber therefore takes the category's **subtree** — the category and its
+descendants, derived from one `catalogCategoryReadPort.listAll()` read by parent links — and re-emits
+for every landing page of a category in it. `category.url_keys.updated.v1` affects the category's own
+pages only (category addresses are flat, `/c/<key>`, so a key change moves no descendant).
+`category.deleted.v1` re-emits the deleted category's own pages plus those of every category the
+same `listAll()` read shows with an ancestor missing or inactive. Events carry at most 1 000 ids;
+larger sets are split. This is how a category key change reaches 213's fast path **with landing ids**, rather than
 213 putting category ids in the landing type's pending set.
 
 **Rationale**: FR-026 of 213 — automatic redirects by registration; categories already work this way.
@@ -486,10 +509,18 @@ coupling. **Alternatives rejected**: refusing the save (a migration may delibera
   picker, an attribute/value picker fed by `GET …/filterable-attributes`, `ContentLanguageTabs` for the
   versions, the content zone (R-6), live warnings from `POST …/validate` (addresses, conflicts,
   redirect warnings, matching product count).
-- Matching product count: `catalogProductFilterPort.countSellable` with the channel scope, the category
-  subtree's product ids (`catalogCategoryReadPort.listProductIdsInSubtree`) intersected with
+- Matching product count, **per language**: `catalogProductFilterPort.countSellable` with `scope:
+  { channelId, languageTag: L }` — which applies effective availability at (channel, language) for the
+  anonymous audience: the scoped status, the publication window and the channel's audience rule
+  (`CatalogSellableProductQuery.scope`, `packages/contracts/src/catalog.ts`, feature 163) — over the
+  category subtree's product ids (`catalogCategoryReadPort.listProductIdsInSubtree`) intersected with
   channel membership (kernel `SalesChannelMembershipPort`), and the filter as an `and` group of
-  attribute conditions — the anonymous floor the storefront listing applies.
+  attribute conditions. It is computed by the catalogue's filter evaluation, not by rendering the
+  storefront listing (whose attribute matching also reads per-channel attribute overrides), so the
+  editor labels it approximate (review nit; spec FR-041).
+- Two per-language warnings from the same counts (review S1): `LANDING_NO_MATCHING_PRODUCTS` (count 0
+  — the version will be `noindex` and unlisted, FR-023) and `LANDING_DUPLICATES_CATEGORY` (count equal
+  to the same call without the filter — the page would duplicate the category page). Warnings only.
 - Designer review of the editor (`endora-commerce-designer`) before PR-3 merges.
 
 **Alternatives rejected**: a tab on the category screen as the only surface (operators manage
@@ -547,7 +578,7 @@ module would still shape responses); off by default (no upgrade effect left to p
 
 ## R-15 — Tenancy and channel scoping
 
-**Decision**: all three tables `@GlobalEntity()`; every storefront read resolves the request's channel
+**Decision**: both tables `@GlobalEntity()`; every storefront read resolves the request's channel
 and filters by it; an unresolved channel ⇒ 404; channel-isolation tests (a landing page of channel A is
 never resolved, listed, matched or linked on B). The listing shown on a landing page is the existing
 catalogue listing call, so audience and price rules apply unchanged. Workers and subscribers run under
@@ -627,7 +658,44 @@ No secrets. `filter_landing_pages` reads no robots setting.
   category's list. SC-003 bench: a category with 500 landing pages, p95 of the render with and without
   the module.
 - Landing render: 214's resolve + one resolve call + the existing listing call.
+- Emptiness record (R-20): one `listSellable(limit 1)` per (page, language) when the record is
+  missing or older than 15 minutes, bounded to 8 at a time; at most 20 000 × languages per channel per
+  15 minutes, spread over reads.
 - Sitemap: ≤ 20 000 pages × languages per channel, one keyset query per part plus one catalog port
   call per part — well inside 217's budgets.
 - Import dry run: 10 000 rows < 60 s (SC-006): attribute definitions and category keys loaded once per
   file, signatures computed in memory, one query per 1 000 rows for conflicts.
+
+## R-20 — Empty landing pages are `noindex` and unlisted (review S1)
+
+**Decision**: a version whose listing shows no product to an anonymous visitor on its channel in its
+language is still served (`200`, content, an empty listing), but is not offered to search engines
+(spec FR-023):
+
+- **The page itself** decides from what it renders: when the listing the landing route renders has no
+  product (the first page, or the requested cursor page), `generateMetadata` answers `robots: { index:
+  false, follow: true }` with **no canonical and no alternates** — the same no-mixed-signals shape as
+  the `seo` listing rule (rulings OQ-2 (a), A). A crawler is an anonymous visitor, so the decision a
+  crawler sees is the anonymous one.
+- **Everything that speaks for the page from elsewhere** — the sitemap source and the other versions'
+  alternates (`resolve`'s `paths`) — reads the module's **emptiness record**: per (page, language), has
+  at least one product, evaluated with `catalogProductFilterPort.listSellable({ productIds: subtree ∩
+  membership, filter, scope: { channelId, languageTag: L }, limit: 1 })` — effective availability at
+  (channel, language) for the anonymous audience. It lives in the per-channel index (R-7), is refreshed
+  when missing or older than 15 minutes, and is dropped with the index on the module's own writes and
+  category events. The sitemap source fills the records of its `list` page in one bounded pass before
+  answering and leaves out empty versions and their alternates.
+- **Staleness, accepted and documented**: product changes emit nothing this module subscribes to, so a
+  version that becomes empty or non-empty reaches the other versions' heads within 15 minutes and the
+  sitemap at 217's next reconcile (6 hours) or the next landing or category event. The page's own
+  directive is never stale.
+- **Editor**: the per-language count and the two warnings of R-11.
+
+**Rationale**: an empty landing page is thin content or a soft 404; advertising it costs crawl budget
+and quality signals. Serving it `200` keeps the operator's content reachable and changes nothing for a
+visitor.
+
+**Alternatives rejected**: answering 404 for an empty page (a page flips between 200 and 404 with stock
+and audience, and the operator's content disappears); one `countSellable` per entry inside `list`
+without a record (10 000 queries per part); subscribing to product events to keep the record exact
+(the catalogue's busiest stream, for a bound the 15-minute refresh already gives).

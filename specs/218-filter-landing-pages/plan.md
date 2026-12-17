@@ -83,13 +83,14 @@ breaking-change upgrade note. No new dependency.
 | R-6 | Content (OQ-6) | Own title/description/heading; Page Builder intro and footer via a new zone `cms` fills; no `seo` override type |
 | R-7 | Storefront data | Two cached, tagged storefront endpoints; backend in-process index invalidated by Redis pub/sub and category events; `StorefrontRevalidator` |
 | R-8 | Sitemap (217) | `landing` source in `seoSitemapSourceRegistry`, built on `createSitemapChangeRelay()`; this module's own subscribers (its event, category membership) call `notify`; no edit to `seo` or 217's contracts |
-| R-9 | Redirects (213) | Tracked `filter_landing_page` address source with `entityIdsFrom` (#2682); own change event, re-emitted on category events with landing ids; 15-minute reconcile as the safety net |
+| R-9 | Redirects (213) | Tracked `filter_landing_page` address source with `entityIdsFrom` (#2682); own change event, re-emitted on category events with the landing ids of the category's whole subtree (review S2); `classifyPaths` answers `live` only for a servable version (review S3, FR-032); 15-minute reconcile as the safety net |
 | R-10 | Shadow warning | `urlRedirectRuleReadPort.rulesAtSources` (#2682), `degrades-without` |
 | R-11 – R-13 | Admin, audit, file (OQ-8) | Two permissions, two palette actions; four Commands; one row per page × language, `filters` = signature grammar, no documents in the file, no delete by omission |
 | R-14 | Off-state (rulings OQ-9, OQ-10) | As never installed; the activation control's description warns of the 404s; on by default and inert until a landing page exists; retirement through URL redirects documented |
 | R-16 | Reachability | New `catalogCategoryReadPort.reachableStorefrontPaths` over 214's functions — the owner decides |
 | R-17 | Neighbours | See *Cross-spec findings* |
 | R-18 | Settings | `filter_landing_pages.enabled` only; the robots setting is `seo`'s |
+| R-20 | Empty landing pages | `noindex, follow` from the page's own render; out of the sitemap and alternates through a 15-minute emptiness record (review S1) |
 
 ## Project Structure
 
@@ -99,7 +100,7 @@ breaking-change upgrade note. No new dependency.
 specs/218-filter-landing-pages/
 ├── spec.md
 ├── plan.md                 # this file
-├── research.md             # R-1 – R-19
+├── research.md             # R-1 – R-20
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/

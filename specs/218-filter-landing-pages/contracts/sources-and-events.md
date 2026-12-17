@@ -20,8 +20,13 @@ export const filterLandingPagesChangedEventSchema = z.object({
 
 Emitted after commit by every landing Command, and by the module's own subscribers (all
 `ctx.subscribe` in `backend.ts`) to `category.updated.v1`, `category.url_keys.updated.v1` and
-`category.deleted.v1`, which look up the landing pages of the named category and emit with
-`cause: 'category'` (nothing when it has none). Internal: not offered to webhooks; added to the internal
+`category.deleted.v1`, which look up the landing pages affected and emit with `cause: 'category'`
+(nothing when there are none, at most 1 000 ids per event). Affected (research R-9, review S2):
+`category.updated.v1` — every landing page of the category **and of its descendants** (one
+`catalogCategoryReadPort.listAll()` read, parent links), since the payload cannot say whether
+activation or the parent changed; `category.url_keys.updated.v1` — the category's own pages;
+`category.deleted.v1` — its own pages plus those of every category the same read shows with an
+ancestor missing or inactive. Internal: not offered to webhooks; added to the internal
 list in `webhook-offered-events.test.ts`.
 
 Subscribers: this module only — in-process index drop, `b2b:filter_landing_pages:changed` publish,
@@ -86,7 +91,7 @@ release of a source answering nothing before the registration is dropped.
 | --- | --- |
 | `contributorModuleId` | `'filter_landing_pages'` — while it is not effectively present the registry withholds the type |
 | `type` | `'landing'` |
-| `list(channel, { after, before }, limit)` | keyset over page ids of `channel.id` (key = id text, `after < key < before`), active, filters valid; per page the entries of every servable version whose language is in `channel.languages` and whose category `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id, { memberOnly: true })` answers there; `path` (prefixed), `logicalPath` (unprefixed), `lastModified: contentChangedAt`, no `images`; `xDefaultPath` = the `channel.defaultLanguage` entry's path or `null`; `next` = the last key when more remain. No crawler policy (217 §2a applies it) |
+| `list(channel, { after, before }, limit)` | keyset over page ids of `channel.id` (key = id text, `after < key < before`), active, filters valid; per page the entries of every servable version whose language is in `channel.languages` and whose category `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id, { memberOnly: true })` answers there and whose emptiness record (research R-20) says it lists a product; `path` (prefixed), `logicalPath` (unprefixed), `lastModified: contentChangedAt`, no `images`; `xDefaultPath` = the `channel.defaultLanguage` entry's path or `null`; `next` = the last key when more remain. No crawler policy (217 §2a applies it) |
 | `connect(notify)` | the relay's `connect` |
 
 Change reporting (this module's `ctx.subscribe`, after commit, presence-gated):
@@ -106,6 +111,10 @@ No edit to `seo`, to `packages/contracts/src/seo-sitemap.ts` or to the storefron
 
 One `UrlAddressSource` (`packages/contracts/src/url-redirects.ts` types), contribution-only boot hook,
 `entityType: 'filter_landing_page'`, `tracksMoves: true`; members as research R-9's table.
+`classifyPaths` answers `live` **only** for the current address of a version servable at (channel, L)
+— the data-model §3 predicate `compileAddresses` applies — and nothing else; an inactive,
+needs-attention or category-unreachable page's address is not `live`, so 213 keeps the rules whose
+source it is (review S3, spec FR-032).
 `resolveKeys` accepts `<channel code>/<page code>` (case-insensitive channel code) and a bare id; a
 redirect rule file may therefore target a landing page as `target_type` `filter_landing_page`, `target` `<channel>/<code>` in
 213's target grammar.

@@ -64,7 +64,11 @@ Indexes and constraints:
 - **Servable** (page, L): `is_active` ∧ filters valid against `catalogAttributeReadPort` ∧ the
   category reachable on the channel ∧ L a language the channel offers ∧ a version at L ∧ the channel
   active.
-- **Listable** (sitemap): servable ∧ the category a member of the channel (217 ruling OQ-6). The
+- **Empty** (page, L): the version's listing shows no product to an anonymous visitor on the channel
+  in L. The page decides it from its render; elsewhere it is read from an in-process record per
+  (page, L), refreshed when missing or older than 15 minutes (research R-20). Not stored in a table.
+- **Listable** (sitemap): servable ∧ not empty ∧ the category a member of the channel (217 ruling
+  OQ-6). The
   sitemap source's keyset key is the page id as text (`SitemapEntity.key`).
 - **Admin state** of a page: `ok`, `inactive`, `needs_attention` (with reasons:
   `attribute_not_filterable`, `attribute_missing`, `value_missing`), `category_unavailable`

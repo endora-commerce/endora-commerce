@@ -88,6 +88,12 @@ read the status, the listing, the heading, the content and the page head.
 10. **Given** the landing page's filters hold two or more values (*Brand = Bosch* and *Voltage =
    18 V*), **When** its head is read, **Then** it is indexable with its self canonical — the SEO
    module's filtered-listing rule (Story 3) applies to category listings, never to a landing page.
+11. **Given** no product of the landing page's listing is visible to an anonymous visitor on the
+   channel in English (restricted, outside its window, or off in that language), **When**
+   `/en/c/drills/bosch-drills` is requested, **Then** it answers `200` with its content and an empty
+   listing, its robots directive is `noindex, follow` with no canonical and no language alternates,
+   the Polish page (whose listing is not empty) declares no English alternate, and the sitemap does
+   not list the English address (FR-023).
 
 ---
 
@@ -209,10 +215,15 @@ follow the landing-page file, compare its entries and alternates with the pages'
    alternates equal to the page head's, and a last-modified time equal to the time the page's
    content last changed.
 2. **Given** an inactive landing page, one whose category the categories file does not list
-   (unreachable, or not a member of the channel), one without a version in a language, or one whose
+   (unreachable, or not a member of the channel), one without a version in a language, one whose
+   listing in a language is empty for an anonymous visitor (FR-023), or one whose
    address a URL redirect rule served to everyone redirects, **Then** that address is not listed.
 3. **Given** a landing page is created, edited, deactivated or deleted, or its category's address
    changes, **Then** the sitemap reflects it within the sitemap's freshness bound (spec 217).
+6. **Given** an **ancestor** of a landing page's category is deactivated or the category is moved
+   under an inactive parent, **Then** the landing page leaves the sitemap within the sitemap's
+   freshness bound — not only at its periodic reconcile — and its address answers "not found"
+   (FR-022).
 4. **Given** a channel with no active landing page, **Then** the index names no landing-page file.
 5. **Given** the landing-pages module is switched off, **Then** the index names no landing-page file
    from the next request, and every other file is unchanged.
@@ -257,6 +268,10 @@ landing-pages write permission and catalogue read; open the audit log.
 9. **Given** the operator deletes a page, **Then** the confirmation says its addresses will answer
    "not found" and, while URL redirects is on, offers to open a new redirect rule with the address
    filled in.
+10. **Given** the filters match exactly as many products as the bare category in a language, **When**
+    the editor validates, **Then** it warns that the page would duplicate the category page there;
+    with zero matching products it warns that the page will not be indexed or listed (FR-023). Both
+    are warnings, never refusals.
 
 ---
 
@@ -285,6 +300,10 @@ former address in every language.
    found", and switching URL redirects back on creates no rule for that change (spec 213 Story 4
    scenario 6).
 5. **Given** a former address is later taken by another landing page, **Then** that page is served.
+6. **Given** a landing page whose slug changed from `bosch` to `wiertarki-bosch` is then deactivated
+   (or becomes "needs attention", or its category becomes unreachable), **Then** its current address
+   answers "not found" and is not reported to URL redirects as live, so URL redirects keeps no rule
+   compiled away on its account (FR-032).
 
 ---
 
@@ -354,8 +373,10 @@ first reports, row by row, what would be created or updated and what is refused.
 - **A filter attribute loses its filterable flag, is deleted, or an option value disappears**: the
   page is "needs attention", answers "not found" and is not listed; it is never served with a silently
   narrower or wider filter.
-- **No product matches**: the page still answers `200` with its content and an empty listing; the
-  editor and list show "no products match now" so the operator can decide.
+- **No product matches** (for an anonymous visitor, in a language): the page still answers `200`
+  with its content and an empty listing, but declares `noindex, follow` without canonical or
+  alternates and is not listed (FR-023); the editor and list show "no products match now" so the
+  operator can decide.
 - **The category key and a landing slug collide with another category's key**: impossible to
   confuse — a landing address always has two segments under `/c/`, a category address one.
 - **A slug equal to a reserved storefront word** (`cart`, …): allowed; it is never a first path
@@ -376,9 +397,10 @@ first reports, row by row, what would be created or updated and what is refused.
   category's query form of the combined state (one hop).
 - **The per-channel limit** (20 000 landing pages): a save or import beyond it is refused with the
   limit named.
-- **A cached redirect from the query form after the landing page is deactivated**: the permanent
-  redirect is never storable for longer than one hour, so for at most that long a browser may still go
-  to the clean address and receive "not found"; documented.
+- **A cached redirect from the query form after the landing page is deactivated, or after the module
+  is switched off**: the permanent redirect is never storable for longer than one hour, so for at most
+  that long a browser may still go to the clean address and receive "not found"; documented with the
+  off-state (ruling OQ-9).
 - **A landing page with two or more filter values**: indexable with its self canonical; the SEO
   module's filtered-listing rule concerns category listing states, never a landing address.
 - **A closed channel** (anonymous access off): landing pages answer the sign-in redirect like every
@@ -434,7 +456,7 @@ first reports, row by row, what would be created or updated and what is refused.
   chips, clear links) MUST point at the landing address.
 - **FR-016**: A category page MUST list, in a "popular selections" block, links to the active
   landing pages of that category served in the request's language, by heading, in the operator's
-  order.
+  order, **at most 24 links** (the first 24 in that order).
 - **FR-017**: Filter, sort, page-size, view or cursor states of a category that no landing page
   matches MUST keep canonicalising to the category's address, except a state that carries the SEO
   module's filtered-listing `noindex` (FR-071), which carries no canonical.
@@ -443,8 +465,8 @@ first reports, row by row, what would be created or updated and what is refused.
   carries, including the sort, page-size, view, cursor and tracking parameters the FR-014 redirect
   carried over *(ruling OQ-5)*.
 - **FR-019**: A landing page MUST be indexable ("index, follow", subject only to the channel's
-  default robots) whatever the number of its filter values; the filtered-listing rule of FR-070
-  never applies to a landing address.
+  default robots) whatever the number of its filter values, except when its listing is empty
+  (FR-023); the filtered-listing rule of FR-070 never applies to a landing address.
 
 **Sitemap**
 
@@ -456,7 +478,15 @@ first reports, row by row, what would be created or updated and what is refused.
   (applied centrally by spec 217).
 - **FR-022**: A landing-page change, and a category change that moves or hides landing pages, MUST
   reach the sitemap within its freshness bound; the module reports these changes itself, through the
-  source it contributes (spec 217's change relay), and nothing in the SEO module names them.
+  source it contributes (spec 217's change relay), and nothing in the SEO module names them. A change
+  to a category's activation or parent MUST be reported for the landing pages of that category **and
+  of every descendant category**, since all of them may become reachable or unreachable.
+- **FR-023**: A landing page version whose listing shows no product to an anonymous visitor on its
+  channel in its language MUST still answer `200`, but MUST declare `noindex, follow` with no
+  canonical and no language alternates, MUST NOT be listed in the sitemap, and MUST NOT be named as an
+  alternate by its other versions. The page decides its own directive from the listing it renders; the
+  sitemap and the other versions' alternates use the module's record of which versions are empty,
+  which may lag product changes by the module's refresh bound.
 
 **Redirects (spec 213)**
 
@@ -470,6 +500,10 @@ first reports, row by row, what would be created or updated and what is refused.
 - **FR-031**: Saving a version whose address is the source of a URL redirect rule MUST ask for
   confirmation in the editor and MUST produce a per-row warning in an import; with URL redirects off
   or absent, nothing is asked.
+- **FR-032**: A landing address MUST be reported to URL redirects as live only while the version is
+  servable (active, filters valid, category reachable, language offered, channel active) — the same
+  condition under which it is reported as the landing page's current address — so that URL redirects
+  never compiles away a redirect rule on account of an address that answers "not found".
 
 **Admin, import/export, audit**
 
@@ -477,9 +511,14 @@ first reports, row by row, what would be created or updated and what is refused.
   `filter_landing_pages:write`, command-palette actions for the list and for a new landing page, and
   ship every string in English and Polish.
 - **FR-041**: The editor MUST show each version's resulting address, the number of products matching
-  now on the channel for an anonymous visitor, and the warnings of FR-031, before saving.
-- **FR-042**: Every create, update, activation change, delete and import MUST be one audited
-  Command with before/after values.
+  now on the channel in that language for an anonymous visitor (labelled approximate: it is counted
+  with the catalogue's availability rules for the channel and language, not by rendering the
+  storefront listing), the warnings of FR-031, and two warnings per language: no product matches
+  (FR-023), and the count equals the bare category's, so the page would duplicate it.
+- **FR-042**: Every create, update, activation change and delete MUST be one audited Command with
+  before/after values; an import MUST be one audited Command per applied file recording the file name,
+  the counts (created, updated, unchanged, refused, warnings) and the ids it touched — not each row's
+  before/after values.
 - **FR-043**: "Filter landing pages" MUST be an entity of the import/export centre with export (all
   or filtered) and import (create and update by channel and code) of a CSV file of at most 50 000 rows,
   with a dry run reporting per row *(ruling OQ-8)*.
@@ -561,8 +600,10 @@ first reports, row by row, what would be created or updated and what is refused.
 ### Measurable Outcomes
 
 - **SC-001**: 100 % of active, valid landing pages answer `200` at their address in every language
-  they have, with a self canonical and alternates equal to their sitemap entry's (fixture of 50 pages
-  over 2 channels × 2 languages).
+  they have; every non-empty version carries a self canonical and alternates equal to its sitemap
+  entry's, and every empty version (FR-023) carries `noindex, follow`, no canonical, no alternates and
+  no sitemap entry (fixture of 50 pages over 2 channels × 2 languages, 5 of them empty in one
+  language).
 - **SC-002**: 100 % of query states equal to a landing page's reach it in exactly one hop, and 0 % of
   states that differ by one value are redirected (fixture of 200 states).
 - **SC-003**: A category or landing page render with landing pages defined adds no more than 20 ms
