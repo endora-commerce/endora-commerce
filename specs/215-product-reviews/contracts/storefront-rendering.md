@@ -11,7 +11,7 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
   (not-found while off), and the account navigation entry in `storefront/app/(account)/layout.tsx`
   is conditioned on the same presence.
 - **No exception** (owner ruling S4). The e-mail withdrawal page `storefront/app/consent/withdraw/page.tsx`
-  and the account consent list `storefront/app/(account)/communication-consents/` are **not** this
+  and the account consent list `storefront/app/(account)/account/communication-consents/` are **not** this
   module's surfaces: they belong to `customer_accounts`' communication-consent register (PR R,
   `contracts/communication-consents.md` §7), which cannot be switched off, so they render whether this
   module is on or off.

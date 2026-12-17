@@ -5,7 +5,9 @@
 **Created**: 2026-12-17
 **Status**: Draft, revision 4 — design approved for build by the owner on 2026-12-17; every question
 is ruled (§ *Rulings dated 2026-12-17*, S2 and the owner's S4 ruling of the PR #2677 review included); none
-is open
+is open. **Amendment of 2026-12-17** (owner ruling WL-1): an invalid or voided withdrawal link lands on an
+explanatory page with a sign-in path to the account consent list (FR-068, FR-069, SC-013); two readings
+in it are flagged for the owner's confirmation (§ *Open*)
 **Input**: GitHub issue endora-commerce/endora-commerce#2671 — *"Product reviews module"*. Related:
 the Magento SEO migration issues #2666, #2667, #2668; the v1 exclusions are tracked in #2678
 (§ *Follow-up issue*); the generic checkout slot / extension mechanism is #2681, of whose three
@@ -371,6 +373,27 @@ link withdraws the consent and a later completed order schedules nothing.
    ruling S4).
 11. **Given** the module is off and back on, **When** the sweep runs, **Then** consents granted before
    and not withdrawn meanwhile apply again; nothing was sent while it was off.
+12. **Given** a withdrawal link that cannot be used — mangled or truncated, altered, sealed under a
+   session key since rotated, its hand-off expired, sealed for another purpose, or naming a consent
+   whose account has since been deleted or anonymised — **When** the customer follows it (or presses
+   *Withdraw consent* after the hand-off lapsed), **Then** they land on the *This link no longer works*
+   page in the link's language, which says only that the link no longer works and offers one primary
+   action, *Sign in to manage e-mail preferences*; every one of these cases shows the same page,
+   word for word (FR-068, owner ruling WL-1).
+13. **Given** that page and a signed-out customer, **When** they press *Sign in to manage e-mail
+   preferences* and sign in (with a second step if their account has one), **Then** they arrive on the
+   account's *E-mail consents* list with focus on its heading, where each active consent can be
+   withdrawn in one click (FR-069).
+14. **Given** that page and a customer already signed in, **When** it renders, **Then** its one action
+   reads *Manage e-mail preferences* and goes straight to the same list, with no sign-in step (FR-069).
+15. **Given** the sign-in page reached from that page, **When** its `next` value is edited to another
+   origin or to a path that decodes to one, **Then** the customer is returned to the account home, never
+   off the shop (FR-069).
+16. **Given** a valid link for a consent that is already withdrawn, **When** the customer follows it and
+   confirms, **Then** they see the same confirmation as a first withdrawal and nothing is written
+   (FR-068).
+17. **Given** `product_reviews` is off, **When** a customer follows an unusable review-request withdrawal
+   link, **Then** the same page renders and its sign-in path leads to the same list (FR-062, FR-068).
 
 ---
 
@@ -530,6 +553,16 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   is confirmed as usual, the failure is logged, no consent exists and no review request is sent; the
   customer can still consent on the account page (FR-066).
 - A customer withdraws consent and later grants it again: both records are kept; the new grant counts.
+- The instance's session key is rotated: every withdrawal link already sent stops working and lands on
+  the *This link no longer works* page; the account consent list still withdraws (FR-068, FR-069).
+- A withdrawal link is opened in one browser (a mail client's viewer) and confirmed more than 15 minutes
+  later, or confirmed in another browser: the hand-off has lapsed or is missing, and the customer lands
+  on the same page.
+- The backend cannot be reached while a withdrawal link is checked or confirmed: the customer is **not**
+  told the link no longer works; the confirmation page says the withdrawal could not be done right now
+  and offers a retry (FR-068).
+- A customer whose account was deleted or anonymised follows an old withdrawal link: the same page; its
+  sign-in cannot succeed, and nothing about the account is revealed. No e-mail can reach them any more.
 - The operator changes the consent text through translation overrides while a checkout page with the
   old text is open: the grant's hash does not match, nothing is stored, and the failure is logged
   (FR-065, FR-066).
@@ -772,6 +805,30 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-067**: The documentation (EN, PL) MUST state that review requests require prior consent and
   cite the Polish Electronic Communications Law (*Prawo komunikacji elektronicznej*, art. 398) as the
   reason.
+- **FR-068**: A withdrawal link that cannot withdraw MUST never end on a bare error (owner ruling WL-1).
+  Every failure class — the token is unreadable (malformed, truncated, over-long), tampered with,
+  sealed under a session key since rotated, sealed for another purpose, its storefront hand-off has
+  expired or is missing, or it names a consent whose row or account no longer exists (deleted or
+  anonymised) — MUST land on **one** storefront page, *This link no longer works*, answered `200`,
+  marked not indexable and not cached. The page MUST say only that the link no longer works: not which
+  class occurred, not whether an account, a consent or a purpose exists, and the same words, status and
+  headers for every class. The failure MUST be detected when the link is followed, before any
+  confirmation is asked for, and again when the withdrawal is confirmed. A backend that cannot be
+  reached is not a failure class: the customer is told the withdrawal could not be done right now and
+  may retry, never that the link no longer works. A valid link for a consent already withdrawn is
+  **not** a failure: confirming it shows the same confirmation as a first withdrawal and writes
+  nothing. A consent whose purpose is no longer registered stays withdrawable
+  (`contracts/communication-consents.md` §1) and is not a failure either. The page belongs to the
+  communication-consent register and renders whether `product_reviews` is on or off (FR-062).
+- **FR-069**: The page MUST be shown in the customer's language, chosen from the link (its URL language
+  prefix, set by the sender to the e-mail's language) and, failing that, from the request, by the
+  storefront's existing URL-language rule. It MUST offer exactly one primary action: for a signed-out
+  visitor *Sign in to manage e-mail preferences*, which goes through sign-in (and its second step or
+  forced set-up, where the account has one) and returns to the account's *E-mail consents* list with
+  focus on its heading; for a signed-in customer *Manage e-mail preferences*, which goes straight
+  there. The return address MUST be a fixed same-origin path the page builds itself, never a value read
+  from the request, and MUST pass the sign-in's same-origin validation (`storefront/lib/auth/next-path.ts`)
+  on every hop, so that the page can never become an open redirect.
 
 #### Privacy
 
@@ -901,6 +958,10 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   (an author who sees the subsidiary's orders) is granted by the daily run, within a day.
 - **SC-012**: 0 review-request e-mails are sent to a customer without an active consent recorded
   before the send (sweep tests), and 100 % of consents have a time, source, language and text.
+- **SC-013**: For 100 % of withdrawal-link failure classes (FR-068), a storefront test shows the same
+  *This link no longer works* page in the link's language, identical across classes, with a path to the
+  *E-mail consents* list in one click when signed in and one click plus sign-in when signed out — with
+  `product_reviews` on and off.
 
 ## Assumptions
 
@@ -920,7 +981,8 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 Every question is ruled. OQ-1, OQ-4, OQ-5 and OQ-6 were relayed from the migration session on
 2026-12-17; OQ-2, OQ-3 and S4 of the PR #2677 review are **owner rulings** of 2026-12-17 (S4
 superseding an earlier on-behalf S4 / S4a); OQ-7, OQ-8, S2 and S2a were **made on the owner's behalf;
-owner informed, no override** (2026-12-17). A ruled question
+owner informed, no override** (2026-12-17). WL-1 is an **owner ruling** of 2026-12-17, recorded as an
+amendment after the feature merged. A ruled question
 no longer tags tasks in `tasks.md`; the tasks that carry a ruling out cite the FR it produced.
 
 ### OQ-1 — Guest (signed-out) reviews — ruled: as recommended
@@ -1038,6 +1100,30 @@ Review-request consent is stored and withdrawn in a **non-deactivatable core mod
 
 Contract: `contracts/communication-consents.md`.
 
+### WL-1 — An invalid or voided withdrawal link — OWNER ruling (2026-12-17)
+
+The owner's condition, recorded verbatim from the owner's representative:
+
+> "An invalid or voided withdrawal link (key rotation, tampering, expiry) must never end on a bare
+> error. It lands on a page that explains, in the customer's language, that the link no longer works
+> and gives a one-click path to sign in, then straight to the consent toggle on the account page (with
+> a return URL). Add a test for that page."
+
+What it produced: FR-068, FR-069, SC-013, acceptance scenarios 12–17 of User Story 6, research R-32,
+`contracts/communication-consents.md` §3 (a read-only link check, and a link naming a deleted consent or
+account now refused like any other unusable link) and §9 (the page), and tasks T122–T124 and T126–T128 of PR R and T125 of PR E. The
+design decisions it required are in research R-32; two readings of it are the architect's and are listed
+in § *Open* for the owner to confirm or override:
+
+- **"Expiry".** The link token itself does not expire: it is one deterministic seal per consent, by
+  design (re-review K1, `contracts/communication-consents.md` §2). What expires is the storefront's
+  15-minute hand-off cookie between following the link and confirming. An expired and a missing
+  hand-off both land on the page.
+- **"The consent toggle on the account page".** The page cannot know which consent the link was for
+  (an unusable token names nothing), and the review-request toggle disappears while `product_reviews` is
+  off (FR-080). The target is therefore the register's *E-mail consents* list, which lists every active
+  consent with its own one-click *Withdraw* control and exists whether any purpose's module is on or off.
+
 ### S2a — What "deferred" means — confirmed (made on the owner's behalf; owner informed, no override)
 
 *Deferred* means exactly the orders the code marks `deferred` at placement — today only orders paid
@@ -1048,7 +1134,15 @@ follows without a change here (research R-5).
 
 ## Open
 
-None.
+Nothing blocks the build. Two readings of owner ruling WL-1 are the architect's and await the owner's
+confirmation; each has a stated default that the tasks implement:
+
+- **WL-1a** — "expiry" is read as the 15-minute storefront hand-off, not a lifetime of the link itself.
+  A link lifetime would need a timestamp in the sealed payload and a policy for how long a customer may
+  take to withdraw, while a consent must be withdrawable at any time. Default: no link lifetime.
+- **WL-1b** — "the consent toggle on the account page" is read as the register's *E-mail consents*
+  list (§ WL-1). Default: that list, focus on its heading; a signed-in customer is offered a one-click
+  link to it rather than forwarded automatically, so the explanation is never skipped.
 
 ## Follow-up issue
 

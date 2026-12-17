@@ -127,7 +127,8 @@ resolving this port adds no new edge and no cycle; `customer_accounts` learns no
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/me/communication-consents` | signed-in customer | `{ consents: Array<{ purposeCode, label: string \| null, grantedAt, source, text }>, offered: boolean }` — the caller's **active** consents, the stored text as granted; `label` from the purpose's message only while its contributor is present, else `null` (F1); `offered` is true when at least one registered purpose's contributor is present |
 | `DELETE` | `/api/v1/me/communication-consents/:purposeCode` | signed-in customer | `204`; withdraws with source `account`; nothing active → `204`, nothing written |
-| `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (a `cursorSeal` token, base64url, bounded length). The seal is opened **first**, before any database read. A token that opens → `204`, whatever the row's state: withdrawn now, already withdrawn, the row gone, or the account anonymised — the last three write nothing. A token that does not open (mangled, forged, another purpose's, or sealed under a session key since rotated) or a malformed body → `422 COMMUNICATION_CONSENT_LINK_INVALID`, so the page never shows a false confirmation and points the customer to `/account/communication-consents` (re-review K2). A refusal reveals nothing usable: the token is authenticated encryption under a purpose-bound derived key. |
+| `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (a `cursorSeal` token, base64url, bounded length). The seal is opened **first**, before any database read. A token that opens and names an existing consent row → `204`, withdrawn now or already withdrawn (the latter writes nothing: idempotent success, the same answer). A token that does not open (mangled, forged, another purpose's, or sealed under a session key since rotated), a malformed body, **or a token that opens but whose consent row is gone — the row deleted with its account, or the account anonymised** (amendment WL-1; this was `204` before) → `422 COMMUNICATION_CONSENT_LINK_INVALID`, one code and one body for every class, so the storefront lands the customer on *This link no longer works* (§9) and never shows a false confirmation (re-review K2). A refusal reveals nothing usable: the token is authenticated encryption under a purpose-bound derived key, and only the holder of a genuine e-mail can learn that its account is gone. |
+| `POST` | `/api/v1/communication-consents/withdraw/check` | anonymous | Amendment WL-1, research R-32. The same body and the same verification as `withdraw` — seal opened first, then the row looked up — and **no write, no Command, no audit entry**. `204` when `withdraw` would answer `204`, `422 COMMUNICATION_CONSENT_LINK_INVALID` when it would answer `422`. It tells the caller nothing `withdraw` does not, so it adds no oracle; it exists so the storefront can land an unusable link on §9 **before** asking the customer to confirm. `POST`, never `GET`, so the token never sits in a URL or an access log. Rate-limited per client address under the same ceiling as `withdraw` (`config.rateLimit`, the `returns` guest-route pattern in `packages/modules/returns/src/backend/routes.guest.ts`); a limited request answers `429`, which the storefront treats as *unavailable*, never as *invalid*. |
 
 Granting has no route of the register's own: a purpose's module grants through the port from its own
 route, where it checks what only it can check (for reviews: the channel offers requests, the `orderId`
@@ -184,12 +185,16 @@ for no gain over a derivation the platform already offers.
 **Verification and failure.** `cursorSeal.open(purpose, token)` authenticates the GCM tag (constant
 time in `node:crypto`) **before** any database read; a token that does not open — mangled, forged,
 sealed for another purpose, or sealed under a session key since rotated — answers
-`422 COMMUNICATION_CONSENT_LINK_INVALID` (K2). There is no "key unset" state to fail closed on.
+`422 COMMUNICATION_CONSENT_LINK_INVALID` (K2), and so, since amendment WL-1, does a token that opens on
+a consent id with no row (deleted with its account, or by anonymisation). There is no "key unset" state
+to fail closed on. The backend's log line for a refusal carries the class (`unreadable`, `not_opened`,
+`no_row`) and never the token; no response, header or timing difference that a forger can produce
+distinguishes the classes, because only a genuine token reaches the row lookup.
 
 **Rotation.** Rotating the instance's session key (an operator action on the deployment's environment)
 voids every withdrawal link already sent — as it voids `returns`' guest links and in-flight cursors —
-and signs everyone out. A voided link answers *link invalid* with the pointer to the account list,
-which still withdraws. The documentation says so.
+and signs everyone out. A voided link lands on *This link no longer works* (§9), whose one action leads
+through sign-in to the account list, which still withdraws. The documentation says so.
 
 ## 5. Commands and audit
 
@@ -218,7 +223,11 @@ precedent). Otherwise rows are kept as the proof of consent and of its withdrawa
   links are built (e.g. `/pl/consent/withdraw/link?token=…`; the storefront's own `localizePath`
   rule) — served by
   `storefront/app/consent/withdraw/link/route.ts` (`GET`): a route handler renders no layout and so no
-  tag. It checks only the token's shape, stores it in a cookie `consent_withdraw_token` (`HttpOnly`,
+  tag. It checks the token's shape, then (amendment WL-1, §9) calls `POST
+  /api/v1/communication-consents/withdraw/check` server-side with the token in the body: on `422`, or a
+  token of the wrong shape, it answers `303` to *This link no longer works* (`/consent/withdraw/invalid`,
+  built with `localizePath`) and sets no cookie; on `204` — **or on a `5xx`, a `429` or a network
+  failure, which are not link failures** — it stores the token in a cookie `consent_withdraw_token` (`HttpOnly`,
   `Secure`, `SameSite=Strict`, **`Path=/`** — a path-scoped cookie would not be sent to a
   language-prefixed `/pl/consent/withdraw` — `Max-Age=900`) and answers `303` to the clean withdrawal
   page **built with `localizePath`** (`storefront/lib/i18n/locale-path.ts`) for the request's URL
@@ -231,16 +240,30 @@ precedent). Otherwise rows are kept as the proof of consent and of its withdrawa
   scanner cannot withdraw). The page does not need the cookie to render (the cookie is `Strict` and is
   not sent on the redirect that started in a mail client); the server action — a same-site `POST` — reads
   it, posts the token to `POST /api/v1/communication-consents/withdraw` in the body, deletes the cookie,
-  and shows the confirmation on `204`, or on `422 COMMUNICATION_CONSENT_LINK_INVALID` or a missing
-  cookie the *link invalid or expired* message with a link to `/account/communication-consents`
-  (re-review K2). Copy in en-US and pl-PL; no token echoed; `Referrer-Policy: no-referrer`. Not
+  and shows the confirmation on `204` — the same confirmation whether the consent was withdrawn now
+  or already (idempotent success); on `422 COMMUNICATION_CONSENT_LINK_INVALID` or a missing or expired
+  cookie it redirects (`303`, `localeRedirect`) to *This link no longer works* (§9; re-review K2,
+  amendment WL-1); on a `5xx`, a `429` or a network failure it keeps the cookie and shows, on the same
+  page, that the withdrawal could not be done right now, with the button as the retry. Copy in en-US and pl-PL; no token echoed; `Referrer-Policy: no-referrer`. Not
   conditioned on any module.
-- `storefront/app/(account)/communication-consents/page.tsx` and an account-navigation entry — the
+- `storefront/app/(account)/account/communication-consents/page.tsx` — served at
+  `/account/communication-consents` (a route group adds no segment, so the file sits under the
+  existing `account` segment, as `(account)/account/notifications/` does; corrected by amendment
+  WL-1 from `(account)/communication-consents/`, which would have served `/communication-consents`)
+  — and an account-navigation entry: the
   caller's active consents with their stored text and a *Withdraw* button each (`DELETE`). Not
   conditioned on any module: a consent whose purpose's module is off is still listed and withdrawable.
   The navigation entry is shown only when the list is non-empty **or** `offered` is true (a registered
   purpose's module is on), so an instance using no consent-based e-mail shows no empty page; the page
-  itself always answers (re-review N-d4).
+  itself always answers (re-review N-d4). Its heading is the focus target of §9: `id="consents"`,
+  `tabIndex={-1}`; when the URL fragment is `#consents` a small client island moves focus to it on
+  mount. Signed out, the page redirects to
+  `/login?next=${encodeURIComponent('/account/communication-consents#consents')}`, as the other account
+  pages do.
+- `consent` is a new top-level segment of the storefront's route tree, so it joins
+  `RESERVED_TOP_LEVEL_SEGMENTS` (`storefront/app/reserved-segments.ts`, reconciled by
+  `check:storefront-indexability`); it is **not** language-neutral — the withdrawal pages take the
+  link's language prefix.
 - Messages in `storefront/lib/i18n/messages/communication-consents.ts` (`defineMessages`, en-US + pl-PL).
 
 ## 8. What a purpose's module does while it is off
@@ -249,3 +272,105 @@ Nothing of the register changes: the purpose's consents stay valid, `activeAmong
 the withdrawal link, its page and the account list keep working. The module sends nothing because its
 sweep does not run; on re-activation its consents apply again. That is lawful because withdrawal was
 available the whole time (owner ruling S4).
+
+## 9. *This link no longer works* — the landing page for an unusable link (amendment WL-1)
+
+Owner ruling WL-1 (spec § *Rulings*), FR-068, FR-069, research R-32.
+
+### 9.1 Route
+
+| | |
+| --- | --- |
+| File | `storefront/app/consent/withdraw/invalid/page.tsx` (Server Component) |
+| Path | `/consent/withdraw/invalid`, under the link's language prefix (`/pl/consent/withdraw/invalid`) |
+| Query | **none read.** Any query string is ignored — it is never echoed, never used to choose the copy, the language or the return address (a test passes `?next=https://evil.example&reason=tampered` and asserts identical output) |
+| Reached from | the link route handler on a malformed token or a `422` from `…/withdraw/check` (`303`); the withdrawal page's server action on a `422` from `…/withdraw` or a missing or expired hand-off cookie (`303`); a direct visit |
+| Status | `200` for every visitor and every class (research R-32 D1) |
+| Metadata | `robots: { index: false, follow: false }` (the `check:storefront-indexability` declaration); `title` from `communicationConsents.withdrawInvalid.title` |
+| Headers | `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer` |
+| Presence | conditioned on **no** module: it renders identically with `product_reviews` on or off (FR-062) |
+| Analytics | the root layout's tags may load: the URL carries no token and no failure class |
+
+### 9.2 Language
+
+The page's language is the URL's: the middleware's rule (`storefront/lib/i18n/locale-path.ts`,
+`parseLocalePath`) applies unchanged. The link carries the e-mail language's prefix (§7, built by the
+sender), and every redirect to this page is built with `localizePath` / `localeRedirect` for the current
+URL language, so the prefix survives each hop. An unprefixed link falls to the request: on a channel
+whose default language is prefixed, `?lang=` → the `lang` cookie → `Accept-Language` → the default
+(a `307`); otherwise the unprefixed default. Nothing is read from the token, which cannot be opened.
+
+### 9.3 Content and the one action
+
+One region (`<main>`, the storefront's notice layout), in this order:
+
+1. heading `communicationConsents.withdrawInvalid.heading`, the page's `h1`;
+2. body — `communicationConsents.withdrawInvalid.body` signed out, `…bodySignedIn` signed in: the link
+   no longer works, and preferences can be managed in the account; nothing else, no reason, no account
+   or purpose named. The copy differs by the visitor's session, never by the failure class;
+3. **one primary action**, a link styled as the storefront's primary button, ≥ 44 × 44 px:
+   - signed out — `communicationConsents.withdrawInvalid.signIn`, href
+     `localizePath('/login?next=' + encodeURIComponent(CONSENTS_RETURN_PATH))`;
+   - signed in — `communicationConsents.withdrawInvalid.manage`, href
+     `localizePath(CONSENTS_RETURN_PATH)`, no sign-in hop and no automatic forward (spec § *Open*,
+     WL-1b);
+4. a secondary text link, signed out only: `communicationConsents.withdrawInvalid.forgotPassword` →
+   `/password-reset/request`.
+
+`CONSENTS_RETURN_PATH = '/account/communication-consents#consents'` is a module constant in
+`storefront/lib/consent/withdraw-landing.ts`, exported with a pure `landingAction(signedIn: boolean)`
+that answers `{ labelKey, href }` given the URL language state — the testable unit (ux-laws §5:
+logic in pure exported functions).
+
+### 9.4 The return address is never an open redirect
+
+- The page builds the return address from the constant; it reads no `next`, `returnTo` or any other
+  parameter.
+- The sign-in page validates `next` with `sanitiseNext` (`storefront/lib/auth/next-path.ts`) on render
+  and again in its server action; the second-step and forced set-up pages carry the sanitised value
+  forward and validate it again; a refused value falls back to `/account`. The fragment survives
+  `sanitiseNext` (query and fragment are kept as written) and reaches the browser in the `Location` of
+  the final redirect, where it selects the focus target. Federated sign-in may drop the fragment; the
+  list's heading is then still the first heading of the page.
+- After sign-in, `localeRedirect(next)` adds the language prefix the visitor signed in under.
+
+### 9.5 Messages — `storefront/lib/i18n/messages/communication-consents.ts`
+
+| Key | en-US | pl-PL |
+| --- | --- | --- |
+| `communicationConsents.withdrawInvalid.title` | This link no longer works | Ten link już nie działa |
+| `communicationConsents.withdrawInvalid.heading` | This link no longer works | Ten link już nie działa |
+| `communicationConsents.withdrawInvalid.body` | The link you followed to stop these e-mails no longer works. You can still choose which e-mails you receive: sign in and your e-mail preferences open straight away. | Link, który miał wyłączyć te wiadomości, już nie działa. Nadal możesz wybrać, jakie e-maile otrzymujesz: zaloguj się, a od razu otworzą się Twoje zgody na e-maile. |
+| `communicationConsents.withdrawInvalid.bodySignedIn` | The link you followed to stop these e-mails no longer works. You can still choose which e-mails you receive in your e-mail preferences. | Link, który miał wyłączyć te wiadomości, już nie działa. Nadal możesz wybrać, jakie e-maile otrzymujesz, w swoich zgodach na e-maile. |
+| `communicationConsents.withdrawInvalid.signIn` | Sign in to manage e-mail preferences | Zaloguj się, aby zarządzać zgodami na e-maile |
+| `communicationConsents.withdrawInvalid.manage` | Manage e-mail preferences | Zarządzaj zgodami na e-maile |
+| `communicationConsents.withdrawInvalid.forgotPassword` | Forgot your password? | Nie pamiętasz hasła? |
+| `communicationConsents.withdraw.unavailable` | We couldn't withdraw your consent just now. Nothing has changed — please try again. | Nie udało się teraz wycofać zgody. Nic się nie zmieniło — spróbuj ponownie. |
+
+The confirmation keys of §7 are unchanged and serve the idempotent case too. The *E-mail consents*
+list's heading key is §7's (`communicationConsents.list.heading`); the review-request consent's own
+label stays `product_reviews`'.
+
+### 9.6 UX (`.claude/skills/ux-laws/SKILL.md`)
+
+- **The error state carries its fix** (§6 item 3; §3 *Peak-End Rule*: "error copy is specific,
+  constructive and never blames the user"): the page says what happened in plain words and puts the
+  way out — the one action — directly under it. No error code, no "invalid token", no stack of options.
+- **One primary action** (§7 item 1, Von Restorff; Hick): sign in / manage is the only button; the
+  password-reset link is visually subordinate text.
+- **Tesler's Law**: the system absorbs the complexity — the language comes from the link, the return
+  address is built for the customer, and they arrive focused on the list rather than at the account
+  home to find it themselves.
+- **Accessibility floor** (§4): the `h1` is the page's first heading; the action is keyboard reachable
+  with the visible focus ring; on the list page, focus lands on the heading (`tabIndex={-1}`, no focus
+  ring flash for a programmatic focus), so a screen-reader user hears where they are. The *unavailable*
+  message on the withdrawal page is in a `role="status"` live region mounted empty before it has text.
+- **Required states** (§6): this page *is* the error state of the withdrawal flow; the withdrawal page
+  keeps its loading (`aria-busy`, disabled button while the action runs), unavailable (retry) and
+  success states.
+
+### 9.7 What it never does
+
+It never names the class, the account, the purpose or the e-mail address; never echoes a token or a
+query value; never answers differently per class (status, headers, body); never withdraws or writes
+anything; never depends on a module's presence.
