@@ -1607,6 +1607,8 @@ export function registerModule(ctx: ModuleContext): void {
    * every contribution hook (the mixed-boot-hook rule); catalog is non-deactivatable.
    */
   ctx.onBoot(() => {
+    // A composition that registers no queue connection at all (a kernel test's) asks nothing either.
+    if (!('moduleQueueRedis' in cradle())) return;
     const { moduleQueueRedis, emFactory } = cradle();
     if (moduleQueueRedis === undefined) return;
     // The queue is opened only once the answer is yes: an upgraded instance boots with one select.
