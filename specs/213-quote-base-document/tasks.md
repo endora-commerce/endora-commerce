@@ -302,11 +302,11 @@ tests, found with `egrep -rl "QUOTE_VALIDITY_ENDED|sourceQuoteRequestId" backend
 - [x] T034 [Q] Implement in `packages/modules/crm/src/backend/{index.ts,domain/quote-triggers.ts}`: the event kind,
   the subscription with the value recalculation, and the catch-up. Sentences, labels and the seed are T005's.
   Correct the comments that count seven triggers or six statuses. (FR-030 – FR-034)
-- [ ] T035 [Q] Failing tests: `quote-request-origin-link-service.test.ts` and [PG]
+- [x] T035 [Q] Failing tests: `quote-request-origin-link-service.test.ts` and [PG]
   `IT/projects/quote-request-base-project.test.ts`: B joins A's Project as the creating administrator; an
   explicit Project origin wins; each 207 refusal leaves B created and logs one warning; A without a
   Project, Projects off and a redelivery do nothing more. (FR-004)
-- [ ] T036 [Q] Implement in `quote-request-origin-link-service.ts` and its subscription, which today drops
+- [x] T036 [Q] Implement in `quote-request-origin-link-service.ts` and its subscription, which today drops
   events without a Project origin. (FR-004, FR-042)
 
 **Verification**: `pnpm --filter @endora-commerce/mod-crm exec vitest run --maxWorkers=2 src/backend/domain`;

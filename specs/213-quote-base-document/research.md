@@ -548,3 +548,18 @@ choice-flip refusal removed; **MD** `lockUnchangedRow` takes no row lock; **ME**
 
 No case reported a deadlock in its correct form. Every case of the table failed under at least one mutation; the
 chain's "B's share first" failed under none of MA–ME and was proven with MF, the mutation that names its lock.
+
+### Phase 8 (T033–T036)
+
+- **The CRM PG file ran after T034 was in place**; with T034's subscription and catch-up branch reverted, six of its ten
+  cases fail (the ones that need the event or the catch-up). The unit cases of `quote-triggers.test.ts` were seen red
+  first.
+- `triggersOwedBy` takes `approvedAt`, read for a *Superseded* record only; the sweep's catch-up already passes the
+  whole `QuoteRequestRecord`.
+- `rfq.superseded.v1` joined `QUOTE_REQUEST_VALUE_EVENTS`, so it runs the value recalculation, the follow and the
+  trigger in that order, as the other quote events do.
+- **Projects**: the subscriber now asks about a create that names a Project origin **or** a base quote
+  (`namesProjectOrBaseOrigin`); a base in no Project answers `not-ours` silently. The base's Project is read with
+  `holderOf` only once `quote_requests` is present; the checks and the link are 207's, unchanged, acting for the
+  creating administrator, and a refusal's warning also names `baseQuoteRequestId`. Its PG file was run after T036;
+  with the subscriber's widening reverted, four of its six cases fail.

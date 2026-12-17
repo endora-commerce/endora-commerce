@@ -5,6 +5,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { PROJECT_ORIGIN_TYPE as ADMIN_PROJECT_ORIGIN_TYPE } from '../../admin/lib/quote-request-origin.js';
 import {
+  namesProjectOrBaseOrigin,
   PROJECT_ORIGIN_TYPE,
   QUOTE_REQUEST_ORIGIN_SOURCE,
   QuoteRequestOriginLinkService,
@@ -343,5 +344,106 @@ describe('QuoteRequestOriginLinkService on a real EventBus (FR-007)', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+/**
+ * `specs/213-quote-base-document/` T035 (FR-004, FR-042; research R-10) — a quote created based on
+ * another, with no Project origin, joins the base quote's Project under the same checks, as the
+ * creating administrator. An explicit Project origin wins.
+ */
+describe('QuoteRequestOriginLinkService — the base quote’s Project', () => {
+  const BASE_ID = '00000000-0000-4000-8000-0000000213b0';
+  const based = (overrides: Record<string, unknown> = {}) => payload({ origin: null, baseQuoteRequestId: BASE_ID, ...overrides });
+  /** The base is held by PROJECT_ID; the new quote by nobody yet. */
+  const holding = (deps: Deps, holders: Record<string, string | null> = { [BASE_ID]: PROJECT_ID }) =>
+    deps.links.holderOf.mockImplementation(async (_kind: string, recordId: string) => holders[recordId] ?? null);
+
+  it('the subscriber asks about a create that names a Project origin or a base quote, and nothing else', () => {
+    expect(namesProjectOrBaseOrigin(payload())).toBe(true);
+    expect(namesProjectOrBaseOrigin(based())).toBe(true);
+    expect(namesProjectOrBaseOrigin(payload({ origin: null }))).toBe(false);
+    expect(namesProjectOrBaseOrigin(payload({ origin: null, baseQuoteRequestId: 'not-a-uuid' }))).toBe(false);
+  });
+
+  it('links B to the Project holding A, acting for the creating administrator, after the same checks', async () => {
+    const { deps, subject, acting } = service();
+    holding(deps);
+    expect(await subject.onCreated(based())).toBe('linked');
+    expect(deps.access.canSeeAs).toHaveBeenCalledWith(ADMIN_ID, PROJECT_ID);
+    expect(deps.permissions.listPermissions).toHaveBeenCalledWith(ADMIN_ID);
+    expect(deps.actingFor).toHaveBeenCalledWith(ADMIN_ID, expect.any(String), expect.any(Function));
+    expect(deps.links.link).toHaveBeenCalledWith(PROJECT_ID, { kind: 'quote_request', recordId: RFQ_ID }, { source: QUOTE_REQUEST_ORIGIN_SOURCE });
+    expect(acting).toEqual([]);
+    expectSilent(deps);
+  });
+
+  it('an explicit Project origin wins over the base’s Project', async () => {
+    const { deps, subject } = service();
+    holding(deps, { [BASE_ID]: OTHER_PROJECT_ID });
+    expect(await subject.onCreated(payload({ baseQuoteRequestId: BASE_ID }))).toBe('linked');
+    expect(deps.links.link).toHaveBeenCalledWith(PROJECT_ID, expect.anything(), expect.anything());
+    expect(deps.links.holderOf).not.toHaveBeenCalledWith('quote_request', BASE_ID);
+  });
+
+  it('A without a Project: nothing more, and nothing said', async () => {
+    const { deps, subject } = service();
+    holding(deps, {});
+    expect(await subject.onCreated(based())).toBe('not-ours');
+    expect(deps.access.canSeeAs).not.toHaveBeenCalled();
+    expect(deps.links.link).not.toHaveBeenCalled();
+    expectSilent(deps);
+  });
+
+  it('quote_requests absent: decided first, nothing asked', async () => {
+    const { deps, subject } = service();
+    deps.owners.isPresent.mockReturnValue(false);
+    expect(await subject.onCreated(based())).toBe('owner-absent');
+    expect(deps.links.holderOf).not.toHaveBeenCalled();
+    expectSilent(deps);
+  });
+
+  it('a redelivery: already linked to the base’s Project, info only', async () => {
+    const { deps, subject } = service();
+    holding(deps, { [BASE_ID]: PROJECT_ID, [RFQ_ID]: PROJECT_ID });
+    expect(await subject.onCreated(based())).toBe('already-linked');
+    expect(deps.links.link).not.toHaveBeenCalled();
+    expect(deps.log.warn).not.toHaveBeenCalled();
+    expect(deps.log.info).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['project-not-visible', (deps: Deps) => deps.access.canSeeAs.mockResolvedValue(false), {}],
+    ['missing-permission', (deps: Deps) => deps.permissions.listPermissions.mockResolvedValue(['rfqs:handle']), { missingPermissions: ['projects:write'] }],
+    [
+      'held-by-another-project',
+      (deps: Deps) => holding(deps, { [BASE_ID]: PROJECT_ID, [RFQ_ID]: OTHER_PROJECT_ID }),
+      {},
+    ],
+    [
+      'link-refused',
+      (deps: Deps) =>
+        deps.links.link.mockRejectedValue(new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'Refused.', { code: 'x' })),
+      { code: ERROR_CODES.VALIDATION_FAILED, statusCode: 422, details: { code: 'x' } },
+    ],
+  ] as const)('refused %s: B stays created, one warning naming both quotes and the Project', async (reason, arrange, extra) => {
+    const { deps, subject } = service();
+    holding(deps);
+    arrange(deps);
+    expect(await subject.onCreated(based())).toBe('refused');
+    expect(deps.log.warn).toHaveBeenCalledTimes(1);
+    expect(deps.log.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: PROJECT_ID, quoteRequestId: RFQ_ID, baseQuoteRequestId: BASE_ID, adminUserId: ADMIN_ID, reason, ...extra }),
+      WARN_MESSAGE,
+    );
+    expect(deps.log.error).not.toHaveBeenCalled();
+  });
+
+  it('a base quote created by no administrator: refused with one warning, as an origin is', async () => {
+    const { deps, subject } = service();
+    holding(deps);
+    expect(await subject.onCreated(based({ adminUserId: null }))).toBe('refused');
+    expect(deps.log.warn).toHaveBeenCalledWith(expect.objectContaining({ reason: 'no-creating-administrator' }), WARN_MESSAGE);
+    expect(deps.links.link).not.toHaveBeenCalled();
   });
 });

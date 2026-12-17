@@ -107,7 +107,7 @@ import { registerProjectAuditReferences } from './services/project-audit-referen
 import { ProjectCommandService } from './services/project-command-port.js';
 import { createProjectNotifier, type ProjectNotifier } from './services/project-notifier.js';
 import { ProjectReadPortService } from './services/project-read-port.js';
-import { namesProjectOrigin, QuoteRequestOriginLinkService } from './services/quote-request-origin-link-service.js';
+import { namesProjectOrBaseOrigin, QuoteRequestOriginLinkService } from './services/quote-request-origin-link-service.js';
 import { reportingTimeZoneOf } from './services/reporting-time-zone.js';
 import { ProjectReadService } from './services/project-read-service.js';
 import { ProjectListViewService } from './services/project-list-view-service.js';
@@ -479,8 +479,10 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
   });
+  // `specs/213-quote-base-document/` (research R-10) — or, with no Project origin, the quote it was
+  // based on: the new quote joins that quote's Project under the same checks.
   ctx.subscribe(RFQ_CREATED_BY_ADMIN_EVENT, async (payload) => {
-    if (!namesProjectOrigin(payload)) return;
+    if (!namesProjectOrBaseOrigin(payload)) return;
     await enterSystemScope('projects: a quote request named a project as its origin', () =>
       ctx.cradle<ProjectsCradle>().projectsQuoteRequestOriginLinkService.onCreated(payload),
     );
