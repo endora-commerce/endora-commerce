@@ -24,9 +24,9 @@ nullable value columns — `title` (160), `description` (400), `og_title` (160),
   channel; canonical addresses come from URL keys (storefront `localizedAlternates`).
 
 **Decision**: "SEO metadata" in this feature is the five columns. Robots and canonical are out of
-scope (spec OQ-3).
+scope (ruling OQ-3).
 
-## R-2 — Two latent gaps found while reading (spec OQ-1)
+## R-2 — Two latent gaps found while reading (ruling OQ-1)
 
 1. `walkSeoScopes(rows, address.channelId, walkLanguage, …)` is called with `channelId = null` and
    the language for a category or CMS page, and `scopeChain` then only looks for a row with neither
@@ -38,11 +38,19 @@ scope (spec OQ-3).
    `storefront/app/(catalog)/c/[slug]/page.tsx` titles a category with its name;
    `storefront/app/(content)/[...slug]/page.tsx` uses `cms`'s own `meta` fields.
 
-**Decision**: not fixed here; proposed as two issues (OQ-1). This feature's sheet does not depend on
-either: it reads and writes rows, not resolved values.
-**Alternatives rejected**: *fix both inside 216* — the storefront half is a feature across four
-packages with its own cache-invalidation design, and would hold the import behind it; *drop
-categories and CMS from 216* — the export half (portability) is wanted whatever the storefront does.
+Both gaps affect **admin-entered overrides today**, not only imported ones: an operator's override
+is saved, audited and silently ignored.
+
+**Decision (ruling OQ-1, 2026-12-17)**: two bugs, filed as **#2687** (resolver) and **#2688**
+(storefront rendering), each fixed in a small standalone PR **before** 216's implementation ships —
+bugs come before features. 216 does not fix them and does not depend on them to build or test (the
+sheet reads and writes rows, not resolved values), but it is **release-gated** on both
+(plan.md § *Release gate*). The documentation limitation (spec FR-053) is written only if the gate
+is waived for a slip.
+**Alternatives rejected**: *fix both inside 216* — they are defects of shipped behaviour that hit
+admin-entered overrides now and should not wait for a feature; *ship 216 first and document the
+limitation* — it would invite operators to import thousands of texts that have no effect;
+*drop categories and CMS from 216* — the export half (portability) is wanted regardless.
 
 ## R-3 — Where the adapters live
 
@@ -88,7 +96,7 @@ audit entry whatever families it touches — the property feature 174 built the 
   and source-locale forms all follow (scope sets are `ALL` in `PRODUCT_FIELD_SCOPE_SETS`). All five
   are text columns: read verbatim, formula guard both ways.
 - The profile carries `allowSeoColumns: boolean` (default `false`). Without it, the adapter drops
-  the SEO columns before planning and adds one warning `seo_columns_ignored` with the column names
+  the SEO columns before planning and adds one warning `seo_columns_ignored` naming the profile setting, with the column names
   and the count of non-empty cells. With it, the cells go to `catalog` and the adapter passes
   `writeSeo: true` in `importProducts`' options; `catalog` refuses SEO cells (`not_supported`)
   unless that option is set, so the opt-in is enforced at the writer too (defence in depth).
@@ -103,7 +111,7 @@ the flag at all? — answers itself: there is no products CSV upload without a p
 operator uploads both kinds of file.
 **Alternatives rejected**: *a permission code instead of a flag* — the same person runs both files;
 *refuse the file without the flag* — breaks re-importing every export through existing profiles
-(OQ-2); *refuse changed cells* — a second compare path for one family; *no defence in the writer* —
+(ruling OQ-2); *refuse changed cells* — a second compare path for one family; *no defence in the writer* —
 a future caller of `catalogBulkImportPort` would bypass the opt-in silently.
 
 ## R-5 — Products file: export
@@ -164,7 +172,7 @@ column* (213 has one) — "all fields `INHERIT`" already removes an override.
 **Decision**:
 - Lengths: the stored limits (R-1). Image URL: `ogImageUrlSchema` (http(s) without credentials, or
   a single-`/` path). Category/CMS rows: what `upsertSeoMetaOverrideRequestSchema` accepts. Product
-  cells: the save's schema, widened for the image URL per OQ-4.
+  cells: the save's schema, widened for the image URL per ruling OQ-4.
 - Display-length warnings: title > 60, description > 160 — the resolver's own `TITLE_MAX` /
   `DESCRIPTION_MAX`, moved to contracts as `SEO_TITLE_DISPLAY_LENGTH` and
   `SEO_DESCRIPTION_DISPLAY_LENGTH`. One warning per column `{ kind: 'seo_display_length', column,
@@ -172,7 +180,7 @@ column* (213 has one) — "all fields `INHERIT`" already removes an override.
 - Language: grammar `[A-Za-z]{2,3}(-[A-Za-z]{2})?` (the products grammar's `LANGUAGE`); a language
   no sales channel offers is written and warned (`language_not_offered`), because the editor's
   `PUT` accepts it too; spelling per spec *Edge Cases*.
-- No robots values and no canonical guard: neither is stored (R-1, OQ-3).
+- No robots values and no canonical guard: neither is stored (R-1, ruling OQ-3; feature issue #2689).
 
 **Alternatives rejected**: *refuse > 60 / > 160* — the issue says warn, and the editor stores up to
 160 / 400; *refuse control characters* — the editor accepts them; the two doors must agree.
@@ -230,11 +238,13 @@ unlike a never-installed `seo`.
 
 - **Cache**: product SEO changes reach the storefront exactly as an editor save does — through
   `product.updated.v1` with `seo` in `changedFields` and `catalog`'s outbox. Category and CMS
-  overrides are rendered nowhere yet (R-2), so there is nothing to invalidate; the follow-up of
-  OQ-1 designs it (Redis lifecycle pub/sub pattern). No new event.
+  overrides are rendered nowhere yet (R-2); rendering them, and the cache invalidation that goes
+  with it (the Redis lifecycle pub/sub pattern), is #2688's to design. If #2688 caches resolved
+  category/CMS meta, the sheet's import Command must announce what it changed so that cache can
+  drop it — checked by the release-gate task. No new event in 216 otherwise.
 - **Settings**: none. Limits and the undo depth are constants in contracts; no secret.
 - **Permissions**: none new. Products file: `catalog:read` / `catalog:write` as today. SEO sheet:
-  `catalog:write` both ways (OQ-6); the any-of gate in `import_export/src/backend/routes.ts` already
+  `catalog:write` both ways (ruling OQ-6); the any-of gate in `import_export/src/backend/routes.ts` already
   contains it. Undo: `catalog:write`.
 - **Palette**: no new screen, so no new action (Principle XVI is met by the existing `open-seo` and
   `open-import-export-center`); their `keywordsKey` bundles gain "SEO import", "SEO export",
@@ -248,7 +258,7 @@ unlike a never-installed `seo`.
 | --- | --- | --- | --- | --- |
 | Adapter home | `import_export`, owner ports | `import_export` (categories adapter) | `import_export`, owner port | `import_export`; owner ports for the sheet, `catalog` for products |
 | Scope grammar | `channel` + `language` columns | `urlKey@<channel>[/<lang>]` | `channel` + `language` columns | products: `seo:<field>@<channel>[/<lang>]` (214's grammar); sheet: `language` column (213/215 style, no channel scope exists) |
-| Identity | natural key; `id` export-only | `id` wins, export writes `id` (OQ-3) | `source` + `external_id` | `id` wins, export writes `id` (214 OQ-3) |
+| Identity | natural key; `id` export-only | `id` wins, export writes `id` (ruling OQ-3) | `source` + `external_id` | `id` wins, export writes `id` (214 OQ-3) |
 | Cell tokens | — | `INHERIT`, `NULL` refused | — | `INHERIT`; `NULL` on products, refused on the sheet (as 214 refuses it for keys) |
 | Refusals | per row, rest applies | per row / per cell | per row | per cell (products), per row / per cell (sheet) |
 | Write | one `url_redirect.import` Command | one `catalog.categories.import` | Command per 500-row batch | one Command per product; one `seo_meta_override.import` |

@@ -33,7 +33,7 @@
 
 - Column names (`seo:title@<channel>/<language>`, `entity_type`, …) appear in the spec because the
   file format is the user-facing interface of this feature, as in specs 213 and 214.
-- *Questions for the owner* cite source paths: they report what reading the code found (OQ-1,
-  OQ-4, OQ-6) so the owner can check the finding; they are evidence, not design.
-- Open questions are recorded as OQ-1 – OQ-6 with recommendations and proceed on them (no
-  `[NEEDS CLARIFICATION]` marker), per the coordinator's instruction of 2026-12-17.
+- § *Rulings* cites source paths: they record what reading the code found (OQ-1, OQ-4, OQ-6) as
+  evidence for the rulings; they are not design.
+- The open questions OQ-1 – OQ-6 were ruled on 2026-12-17 on the owner's behalf (owner informed, no
+  override); no `[NEEDS CLARIFICATION]` marker remains.

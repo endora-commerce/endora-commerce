@@ -2,8 +2,8 @@
 
 **Feature Branch**: `feat/216-seo-metadata-import-export`
 **Created**: 2026-12-17
-**Status**: Draft — owner approved the scope on 2026-12-17 (issue #2673); questions below proceed on
-their recommendations
+**Status**: Draft — owner approved the scope on 2026-12-17 (issue #2673); open questions ruled
+2026-12-17 (§ *Rulings*). Release-gated on bug issues #2687 and #2688 (ruling OQ-1).
 **Input**: GitHub issue endora-commerce/endora-commerce#2673 — "Bulk import and export of SEO
 metadata": `seo:*` columns in the products file, a sheet for category and CMS page SEO overrides,
 an operator-profile opt-in.
@@ -19,7 +19,7 @@ whole). It does not touch URL keys (214's) or redirects (213's).
 - **SEO metadata** — the five values the `seo` module stores per page: *title*, *description*,
   *Open Graph title*, *Open Graph description* and *Open Graph image URL*. Robots directives are a
   per-sales-channel setting and canonical addresses are derived from URL keys; neither is stored
-  per page, so neither is SEO metadata here (Questions for the owner, OQ-3).
+  per page, so neither is SEO metadata here (ruling OQ-3; per-page robots and canonical are feature issue #2689).
 - **Product scopes** — a product's SEO value sits at **Global**, **Channel** or
   **Channel × language**; a scope without its own value inherits the next one up, and the product
   page falls back to its name and description when no scope holds one.
@@ -115,8 +115,8 @@ and verify that no SEO value changed and the report says the columns were ignore
 
 1. **Given** a profile without the opt-in and a file with `seo:*` columns, **When** it is dry-run or
    applied, **Then** no SEO value is written, the rest of the file applies as before, and the report
-   carries one warning naming the ignored SEO columns and how many non-empty cells they held
-   [OQ-2].
+   carries one warning naming the ignored SEO columns, how many non-empty cells they held, and
+   the profile setting *Allow SEO metadata columns* that would allow them.
 2. **Given** a PIM connector writing products through the platform's integration write, **When** it
    sends SEO cells, **Then** each is refused as not supported, exactly as today.
 3. **Given** an operator who ticks or unticks **Allow SEO metadata columns** on a profile, **Then**
@@ -180,7 +180,7 @@ the admin; undo; verify the restored state and the reported conflict.
    that override is left as it is and listed as a conflict; the rest is undone.
 3. **Given** an import already undone, or older than the most recent 20 imports, **When** undo is
    asked for, **Then** it is refused with a sentence saying the import can no longer be undone
-   [OQ-5].
+  .
 4. **Given** an undo, **Then** it is one audit entry naming the import and the counts.
 
 ---
@@ -213,7 +213,7 @@ open the import/export centre and the import profile dialog.
 - A products file whose `seo:*` header names an unknown channel, a language the channel does not
   offer, or the same column twice: the whole file is refused, as for any other column.
 - `robots`, `canonical` or `seo:robots` columns: not columns of either file; the whole file is
-  refused as for any unknown column (OQ-3).
+  refused as for any unknown column (ruling OQ-3).
 - A products row writing the same SEO field through a scope column and a mapped source-locale
   column: the row is refused, as for other fields.
 - A category that is inactive or deleted, or a CMS page that is deleted: its row is refused as not
@@ -244,7 +244,7 @@ open the import/export centre and the import profile dialog.
 - **FR-003**: An SEO cell MUST be validated exactly as the product editor validates the same value:
   title and Open Graph title at most 160 characters, description and Open Graph description at most
   400, the image URL at most 2 048 characters and an `http(s)` address without credentials or a
-  path starting with a single `/` [OQ-4]; a channel the product is not sold in or a language the
+  path starting with a single `/`; a channel the product is not sold in or a language the
   channel does not offer refuses the cell. A refused cell MUST be reported with its row and column,
   and the row's other cells MUST apply.
 - **FR-004**: A title longer than 60 characters and a description longer than 160 MUST be accepted
@@ -264,8 +264,8 @@ open the import/export centre and the import profile dialog.
 - **FR-010**: An import profile MUST carry the choice **Allow SEO metadata columns**, off by default
   and off for every existing profile after the upgrade.
 - **FR-011**: A products import through a profile without the choice MUST write no SEO value; the
-  file's SEO columns MUST be ignored and the report MUST carry one warning naming them and counting
-  their non-empty cells [OQ-2].
+  file's SEO columns MUST be ignored and the report MUST carry one warning naming them, counting
+  their non-empty cells and naming the profile setting that would allow them.
 - **FR-012**: Turning the choice on or off MUST be an audited change of the profile, permitted to
   whoever may edit profiles.
 - **FR-013**: The platform's integration write for PIM connectors MUST keep refusing SEO cells as
@@ -304,7 +304,7 @@ open the import/export centre and the import profile dialog.
 - **FR-027**: A header naming an unknown column, two columns naming the same field, more than 50 000
   rows or a body over 10 MiB MUST refuse the whole file.
 - **FR-028**: Export and import of the SEO sheet MUST require the permission the SEO screen's own
-  editor requires for the same overrides [OQ-6].
+  editor requires for the same overrides.
 
 **Undo**
 
@@ -314,8 +314,8 @@ open the import/export centre and the import profile dialog.
   overrides changed since, which MUST be left as they are and listed as conflicts; it MUST be one
   audited operation.
 - **FR-032**: An import already undone, or no longer among the 20 most recent, MUST refuse undo with
-  a translated sentence [OQ-5].
-- **FR-033**: Products file imports have no whole-import undo [OQ-5]; the documentation MUST advise
+  a translated sentence.
+- **FR-033**: Products file imports have no whole-import undo; the documentation MUST advise
   exporting the products file before an SEO migration import.
 
 **Switched off**
@@ -337,8 +337,11 @@ open the import/export centre and the import profile dialog.
   the profile choice, the sheet, undo, the off state and a Magento 2 mapping, in English and
   Polish; the release's upgrade note MUST say that existing profiles do not write SEO until the
   choice is ticked, and that the products export now carries SEO columns.
-- **FR-053**: The documentation MUST state, until the storefront serves them, that category and CMS
-  page SEO overrides are stored and editable but not yet rendered on the storefront [OQ-1].
+- **FR-053**: 216 MUST NOT ship in a release before bugs #2687 (the resolver ignores
+  language-scoped category and CMS page overrides) and #2688 (the storefront does not render them)
+  are fixed on `master` (ruling OQ-1). Only if the release gate is waived for a slip MUST the
+  documentation state that category and CMS page SEO overrides — imported or entered in the admin —
+  are stored but not yet applied.
 
 ### Key Entities
 
@@ -373,56 +376,46 @@ open the import/export centre and the import profile dialog.
 - The products file's limits (50 000 rows, 500 columns, 10 MiB) are unchanged; SEO columns count
   towards the 500.
 - No new permission code: the products file stays on `catalog:read` / `catalog:write`; the SEO sheet
-  follows the SEO screen's editor (`catalog:write`) [OQ-6].
+  follows the SEO screen's editor (`catalog:write`).
 - No new setting: the limits and the undo depth are constants, not operator configuration.
 
 ## Out of scope
 
-- Per-page robots directives and canonical overrides (OQ-3).
 - URL keys (spec 214) and redirects (spec 213).
-- Serving category and CMS page overrides on the storefront, and the meta-tag resolver's language
-  walk for them (OQ-1 — found while designing this feature; proposed as separate issues).
+- Fixing the meta-tag resolver's language walk for category and CMS page overrides (#2687) and
+  rendering them on the storefront (#2688): bugs, fixed in their own standalone PRs **before** 216
+  ships; 216 is release-gated on both (ruling OQ-1).
+- Per-page robots and canonical: feature issue #2689 (ruling OQ-3).
 - CMS pages' own meta title and description fields, which `cms` stores on the page.
-- An undo for products file imports (OQ-5).
+- An undo for products file imports (ruling OQ-5).
 
-## Questions for the owner
+## Rulings
 
-Each question proceeds on its recommendation; tasks that depend on it are tagged `[OQ-n]` in
-`tasks.md`.
+**Rulings dated 2026-12-17, made on the owner's behalf; owner informed, no override.** They replace
+the questions OQ-1 – OQ-6 of the first draft (PR #2685); `research.md` keeps the reasoning and the
+rejected alternatives.
 
-- **OQ-1 — Category and CMS page overrides are stored but not rendered.** Reading the code for this
-  design: the storefront's category page sets its title from the category name and never asks `seo`
-  (`storefront/app/(catalog)/c/[slug]/page.tsx`), the CMS page uses the page's own meta fields
-  (`storefront/app/(content)/[...slug]/page.tsx`), and since feature 174 the meta-tag resolver's walk
-  for a category or CMS page looks only for a row with neither channel nor language, which these
-  pages never have (`packages/modules/seo/src/backend/services/meta-tag-resolver.service.ts`,
-  `scopeChain` with `walkSeoScopes(rows, null, locale, …)`), so the admin editor's *resolved* value
-  ignores the override too. Importing them is still worth having (portability, migration), but an
-  operator will expect them to show.
-  **Recommendation**: ship the sheet as specified; open two issues — the resolver walk (a defect,
-  `seo`) and storefront rendering of category and CMS overrides (a feature, `seo` + `catalog` +
-  `cms` + storefront); state the limitation in the docs until they land (FR-053).
-- **OQ-2 — A profile without the opt-in and a file with SEO columns.** (a) ignore the columns with
-  one warning; (b) refuse the whole file; (c) refuse only cells that would change a value.
-  **Recommendation (a)**: it never overwrites, keeps today's round trip of an exported file working
-  through every existing profile (the export now carries SEO columns — (b) would refuse every such
-  re-import), and the always-first dry run shows the warning. (c) needs a second compare path for
-  one family of cells and tells a nightly sync's operator the same thing every night as an error.
-- **OQ-3 — Robots and canonical per page.** The issue's wider wording mentions them; `seo` stores no
-  per-page robots or canonical value (robots is a per-channel setting, canonical addresses come from
-  URL keys). **Recommendation**: out of scope; if per-page `noindex` is wanted it is a feature of its
-  own (storage, resolver, storefront), and the sheet can gain the column additively then.
-- **OQ-4 — Open Graph image paths on products.** The issue says an `ogImageUrl` may be `http(s)` or a
-  single-`/` path — true of `seo`'s write port and of the category/CMS editor, but the product
-  editor's save schema accepts `http(s)` only (`httpUrlSchema` in
-  `packages/contracts/src/product-scoped-values.ts`), and the import reuses that schema.
-  **Recommendation**: widen the product save schema to the shared rule (`ogImageUrlSchema`, which
-  already refuses credentials) in this feature — a compatible widening, one rule everywhere.
-- **OQ-5 — Undo scope and depth.** **Recommendation**: undo the SEO sheet as a whole (as spec 213
-  does for redirects), keep the undo state of the 20 most recent imports; no undo for the products
-  file, whose import applies one product at a time with no import record today — adding one only for
-  SEO cells would undo half a row.
-- **OQ-6 — The SEO sheet's permission.** The SEO screen gates category and CMS overrides behind
-  `catalog:write` for reading and writing (`GET`/`PUT /api/v1/admin/seo/meta/:entityType/:entityId`).
-  **Recommendation**: `catalog:write` for both export and import of the sheet — the centre opens
-  nothing the owning screen does not; a read-only role is a later change to both together.
+- **OQ-1 — Category and CMS page overrides are stored but never applied: two bugs, fixed first.**
+  Reading the code for this design found that the meta-tag resolver's walk for a category or CMS
+  page looks only for a row with neither channel nor language, which these pages never have
+  (`packages/modules/seo/src/backend/services/meta-tag-resolver.service.ts`, `scopeChain`), and that
+  the storefront never asks `seo` about them (`storefront/app/(catalog)/c/[slug]/page.tsx` uses the
+  category name, `storefront/app/(content)/[...slug]/page.tsx` the page's own meta fields). This is
+  true of **admin-entered overrides today** as well: they are saved and silently ignored. Filed as
+  bugs **#2687** (resolver) and **#2688** (storefront rendering). Bugs come before features: both are
+  fixed as small standalone PRs **before** 216's implementation ships, and 216 is release-gated on
+  them (plan.md § *Release gate*, tasks T073). The documentation limitation (FR-053) applies only if
+  they slip.
+- **OQ-2 — A profile without the opt-in and a file with SEO columns: as recommended.** The columns
+  are ignored with one warning that names them and the profile setting *Allow SEO metadata columns*
+  that would allow them; nothing of them is written. Refusing the whole file was rejected because
+  every re-import of an export through an existing profile would fail.
+- **OQ-3 — Robots and canonical per page: out of scope.** `seo` stores neither per page; it is
+  feature issue **#2689**. The sheet can gain the columns additively then.
+- **OQ-4 — Open Graph image paths on products: widen.** The product editor's save schema moves from
+  `httpUrlSchema` to the shared `ogImageUrlSchema` (`http(s)` without credentials, or a single-`/`
+  path), so the editor, the products file and the sheet accept one rule.
+- **OQ-5 — Undo: whole-import undo for the SEO sheet, the 20 most recent imports; none for the
+  products file.**
+- **OQ-6 — Permission: `catalog:write` for both export and import of the sheet; no new permission
+  code.**

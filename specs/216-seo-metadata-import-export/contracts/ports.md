@@ -85,7 +85,7 @@ Doc block of `importProducts` gains one sentence: *"`seo:<field>` cells are writ
 
 ## 5. `BulkImportReport.warnings` (owner `contracts`) — two members added
 
-`{ kind: 'seo_columns_ignored'; columns: string[]; cells: number }` and
+`{ kind: 'seo_columns_ignored'; columns: string[]; cells: number; profileSetting: 'allowSeoColumns' }` and
 `{ kind: 'seo_display_length'; column: string; limit: number; rows: number; firstRows: number[] }`.
 The admin products import renders unknown kinds generically, so an older admin is not broken.
 

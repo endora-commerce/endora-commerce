@@ -1,7 +1,7 @@
 # Contract: the SEO metadata sheet (import/export entity `seo-meta`)
 
 Adapter: `packages/modules/import_export/src/backend/services/adapters/seo-meta.adapter.ts`,
-`owners: ['seo']`, `exportPermission: 'catalog:write'`, `importPermission: 'catalog:write'` [OQ-6],
+`owners: ['seo']`, `exportPermission: 'catalog:write'`, `importPermission: 'catalog:write'`,
 `requiresProfile: false`, `guardsOwnCells: true`. Parsing with `parseCsv`, row numbering, the
 `400`/`404`/`405` envelope and the entity list are the centre's; key resolution, validation against
 stored data and the write are `seo`'s (`seoMetaOverrideCommandPort`, `contracts/ports.md`).

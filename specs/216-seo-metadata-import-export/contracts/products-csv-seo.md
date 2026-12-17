@@ -27,7 +27,7 @@ unknown header.
 | Cell | Effect |
 | --- | --- |
 | empty | no change |
-| text | set; ≤ 160 (`title`, `ogTitle`), ≤ 400 (`description`, `ogDescription`), `ogImageUrl` ≤ 2 048 and `ogImageUrlSchema` [OQ-4] — else field error `invalid` |
+| text | set; ≤ 160 (`title`, `ogTitle`), ≤ 400 (`description`, `ogDescription`), `ogImageUrl` ≤ 2 048 and `ogImageUrlSchema` — else field error `invalid` |
 | `NULL` | the deliberately empty value (the product page uses its derived text there) |
 | `INHERIT` | remove the own value; at Global field error `inherit_at_global` |
 | `\NULL`, `\INHERIT` | the literal texts |
@@ -42,7 +42,7 @@ row (`IMPORT_CELL_CONFLICT`), as for other fields.
 | Profile `allowSeoColumns` | `seo` present | Result |
 | --- | --- | --- |
 | any | no | whole file refused: `400 VALIDATION_FAILED`, `details[] = { path: 'header', issue: '<column>: SEO is switched off; remove the column' }` per SEO column |
-| `false` | yes | SEO columns dropped before planning; nothing of them is written or counted; one warning `{ kind: 'seo_columns_ignored', columns, cells }` (`cells` = non-empty cells); the rest of the file applies [OQ-2] |
+| `false` | yes | SEO columns dropped before planning; nothing of them is written or counted; one warning `{ kind: 'seo_columns_ignored', columns, cells, profileSetting: 'allowSeoColumns' }` (`cells` = non-empty cells; `profileSetting` names the choice that would allow them, which the admin renders as *Allow SEO metadata columns*); the rest of the file applies |
 | `true` | yes | cells handed to `catalog` with `importProducts(rows, { dryRun, writeSeo: true })` |
 
 `catalog` refuses every SEO cell `not_supported` unless `writeSeo: true`; while `seo` is not
@@ -56,7 +56,7 @@ refuses SEO cells `not_supported`.
 {
   "warnings": [
     { "kind": "seo_display_length", "column": "seo:title@pl_retail/pl-PL", "limit": 60, "rows": 412, "firstRows": [2, 7, 9] },
-    { "kind": "seo_columns_ignored", "columns": ["seo:title", "seo:description@pl_b2b"], "cells": 1830 }
+    { "kind": "seo_columns_ignored", "columns": ["seo:title", "seo:description@pl_b2b"], "cells": 1830, "profileSetting": "allowSeoColumns" }
   ],
   "cellCounts": [{ "column": "seo:description@pl_b2b", "null": 3, "inherit": 12 }]
 }

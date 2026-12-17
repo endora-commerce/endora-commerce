@@ -27,7 +27,7 @@ Bus and its reversible-operation contract (`@endora-commerce/platform/commands`)
 **Testing**: Vitest — co-located unit tests in the module packages, backend contract and integration
 suites (`backend/test/{contract,integration}/{seo,import_export,catalog}/`), one perf bench
 (`backend/test/perf/seo/`), admin component tests.
-**Target Platform**: backend API; admin SPA. No storefront change (OQ-1).
+**Target Platform**: backend API; admin SPA. No storefront change; release-gated on bugs #2687 and #2688 (ruling OQ-1).
 **Project Type**: modular monorepo; touched packages: `contracts`, `mod-seo`, `mod-import-export`,
 `mod-catalog`; `docs` (Polish copies).
 **Performance Goals**: SEO sheet dry run and apply of 50 000 rows ≤ 60 s each (SC-003); products
@@ -67,15 +67,15 @@ never installed, nothing deleted (SC-006).
 
 | # | Question | Decision |
 | --- | --- | --- |
-| R-1 | What is SEO metadata | The five stored fields; robots/canonical not stored per page (OQ-3) |
-| R-2 | Category/CMS overrides rendering | Not rendered today; resolver walk defect; separate issues (OQ-1) |
+| R-1 | What is SEO metadata | The five stored fields; robots/canonical not stored per page — feature issue #2689 (ruling OQ-3) |
+| R-2 | Category/CMS overrides rendering | Not applied today (also admin-entered ones): bugs #2687, #2688, fixed first; 216 release-gated on them (ruling OQ-1) |
 | R-3 | Where adapters live | `import_export` adapters; products SEO through `catalog`'s per-product Command; sheet through new `seo` ports |
-| R-4 | Products grammar and opt-in | `seo:<field>` in the existing grammar; profile `allowSeoColumns`, off ⇒ ignored with warning (OQ-2); `writeSeo` enforced by `catalog` too |
+| R-4 | Products grammar and opt-in | `seo:<field>` in the existing grammar; profile `allowSeoColumns`, off ⇒ ignored with warning (ruling OQ-2); `writeSeo` enforced by `catalog` too |
 | R-5 | Products export | `catalog.exportScopedValues` adds SEO via `seoMetaOverrideReadPort`, same orphan rule; `globalColumns` |
 | R-6 | Products write/audit/event | The save's steps inside the import Command; unchanged cells dropped; `seo` in `changedFields` |
 | R-7 | Sheet format | Long format, `id` wins, products cell tokens, `NULL` refused |
-| R-8 | Validation | Stored limits; `ogImageUrlSchema` (OQ-4); warnings at 60/160; language warning |
-| R-9 | Sheet write/audit/undo | One reversible Command, `seo_meta_imports`, `applyUndo`, depth 20 (OQ-5) |
+| R-8 | Validation | Stored limits; `ogImageUrlSchema` (ruling OQ-4); warnings at 60/160; language warning |
+| R-9 | Sheet write/audit/undo | One reversible Command, `seo_meta_imports`, `applyUndo`, depth 20 (ruling OQ-5) |
 | R-10 | Size | 50 000 rows, 10 MiB static route, bench |
 | R-11 | Off-state | Refuse SEO headers, withdraw sheet, keep everything |
 | R-12 | Cross-cutting | No cache work (product path already invalidates), no setting, no permission, keywords only |
@@ -107,7 +107,7 @@ packages/contracts/src/
 ├── seo.ts                     # ports, sheet row/report schemas, constants, import list/revert schemas
 ├── import-export.ts           # profile allowSeoColumns, BulkImportReport warning kinds
 ├── catalog.ts                 # CatalogBulkImportPort options.writeSeo, ScopedValuesExport.globalColumns
-└── product-scoped-values.ts   # seo.ogImageUrl → ogImageUrlSchema [OQ-4]
+└── product-scoped-values.ts   # seo.ogImageUrl → ogImageUrlSchema
 
 packages/modules/seo/
 ├── src/backend/entities/seo-meta-import.entity.ts       # new
@@ -153,7 +153,7 @@ error code or manifest edge.
 | PR-2 | Products export with SEO columns (`seoMetaOverrideReadPort.listProductOverrides`, `catalog` export, adapter columns); round trip | PR-1 |
 | PR-3 | `seo` sheet backend: read/command ports, import service, import + revert Commands, `seo_meta_imports`, routes; `seo-meta` adapter and route | PR-1 (contracts) |
 | PR-4 | Admin: profile checkbox, products report warnings, sheet import UI, Recent imports + undo on the SEO screen; palette keywords; designer review | PR-1, PR-3 |
-| PR-5 | Docs EN + PL (`import_export`, `seo`, Magento 2 mapping), upgrade-note paragraph, perf benches | all |
+| PR-5 | Docs EN + PL (`import_export`, `seo`, Magento 2 mapping), upgrade-note paragraph, perf benches, release-gate check | all + fixes of #2687 and #2688 on `master` (§ *Release gate*) |
 
 Phases 1–3 (US1, US3, US2) are the MVP: product SEO in and out. PR-3/PR-4 add US4–US5. Off-state
 tests (US6) ship with the surface they cover in each PR.
@@ -161,11 +161,30 @@ tests (US6) ship with the surface they cover in each PR.
 ## Risks
 
 - **Products import time** grows by one `readWithin` + `applyWithin` per product with SEO cells;
-  measured by T060 against SC-001 before PR-5 merges.
+  measured by T066 against SC-001 before PR-5 merges.
 - **214 not yet on the instance**: duplicate category slugs make `key` ambiguous; refused per row,
   and the export's `id` avoids it (Assumptions).
-- **OQ-1** — operators may expect imported category/CMS SEO to show on the storefront; the docs say
-  it does not yet, and the two follow-up issues are proposed in the handoff.
+- **#2687 / #2688 slip** — 216 cannot reach a release until both are fixed; if the owner waives the
+  gate, the docs limitation of FR-053 (task T074) is written instead.
+
+## Release gate
+
+**Rulings dated 2026-12-17, made on the owner's behalf; owner informed, no override** (spec.md §
+*Rulings*, OQ-1). 216's implementation PRs may merge to `master` in any state of the bugs, but **no
+release may include 216 until #2687 (resolver ignores language-scoped category/CMS rows) and #2688
+(storefront does not render category/CMS SEO overrides) are closed by merged fixes on `master`**.
+
+- PR-5 (docs, upgrade note) is the last 216 PR and merges only after both fixes are on `master`;
+  task T073 checks it (`gh issue view 2687 --json state`, the same for 2688, and the fixing
+  commits reachable from the PR's base) and records the result in the PR body.
+- Until then each 216 changeset says *"Not to be released before #2687 and #2688"* in its body, and
+  the release PR's author checks both issues (T073's checklist line in the release PR).
+- After the fixes land, T073 also re-runs the sheet's round-trip contract test on the rebased branch
+  and confirms that an imported category override now shows in the admin's *resolved* value and on
+  the storefront category page; if #2688 introduced a cache of resolved category/CMS meta, T073 adds
+  the invalidation the import Command owes it before PR-5 merges.
+- If the gate is waived for a slip, T074 (conditional) writes the documentation limitation of
+  FR-053.
 
 ## Complexity Tracking
 
@@ -178,5 +197,5 @@ Implement tasks.md in PR order. Keep the product SEO write inside `product.scope
 opt-in is enforced twice: the products adapter drops SEO columns for a profile without
 `allowSeoColumns`, and `catalog` refuses SEO cells without `writeSeo`. The sheet's undo uses
 `applyUndo` with handlers that model absence as `{ exists: false }`. Do not assign migration
-numbers — scaffold with `migration:new`. Tasks tagged `[OQ-n]` follow the recommendation recorded
-in spec.md; if the owner rules otherwise, only those tasks change.
+numbers — scaffold with `migration:new`. The open questions are ruled (spec.md § *Rulings*); the
+release gate on #2687 and #2688 is T073's to check before PR-5 merges.

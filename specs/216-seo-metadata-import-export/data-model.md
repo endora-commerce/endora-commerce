@@ -75,7 +75,7 @@ schema follows (`partial`).
 - `SeoImportWarning` — `{ kind: 'seo_display_length'; column; limit; rows; firstRows: number[] }`
   | `{ kind: 'language_not_offered'; language; rows }` | `{ kind: 'key_differs'; line; column: 'key' }`.
 - `BulkImportReport.warnings` (products) gains `{ kind: 'seo_columns_ignored'; columns: string[];
-  cells: number }` and `{ kind: 'seo_display_length'; column; limit; rows; firstRows }`.
+  cells: number; profileSetting: 'allowSeoColumns' }` and `{ kind: 'seo_display_length'; column; limit; rows; firstRows }`.
 - `ScopedValuesExport.globalColumns?: Array<{ field: FieldPath }>` — Global SEO columns; values in
   the existing `values[productId][column]` map.
 - `SeoProductOverrideRow` (read port) — `{ productId, channelId: string | null, languageCode:
@@ -89,7 +89,7 @@ schema follows (`partial`).
 | --- | --- | --- |
 | title, ogTitle | ≤ 160 (`invalid`) | ≤ 160 (`too_long`) |
 | description, ogDescription | ≤ 400 | ≤ 400 |
-| ogImageUrl | `ogImageUrlSchema`, ≤ 2 048 [OQ-4] | `ogImageUrlSchema` |
+| ogImageUrl | `ogImageUrlSchema`, ≤ 2 048 | `ogImageUrlSchema` |
 | `NULL` | deliberately empty (refused at nothing) | refused `not_emptyable` |
 | `INHERIT` | remove own value; refused at Global (`inherit_at_global`) | remove the field |
 | title > 60 / description > 160 | warning `seo_display_length` | warning `seo_display_length` |
