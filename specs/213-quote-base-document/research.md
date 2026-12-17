@@ -584,3 +584,8 @@ T050's (block C).
   a moment later, which the quote's own page then states. `CTT/quote_requests/pdf-send.test.ts` holds the send at
   the mail server and takes the row `for update nowait` meanwhile; with the old `for share` it fails with
   `could not obtain lock on row`.
+- **`orders` had no index on `source_quote_request_id`.** Confirmed on a migrated database: with sequential scans
+  disabled, the count `lockForSupersession` and placement take under the advisory lock still planned a `Seq Scan on
+  orders`. A migration of `orders` adds the partial index `orders_source_quote_request_id_index` (`where … is not
+  null`), with a `lock_timeout` of three seconds; data-model.md now names two migrations.
+  `IT/orders/quote-supersession-lock.test.ts` asserts the plan reads by that index.

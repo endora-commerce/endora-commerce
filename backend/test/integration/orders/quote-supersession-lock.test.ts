@@ -203,6 +203,20 @@ describe('orders — the lock a quote’s closure and an order placed at its pri
     await expect(port.lockForSupersession({ quoteRequestId: randomUUID(), tx: h.em().fork() })).rejects.toThrow(/transaction/);
   });
 
+  it('the count of Orders naming a quote, taken under the lock, reads them by index, not by a scan of every order', async () => {
+    // The planner is told to avoid a sequential scan, so it scans the table only when no index serves the predicate.
+    const plan = await h.orm.em.fork().transactional(async (tx) => {
+      await tx.execute('set local enable_seqscan = off');
+      return tx.execute<Array<{ 'QUERY PLAN': string }>>(
+        'explain select count(*) from "orders" where "source_quote_request_id" = ?',
+        [randomUUID()],
+      );
+    });
+    const text = plan.map((row) => row['QUERY PLAN']).join('\n');
+    expect(text).toMatch(/Index Only Scan using orders_source_quote_request_id_index|Bitmap Index Scan on orders_source_quote_request_id_index/);
+    expect(text).not.toMatch(/Seq Scan/);
+  });
+
   it('a basket relying on two quotes locks both, in id order, before it reads either', async () => {
     const a = await buyer('two-a');
     const b = await buyer('two-b');

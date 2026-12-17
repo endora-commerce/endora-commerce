@@ -1,7 +1,11 @@
 # Data model: base-document chain
 
-One migration, in `packages/modules/quote_requests/src/migrations/`. No new table, no other module's
-schema. Nothing under `packages/platform/src/migrations/`, so `platform-schema.ts` is not touched.
+Two migrations. The schema of the chain is one, in `packages/modules/quote_requests/src/migrations/` (§4). The
+other is `orders`' own, `20261217T111325_orders_source_quote_request_index`: a partial index
+`orders_source_quote_request_id_index` on `orders ("source_quote_request_id") where … is not null`, so the count of
+Orders naming a quote, which placement and `lockForSupersession` take under `orders`' advisory lock, reads by index
+instead of scanning every order (block B review). It sets the same `lock_timeout` of three seconds. No new table.
+Nothing under `packages/platform/src/migrations/`, so `platform-schema.ts` is not touched.
 
 ## 1. `quote_requests` — new columns
 
