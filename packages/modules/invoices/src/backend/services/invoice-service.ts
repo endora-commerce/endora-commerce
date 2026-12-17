@@ -581,6 +581,10 @@ export class InvoiceService {
       taxRate: Number(l.taxRate),
       netValue: Number(l.netValue),
       grossValue: Number(l.grossValue),
+      // Issue #2663: a consumer matches a price reduction to the goods line it
+      // reduces by the order item, never by the (translatable) name.
+      orderItemId: l.orderItemId ?? null,
+      lineKind: l.lineKind ?? null,
     }));
 
     // The summary the document was issued with, or — issued before 0.108.0 —
