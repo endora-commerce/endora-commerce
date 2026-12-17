@@ -339,7 +339,7 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
       {entry.relatedQuote !== undefined ? (
         // `specs/213-quote-base-document/` (FR-013, FR-058) — the other quote by its number, as a
         // link; `null` (out of the reader's reach) says the sentence without number or link.
-        <p className="mt-1 text-muted-foreground">
+        <p className="mt-1 text-muted-foreground empty:hidden">
           <RelatedQuoteLine kind={entry.kind} related={entry.relatedQuote} t={t} />
         </p>
       ) : entry.relatedQuoteRequestId !== null ? (
@@ -460,21 +460,19 @@ export function RfqHistory({ quoteRequestId }: { quoteRequestId: string }): Reac
   );
 }
 
-/** The sentence about the other quote of the chain an entry names (`relatedQuote`). */
+/**
+ * What an entry says about the other quote of the chain it names (`relatedQuote`). A derivation and a
+ * closure say it in their title already, so their body is the number alone, as a link; `null` (out of
+ * the reader's reach) is said in a sentence without a number, or not at all for a closure.
+ */
 function RelatedQuoteLine(props: {
   kind: QuoteRequestHistoryEntry['kind'];
   related: { id: string; businessId: string } | null;
   t: (key: string, params?: Record<string, string | number>) => string;
 }): ReactNode {
   const { kind, related, t } = props;
-  if (related === null) return kind === 'superseded' ? t('supersededNoLink') : t('relatedOutOfReach');
-  const key =
-    kind === 'derived_quote_created'
-      ? 'derivedQuoteCreated'
-      : kind === 'superseded'
-        ? 'superseded'
-        : kind === 'resubmitted'
-          ? 'relatedRequest'
-          : 'createdBasedOn';
-  return <LinkedSentence sentence={t(key, { id: LINK_MARK })} quote={related} />;
+  const titled = kind === 'derived_quote_created' || kind === 'superseded';
+  if (related === null) return kind === 'superseded' ? null : t('relatedOutOfReach');
+  if (titled) return <LinkedSentence sentence={LINK_MARK} quote={related} />;
+  return <LinkedSentence sentence={t(kind === 'resubmitted' ? 'relatedRequest' : 'createdBasedOn', { id: LINK_MARK })} quote={related} />;
 }

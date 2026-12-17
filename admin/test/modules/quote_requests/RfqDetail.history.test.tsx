@@ -704,10 +704,11 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
   });
 
   // `specs/213-quote-base-document/` T043 (FR-013, FR-058) — the other quote of the chain by its full
-  // number, as a link; out of the reader's reach, the sentence alone, no number.
+  // number, as a link; out of the reader's reach, the sentence alone, no number. A derivation and a
+  // closure say the sentence in their title, so their body is the link alone (final review, note 10).
   it.each([
-    ['derived_quote_created', 'derivedQuoteCreated', 'relatedOutOfReach'],
-    ['superseded', 'superseded', 'supersededNoLink'],
+    ['derived_quote_created', null, 'relatedOutOfReach'],
+    ['superseded', null, null],
     ['created_by_admin', 'createdBasedOn', 'relatedOutOfReach'],
     ['resubmitted', 'relatedRequest', 'relatedOutOfReach'],
   ] as const)('a %s entry links the related quote by its number, or says it is out of reach without one (spec 213)', async (kind, linked, unlinked) => {
@@ -716,10 +717,12 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     renderHistory(language);
     const link = await screen.findByRole('link', { name: 'QR-000777' });
     expect(link).toHaveAttribute('href', `/quote-requests/${related.id}`);
-    expect(link.closest('p')).toHaveTextContent(tr(language, linked, { id: 'QR-000777' }));
+    expect(link.closest('p')!.textContent).toBe(linked === null ? 'QR-000777' : tr(language, linked, { id: 'QR-000777' }));
     const items = screen.getAllByRole('listitem');
     expect(within(items[1]!).queryByRole('link')).toBeNull();
-    expect(items[1]).toHaveTextContent(tr(language, unlinked));
+    // Only the title, once: the body adds nothing for a closure out of reach.
+    if (unlinked === null) expect(within(items[1]!).getAllByText(tr(language, `entry.${kind}`))).toHaveLength(1);
+    else expect(items[1]).toHaveTextContent(tr(language, unlinked));
   });
 
   it('renders an empty history as the empty state', async () => {
