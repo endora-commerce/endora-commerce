@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressClassKey, type AddressClass } from '@endora-commerce/contracts';
+import { addressClassKey, channelUrlLanguageAliases, channelUrlLanguages, type AddressClass } from '@endora-commerce/contracts';
 import { checkRuleGraph, memoryGraphStore, type GraphChannel, type GraphRule, type GraphRuleStore } from './graph-check.js';
 
 /**
@@ -10,10 +10,18 @@ import { checkRuleGraph, memoryGraphStore, type GraphChannel, type GraphRule, ty
 
 const A = '21300000-0000-4000-8000-0000000000a1';
 const B = '21300000-0000-4000-8000-0000000000b1';
-const CHANNELS: GraphChannel[] = [
-  { id: A, defaultLanguage: 'en-US', hosts: ['a.example'], caseSensitive: false },
-  { id: B, defaultLanguage: 'en-US', hosts: ['b.example'], caseSensitive: false },
-];
+function channel(id: string, host: string, languages: string[], defaultLanguage: string, prefixDefaultLanguage: boolean): GraphChannel {
+  const facts = { languages, defaultLanguage, prefixDefaultLanguage };
+  return {
+    id,
+    defaultLanguage,
+    hosts: [host],
+    caseSensitive: false,
+    urlLanguages: channelUrlLanguages(facts),
+    aliases: channelUrlLanguageAliases(facts),
+  };
+}
+const CHANNELS: GraphChannel[] = [channel(A, 'a.example', ['en-US'], 'en-US', false), channel(B, 'b.example', ['en-US'], 'en-US', false)];
 const ALLOWED = ['a.example', 'b.example', 'partner.example'];
 
 let seq = 0;
@@ -196,5 +204,85 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
     });
     expect(sensitive.loops).toEqual([]);
     expect(sensitive.chains).toEqual([]);
+  });
+  describe('language prefixes: each hop is parsed as the storefront parses it (ruling Q1)', () => {
+    const on = (c: GraphChannel, rules: GraphRule[], changed: string[]) =>
+      checkRuleGraph({ changed: rules.filter((r) => changed.includes(r.id)), store: memoryGraphStore(rules), channels: [c], allowedHosts: ALLOWED });
+
+    it('finds the reviewer loop: raw /en/old → /en/c/x, and an English rule /c/x → /old', async () => {
+      const c = channel(A, 'a.example', ['en', 'de'], 'en', true);
+      const rules = [rule('raw', '/en/old', '/en/c/x'), rule('lang', '/c/x', '/old', { languageCode: 'en' })];
+      expect((await on(c, rules, ['raw'])).loops).toEqual([['raw', 'lang']]);
+      // The language rule's first location is its target under its language's prefix (FR-003).
+      expect((await on(c, rules, ['lang'])).loops).toEqual([['lang', 'raw']]);
+    });
+
+    it('with the default language prefixed, an unprefixed address fans out over every channel language', async () => {
+      const c = channel(A, 'a.example', ['en', 'de'], 'en', true);
+      // `/c/x` is answered 307 to some language; in German it reaches the German rule and comes back.
+      const loop = [rule('raw', '/de/old', '/c/x'), rule('de', '/c/x', '/old', { languageCode: 'de' })];
+      expect((await on(c, loop, ['raw'])).loops).toEqual([['raw', 'de']]);
+      // No branch returns: `/old` → `/c/x` → `/de/c/x` → `/de/old`, which no raw rule answers.
+      const noLoop = [rule('raw', '/old', '/c/x'), rule('de', '/c/x', '/old', { languageCode: 'de' })];
+      const report = await on(c, noLoop, ['raw']);
+      expect(report.loops).toEqual([]);
+      // The branches disagree (German reaches a rule, English does not): a chain nothing can flatten.
+      expect(report.chains).toEqual([{ ruleId: 'raw', version: 1, via: ['de'], channelId: A, formerKey: false, flattened: null }]);
+    });
+
+    it('with the default language unprefixed, its own prefix is re-parsed and a bare address is the default language', async () => {
+      const c = channel(A, 'a.example', ['en', 'de'], 'en', false);
+      const viaPrefix = [rule('raw', '/old', '/en/c/x'), rule('lang', '/c/x', '/old', { languageCode: 'en' })];
+      expect((await on(c, viaPrefix, ['raw'])).loops).toEqual([['raw', 'lang']]);
+      const bare = [rule('raw', '/old', '/c/x'), rule('lang', '/c/x', '/old', { languageCode: 'en' })];
+      expect((await on(c, bare, ['raw'])).loops).toEqual([['raw', 'lang']]);
+      // A German rule is not reached from the unprefixed default.
+      const german = [rule('raw', '/old', '/c/x'), rule('lang', '/c/x', '/old', { languageCode: 'de' })];
+      expect((await on(c, german, ['raw'])).loops).toEqual([]);
+    });
+
+    it('fans a split alias out over its variants', async () => {
+      const c = channel(A, 'a.example', ['de', 'en-US', 'en-GB'], 'de', false);
+      const rules = [rule('raw', '/en-gb/old', '/en/c/x'), rule('gb', '/c/x', '/old', { languageCode: 'en-GB' })];
+      expect((await on(c, rules, ['raw'])).loops).toEqual([['raw', 'gb']]);
+    });
+
+    it('matches a file or a language-neutral path on its raw path only', async () => {
+      const c = channel(A, 'a.example', ['en', 'de'], 'en', false);
+      const file = [rule('raw', '/old', '/img/logo.png'), rule('lang', '/img/logo.png', '/old', { languageCode: 'en' })];
+      expect((await on(c, file, ['raw'])).loops).toEqual([]);
+      const neutral = [rule('raw', '/old', '/api/x'), rule('lang', '/api/x', '/old', { languageCode: 'en' })];
+      expect((await on(c, neutral, ['raw'])).loops).toEqual([]);
+      const rawFile = [rule('raw', '/old', '/img/logo.png'), rule('img', '/img/logo.png', '/old')];
+      expect((await on(c, rawFile, ['raw'])).loops).toEqual([['raw', 'img']]);
+    });
+  });
+
+  describe('pattern targets: the sentinel probe is walked like any other target (ruling Q2)', () => {
+    it('refuses a pattern rule whose target returns to itself as a loop', async () => {
+      const same = await run([rule('pat', '/shop/*', '/shop/$1', { matchType: 'pattern' })], ['pat']);
+      expect(same.loops).toEqual([['pat']]);
+      expect(same.warnings).toEqual([]);
+      const growing = await run([rule('pat', '/a/*', '/a/$1-x', { matchType: 'pattern' })], ['pat']);
+      expect(growing.loops).toEqual([['pat']]);
+    });
+
+    it('refuses a cycle through the start rule and only warns for one that does not contain it', async () => {
+      const through = await run(
+        [rule('pat', '/a/*', '/b/$1', { matchType: 'pattern' }), rule('back', '/b/*', '/a/$1', { matchType: 'pattern' })],
+        ['pat'],
+      );
+      expect(through.loops).toEqual([['pat', 'back']]);
+      const elsewhere = await run(
+        [
+          rule('pat', '/shop/*', '/b/$1', { matchType: 'pattern' }),
+          rule('b', '/b/*', '/c/$1', { matchType: 'pattern' }),
+          rule('c', '/c/*', '/b/$1', { matchType: 'pattern' }),
+        ],
+        ['pat'],
+      );
+      expect(elsewhere.loops).toEqual([]);
+      expect(elsewhere.warnings).toEqual([{ ruleId: 'pat', code: 'PATTERN_TARGET_MAY_CHAIN' }]);
+    });
   });
 });
