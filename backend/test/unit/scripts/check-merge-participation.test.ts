@@ -219,7 +219,11 @@ describe('the declarations it reads', () => {
         merge: { participates: [{ host: 'organization', key: 'orders', phase: 'records', references: ordersComplete.references }] },
       } as never,
     ]);
-    expect(declarations.map((d) => `${d.moduleId}/${d.key}`)).toEqual(['orders/orders', 'core/kernel-logs']);
+    expect(declarations.map((d) => `${d.moduleId}/${d.host}/${d.key}`)).toEqual([
+      'orders/organization/orders',
+      'core/organization/kernel-logs',
+      'core/project/kernel-logs',
+    ]);
   });
 });
 
