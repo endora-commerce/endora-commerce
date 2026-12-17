@@ -294,5 +294,5 @@ See "Repo map" above.
 
 ## Recent Changes
 - 214-category-url-keys
+- 213-url-redirects
 - 209-quote-led-crm
-- 208-quote-line-editing

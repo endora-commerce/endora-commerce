@@ -86,6 +86,23 @@ export const invoiceBuyerSchema = z.object({
 });
 export type InvoiceBuyer = z.infer<typeof invoiceBuyerSchema>;
 
+/**
+ * What an invoice line is, as the `invoices` module stores it
+ * (`invoice_lines.line_kind`, issue #904). A `price_reduction` lowers the value
+ * of goods the buyer keeps: on an invoice or a proforma, a complaint refunded
+ * before it was issued (issue #1364). A `retained` line is an amount withheld
+ * on a return (issue #854) and names no order item.
+ */
+export const invoiceLineKindSchema = z.enum([
+  'goods',
+  'delivery',
+  'payment_surcharge',
+  'discount',
+  'price_reduction',
+  'retained',
+]);
+export type InvoiceLineKind = z.infer<typeof invoiceLineKindSchema>;
+
 /** One immutable invoice line, snapshotted from the order at issuance. */
 export const invoiceLineSchema = z.object({
   ordinal: z.number().int().positive(),
@@ -105,6 +122,27 @@ export const invoiceLineSchema = z.object({
   taxRate: z.number().finite().describe('Fractional VAT rate, e.g. 0.23 for 23%'),
   netValue: z.number().finite(),
   grossValue: z.number().finite(),
+  /**
+   * Issue #2663 — the order line this line was issued from, or `null` when it
+   * names none (delivery, payment surcharge, discount, a `retained` amount).
+   * A `price_reduction` line names, through `orderItemId`, the goods line it
+   * reduces: the goods line with the same `orderItemId`, on the same document
+   * or, for a correction, on the original it corrects. A correction's price
+   * reduction (quantity 0, see `quantity`) names its goods line the same way,
+   * though its `lineKind` is `null`. Match on `orderItemId` rather than on
+   * `name`, which a translation override can change. Optional: a producer
+   * outside the `invoices` module may leave it out.
+   */
+  orderItemId: uuidSchema.nullable().optional(),
+  /**
+   * Issue #2663 — the line's stored kind ({@link invoiceLineKindSchema}).
+   * `null` for a line issued before kinds were recorded (issue #904) and for a
+   * correction's goods, price-reduction and discount lines, which are told
+   * apart as before: by `orderItemId`, `quantity` and the sign of `netValue`.
+   * A correction's credited delivery or payment surcharge carries its kind.
+   * Optional, like `orderItemId`.
+   */
+  lineKind: invoiceLineKindSchema.nullable().optional(),
 });
 export type InvoiceLine = z.infer<typeof invoiceLineSchema>;
 

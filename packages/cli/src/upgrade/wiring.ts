@@ -62,6 +62,9 @@ export const WIRING_FILES = [
   'admin/tsconfig.json',
 ] as const;
 
+/** The admin member's wiring files, rewritten together or not at all (#1958). */
+const ADMIN_WIRING_FILES: readonly string[] = ['admin/src/main.tsx', 'admin/vite.config.ts', 'admin/tsconfig.json'];
+
 /** The entry points that build a server, judged by the trusted-proxy rule. */
 const ENTRY_FILES = ['backend/src/index.ts', 'backend/src/worker.ts'] as const;
 
@@ -184,6 +187,8 @@ export function planWiring(instanceDir: string): WiringPlan {
   const changes: WiringChange[] = [];
   const edited: Array<{ what: string; remedy: string }> = [];
 
+  const fileChanges: WiringChange[] = [];
+  const editedFiles: string[] = [];
   for (const path of WIRING_FILES) {
     const file = join(instanceDir, path);
     if (!existsSync(file)) continue;
@@ -191,8 +196,27 @@ export function planWiring(instanceDir: string): WiringPlan {
     const target = current.files[path]!;
     if (text === target) continue;
     const released = PREVIOUS_WIRING.some((entry) => entry.files[path] !== undefined && fill(entry.files[path]) === text);
-    if (released) changes.push({ what: path, file, after: target });
-    else edited.push({ what: path, remedy: `re-apply your edit to the new rendering in the 0.113.0 upgrade notes, ${UPGRADE_NOTES_0_113_0}` });
+    if (released) fileChanges.push({ what: path, file, after: target });
+    else editedFiles.push(path);
+  }
+  for (const path of editedFiles) {
+    edited.push({ what: path, remedy: `re-apply your edit to the new rendering in the 0.113.0 upgrade notes, ${UPGRADE_NOTES_0_113_0}` });
+  }
+  // #1958: the admin wiring files move as one unit. `main.tsx` imports an alias only the
+  // new `vite.config.ts` provides, so rewriting one beside an edited other leaves an admin
+  // build that does not resolve. While one is edited, none is rewritten.
+  const editedAdmin = editedFiles.filter((path) => ADMIN_WIRING_FILES.includes(path));
+  for (const change of fileChanges) {
+    if (editedAdmin.length > 0 && ADMIN_WIRING_FILES.includes(change.what)) {
+      edited.push({
+        what: change.what,
+        remedy:
+          `not rewritten, because ${editedAdmin.join(' and ')} is edited and the admin wiring files move together: ` +
+          `take this file's new rendering with your edit re-applied to the other, as the 0.113.0 upgrade notes describe, ${UPGRADE_NOTES_0_113_0}`,
+      });
+    } else {
+      changes.push(change);
+    }
   }
 
   const apps = join(instanceDir, APPS_CONFIG);

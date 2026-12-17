@@ -19,6 +19,11 @@ import { HttpError } from '@endora-commerce/platform/http';
  * states apart from the one key only a port caller can set. A Command that
  * answers `skipAudit` records nothing, `source` included.
  *
+ * A removal's `null` after-state becomes `{ source }`: a note about the write,
+ * never a field of the removed record, so a reader tells a removal by the
+ * entry's action, not by a `null` after-state
+ * (`specs/conventions/audit-state.md` §8, issue #1989).
+ *
  * The bus refuses an extension key no present hook module claims before the
  * Command's `capture` and `run`, so nothing is written; the port validates
  * `source` with {@link assertCallerSource} before it reads anything.
