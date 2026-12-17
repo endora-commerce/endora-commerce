@@ -151,6 +151,26 @@ directly decides it itself — the attempt throttle records the address only for
 Network details for such entries are found by joining `requestId` to the request log,
 which keeps the remote address under its operational retention. Historical rows stay as they are.
 
+### 8. A removal's state (issue #1989)
+
+A removal — a delete, an unlink, a reminder taken off — records the removed record's fields in
+`stateBefore`. Its `stateAfter` is either `null` or carries **only notes about the write**, never
+a field of the removed record. The notes are a closed list:
+
+- `source` — the caller's code, which an aggregate port's `withCallerOptions` adds; a `null`
+  after-state becomes `{ source }`;
+- `reason` — a code from a closed set saying why the record went (`tasks.task.delete` records
+  `{ reason: 'context_gone' }` when the maintenance sweep removes a Task whose context is gone);
+- `extensions` — what command hooks noted they wrote; the Command Bus turns a `null` after-state
+  into `{ extensions }` (`specs/176-command-hooks-outbox/` FR-020).
+
+So **`null` is not a removal marker.** A reader tells a removal by the entry's `action`, or by an
+after-state that carries no field of the record — never by `stateAfter === null`. A reader that
+needs a field of the record (who set a reminder, whom it names) reads it from the side that
+carries it, not from whichever side is not `null`. The kit's `recordHistoryChanges` reads an
+after-state with no key outside the record's silent fields — `{}` included — as no after-state,
+so a removal draws the fields the record had whichever form it recorded.
+
 ## Owner rulings (2026-11-10, #470)
 
 - **O-1 — a title is a value.** A record's title (and any name, label or subject of a tenant-scoped
