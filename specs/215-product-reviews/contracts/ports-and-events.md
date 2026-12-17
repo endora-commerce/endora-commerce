@@ -17,8 +17,11 @@ export interface OrderProductPurchase {
 /**
  * The orders this customer may read — the rule {@link findByIdForCustomer} applies — that were placed
  * no later than `options.placedAtOrBefore`, hold a line of `productId` (the product itself or any of
- * its variants), are not cancelled (this module's own status definition) and are not refunded as a
- * whole (`paymentStatus` `refunded`). Newest first, at most `options.limit` (1–20).
+ * its variants), are not cancelled (this module's own status definition), and whose `paymentStatus`
+ * is `paid` or `deferred` — so an order awaiting payment, with a failed payment, or refunded as a
+ * whole is not answered. `deferred` is `orders`' own classification of an order placed on deferred
+ * payment terms (assigned at placement from the payment method, e.g. `credit_limit`). Newest first, at
+ * most `options.limit` (1–20).
  *
  * Answers `orders`' own facts only: whether goods came back is `returns`' to say
  * (`ReturnRefundReadPort.listReturnedQuantities`), and a caller that needs it composes the two.
@@ -37,7 +40,8 @@ Additive (a new method on a published port is not a contract break, `contract-su
 `@endora-commerce/contracts` minor, `@endora-commerce/mod-orders` minor. `orders` is
 non-deactivatable, so no consumer probes presence. Tests in `orders`' port tests: own order;
 organisation order with and without `orders.view_organization`; another organisation's order → none;
-cancelled order → excluded; payment status `refunded` → excluded; variant line → included with its
+cancelled order → excluded; payment status `refunded`, `awaiting_payment`, `failed` → excluded each;
+`paid` and `deferred` → included each (ruling S2); variant line → included with its
 `orderItemId`; two lines of the product → both; `placedAtOrBefore` cut-off; newest first; `limit`
 honoured and refused outside 1–20.
 
@@ -81,12 +85,52 @@ export interface ReturnRefundSettledEventV1 {
 Additive; changesets `@endora-commerce/contracts` minor, `@endora-commerce/mod-returns` minor. Test:
 `returns`' settlement test asserts the emitted payload carries the case's order id.
 
-### 1c. Re-verification subscribers (PR B)
+### 1c. Re-verification subscribers (PR B; both directions since revision 4)
 
-`ctx.subscribe` on `order.cancelled.v1`, `payment.refunded.v1` and `return.refund.settled.v1`; each
-reads `orderId` defensively (`typeof === 'string'`, else ignore), selects the reviews with
-`verified_order_id = orderId` under `enterSystemScope(PRODUCT_REVIEWS_REVERIFY_REASON)`, and runs one
-`product_review.reverify` Command per review (R-5a).
+`ctx.subscribe` on:
+
+| Event (publisher) | Direction | Selects |
+| --- | --- | --- |
+| `order.cancelled.v1` (`orders`) | revoke | reviews with `verified_order_id = orderId` |
+| `payment.failed.v1` (`payments`) | revoke | reviews with `verified_order_id = orderId` |
+| `payment.refunded.v1` (`payments`) | revoke | reviews with `verified_order_id = orderId` |
+| `return.refund.settled.v1` (`returns`) | revoke | reviews with `verified_order_id = orderId` |
+| `payment.received.v1` (`payments`) | grant | unverified storefront reviews whose stored `organization_id` is the order's organisation, on the order's products, written no earlier than the order's placement; R-5 then decides per author whether the order is theirs to count |
+| `order.payment_status_changed.v1` (`orders`, §1d) | grant when `to` is `paid` or `deferred`, revoke otherwise | as the two rows above, by direction |
+
+Each reads `orderId` defensively (`typeof === 'string'`, else ignore), selects under
+`enterSystemScope(PRODUCT_REVIEWS_REVERIFY_REASON)`, and runs one `product_review.reverify` Command per
+review (R-5a), which re-applies FR-012 in the review's **stored** attribution (research R-5a, review
+S14). A grant-direction subscriber reads the order and its lines through `orderReadPort.findById` and
+`listItems` (existing methods); it never reads `orders`' or `payments`' tables. The
+daily maintenance run backs every row up within its windows (FR-019), including orders that stay in
+`awaiting_payment`.
+
+### 1d. `orders` — `order.payment_status_changed.v1` (new, additive; PR B) *(review S3, ruling S2)*
+
+`OrderService.transitionPaymentStatus` (Command `order.payment_status_transition`) — the operator's
+whole-order payment-status change, including `refunded` — emits nothing today, and `payments`' events
+cover only the gateway path. It gains an after-commit emission:
+
+```ts
+export const ORDER_PAYMENT_STATUS_CHANGED_EVENT = 'order.payment_status_changed.v1';
+export interface OrderPaymentStatusChangedEventV1 extends EventBase {
+  orderId: string;
+  organizationId: string;
+  salesChannelId: string;
+  from: OrderPaymentStatus;
+  to: OrderPaymentStatus;
+  /** Who moved it: `admin` for the operator Command, `system` otherwise. Ids only. */
+  actor: 'admin' | 'system';
+}
+```
+
+Declared in `packages/contracts/src/orders.ts` beside the existing order events; emitted by the
+Command's after-commit step only when `from !== to`. Additive (a new event is not a contract break);
+changesets `@endora-commerce/contracts` minor, `@endora-commerce/mod-orders` minor. Test in `orders`:
+an operator transition emits one event with `from`/`to`; a no-op transition emits none; a rolled-back
+Command emits none. `OrderPaymentStatusApplyService` (the settlement path on `payments`' transaction)
+is unchanged — its outcome already reaches subscribers as `payments`' own events.
 
 ## 2. `productReviewImportPort` — published by `product_reviews` (PR D)
 
@@ -136,12 +180,13 @@ or exported', reason: … }]`.
 | `product_review.reject` | `product_review` | admin | `product_review.status_changed.v1` |
 | `product_review.redact` | `product_review` | admin | `product_review.redacted.v1` |
 | `product_review.reverify` | `product_review` | system | `product_review.verification_changed.v1` (only when `verified` or the basis changed) |
-| `product_review.reply_set` / `.reply_remove` | `product_review` | admin | — (revalidation is driven by a module-internal after-commit) |
+| `product_review.reply_set` / `.reply_remove` | `product_review` | admin | — (revalidates the product from its after-commit step, review S6) |
 | `product_review.reports_dismiss` | `product_review` | admin | — |
 | `product_review.remove` | `product_review` | admin | `product_review.deleted.v1` |
 | `product_review.report` | `product_review` | customer | — |
-| `product_review.import` | `product_review` (objectId = batch id) | admin | — (summaries recomputed in the Command) |
-| `product_review.erase_personal_data` | `product_review` (objectId = customer account id — the returns precedent; see audit-state "Open: not ruled") | system | — |
+| `product_review.import` | `product_review` (objectId = batch id) | admin | — (summaries recomputed in the Command; touched products revalidated after commit, review S6) |
+| `product_review.erase_personal_data` | `product_review` (objectId = a fresh erasure-run id — neutral, because whether the object may be the customer account is audit-state's *Open: not ruled*, review N7; the account id is not in the entry) | system | — (revalidates each touched product, review S6) |
+| `product_review.retention_prune` | `product_review` (objectId = maintenance-run id) | system | — (counts only, research R-30) |
 | `product_review.merge_reassign` | `organization` (objectId = survivor) | system | — |
 | `product_review_request.schedule` | `product_review_request` | system | — |
 | `product_review_request.send` / `.skip` | `product_review_request` | system | — |
@@ -167,7 +212,12 @@ export const PRODUCT_REVIEW_EVENTS = {
 ```
 
 Subscribers in this module: revalidation (all five), admin notification (`submitted` with status
-`pending`, and `status_changed` to `pending` after an author edit).
+`pending`, and `status_changed` to `pending` after an author edit; at most once per review per day,
+`pending_notified_at`, review S12). Foreign subscriptions: §1c, `customer_account.anonymized.v1`
+(R-15), `order.status_changed.v1` (review requests, R-14), and `settings.value_changed` (payload
+`{ settingCode, salesChannelIds, globalValueUpdated }`, the blog precedent
+`packages/modules/blog/src/backend/index.ts`) — when `settingCode` is one of the module's channel
+settings it drops `product_reviews:all` and `product_reviews:summaries` (review S6).
 
 ## 5. Storefront cache tags (`packages/contracts/src/storefront-cache-tags.ts`)
 
@@ -177,12 +227,15 @@ export const PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS = {
   product: (productId: string): string => `product_reviews:product:${productId}`,
   /** Every listing batch summary read. */
   summaries: 'product_reviews:summaries',
+  /** Every public read of the module — dropped when one of its channel settings changes. */
+  all: 'product_reviews:all',
   maxLength: 256,
 } as const;
 ```
 
 Dropped by `productReviewsStorefrontRevalidator` after any committed write that changes a product's
-public answer (both tags), best-effort.
+public answer (the product's tag and the summaries tag), best-effort — the review Commands, reply,
+redaction, re-verification, erasure and import (each touched product). A settings change drops `all`.
 
 ## 6. Organisation merge (`merge.participates`)
 

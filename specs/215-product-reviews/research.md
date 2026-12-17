@@ -6,7 +6,10 @@ tree at `origin/master` d7693f88d0 (2026-12-17). Revision 2 (same day) folds in 
 OQ-7 and OQ-8, ruled in revision 3 on the owner's behalf (owner informed, no override). A decision
 that rests on a ruling names it. New in revision 2: R-5a, R-27, R-28, R-29; rewritten: R-5, R-14,
 R-15. Revision 3: the rule/statement single source (R-27), the fail-safe consent call (R-29, #2681),
-the redaction audit entry's contents (R-15).
+the redaction audit entry's contents (R-15). Revision 4 answers the PR #2677 review: rulings S2 (paid
+or deferred orders only) and S4 (withdrawal outside the gate, R-29a) and fixes B1, S1, S3, S5–S16 and
+N1–N11; new R-30 (retention, review nits); the review item each change answers is named inline as
+*(review Xn)*.
 
 ---
 
@@ -40,13 +43,19 @@ resolution of its port — it is non-deactivatable either way). `nonBindingDepen
 | Owner | Name | Kind | Why |
 | --- | --- | --- | --- |
 | `admin_notifications` | `adminNotificationRecordPort` | `degrades-without` | Pending-review bell (FR-025). Presence is asked before resolving; absent → the review is stored, nobody is belled. `whenAbsent`: "operators are not notified of new reviews awaiting moderation". |
+| `product_visibility_rules` | `adminProductVisibilityPort` | `degrades-without` | Narrows the admin review list, detail, summaries and record tabs to the products a restricted administrator may see (spec 202, `packages/contracts/src/product-visibility.ts`): `productPredicate(scope, { productId: '"pr"."product_id"' })` on the list query, `filterVisible` on details. Presence asked first; absent → unrestricted, as the port's own JSDoc prescribes. *(review S8)* |
 | `returns` | `returnRefundReadPort` | `degrades-without` | Returned quantities for verified purchase (FR-012 (e), R-5). Presence is asked before resolving; absent → an order counts as if nothing was returned and the review is marked for re-check (R-5a). `whenAbsent`: "a verified-purchase badge does not take returns into account until the returns module is present again". The `invoices` precedent (`packages/modules/invoices/src/manifest.ts`, `createReturnRefundsLookup` in `src/backend/services/cross-module-context.ts`). `returns` depends on `orders` but not on this module, so the edge closes no cycle. |
 
 Events subscribed by name and read defensively (the `related_payers` shape — `orderIdOf(payload)`,
 `packages/modules/related_payers/src/backend/index.ts` around line 472), for re-verification
-(R-5a): `order.cancelled.v1` (`orders`), `payment.refunded.v1` (`payments`), and
-`return.refund.settled.v1` (`returns`). An event subscription is not a port edge and declares no
-dependency; an absent publisher simply emits nothing, and the daily re-check covers the gap.
+(R-5a): `order.cancelled.v1` and the new `order.payment_status_changed.v1` (`orders`),
+`payment.received.v1`, `payment.failed.v1` and `payment.refunded.v1` (`payments`, the settlement
+path), and `return.refund.settled.v1` (`returns`); and `settings.value_changed` (`settings`, the
+`blog` precedent, `packages/modules/blog/src/backend/index.ts` around line 275) for storefront
+revalidation (R-19). An event subscription is not a port edge and declares no dependency; an absent
+publisher simply emits nothing, and the daily re-check covers the gap. The statement setting's write
+validator is contributed to `settings`' `settingWriteValidatorRegistry` from a contribution-only boot
+hook (the `blog` shape).
 
 `transactional_emails` is a plain dependency, so the boot-time push of the
 `product_reviews.review_request` template defaults into `emailDefaultsPort`
@@ -127,9 +136,10 @@ adding it later (nullable attribution already exists for imports).
 
 ## R-5 — Verified purchase (OQ-4 and OQ-7, ruled)
 
-**Ruling.** An order the author may read, any status but cancelled, and not one whose lines for the
-product were fully returned or refunded (spec FR-012); a complaint settled with money while the goods
-are kept does not count as refunded (OQ-7).
+**Ruling.** An order the author may read, not cancelled, not refunded in full and not one whose lines
+for the product were returned in full (OQ-4); a complaint settled with money while the goods are
+kept does not count as refunded (OQ-7); and the order must be paid or placed with a deferred payment
+method — `awaiting_payment` and `failed` do not count (S2). Spec FR-012.
 
 **Decision.** Two published reads, each answering only its owner's facts, composed in
 `product_reviews`:
@@ -141,9 +151,9 @@ are kept does not count as refunded (OQ-7).
    /**
     * The orders this customer may read (the `findByIdForCustomer` rule) that were placed no later
     * than `placedAtOrBefore`, hold a line of `productId` (the product or any of its variants), are
-    * not cancelled (this module's own definition) and are not refunded as a whole
-    * (`paymentStatus === 'refunded'`). Newest first, at most `limit` (1–20). Each with its lines of
-    * that product: order item id and quantity.
+    * not cancelled (this module's own definition) and whose `paymentStatus` is `paid` or
+    * `deferred` (so neither `awaiting_payment`, `failed` nor `refunded`). Newest first, at most
+    * `limit` (1–20). Each with its lines of that product: order item id and quantity.
     */
    listPurchasesOfProductForCustomer(
      customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
@@ -152,9 +162,17 @@ are kept does not count as refunded (OQ-7).
    ): Promise<Array<{ orderId: string; placedAt: Date; lines: Array<{ orderItemId: string; quantity: number }> }>>;
    ```
 
-   Cancellation, the whole-order refund state (`OrderRecord.paymentStatus`, terminal `refunded`,
-   `packages/contracts/src/orders.ts` around line 655) and line quantities are all `orders`' data, so
-   it answers them itself; it is told nothing about returns.
+   Cancellation, the payment status and line quantities are all `orders`' data, so it answers them
+   itself; it is told nothing about returns. **The deferred classification (ruling S2)**: payment
+   methods carry a `kind` (`bank_transfer | pickup | credit_limit | gateway`, `OrderPaymentMethodSnapshot`
+   in `packages/contracts/src/orders.ts`), and `orders` turns the deferred one into the order's own
+   payment status `deferred` at placement (`order-service.ts` around line 3136: credit-limit orders —
+   trade credit, invoice terms). `PAYMENT_STATUS_TRANSITIONS` (`orders.ts` around line 655) makes
+   `awaiting_payment` and `deferred` initial, `refunded` terminal and reachable only from `paid`. So
+   "paid or deferred" is one predicate on `orders`' own column, and the classification stays
+   `payment_methods`' / `orders`': `product_reviews` reads neither module's internals and spells no
+   method kind. If a later change classifies more methods as deferred, `orders` assigns `deferred`
+   and this read follows with no change here.
 
 2. **`returns` — the existing `ReturnRefundReadPort.listReturnedQuantities(orderId)`**
    (`packages/contracts/src/returns.ts` around line 1253; issue #435): per order line, the units that
@@ -183,8 +201,11 @@ customer with more than 20 fully returned orders of one product, and an older qu
 reported unverified — accepted.
 
 `verified` is computed at submit and at author edit (cut-off = that write's time), stored, never taken
-from the body. The same evaluation answers the eligibility read (`wouldBeVerified`) and the
-`verified_buyers` refusal (FR-013).
+from the body. The same evaluation answers the `verified_buyers` refusal (FR-013). *(review S13)* The
+eligibility read computes `wouldBeVerified` only on a `verified_buyers` channel, where the form
+depends on it; on a `signed_in` channel it answers `null` and the page renders with no orders or
+returns call — the badge is reported after submission. The cost under `verified_buyers` (one orders
+query, at most 20 returns reads) is budgeted in SC-005.
 
 **Rationale.** Each module answers for its own data through a published port, and no module reads
 another's tables (Principle I). Asking `orders` to subtract returns itself was considered and
@@ -207,10 +228,28 @@ badge from a buyer who kept and used the goods.
 null), `verified_order_id`, `verified_checked_at`, `verified_returns_checked` — and **re-evaluate** a
 stored `order` verification when something happens to the verifying order:
 
-- subscribers on `order.cancelled.v1`, `payment.refunded.v1` and `return.refund.settled.v1` look up
-  the reviews whose `verified_order_id` is the event's order (an index on `verified_order_id`) and
-  re-run R-5 with the review's own cut-off (the author's last write), inside one system Command
-  `product_review.reverify` per review. The verification can move to another qualifying order or be
+- **revoke direction** — subscribers on `order.cancelled.v1`, `order.payment_status_changed.v1`,
+  `payment.failed.v1`, `payment.refunded.v1` and `return.refund.settled.v1` look up the reviews whose
+  `verified_order_id` is the event's order (an index on `verified_order_id`) and re-run R-5 with the
+  review's own cut-off (the author's last write), inside one system Command `product_review.reverify`
+  per review. An unpaid order that *expires* is cancelled by `orders` — there is no `expired` payment
+  status — so it arrives as `order.cancelled.v1`;
+- **grant direction (ruling S2)** — on `order.payment_status_changed.v1` and `payment.received.v1`,
+  the subscriber reads the order (`orderReadPort.findById`, `listItems`) and re-runs R-5 for the
+  **unverified storefront** reviews of that order's organisation (stored `organization_id`) whose
+  product is one of the order's products and whose `authored_at` is not before the order was placed —
+  a bounded, indexed set (`product_reviews_public_idx` plus the organisation). R-5 itself decides:
+  if the order is now `paid` or `deferred`, the badge is granted;
+- **`order.payment_status_changed.v1` is new and additive** *(review S3)*: an operator's or a
+  settlement's payment-status move announced nothing in `orders` — `OrderService.transitionPaymentStatus`
+  (operator, the `order.payment_status_transition` Command) emits nothing, and the settlement write
+  (`OrderPaymentStatusApplyService`, on the caller's transaction) is announced only by `payments`'
+  events after its commit. `orders` emits `{ orderId, organizationId, salesChannelId, from, to, actor }`
+  after the operator Command commits, declared in `packages/contracts/src/orders.ts`; the settlement
+  path keeps being announced by `payments`' `payment.received.v1` / `payment.failed.v1` /
+  `payment.refunded.v1`, to which this module subscribes too. Every trigger only *asks*: R-5 re-reads
+  the order, so a trigger that turns out not to change anything writes nothing. Changeset
+  `mod-orders` minor. The verification can move to another qualifying order or be
   removed; the moderation status is never touched. A change recomputes the product's rating summary
   (`verified_count`) and emits `product_review.verification_changed.v1`, which revalidates the
   storefront like the other events;
@@ -222,8 +261,20 @@ stored `order` verification when something happens to the verifying order:
   shape. Additive to an in-process event; changesets `contracts` and `mod-returns` minor;
 - the daily `product-reviews-maintenance` run re-checks, in bounded batches (≤ 5 000 a run, oldest
   check first), the `order`-verified reviews whose `verified_returns_checked` is false while `returns`
-  is present, or whose `verified_checked_at` is older than 30 days — the net under missed events
-  (module off at the time, a publisher off, a lost in-process event).
+  is present, or whose `verified_checked_at` is older than 30 days, **and** the unverified storefront
+  reviews authored in the last 90 days (the orders stuck in `awaiting_payment` that were paid, or
+  cancelled, while an event was missed — ruling S2) — the net under missed events (module off at the
+  time, a publisher off, a lost in-process event). SC-011 states these windows as the bound for a
+  missed event; the event path is the bound otherwise.
+- **Which context re-verification uses** *(review S14)*: the review's **stored** attribution — the
+  author account and the organisation it was written under — passed to
+  `listPurchasesOfProductForCustomer`, which applies **today's** visibility rule. So an author who
+  moved to another organisation is judged against the orders of the organisation they wrote under
+  that the rule still lets them read (their own placed orders stay readable to them), and an author
+  who lost `orders.view_organization` keeps only their own orders. Rejected: the author's *current*
+  organisation — a review written about a purchase in organisation A would be re-judged against
+  organisation B's orders, which says nothing about the review; and freezing the role at writing —
+  the badge would keep relying on access the organisation has since withdrawn.
 
 Imported verifications (`source`) are an attestation of the previous shop and are never re-evaluated.
 An anonymised review's `verified_order_id` is cleared (R-15) and its marker frozen.
@@ -235,9 +286,9 @@ on every read is the other way to stay true, but it costs two cross-module reads
 render and makes the summary's `verified_count` and the list disagree. Storing plus targeted
 re-evaluation keeps reads as cheap as before, keeps counts and list consistent (both are recomputed in
 the same Command), and bounds staleness to the event latency, with the daily run as the floor
-(SC-011). Only the verifying order's events can revoke: verification looks only at orders placed
-before the author's last write, so a later order can never add a badge, and an event on any other
-order cannot remove one.
+(SC-011). Only the verifying order's events can revoke, and only an order placed before the author's
+last write can grant: verification looks only at those orders, so a later order can never add a
+badge; the grant direction exists because such an order can become *paid* after the review (S2).
 
 **Rejected.** (a) Write-time only, never revisited — simple, but the ruling's returns condition would
 hold only for returns settled before the review, leaving badges standing on fully returned purchases;
@@ -280,9 +331,18 @@ so each part has a test that fails if it is broken:
   without failing it;
 - the documentation warns operators (FR-095).
 
+*(review S7)* Shape alone still allows "filter rating = 1, select the page, bulk reject" in two
+clicks, so the admin closes that path too: the *Pending* queue offers **no rating filter and no
+rating sort** (pending reviews are worked oldest first); on the other tabs a rating filter may be
+used for reading, but **bulk reject is disabled while a rating filter is active**. The admin
+summaries show the **rating distribution of rejected reviews** beside the approved one (FR-028), the
+queue shows the **age of its oldest pending review**, and the pending notification carries it too.
 Each rejection's audit entry records its reason code, so a pattern of rejecting low ratings with
-pretextual reasons is visible to whoever reviews the audit log; detecting it automatically is not
-attempted (an operator's judgement on a reason cannot be machine-checked).
+pretextual reasons is visible; detecting it automatically is not attempted (an operator's judgement
+on a reason cannot be machine-checked).
+
+*(review S12)* A pending-review notification is sent at most once per review per day
+(`pending_notified_at` on the review), so an author's edit loop cannot flood the bell.
 
 **Rejected.** A `hidden` / `spam` fourth state (reject with reason `spam` covers it); automatic
 rejection on profanity; a third-party spam service (new dependency, personal data to a processor —
@@ -346,8 +406,10 @@ ratings at the product (group) level. Storing a variant id has no consumer in v1
 ## R-10 — Rating aggregation
 
 **Decision.** Table `product_review_rating_summaries` (`@GlobalEntity`), primary key
-`(product_id, sales_channel_id, language)`, columns `review_count`, `rating_sum`, `count_1` …
-`count_5`, `verified_count`, `updated_at`. **Every Command that changes an approved review's
+`(product_id, sales_channel_id, language)`, columns `review_count`, `text_review_count` (approved
+reviews with a title or body — Google's `reviewCount`), `rating_sum`, `count_1` … `count_5`,
+`verified_count`, `unverified_storefront_count` (approved storefront reviews without a basis — read
+by the statement rule, R-27), `updated_at` *(review N3, B1)*. **Every Command that changes an approved review's
 membership or rating recomputes the affected keys inside its own transaction**: it takes
 `pg_advisory_xact_lock(hashtext('product_reviews:summary:' || product_id))`, re-aggregates the
 approved reviews of that product grouped by channel and language (`count`, `sum`, `filter`), and
@@ -355,7 +417,9 @@ upserts the rows (deleting rows that dropped to zero). The read for a channel su
 channel pool (and the page language under `page_language`): `average = sum / count`. The daily
 `product-reviews-maintenance` run recomputes every product whose summary rows disagree with a fresh
 aggregate (bounded batches) — the drift repair. The import recomputes each touched product once at the
-end of a batch.
+end of a batch, taking the per-product locks **in ascending `product_id` order** (and the import
+Command recomputes its products in that order), so two batches touching overlapping products cannot
+deadlock *(review N2)*.
 
 **Rationale.** A per-product recompute is O(reviews of one product) — hundreds — and exact, so there
 is no incremental-arithmetic drift to reason about; the lock serialises two moderators on one product;
@@ -399,8 +463,10 @@ already, so undo would add an operation table and screen for no new capability (
    **merges** `aggregateRating` and `review` into the same `Product` object before rendering
    `<JsonLd>`, through one pure function `withProductReviewsJsonLd(productJsonLd, reviewsPage)` in
    `storefront/lib/seo/product-reviews-json-ld.ts`. It adds nothing when `summary.reviewCount === 0`.
-   `review` holds exactly the reviews rendered on this page (author `Person` with the display name or
-   the *Anonymous customer* label, `datePublished`, `reviewRating`, `reviewBody`, `name` = title).
+   `review` holds the reviews rendered on this page **that have a display name** (author `Person`
+   with that name, `datePublished`, `reviewRating`, `reviewBody`, `name` = title); an anonymous review
+   is counted in `aggregateRating` but not listed, because a `Review` whose author is a generic label
+   tells a search engine nothing and Google's guidelines ask for a real author name *(review N10)*.
    No `Organization` or `LocalBusiness` object is ever given a rating — the self-serving case Google
    excludes.
 3. The reviews section is part of the server-rendered PDP: summary, distribution and the first page.
@@ -460,6 +526,27 @@ review_detail store, since a review is written on one channel and pools decide s
 `rating_option_vote` (`value` 1–5 per rating code, **averaged and rounded** to one rating per review);
 `source` = `magento2`. An example SQL query producing the CSV is given in the docs.
 
+**Revision 4 additions** *(review S8–S11, N6)*:
+
+- The adapter declares `refusedToNarrowedProductScopes: true`
+  (`packages/modules/import_export/src/backend/services/adapter.ts`, spec 202 FR-085): a whole-catalogue
+  review import or export is refused `403` to an administrator whose product visibility is narrowed.
+- **Tenant context.** `exportRows()` runs under the caller's tenant context, as the admin list does:
+  an organisation-scoped administrator exports the reviews of the organisations they reach and no
+  authorless row (R-3). `importBatch` writes authorless rows, which no organisation scope can own, so
+  it refuses an organisation-scoped administrator (`403 PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY`) before
+  reading a row. Contract tests cover both.
+- `source` and `external_id` are **required**, so idempotency holds for every file (SC-006); a row
+  with `source = endora` whose `external_id` is the id of an existing review of this instance is a
+  duplicate, which makes an export re-imported into the same instance a no-op.
+- `verified_at_source = true` is refused on a row without `source` and `external_id` (they are
+  required anyway; the refusal names the attestation); the import Command's audit state counts
+  `verifiedAtSource` and `notVerified` rows; FR-095's documentation warns that the column asserts the
+  previous shop verified each purchase and that the operator must hold that evidence.
+- A row imported as `rejected` gets reason `other` and the system internal note *"Rejected in the
+  source system; imported."* (the module's English constant), so FR-021's "`other` needs a note"
+  holds for every stored rejection.
+
 **Rationale.** The import centre already owns CSV parsing, upload limits, dry-run reporting, row
 numbering and spreadsheet-cell guards; adding a sixth entity is the documented extension path.
 One Command per batch matches `catalogBulkImportPort` (bulk audited writes without one audit row per
@@ -493,8 +580,10 @@ and not yet reviewed by the customer, send through `templateEmailPort.trySend`
 withdrawal link to the storefront page `/reviews/consent/withdraw?token=…` (random 32-byte token
 stored hashed on the request row); the page shows one confirm button that posts the token to
 `POST /api/v1/product-reviews/requests/withdraw-consent` (a button rather than a withdrawal on page
-load, so a mail scanner that follows links does not withdraw). The account area has the toggle
-(`GET/PUT /api/v1/me/product-reviews/request-consent`). Consent capture at checkout: R-29.
+load, so a mail scanner that follows links does not withdraw). That route and page work while the
+module is off (ruling S4, R-29a). The account area has the toggle
+(`GET` / `POST` / `DELETE /api/v1/me/product-reviews/request-consent`, as in
+`contracts/storefront-api.md`) *(review N4)*. Consent capture at checkout: R-29.
 
 **Rationale.** The database row is the claim and the idempotency key (Principle X: atomic claim by
 `select … for update skip locked`, idempotent handler), it survives a Redis flush, and it lets the
@@ -524,12 +613,15 @@ edit or redact a review's text, because detached text can still hold personal da
 (`packages/modules/returns/src/backend/services/return-erasure-service.ts`): subscribe to
 `customer_account.anonymized.v1` (`CUSTOMER_ACCOUNT_ANONYMIZED_EVENT`,
 `packages/contracts/src/customer-accounts.ts`) and run one `product_review.erase_personal_data`
-Command per account under `withSystemScope`, carrying the kernel erasure grant (manifest
+Command per account under `withSystemScope` — its audit `objectId` is a fresh erasure-run id, not the
+customer account's id, because whether an entry's object may be a tenant anchor is an open point of
+`audit-state.md` (*Open: not ruled*), and a neutral id needs no ruling *(review N7)* — carrying the
+kernel erasure grant (manifest
 `erasureActions: ['product_review.erase_personal_data']`, `ctx.erasureGrant(…)`,
 `specs/189-command-middleware/` D-296.13). It nulls `customer_account_id`, `organization_id`,
 `display_name` and `verified_order_id` on the account's reviews (rendered *Anonymous customer*; the
 verification marker is kept and no longer re-evaluated), deletes their reports, review requests and
-review-request consent records, under a transaction advisory lock keyed by the account; audit
+review-request consent records and author-write rows (R-24), under a transaction advisory lock keyed by the account; audit
 `{ reviews, reports, requests, consents }` counts only. The daily `product-reviews-maintenance` run
 reconciles accounts anonymised while the module was off (`customerAccountReadPort.findByIds` →
 `anonymizedAt`), paginated. Consent records are deleted rather than kept as proof, as
@@ -590,8 +682,12 @@ story requires it.
 **Decision.** Activation `{ settingCode: 'product_reviews.enabled', default: false }` (OQ-5, ruled
 off). Gating is structural: routes via `ctx.routes`, the two schedulers via `ctx.worker`, the
 subscriptions (`customer_account.anonymized.v1`, `order.status_changed.v1`, `order.cancelled.v1`,
-`payment.refunded.v1`, `return.refund.settled.v1`, own events for revalidation) via `ctx.subscribe`,
-the import port via `ctx.di.providePort`. The storefront checkout's consent checkbox and the account
+`order.payment_status_changed.v1`, `payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`,
+`return.refund.settled.v1`, `settings.value_changed`, own events for revalidation) via
+`ctx.subscribe`, the import port via `ctx.di.providePort`. **One declared exception** (ruling S4,
+R-29a): the anonymous consent-withdrawal route is registered through `ctx.ungatedRoutes(reason, …)`
+and keeps answering while the module is off; the storefront withdrawal page is not presence-gated.
+Nothing else is exempt. The storefront checkout's consent checkbox and the account
 consent toggle render only while the module is present (R-29); with the module off the checkout
 submits no consent and nothing calls the consent route. Recorded consents are kept while off and
 apply again when it is switched on; requests are not scheduled while off (the subscriber does not
@@ -603,7 +699,9 @@ item 3): one contribution-only hook (e-mail defaults), no work hook. The storefr
 effective enabled-set. `import_export` drops the entity by its `owners` presence filter. Nothing is
 deleted while off; summaries are not recomputed while off, and the maintenance run repairs any drift
 after re-activation. Review requests due while off are left waiting and closed as late if past the
-grace window.
+grace window. While off, an anonymisation is not applied, so the former author's display name stays
+stored — shown nowhere — until the maintenance run after re-activation; a hard uninstall drops the
+tables. The documentation says so *(review N9)*.
 
 ## R-19 — Storefront caching and invalidation
 
@@ -613,8 +711,15 @@ grace window.
 fetches; the module subscribes to its own `product_review.*` events and calls a
 `productReviewsStorefrontRevalidator` (`StorefrontRevalidator`, `@endora-commerce/platform/http`, built
 like `forms`' — `packages/modules/forms/src/backend/index.ts` lines 128–143 and 348–351) with the
-product tag and the summaries tag, after commit, best-effort. The session-bound reads (eligibility,
-own reviews) are `no-store`. No Redis layer, no `InProcessCacheRegistry` entry: the backend reads are
+product tag and the summaries tag, after commit, best-effort. *(review S6)* Every write that changes
+a public answer revalidates: submit, edit, delete, approve, reject, **reply set and removed**,
+redaction, re-verification, **erasure** (each product touched) and **import** (each product
+touched, once per batch) — the Commands that emit no domain event call the revalidator from their
+own after-commit step. A third tag, `product_reviews:all`, is on every public read, and a
+`settings.value_changed` subscriber drops it (and the summaries tag) when the changed code is one of
+the module's channel settings (statement, pool, language display, page size, `channel_enabled`,
+listing stars, policy, moderation mode) — a setting changes every product's answer on its channels.
+The session-bound reads (eligibility, own reviews) are `no-store`. No Redis layer, no `InProcessCacheRegistry` entry: the backend reads are
 indexed queries and the settings layer already caches the per-channel settings.
 
 **Rejected.** A Redis summary cache invalidated over pub/sub — a second store with its own
@@ -681,9 +786,13 @@ like an order's.
 
 ## R-24 — Rate limit
 
-**Decision.** FR-016's cap is a count query (`customer_account_id`, `created_at > now() - 24h`) inside
-the submit Command — no new throttle infrastructure; 20 per day is a constant, not a setting
-(Principle IV).
+**Decision.** *(review S12)* FR-016's cap counts **every** author write — submit, edit and delete —
+because a submit-edit-delete loop otherwise escapes a creates-only count. A small own table,
+`product_review_author_writes` (`customer_account_id`, `action`, `at`; `@CustomerScoped`, pruned
+after 24 hours by the maintenance run), takes one row per write inside the write's Command; the cap is
+a count over it — no new throttle infrastructure; 30 per 24 hours is a constant, not a setting
+(Principle IV). Rejected: counting from `product_reviews` rows (a deleted review leaves no row);
+Redis counters (a second store for one constant).
 
 ## R-25 — Events
 
@@ -710,6 +819,13 @@ documentation (EN + PL):
 A and B are prerequisites of the rest; C, D and E are independent of each other. Since the module is
 off by default, merging A or B alone exposes nothing to a shopper.
 
+**Release prerequisite** *(review S15)*: `@endora-commerce/mod-product-reviews` is a new publishable
+package, so before the first release that carries it the package owner registers it on npmjs
+(*Settings → Trusted publishing*: GitHub Actions, organisation `endora-commerce`, repository
+`endora-commerce`, workflow `publish.yml`, environment `npm-publish`), per
+`specs/conventions/release-intent.md`; until then `publish.yml` falls back to `ENDORA_NPM_TOKEN` for
+it. The package joins at the release's current version (the first-public-version floor). Task T031a.
+
 **Rejected.** One merge request (newsletter-consents' choice) — this feature is several times larger,
 touches five packages and the storefront, and its slices are independently useful and testable.
 
@@ -723,9 +839,13 @@ reviews.
 **Decision.**
 
 - **One rule, two readers (revision 3, ruling OQ-7).** `PRODUCT_REVIEW_VERIFICATION_RULE`
-  (`packages/contracts/src/product-reviews.ts`) lists the terms that remove the badge (`cancelled`,
-  `refunded_in_full`, `returned_in_full`) and those that keep it (`complaint_money_goods_kept`,
-  `partial_return`). The verification service's test table is generated from it (one case per term),
+  (`packages/contracts/src/product-reviews.ts`) lists the terms that remove or withhold the badge
+  (`cancelled`, `refunded_in_full`, `returned_in_full`, and since revision 4 / ruling S2
+  `awaiting_payment`, `payment_failed`) and those that keep or grant it (`complaint_money_goods_kept`,
+  `partial_return`, and since revision 4 `deferred_payment`, `organisation_order` — review S1). The
+  statement additionally has one clause per `moderation_mode` value and a reasons clause composed from
+  `PRODUCT_REVIEW_REJECTION_REASONS`, `other` included, so neither can drift from the code either
+  (T068a). The verification service's test table is generated from it (one case per term),
   and the built-in statements are composed from one clause key per term, with a storefront test that
   every term has its clause in both languages and both policies. Adding a term without its clause, or
   changing the service so a term's case flips, fails a test. Feasible because both sides are in this
@@ -738,14 +858,26 @@ reviews.
   over-long texts), and read defensively (an invalid stored value is treated as `{}` and logged). The
   public page read answers `verificationStatement: string | null` — the operator's text for the page
   language (primary-language match), or `null`; on `null` the storefront renders the built-in default
-  for the channel's `submission_policy` in the page language (`reviews.statement.signed_in`,
+  for the **effective policy** the read also answers (`statementPolicy`, below) in the page language (`reviews.statement.signed_in`,
   `reviews.statement.verified_buyers` in `storefront/lib/i18n/messages/reviews.ts`, en-US and pl-PL;
   texts in `contracts/storefront-rendering.md` §6). The statement renders inside the reviews section,
   directly above the list, whenever the section renders — also with zero reviews.
+- **Effective policy — the weakest one the pool can show** *(review B1)*. Choosing the default from
+  the request channel's own `submission_policy` is false in two reachable configurations: a
+  `verified_buyers` channel in a `shared` pool also shows unverified reviews written on `signed_in`
+  channels, and a channel switched from `signed_in` to `verified_buyers` keeps its old unverified
+  reviews public. So the page read answers `statementPolicy: 'signed_in' | 'verified_buyers'`, computed
+  as `verified_buyers` **only if** every channel whose reviews the pool can show has
+  `submission_policy = verified_buyers` **and** the visible summary rows hold zero approved storefront
+  reviews without a basis (`unverified_storefront_count`, R-10; that count is what carries the
+  history of a policy switch without a policy-history table); otherwise `signed_in`. Imported reviews
+  are not counted there: the statement's imported-review clause covers them in both policies.
 - **Markers.** The public review carries `verification: 'order' | 'source' | 'none'`,
   `imported: boolean` and `editedByShop: boolean`; the storefront maps them to *Verified purchase*
   (`order`), *Verified purchase (previous shop)* (`source`), *Imported, not verified* (`none` and
-  imported), nothing (`none`, not imported), plus *Edited by the shop*. JSON-LD is unchanged (schema.org
+  imported), and — revision 4, review B1 — *Not verified* (`none`, not imported), plus *Edited by the
+  shop*. Every review now carries exactly one verification marker, so no review can be read as
+  verified by default whatever statement is shown. JSON-LD is unchanged (schema.org
   `Review` has no verification property Google reads).
 
 **Rationale.** The statement must be accurate for each shop and each language, and the shop is the
@@ -756,6 +888,13 @@ write); the badge rules are the same on every channel. A `json` map is the exist
 per-language operator text in a setting; a per-language entity table is heavier than one paragraph
 per channel needs. The markers make the statement checkable on every review: a consumer sees which
 reviews were checked and how.
+
+**Rejected (revision 4).** (e) Picking the statement from the request channel's policy — false in
+the two configurations above; (f) a policy-history table to know whether a channel was ever
+`signed_in` — the summary counter answers the question that matters (is an unverified storefront
+review visible now) and becomes true again by itself once those reviews are gone; (g) hiding
+unverified reviews on a `verified_buyers` channel — removes honest reviews to make a statement true,
+which is the distortion the Directive forbids.
 
 **Rejected.** (a) Statement fixed in code with no override — some shops verify more (e.g. an
 external review platform) or must name their own process; (b) a CMS block — the statement would
@@ -771,13 +910,22 @@ migrated review from one written here, which is exactly the information the Dire
 (`packages/modules/newsletter/src/backend/entities/newsletter-subscriber-consent.entity.ts`,
 `specs/196-newsletter-consents/` data-model §3): one row per grant with `granted_at`, `source`, the
 text **exactly as shown** and its `language`, `withdrawn_at`, plus `withdrawal_source`,
-`sales_channel_id`, `order_id` (checkout grants) and `text_version`. At most one active row per
+`sales_channel_id`, `order_id` (checkout grants) and `text_hash`. At most one active row per
 account (partial unique index `where withdrawn_at is null`); a renewed consent is a new row, so the
-history is the proof. The text is the module's own bundle copy (`requestConsent.text`, en and pl,
-versioned by a constant `PRODUCT_REVIEW_REQUEST_CONSENT_TEXT_VERSION`); the grant stores the text of
-the request's language from the backend's own copy, never a text sent by the client. Commands
-`product_review_request.consent_grant` / `.consent_withdraw`, names-only audit (`source`, `language`,
-`textVersion`, ids).
+history is the proof. The text is the module's own bundle copy (`requestConsent.text`, en and pl).
+
+*(revision 4, review S5)* A spec 206 translation override can change that text while any code-side
+version constant stays the same, and the checkout grant is written after placement, so "the backend's
+text at grant time" is not proof of what was shown. Therefore: the consent read answers the
+**override-resolved** text for the language and its `textHash` (SHA-256 of the exact UTF-8 text, hex);
+every client that renders the checkbox or the account toggle sends back the `textHash` it displayed;
+the grant resolves the text again, and on a hash mismatch refuses with `409
+PRODUCT_REVIEW_CONSENT_TEXT_CHANGED`, stores nothing and logs the refusal (ids and code only, as
+FR-066's failure log) — the account toggle then offers consent with the new text. On a match the row
+stores that resolved text and its hash. The text a client sends is never stored. Rejected: excluding
+the key from overrides — an operator legitimately needs to word a consent to their shop's purpose and
+legal advice, and the hash makes the override safe. Commands `product_review_request.consent_grant` /
+`.consent_withdraw`, names-only audit (`source`, `language`, `textHash`, ids).
 
 **Rationale for not reusing newsletter's table.** (1) It is keyed by `newsletter_subscribers`, an
 e-mail list entry with its own lifecycle (double opt-in, suppression, unsubscribe), not by a customer
@@ -821,7 +969,8 @@ newsletter definitions exist for shops that need marketing consents of their own
    consent read answers `{ offered: true, active: false }` (requests on for the channel, no active
    consent); an unticked native checkbox with the backend-supplied consent text. The checkout server
    action, **after** a successful placement, calls `POST /api/v1/me/product-reviews/request-consent`
-   with `{ source: 'checkout', orderId }` when the box was ticked; a failure is logged (ids and the
+   with `{ source: 'checkout', orderId, textHash }` (the hash of the text the checkbox rendered,
+   R-28) when the box was ticked; a failure is logged (ids and the
    error code only) and swallowed — the order confirmation is shown regardless, no consent row exists,
    so the sweep sends nothing (it checks consent at scheduling and at sending), and the account toggle
    still offers consent (FR-066). This is the mount pattern the checkout
@@ -845,3 +994,71 @@ targets, and the section moves into the slot unchanged; (d) asking for consent
 only in the account area — the ruling requires the checkout checkbox, and checkout is where a buyer
 decides.
 
+## R-29a — Consent withdrawal while the module is off (ruling S4, revision 4)
+
+**Ruling.** S4 option A, made on the owner's behalf; owner informed, no override: the anonymous
+consent-withdrawal route and its storefront page stay outside the presence gate, so a withdrawal works
+whether the module is on or off (GDPR art. 7(3): withdrawing must be as easy as giving, at any time).
+Nothing else is exempt.
+
+**Looked for.** How the platform declares a presence-gate exception. `specs/conventions/module-activation.md`
+item 4 has the module's **activation control** declared in the manifest (`activation.settingCode`) —
+that exempts a *setting*, served by the kernel's `/platform/modules` screen, not a route; there is no
+manifest field that exempts a route. The kernel's only route-level exemption seam is
+`ctx.ungatedRoutes(reason, register)` (D-36b, `packages/platform/src/kernel/module-context.ts`,
+JSDoc near line 729, implementation near line 1499): routes registered through it skip the presence
+gate, and a non-empty `reason` is mandatory, so every exemption is declared in source with its
+justification. Its JSDoc scopes it to platform-reporting surfaces; no module uses it today.
+
+**Decision.** Register exactly one route through it:
+
+```ts
+ctx.ungatedRoutes(
+  'GDPR art. 7(3): a review-request consent must stay withdrawable while the module is off (ruling S4)',
+  (app) => registerConsentWithdrawalRoute(app, deps),
+);
+```
+
+`POST /api/v1/product-reviews/requests/withdraw-consent` — it touches only
+`product_review_request_consents` and `product_review_requests` (the token row), and those tables
+exist while the module is off (off is non-destructive). It runs the same `consent_withdraw` Command;
+no worker, subscriber or other route is ungated. The storefront page `/reviews/consent/withdraw` does
+not call `modules.isPresent('product_reviews')`; it renders the confirm button and posts the token.
+The signed-in account toggle stays gated (a signed-in customer reaches withdrawal through the e-mail
+link while off, and the toggle returns with the module). A hard uninstall drops the tables; no consent
+then remains to withdraw, and the route is gone with the module.
+
+**Consequence for the platform documents.** This widens D-36b's stated scope from platform-reporting
+surfaces to "a legally required path that must survive deactivation". The kernel code needs no
+change; the JSDoc of `ungatedRoutes` and module-activation.md's item on what an off module still
+answers get one sentence each naming this second admissible reason (task T102a), so the next module
+with the same legal need uses the same seam and the seam is not read as reporting-only.
+
+**Test.** An off-state test (T104a): module off → every other route of the module answers `503`, the
+withdrawal route withdraws a granted consent (`200`, row's `withdrawn_at` set, audit entry written),
+and the storefront page renders while `isPresent` is false.
+
+**Rejected.** (a) Keeping the route gated and withdrawing on re-activation — a consent the person
+tried to withdraw would be active again (the review finding); (b) moving withdrawal to a
+non-deactivatable module — a new module or a foreign one owning this module's consent rows
+(Principle I); (c) a new manifest field for route exemptions — a second mechanism for what
+`ungatedRoutes` already declares with a reason (Principle IV).
+
+## R-30 — Retention, and the remaining review nits (revision 4)
+
+**Decision (review N8).** The daily maintenance run deletes closed review reports 180 days after
+they were resolved, review-request rows 180 days after they were sent or closed, and the moderation
+internal note of a rejected review 365 days after the rejection (the review row and its reason code
+stay, so the rejected-rating distribution of FR-028 stays true). Consent rows are kept — they are the
+proof — until the account's erasure deletes them (R-15). Constants, not settings (Principle IV);
+the module documentation states them.
+
+**Decision (review N9).** While the module is off its subscribers do not run, so an account
+anonymised in that time keeps its display name stored on its reviews — shown nowhere, since nothing
+of the module renders — until the maintenance run after re-activation re-applies every anonymisation
+it missed (`customerAccountReadPort.findByIds` → `anonymizedAt`, R-15). A hard uninstall
+drops the tables. The module documentation says both.
+
+**Decision (review N11).** The submission form shows, beside the display-name field, *"Shown publicly
+as: …"* with the name that will be printed, or the *Anonymous customer* label when the field is
+empty (FR-011).

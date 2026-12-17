@@ -5,6 +5,13 @@ All routes under `/api/v1/admin/product-reviews`, registered through `ctx.routes
 under the admin's tenant context: a scoped admin sees reviews of their organisations only, and an
 out-of-reach id answers `404 PRODUCT_REVIEW_NOT_FOUND` exactly like a missing one (Principle XI).
 
+**Product visibility (spec 202, review S8).** When `product_visibility_rules` is present
+(`degrades-without`, research R-2), every read and write narrows to the products the administrator may
+see: the list and summaries add `adminProductVisibilityPort.productPredicate(scope, { productId:
+'"pr"."product_id"' })` to their query, a detail or a write on a review of an invisible product
+answers `404 PRODUCT_REVIEW_NOT_FOUND`, and `bulk-moderate` fails such ids with that code. Absent →
+unrestricted, as the port's JSDoc prescribes.
+
 | Method | Path | Permission | Command |
 | --- | --- | --- | --- |
 | GET | `/api/v1/admin/product-reviews` | `product_reviews:read` | — |
@@ -28,6 +35,11 @@ Query (`productReviewAdminListQuerySchema`): `status` (`pending` default | `appr
 `ilike`, ≥ 2 chars), `sort` (`oldest` default for pending, `newest`, `rating_asc`, `rating_desc`,
 `reports_desc`), `page`, `pageSize` (≤ 100).
 
+**Pending queue (review S7, FR-020).** With `status = pending`, `rating` and the `rating_*` sorts are
+refused `400 VALIDATION_FAILED` (the pending queue is worked oldest first, never by rating). The
+response carries `oldestPendingAt: string | null` (the oldest pending review in the admin's reach,
+whatever the page) so the queue can show its age.
+
 Row (`productReviewAdminRowSchema`): every field of the public shape plus `productId`, `productName`
 (effective at the review's channel, `catalogProductAvailabilityPort.effectiveTexts`; null if the
 product is gone), `productSku`, `salesChannelId`, `status`, `rejectionReason`, `internalNote`,
@@ -49,7 +61,9 @@ per reason — reporters are not shown to operators in v1).
 - `bulk-moderate` body `{ action: 'approve' | 'reject', ids: uuid[1..200], reason? (required for
   reject), internalNote? (required with other) }` → `{ succeeded: uuid[], failed: Array<{ id, code }> }`.
   Each id is its own Command and transaction (FR-022); an out-of-reach id fails as
-  `PRODUCT_REVIEW_NOT_FOUND`. Ids only: there is no filter-addressed variant.
+  `PRODUCT_REVIEW_NOT_FOUND`. Ids only: there is no filter-addressed variant. The admin disables bulk
+  reject while a rating filter is active (admin-surfaces.md); the API cannot know the screen's
+  filter, so this is a UI rule with its own component test (review S7).
 - `content` PUT (redaction, FR-027) body `{ expectedVersion, reason: 'personal_data' | 'offensive' |
   'other', internalNote? (required with other), title?: string | null, body?: string | null,
   displayName?: string | null }` (strict; at least one of the three; **no `rating`**) → row. Status and
@@ -68,4 +82,7 @@ emits its event after commit (contracts/ports-and-events.md).
 ## Summaries — `GET /api/v1/admin/product-reviews/summaries?productId=`
 
 `{ productId, channels: Array<{ salesChannelId, reviewCount, averageRating, distribution,
-verifiedCount, pendingCount }> }` — per writing channel (not per pool), for the product editor tab.
+verifiedCount, pendingCount, rejectedDistribution, oldestPendingAt }> }` — per writing channel (not per
+pool), for the product editor tab. `rejectedDistribution` is the 1–5 rating distribution of the
+product's rejected reviews on that channel (FR-028, review S7), counted from `product_reviews`
+directly (rejected reviews are not in the public summary rows).

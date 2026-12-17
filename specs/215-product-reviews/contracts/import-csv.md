@@ -16,21 +16,31 @@ adapter maps columns and `productReviewImportPort` validates against stored data
 | `created_at` | yes | ISO 8601 date or date-time; not in the future. | `invalid created_at: …` |
 | `language` | yes | A language the row's channel offers (primary-language match). | `language not offered by channel: …` |
 | `channel` | yes | A sales channel **code**. | `unknown channel: …` |
-| `status` | no | `approved` (default) \| `pending` \| `rejected`. Rejected rows get reason `other`. | `invalid status: …` |
-| `verified_at_source` | no | `true` \| `false` (default `false`). The operator attests that the previous shop verified the purchase; `true` → *Verified purchase (previous shop)*, otherwise *Imported, not verified* (FR-092). Never matched against this shop's orders. | `invalid verified_at_source: …` |
-| `source` | no | ≤ 64, `[a-z0-9_-]`; required when `external_id` is set. | `source required with external_id` |
-| `external_id` | no | ≤ 128. With `source`, makes the row idempotent. | — (duplicates are skipped and counted) |
+| `status` | no | `approved` (default) \| `pending` \| `rejected`. Rejected rows get reason `other` and the system internal note *"Rejected in the source system; imported."* (FR-021, review N6). | `invalid status: …` |
+| `verified_at_source` | no | `true` \| `false` (default `false`). The operator attests that the previous shop verified the purchase and holds the evidence (FR-095); `true` → *Verified purchase (previous shop)*, otherwise *Imported, not verified* (FR-092). Never matched against this shop's orders. Refused on a row without `source` and `external_id` (review S10). | `invalid verified_at_source: …`; `verified_at_source requires source and external_id` |
+| `source` | **yes** | ≤ 64, `[a-z0-9_-]` (review S11). | `source required` |
+| `external_id` | **yes** | ≤ 128. With `source`, makes every row idempotent (SC-006). A row with `source = endora` whose `external_id` is the id of an existing review of this instance is a duplicate too. | `external_id required`; duplicates are skipped and counted |
 | `reply` | no | ≤ 2 000. | `reply too long` |
 | `reply_at` | no | ISO 8601; defaults to `created_at` when `reply` is set. | `invalid reply_at: …` |
 
 Imported reviews: `source = 'import'`, no author account, `external_source`/`external_id` from
 `source`/`external_id`. A product may receive several imported reviews (FR-014's one-per-customer
 rule applies only to authored reviews). Batches of ≤ 500 rows, one `product_review.import` Command
-each; summaries of touched products recomputed at the end of each batch.
+each, whose audit state counts `{ imported, duplicates, verifiedAtSource, notVerified }` (review S10);
+summaries of touched products recomputed at the end of each batch in ascending `product_id` order
+(review N2), then each touched product's storefront tag revalidated (review S6).
+
+**Who may import and export (reviews S8, S9).** The adapter declares
+`refusedToNarrowedProductScopes: true` (spec 202): an administrator whose product visibility is
+narrowed is refused both directions `403`. Export runs under the caller's tenant context: an
+organisation-scoped administrator exports only reviews of the organisations they reach, and no
+authorless (imported or anonymised) row. Import writes authorless rows no organisation scope can own,
+so an organisation-scoped administrator is refused `403 PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY` before a
+row is read. Contract tests cover the three cases (T091a).
 
 Export writes the same header; `source`/`external_id` export the stored provenance (`storefront`
 reviews export `source = endora`, `external_id` = review id), so an export re-imported elsewhere is
-idempotent too. `verified_at_source` exports `true` for a review verified by an order here or at its
+idempotent too, and re-imported into the same instance is a no-op (every row a duplicate). `verified_at_source` exports `true` for a review verified by an order here or at its
 source, `false` otherwise.
 
 ## 2. Magento 2 mapping (for the module documentation)

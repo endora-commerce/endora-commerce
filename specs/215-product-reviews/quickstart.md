@@ -9,7 +9,7 @@ customer and a product available on the default channel.
 1. `/platform/modules`: *Product reviews* is listed **off**. Switch it on; the sidebar shows nothing
    yet (screens arrive in PR B).
 2. `pnpm --filter backend exec tsx scripts/check-entity-tenant-classification.ts --list | grep -i review`
-   lists `ProductReview`, `ProductReviewReport` customer-scoped and
+   lists `ProductReview`, `ProductReviewReport`, `ProductReviewAuthorWrite` customer-scoped and
    `ProductReviewRatingSummary` global.
 3. Insert a review for a customer with SQL (the write API arrives in PR B), then anonymise that
    customer (admin → customer → delete, then the anonymise action): the review's
@@ -34,14 +34,23 @@ customer and a product available on the default channel.
    verified. Create and settle a return of all its units for that order (admin → Returns): within a
    minute the review's verification shows none and the product's verified count drops; its status is
    unchanged.
+7a. Payment (ruling S2): a second customer places an order of the product by bank transfer and
+   leaves it awaiting payment; their review shows no verification. Mark the order paid (admin →
+   order → payment status): within a minute the review is verified. A credit-limit order counts from
+   placement.
+7b. On the *Pending* tab there is no rating filter or sort, and the header shows the oldest pending
+   age; on *All*, filter rating = 1 and select rows: *Reject* is disabled.
 8. Switch the module off: `GET /api/v1/admin/product-reviews` → 503 `MODULE_DISABLED`; sidebar,
    palette and both tabs are gone; switch on: all back.
 
 ## After PR C — storefront
 
 1. Open the product page without JavaScript: summary near the title, *Reviews* section with the
-   verification statement above the list (the built-in text for the channel's policy, in English and,
-   on the Polish page, in Polish), the approved review with its marker, *Sign in to write a review*.
+   verification statement above the list (the built-in text for the weakest policy the visible
+   reviews were collected under, in English and, on the Polish page, in Polish), the approved review
+   with its marker — a storefront review without a qualifying order says *Not verified* —, *Sign in
+   to write a review*. Set the channel to `verified_buyers` while that unverified review is visible:
+   the statement stays the `signed_in` one until it is gone.
    Set `verification_statement` for the channel to `{"pl-PL": "…"}`: the Polish page shows it, the
    English page still shows the default.
 2. View source: one `application/ld+json` with `"@type":"Product"` containing `aggregateRating`
@@ -50,7 +59,7 @@ customer and a product available on the default channel.
 3. Sign in, write a review; account → *My reviews* lists it as awaiting moderation; edit, delete.
 4. Second channel with pool `own`: the product page shows no reviews; set both channels to `shared`:
    it shows them.
-5. Category page: tiles of reviewed products show stars.
+5. Category page: tiles of reviewed products show stars, linking to the product page's `#reviews`.
 6. Switch the module off: product page source has no review markup and no `aggregateRating`.
 
 ## After PR D — import
@@ -59,7 +68,8 @@ customer and a product available on the default channel.
    (in the module's test fixtures) with *Dry run*: the report lists the intentionally bad rows.
 2. Import: reviews appear with their original dates; rows with `verified_at_source = true` show
    *Verified purchase (previous shop)* on the product page, the others *Imported, not verified*;
-   import again: `skippedDuplicates` equals the row count, no new reviews.
+   import again: `skippedDuplicates` equals the row count, no new reviews. A row without `source` or
+   `external_id` is refused.
 
 ## After PR E — review requests with consent
 
@@ -72,4 +82,6 @@ customer and a product available on the default channel.
    catcher shows one e-mail listing the order's products with review links and a withdrawal link.
 5. Follow the withdrawal link and confirm: the consent row has `withdrawn_at` and `email_link`; a new
    completed order produces no e-mail, and checkout shows the unticked box again.
-6. Switch the module off: checkout and the account page show neither the box nor the toggle.
+6. Switch the module off: checkout and the account page show neither the box nor the toggle; every
+   reviews route answers 503 — except the withdrawal link of an earlier e-mail, which still opens its
+   page and withdraws (ruling S4).

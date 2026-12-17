@@ -10,7 +10,10 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
 - `storefront/app/(account)/reviews/layout.tsx` calls `requireModulePresent('product_reviews')`
   (not-found while off), and the account navigation entry in `storefront/app/(account)/layout.tsx`
   is conditioned on the same presence.
-- `storefront/app/reviews/consent/withdraw/page.tsx` (PR E) likewise.
+- **The one exception (ruling S4, research R-29a):** `storefront/app/reviews/consent/withdraw/page.tsx`
+  (PR E) is **not** presence-gated — it renders its confirm button and posts the token whether the
+  module is on or off, because the backend withdrawal route is registered through
+  `ctx.ungatedRoutes(…)`. It fetches nothing else of the module. No other surface is exempt.
 - The checkout's `ReviewRequestConsentField` and the account page's consent toggle (PR E) render only
   under the same presence, and the checkout server action posts a consent only when the field was
   rendered and ticked (§7).
@@ -21,20 +24,25 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
 - Data: `getProductReviewsPage(productId, page)` in `storefront/lib/api/product-reviews.ts`, tagged
   `PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS.product(productId)`; page from `?reviewsPage=` read through
   `storefront/lib/url-typed-values.ts` (positive integer, else 1).
-- Near the title: `RatingSummaryInline` (stars + average + count, an anchor link to `#reviews`), only
-  when `reviewCount > 0`.
+- Near the title: `RatingSummaryInline` (stars + average + count, an anchor link to `#reviews`, where
+  the verification statement is), only when `reviewCount > 0`.
 - Section `<section id="reviews" aria-labelledby="reviews-heading">` placed before the related-products
   hook: heading, `RatingSummary` (average, count, 1–5 distribution bars with text equivalents), the
   the verification statement directly above the list (FR-090: `verificationStatement` when not null,
-  else the built-in default for `policy` in the page language, §6), the list (`<article>`
+  else the built-in default for `statementPolicy` — the weakest policy the visible reviews were
+  collected under, computed by the backend, research R-27 — in the page language, §6), the list (`<article>`
   per review: stars with `aria-label` "Rated 4 out of 5", title as `<h3>`, body as escaped text with
   line breaks, display name or *Anonymous customer*, `<time datetime>`, language label when it differs
-  from the page, the verification marker of FR-092 mapped from `verification` + `imported`, the
+  from the page, exactly one verification marker of FR-092 mapped from `verification` + `imported`
+  (`order` → *Verified purchase*, `source` → *Verified purchase (previous shop)*, `none` + imported →
+  *Imported, not verified*, `none` + not imported → *Not verified*), the
   *Edited by the shop* marker when `editedByShop`, the shop reply), pagination links
   `?reviewsPage=N#reviews` (`rel="prev"/"next"` not used; plain links), and the write area:
   - anonymous → *Sign in to write a review* link to the sign-in page with a return path;
   - signed-in → `ReviewForm` (client component: star radio group as `fieldset` with five labelled
-    radios, title, text with counter, display name prefilled; submits through a server action to
+    radios, title, text with counter, display name prefilled with *Shown publicly as: …* beside it,
+    updated as the field changes and showing the *Anonymous customer* label when empty (FR-011,
+    review N11); submits through a server action to
     `POST /api/v1/product-reviews`; success message differs for `pending` and `approved`); when
     `eligibility.reason` is `already_reviewed`, a link to edit in the account; when
     `purchase_required`, the explanation.
@@ -51,7 +59,6 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
 export function withProductReviewsJsonLd(
   product: Record<string, unknown>,          // catalog's structuredDataJsonLd, '@type': 'Product'
   page: ProductReviewsPage | null,           // null when the module is absent or offered = false
-  labels: { anonymous: string },
 ): Record<string, unknown>;
 ```
 
@@ -82,8 +89,10 @@ export function withProductReviewsJsonLd(
 }
 ```
 
-  `reviewCount` is omitted when `textReviewCount` is 0. `review` lists exactly the reviews rendered
-  on this page (FR-038). Nothing is added to any other JSON-LD object on the page.
+  `reviewCount` is omitted when `textReviewCount` is 0. `review` lists the reviews rendered on this
+  page **that have a display name**; an *Anonymous customer* review counts in `aggregateRating` but is
+  not listed (FR-038, review N10), and `review` is omitted when none is left. The `labels.anonymous`
+  parameter is therefore dropped from the signature. Nothing is added to any other JSON-LD object on the page.
 - `<JsonLd data={withProductReviewsJsonLd(product.structuredDataJsonLd, reviewsPage, …)} />` replaces
   the current render call; the existing `<` escaping stays in `JsonLd`.
 - `seo.ts` is unchanged (research R-12 §4).
@@ -93,15 +102,19 @@ export function withProductReviewsJsonLd(
 - Listing routes (`storefront/app/(catalog)/c/[slug]`, `catalog`, `search`) fetch
   `getProductReviewSummaries(productIds)` once per page (tag `product_reviews:summaries`) when
   present, and pass `{ averageRating, reviewCount }` to `ProductCard` through a new optional `rating`
-  prop; `ProductCard` renders `RatingStars` + count when the prop is set, nothing otherwise.
+  prop; `ProductCard` renders `RatingStars` + count when the prop is set, nothing otherwise. The
+  stars and count are a link to `<product URL>#reviews`, so the verification statement is one click
+  from every star rating shown (FR-037, review S16; tested in T070).
 
 ## 5. Account
 
 - `/account/reviews` (route group `(account)`): own reviews with status, rejection reason label,
   reply; edit (same form) and delete (confirm). PR C.
 - PR E adds the *Review requests* consent toggle on the same page: unticked unless a consent is
-  active; switching on posts `{ source: 'account' }`, switching off sends `DELETE`; the consent text
-  from the state read is shown beside it; shown while `offered || active`.
+  active; switching on posts `{ source: 'account', textHash }` (the hash of the text shown, research
+  R-28), switching off sends `DELETE`; the consent text from the state read is shown beside it; shown
+  while `offered || active`. On `409 PRODUCT_REVIEW_CONSENT_TEXT_CHANGED` the page re-reads the state
+  and shows the new text with a message asking to confirm again.
 
 ## 6. Messages
 
@@ -109,51 +122,78 @@ export function withProductReviewsJsonLd(
 summary texts with `{count}` / `{average}`, distribution labels, verification statements
 (`policy.signed_in`, `policy.verified_buyers`), verified badge, anonymous author, language label,
 form labels, validation messages per error code, report reasons, account page copy, withdrawal page
-copy, the verification markers (`marker.order`, `marker.source`, `marker.imported`, `marker.edited`)
+copy, the verification markers (`marker.order`, `marker.source`, `marker.imported`, `marker.none` —
+*Not verified* / *Niezweryfikowana*, `marker.edited`), the *Shown publicly as* hint
 and the two built-in verification statements. The consent **text** itself is not storefront copy: it
 comes from the backend state read (research R-28), so the stored text is the shown text.
 
-Built-in statements (FR-091, ruling OQ-7), en-US and pl-PL (quoted copy). Each statement is
-**composed** from an opening sentence chosen by the policy, one clause per term of the shared rule
-definition `PRODUCT_REVIEW_VERIFICATION_RULE` (`packages/contracts/src/product-reviews.ts`), and a
-fixed closing:
+Built-in statements (FR-091, rulings OQ-7 and S2), en-US and pl-PL (quoted copy). Each statement is
+**composed** from: an opening chosen by `statementPolicy`; one clause per term of the shared rule
+definition `PRODUCT_REVIEW_VERIFICATION_RULE` (`packages/contracts/src/product-reviews.ts`); the
+*Not verified* and imported-reviews clauses; one moderation clause chosen by the channel's
+`moderation_mode` (which the public read also answers, as `moderationMode`); and a closing whose
+reasons list is built from `PRODUCT_REVIEW_REJECTION_REASONS`, `other` included (review S1):
 
 ```ts
 export const PRODUCT_REVIEW_VERIFICATION_RULE = {
-  /** Terms that remove the badge — FR-012 (c)–(e). */
-  excludes: ['cancelled', 'refunded_in_full', 'returned_in_full'],
-  /** Terms that keep it — ruling OQ-7. */
-  keeps: ['complaint_money_goods_kept', 'partial_return'],
+  /** Terms that remove or withhold the badge — FR-012 (b)–(e), ruling S2. */
+  excludes: ['awaiting_payment', 'payment_failed', 'cancelled', 'refunded_in_full', 'returned_in_full'],
+  /** Terms that keep or grant it — rulings OQ-7, S2; FR-012 (a). */
+  keeps: ['deferred_payment', 'organisation_order', 'complaint_money_goods_kept', 'partial_return'],
 } as const;
-// storefront clause keys: statement.rule.excludes.<term>, statement.rule.keeps.<term>
+export const PRODUCT_REVIEW_REJECTION_REASONS =
+  ['spam', 'offensive', 'off_topic', 'personal_data', 'not_a_product_review', 'other'] as const;
+// storefront clause keys: statement.rule.excludes.<term>, statement.rule.keeps.<term>,
+// statement.moderation.<mode>, statement.reason.<code>
 ```
 
 The verification service's tests take one case per term from the same constant (each `excludes` term
-must remove the badge, each `keeps` term must keep it), and a storefront test asserts that both
-built-in statements, in both languages, render exactly one clause per term — so the published
-description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a). Composed texts:
+must remove or withhold the badge, each `keeps` term must keep or grant it), and a storefront test
+asserts that both built-in statements, in both languages, render exactly one clause per rule term,
+exactly the moderation clause of the given mode, and one reason label per code — so the published
+description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a). Composed texts
+(shown with `moderation_mode = manual`):
 
 - `statement.signed_in` — en: "Reviews are written by customers signed in to their account in this
   shop. A review marked 'Verified purchase' comes from a customer whose order of this product in our
-  shop we have confirmed. An order does not count if it was cancelled, refunded in full, or if the
+  shop we have confirmed. An order counts once it is paid, or from placement when it was placed on
+  deferred payment terms (trade credit settled by a later invoice); an order awaiting payment or whose payment failed
+  does not count. An order placed by the customer's company counts when the customer's role lets them
+  see the company's orders. An order does not count if it was cancelled, refunded in full, or if the
   product was returned in full. A complaint settled with money while the customer kept the product,
-  or a partial return, does not remove the mark. Reviews marked 'Imported' come from our previous
-  shop; 'Verified purchase (previous shop)' means that shop confirmed the purchase. We publish
-  positive and negative reviews alike and reject a review only for a listed reason (spam, offensive
-  content, off-topic, personal data, not about the product), never because of its rating." — pl:
+  or a partial return, does not remove the mark. Reviews marked 'Not verified' come from customers
+  for whom we found no such order. Reviews marked 'Imported' come from our previous shop; 'Verified
+  purchase (previous shop)' means that shop confirmed the purchase. Every review is read by our staff
+  before it is published. We publish positive and negative reviews alike and reject a review only for
+  a listed reason (spam, offensive content, off-topic, personal data, not about the product, or
+  another reason we record), never because of its rating." — pl:
   "Opinie wystawiają klienci zalogowani na swoje konto w naszym sklepie. Opinia oznaczona
   „Zweryfikowany zakup” pochodzi od klienta, którego zamówienie tego produktu w naszym sklepie
-  potwierdziliśmy. Zamówienie nie jest brane pod uwagę, jeśli zostało anulowane, w całości zwrócono za
-  nie pieniądze albo produkt zwrócono w całości. Reklamacja rozpatrzona zwrotem pieniędzy, gdy klient
-  zatrzymał produkt, ani częściowy zwrot nie odbierają oznaczenia. Opinie oznaczone „Zaimportowana”
-  pochodzą z naszego poprzedniego sklepu; „Zweryfikowany zakup (poprzedni sklep)” oznacza, że zakup
-  potwierdził tamten sklep. Publikujemy opinie pozytywne i negatywne i odrzucamy opinię wyłącznie z
-  podanego powodu (spam, treści obraźliwe, nie na temat, dane osobowe, nie dotyczy produktu), nigdy z
-  powodu wystawionej oceny."
+  potwierdziliśmy. Zamówienie jest brane pod uwagę po opłaceniu albo od złożenia, jeśli złożono je z
+  odroczonym terminem płatności (kredyt kupiecki rozliczany późniejszą fakturą); zamówienie oczekujące na
+  płatność albo z nieudaną płatnością nie jest brane pod uwagę. Zamówienie złożone przez firmę klienta
+  jest brane pod uwagę, gdy rola klienta pozwala mu widzieć zamówienia firmy. Zamówienie nie jest
+  brane pod uwagę, jeśli zostało anulowane, w całości zwrócono za nie pieniądze albo produkt zwrócono
+  w całości. Reklamacja rozpatrzona zwrotem pieniędzy, gdy klient zatrzymał produkt, ani częściowy
+  zwrot nie odbierają oznaczenia. Opinie oznaczone „Niezweryfikowana” pochodzą od klientów, dla których
+  nie znaleźliśmy takiego zamówienia. Opinie oznaczone „Zaimportowana” pochodzą z naszego poprzedniego
+  sklepu; „Zweryfikowany zakup (poprzedni sklep)” oznacza, że zakup potwierdził tamten sklep. Każdą
+  opinię przed publikacją czyta nasz zespół. Publikujemy opinie pozytywne i negatywne i odrzucamy
+  opinię wyłącznie z podanego powodu (spam, treści obraźliwe, nie na temat, dane osobowe, nie dotyczy
+  produktu albo inny powód, który odnotowujemy), nigdy z powodu wystawionej oceny."
 - `statement.verified_buyers` — the same, with the first two sentences replaced — en: "Only customers
   who bought this product in our shop can review it: we check every review against our orders." — pl:
   "Opinię może wystawić wyłącznie klient, który kupił ten produkt w naszym sklepie: każdą opinię
-  sprawdzamy w naszych zamówieniach." The rule clauses and the closing follow unchanged.
+  sprawdzamy w naszych zamówieniach." The rule, marker, moderation and closing clauses follow
+  unchanged (the *Not verified* clause stays: a page can be read before its summaries are recomputed).
+- Moderation clauses (`statement.moderation.<mode>`), in place of "Every review is read…" —
+  `manual`: en "Every review is read by our staff before it is published." / pl "Każdą opinię przed
+  publikacją czyta nasz zespół."; `auto_approve_verified`: en "Reviews marked 'Verified purchase' are
+  published at once; other reviews are read by our staff first." / pl "Opinie oznaczone „Zweryfikowany
+  zakup” publikujemy od razu; pozostałe najpierw czyta nasz zespół."; `auto_approve_all`: en "Reviews
+  are published at once, except those our filters hold, and our staff check them afterwards." / pl
+  "Opinie publikujemy od razu, z wyjątkiem zatrzymanych przez nasze filtry, a nasz zespół sprawdza je
+  po publikacji." (FR-017's hold rules apply under both automatic modes.)
 
 ## 7. Checkout consent field (PR E; research R-29, ruling OQ-8; generic mechanism #2681)
 
@@ -164,7 +204,9 @@ description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a).
   `fieldset`, with the backend's consent text as its label; not pre-ticked, not required, not grouped
   with the terms acceptance or a newsletter box.
 - The checkout server action, **after** `placeOrder` succeeds and only when the box was ticked, calls
-  `POST /api/v1/me/product-reviews/request-consent` with `{ source: 'checkout', orderId }`; a failure is
+  `POST /api/v1/me/product-reviews/request-consent` with `{ source: 'checkout', orderId, textHash }` —
+  `textHash` from the state read that rendered the label, carried in a hidden field (research R-28); a
+  failure, a `409 PRODUCT_REVIEW_CONSENT_TEXT_CHANGED` included, is
   logged (ids and the error code only, never the consent text) and swallowed — the confirmation is
   shown either way, no consent row exists, no review request will be sent, and the account toggle
   still offers consent (FR-066).

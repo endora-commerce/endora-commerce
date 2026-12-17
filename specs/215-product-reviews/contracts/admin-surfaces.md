@@ -8,7 +8,16 @@ Rules: `specs/conventions/module-admin-surfaces.md`, `module-activation.md`, `mo
   `i18n: { bundlesDir: 'i18n' }`, `docs: { dir: 'docs' }`.
 - `activation: { settingCode: 'product_reviews.enabled', default: false }` (OQ-5).
 - `dependencies`: research R-2. `nonBindingDependencies`: `admin_notifications` /
-  `adminNotificationRecordPort` and `returns` / `returnRefundReadPort` (both `degrades-without`).
+  `adminNotificationRecordPort`, `returns` / `returnRefundReadPort` and `product_visibility_rules` /
+  `adminProductVisibilityPort` (all `degrades-without`; the last narrows every admin read and write
+  to the products a restricted administrator may see, admin-api.md, review S8).
+- **Presence-gate exception (ruling S4):** none in the manifest — there is no manifest field for it.
+  The module's single exception, the anonymous consent-withdrawal route, is declared in
+  `src/backend/index.ts` through `ctx.ungatedRoutes('<reason>', …)` with its reason in source
+  (research R-29a).
+- Docs: the module page is `docs/product-reviews/index.md` (a module with sub-pages gets a directory
+  and an `index.md`, `module-documentation.md` item 1; review N1), sub-page
+  `docs/product-reviews/import.md`.
 - `permissions`:
 
   | Code | Label (en) | `requires` |
@@ -55,6 +64,12 @@ Rules: `specs/conventions/module-admin-surfaces.md`, `module-activation.md`, `mo
 - Write controls render only when `hasPermission('product_reviews:moderate')`.
 - Reject dialog: reason select (required; no rating-based option), internal note (required when the
   reason is *Other*). Bulk reject acts on the selected rows only; there is no "select all matching".
+- **Against rating-driven rejection (review S7, FR-020):** the *Pending* tab offers no rating filter
+  and no rating sort (the list's rating controls are hidden on that tab and the API refuses them);
+  on the other tabs, while a rating filter is active, the bulk *Reject* action is disabled with the
+  hint *"Bulk reject is not available while filtering by rating."*; the *Pending* tab's header shows
+  the age of the oldest pending review (`oldestPendingAt`); the product tab's summary table shows the
+  rejected-rating distribution next to the approved one (FR-028).
 - Drawer action *Edit text* (redaction): title, text and display name fields prefilled, a reason
   select (*Personal data*, *Offensive*, *Other* + note), no rating field, and a confirmation stating that
   the original will not be kept anywhere. The drawer shows the verification basis, the verifying
@@ -72,7 +87,9 @@ Key families: `adminRoles.permission.product_reviews:{read,moderate,import}`,
 `reportReason.*`, `redactionReason.*`, `verification.*`, `source.*`, `list.*`, `detail.*`, `bulk.*`,
 `reply.*`, `redact.*`, `confirmDelete.*`, `requestConsent.text` (the consent text the backend stores
 and serves, research R-28),
-`notifications.pending.{title,body}`, `errors.<CODE>` for every declared code. Text budget:
+`notifications.pending.{title,body}` (body carries `{oldestPendingAge}`, review S12), `errors.<CODE>`
+for every declared code, `import.rejectedInSourceNote` is **not** a bundle key (the system note is a
+stored English constant, research R-13). Text budget:
 `check:text-budget`.
 
 ## 4. Admin notification (FR-025)
@@ -81,8 +98,9 @@ and serves, research R-28),
 subjectType: 'product_review', subjectId, title: 'New product review awaiting moderation', body:
 '<product name> — <channel name>', linkPath: '/product-reviews', titleMessage: { scope:
 'product_reviews', key: 'notifications.pending.title' }, bodyMessage: { scope: 'product_reviews', key:
-'notifications.pending.body', params: { product, channel } } })` — after commit, only when
-`notify_pending` is on and `effectiveState.isPresent('admin_notifications')`; never the review text.
+'notifications.pending.body', params: { product, channel, oldestPendingAge } } })` — after commit,
+only when `notify_pending` is on and `effectiveState.isPresent('admin_notifications')`, and **at most
+once per review per day** (`pending_notified_at`, review S12); never the review text.
 
 ## 5. Import centre
 

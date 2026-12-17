@@ -38,4 +38,7 @@
   (OQ-2 and OQ-3 as owner rulings). Revision 3: OQ-7 and OQ-8 ruled on the owner's behalf (owner
   informed, no override); *Open* is empty and no task carries an `[OQ-n]` tag. The Omnibus requirement is US9 and
   FR-090 – FR-095, with SC-009 – SC-011; consent is FR-060 – FR-067 and SC-012.
+- Revision 4 (PR #2677 review): S2 and S4 ruled as option A on the owner's behalf (owner informed,
+  no override) and recorded in the spec's rulings section; B1, S1, S3, S5 – S16 and N1 – N11 fixed;
+  new FR-028 and FR-072. *Open* is still empty.
 - SC-004 (Rich Results test) is verified manually against a staging URL; SC-003 is automated.
