@@ -86,7 +86,7 @@ ruling**; it changed how the design carries them (index below).
 **Decision**: `seo` (backend) generates every entity URL of every channel. The storefront's
 `/sitemap.xml` and its child-file addresses are thin Route Handlers that proxy the backend's stored
 files byte for byte. The storefront **names** its own fixed pages — its hand-written
-`SITEMAP_STATIC_ROUTES` (its route table: `/`, `/catalog`, `/search`, `/kontakt`) — and the backend
+`SITEMAP_STATIC_ROUTES` (its route table: `/`, `/catalog`, `/kontakt` — **not `/search`**, R-22) — and the backend
 **filters and renders** them as `sitemap-pages.xml` through the same central pipeline as every other
 type (review S3; R-6, R-15). `storefront/app/sitemap.ts` is deleted; its two route arrays move to
 `storefront/lib/seo/sitemap-routes.ts`.
@@ -518,7 +518,8 @@ out. Held by T019a with a fixture source that does nothing about redirects.
    collision is an owner defect, listed twice for at most 6 hours and logged by the next pass.
 6. **Rendering** — alternates written only over the entries that survived 2 – 5, so an alternate
    never points at an omitted address; a `loc` over 2 048 characters is dropped with every alternate
-   pointing at it, and logged (review N2).
+   pointing at it, and logged (review N2); a path carrying `?` or `#` is dropped the same way and
+   logged — every listed address is a bare path (R-22, FR-018).
 
 **Rationale**: owners decide reachability; seo decides crawler policy, which it already owns
 (robots, `llms.txt`). The redirect filter stays one step of the pipeline as 213's plan asks ("keep the
@@ -812,7 +813,7 @@ name, and a name that changes every build resets every per-file report); compari
 ## R-16 — Checks
 
 **Decision**: no new `check-*` script. `check:storefront-indexability` is pointed at
-`storefront/lib/seo/sitemap-routes.ts`; `SITEMAP_STATIC_ROUTES` loses `/blog`, and
+`storefront/lib/seo/sitemap-routes.ts`; `SITEMAP_STATIC_ROUTES` loses `/blog` and `/search` (R-22), and
 `SITEMAP_DYNAMIC_ROUTES` gains `/blog/[[...slug]]` (the blog source now lists the blog index under the
 operator's prefix). Its test and, if the tree's file count moved it out of band, its read size follow
 `specs/conventions/check-estate.md`. New public routes are added to
@@ -970,4 +971,38 @@ failure is cleared by the next successful build or refresh.
 `SEO/i18n/en.json` and `pl.json`; the card's error state names the fix (UX laws,
 `.claude/skills/ux-laws/SKILL.md`), and `endora-commerce-designer` reviews the card's states before the
 admin PR merges (task T063a).
+
+## R-22 — Search pages are never listed (owner ruling OQ-13)
+
+**Ruling** (`spec.md` § *Owner rulings*, OQ-13, 2026-12-17; from the scope of
+`specs/218-filter-landing-pages/` ruling OQ-2 and its PR-9, which makes internal search results
+`noindex, follow` whenever a query is present): the sitemap never lists a search page, with or without
+a query.
+
+**Decision**:
+- `SITEMAP_STATIC_ROUTES` becomes `/`, `/catalog`, `/kontakt`. No source lists a search address:
+  `/search` is a storefront route, no module contributes it, and the reserved top-level segments keep
+  a CMS page from taking it.
+- **No listed address carries a query or a fragment** — a pipeline rule (R-6 step 6), not a per-source
+  promise: an entry whose path contains `?` or `#` is dropped with its alternates and logged. The
+  pages route already refuses such a `path` (`^/[a-z0-9][a-z0-9/-]{0,254}$`, `storefront-sitemap-api.md`
+  §2a). So `/catalog?q=…` can never be listed: the catalogue appears only at `/catalog`, its canonical
+  (the catalogue page canonicalises every query state to the bare path —
+  `storefront/app/(catalog)/catalog/page.tsx`), and the same holds for every listing state 218 marks
+  `noindex`.
+- **The search page agrees with the sitemap.** `check:storefront-indexability` holds the sitemap's
+  route lists and the pages' indexability equal in both directions, with no ledger (`check-inventory.md`
+  row): an indexable `/search` that the sitemap omits would be a finding. So PR-4 makes
+  `storefront/app/(catalog)/search/page.tsx` declare `robots: { index: false, follow: true }` in every
+  state — bare and with a query — with **no canonical and no language alternates** (218's rule: never
+  a `noindex` beside a canonical). With a query this is exactly what 218 PR-9's policy answers; without
+  one it is the ruling's "no indexable content". Whichever of 217 PR-4 and 218 PR-9 lands second keeps
+  both tests green; neither edits the other's files.
+- `llms.txt` lists its pages from `SITEMAP_STATIC_ROUTES` (`storefront/lib/seo/llms-txt-base.ts`), whose
+  test holds `LLMS_TXT_PAGE_TITLES` equal to that list, so the `'/search': 'Search'` title goes with it.
+
+**Alternatives rejected**: listing the bare `/search` and relying on the page directive for queries (a
+sitemap entry for a page with nothing to index); omitting `/search` while the page stays indexable
+(an indexability-check finding, and a contradiction between sitemap and page); filtering query
+addresses per source (a source that forgets lists them — the R-6 argument).
 

@@ -41,7 +41,7 @@ export interface SitemapSourceChannel {
  */
 export interface SitemapEntry {
   readonly languageCode: string;
-  /** Storefront path including the language prefix, e.g. `/en/p/drill-x`. */
+  /** Storefront path including the language prefix, e.g. `/en/p/drill-x`. Bare: no `?`, no `#` (FR-018). */
   readonly path: string;
   /** For spec 213's matcher: the path without the language prefix. */
   readonly logicalPath: string;
@@ -208,7 +208,8 @@ implements any of steps 2 – 6, and none can opt out: the build has no per-type
    the next pass logs a collision (N4).
 6. **Rendering** — alternates written only over the entries that survived 2 – 5, so an alternate
    never points at an omitted address; a `loc` over 2 048 characters is dropped with every alternate
-   pointing at it, and logged (N2).
+   pointing at it, and logged (N2); so is a path carrying `?` or `#` — every listed address is bare
+   (FR-018, ruling OQ-13; `research.md` R-22). `SitemapEntry.path` is documented accordingly.
 
 ## 3. New event `blog.content_changed.v1` (owner: `blog`)
 

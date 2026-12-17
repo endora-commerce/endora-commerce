@@ -118,6 +118,10 @@ the reason is removed.
     public redirect rule over one of its live addresses, **When** the sitemap is generated, **Then**
     that address is not listed — the redirect filter applies to every content type, not only to the
     ones that existed when this feature shipped (FR-028).
+11. **Given** any channel, **When** every file of its sitemap is read, **Then** search pages are never
+    listed, with or without a query — not `/search`, not `/search?q=…`, in no language — and no listed
+    address carries a query string, so the catalogue appears only as `/catalog`, never as
+    `/catalog?q=…` *(ruling OQ-13; FR-018)*.
 
 ---
 
@@ -341,7 +345,7 @@ answering "not found" loses the merchant's Search Console history.
   the storefront's sitemap address and the backend's sitemap address lead to; the storefront MUST
   NOT enumerate products, categories, content pages or blog content itself.
 - **FR-002**: The storefront MUST contribute only the **list** of its own fixed pages (home,
-  catalogue, search, contact); the platform filters them like every other type (FR-028) and serves
+  catalogue, contact — never the search page, FR-018); the platform filters them like every other type (FR-028) and serves
   them as one "storefront pages" file of the index; the platform's files list every entity page.
 - **FR-003**: The content files reachable from the storefront's and the backend's sitemap addresses
   for one channel MUST list identical URL sets.
@@ -363,6 +367,12 @@ answering "not found" loses the merchant's Search Console history.
 - **FR-016**: URL entries MUST NOT carry change-frequency or priority values *(ruling OQ-5)*.
 - **FR-017**: No address longer than 2 048 characters MAY be listed, as an entry or as an alternate;
   such an address is omitted and logged.
+- **FR-018**: Search pages MUST never be listed, with or without a query: neither the bare search
+  page (an empty search has no indexable content) nor any search result address *(ruling OQ-13)*. No
+  listed address or alternate MAY carry a query string or a fragment — a listing page such as the
+  catalogue is listed at its bare address only, never with a search query, filter, sort or page
+  parameter; an entry that carries one is omitted and logged. The search page itself is not presented
+  to crawlers as indexable either, so the sitemap and the page agree.
 
 **What qualifies**
 
@@ -688,6 +698,12 @@ for the owner (`research.md` R-21 records how each is carried).
   the served sitemap, and the failure is logged at error level (FR-048, FR-066). *Alternative
   considered*: drop the type and publish without it.
 - **OQ-7 restated** — see OQ-7 above: no sitemap advertised is carried as `404` plus no `Sitemap:` line.
+- **OQ-13 — Search pages in the sitemap?** (from the scope of `specs/218-filter-landing-pages/` ruling
+  OQ-2, whose `seo` listing-robots policy — shipped in 218's PR-9 — makes internal search results
+  `noindex, follow` whenever a query is present). **Ruling: never listed, with or without a query** —
+  an empty search page has no indexable content (FR-018). The fixed pages the storefront names lose
+  `/search`. *Alternative considered*: list the bare `/search` and rely on the page directive for
+  queries — a sitemap entry for a page with nothing to index.
 
 **Added with the rulings** (same date, same authority):
 

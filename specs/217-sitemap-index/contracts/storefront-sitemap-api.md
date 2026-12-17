@@ -91,7 +91,8 @@ The storefront's fixed pages, filtered and rendered by the central pipeline like
 list of storefront routes (`research.md` R-1). Each `path` must match `^/[a-z0-9][a-z0-9/-]{0,254}$` or
 be `/`; at most 32; otherwise `400`. Answers a `<urlset>`: each path once per channel language under
 its prefix, `x-default` at the unprefixed path (as `pageAlternates`), no `lastmod`, after steps 2 – 6
-(a public 213 rule over `/kontakt` omits it). **Every path filtered out ⇒ `404`** (re-review nit).
+(a public 213 rule over `/kontakt` omits it). The reference storefront sends `/`, `/catalog` and
+`/kontakt` — never `/search` (ruling OQ-13, FR-018); a `path` with a query cannot pass the pattern. **Every path filtered out ⇒ `404`** (re-review nit).
 `none` ⇒ `404`; `seo` off ⇒ `503 MODULE_DISABLED`.
 `Cache-Control: public, no-cache`, `ETag` = SHA-256 of the body, `304` on `If-None-Match`. Rendered per
 request (four paths × the channel's languages; one `redirectSources` call), never stored.
