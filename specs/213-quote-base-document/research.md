@@ -594,3 +594,12 @@ T050's (block C).
   `lockUnchangedRow` (`for update`, status and version) and the basket seed (`for share`, status). Both now call
   `readRowUnderLock(em, id, 'update' | 'share')` in `transition-lock.ts`; its doc comment says not to hold it across a
   call outside the database.
+- **Unit cases that repeated what Postgres proves, removed.** From `share-command.test.ts`: the lock call order and
+  SQL shape (`supersede-races.test.ts`, mutations MB and MF), *keep open* / a closed base / an Order naming A
+  (`supersede-on-share.test.ts`), the accepted A's confirmation (`supersede-on-share.test.ts`), and the choice flipped
+  to *close* (`supersede-races.test.ts`, mutation MC). Kept: the warning when A is of another Organization and the
+  choice flipped to *keep open*, which no `[PG]` case proves, and the new 404-before-any-lock case. From
+  `quote-request-status-name.test.ts` the *Superseded* name case (the first case walks every status in both languages;
+  `document/quote-request-document-type.test.ts` prints *Zastąpione*). From `superseded-guard.test.ts` the `it.each`
+  of passing statuses (every other status passes through the guard in the transition tests of `superseded-refusals`'
+  controls and the share and accept suites).

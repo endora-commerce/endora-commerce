@@ -33,8 +33,6 @@ function rig(
     base?: { status: string; organizationId?: string } | null;
     /** The choice as the share's first, plain read saw it, when it differs from the locked row's. */
     choiceAtStart?: 'close' | 'keep_open' | null;
-    orderExists?: boolean;
-    confirmedBaseQuoteStatus?: string;
   } = {},
 ) {
   const quote =
@@ -122,7 +120,7 @@ function rig(
       }),
     },
     now: () => NOW,
-    orderQuoteSource: { lockForSupersession: vi.fn(async () => ({ orderExists: options.orderExists ?? false })) },
+    orderQuoteSource: { lockForSupersession: vi.fn(async () => ({ orderExists: false })) },
     log: { warn: vi.fn() },
   };
   const command = makeShareQuoteRequestCommand(
@@ -130,7 +128,6 @@ function rig(
       quoteRequestId: QUOTE,
       expectedVersion: options.expectedVersion ?? null,
       roleLabel: 'Sales representative',
-      ...(options.confirmedBaseQuoteStatus ? { confirmedBaseQuoteStatus: options.confirmedBaseQuoteStatus as never } : {}),
     },
     deps as never,
   );
@@ -240,57 +237,12 @@ describe('quote_request.share (contracts/admin-api.md §1)', () => {
     const derived = (base: { status: string; organizationId?: string }, extra: Record<string, unknown> = {}) =>
       rig({ quote: { baseQuoteRequestId: BASE, baseQuoteOnShare: 'close' } as never, base, ...extra });
 
-    it('takes orders’ lock on A on this transaction, then both rows for update, then closes A as a child Command', async () => {
-      const { command, ctx, em, deps, children, statements } = derived({ status: 'Created from admin' });
-      const outcome = await command.run(ctx);
-      expect(deps.orderQuoteSource.lockForSupersession).toHaveBeenCalledWith({ quoteRequestId: BASE, tx: em });
-      const lockAt = deps.orderQuoteSource.lockForSupersession.mock.invocationCallOrder[0]!;
-      const rowsAt = em.execute.mock.invocationCallOrder[statements.findIndex((sql) => /for update/.test(sql))]!;
-      expect(lockAt).toBeLessThan(rowsAt);
-      expect(statements.find((sql) => /for update/.test(sql))).toMatch(/order by "id" for update/);
-      expect(children).toEqual([{ action: 'quote_request.supersede', objectId: BASE }]);
-      // Neither Command declares revert records: nothing offers an undo (FR-057).
-      expect(Object.keys(outcome)).not.toContain('revert');
-    });
-
-    it('keep open, or a base already closed, or an Order naming A: no closure', async () => {
-      const kept = rig({ quote: { baseQuoteRequestId: BASE, baseQuoteOnShare: 'keep_open' } as never, base: { status: 'Pending' } });
-      await kept.command.run(kept.ctx);
-      expect(kept.deps.orderQuoteSource.lockForSupersession).not.toHaveBeenCalled();
-      expect(kept.children).toEqual([]);
-      for (const status of ['Canceled', 'Expired', 'Completed', 'Superseded']) {
-        const closed = derived({ status });
-        await closed.command.run(closed.ctx);
-        expect(closed.children, status).toEqual([]);
-      }
-      const ordered = derived({ status: 'Approved' }, { orderExists: true });
-      await ordered.command.run(ordered.ctx);
-      expect(ordered.children).toEqual([]);
-    });
-
-    it('an accepted A needs the confirmation to have shown it accepted', async () => {
-      const refused = derived({ status: 'Approved' }, { confirmedBaseQuoteStatus: 'Pending' });
-      expect(await refusal(refused.command.run(refused.ctx))).toMatchObject({ statusCode: 409, code: 'RFQ_BASE_QUOTE_ACCEPTED', details: { status: 'Approved' } });
-      expect(refused.em.flush).not.toHaveBeenCalled();
-      const confirmed = derived({ status: 'Approved' }, { confirmedBaseQuoteStatus: 'Approved' });
-      await confirmed.command.run(confirmed.ctx);
-      expect(confirmed.children).toHaveLength(1);
-    });
-
     it('A of another Organization: B is shared with its link only, a warning names both, and no status of A refuses it', async () => {
       const { command, ctx, children, deps, quote } = derived({ status: 'Approved', organizationId: OTHER_ORG });
       await command.run(ctx);
       expect(quote!.sharedWithCustomer).toBe(true);
       expect(children).toEqual([]);
       expect(deps.log.warn).toHaveBeenCalledWith(expect.objectContaining({ quoteRequestId: QUOTE, baseQuoteRequestId: BASE }), expect.any(String));
-    });
-
-    it('a choice that became close after the first read is refused VERSION_CONFLICT, and nothing is written', async () => {
-      const { command, ctx, em, deps, children } = derived({ status: 'Pending' }, { choiceAtStart: 'keep_open' });
-      expect(await refusal(command.run(ctx))).toMatchObject({ statusCode: 409, code: 'VERSION_CONFLICT' });
-      expect(deps.orderQuoteSource.lockForSupersession).not.toHaveBeenCalled();
-      expect(em.flush).not.toHaveBeenCalled();
-      expect(children).toEqual([]);
     });
 
     it('a caller who may not see B is answered 404 before any lock: neither the orders lock nor a row lock', async () => {

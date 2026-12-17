@@ -13,10 +13,6 @@ describe('assertNotSuperseded', () => {
       expect.objectContaining({ statusCode: 409, code: 'RFQ_SUPERSEDED', message: 'This quote was replaced by a newer one.' }),
     );
   });
-
-  it.each(['Pending', 'Created from admin', 'Approved', 'Canceled', 'Expired', 'Completed'] as const)('lets %s through', (status) => {
-    expect(() => assertNotSuperseded({ status })).not.toThrow();
-  });
 });
 
 describe('lockUnchangedRow({ refuseSuperseded })', () => {
