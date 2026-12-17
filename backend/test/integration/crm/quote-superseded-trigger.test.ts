@@ -45,7 +45,7 @@ describe('crm quote-led mode — a superseded base quote moves its opportunity',
       `select "outcome", "target_status_code" from "crm_quote_trigger_outcomes" where "opportunity_id" = ? and "trigger_code" = 'superseded'`,
       [opportunityId],
     );
-  const valueOf = async (opportunityId: string) => {
+  const opportunityValue = async (opportunityId: string) => {
     const res = await h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities/${opportunityId}`, cookies: CRM_ADMIN });
     expect(res.statusCode, res.body).toBe(200);
     return Number((res.json() as { data: { value: string } }).data.value);
@@ -232,9 +232,9 @@ describe('crm quote-led mode — a superseded base quote moves its opportunity',
     const a = await createA();
     const b = await deriveB(a);
     const oppA = (await opportunityOf(a))!;
-    await settle(async () => expect(await valueOf(oppA)).toBe(20));
+    await settle(async () => expect(await opportunityValue(oppA)).toBe(20));
     await shareClosing(a, b);
-    await settle(async () => expect(await valueOf(oppA)).toBe(0));
+    await settle(async () => expect(await opportunityValue(oppA)).toBe(0));
 
     const selected = await setCrmCountingStatuses(h, { order: ['new'], quoteRequest: ['Created from admin', 'Superseded'] });
     expect(selected.statusCode, selected.body).toBe(202);
@@ -243,7 +243,7 @@ describe('crm quote-led mode — a superseded base quote moves its opportunity',
     const oppA2 = (await opportunityOf(a2))!;
     await shareClosing(a2, b2);
     await settle(async () => expect((await opportunity(oppA2)).status_code).toBe('superseded'));
-    expect(await valueOf(oppA2)).toBe(20);
+    expect(await opportunityValue(oppA2)).toBe(20);
   });
 
   it('mode off: the closure still happens, nothing moves in CRM', async () => {
