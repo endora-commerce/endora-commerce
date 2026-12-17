@@ -76,8 +76,10 @@ customer and a product available on the default channel.
 1. `check-entity-tenant-classification --list | grep -i communication` lists
    `CustomerCommunicationConsent` customer-scoped.
 2. Signed in, open *Account → Communication consents*: an empty list (no module registers a purpose
-   yet); `POST /api/v1/communication-consents/withdraw` with a random token answers `204` and writes
-   nothing.
+   yet); `POST /api/v1/communication-consents/withdraw` with a random token answers
+   `422 COMMUNICATION_CONSENT_LINK_INVALID` and writes nothing.
+3. After the first boot, the Settings screen shows `customer_accounts.consent_link_key` as set
+   (value hidden); restarting does not change it.
 
 ## After PR E — review requests with consent
 
@@ -88,7 +90,7 @@ customer and a product available on the default channel.
    with source `checkout`, provenance the order id, the language, the text shown and its hash. Account → *My reviews* shows the toggle on.
 4. Move that order to *completed*; within 15 minutes (or trigger the scheduler in dev) the dev mail
    catcher shows one e-mail listing the order's products with review links and a withdrawal link.
-5. Follow the withdrawal link (the register's `/consent/withdraw` page) and confirm: the consent row has `withdrawn_at` and `email_link`; a new
+5. Follow the withdrawal link: the address bar shows `/consent/withdraw` with no token; confirm: the consent row has `withdrawn_at` and `email_link`; a new
    completed order produces no e-mail, and checkout shows the unticked box again.
 6. Grant the consent again, then switch the module off: checkout and the account page show neither
    the box nor the toggle; every reviews route answers 503, with no exception. The withdrawal link of

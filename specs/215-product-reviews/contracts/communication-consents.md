@@ -113,6 +113,10 @@ export interface CommunicationConsentPort {
    * the consent it was issued for: once that consent is withdrawn, an old (or forwarded) link no
    * longer touches a later re-grant, which has a new id.
    */
+  //
+  // Fails closed (re-review K1): while the link key is unset or invalid it throws
+  // `COMMUNICATION_CONSENT_LINK_UNAVAILABLE` (503) — never generates a key, never signs with a
+  // provisional one. A sender treats that as transient: the e-mail is not sent this pass.
   withdrawalToken(customerAccountId: string, purposeCode: string): Promise<{ token: string } | null>;
 }
 ```
@@ -126,12 +130,13 @@ resolving this port adds no new edge and no cycle; `customer_accounts` learns no
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/me/communication-consents` | signed-in customer | `{ consents: Array<{ purposeCode, label: string \| null, grantedAt, source, text }>, offered: boolean }` — the caller's **active** consents, the stored text as granted; `label` from the purpose's message only while its contributor is present, else `null` (F1); `offered` is true when at least one registered purpose's contributor is present |
 | `DELETE` | `/api/v1/me/communication-consents/:purposeCode` | signed-in customer | `204`; withdraws with source `account`; nothing active → `204`, nothing written |
-| `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (43 chars, base64url) → `204` whether or not the token verified (no oracle); a verified token withdraws **the consent whose id it carries**, if that consent is still active, with source `email_link`; a token for an already withdrawn consent writes nothing |
+| `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (43 chars, base64url). The MAC is verified **first**, with `crypto.timingSafeEqual`, before any database read. A token whose MAC verifies → `204`, whatever the row's state: withdrawn now, already withdrawn, the row gone, or the account anonymised — the last three write nothing. A token whose MAC fails (mangled, forged, or signed with a key since rotated), a malformed body, or a link key that is unset → `422 COMMUNICATION_CONSENT_LINK_INVALID`, so the page never shows a false confirmation and points the customer to `/account/communication-consents` (re-review K2). A failed MAC reveals nothing usable: the id inside a token is an opaque UUID and the MAC is 128-bit with a domain tag. |
 
 Granting has no route of the register's own: a purpose's module grants through the port from its own
 route, where it checks what only it can check (for reviews: the channel offers requests, the `orderId`
 is the caller's). Error codes `COMMUNICATION_CONSENT_TEXT_CHANGED` and
-`COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` are `customer_accounts`' (manifest `errorCodes`, both
+`COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE`, `COMMUNICATION_CONSENT_LINK_INVALID` and
+`COMMUNICATION_CONSENT_LINK_UNAVAILABLE` are `customer_accounts`' (manifest `errorCodes`, both
 bundles).
 
 ## 4. Storage (`customer_accounts`' own migration, scaffolded with `migration:new -- --module customer_accounts`)
@@ -161,11 +166,35 @@ the withdrawal columns; a renewed consent is a new row.
 
 **No token table** (re-review N-d1, N-d2). Withdrawal tokens are derived from the consent id with an
 HMAC key held in a `customer_accounts` setting of the **`secret`** value type,
-`customer_accounts.consent_link_key` (platform scope, not shown in the admin's value field), generated
-on first use by the register through the Command Bus under a named system scope when unset. A token
-stays valid while its consent exists and is active; rotating the key invalidates earlier links, which
-the documentation states (the account list still withdraws). Verification is a constant-time compare
-of the recomputed MAC.
+`customer_accounts.consent_link_key` (platform scope; the `secret` type stores it AES-256-GCM, reads
+return `null` + `isSet`, and its audit records `[redacted]`). A token stays valid while its consent
+exists; rotating the key invalidates every link already sent. Verification recomputes the MAC and
+compares with `crypto.timingSafeEqual` before any lookup.
+
+**How the key is written (re-review K1).**
+
+- **When:** a **boot-time ensure** in `customer_accounts` — a working `ctx.onBoot` hook (no presence
+  probe; the module is non-deactivatable) — never on first use and never inside the anonymous route.
+  Not the install hook: its context is `{ em, redis, log, module }` and cannot reach the settings
+  service (module-composition item 9), and an instance upgraded with the module already installed
+  would never run it.
+- **The write:** `settingsAdminService.setValueForAllChannels('customer_accounts.consent_link_key',
+  <32 random bytes, base64url>, null, <system actor context>)` — `expectedVersion: null` makes it an
+  insert-if-absent: of two concurrent boots (the `start` and `worker` processes) exactly one write
+  succeeds and the other gets the 409 the port answers on a version mismatch, which the ensure treats as
+  "already set" and re-reads. No process ever signs with a key it generated but did not store.
+- **The edge:** `customer_accounts` declares `settings` in `dependencies` (it resolves
+  `settingsAdminService`; `settings` is non-deactivatable, and `settings` does not depend on
+  `customer_accounts`, so there is no cycle).
+- **Validation:** a `settingWriteValidatorRegistry` validator, registered from a contribution boot hook,
+  refuses a value that does not decode to at least 32 bytes — so an operator's rotation cannot store a
+  weak key.
+- **Fail closed:** while the key is unset or unreadable, `withdrawalToken` throws
+  `COMMUNICATION_CONSENT_LINK_UNAVAILABLE` (no e-mail is sent that pass) and the token route answers
+  `422 COMMUNICATION_CONSENT_LINK_INVALID`. Withdrawal through the account list is unaffected.
+- **Rotation:** only an administrator holding the settings permission for `customer_accounts`' settings
+  can replace the key, through the Settings screen; every withdrawal link already sent stops working
+  and answers *link invalid* with the pointer to the account list. The documentation says so.
 
 ## 5. Commands and audit
 
@@ -186,14 +215,26 @@ precedent). Otherwise rows are kept as the proof of consent and of its withdrawa
 
 ## 7. Storefront (application code; always rendered — the owner cannot be off)
 
-- `storefront/app/consent/withdraw/page.tsx` — reads the token from the URL, one *Withdraw consent*
-  button posting it through a server action (no withdrawal on page load, so a mail scanner cannot
-  withdraw), confirmation copy in en-US and pl-PL, no token echoed. Not conditioned on any module. The
-  response carries `Referrer-Policy: no-referrer` (set for the route in `storefront/middleware.ts` or
-  the page's headers). The token travels as the query parameter `token`, which the platform's request
-  log already masks (`LOG_MASKED_PARAMETERS`, `packages/platform/src/http/log-redaction.ts`), and the
-  backend route takes it in the body, never in the URL; the storefront's own request logging is
-  checked to mask it the same way (re-review N-d3).
+- **The e-mail link is a route handler, not a page** (re-review K3). The root layout mounts Google
+  Analytics / GTM (`storefront/app/layout.tsx`), and gtag's `page_location` is the full URL, so a token
+  in the URL of a rendered page would leave for a third party once the shopper accepted analytics.
+  Therefore the link is `/consent/withdraw/link?token=…`, served by
+  `storefront/app/consent/withdraw/link/route.ts` (`GET`): a route handler renders no layout and so no
+  tag. It checks only the token's shape, stores it in a cookie `consent_withdraw_token` (`HttpOnly`,
+  `Secure`, `SameSite=Strict`, `Path=/consent/withdraw`, `Max-Age=900`) and answers `303` to the clean
+  `/consent/withdraw`, with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. The query
+  parameter `token` is masked in the platform's request log (`LOG_MASKED_PARAMETERS`,
+  `packages/platform/src/http/log-redaction.ts`) and is checked to be masked in the storefront's own
+  request logging (re-review N-d3).
+- `storefront/app/consent/withdraw/page.tsx` — the clean URL, so analytics sees no token. One
+  *Withdraw consent* button posting through a server action (no withdrawal on page load, so a mail
+  scanner cannot withdraw). The page does not need the cookie to render (the cookie is `Strict` and is
+  not sent on the redirect that started in a mail client); the server action — a same-site `POST` — reads
+  it, posts the token to `POST /api/v1/communication-consents/withdraw` in the body, deletes the cookie,
+  and shows the confirmation on `204`, or on `422 COMMUNICATION_CONSENT_LINK_INVALID` or a missing
+  cookie the *link invalid or expired* message with a link to `/account/communication-consents`
+  (re-review K2). Copy in en-US and pl-PL; no token echoed; `Referrer-Policy: no-referrer`. Not
+  conditioned on any module.
 - `storefront/app/(account)/communication-consents/page.tsx` and an account-navigation entry — the
   caller's active consents with their stored text and a *Withdraw* button each (`DELETE`). Not
   conditioned on any module: a consent whose purpose's module is off is still listed and withdrawable.

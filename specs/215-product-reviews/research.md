@@ -579,7 +579,9 @@ settings, **an active consent granted before now** (else `skipped/no_consent`), 
 and not yet reviewed by the customer, send through `templateEmailPort.trySend`
 (`code: 'product_reviews.review_request'`, the customer's preferred language, the order's channel,
 `messageId` = the request id for idempotency), mark `sent` / `skipped`. Every e-mail carries a
-withdrawal link to the **register's** storefront page `/consent/withdraw?token=…`, the token issued
+withdrawal link to the **register's** `/consent/withdraw/link?token=…` (a route handler that moves the
+token into a cookie and 303s to the clean `/consent/withdraw`, so no token reaches analytics), the
+token issued
 for the customer's active consent by `communicationConsentPort.withdrawalToken` (derived from the
 consent id with an HMAC key, bound to that consent, nothing stored); the page shows one confirm button that posts the token to the register's
 `POST /api/v1/communication-consents/withdraw` (a button rather than a withdrawal on page load, so a
@@ -1090,6 +1092,12 @@ as the anchor anyway — Principle I asks for ownership by domain, and the domai
 - **Senders ask the register.** Reviews' scheduler and sweep call `activeAmong(...)` (batch) and
   `withdrawalToken(...)` per e-mail — the same token for every e-mail about one consent, bound to that
   consent's id (re-review N-d1, N-d2). The request row holds no token any more.
+- **The link key** (re-review K1–K3): written once by a boot-time ensure through
+  `settingsAdminService.setValueForAllChannels(…, expectedVersion: null, …)` — an insert-if-absent, so
+  concurrent boots cannot produce two keys — with `settings` declared as a dependency, a ≥ 32-byte
+  validator, and fail-closed behaviour while unset; a failed MAC answers
+  `422 COMMUNICATION_CONSENT_LINK_INVALID` instead of a false confirmation; the token never appears in
+  the URL of a rendered page. Contract §3, §4, §7.
 - **Never read an absent contributor** (re-review F1). The registration is a contribution the host must
   filter at every read, or it is the fail-open "captured cross-module registration" of
   module-composition item 4a: `state` and `grant` refuse `COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE`
