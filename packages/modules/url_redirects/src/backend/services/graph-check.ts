@@ -12,6 +12,7 @@ import {
   type RedirectDecision,
   type RedirectRuleDescriptor,
 } from '@endora-commerce/contracts';
+import { hopLanguages, underLanguage, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
 
 /** A rule as the graph check reads it — the stored columns that matter (data-model §1). */
 export interface GraphRule {
@@ -38,8 +39,11 @@ export interface GraphRule {
   readonly createdAt: Date;
 }
 
-/** A channel, with the storefront hosts that belong to it (IDNA ASCII). */
-export interface GraphChannel {
+/**
+ * A channel, with the storefront hosts that belong to it (IDNA ASCII) and its URL languages
+ * (`channelUrlLanguages` / `channelUrlLanguageAliases`, ruling Q1).
+ */
+export interface GraphChannel extends HopChannelLanguages {
   readonly id: string;
   readonly defaultLanguage: string;
   readonly hosts: readonly string[];
@@ -128,7 +132,9 @@ type Status = 301 | 302 | 307 | 308 | 410;
  * cycle is a chain, with the final target flattening would write (every hop permanent ⇒ the
  * upstream status, else 302). A path target no rule answers is classified, so a product or blog
  * former key is a chain through its owner. A pattern target with captures is tried with a sentinel
- * segment, and a hit is only a warning. Entity and 410 rules start no edge.
+ * segment and walked like any other target (ruling Q2): a walk back to the rule itself is a loop,
+ * because it loops for every value no more specific rule intercepts; any other hit is only a
+ * warning. Entity and 410 rules start no edge.
  *
  * Only what a save can change is walked (review: cost): each changed rule, and the stored rules
  * whose target a changed rule's source answers — every loop or chain through a changed rule
@@ -140,8 +146,12 @@ type Status = 301 | 302 | 307 | 308 | 410;
  *
  * Each channel is matched with its own `url_redirects.case_sensitive` (ruling Q4).
  *
- * Simplification, stated so the compile (which owns step 6) can be held to more: a language rule's
- * target is matched as its logical path with no language prefix.
+ * Every hop is parsed for its language as the storefront parses the request ({@link hopLanguages},
+ * ruling Q1), on the channel the hop lands on; a language rule's first location is its target under
+ * its language's prefix (FR-003), every later one the matcher's location as it is. Where the
+ * storefront would choose a language by cookie or Accept-Language the walk branches, each branch
+ * with its own visited set: a loop on any branch is a loop, and branches that disagree are a chain
+ * nothing can flatten (`flattened: null`).
  */
 export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphReport> {
   const drafts = new Map(input.changed.map((rule) => [rule.id, rule]));
@@ -199,11 +209,13 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
         const target = staticTarget(candidate);
         if (target === null || highestCaptureReference(target) > 0) continue;
         for (const from of contextsOf(candidate)) {
-          const step = locate(target, from, channelByHost);
+          const first = firstLocation(candidate, target, from);
+          const step = first === null ? null : locate(first, from, channelByHost);
           if (step === null || step.channel.id !== context.id) continue;
-          if (matchRedirect(own, request(step.path, step.search, candidate.languageCode)) !== null) {
-            starts.set(`${candidate.id}@${from.id}`, { rule: candidate, context: from });
-          }
+          const reaches = hopLanguages(step.path, step.channel).some(
+            (language) => matchRedirect(own, { rawPath: step.path, search: step.search, language }) !== null,
+          );
+          if (reaches) starts.set(`${candidate.id}@${from.id}`, { rule: candidate, context: from });
         }
       }
     }
@@ -213,95 +225,155 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   const chains = new Map<string, GraphChain>();
   const warnings: GraphReport['warnings'] = [];
 
+  const addLoop = (cycle: readonly string[]) => {
+    const rotated = rotateToChanged(cycle, changed);
+    const key = canonicalCycle(rotated);
+    if (!loops.has(key)) loops.set(key, rotated);
+  };
+
   for (const { rule, context } of starts.values()) {
-    const start = staticTarget(rule);
-    if (start === null) continue;
-    if (highestCaptureReference(start) > 0) {
+    const target = staticTarget(rule);
+    if (target === null) continue;
+    if (highestCaptureReference(target) > 0) {
       if (!changed.has(rule.id)) continue;
-      const probe = start.replace(/\$[1-9]/g, CAPTURE_SENTINEL);
-      const step = locate(probe, context, channelByHost);
-      const map = step === null ? null : (await channelRules(step.channel.id)).map;
-      if (step !== null && map !== null && matchRedirect(map, request(step.path, step.search, rule.languageCode)) !== null) {
+      const probe = firstLocation(rule, target.replace(/\$[1-9]/g, CAPTURE_SENTINEL), context);
+      if (probe === null) continue;
+      const walks = await follow(rule, probe, context);
+      const selfLoops = walks.filter((walk) => walk.cycle !== null && walk.cycle.includes(rule.id));
+      for (const walk of selfLoops) addLoop(walk.cycle ?? []);
+      if (selfLoops.length === 0 && walks.some((walk) => walk.hops.length > 1)) {
         if (!warnings.some((w) => w.ruleId === rule.id)) warnings.push({ ruleId: rule.id, code: 'PATTERN_TARGET_MAY_CHAIN' });
       }
       continue;
     }
-    const walk = await follow(rule, start, context);
-    if (!walk.hops.some((hop) => changed.has(hop.id))) continue;
-    if (walk.cycle !== null) {
-      const cycle = rotateToChanged(walk.cycle, changed);
-      const key = canonicalCycle(cycle);
-      if (!loops.has(key)) loops.set(key, cycle);
+    const first = firstLocation(rule, target, context);
+    if (first === null) continue;
+    const every = await follow(rule, first, context);
+    const walks = every.filter((walk) => walk.hops.some((hop) => changed.has(hop.id)));
+    if (walks.length === 0) continue;
+    const looping = walks.filter((walk) => walk.cycle !== null);
+    if (looping.length > 0) {
+      for (const walk of looping) addLoop(walk.cycle ?? []);
       continue;
     }
     const chainKey = `${rule.id}@${context.id}`;
     const version = rule.version === undefined ? {} : { version: rule.version };
-    if (walk.hops.length > 1) {
-      // A keep-the-rest prefix: only prefix hops answer every address it sends (review item 4).
-      let carry = rule.matchType === 'prefix' && rule.keepRemainder;
-      let counted = 0;
-      for (const hop of walk.hops.slice(1)) {
-        if (carry && hop.matchType !== 'prefix') break;
-        counted++;
-        carry = carry && hop.keepRemainder;
-      }
-      const counting = walk.hops.slice(0, counted + 1);
-      if (counted === 0 || !counting.some((hop) => changed.has(hop.id))) continue;
+    // Every branch counts towards agreement, the ones that never reach a changed rule included.
+    const found = every.map((walk) => chainOf(rule, walk, context));
+    const reported = found.find((chain) => chain !== null && chain.counting.some((hop) => changed.has(hop.id)));
+    if (reported !== undefined && reported !== null) {
+      const flattened = found.every((chain) => chain !== null && sameChain(chain, reported)) ? reported.flattened : null;
       chains.set(chainKey, {
         ruleId: rule.id,
         ...version,
-        via: counting.slice(1).map((hop) => hop.id),
+        via: reported.counting.slice(1).map((hop) => hop.id),
         channelId: context.id,
         formerKey: false,
-        flattened: flatten(rule, walk, counted, carry, context),
+        flattened,
       });
       continue;
     }
+    if (found.some((chain) => chain !== null)) continue;
     // No rule answers the target: is it a former key an owner keeps?
-    if (input.classify !== undefined && walk.end.kind === 'location' && walk.end.channel.id === context.id && walk.end.absolute === false) {
-      const normalized = normalizeRequestPath(walk.end.path, { caseSensitive: context.caseSensitive });
-      if (normalized === null) continue;
-      const logicalPath = joinSegments(normalized.folded);
-      const languageCode = rule.languageCode ?? context.defaultLanguage;
-      const classes = await input.classify(context.id, [{ languageCode, logicalPath }]);
-      if (classes.get(addressClassKey(languageCode, logicalPath)) === 'former') {
-        chains.set(chainKey, { ruleId: rule.id, ...version, via: [], channelId: context.id, formerKey: true, flattened: null });
-      }
+    if (input.classify === undefined) continue;
+    const items: { languageCode: string; logicalPath: string }[] = [];
+    for (const walk of walks) {
+      const end = walk.end;
+      if (walk.hops.length !== 1 || end.kind !== 'location' || end.channel.id !== context.id || end.absolute || end.language === null) continue;
+      const normalized = normalizeRequestPath(end.language.logicalPath, { caseSensitive: context.caseSensitive });
+      if (normalized !== null) items.push({ languageCode: end.language.code, logicalPath: joinSegments(normalized.folded) });
+    }
+    if (items.length === 0) continue;
+    const classes = await input.classify(context.id, items);
+    if (items.some((item) => classes.get(addressClassKey(item.languageCode, item.logicalPath)) === 'former')) {
+      chains.set(chainKey, { ruleId: rule.id, ...version, via: [], channelId: context.id, formerKey: true, flattened: null });
     }
   }
   return { loops: [...loops.values()], chains: [...chains.values()], warnings };
 
-  async function follow(start: GraphRule, target: string, context: GraphChannel): Promise<Walk> {
-    const hops: GraphRule[] = [start];
-    const steps: Array<{ location: string; channel: GraphChannel }> = [{ location: target, channel: context }];
+  /** Where a rule's target is first requested on `context`: under its language's prefix for a language rule. */
+  function firstLocation(rule: GraphRule, target: string, context: GraphChannel): string | null {
+    return rule.languageCode === null ? target : underLanguage(target, rule.languageCode, context);
+  }
+
+  /**
+   * Every walk from `start` sending to `target`: one per language branch the hops parse into.
+   * Branches whose decision is the same are walked once.
+   */
+  async function follow(start: GraphRule, target: string, context: GraphChannel): Promise<Walk[]> {
+    const walks: Walk[] = [];
     const seen = new Map<string, number>([[`${start.id}@${context.id}`, 0]]);
-    let location = target;
-    let channel = context;
-    for (let i = 0; i < MAX_HOPS; i++) {
+    await go([start], [{ location: target, channel: context }], seen, target, context);
+    return walks;
+
+    async function go(
+      hops: readonly GraphRule[],
+      steps: ReadonlyArray<{ location: string; channel: GraphChannel }>,
+      visited: ReadonlyMap<string, number>,
+      location: string,
+      channel: GraphChannel,
+    ): Promise<void> {
+      if (hops.length > MAX_HOPS) {
+        walks.push({ hops: [...hops], steps, cycle: hops.map((hop) => hop.id), end: { kind: 'gone' } });
+        return;
+      }
       const step = locate(location, channel, channelByHost);
-      if (step === null) return { hops, steps, cycle: null, end: { kind: 'external', location } };
+      if (step === null) {
+        walks.push({ hops: [...hops], steps, cycle: null, end: { kind: 'external', location } });
+        return;
+      }
       const rules = await channelRules(step.channel.id);
-      const decision: RedirectDecision | null = matchRedirect(rules.map, request(step.path, step.search, start.languageCode));
-      if (decision === null) {
-        const end = { kind: 'location' as const, path: `${step.path}${step.search}`, channel: step.channel, absolute: step.channel.id !== context.id };
-        return { hops, steps, cycle: null, end };
+      const taken = new Set<string>();
+      for (const language of hopLanguages(step.path, step.channel)) {
+        const decision: RedirectDecision | null = matchRedirect(rules.map, { rawPath: step.path, search: step.search, language });
+        if (decision === null) {
+          const absolute = step.channel.id !== context.id;
+          walks.push({ hops: [...hops], steps, cycle: null, end: { kind: 'location', path: `${step.path}${step.search}`, channel: step.channel, absolute, language } });
+          continue;
+        }
+        const branchKey = decision.kind === 'redirect' ? `${decision.ruleId} ${decision.location}` : `${decision.ruleId} ${decision.kind}`;
+        if (taken.has(branchKey)) continue;
+        taken.add(branchKey);
+        const hit = rules.byId.get(decision.ruleId);
+        if (hit === undefined) {
+          walks.push({ hops: [...hops], steps, cycle: null, end: { kind: 'location', path: step.path, channel: step.channel, absolute: false, language } });
+          continue;
+        }
+        const key = `${hit.id}@${step.channel.id}`;
+        const at = visited.get(key);
+        if (at !== undefined) {
+          walks.push({ hops: [...hops], steps, cycle: hops.slice(at).map((hop) => hop.id), end: { kind: 'gone' } });
+          continue;
+        }
+        const next = [...hops, hit];
+        if (decision.kind === 'gone') {
+          walks.push({ hops: next, steps, cycle: null, end: { kind: 'gone' } });
+          continue;
+        }
+        if (decision.kind === 'entity') {
+          walks.push({ hops: next, steps, cycle: null, end: { kind: 'entity', entityType: decision.entityType, entityId: decision.entityId } });
+          continue;
+        }
+        const branchVisited = new Map(visited);
+        branchVisited.set(key, hops.length);
+        await go(next, [...steps, { location: decision.location, channel: step.channel }], branchVisited, decision.location, step.channel);
       }
-      const hit = rules.byId.get(decision.ruleId);
-      if (hit === undefined) return { hops, steps, cycle: null, end: { kind: 'location', path: step.path, channel: step.channel, absolute: false } };
-      const key = `${hit.id}@${step.channel.id}`;
-      const at = seen.get(key);
-      if (at !== undefined) return { hops, steps, cycle: hops.slice(at).map((hop) => hop.id), end: { kind: 'gone' } };
-      seen.set(key, hops.length);
-      hops.push(hit);
-      if (decision.kind === 'gone') return { hops, steps, cycle: null, end: { kind: 'gone' } };
-      if (decision.kind === 'entity') {
-        return { hops, steps, cycle: null, end: { kind: 'entity', entityType: decision.entityType, entityId: decision.entityId } };
-      }
-      location = decision.location;
-      channel = step.channel;
-      steps.push({ location, channel });
     }
-    return { hops, steps, cycle: hops.map((hop) => hop.id), end: { kind: 'gone' } };
+  }
+
+  /** The chain a walk makes, counted as far as the keep-the-rest rule allows; `null` when none. */
+  function chainOf(rule: GraphRule, walk: Walk, context: GraphChannel): { counting: readonly GraphRule[]; flattened: GraphChain['flattened'] } | null {
+    if (walk.hops.length <= 1) return null;
+    // A keep-the-rest prefix: only prefix hops answer every address it sends (review item 4).
+    let carry = rule.matchType === 'prefix' && rule.keepRemainder;
+    let counted = 0;
+    for (const hop of walk.hops.slice(1)) {
+      if (carry && hop.matchType !== 'prefix') break;
+      counted++;
+      carry = carry && hop.keepRemainder;
+    }
+    if (counted === 0) return null;
+    return { counting: walk.hops.slice(0, counted + 1), flattened: flatten(rule, walk, counted, carry, context) };
   }
 
   /**
@@ -326,6 +398,17 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   }
 }
 
+function sameChain(
+  a: { counting: readonly GraphRule[]; flattened: GraphChain['flattened'] },
+  b: { counting: readonly GraphRule[]; flattened: GraphChain['flattened'] },
+): boolean {
+  return (
+    a.counting.length === b.counting.length &&
+    a.counting.every((hop, i) => hop.id === b.counting[i]?.id) &&
+    JSON.stringify(a.flattened) === JSON.stringify(b.flattened)
+  );
+}
+
 function pathOrUrl(path: string, channel: GraphChannel, context: GraphChannel, carry: boolean, statusCode: Status): GraphChain['flattened'] {
   if (channel.id === context.id) return { target: { kind: 'path', path, keepRemainder: carry }, statusCode };
   const host = channel.hosts[0];
@@ -333,13 +416,20 @@ function pathOrUrl(path: string, channel: GraphChannel, context: GraphChannel, c
 }
 
 type WalkEnd =
-  | { readonly kind: 'location'; readonly path: string; readonly channel: GraphChannel; readonly absolute: boolean }
+  | {
+      readonly kind: 'location';
+      readonly path: string;
+      readonly channel: GraphChannel;
+      readonly absolute: boolean;
+      /** The language the address was matched with; `null` for a file or a language-neutral path. */
+      readonly language: HopLanguage | null;
+    }
   | { readonly kind: 'external'; readonly location: string }
   | { readonly kind: 'gone' }
   | { readonly kind: 'entity'; readonly entityType: string; readonly entityId: string };
 
 interface Walk {
-  readonly hops: GraphRule[];
+  readonly hops: readonly GraphRule[];
   /** `steps[i]`: the location `hops[i]` sends to, and the channel it is a request on. */
   readonly steps: ReadonlyArray<{ readonly location: string; readonly channel: GraphChannel }>;
   readonly cycle: string[] | null;
@@ -377,14 +467,6 @@ function locate(
   if (hash >= 0) rest = rest.slice(0, hash);
   const q = rest.indexOf('?');
   return { channel, path: q < 0 ? rest : rest.slice(0, q), search: q < 0 ? '' : rest.slice(q) };
-}
-
-function request(path: string, search: string, languageCode: string | null) {
-  return {
-    rawPath: path,
-    search,
-    language: languageCode === null ? null : { code: languageCode, logicalPath: path, prefix: '' },
-  };
 }
 
 /** A rule as the matcher reads it on a channel: its source folded unless the channel is case-sensitive. */

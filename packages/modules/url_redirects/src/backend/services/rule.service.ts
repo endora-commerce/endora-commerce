@@ -3,6 +3,8 @@ import type { EntityManager, FilterQuery } from '@mikro-orm/postgresql';
 import {
   addressClassKey,
   buildRedirectMap,
+  channelUrlLanguageAliases,
+  channelUrlLanguages,
   joinSegments,
   matchRedirect,
   normalizeRequestPath,
@@ -31,6 +33,7 @@ import {
 } from '../commands/rule.commands.js';
 import { UrlRedirectNotFoundPath } from '../entities/url-redirect-not-found-path.entity.js';
 import type { UrlAddressSourceRegistry } from './address-source-registry.js';
+import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
 import { checkRuleGraph, type GraphChannel, type GraphReport, type GraphRule, type GraphRuleStore } from './graph-check.js';
 import { refusalError, throwFirstRefusal } from './issues.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel } from './rule-validator.js';
@@ -106,17 +109,24 @@ function draftOf(rule: NormalizedRule, id: string, createdAt: Date, version?: nu
   };
 }
 
+/** A channel's URL languages and split aliases (`url-shape.md` §2), for the language parse of ruling Q1. */
+function languagesOf(channel: { languages: readonly string[]; defaultLanguage: string; prefixDefaultLanguage: boolean }): HopChannelLanguages {
+  const facts = { languages: channel.languages, defaultLanguage: channel.defaultLanguage, prefixDefaultLanguage: channel.prefixDefaultLanguage };
+  return { urlLanguages: channelUrlLanguages(facts), aliases: channelUrlLanguageAliases(facts) };
+}
+
 /** The transaction-scoped lock every rule write takes before its re-check (review nit). */
 const RULES_LOCK_KEY = 'url_redirects:rules';
 
-/** Loops, and chains unless they are flattened; a former-key chain is never flattened. */
+/** Loops, and chains unless they are flattened; a former-key chain, or one with no flattened target, never is. */
 function graphRefusals(report: GraphReport, flatten: boolean, ownId: string | null): UrlRedirectIssue[] {
   const name = (id: string) => (id === ownId ? null : id);
   const out: UrlRedirectIssue[] = [];
   for (const loop of report.loops) out.push({ code: 'URL_REDIRECT_LOOP', details: { ruleIds: loop.map(name) } });
   for (const chain of report.chains) {
     if (chain.formerKey) out.push({ code: 'URL_REDIRECT_CHAIN', details: { formerKey: true, chain: [name(chain.ruleId)] } });
-    else if (!flatten) out.push({ code: 'URL_REDIRECT_CHAIN', details: { chain: [chain.ruleId, ...chain.via].map(name) } });
+    // A chain whose language branches disagree has no one target to flatten to (ruling Q1).
+    else if (!flatten || chain.flattened === null) out.push({ code: 'URL_REDIRECT_CHAIN', details: { chain: [chain.ruleId, ...chain.via].map(name) } });
   }
   return out;
 }
@@ -336,10 +346,12 @@ export class RuleService {
                 : { kind: 'none' as const },
       })),
     );
-    const language = channel.prefixDefaultLanguage ? null : { code: channel.defaultLanguage, logicalPath: path, prefix: '' };
+    // Parsed as the graph check parses a hop (ruling Q1); where the storefront would choose by cookie
+    // or Accept-Language, its own fallback is the answer.
+    const language = hopLanguages(path, languagesOf(channel))[0] ?? null;
     const decision = matchRedirect(map, { rawPath: path, search, language });
     const matched = decision === null ? null : (rows.find((row) => row.id === decision.ruleId) ?? null);
-    const live = await this.isLive(channel, path, caseSensitive);
+    const live = await this.isLive(channel, language, caseSensitive);
     return {
       rule: matched === null ? null : ((await this.respond([matched], viewer))[0] ?? null),
       decision:
@@ -432,6 +444,7 @@ export class RuleService {
       defaultLanguage: c.defaultLanguage,
       hosts: [...channelByHost.entries()].filter(([, channelId]) => channelId === c.id).map(([host]) => host),
       caseSensitive: sensitivity.get(c.id) === true,
+      ...languagesOf(c),
     }));
     const store: GraphRuleStore = {
       inForce: async (channelId) =>
@@ -467,14 +480,15 @@ export class RuleService {
     }
   }
 
-  private async isLive(channel: RuleValidatorChannel, rawPath: string, caseSensitive: boolean): Promise<boolean> {
-    if (channel.prefixDefaultLanguage) return false;
-    const normalized = normalizeRequestPath(rawPath, { caseSensitive });
+  /** Whether the address, in the language it parses to, is a live page; a file or neutral path never is. */
+  private async isLive(channel: RuleValidatorChannel, language: HopLanguage | null, caseSensitive: boolean): Promise<boolean> {
+    if (language === null) return false;
+    const normalized = normalizeRequestPath(language.logicalPath, { caseSensitive });
     if (normalized === null) return false;
     const logicalPath = joinSegments(normalized.folded);
-    const key = addressClassKey(channel.defaultLanguage, logicalPath);
+    const key = addressClassKey(language.code, logicalPath);
     for (const entry of this.deps.registry.list()) {
-      const classes = await entry.source.classifyPaths(channel.id, [{ languageCode: channel.defaultLanguage, logicalPath }]);
+      const classes = await entry.source.classifyPaths(channel.id, [{ languageCode: language.code, logicalPath }]);
       if (classes.get(key) === 'live') return true;
     }
     return false;
