@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -60,6 +60,9 @@ export function BaseQuotePanel(props: {
   const { quote } = props;
   const [saving, setSaving] = useState<BaseQuoteOnShare | null>(null);
   const [saved, setSaved] = useState(false);
+  /** A change made while another one saves: sent once that one has answered, on its version. */
+  const queued = useRef<BaseQuoteOnShare | null>(null);
+  const [shown, setShown] = useState<BaseQuoteOnShare | null>(null);
   if (!hasBaseQuoteChain(quote)) return null;
 
   const base = quote.baseQuote ?? null;
@@ -67,22 +70,45 @@ export function BaseQuotePanel(props: {
   const choice = quote.baseQuoteOnShare ?? null;
   const editable = base !== null && choice !== null && quote.sharedWithCustomer === false && quote.status === 'Created from admin';
 
-  const save = async (next: BaseQuoteOnShare): Promise<void> => {
-    if (saving !== null || next === choice) return;
+  const save = async (next: BaseQuoteOnShare, version: number, stored: BaseQuoteOnShare | null): Promise<void> => {
+    if (next === stored) {
+      setShown(null);
+      return;
+    }
     setSaving(next);
+    setShown(next);
     setSaved(false);
+    let answered: { version: number; stored: BaseQuoteOnShare | null } | null = null;
     try {
-      await apiClient.put(`/api/v1/admin/quote-requests/${quote.id}/base-quote-choice`, { onShare: next }, {
-        headers: { 'If-Match': `"${quote.version}"` },
-      });
+      const reply = await apiClient.put<{ data?: { version?: number; baseQuoteOnShare?: BaseQuoteOnShare | null } }>(
+        `/api/v1/admin/quote-requests/${quote.id}/base-quote-choice`,
+        { onShare: next },
+        { headers: { 'If-Match': `"${version}"` } },
+      );
+      answered = { version: reply?.data?.version ?? version + 1, stored: reply?.data?.baseQuoteOnShare ?? next };
       await props.onSaved();
       setSaved(true);
     } catch (error) {
+      queued.current = null;
+      setShown(null);
       const envelope = error instanceof ApiError ? error.envelope.error : null;
       await props.onRefused(envelope?.message ?? core('rfq.detail.error.load'), envelope !== null && REREAD_ON.has(envelope.code));
     } finally {
       setSaving(null);
     }
+    const after = queued.current;
+    queued.current = null;
+    if (answered !== null && after !== null) await save(after, answered.version, answered.stored);
+    else if (answered !== null) setShown(null);
+  };
+  const change = (next: BaseQuoteOnShare): void => {
+    if (saving !== null) {
+      // One save at a time; the latest change made meanwhile follows it.
+      queued.current = next;
+      setShown(next);
+      return;
+    }
+    void save(next, quote.version, choice);
   };
 
   const relatedLink = (related: RelatedQuote): ReactNode => (
@@ -124,8 +150,8 @@ export function BaseQuotePanel(props: {
       {editable ? (
         <BaseQuoteChoice
           baseNumber={base.businessId}
-          value={saving ?? choice}
-          onChange={(next): void => void save(next)}
+          value={shown ?? choice}
+          onChange={change}
           busy={saving !== null}
           disabled={props.disabled ?? false}
         />

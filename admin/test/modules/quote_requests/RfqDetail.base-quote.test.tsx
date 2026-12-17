@@ -264,10 +264,32 @@ describe('RfqDetail — the base quote panel (T041, T042)', () => {
     await userEvent.click(keepRadio());
     expect(putSpy).toHaveBeenCalledWith(CHOICE, { onShare: 'keep_open' }, { headers: { 'If-Match': '"4"' } });
     expect(keepRadio().closest('fieldset')).toHaveAttribute('aria-busy', 'true');
-    expect(closeRadio()).toBeDisabled();
     answer({ data: payload({ baseQuoteOnShare: 'keep_open', version: 5 }) });
     expect(await screen.findByText(quote('base.choice.saved'))).toHaveAttribute('role', 'status');
     expect(keepRadio()).toBeChecked();
+  });
+
+  it('the arrow keys keep the focus on the chosen radio while it saves; a change meanwhile is sent after, on the new version', async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    putSpy.mockImplementation(() => new Promise((done) => answers.push(done)));
+    serve(payload(), payload({ baseQuoteOnShare: 'keep_open', version: 5 }), payload({ baseQuoteOnShare: 'close', version: 6 }));
+    renderDetail();
+    await panel();
+    closeRadio().focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(keepRadio()).toHaveFocus();
+    expect(keepRadio()).toBeEnabled();
+    await userEvent.keyboard('{ArrowUp}');
+    expect(closeRadio()).toHaveFocus();
+    expect(closeRadio()).toBeChecked();
+    expect(putSpy).toHaveBeenCalledTimes(1);
+    answers[0]!({ data: payload({ baseQuoteOnShare: 'keep_open', version: 5 }) });
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(2));
+    expect(putSpy.mock.calls[1]).toEqual([CHOICE, { onShare: 'close' }, { headers: { 'If-Match': '"5"' } }]);
+    answers[1]!({ data: payload({ baseQuoteOnShare: 'close', version: 6 }) });
+    await screen.findByText(quote('base.choice.saved'));
+    expect(closeRadio()).toBeChecked();
+    expect(closeRadio()).toHaveFocus();
   });
 });
 

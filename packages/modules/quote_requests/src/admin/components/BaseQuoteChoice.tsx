@@ -9,7 +9,8 @@ import type { BaseQuoteOnShare } from '@endora-commerce/contracts';
  * each option is described by its hint, and the browser walks the group with the arrow keys.
  *
  * Controlled: the create screen keeps the value until it saves, the quote screen saves on change.
- * `busy` marks the group while a save is in flight, and disables it, so one change is sent at a time.
+ * `busy` marks the group while a save is in flight. It never disables the radios: a disabled radio
+ * drops the keyboard focus, so the caller queues a change made meanwhile instead.
  */
 export function BaseQuoteChoice(props: {
   readonly baseNumber: string;
@@ -24,7 +25,6 @@ export function BaseQuoteChoice(props: {
     { value: 'close', label: t('base.choice.close', { id: props.baseNumber }), hint: t('base.choice.closeHint') },
     { value: 'keep_open', label: t('base.choice.keep', { id: props.baseNumber }), hint: t('base.choice.keepHint') },
   ];
-  const inert = (props.disabled ?? false) || (props.busy ?? false);
   return (
     <fieldset className="space-y-3" aria-busy={props.busy || undefined}>
       <legend className="mb-2 text-sm font-medium">{t('base.choice.legend', { id: props.baseNumber })}</legend>
@@ -39,7 +39,7 @@ export function BaseQuoteChoice(props: {
               value={option.value}
               className="mt-1 size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               checked={props.value === option.value}
-              disabled={inert}
+              disabled={props.disabled ?? false}
               aria-describedby={`${inputId}-hint`}
               onChange={(): void => props.onChange(option.value)}
             />
