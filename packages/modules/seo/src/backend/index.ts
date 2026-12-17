@@ -13,7 +13,7 @@ import type {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { MetaTagResolverService } from './services/meta-tag-resolver.service.js';
@@ -103,6 +103,8 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
             // Feature 174 — the derived metadata at (C, L) from the product's effective texts.
             lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
+            // PR #2710 review — the storefront read asks a page's owner is present before its port.
+            (moduleId) => effectiveState.isPresent(moduleId),
           ),
       )
       .singleton(),

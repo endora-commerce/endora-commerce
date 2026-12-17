@@ -8,7 +8,6 @@ import {
   seoMetaScopeQuerySchema,
   upsertSeoMetaOverrideRequestSchema,
   isUuidShape,
-  requestScopeLanguage,
   storefrontSeoMetaEntityTypeSchema,
   storefrontSeoMetaQuerySchema,
 } from '@endora-commerce/contracts';
@@ -174,12 +173,14 @@ export async function registerSeoRoutes(
       if (!entityType.success) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'SEO target not found.');
       assertEntityId(request.params.entityId);
       const query = storefrontSeoMetaQuerySchema.parse(request.query ?? {});
-      const languageCode =
-        query.language ?? requestScopeLanguage(getResolvedChannel(request), request.headers['accept-language']);
+      // PR #2710 review — the request's resolved channel decides both what is described (a page
+      // that channel serves, Constitution XII) and at which language (one it serves).
       const data = await metaResolver.storefrontOverrides({
         entityType: entityType.data,
         entityId: request.params.entityId,
-        languageCode,
+        channel: getResolvedChannel(request),
+        language: query.language,
+        acceptLanguage: request.headers['accept-language'],
       });
       return { data };
     },
