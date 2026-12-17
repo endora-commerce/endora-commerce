@@ -43,6 +43,8 @@ interface ForeignKeyRow {
   convalidated: boolean;
   confdeltype: string;
   confupdtype: string;
+  condeferrable: boolean;
+  condeferred: boolean;
   referenced: string;
   columns: string;
 }
@@ -50,7 +52,7 @@ interface ForeignKeyRow {
 async function foreignKeys(em: EntityManager, table: string): Promise<ForeignKeyRow[]> {
   return (await em.execute(
     `select con."conname", con."convalidated", con."confdeltype", con."confupdtype",
-            ref."relname" as "referenced",
+            con."condeferrable", con."condeferred", ref."relname" as "referenced",
             (select string_agg(att."attname", ',') from "pg_attribute" att
               where att."attrelid" = con."conrelid" and att."attnum" = any (con."conkey")) as "columns"
        from "pg_constraint" con
@@ -61,7 +63,10 @@ async function foreignKeys(em: EntityManager, table: string): Promise<ForeignKey
 }
 
 async function insertOrder(em: EntityManager): Promise<string> {
-  const id = randomUUID();
+  return insertOrderWithId(em, randomUUID());
+}
+
+async function insertOrderWithId(em: EntityManager, id: string): Promise<string> {
   await em.execute(
     `insert into "orders"
        ("id", "organization_id", "placed_by_customer_account_id", "sales_channel_id",
@@ -105,6 +110,27 @@ async function expectRejected(em: EntityManager, run: () => Promise<unknown>, pa
   await em.execute('rollback to savepoint t2538');
 }
 
+/**
+ * The references are `deferrable initially deferred`: a row naming no parent is
+ * refused at commit. `set constraints … immediate` runs that check now, inside
+ * the fixture's transaction, and the mode goes back to deferred afterwards.
+ */
+async function expectRefusedAtCommit(
+  em: EntityManager,
+  insert: () => Promise<unknown>,
+  constraint: string,
+): Promise<void> {
+  await expectRejected(
+    em,
+    async () => {
+      await insert();
+      await em.execute(`set constraints "${constraint}" immediate`);
+    },
+    new RegExp(constraint),
+  );
+  await em.execute(`set constraints "${constraint}" deferred`);
+}
+
 describe('#2538 — orders child tables reference orders(id)', () => {
   let db: TestDb;
 
@@ -129,6 +155,8 @@ describe('#2538 — orders child tables reference orders(id)', () => {
       expect(await foreignKeys(db.em(), table)).toContainEqual({
         conname: constraint,
         convalidated: true,
+        condeferrable: true,
+        condeferred: true,
         confdeltype: 'c',
         confupdtype: 'c',
         referenced: 'orders',
@@ -142,7 +170,14 @@ describe('#2538 — orders child tables reference orders(id)', () => {
     await run('up');
     for (const { table, constraint } of CHILDREN) {
       const fk = (await foreignKeys(db.em(), table)).find((row) => row.conname === constraint);
-      expect(fk).toMatchObject({ convalidated: true, confdeltype: 'c', confupdtype: 'c', referenced: 'orders' });
+      expect(fk).toMatchObject({
+        convalidated: true,
+        condeferrable: true,
+        condeferred: true,
+        confdeltype: 'c',
+        confupdtype: 'c',
+        referenced: 'orders',
+      });
     }
   });
 
@@ -157,13 +192,20 @@ describe('#2538 — orders child tables reference orders(id)', () => {
     expect(await exists(db.em(), 'order_applied_promotions', orphanPromotion)).toBe(true);
     for (const { table, constraint } of CHILDREN) {
       const fk = (await foreignKeys(db.em(), table)).find((row) => row.conname === constraint);
-      expect(fk).toMatchObject({ convalidated: false, confdeltype: 'c', confupdtype: 'c', referenced: 'orders' });
+      expect(fk).toMatchObject({
+        convalidated: false,
+        condeferrable: true,
+        condeferred: true,
+        confdeltype: 'c',
+        confupdtype: 'c',
+        referenced: 'orders',
+      });
     }
-    await expectRejected(db.em(), () => insertComment(db.em(), randomUUID()), /order_comments_order_id_foreign/);
-    await expectRejected(
+    await expectRefusedAtCommit(db.em(), () => insertComment(db.em(), randomUUID()), 'order_comments_order_id_foreign');
+    await expectRefusedAtCommit(
       db.em(),
       () => insertAppliedPromotion(db.em(), randomUUID()),
-      /order_applied_promotions_order_id_foreign/,
+      'order_applied_promotions_order_id_foreign',
     );
   });
 
@@ -184,12 +226,23 @@ describe('#2538 — orders child tables reference orders(id)', () => {
   });
 
   it('refuses a new row naming no order', async () => {
-    await expectRejected(db.em(), () => insertComment(db.em(), randomUUID()), /order_comments_order_id_foreign/);
-    await expectRejected(
+    await expectRefusedAtCommit(db.em(), () => insertComment(db.em(), randomUUID()), 'order_comments_order_id_foreign');
+    await expectRefusedAtCommit(
       db.em(),
       () => insertAppliedPromotion(db.em(), randomUUID()),
-      /order_applied_promotions_order_id_foreign/,
+      'order_applied_promotions_order_id_foreign',
     );
+  });
+
+  it('accepts a child written before its order in the same transaction', async () => {
+    const orderId = randomUUID();
+    await insertComment(db.em(), orderId);
+    await insertAppliedPromotion(db.em(), orderId);
+    await expect(insertOrderWithId(db.em(), orderId)).resolves.toBe(orderId);
+    for (const { constraint } of CHILDREN) {
+      await expect(db.em().execute(`set constraints "${constraint}" immediate`)).resolves.toBeDefined();
+      await db.em().execute(`set constraints "${constraint}" deferred`);
+    }
   });
 
   it('deleting an order deletes its comments and applied promotions', async () => {

@@ -90,6 +90,8 @@ interface ForeignKeyRow {
   convalidated: boolean;
   confdeltype: string;
   confupdtype: string;
+  condeferrable: boolean;
+  condeferred: boolean;
   referenced: string;
   columns: string;
 }
@@ -97,7 +99,7 @@ interface ForeignKeyRow {
 async function foreignKeys(em: EntityManager, table: string): Promise<ForeignKeyRow[]> {
   return (await em.execute(
     `select con."conname", con."convalidated", con."confdeltype", con."confupdtype",
-            ref."relname" as "referenced",
+            con."condeferrable", con."condeferred", ref."relname" as "referenced",
             (select string_agg(att."attname", ',') from "pg_attribute" att
               where att."attrelid" = con."conrelid" and att."attnum" = any (con."conkey")) as "columns"
        from "pg_constraint" con
@@ -108,7 +110,10 @@ async function foreignKeys(em: EntityManager, table: string): Promise<ForeignKey
 }
 
 async function insertReturnCase(em: EntityManager): Promise<string> {
-  const id = randomUUID();
+  return insertReturnCaseWithId(em, randomUUID());
+}
+
+async function insertReturnCaseWithId(em: EntityManager, id: string): Promise<string> {
   await em.execute(
     `insert into "return_cases"
        ("id", "kind", "order_id", "organization_id", "customer_account_id", "sales_channel_id",
@@ -128,6 +133,27 @@ async function expectRejected(em: EntityManager, run: () => Promise<unknown>, pa
   await em.execute('savepoint t2538');
   await expect(run()).rejects.toThrow(pattern);
   await em.execute('rollback to savepoint t2538');
+}
+
+/**
+ * The references are `deferrable initially deferred`: a row naming no parent is
+ * refused at commit. `set constraints … immediate` runs that check now, inside
+ * the fixture's transaction, and the mode goes back to deferred afterwards.
+ */
+async function expectRefusedAtCommit(
+  em: EntityManager,
+  insert: () => Promise<unknown>,
+  constraint: string,
+): Promise<void> {
+  await expectRejected(
+    em,
+    async () => {
+      await insert();
+      await em.execute(`set constraints "${constraint}" immediate`);
+    },
+    new RegExp(constraint),
+  );
+  await em.execute(`set constraints "${constraint}" deferred`);
 }
 
 describe('#2538 — returns child tables reference return_cases(id)', () => {
@@ -154,6 +180,8 @@ describe('#2538 — returns child tables reference return_cases(id)', () => {
       expect(await foreignKeys(db.em(), table)).toContainEqual({
         conname: constraint,
         convalidated: true,
+        condeferrable: true,
+        condeferred: true,
         confdeltype: onDelete,
         confupdtype: 'c',
         referenced: 'return_cases',
@@ -169,6 +197,8 @@ describe('#2538 — returns child tables reference return_cases(id)', () => {
       const fk = (await foreignKeys(db.em(), table)).find((row) => row.conname === constraint);
       expect(fk).toMatchObject({
         convalidated: true,
+        condeferrable: true,
+        condeferred: true,
         confdeltype: onDelete,
         confupdtype: 'c',
         referenced: 'return_cases',
@@ -192,11 +222,13 @@ describe('#2538 — returns child tables reference return_cases(id)', () => {
       const fk = (await foreignKeys(db.em(), table)).find((row) => row.conname === constraint);
       expect(fk, table).toMatchObject({
         convalidated: false,
+        condeferrable: true,
+        condeferred: true,
         confdeltype: onDelete,
         confupdtype: 'c',
         referenced: 'return_cases',
       });
-      await expectRejected(db.em(), () => insert(db.em(), randomUUID()), new RegExp(constraint));
+      await expectRefusedAtCommit(db.em(), () => insert(db.em(), randomUUID()), constraint);
     }
   });
 
@@ -218,7 +250,17 @@ describe('#2538 — returns child tables reference return_cases(id)', () => {
 
   it('refuses a new row naming no return case', async () => {
     for (const { constraint, insert } of CHILDREN) {
-      await expectRejected(db.em(), () => insert(db.em(), randomUUID()), new RegExp(constraint));
+      await expectRefusedAtCommit(db.em(), () => insert(db.em(), randomUUID()), constraint);
+    }
+  });
+
+  it('accepts rows written before their case in the same transaction, as filing a case does', async () => {
+    const caseId = randomUUID();
+    for (const { insert } of CHILDREN) await insert(db.em(), caseId);
+    await insertReturnCaseWithId(db.em(), caseId);
+    for (const { constraint } of CHILDREN) {
+      await expect(db.em().execute(`set constraints "${constraint}" immediate`)).resolves.toBeDefined();
+      await db.em().execute(`set constraints "${constraint}" deferred`);
     }
   });
 
