@@ -20,12 +20,13 @@ the tasks each ruling shaped.
 **Release gate** (ruling OQ-1, plan.md § *Release gate*): bugs #2687 (the resolver ignores
 language-scoped category/CMS rows) and #2688 (the storefront does not render category/CMS SEO
 overrides) are fixed in their own standalone PRs first. Releases are lockstep — `version:packages`
-consumes every pending changeset — so the gate is a **merge** gate, not a changeset sentence: no
-216 PR leaves draft until both fixes are on `master`. PR-1 and PR-2 may be built and reviewed
-meanwhile; their verification tasks (T036, T050) re-check parts (a) and (b) of the gate. PR-3's
-first task (T051) runs the full check, including the regression test, and stays the precondition of
-its review; PR-4 follows PR-3. (The review of PR #2685 proposed leaving PR-1 and PR-2 ungated,
-since product SEO renders today; that would narrow ruling OQ-1 and is left to the owner.)
+consumes every pending changeset — so the gate is a **merge** gate, not a changeset sentence.
+**Amendment to OQ-1** (2026-12-17, on the owner's behalf; owner informed): the gate holds PR-3 and
+PR-4 (the category/CMS sheet) only. PR-3's first task (T051) runs the full check, including the
+regression test, and stays the precondition of its review; PR-4 follows PR-3. PR-1 and PR-2 (the
+products file) may merge and ship on their own, with one guard: their changesets and docs fragments
+are worded products-only, so a release carrying them without the fixes promises no category or CMS
+page SEO import — checked by T036 and T050.
 
 **Branching**: each PR below branches from `origin/master` (after the PR it depends on has merged)
 and targets `master`. No integration branch: each PR is shippable on its own and off-safe.
@@ -44,8 +45,8 @@ and targets `master`. No integration branch: each PR is shippable on its own and
 
 | PR | Phases | Ships | Depends on |
 | --- | --- | --- | --- |
-| **PR-1** product SEO import + opt-in | 1, 2, 3 | contracts, centre report schema, UTF-8 refusal, profile flag (migration, Commands, API), products grammar, `catalog` import path + hook scopes, adapter opt-in / ignore / off-state, warnings, OQ-4 widening, search skip of seo-only events, docs EN + PL | fixes of #2687 and #2688 merged (gate (a), (b)) |
-| **PR-2** product SEO export + round trip | 4 | `seoMetaOverrideReadPort.listProductOverrides`, `catalog` export with `columns`, 500-column refusal, BOM, round-trip tests, docs EN + PL | PR-1 (and so the gate) |
+| **PR-1** product SEO import + opt-in | 1, 2, 3 | contracts, centre report schema, UTF-8 refusal, profile flag (migration, Commands, API), products grammar, `catalog` import path + hook scopes, adapter opt-in / ignore / off-state, warnings, OQ-4 widening, search skip of seo-only events, docs EN + PL | — |
+| **PR-2** product SEO export + round trip | 4 | `seoMetaOverrideReadPort.listProductOverrides`, `catalog` export with `columns`, 500-column refusal, BOM, round-trip tests, docs EN + PL | PR-1 |
 | **PR-3** SEO sheet backend | 5 | release-gate check, `cms` `listBySlugs`, `seo` ports, import service, import + revert Commands, `seo_meta_imports` + `seo_meta_import_items`, the change announcement, routes, `seo_meta` adapter, service mapping, docs EN + PL | PR-1 **and the fixes of #2687 and #2688 on `master`** |
 | **PR-4** admin surfaces | 6 | profile checkbox, export column choice, products report warnings, sheet import UI, Recent imports + undo, palette keywords, designer review, docs EN + PL | PR-1, PR-2, PR-3 (so the gate holds too) |
 | **PR-5** benches, Magento mapping, upgrade note | 7, 8 | perf benches, Magento 2 mapping pages EN + PL, upgrade-note section | PR-1 – PR-4 |
@@ -63,7 +64,7 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
 ## Phase 1: Setup (PR-1)
 
 - [ ] T001 Scaffold the profile migration: `pnpm --filter backend run migration:new -- --module import_export --name import_profile_allow_seo_columns` (lands in `IE/src/migrations/`; do not pick a number or rename the class).
-- [ ] T002 [P] Add `.changeset/2673-seo-metadata-products-import.md` (`@endora-commerce/contracts`, `@endora-commerce/mod-import-export`, `@endora-commerce/mod-catalog`, `@endora-commerce/mod-seo`, `@endora-commerce/mod-search`: minor) — products file `seo:*` columns, profile *Allow SEO metadata columns* (existing profiles off), `writeSeo` option, the widened product `ogImageUrl` rule, the centre report schema and its warning kinds, the UTF-8 refusal, the resolver's shared display lengths (`mod-seo`), search skipping SEO-only product events (`mod-search`).
+- [ ] T002 [P] Add `.changeset/2673-seo-metadata-products-import.md` (`@endora-commerce/contracts`, `@endora-commerce/mod-import-export`, `@endora-commerce/mod-catalog`, `@endora-commerce/mod-seo`, `@endora-commerce/mod-search`: minor) — products file `seo:*` columns, profile *Allow SEO metadata columns* (existing profiles off), `writeSeo` option, the widened product `ogImageUrl` rule, the centre report schema and its warning kinds, the UTF-8 refusal, the resolver's shared display lengths (`mod-seo`), search skipping SEO-only product events (`mod-search`). Worded **products-only**: it names the products file and import profiles, and does not mention the SEO metadata sheet or category / CMS page SEO import.
 
 ## Phase 2: Foundational — contracts, the centre report, the profile flag (PR-1)
 
@@ -113,12 +114,12 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
 - [ ] T032 [P] [US1] Contract test `BT/contract/import_export/products-import-seo.contract.test.ts`: `POST /api/v1/admin/import/products?profileId=&dryRun=` end to end for the four profile/presence rows of `contracts/products-csv-seo.md` §3, Polish `Accept-Language` sentence of the file error; a **narrowed administrator** (spec 202) is answered `403` for a file with `seo:*` columns (FR-046).
 - [ ] T033 [P] [US3] Regression test: `catalogProductCommandPort.applyScopedValues` with `seo:title` cells still answers `not_supported` per cell (`BT/contract/catalog/product-command-port-seo-refused.test.ts`).
 - [ ] T034 [P] i18n: `IE/i18n/{en,pl}.json` — warning sentences (`seo_columns_ignored` naming the profile setting, `seo_display_length`), the off-state file error, the UTF-8 refusal; `pnpm run check:language`.
-- [ ] T035 [P] Docs (English and Polish together): `IE/docs/import_export.md` § *The products import* — SEO columns, the profile choice, warnings, off state, UTF-8 — and the same section of `PLD/modules/import_export.md` with its pin; `check:docs-translations`.
-- [ ] T036 PR-1 verification: `pnpm run build:packages`; `pnpm -r run typecheck`; `pnpm -r run lint`; `pnpm --filter backend run test:unit:fast`; targeted `vitest run` of every test above plus the existing `products.adapter.test.ts`, `scoped-values-import*.test.ts`, `scoped-values.commands*.test.ts`, `search-event-subscriber*.test.ts`; `pnpm --filter '!backend' run test` for `contracts`, `mod-import-export`, `mod-catalog`, `mod-seo`, `mod-search`; `pnpm run check:naming && pnpm run check:language`; `check:module-boundary`, `check:port-dependencies`, `check:release-intent`, `check:docs-translations`; generators produce no diff; grep `BT/**` for any path this PR moved; gate parts (a) and (b) of T051 pass before the PR leaves draft (results in the PR body).
+- [ ] T035 [P] Docs (English and Polish together): `IE/docs/import_export.md` § *The products import* — SEO columns, the profile choice, warnings, off state, UTF-8 — and the same section of `PLD/modules/import_export.md` with its pin; `check:docs-translations`. Worded **products-only** (no sheet, no category or CMS page SEO import; ruling OQ-1 as amended).
+- [ ] T036 PR-1 verification: `pnpm run build:packages`; `pnpm -r run typecheck`; `pnpm -r run lint`; `pnpm --filter backend run test:unit:fast`; targeted `vitest run` of every test above plus the existing `products.adapter.test.ts`, `scoped-values-import*.test.ts`, `scoped-values.commands*.test.ts`, `search-event-subscriber*.test.ts`; `pnpm --filter '!backend' run test` for `contracts`, `mod-import-export`, `mod-catalog`, `mod-seo`, `mod-search`; `pnpm run check:naming && pnpm run check:language`; `check:module-boundary`, `check:port-dependencies`, `check:release-intent`, `check:docs-translations`; generators produce no diff; grep `BT/**` for any path this PR moved; **products-only wording check** (ruling OQ-1 as amended): the PR's changesets and English and Polish docs fragments promise no category or CMS page SEO import and do not mention the SEO metadata sheet — `grep -niE 'categor|cms|seo_meta|sheet|kategor|arkusz'` over the PR's `.changeset/` files and docs diff, every hit reviewed and recorded in the PR body.
 
 ## Phase 4: Product SEO export and round trip — US2 (PR-2)
 
-- [ ] T037 [P] Add `.changeset/2673-seo-metadata-products-export.md` (`@endora-commerce/contracts`, `@endora-commerce/mod-seo`, `@endora-commerce/mod-catalog`, `@endora-commerce/mod-import-export`: minor).
+- [ ] T037 [P] Add `.changeset/2673-seo-metadata-products-export.md` (`@endora-commerce/contracts`, `@endora-commerce/mod-seo`, `@endora-commerce/mod-catalog`, `@endora-commerce/mod-import-export`: minor) — the products export's SEO columns, `columns` option, column limit and BOM; worded **products-only**, as T002.
 - [ ] T038 [P] [US2] Failing `CON/seo.test.ts` type fixture for `SeoMetaOverrideReadPort` (both methods, `Container name:` marker) and `SeoProductOverrideRow`.
 - [ ] T039 [US2] Implement the interface in `CON/seo.ts` (`contracts/ports.md` §1). T038 green.
 - [ ] T040 [US2] Failing `SEO/src/backend/services/seo-meta-override-read.test.ts`: `listProductOverrides` pages by cursor in (productId, channelId, languageCode) order, own values as `{ own }` / `{ own: { empty: true } }`, never category rows; registered with `providePort` and gated (owner off ⇒ `ModuleDisabledError`).
@@ -130,12 +131,12 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
 - [ ] T046 [US2] Round-trip test `BT/integration/import_export/products-seo-round-trip.test.ts` (SC-002 shape at fixture scale): products with and without a Global SEO value, export → import unchanged through an opted-in profile and through a non-opted profile ⇒ `imported: 0`, no audit entry, no `product.updated.v1`; a fixture with 6 channels × 4 languages answers `422` on `all` and round-trips on `catalog` + `seo` separately.
 - [ ] T047 [P] [US6] Off-state test `BT/integration/import_export/products-seo-off-state.test.ts`: `seo` off ⇒ export without SEO columns, `columns=seo` `400`; import with SEO header through a non-opted profile `200` with `seo_columns_ignored`, through an opted-in profile `400`; back on ⇒ export unchanged from before (SC-006).
 - [ ] T048 [P] Contract test addition to `BT/contract/import_export/products-import-seo.contract.test.ts`: a narrowed administrator is answered `403` on `GET …/export/products.csv` (FR-046).
-- [ ] T049 [P] Docs (English and Polish together): `IE/docs/import_export.md` § *Export* — SEO columns, the Global empty cell, `columns`, the 500-column refusal, BOM, slicing a file over 10 MiB — and `PLD/modules/import_export.md`; `check:docs-translations`.
-- [ ] T050 Generators + `pnpm install --lockfile-only`; PR-2 verification as T036.
+- [ ] T049 [P] Docs (English and Polish together): `IE/docs/import_export.md` § *Export* — SEO columns, the Global empty cell, `columns`, the 500-column refusal, BOM, slicing a file over 10 MiB — and `PLD/modules/import_export.md`; `check:docs-translations`. Worded **products-only** (no sheet, no category or CMS page SEO import; ruling OQ-1 as amended).
+- [ ] T050 Generators + `pnpm install --lockfile-only`; PR-2 verification as T036, including its products-only wording check.
 
 ## Phase 5: SEO sheet backend — US4, US5, US6 (PR-3, release-gated)
 
-- [ ] T051 **Precondition of PR-3 — release-gate check** (ruling OQ-1, plan.md § *Release gate*). Open PR-3 as draft and keep it draft until all pass; record the results in the PR body:
+- [ ] T051 **Precondition of PR-3 — release-gate check** (ruling OQ-1 as amended: the gate holds PR-3 and PR-4 only; plan.md § *Release gate*). Open PR-3 as draft and keep it draft until all pass; record the results in the PR body:
   (a) `gh issue view 2687 --json state,closedByPullRequestsReferences` and the same for 2688 — both
   `CLOSED` by merged PRs; (b) each fixing merge commit is an ancestor of PR-3's base
   (`git merge-base --is-ancestor <sha> origin/master`); (c) a regression test added to
@@ -229,9 +230,9 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
 
 ## Dependencies & execution order
 
-- No 216 PR leaves draft before the fixes of #2687 and #2688 are merged (ruling OQ-1). PR-1 first.
-  PR-2 depends on PR-1. PR-3 depends on PR-1 and runs the full gate check first (T051; draft until
-  it passes). PR-2 and PR-3
+- PR-1 first; PR-2 depends on PR-1; neither is gated (ruling OQ-1 as amended), but both are
+  products-only in wording. PR-3 depends on PR-1 and on the fixes of #2687 and #2688, and runs the
+  full gate check first (T051; draft until it passes). PR-2 and PR-3
   touch `CON/seo.ts`, `SEO/src/backend/index.ts` and `seo-meta-override-read.ts` in common — merge
   PR-2 first, or rebase PR-3 on it. PR-4 needs PR-1, PR-2 and PR-3, so it inherits the gate. PR-5
   last.
@@ -282,7 +283,7 @@ Rulings dated 2026-12-17, made on the owner's behalf; owner informed, no overrid
 
 | Ruling | Tasks it shaped |
 | --- | --- |
-| OQ-1 — bugs #2687, #2688 fixed first; 216 release-gated | T036, T050 (gate (a), (b) for PR-1, PR-2), T051 (full gate, front of PR-3; PR-4 follows), T076, T079, T101, T098 |
+| OQ-1 (as amended) — bugs #2687, #2688 fixed first; the category/CMS sheet release-gated, the products file not | T002, T037, T036, T050 (products-only wording), T051 (full gate, front of PR-3; PR-4 follows), T076, T079, T101, T098 |
 | OQ-2 — ignore SEO columns with one warning naming them and the profile setting | T026, T028, T029, T034, T084 |
 | OQ-3 — no robots/canonical (feature issue #2689) | T018 (the refused headers) |
 | OQ-4 — widen the product `ogImageUrl` to `ogImageUrlSchema` | T007, T008, T098 |

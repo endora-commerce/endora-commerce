@@ -44,8 +44,9 @@ is saved, audited and silently ignored.
 **Decision (ruling OQ-1, 2026-12-17)**: two bugs, filed as **#2687** (resolver) and **#2688**
 (storefront rendering), each fixed in a small standalone PR **before** 216's implementation ships —
 bugs come before features. 216 does not fix them. Releases are lockstep, so the gate is a merge
-gate: no 216 PR leaves draft before both fixes are merged; PR-3 (the sheet) opens with the full
-gate check as its first task, and PR-4 follows it (plan.md § *Release gate*). The documentation limitation (spec FR-053) is written only if the gate
+gate. As amended on 2026-12-17 (on the owner's behalf), it holds the category/CMS sheet only:
+PR-3 opens with the full gate check as its first task and PR-4 follows it, while PR-1 and PR-2
+(products, which render today) ship on their own, worded products-only (plan.md § *Release gate*). The documentation limitation (spec FR-053) is written only if the gate
 is waived for a slip.
 **Alternatives rejected**: *fix both inside 216* — they are defects of shipped behaviour that hit
 admin-entered overrides now and should not wait for a feature; *ship 216 first and document the

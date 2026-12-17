@@ -161,7 +161,7 @@ error code or manifest edge.
 
 | PR | Content | Depends on |
 | --- | --- | --- |
-| PR-1 | Contracts and centre report schema; UTF-8 refusal; profile flag (migration, entity, Commands, API); products grammar; `catalog` import path with `writeSeo` and hook scopes; search skip; products adapter opt-in / ignore / off-state; warnings; docs EN + PL | fixes of #2687 and #2688 merged (§ *Release gate*) |
+| PR-1 | Contracts and centre report schema; UTF-8 refusal; profile flag (migration, entity, Commands, API); products grammar; `catalog` import path with `writeSeo` and hook scopes; search skip; products adapter opt-in / ignore / off-state; warnings; docs EN + PL | — |
 | PR-2 | Products export with SEO columns (`seoMetaOverrideReadPort.listProductOverrides`, `catalog` export, `columns`, 500-column refusal, BOM); round trip; docs EN + PL | PR-1 |
 | PR-3 | Release-gate check first; `cms.listBySlugs`; `seo` sheet backend: read/command ports, import service, import + revert Commands, the two tables, announcement, routes; `seo_meta` adapter, route and service mapping; docs EN + PL | PR-1 **and the fixes of #2687 and #2688 merged** (§ *Release gate*) |
 | PR-4 | Admin: profile checkbox, export choice, products report warnings, sheet import UI, Recent imports + undo; palette keywords; designer review; docs EN + PL | PR-1, PR-2, PR-3 |
@@ -179,13 +179,15 @@ PR.
   (data-model.md §3).
 - **214 not yet on the instance**: duplicate category keys make `key` ambiguous; refused per row,
   and the export's `id` avoids it (Assumptions).
-- **#2687 / #2688 slip** — every 216 PR waits in draft. If the owner waives the gate, the docs
-  limitation of FR-053 (the conditional task) is written in PR-3 instead.
+- **#2687 / #2688 slip** — PR-3 and PR-4 wait in draft; PR-1 and PR-2 ship products-only. If the
+  owner waives the gate, the docs limitation of FR-053 (the conditional task) is written in PR-3
+  instead.
 
 ## Release gate
 
 **Rulings dated 2026-12-17, made on the owner's behalf; owner informed, no override** (spec.md §
-*Rulings*, OQ-1): no release may include the category/CMS sheet until #2687 (resolver ignores
+*Rulings*, OQ-1, **as amended 2026-12-17 on the owner's behalf, owner informed**): no release may
+include the category/CMS sheet until #2687 (resolver ignores
 language-scoped category/CMS rows) and #2688 (storefront does not render category/CMS SEO overrides)
 are closed by merged fixes on `master`.
 
@@ -197,10 +199,13 @@ changeset cannot hold code back. The gate is therefore a **merge** gate:
   editor's `PUT` resolves (fails without #2687's fix), and what #2688 ships (event or cache-tag
   invalidation) recorded for the announcement task. PR-3 stays draft until all pass.
 - PR-4 depends on PR-3 and so cannot merge earlier.
-- PR-1 and PR-2 may be built and reviewed meanwhile but leave draft only after both fixes are
-  merged; their verification tasks re-check that. The review of PR #2685 proposed leaving them
-  ungated, because product SEO renders today; that would narrow the ruling, so it is left to the
-  owner (a one-line change here and in tasks.md if granted).
+- PR-1 and PR-2 (the products file; product SEO renders today) are not gated: they may merge and
+  ship on their own. This is the amendment to OQ-1 — the review of PR #2685 proposed it, and it was
+  ruled on the owner's behalf on 2026-12-17.
+- The guard that stays: a release carrying PR-1/PR-2 without the fixes of #2687 and #2688 must not
+  promise category or CMS page SEO import. PR-1/PR-2 changesets and docs fragments are worded as
+  products-only (no mention of the sheet, categories or CMS pages as importable), and their
+  verification tasks (T036, T050) check that wording.
 - If the owner waives the gate for a slip, the conditional task writes the documentation limitation
   of FR-053 into PR-3.
 
@@ -210,8 +215,8 @@ No constitution violation; no new runtime dependency (the default answer, Princi
 
 ## Handoff summary (for `endora-commerce-dev`)
 
-Implement tasks.md in PR order; no PR leaves draft before #2687 and #2688 are fixed, and PR-3
-starts with its gate task. Keep the product SEO
+Implement tasks.md in PR order. PR-1 and PR-2 are ungated but products-only in every changeset and
+docs fragment; PR-3 starts with its gate task and, with PR-4, waits for #2687 and #2688. Keep the product SEO
 write inside `product.scoped_values.import` (do not add an SEO Command per product); reuse the save's
 `seoChangesOf`/`addSeoAudit` shape and put SEO into `importHookScopes`. The opt-in is enforced twice:
 the products adapter drops SEO columns for a profile without `allowSeoColumns` (after validating

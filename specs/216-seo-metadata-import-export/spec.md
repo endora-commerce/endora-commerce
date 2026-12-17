@@ -3,7 +3,8 @@
 **Feature Branch**: `feat/216-seo-metadata-import-export`
 **Created**: 2026-12-17
 **Status**: Draft — owner approved the scope on 2026-12-17 (issue #2673); open questions ruled
-2026-12-17 (§ *Rulings*). Release-gated on bug issues #2687 and #2688 (ruling OQ-1).
+2026-12-17 (§ *Rulings*). The category/CMS sheet is release-gated on bug issues #2687 and #2688 (ruling OQ-1 as amended);
+the products file half is not.
 **Input**: GitHub issue endora-commerce/endora-commerce#2673 — "Bulk import and export of SEO
 metadata": `seo:*` columns in the products file, a sheet for category and CMS page SEO overrides,
 an operator-profile opt-in.
@@ -378,9 +379,10 @@ open the import/export centre and the import profile dialog.
   the profile choice, the sheet, undo, the off state and a Magento 2 mapping, in English and
   Polish; the release's upgrade note MUST say that existing profiles do not write SEO until the
   choice is ticked, and that the products export now carries SEO columns.
-- **FR-053**: 216 MUST NOT ship in a release before bugs #2687 (the resolver ignores
+- **FR-053**: 216's category and CMS page sheet MUST NOT ship in a release before bugs #2687 (the resolver ignores
   language-scoped category and CMS page overrides) and #2688 (the storefront does not render them)
-  are fixed on `master` (ruling OQ-1). Only if the release gate is waived for a slip MUST the
+  are fixed on `master` (ruling OQ-1 as amended); the products file half MAY ship earlier, and a
+  release carrying it without the fixes MUST NOT promise category or CMS page SEO import. Only if the release gate is waived for a slip MUST the
   documentation state that category and CMS page SEO overrides — imported or entered in the admin —
   are stored but not yet applied.
 
@@ -428,7 +430,7 @@ open the import/export centre and the import profile dialog.
 - URL keys (spec 214) and redirects (spec 213).
 - Fixing the meta-tag resolver's language walk for category and CMS page overrides (#2687) and
   rendering them on the storefront (#2688): bugs, fixed in their own standalone PRs **before** 216
-  ships; 216 is release-gated on both (ruling OQ-1).
+  ships; 216's category/CMS sheet is release-gated on both (ruling OQ-1 as amended).
 - Per-page robots and canonical: feature issue #2689 (ruling OQ-3).
 - CMS pages' own meta title and description fields, which `cms` stores on the page.
 - Blog posts and blog categories: `seo` stores no overrides for them; they can join the sheet
@@ -450,8 +452,14 @@ rejected alternatives.
   true of **admin-entered overrides today** as well: they are saved and silently ignored. Filed as
   bugs **#2687** (resolver) and **#2688** (storefront rendering). Bugs come before features: both are
   fixed as small standalone PRs **before** 216's implementation ships, and 216 is release-gated on
-  them (plan.md § *Release gate*: a merge gate on every 216 PR, task T051). The documentation limitation (FR-053) applies only if
+  them (plan.md § *Release gate*, task T051). The documentation limitation (FR-053) applies only if
   they slip.
+- **Amendment to OQ-1, dated 2026-12-17, made on the owner's behalf; owner informed.** The gate is
+  narrowed to the category and CMS page sheet (PR-3, PR-4). The products file half (PR-1, PR-2) —
+  product SEO renders on the storefront today — may merge and ship on its own. One guard stays: a
+  release that carries PR-1/PR-2 but not the fixes of #2687 and #2688 MUST NOT promise category or
+  CMS page SEO import in its release notes or changesets; PR-1/PR-2 changesets and docs fragments
+  are worded as products-only, and their verification tasks check it.
 - **OQ-2 — A profile without the opt-in and a file with SEO columns: as recommended.** The columns
   are ignored with one warning that names them and the profile setting *Allow SEO metadata columns*
   that would allow them; nothing of them is written. Refusing the whole file was rejected because
