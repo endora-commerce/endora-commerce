@@ -19,7 +19,10 @@ keeps the impersonated customer in `impersonatedCustomerAccountId`;
 
 ## Public surface
 
-Gated by the `audit_log:read` permission.
+Gated by the `audit_log:read` permission. The viewer's administrator filter lists
+administrators through `admin_users:read` and its customer filter lists customers through
+`customers:read`; `audit_log:read` declares both, so the role editor offers to add them. A role
+without them opens the viewer with those two filters empty.
 
 | Verb + Path | Purpose |
 | --- | --- |

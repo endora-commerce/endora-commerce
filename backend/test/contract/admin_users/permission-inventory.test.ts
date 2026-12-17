@@ -1,4 +1,4 @@
-import { SUPPORTED_LANGUAGES } from '@endora-commerce/contracts';
+import { SUPPORTED_LANGUAGES, missingPermissionRequirements } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   REGISTERED_MANIFESTS,
@@ -327,6 +327,24 @@ describe('demo admin roles hold only known permission codes (issue #180)', () =>
       unknown,
       'a demo role carrying a code nothing declares cannot be saved from the role editor',
     ).toEqual([]);
+  });
+
+  /**
+   * Issue #177 — a demo role is the role editor's advice taken, not a list
+   * patched by hand: opening it on `/admin-roles` advises nothing more. The
+   * advice is `missingPermissionRequirements` over the grantable rows, the
+   * function and the rows the editor renders.
+   */
+  it('every demo role holds what its own codes declare as `requires`', () => {
+    const catalogue = new PermissionCatalogueService({
+      registryEntries: RESOLVED_MANIFESTS,
+    }).listAssignable();
+    const short = DEMO_ADMIN_ROLES.flatMap((role) =>
+      missingPermissionRequirements(role.permissions, catalogue).map(
+        (code) => `${role.code}: missing '${code}'`,
+      ),
+    );
+    expect(short, 'the role editor would advise these on the seeded role').toEqual([]);
   });
 });
 

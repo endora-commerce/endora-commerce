@@ -38,7 +38,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
 | `document_templates:read` | View document templates | — |
-| `document_templates:write` | Edit document templates | `document_templates:read` |
+| `document_templates:write` | Edit document templates | `document_templates:read`, `assets.read` |
 
 ## Paleta poleceń
 

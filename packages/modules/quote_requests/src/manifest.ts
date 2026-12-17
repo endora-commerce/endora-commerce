@@ -674,7 +674,14 @@ export const manifest = defineModuleManifest({
    * advisory.
    */
   permissions: [
-    { code: 'rfqs:handle', label: 'Handle quote requests', requires: ['price_lists:read'] },
+    {
+      code: 'rfqs:handle',
+      label: 'Handle quote requests',
+      // Issue #177 — the list's organization and customer filters list through
+      // `customers:read`, and the product pickers on the create and detail
+      // screens through `catalog:read`.
+      requires: ['price_lists:read', 'customers:read', 'catalog:read'],
+    },
   ],
   /**
    * The buyer action this module gates for an Organization's members
