@@ -5,6 +5,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { setupCatalogVisibilityFixture, type CatalogVisibilityFixture } from '../../helpers/catalog-visibility-fixture.js';
 import { AvailabilityNotification, Product } from '../../helpers/package-entities.js';
 import { ADMIN, call, flagsOf, roleWith, settleFlags, snapshotInventory, type TestRole } from './fixtures.js';
+import { insertOrganizationPair } from '../../helpers/organization-merge-conformance.js';
 
 /**
  * Spec 202 T051 — the SC-009 sweep: for a restricted administrator every surface of FR-080 –
@@ -227,4 +228,106 @@ describe('SC-009 — no surface of FR-080 – FR-085 gives a restricted administ
     const legacy = await inject('GET', `${INV}/legacy?productId=${fx.hidden.id}`, ADMIN);
     expect((legacy.body.data as Array<{ warehouseId: string; onHand: number }>).find((r) => r.warehouseId === warehouseId)?.onHand).toBe(1);
   });
+
+  // Issue #2071 — the Organization merge: the preview and the start's audit entry count only the
+  // products the caller sees, and name which participants were narrowed; a merge record read by a
+  // restricted caller names the catalog step without its moved count (FR-082: named, not counted).
+  // The merge itself moves every row, hidden ones included.
+  it('the organization merge preview, its start audit entry and the merge record count no hidden product', async () => {
+    const merger = await roleWith(h, ['rfqs:handle', 'organizations:merge', 'customers:read', 'customers:manage'], 'cvm');
+    const mapped = await call(h, 'PUT', `/role-mappings/${merger.roleId}`, { payload: { target: { kind: 'category', categoryId: fx.categoryId } } });
+    expect(mapped.status, JSON.stringify(mapped.body)).toBe(200);
+    const conn = h.em().getConnection();
+    const touched = [fx.visible.id, fx.hidden.id];
+    const before = await conn.execute<Array<{ id: string; allowed_organization_ids: string[] }>>(
+      `select "id", "allowed_organization_ids" from "products" where "id" = any(string_to_array(?, ',')::uuid[])`,
+      [touched.join(',')],
+    );
+    const [channel] = await conn.execute<Array<{ id: string }>>(`select "id" from "sales_channels" order by "created_at" limit 1`);
+    const catalogOf = (preview: { participants: Array<{ moduleId: string; counts: Record<string, number>; narrowed?: true }> }) =>
+      preview.participants.find((p) => p.moduleId === 'catalog')!;
+    const startAudit = async (survivorId: string) => {
+      const [row] = await conn.execute<Array<{ state_after: Record<string, unknown> }>>(
+        `select "state_after" from "audit_log_entries" where "action" = 'organization.merge.start' and "object_id" = ? order by "acted_at" desc limit 1`,
+        [survivorId],
+      );
+      return row!.state_after;
+    };
+    const catalogStep = (record: { steps: Array<{ moduleId: string; state?: string; movedCount?: number; narrowed?: true }> }) =>
+      record.steps.find((step) => step.moduleId === 'catalog')!;
+    try {
+      const pair = await insertOrganizationPair(h);
+      const other = await insertOrganizationPair(h);
+      for (const id of touched) {
+        await conn.execute(`update "products" set "allowed_organization_ids" = ?::jsonb where "id" = ?`, [
+          JSON.stringify([pair.loserId, other.loserId]),
+          id,
+        ]);
+      }
+      await conn.execute(
+        `insert into "product_channel_scopes" ("product_id","sales_channel_id","visibility","allowed_organization_ids") values (?, ?, 'organization_restricted', ?::jsonb)`,
+        [fx.hidden.id, channel!.id, JSON.stringify([pair.loserId, other.loserId])],
+      );
+      const previewOf = (survivorId: string, loserId: string, cookies: Record<string, string>) =>
+        inject('POST', `/api/v1/admin/organizations/${survivorId}/merge-preview`, cookies, { loserId });
+
+      const restricted = await previewOf(pair.survivorId, pair.loserId, merger.cookies);
+      expect(restricted.status, restricted.raw).toBe(200);
+      expect(catalogOf(restricted.body.data).counts).toEqual({ 'Product.allowedOrganizationIds': 1, 'ProductChannelScope.allowedOrganizationIds': 0 });
+      expect(catalogOf(restricted.body.data).narrowed).toBe(true);
+      expectClean(restricted.raw, 'merge preview');
+      const admin = await previewOf(pair.survivorId, pair.loserId, ADMIN);
+      expect(admin.status, admin.raw).toBe(200);
+      expect(catalogOf(admin.body.data).counts).toEqual({ 'Product.allowedOrganizationIds': 2, 'ProductChannelScope.allowedOrganizationIds': 1 });
+      expect('narrowed' in catalogOf(admin.body.data)).toBe(false);
+
+      const startAs = (survivorId: string, loserId: string, cookies: Record<string, string>) =>
+        inject('POST', `/api/v1/admin/organizations/${survivorId}/merges`, cookies, {
+          loserId,
+          acknowledgeIrreversible: true,
+          fieldChoices: { name: 'survivor' },
+        });
+      const started = await startAs(pair.survivorId, pair.loserId, merger.cookies);
+      expect(started.status, started.raw).toBe(202);
+      const narrowedEntry = await startAudit(pair.survivorId);
+      expect((narrowedEntry.participantCounts as Record<string, number>).catalog).toBe(1);
+      expect(narrowedEntry.participantCountsNarrowed).toEqual(['catalog']);
+      const unrestrictedStart = await startAs(other.survivorId, other.loserId, ADMIN);
+      expect(unrestrictedStart.status, unrestrictedStart.raw).toBe(202);
+      const totalEntry = await startAudit(other.survivorId);
+      expect((totalEntry.participantCounts as Record<string, number>).catalog).toBe(3);
+      expect('participantCountsNarrowed' in totalEntry).toBe(false);
+
+      // The merge moves every row; the record names the step, and counts it only for an unrestricted reader.
+      const mergeId = started.body.data.id as string;
+      await h.recordMergeRuntime.run(mergeId);
+      await h.recordMergeRuntime.run(unrestrictedStart.body.data.id as string);
+      const [left] = await conn.execute<Array<{ n: number }>>(
+        `select ((select count(*) from "products" where "allowed_organization_ids" @> ?::jsonb)
+               + (select count(*) from "product_channel_scopes" where "allowed_organization_ids" @> ?::jsonb))::int as "n"`,
+        [JSON.stringify([pair.loserId]), JSON.stringify([pair.loserId])],
+      );
+      expect(left!.n).toBe(0);
+      const asMerger = await inject('GET', `/api/v1/admin/organization-merges/${mergeId}`, merger.cookies);
+      expect(asMerger.status, asMerger.raw).toBe(200);
+      expect(catalogStep(asMerger.body.data).state).toBe('done');
+      expect('movedCount' in catalogStep(asMerger.body.data)).toBe(false);
+      expect(catalogStep(asMerger.body.data).narrowed).toBe(true);
+      const listed = await inject('GET', `/api/v1/admin/organization-merges?organizationId=${pair.survivorId}`, merger.cookies);
+      expect(listed.status, listed.raw).toBe(200);
+      const listedRecord = (listed.body.data as Array<{ id: string; steps: Array<{ moduleId: string; movedCount?: number; narrowed?: true }> }>).find(
+        (record) => record.id === mergeId,
+      )!;
+      expect('movedCount' in catalogStep(listedRecord)).toBe(false);
+      const asAdmin = await inject('GET', `/api/v1/admin/organization-merges/${mergeId}`, ADMIN);
+      expect(asAdmin.status, asAdmin.raw).toBe(200);
+      expect(catalogStep(asAdmin.body.data).movedCount).toBe(3);
+      expect('narrowed' in catalogStep(asAdmin.body.data)).toBe(false);
+    } finally {
+      for (const row of before) {
+        await conn.execute(`update "products" set "allowed_organization_ids" = ?::jsonb where "id" = ?`, [JSON.stringify(row.allowed_organization_ids), row.id]);
+      }
+      await conn.execute(`delete from "product_channel_scopes" where "product_id" = ?`, [fx.hidden.id]);
+    }
+  }, 5 * 60_000);
 });

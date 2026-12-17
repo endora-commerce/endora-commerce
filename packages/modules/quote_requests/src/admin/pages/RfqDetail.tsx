@@ -1102,8 +1102,14 @@ export function RfqDetail(): ReactNode {
                   </div>
                 )}
 
+                {/* Issue #2628 — a quote a sales rep created carries a note written to the
+                    customer, not one from them: the title follows who created the request. */}
                 {rfq.headerNote ? (
-                  <Section title={t('rfq.detail.sections.buyerNote')}>
+                  <Section
+                    title={t(
+                      rfq.createdByAdminUserId ? 'rfq.detail.sections.noteForCustomer' : 'rfq.detail.sections.buyerNote',
+                    )}
+                  >
                     <p className="text-sm">{rfq.headerNote}</p>
                   </Section>
                 ) : null}

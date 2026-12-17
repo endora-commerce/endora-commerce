@@ -56,6 +56,8 @@ function harness(sourceQuoteRequestId: string | null, lineQuoteRequestId: string
     {} as never,
     {} as never,
     availability as never,
+    // The Command Bus: these cases are refused before the submission's Command.
+    {} as never,
   );
   return { service, cart, filterAvailable };
 }

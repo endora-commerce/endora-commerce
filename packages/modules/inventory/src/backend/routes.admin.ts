@@ -78,32 +78,6 @@ export interface InventoryAdminDeps {
    */
   productVisibility?: InventoryProductVisibility;
   resolveAdminUserId?: (req: FastifyRequest) => string;
-  /** Feature 024 — resolves admin actor identity for audit entries. */
-  resolveAdminAuditContext?: (req: FastifyRequest) => {
-    actorAdminUserId: string;
-    impersonatedCustomerAccountId?: string | null;
-  };
-}
-
-/** Build the per-request audit context for inventory route handlers. */
-function buildAuditCtx(
-  request: FastifyRequest,
-  resolver:
-    | ((req: FastifyRequest) => { actorAdminUserId: string; impersonatedCustomerAccountId?: string | null })
-    | undefined,
-) {
-  const base = resolver?.(request);
-  if (!base) return undefined;
-  return {
-    actorAdminUserId: base.actorAdminUserId,
-    impersonatedCustomerAccountId: base.impersonatedCustomerAccountId ?? null,
-    ipAddress: request.ip ?? null,
-    userAgent:
-      typeof request.headers['user-agent'] === 'string'
-        ? request.headers['user-agent']
-        : null,
-    requestId: request.id,
-  };
 }
 
 const setLegacyStockLevelSchema = z.object({
@@ -186,7 +160,6 @@ export async function registerInventoryAdminRoutes(
           ...(body.variantId ? { variantId: body.variantId } : {}),
           onHand: body.onHand,
         },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
       );
       return { data };
     },
@@ -274,7 +247,6 @@ export async function registerInventoryAdminRoutes(
             ? { defaultLowStockThreshold: body.defaultLowStockThreshold ?? null }
             : {}),
         },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
       );
       reply.status(201);
       return { data };
@@ -302,7 +274,6 @@ export async function registerInventoryAdminRoutes(
             ? { defaultLowStockThreshold: body.defaultLowStockThreshold ?? null }
             : {}),
         },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
       );
       return { data };
     },
@@ -313,7 +284,7 @@ export async function registerInventoryAdminRoutes(
     { preHandler: requireAdmin('inventory:write') },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      await warehouseService.delete(id, buildAuditCtx(request, deps.resolveAdminAuditContext));
+      await warehouseService.delete(id);
       reply.status(204);
     },
   );
@@ -392,7 +363,6 @@ export async function registerInventoryAdminRoutes(
           dryRun: q['dryRun'] === 'true',
           ...(q['fileName'] !== undefined ? { fileName: q['fileName'] } : {}),
         },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
       );
       return { data: result };
     },
@@ -549,12 +519,14 @@ export async function registerInventoryAdminRoutes(
    * delegate records the same action token, so the two paths still land in one
    * audit history.
    *
-   * Deliberately **not** a Command (issue #125). A Command is what an undo
-   * attaches to, and an on-hand count is not a value an undo may restore:
-   * between the write and the undo, orders reserve and release stock, so
-   * putting back the number that stood before would overwrite movements
-   * nobody asked to reverse. The other two paths that set stock — the service
-   * behind `/levels` and the CSV importer — take the same view. Nor may this
+   * The delegate is the `stock_level.adjust` Command since issue #2474. Issue
+   * #125 kept it out of the Command Bus on the ground that a Command is what an
+   * undo attaches to; it is not — undo is opt-in, per reversible Command, and
+   * nothing reverts from an audit entry (`audit-state.md` §4). The reason still
+   * stands for undo: an on-hand count is not a value an undo may restore,
+   * because between the write and the undo orders reserve and release stock.
+   * So the Command is not reversible, and neither are the other two paths that
+   * set stock — the service behind `/levels` and the CSV importer. Nor may this
    * row's action diverge from theirs: an auditor reading a product's stock
    * history reads one action, not three.
    */
@@ -575,7 +547,6 @@ export async function registerInventoryAdminRoutes(
           variantId,
           onHand: body.onHand,
         },
-        buildAuditCtx(request, deps.resolveAdminAuditContext),
       );
 
       // Re-read for the foundation-001 response shape: `setOnHand` answers with

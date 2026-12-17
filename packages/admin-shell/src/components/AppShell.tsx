@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useFocusTrap, useViewportTier } from '@endora-commerce/admin-kit/components';
+import {
+  BreadcrumbTrailContext,
+  useFocusTrap,
+  useViewportTier,
+  type PageCrumbTrail,
+} from '@endora-commerce/admin-kit/components';
 import { BrandLogo } from './BrandLogo.js';
 import { VersionBadge } from './VersionBadge.js';
 import { AdminFeedback } from './AdminFeedback.js';
@@ -726,13 +731,41 @@ function registryCrumbs(pathname: string, composedNav: readonly NavSection[]): C
   return trail;
 }
 
-function buildCrumbs(pathname: string, composedNav: readonly NavSection[]): Crumb[] {
+/** The trail the route alone names — the host table, then the nav entries — or `null` for neither. */
+function derivedCrumbs(pathname: string, composedNav: readonly NavSection[]): Crumb[] | null {
   for (const entry of CRUMB_DICT) {
     const match = pathname.match(entry.test);
     if (match) return entry.build(match);
   }
-  const contributed = registryCrumbs(pathname, composedNav);
-  if (contributed !== null) return contributed;
+  return registryCrumbs(pathname, composedNav);
+}
+
+/**
+ * Issue #2629 — the trail, with the crumbs the screen set through
+ * `useBreadcrumbTrail` appended to the derived one.
+ *
+ * A trail set on another path is ignored, so a screen that stays mounted
+ * across a path change (one record to the next) never shows the previous
+ * record's name. Where the route derives nothing, the screen's crumbs replace
+ * the humanised URL segments rather than follow them: those segments are a
+ * guess, and the last of them is usually the record's id.
+ */
+function buildCrumbs(
+  pathname: string,
+  composedNav: readonly NavSection[],
+  page: PageCrumbTrail | null = null,
+): Crumb[] {
+  const derived = derivedCrumbs(pathname, composedNav);
+  const own = page !== null && page.pathname === pathname && page.crumbs.length > 0 ? page.crumbs : null;
+  if (own !== null) {
+    const appended: Crumb[] = own.map((crumb, index) => ({
+      // An empty label is a record still loading: "…", never the id the URL holds.
+      literal: crumb.label === '' ? '…' : crumb.label,
+      href: index === own.length - 1 || !crumb.href || crumb.href === pathname ? null : crumb.href,
+    }));
+    return [...(derived ?? []), ...appended];
+  }
+  if (derived !== null) return derived;
   // Keep real path segments in hrefs; only humanize the visible label.
   const segments = pathname.split('/').filter(Boolean);
   return segments.map((segment, idx) => ({
@@ -1205,9 +1238,11 @@ export function AppShell(): ReactNode {
   // Issue #2295 — the scroll keys reach the page once the document no longer scrolls.
   useMainFocus(mainRef, [sidebarRef, topbarRef], location.pathname);
 
+  // Issue #2629 — the crumbs the routed screen sets through `useBreadcrumbTrail`.
+  const [pageTrail, setPageTrail] = useState<PageCrumbTrail | null>(null);
   const crumbs = useMemo(
-    () => buildCrumbs(location.pathname, composedNav),
-    [location.pathname, composedNav],
+    () => buildCrumbs(location.pathname, composedNav, pageTrail),
+    [location.pathname, composedNav, pageTrail],
   );
   const isCmsRoute = location.pathname.startsWith('/cms');
 
@@ -1593,7 +1628,9 @@ export function AppShell(): ReactNode {
             {/* Issue #140 — a session whose role is null reaches no gated
                 surface, so the shell says why instead of showing an empty panel. */}
             {me !== null && me.role === null ? <RoleRequiredNotice /> : null}
-            <Outlet />
+            <BreadcrumbTrailContext.Provider value={setPageTrail}>
+              <Outlet />
+            </BreadcrumbTrailContext.Provider>
           </main>
         </div>
       </div>

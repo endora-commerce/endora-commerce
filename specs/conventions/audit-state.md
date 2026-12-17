@@ -19,6 +19,9 @@ under one permission (`audit_log:read`) without Organization reach, by the globa
 entity is `@OrgScoped`, `@CustomerScoped`, `@TransitivelyScoped` or `@RuleScoped`, its
 `stateBefore` / `stateAfter` carry **names and structure, never values**.
 
+This rule governs the state. The entry's columns beside it — the actor ids, `requestId`,
+`ipAddress` and `userAgent` — follow §7 (#2502), not lists 1 and 2.
+
 ### 1. May be recorded
 
 A closed list. The **shape** decides, not the business meaning:
@@ -27,7 +30,12 @@ A closed list. The **shape** decides, not the business meaning:
   users, sales channels, warehouses, API keys);
 - ids of other records (any module, tenant-scoped or not) — a linked Order, a causing Order, a carry's
   source document: an id is an opaque reference that reveals nothing without reach to that record;
-- document numbers (`number`, `revisionNumber`);
+- an Organization id a record holds in a role other than its own anchor, which is an id of another
+  record as above: a quote's payer (`payerOrganizationId`), and the Organizations a `@RuleScoped`
+  record names (a Project's `organizationId` / `organizationIds`);
+- the platform's own document numbers (`number`, `revisionNumber`). A reference another system
+  gave the record is not one of them: it is a value, recorded by name in `changedFields`
+  (`OrderExternalReference.reference`, #2505);
 - code-shaped values: status, kind, mode, source and decision codes from a closed set, plus
   dictionary codes (not their labels);
 - booleans, `version`, counts and lengths (`itemCount`, `lineCount`, `descriptionLength`);
@@ -40,6 +48,13 @@ A closed list. The **shape** decides, not the business meaning:
   and `stateAfter: { extensions }` only;
 - an opaque id pointing to a row in the module's own value store (`valueChangeId`).
 
+**Which records have a tenant anchor.** Only an `@OrgScoped` or `@CustomerScoped` record has a
+single anchor: its own `organizationId` / `customerAccountId`, which §2 excludes. A `@RuleScoped`
+record has none; the Organization ids it names are ids of other records under this list. The
+ids-of-other-records bullets never reach the audited record's own `organizationId` or
+`customerAccountId`: a quote request records neither, even beside its `payerOrganizationId`, and
+names a change of either in `changedFields`.
+
 ### 2. Must not be recorded
 
 - free text of any length: titles, names, descriptions, notes, reasons, messages, file names,
@@ -47,7 +62,8 @@ A closed list. The **shape** decides, not the business meaning:
 - money and quantities: amounts, prices, totals, limits, multipliers, credited sums;
 - custom-field values (their keys go in `changedCustomFields`);
 - personal data: e-mail, phone, tax id, address lines;
-- the **tenant anchor**: `organizationId` / `customerAccountId` of the record being audited. A move
+- the **tenant anchor**: `organizationId` / `customerAccountId` of the record being audited — its
+  own, whatever other Organization ids it also holds (§1 says which records have one). A move
   between tenants is recorded as `changedFields: ['organizationId']`.
 
 **Anything not in list 1 counts as list 2.** A new field is excluded until somebody classifies it
@@ -59,7 +75,8 @@ A history that shows values (before → after) reads them from a store the modul
 the audit row. The store:
 
 - is classified like the record (a child of an `@OrgScoped` record is
-  `@TransitivelyScoped` under it);
+  `@TransitivelyScoped` under it), never `@GlobalEntity` — the stores that were classified global
+  are classified under their record by #2501;
 - has one row per Command that changed a value;
 - is written **in the same Command** — the same transaction, so the bus's "one unit" covers it and a
   rolled-back Command leaves neither the row nor the audit entry;
@@ -79,10 +96,12 @@ A reversible Command keeps its pre-state in its own operation row (`RevertRecord
 ### 5. Platform-global records
 
 Catalog, settings, dictionaries and the other platform-global records are outside this rule and
-may record values. That includes what such a record says when it is quoted in a tenant
-record's entry: a custom-field **definition's** label in a carry's `skipped[].label` is the
-definition's (global) text, not a value of the record being audited. A global module that writes **about** a tenant-scoped record follows this rule
-for that write.
+may record values — a non-secret setting's value, a promotion's code. That includes what such a
+record says when it is quoted in a tenant record's entry: the quoted text is the global record's,
+not a value of the record being audited. A global module that writes **about** a tenant-scoped record follows this rule
+for that write. A platform-global record that may be bound to one Organization — an API key, a
+webhook, a promotion — is operator configuration and is outside this rule too: the binding does not
+make it a tenant-scoped record.
 
 ### 6. Test obligation
 
@@ -123,14 +142,13 @@ actor written in a request that identifies nobody (no session and no API key), o
 request, leaves both null unless its object type is one a composed module declares in its
 manifest's `keepNetworkDetailsObjectTypes` (`admin_users` declares `admin_user`). A system actor
 inside a request that carries an admin session, an impersonation or an unbound API key keeps them.
-The Command Bus and `recordAuditFromContext` apply this from the resolved actor, the request's
-session and whether the request identifies nobody (`recordsNetworkDetails`);
-`recordAuditFromContext` reads no declarations, so it keeps no object type. A writer that records
+The Command Bus, `recordAuditFromContext` and the escape-hatch audit writer apply this from the
+resolved actor, the request's session and whether the request identifies nobody
+(`recordsNetworkDetails`); `recordAuditFromContext` and the escape-hatch audit writer read no
+declarations, so they keep no object type. A writer that records
 directly decides it itself — the attempt throttle records the address only for a profile that sets
-`auditAddress: true`, which the administrator profile does and the customer profile does not. The
-escape-hatch audit writer is a known deviation, recording the address of an anonymous request on
-its `organization` and `tenant_scope` rows; it is tracked in #2575, and this sentence goes when
-that lands. Network details for such entries are found by joining `requestId` to the request log,
+`auditAddress: true`, which the administrator profile does and the customer profile does not.
+Network details for such entries are found by joining `requestId` to the request log,
 which keeps the remote address under its operational retention. Historical rows stay as they are.
 
 ## Owner rulings (2026-11-10, #470)
@@ -148,3 +166,10 @@ which keeps the remote address under its operational retention. Historical rows 
 - **O-4 — historical rows stay as they are (option a).** The rule applies from the release that
   ships it. Values already in `audit_log_entries` are not scrubbed or rewritten; a history serves a
   pre-change entry as it is stored.
+
+## Open: not ruled
+
+- **An entry's `objectId` that is a tenant anchor.** `return_case.erase_personal_data` records one
+  entry per erased customer account, with `objectType: 'return_case'` and the customer account's id
+  as `objectId`. This rule governs `stateBefore` / `stateAfter`; it does not reach `objectType` /
+  `objectId`, so whether an entry's object may be a tenant anchor is not ruled.

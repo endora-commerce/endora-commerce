@@ -25,6 +25,13 @@ import { StockLevelService } from './stock-level-service.js';
  * right.
  */
 
+/** These cases read; a write would run a Command, and none may. */
+const NO_WRITES = {
+  run: async () => {
+    throw new Error('not written by this test');
+  },
+};
+
 const PRODUCT_A = '11111111-1111-4111-8111-111111111111';
 const PRODUCT_B = '22222222-2222-4222-8222-222222222222';
 const CATEGORY = '33333333-3333-4333-8333-333333333333';
@@ -74,7 +81,7 @@ describe('inventory — category assignments come from the catalog port', () => 
       findByIds: async () => [productRecord(PRODUCT_A), productRecord(PRODUCT_B)],
     } as unknown as CatalogProductReadPort;
 
-    const service = new StockLevelService(fakeEm, products, categories);
+    const service = new StockLevelService(fakeEm, products, categories, NO_WRITES);
     const bands = await service.resolveAvailabilityBands([PRODUCT_A, PRODUCT_B]);
 
     expect(listAssignmentsForProducts).toHaveBeenCalledTimes(1);
@@ -95,7 +102,7 @@ describe('inventory — category assignments come from the catalog port', () => 
       findByIds: async () => [productRecord(PRODUCT_A)],
     } as unknown as CatalogProductReadPort;
 
-    const service = new StockLevelService(fakeEm, products, categories);
+    const service = new StockLevelService(fakeEm, products, categories, NO_WRITES);
     await service.resolveAvailabilityBands([PRODUCT_A]);
 
     expect(findByIds).toHaveBeenCalledWith([]);

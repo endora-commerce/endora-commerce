@@ -32,7 +32,6 @@ import {
   type UpsellsResponse,
   type CouponDropReason,
   requestScopeLanguage,
-  isUuidShape,
 } from '@endora-commerce/contracts';
 import {
   availableRecords,
@@ -795,25 +794,10 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         );
       }
       const body = saveCartItemToListSchema.parse(request.body);
-      // A malformed id names no line; PostgreSQL would answer it with a 500.
-      if (!isUuidShape(request.params.itemId)) {
-        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-      }
-      const item = await emFactory().findOne(
-        (await import('./entities/cart-item.entity.js')).CartItem,
-        { id: request.params.itemId },
-      );
-      if (!item) {
-        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-      }
-      // Ownership: only the cart's owner may save its line.
-      const cart = await emFactory().findOne(
-        (await import('./entities/cart.entity.js')).Cart,
-        { id: item.cartId },
-      );
-      if (!cart || cart.customerAccountId !== actor.customer.customerAccountId) {
-        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
-      }
+      // The same lines `PATCH` / `DELETE /api/v1/cart/items/:itemId` accept: a
+      // line of the caller's basket on the request's channel. Any other id
+      // answers 404 like one that names no line, and the list is not touched.
+      const item = await cartService.getCallerLine(actor, request.params.itemId);
       await deps.pushLineToShoppingList({
         customerAccountId: actor.customer.customerAccountId,
         organizationId: actor.customer.organizationId,

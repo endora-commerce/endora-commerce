@@ -59,7 +59,7 @@ function actorColumnsOf(ctx: Partial<TenantContext> | undefined, input: Omit<Inp
     persist: () => undefined,
   } as unknown as EntityManager;
   try {
-    new CartAuditService(() => em, port).recordWithin(em, [
+    new CartAuditService(port).recordWithin(em, [
       { cartId: randomUUID(), action: 'line_added', ...input },
     ]);
   } finally {

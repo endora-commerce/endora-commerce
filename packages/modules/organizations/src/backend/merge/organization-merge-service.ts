@@ -3,9 +3,11 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   type CustomFieldValuePort,
+  type MergeViewer,
   type OrganizationMergePreview,
   type OrganizationMergeRecord,
   type RecordMergeChoice,
+  type RecordMergeRecordView,
   type RecordMergeState,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
@@ -34,6 +36,11 @@ export interface OrganizationMergeStartRequest {
   /** D-293.6: the integration that asked, recorded on the merge and its audit entry. */
   readonly source?: string | null;
   readonly extensions?: Readonly<Record<string, unknown>>;
+  /**
+   * Issue #2071 — the administrator who starts it, named by the route from the request's actor.
+   * The start's preview counts what they see, and its audit entry records those counts.
+   */
+  readonly viewer?: MergeViewer;
 }
 
 export interface OrganizationMergeServiceDeps {
@@ -52,9 +59,23 @@ function definedChoices(choices: Readonly<Partial<Record<string, RecordMergeChoi
 export class OrganizationMergeService {
   constructor(private readonly deps: OrganizationMergeServiceDeps) {}
 
-  /** FR-002 — every refusal, per present participant what would follow, and the values that differ. Writes nothing. */
-  preview(survivorId: string, loserId: string): Promise<OrganizationMergePreview> {
-    return this.deps.recordMerge().preview('organization', survivorId, loserId);
+  /**
+   * FR-002 — every refusal, per present participant what would follow, and the values that differ. Writes nothing.
+   * Issue #2071 — with a `viewer`, participants count what that administrator sees; without one
+   * (`organizationDetailsPort.previewMerge`) every count is a total.
+   */
+  preview(survivorId: string, loserId: string, options: { readonly viewer?: MergeViewer } = {}): Promise<OrganizationMergePreview> {
+    if (options.viewer === undefined) return this.deps.recordMerge().preview('organization', survivorId, loserId);
+    return this.deps.recordMerge().preview('organization', survivorId, loserId, { viewer: options.viewer });
+  }
+
+  /**
+   * Issue #2071 — merge records as `viewer` may read them (a step whose participant narrows for
+   * them is named without its moved count). Without a viewer, the records as stored.
+   */
+  async forViewer(records: readonly OrganizationMergeRecord[], viewer: MergeViewer | undefined): Promise<readonly RecordMergeRecordView[]> {
+    if (viewer === undefined || records.length === 0) return records;
+    return this.deps.recordMerge().narrowForViewer(records, viewer);
   }
 
   /**
@@ -82,7 +103,7 @@ export class OrganizationMergeService {
         'A merge cannot be undone; confirm that before starting it.',
       );
     }
-    const preview = await this.preview(survivorId, request.loserId);
+    const preview = await this.preview(survivorId, request.loserId, request.viewer !== undefined ? { viewer: request.viewer } : {});
     const first = preview.refusals[0];
     if (first !== undefined) {
       const error = mergeRefusalError(first);
@@ -95,10 +116,14 @@ export class OrganizationMergeService {
     const customFieldChoices = definedChoices(request.customFieldChoices);
     await this.#validateCustomFieldChoices(survivorId, request.loserId, customFieldChoices);
 
+    // What the preview showed the caller (issue #2071: visible-only where a participant narrowed),
+    // and which participants narrowed, so the entry says its counts are not totals.
     const participantCounts: Record<string, number> = {};
+    const narrowed = new Set<string>();
     for (const participant of preview.participants) {
       const total = Object.values(participant.counts).reduce((sum, count) => sum + count, 0);
       participantCounts[participant.moduleId] = (participantCounts[participant.moduleId] ?? 0) + total;
+      if (participant.narrowed === true) narrowed.add(participant.moduleId);
     }
 
     const mergeId = randomUUID();
@@ -113,6 +138,7 @@ export class OrganizationMergeService {
           customFieldChoices,
           source: request.source ?? null,
           participantCounts,
+          ...(narrowed.size > 0 ? { participantCountsNarrowed: [...narrowed].sort() } : {}),
           ...(request.extensions ? { extensions: request.extensions } : {}),
         },
       ),

@@ -11,6 +11,7 @@ import { Category } from '../../helpers/package-entities.js';
 import { BulkOperation } from '../../helpers/package-entities.js';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { CommandBus } from '@endora-commerce/platform/commands';
+import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { PromptActionRequest } from '../../helpers/package-entities.js';
 
 /**
@@ -343,13 +344,19 @@ describe('US2 — bulk category assignment (T041/T042)', () => {
     const opService = new BulkOperationService(h.em, updater, {});
     await opService.processById(op.id);
 
-    // GET folds the finished bulk run into the request and finalizes it.
-    const get = await h.app.inject({
-      method: 'GET',
-      url: `/api/v1/admin/prompt-actions/requests/${id}`,
-      cookies: adminCookie,
-    });
+    // GET folds the finished bulk run into the request and finalizes it. Two
+    // polls in flight together: only the one that wins the completion claim
+    // records it (issue #2474).
+    const poll = () =>
+      h.app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/prompt-actions/requests/${id}`,
+        cookies: adminCookie,
+      });
+    const [get, concurrent] = await Promise.all([poll(), poll()]);
     expect(get.statusCode).toBe(200);
+    expect(concurrent.statusCode).toBe(200);
+    expect((concurrent.json() as { data: { status: string } }).data.status).toBe('completed');
     const folded = get.json() as {
       data: {
         status: string;
@@ -364,12 +371,98 @@ describe('US2 — bulk category assignment (T041/T042)', () => {
     });
     expect((await assignedProductIds()).length).toBe(allIds.length);
 
-    // The fold-in also wrote the prompt_action.execute audit on completion.
-    const audits = await h.em().find(AuditLogEntry, {
+    // A later poll finds the request finished and records nothing more.
+    expect((await poll()).statusCode).toBe(200);
+
+    // Issue #2474 — one entry for the hand-off on confirm, one for the
+    // completion, never a second prompt_action.execute.
+    const executes = await h.em().find(AuditLogEntry, {
       action: 'prompt_action.execute',
       objectId: id,
     });
-    expect(audits.length).toBeGreaterThanOrEqual(1);
+    expect(executes).toHaveLength(1);
+    const completes = await h.em().find(AuditLogEntry, {
+      action: 'prompt_action.complete',
+      objectId: id,
+    });
+    expect(completes).toHaveLength(1);
+    expect(completes[0]!.stateAfter).toEqual({
+      status: 'completed',
+      changedFields: ['finishedAt', 'result', 'status'],
+      bulkOperationId: confirmed.data.bulkOperationId,
+      operationCount: 1,
+    });
+  });
+
+  it('two polls that both fold a finished bulk run record its completion once (#2474)', async () => {
+    // Both polls are held inside the progress read until both have loaded the
+    // request as `executing`, so each one folds the finished run and reaches
+    // the completion write: only the conditional claim can keep the second out.
+    const { PromptRequestService } = await import(
+      '../../../../packages/modules/prompt_actions/dist/backend/services/prompt-request.service.js'
+    );
+    const adminUserId = randomUUID();
+    const bulkOperationId = randomUUID();
+    const em = h.em();
+    const seeded = em.create(PromptActionRequest, {
+      adminUserId,
+      prompt: 'assign all helmets',
+      status: 'executing',
+      plan: {
+        summary: 'Assign products',
+        bulkLimit: 500,
+        operations: [
+          {
+            toolId: 'catalog.assign_products_to_category',
+            moduleId: 'catalog',
+            params: { productIds: helmetIds, categoryId },
+            requiredPermission: 'catalog:write',
+            preview: { headline: 'Assign products', affectedCount: helmetIds.length },
+          },
+        ],
+      },
+      result: {
+        outcome: 'completed',
+        operations: [
+          { toolId: 'catalog.assign_products_to_category', status: 'delegated', bulkOperationId },
+        ],
+      },
+      bulkOperationId,
+    });
+    await em.flush();
+
+    let arrived = 0;
+    let release!: () => void;
+    const bothArrived = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const service = new PromptRequestService({
+      emFactory: () => h.orm.em.fork(),
+      interpreter: {} as never,
+      executor: {} as never,
+      visibilityFor: () => ({
+        hasPermission: async () => true,
+        isModuleInstalled: async () => true,
+      }),
+      commandBus: new CommandBus(h.orm, h.auditLogService, h.eventBus as never),
+      bulkProgressReader: async () => {
+        arrived += 1;
+        if (arrived === 2) release();
+        await bothArrived;
+        return { total: 12, succeeded: 12, failed: 0, failures: [], terminal: 'completed' };
+      },
+    });
+    const op = { adminUserId, auditCtx: {} };
+    const [first, second] = await withSystemScopeActingFor(adminUserId, 'concurrent poll test', () =>
+      Promise.all([service.get(op, seeded.id), service.get(op, seeded.id)]),
+    );
+
+    expect(arrived).toBe(2);
+    expect(first.status).toBe('completed');
+    expect(second.status).toBe('completed');
+    const entries = await h.em().find(AuditLogEntry, { objectId: seeded.id });
+    expect(entries.map((entry) => entry.action)).toEqual(['prompt_action.complete']);
+    expect(entries[0]!.actorAdminUserId ?? null).toBe(adminUserId);
   });
 
   it('blocks plans whose preview exceeds prompt_actions.bulk_limit (FR-010)', async () => {

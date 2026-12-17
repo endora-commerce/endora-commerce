@@ -106,6 +106,49 @@ describe('webhook subscription writes run as Commands (#2474)', () => {
     expect((await entries(webhook.id)).map((r) => r.action)).toEqual(['webhook.create']);
   });
 
+  it('#2564 — the entry records the target URL without its query string or fragment; the webhook keeps the full URL', async () => {
+    const withQuery = 'https://receiver.example.com/c2564?token=S2564-QUERY&v=1#S2564-FRAGMENT';
+    const recorded = 'https://receiver.example.com/c2564';
+    const res = await h.app.inject({
+      method: 'POST',
+      url: URL,
+      cookies: ADMIN,
+      payload: { name: 'c2564 webhook', url: withQuery, eventTypes: ['order.created.v1'] },
+    });
+    expect(res.statusCode).toBe(201);
+    const webhook = res.json().data as { id: string; url: string };
+    created.push(webhook.id);
+    expect(webhook.url).toBe(withQuery);
+
+    const changedTo = 'https://receiver.example.com/c2564b?token=S2564-CHANGED#S2564-FRAGMENT';
+    const changed = await h.app.inject({
+      method: 'PATCH',
+      url: `${URL}/${webhook.id}`,
+      cookies: ADMIN,
+      payload: { url: changedTo },
+    });
+    expect(changed.statusCode).toBe(200);
+
+    const rows = await entries(webhook.id);
+    expect(rows.map((r) => r.action).sort()).toEqual(['webhook.create', 'webhook.update']);
+    const createEntry = rows.find((r) => r.action === 'webhook.create');
+    expect(createEntry?.stateAfter ?? null).toEqual({ name: 'c2564 webhook', url: recorded, organizationId: null });
+    const states = JSON.stringify(rows.map((r) => [r.stateBefore, r.stateAfter]));
+    for (const part of ['S2564-QUERY', 'S2564-CHANGED', 'S2564-FRAGMENT', 'token=']) {
+      expect(states).not.toContain(part);
+    }
+
+    // The subscription stores, and is delivered to, the full URL.
+    const stored = await h.em().fork().findOneOrFail(Webhook, { id: webhook.id });
+    expect(stored.url).toBe(changedTo);
+  });
+
+  it('#2564 — a target URL with no query string is recorded unchanged', async () => {
+    const webhook = await create('c2564 plain');
+    const createEntry = (await entries(webhook.id)).find((r) => r.action === 'webhook.create');
+    expect((createEntry?.stateAfter as Record<string, unknown> | undefined)?.['url']).toBe(TARGET);
+  });
+
   it('removing a webhook that does not exist answers 404 and records nothing', async () => {
     const id = '00000000-0000-4000-8000-00000c247400';
     const res = await h.app.inject({ method: 'DELETE', url: `${URL}/${id}`, cookies: ADMIN });
