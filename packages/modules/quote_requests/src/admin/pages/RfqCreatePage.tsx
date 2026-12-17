@@ -974,8 +974,11 @@ export function RfqCreatePage(): ReactNode {
   const confirmShare = (days: number | null | undefined, existing?: { reference: string }): Promise<boolean> =>
     confirm({
       title: existing ? tGroups('share.confirm.title', { id: existing.reference }) : tGroups('create.confirm.title'),
-      message: [
-        days === undefined
+      // `specs/213-quote-base-document/` — what happens to the base, in a paragraph of its own.
+      message: (
+        <>
+          <p>
+            {days === undefined
           ? tGroups('share.confirm.message', {
               customer: shareCustomerName(tGroups, customer),
               validity: tGroups('share.confirm.validityDefault'),
@@ -985,11 +988,11 @@ export function RfqCreatePage(): ReactNode {
               days,
               now: new Date(),
               language,
-            }),
-        baseShareSentence,
-      ]
-        .filter((sentence): sentence is string => sentence !== null)
-        .join(' '),
+            })}
+          </p>
+          {baseShareSentence !== null ? <p className="mt-2">{baseShareSentence}</p> : null}
+        </>
+      ),
       confirmLabel: existing ? tGroups('share.action') : tGroups('create.share'),
     });
 
@@ -1155,7 +1158,16 @@ export function RfqCreatePage(): ReactNode {
           <Alert live="polite">
             <AlertDescription>
               {/* The number is a real link to the base quote (ui.md §3). */}
-              <LinkedSentence sentence={tGroups('base.create.banner', { id: LINK_MARK })} quote={draftReady.baseQuote} />
+              <p>
+                <LinkedSentence sentence={tGroups('base.create.banner', { id: LINK_MARK })} quote={draftReady.baseQuote} />
+              </p>
+              {/* What the share will do to the base, following the choice below (final review, item 8). */}
+              <p className="mt-1 font-medium">
+                {tGroups(
+                  baseChoice === 'close' ? 'base.create.onShare.close' : baseChoice === 'keep_open' ? 'base.create.onShare.keep' : 'base.create.onShare.closed',
+                  { id: draftReady.baseQuote.businessId },
+                )}
+              </p>
             </AlertDescription>
           </Alert>
           {draftReady.leftOutLines.length > 0 ? (

@@ -314,6 +314,14 @@ describe('RfqCreatePage — the base’s choice and the save (T040)', () => {
     ]);
   });
 
+  it('the banner says what sharing will do to the base, following the choice below', async () => {
+    await opened();
+    expect(screen.getByText(quote('base.create.onShare.close', { id: BASE_NUMBER }))).toBeInTheDocument();
+    await userEvent.click(keepRadio());
+    expect(screen.getByText(quote('base.create.onShare.keep', { id: BASE_NUMBER }))).toBeInTheDocument();
+    expect(screen.queryByText(quote('base.create.onShare.close', { id: BASE_NUMBER }))).toBeNull();
+  });
+
   it('a base already closed offers no choice: one sentence with its status, and no choice is sent', async () => {
     draftAnswer = { data: draft({ baseQuote: { id: BASE_ID, businessId: BASE_NUMBER, status: 'Canceled' }, baseQuoteOnShareDefault: null }) };
     await opened();
@@ -333,7 +341,8 @@ describe('RfqCreatePage — the base’s choice and the save (T040)', () => {
     await opened();
     await userEvent.click(shareButton());
     const dialog = await answerConfirm(true);
-    expect(dialog).toHaveTextContent(sentence());
+    // Its own paragraph, apart from who is told and the validity (final review, item 4).
+    expect(within(dialog).getByText(sentence()).tagName).toBe('P');
     await waitFor(() => expect(navigateSpy).toHaveBeenCalledWith(`/quote-requests/${NEW_ID}`));
     const share = postSpy.mock.calls.find(([path]) => path === SHARE);
     expect(share?.[1]).toEqual({ confirmedBaseQuoteStatus: status });

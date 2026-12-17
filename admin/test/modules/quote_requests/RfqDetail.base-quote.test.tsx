@@ -343,7 +343,8 @@ describe('RfqDetail — conflicts on the choice and the share (T041, T043)', () 
     renderDetail();
     await userEvent.click(await shareButton());
     const dialog = await answerConfirm(true);
-    expect(dialog).toHaveTextContent(sentence());
+    // Its own paragraph, apart from who is told and the validity (final review, item 4).
+    expect(within(dialog).getByText(sentence()).tagName).toBe('P');
     await waitFor(() => expect(postSpy).toHaveBeenCalledWith(SHARE, { confirmedBaseQuoteStatus: base.status }, expect.anything()));
   });
 });

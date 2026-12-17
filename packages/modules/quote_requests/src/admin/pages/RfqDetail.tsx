@@ -585,17 +585,20 @@ export function RfqDetail(): ReactNode {
     });
     const ok = await confirm({
       title: tPdf('share.confirm.title', { id: rfq.businessId ?? rfq.id.slice(0, 8) }),
-      message: [
-        shareConfirmMessage(tPdf, (key, count, params) => tPlural('quote_requests', key, count, params), {
+      // `specs/213-quote-base-document/` — what happens to the base, in a paragraph of its own.
+      message: (
+        <>
+          <p>
+            {shareConfirmMessage(tPdf, (key, count, params) => tPlural('quote_requests', key, count, params), {
           customer: shareCustomerName(tPdf, rfq.customer),
           days: rfq.shareValidityDays ?? null,
           now: new Date(),
           language,
-        }),
-        baseSentence,
-      ]
-        .filter((sentence): sentence is string => sentence !== null)
-        .join(' '),
+        })}
+          </p>
+          {baseSentence !== null ? <p className="mt-2">{baseSentence}</p> : null}
+        </>
+      ),
       confirmLabel: tPdf('share.action'),
     });
     if (!ok) return;
