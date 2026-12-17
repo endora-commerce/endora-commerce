@@ -10,7 +10,11 @@ served under `/en`.
    different parents. Note which one `/c/akcesoria` shows. List every `/c/` URL of the storefront
    sitemap and the backend sitemap of each channel.
 2. Upgrade (`pnpm --filter backend run migrate`). The category that was shown keeps `akcesoria`; the
-   other is now `<parent slug>-akcesoria`. Every other URL in both sitemaps is unchanged.
+   other is now `<parent slug>-akcesoria` — it was unreachable before (`/c/akcesoria` showed the
+   first), so no live address changed. Every other URL in both sitemaps is unchanged.
+3. The migration output carries a NOTICE for the rename; `select category_id, old_slug, new_slug,
+   renamed_at from category_upgrade_slug_renames` returns one row; the renamed category's panel
+   shows *Address changed by the upgrade: akcesoria → <parent slug>-akcesoria* (ruling OQ-1).
 
 ## 2. Per-language key (US1)
 
@@ -34,6 +38,9 @@ served under `/en`.
    *Wiertarki*'s `urlKey@retail/en` = `drills`.
 2. Add a row cell taken by another category, import: report shows a field error on that cell;
    other cells applied. Re-export: cell-identical except the refused cell.
+3. Export, import the file unchanged: every row matched by `id`, no key written, no audit entry for
+   keys. Rename the `slug` header to `urlKey` → same result; keep both headers → the whole file is
+   refused, nothing written (ruling OQ-3).
 
 ## 5. With spec 213 (US6)
 
@@ -41,6 +48,16 @@ With URL redirects on: change `drills` → `power-drills`. Within 60 s `/en/c/dr
 `/en/c/power-drills` (spec 213 observed it through `category.url_keys.updated.v1`). `/en/c/wiertarki`
 still answers 214's own 308 (a current key) — no automatic rule fires there. Switch URL redirects off, change it again → the former key answers 404.
 
-## 6. Off-states
+## 6. Redirect-shadow warning (ruling OQ-4a)
+
+1. URL redirects on: create a rule *Retail*, source `/en/c/cordless`, target any page.
+2. Admin: give *Wiertarki* the *Retail* / English key `cordless`, save → a confirmation names
+   `/en/c/cordless` and says the category page will replace the redirect there. Cancel → nothing
+   saved. Confirm → saved; the audit entry carries `confirmedRedirectShadows`.
+3. File: the same cell on another category's row → the key is written, the report carries a
+   `url_key_shadows_redirect` warning for that row.
+4. Switch URL redirects off and repeat step 2 with another rule's address → saved with no question.
+
+## 7. Off-states
 
 `seo` off: steps 2.3 unchanged. `megamenu` off: key save succeeds, no menu revalidation request.

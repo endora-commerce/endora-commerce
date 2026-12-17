@@ -8,9 +8,9 @@ Grammar helpers shared with the products file (`products-csv-grammar.ts`: channe
 
 | Column | Export | Import | Meaning |
 | --- | --- | --- | --- |
-| `id` | yes | optional | when present and naming a live category, the row is matched by id ([OQ-3]); an unknown id is a row error |
+| `id` | yes (always — held by a test, ruling OQ-3) | optional | when present and naming a live category, the row is matched by id (ruling OQ-3); an unknown id is a row error |
 | `slug` | yes | required (or `urlKey`) | the **Global URL key**; the row's key when there is no `id`; with an `id`, a different value renames the Global key |
-| `urlKey` | no | alias of `slug` ([OQ-3]) | a file with both `slug` and `urlKey` is refused |
+| `urlKey` | no | alias of `slug` (ruling OQ-3) | a file with both `slug` and `urlKey` is refused as a whole, nothing written |
 | `parent_slug` | yes | required | unchanged (the parent's Global key; empty = root) |
 | `sort_order`, `name_en`, `is_active` | yes | as today | unchanged |
 | `urlKey@<channel code>` | one per sales channel | optional | the Channel key |
@@ -44,7 +44,15 @@ The import is still one Command (`catalog.categories.import`), now applying keys
 in integration mode, emitting `category.url_keys.updated.v1` once per touched category (which spec
 213 observes; no move event exists).
 
+## Warnings (ruling OQ-4a)
+
+While `url_redirects` is present, a written key whose address is the exact source of an enabled rule
+on that channel (not targeting this category) adds
+`warnings[{ kind: 'url_key_shadows_redirect', index, column, key, ruleIds }]` to the report. The key
+is written; the row and the file apply. With `url_redirects` absent nothing is checked. The check is
+one `rulesAtSources` call per channel for the whole file, before the import's Command.
+
 ## Round trip
 
-Export → import unchanged ⇒ `imported = rows`, no key written, no audit of keys, no event
-(SC-006).
+Export → import unchanged ⇒ every row matched by `id`, `imported = rows`, no key written, no audit
+of keys, no event (SC-006).

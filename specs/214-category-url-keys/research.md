@@ -2,8 +2,10 @@
 
 **Measured against**: `origin/master` `d7693f88` (2026-12-17), and `origin/feat/213-url-redirects`
 `f7982b61` (re-read after its review round; first read at `57bf65b1`) for spec 213 (read with `git show`, not checked out). Every file cited was read there.
-Each decision is **Decision → Rationale → Alternatives rejected**. Owner questions are `OQ-n`
-(spec.md § *Questions for the owner*); the design proceeds on each recommendation.
+Each decision is **Decision → Rationale → Alternatives rejected**. **Rulings dated 2026-12-17, made
+on the owner's behalf; owner informed, no override** (spec.md § *Rulings*): OQ-1 – OQ-3 as
+recommended, OQ-4 accepted with two conditions (R-19, R-20). The owner added that breaking changes
+belong in now, while adoption is low. Decisions that implement a ruling cite it as `ruling OQ-n`.
 
 ## What exists today (grounding)
 
@@ -83,7 +85,7 @@ prefix and pattern rules map in one hop (213 US5); they need not be the new addr
 - **I-4** Keys are normalised (NFC, lower case) and must match the existing slug grammar
   (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, ≤ 160).
 - Keys may be set on **every** sales channel, and for every language that channel offers; there is
-  no membership check ([OQ-2]).
+  no membership check (ruling OQ-2).
 
 **Rationale**: the storefront serves every reachable category on every channel today, so a Global
 key is in use on every channel and must be unique everywhere; a Channel key is in use on one
@@ -104,7 +106,8 @@ the blog prefix), so no cross-entity check exists (FR-006).
 - *Membership-scoped keys (only channels in `sales_channel_categories`)*: the storefront ignores
   membership, so a category not bound to channel C is still served there at its Global key, and a
   Channel key of a bound category could collide with it. Making the storefront honour membership
-  would hide categories that shops show today — a behaviour change outside this feature ([OQ-2]).
+  would hide categories that shops show today — a behaviour change outside this feature (ruling OQ-2;
+  filed as issue #2680, which also covers the backend sitemap's divergent membership filter).
 
 ## R-4 — Resolution: a backend resolve endpoint, the page reads by id
 
@@ -155,7 +158,7 @@ functions of R-10 and (b) announcing every key change on an event the source lis
 `changeEvents` — `category.url_keys.updated.v1` (any key change) and `category.updated.v1` (Global
 key, activation, parent) — so a move becomes a rule in seconds; 213's 15-minute sweep repairs a
 lost event. A former key reserves nothing: another category may take it, and is then served (213
-Story 4 scenario 4). This is the path spec 213 T090 calls the default: `tracksMoves: true` ([OQ-4]).
+Story 4 scenario 4). This is the path spec 213 T090 calls the default: `tracksMoves: true` (ruling OQ-4).
 
 **Rationale**:
 - The issue asks for it ("through #2666, targeting the category, not a path").
@@ -169,7 +172,7 @@ Story 4 scenario 4). This is the path spec 213 T090 calls the default: `tracksMo
   50-per-channel cap, no event of 214's own for 213: the product machinery's cost buys nothing here.
 - The rule targets the category (entity target), so `a → b → c` never chains.
 
-**Consequences, accepted** ([OQ-4]): with `url_redirects` off a key change leaves no redirect (213
+**Consequences, accepted** (ruling OQ-4): with `url_redirects` off a key change leaves no redirect (213
 R-7, "off means absent"; on re-enable 213 re-baselines without rules); before spec 213's automatic
 redirects ship, a key change leaves no redirect at all — exactly today's slug behaviour, so not a
 regression; a move whose events were lost becomes a rule within one 213 sweep (15 minutes).
@@ -250,23 +253,40 @@ only* — I-2 and I-3 span two tables and cannot be one constraint.
 **Decision**: one `catalog` migration (scaffolded with `migration:new -- --module catalog --name
 category_url_keys`; no number is chosen):
 1. creates `category_url_keys` with its constraints (data-model.md);
-2. **de-duplicates live slugs** ([OQ-1]): for each slug held by more than one live category, keeps it
+2. **de-duplicates live slugs** (ruling OQ-1): for each slug held by more than one live category, keeps it
    on the category the storefront reached first — reachable (active with active ancestors) before
    unreachable, then the depth-first order of `getCategoryTree` (`sort_order`, then `created_at`, then
    `id` as the tie-break the tree never had) — and renames each other one to `<parent slug>-<slug>`
    cut to 160 characters (trailing hyphen trimmed), else with `-2`, `-3` … appended until free
    among all slugs; a root category takes `-2`, `-3` …;
-3. drops `categories_parent_slug_unique` and creates `categories_slug_live_unique` on `slug where
+3. **records every rename** in a new catalog table `category_upgrade_slug_renames` (category id, old
+   slug, new slug, `renamed_at`) — the log of record (ruling OQ-1) — and raises one PostgreSQL
+   `NOTICE` per rename for whatever runner prints notices (best effort, not relied on);
+4. drops `categories_parent_slug_unique` and creates `categories_slug_live_unique` on `slug where
    deleted_at is null`.
 
-`down` restores the per-parent index and drops the table; it does not restore renamed slugs (stated
-in the migration's doc block).
+The rename record is read back in two places: `GET …/categories/:id/url-keys` answers
+`upgradeRenames` and the category panel shows "This URL key was changed by the upgrade from
+`akcesoria`; that address showed another category"; and the upgrade note gives the read-only query on
+the table. `down` restores the per-parent index and drops `category_url_keys`; it keeps renamed slugs
+and keeps `category_upgrade_slug_renames` (the record outlives a rollback; stated in the doc block).
+
+**Where the rename log lives, alternatives rejected**: *migration output only* — lost with the
+deploy log, and `migrate` output is not where an operator looks a week later; *rows in
+`audit_log_entries` written by SQL* — a kernel table whose rows a Command writes (D-288 shapes,
+actor columns), and a hand-written audit row is exactly the bypass Constitution XIII forbids;
+*a boot hook replaying the renames as Commands* — a second, deferred write of a fact the migration
+already knows, run on every boot until it marks itself done. A small catalog-owned table is durable,
+queryable and shown where the operator works.
 
 **Zero URL change**: no Channel or Channel × language key exists after the upgrade, so every
 effective key is the slug, i.e. the address the storefront served. The only rows that change are
 categories that were unreachable at their own address.
 
-**Breaking change classification** — recorded in the upgrade note and the changesets:
+**Breaking change classification** — recorded in the upgrade note and the changesets; the change
+**stays marked breaking** (ruling OQ-1; the owner prefers breaking changes now, while adoption is
+low). Changesets are `minor` with a *Breaking* paragraph, because `major` is refused in `0.x` (D-225,
+`specs/conventions/release-intent.md`):
 - **Data**: duplicate live slugs are renamed (only where they exist). *Breaking for those rows.*
 - **Behaviour**: a slug equal to another live category's slug under a different parent is now
   refused `409 CATEGORY_SLUG_TAKEN` (admin, port, file). *Breaking for integrations that relied on
@@ -362,9 +382,14 @@ editor's scope switcher is a whole-editor concept categories do not have.
   file error naming the header). Cells: a key ⇒ set; `INHERIT` ⇒ remove the own key; empty ⇒ no
   change; `NULL` ⇒ row error (a key is never null). Export writes one column per channel and per
   channel language, own keys only.
-- Identity ([OQ-3]): a row with an `id` cell naming a live category is matched by id, and its `slug`
+- Identity (ruling OQ-3): a row with an `id` cell naming a live category is matched by id, and its `slug`
   cell sets the Global key; otherwise by `slug`, as today. A bare `urlKey` header is an alias of
-  `slug`; both in one file ⇒ file error.
+  `slug`; both in one file ⇒ the whole file is refused. The export writes `id` — it already does
+  (`exportHeader` begins with `id`, `categories.adapter.ts:26`), but no test holds it (the adapter has
+  no test file), so a round-trip test is added (tasks T045).
+- Shadow warnings (ruling OQ-4a, R-19): a written key whose address is the source of an existing
+  URL redirects rule is reported as a `warnings` entry of the report, per row; the file never stops
+  for it.
 - Conflicts: a taken scoped key is skipped and reported per row (`CATEGORY_URL_KEY_TAKEN`, key,
   scope, holder id and name) — the row and the file still apply (integration mode). A taken Global
   key on a **create** is a row error (a category cannot exist without one) and, as today, a row error
@@ -393,6 +418,7 @@ always present. The interplay with switchable modules:
 | --- | --- |
 | `url_redirects` | Its subscription to `category.url_keys.updated.v1` / `category.updated.v1` is gated with it; no rule is made, and on re-enable 213 re-baselines without replaying (213 R-7, R-8). A former key answers 404 unless it is still a current key (FR-009). |
 | `seo` | No effect on category keys or redirects (unlike product former keys). The backend sitemap is absent as today. |
+| `url_redirects` (shadow warning, R-19) | The port is not resolved; no key save warns or asks for confirmation. |
 | `megamenu` | Its subscription is gated; no menu cache. |
 | `import_export` | No categories file; the port write still works. |
 | `cms` | Page-builder category blocks are absent; nothing else changes. |
@@ -421,7 +447,7 @@ already a few index lookups; another cache to invalidate is not justified at cat
 `category_url_keys` is `@GlobalEntity()`, like `categories` and `product_url_keys`: an address belongs
 to a sales channel, not an organisation. The resolve endpoint
 reads the channel from the request scope (the kernel's resolver) and fails closed — an unresolved
-channel answers 404. No bridge table is read (R-3, [OQ-2]); `sales_channel_categories` keeps its
+channel answers 404. No bridge table is read (R-3, ruling OQ-2); `sales_channel_categories` keeps its
 meaning for the backend sitemap. Audit state may carry key values: categories are platform-global
 (`specs/conventions/audit-state.md`).
 
@@ -441,6 +467,15 @@ meaning for the backend sitemap. Audit state may carry key values: categories ar
   with English and Polish sentences.
 - Events: `category.url_keys.updated.v1` (new, internal; not pushed into `webhookEventRegistry`).
 
+- Ruling OQ-4a additions: error code `CATEGORY_URL_KEY_SHADOWS_REDIRECT` (409); optional
+  `confirmRedirectShadows` on the create/update request (write: compatible); optional `warnings` on a
+  `setUrlKeys` outcome (read: an added optional field); a new member `url_key_shadows_redirect` in
+  `BulkImportReport.warnings`' inline `kind` union — not an exported closed-set alias, so D-302's
+  marker rule does not apply, but the admin import report gains a label for it in the same PR and the
+  changeset names it; `upgradeRenames` on the admin url-keys read. A new method
+  `rulesAtSources` on spec 213's `urlRedirectRuleReadPort` (a 213 contract change, listed in
+  `contracts/ports-and-events.md` §7) and catalog's `degrades-without` edge on it.
+
 No `@deprecated` is needed: nothing is removed or narrowed.
 
 ## R-17 — Compatibility with the neighbours
@@ -457,3 +492,89 @@ No `@deprecated` is needed: nothing is removed or narrowed.
 ## R-18 — Settings
 
 None. The model has no tunable (no caps, no reservation period). Principle IV.
+
+## R-19 — Warn when a new key lands on a URL redirects rule's source (ruling OQ-4a)
+
+**Decision**: no reservation; a **warning** when a key write makes a category live at an address
+that is the source of an existing `url_redirects` rule on that channel.
+
+- **What is checked**: the addresses that *become live* through the write — for every (C, L), the
+  paths `classifyCategoryPaths` reports live after the write and not before (a new key at its
+  scope, a Global key change on every channel where it applies). Rules matched: exact-source rules
+  on channel C or on all channels, with language L or no language, enabled, **not** targeting this
+  same category (an automatic rule pointing back at the category — `a → b → a` — is the expected
+  dormant case, 213 R-8). Prefix and pattern rules are not reported (a category address is never
+  meant as their target, and listing every covering pattern is noise).
+- **Effect named in the warning**, from the rule's `applies`: an "only when not found" rule stops
+  applying while the category lives there (the live page shadows it — 213's
+  `LAZY_RULE_OVER_LIVE_PAGE` reasoning); an "always" rule keeps redirecting, so the category is not
+  reachable at that address.
+- **Admin (interactive)**: the save is refused `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` with
+  `details.shadows[] = { channelId, languageCode, key, path, ruleId, applies }`; the panel shows the
+  list in a confirmation dialog, and the same request sent again with `confirmRedirectShadows:
+  [<keys>]` saves — the product `confirmTakeover` shape. The confirmed list is recorded in the audit
+  entry's `after.confirmedRedirectShadows`.
+- **File and command port (integration)**: the key is written; the row gets
+  `warnings[{ kind: 'url_key_shadows_redirect', index, column, key, ruleIds }]`; `setUrlKeys`
+  outcomes gain optional `warnings[{ kind: 'shadows_redirect', ruleId, applies }]`. Never a refusal.
+- **How catalog asks, without depending on `url_redirects`**: a read method on spec 213's existing
+  `urlRedirectRuleReadPort` (container owned by `url_redirects`, declared in
+  `packages/contracts/src/url-redirects.ts`):
+
+  ```ts
+  /** Exact-source rules in force at these (language, logical path) pairs on the channel — for an
+   *  owner warning about shadowing (spec 214). Rules targeting `exceptTarget` are left out. Answers
+   *  ids and `applies` only: no target, no name (a caller may not see every target). */
+  rulesAtSources(salesChannelId: string,
+                 items: readonly { languageCode: string; logicalPath: string }[],
+                 exceptTarget?: { entityType: string; entityId: string }):
+    Promise<Array<Array<{ ruleId: string; applies: 'always' | 'only_when_not_found' }>>>;
+  ```
+
+  `catalog` declares `nonBindingDependencies: [{ moduleId: 'url_redirects', name:
+  'urlRedirectRuleReadPort', kind: 'degrades-without', whenAbsent: 'Category URL key saves no
+  longer warn about redirect rules at the same address; nothing else changes.' }]` and resolves the
+  port **per use, only after** `effectiveState.isPresent('url_redirects')` — never in a `catch`
+  (`check:port-catches`). Absent ⇒ no call, no warning, the save proceeds (Constitution XVII: off
+  behaves as never installed). The check is a **pre-flight read before the Command** (a port call is
+  its own unit of work, composition item 2a.7): a rule created between the check and the commit is
+  not reported — acceptable for a warning. One call per channel per write (the file batches per
+  channel).
+- **Constitution I**: catalog names only the published contract type and the container name; no
+  import of `url_redirects` internals; `url_redirects` gains no dependency on `catalog`.
+
+**Alternatives rejected**:
+- *Hard reservation of rule sources*: refused by the ruling.
+- *`urlRedirectMapPort.redirectSources`* (213's sitemap method): answers "would be redirected" over
+  the compiled map, where "only when not found" rules over a live page are already compiled out and
+  pattern rules count — the wrong question, and booleans cannot say which rule or its effect.
+- *A catalog-side registry that `url_redirects` contributes a checker to*: the same decoupling with
+  an extra seam; a `degrades-without` read port is the established shape (`admin_notifications` in
+  catalog's manifest).
+- *Check inside the Command's transaction*: crosses a deactivatable module's port inside a
+  non-deactivatable owner's write; a broken `url_redirects` must never fail a category save.
+
+## R-20 — Release gate: 214 never ships before spec 213's automatic redirects (ruling OQ-4b)
+
+**Decision**: 214's implementation PRs (PR-1 – PR-5) target an integration branch
+`integration/214-category-url-keys`; it reaches `master` as one merge request, **only after** spec
+213's integration merge request (`integration/213-url-redirects`, which carries 213 PR-7's automatic
+redirects) is on `master`. Two checks enforce it (tasks T061, T062):
+1. a unit test on the 214 integration branch, `backend/test/unit/catalog/category-url-keys-release-gate.test.ts`,
+   that fails unless the composed manifests contain `url_redirects` and catalog's `category` address
+   source declares `tracksMoves: true` with `category.url_keys.updated.v1` in `changeEvents`, and
+   `urlRedirectRuleReadPort` declares `rulesAtSources` — i.e. unless 213's automatic redirects and the
+   214 hand-off (contracts/ports-and-events.md §7) are in the tree being merged;
+2. the integration MR's checklist item: `git merge-base --is-ancestor <213 integration merge commit>
+   origin/master` holds, and no release PR is open that holds 214's changesets without 213's (213's
+   ship in the same or an earlier release).
+
+**Rationale**: without 213, 214 lets operators change category addresses freely with no redirect
+from the old one — a regression in expectation, if not in behaviour (OQ-4 accepted that only with
+213 present). The test makes the gate mechanical; the checklist item covers the release-PR timing
+the test cannot see.
+
+**Alternatives rejected**: *a runtime feature flag hiding Channel keys until `url_redirects` is
+present* — couples a non-deactivatable module's behaviour to a switchable one's presence, against
+XVII; *merging 214's PRs to `master` one by one behind docs saying "do not use yet"* — the release
+PR would carry them regardless.

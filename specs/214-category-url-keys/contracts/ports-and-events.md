@@ -10,7 +10,8 @@ interface CatalogCategoryReadPort {
   /**
    * Feature 214 — the effective URL key per channel language of each live category: its
    * Channel × language key, else its Channel key, else its Global key (`slug`). Every live category
-   * is answered for every sales channel (categories are served on every channel; spec 214 OQ-2).
+   * is answered for every sales channel (categories are served on every channel; ruling OQ-2 — the visibility vs
+   `sales_channel_categories` alignment is issue #2680, not 214).
    * **Applies no reachability**: an inactive category, or one under an inactive ancestor, still has
    * keys here; a caller that links filters `isActive` and the ancestors itself (megamenu does).
    * An unknown channel answers an empty map. One statement per id chunk.
@@ -29,7 +30,9 @@ interface CategoryUrlKeyWrite { channelId: string | null; languageCode: string |
 // channelId null = the Global key (key must be non-null); key null = inherit (remove the own key)
 
 type CategoryUrlKeyWriteOutcome =
-  | { channelId: string | null; languageCode: string | null; key: string | null; written: true }
+  | { channelId: string | null; languageCode: string | null; key: string | null; written: true;
+      /** Ruling OQ-4a — present only while url_redirects is present and the address is a rule's source. */
+      warnings?: Array<{ kind: 'shadows_redirect'; ruleId: string; applies: 'always' | 'only_when_not_found' }> }
   | { channelId: string | null; languageCode: string | null; key: string; written: false;
       issue: { kind: 'current'; heldByCategoryId: string } | { kind: 'limit_reached' } };
 
@@ -44,6 +47,8 @@ interface CatalogCategoryCommandPort {
    * Spec 213 observes the resulting address change through those events (§6). An unknown
    * channel or a language it does not offer is refused `422 SCOPE_INVALID` for the whole call;
    * a missing category `404 NOT_FOUND`. At most 1 000 new keys per call (`limit_reached` beyond).
+   * Integration mode never asks for confirmation: a key that shadows a url_redirects rule is
+   * written and carries `warnings` (ruling OQ-4a, §8).
    */
   setUrlKeys(id: string, writes: readonly CategoryUrlKeyWrite[], options?: AggregateCommandOptions):
     Promise<{ outcomes: CategoryUrlKeyWriteOutcome[] }>;
@@ -55,7 +60,7 @@ interface CatalogCategoryCommandPort {
 ```ts
 interface CategoryImportRow {
   // …existing fields unchanged…
-  /** Feature 214 — when set and naming a live category, the row is matched by id (OQ-3). */
+  /** Feature 214 — when set and naming a live category, the row is matched by id (ruling OQ-3). */
   id?: string;
   /** Feature 214 — scoped keys of the row (channelId non-null); applied in integration mode. */
   urlKeys?: readonly CategoryUrlKeyWrite[];
@@ -65,7 +70,9 @@ interface CategoryImportRow {
 `BulkImportReport` (`packages/contracts/src/import-export.ts`) gains nothing: a skipped key is a
 `fieldErrors` entry `{ index, column: '<the header>', code: 'CATEGORY_URL_KEY_TAKEN' }` — the
 existing feature-174 shape for "this cell was refused, the row's other fields apply" — so it does not
-make `imported` 0. Its doc comment widens from "products imports only" to "products and categories
+make `imported` 0. A key written over a url_redirects rule's source is a `warnings` entry
+`{ kind: 'url_key_shadows_redirect', index, column, key, ruleIds }` (ruling OQ-4a; `warnings` already
+exists on the report — the entry kind is new and is added to its union). Its doc comment widens from "products imports only" to "products and categories
 imports". A row error (unknown parent, a taken Global key on create, `NULL` in a key cell) still
 stops the whole file, as today.
 
@@ -103,7 +110,7 @@ export async function classifyCategoryPaths(
 ```
 
 "Reachable" = live, active, every ancestor active. Every sales channel is considered (no
-membership, [OQ-2]). The resolve endpoint's `paths` and `effectiveUrlKeys` are built on the same key
+membership, ruling OQ-2). The resolve endpoint's `paths` and `effectiveUrlKeys` are built on the same key
 reads, so the four answers cannot disagree.
 
 Spec 213's catalog `UrlAddressSource` for `category` is a thin adapter over these:
@@ -184,7 +191,7 @@ Against `origin/feat/213-url-redirects` `f7982b61`:
 2. **Which channels** — `events-and-ports.md` §3 ("category membership and slug"), T035 (category
    bullet: "membership through the accessor") and T084 ("per carrying channel"): replace with
    "every sales channel where `categoryStorefrontPaths` answers the category". The storefront serves
-   categories on every channel regardless of `sales_channel_categories` (214 research R-3, OQ-2); a
+   categories on every channel regardless of `sales_channel_categories` (214 research R-3, ruling OQ-2); a
    membership-filtered source would mark working category pages "target unavailable" and miss moves.
 3. **Address functions** — T041/T084/T090 adopt the signatures of §4 (`categoryStorefrontPaths`,
    `listCategoryStorefrontPaths`, `classifyCategoryPaths`) and the adapter table of §4.
@@ -199,6 +206,41 @@ Against `origin/feat/213-url-redirects` `f7982b61`:
 7. **Optional** — FR-030 / `contracts/csv-format.md`: accept a bare Global key as the category
    business key (unique after 214), beside the slug path.
 8. **Optional, documentation** — note the two accepted two-hop cases of §6 in 213's docs beside R-21.
+9. **New port method `urlRedirectRuleReadPort.rulesAtSources`** (ruling OQ-4a, §8) — additive on
+   213's published read port (or, if 213 publishes no read port, a new `urlRedirectRuleReadPort`
+   registered by `url_redirects` and listed in its manifest's `provides`). Answers, per item, the
+   enabled rules whose **exact** source is that logical path on the channel or on all channels, in
+   that language or language-neutral, excluding rules whose target is `exceptTarget`. The same
+   matching as 213's `LAZY_RULE_OVER_LIVE_PAGE` check, read the other way round. Without it 214
+   ships the admin and import with the warning inert (the catalog test of the absent port still
+   passes) — so it is a **release-gate** item too (plan § Release gate).
+
+Ruling OQ-4b: 214 does not ship in a release before 213's automatic redirects (213 PR-7) — items 1–6
+and 9 are therefore all on master before 214's integration branch merges (plan § Release gate).
 
 Obsolete since `f7982b61` and **withdrawn** from the previous list: the `storefront_address.moved.v1`
 trigger widening and moving its emission into 214's writer — 213 no longer has the event.
+
+## 8. The redirect-shadow check (ruling OQ-4a)
+
+```ts
+// Published by url_redirects (213), consumed by catalog as `degrades-without`.
+interface UrlRedirectRuleReadPort {
+  // …213's methods…
+  rulesAtSources(
+    salesChannelId: string,
+    items: ReadonlyArray<{ languageCode: string | null; logicalPath: string }>,
+    exceptTarget?: { entityType: string; entityId: string },
+  ): Promise<Array<Array<{ ruleId: string; applies: 'always' | 'only_when_not_found' }>>>;
+}
+```
+
+Catalog manifest (`packages/modules/catalog/src/manifest.ts`) gains a `nonBindingDependencies` entry
+`{ moduleId: 'url_redirects', name: 'urlRedirectRuleReadPort', kind: 'degrades-without', whenAbsent:
+'Category URL key saves no longer warn about redirect rules at the same address; nothing else
+changes.' }`. Catalog resolves it per use after `effectiveState.isPresent('url_redirects')`, before
+the Command; `url_redirects` gains no dependency on `catalog` (Constitution I). The three callers —
+admin save (409 + confirmation), `setUrlKeys` (outcome `warnings`), import (report `warnings`) —
+share one catalog-internal helper `findRedirectShadows(em, channelId, items, categoryId)`.
+It lands in PR-5, after `integration/214-category-url-keys` is rebased onto a `master` holding 213's
+port type; the 409 and warning shapes are 214's own and land in PR-1.

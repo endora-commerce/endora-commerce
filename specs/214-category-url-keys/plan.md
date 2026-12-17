@@ -4,8 +4,9 @@
 **Input**: `specs/214-category-url-keys/spec.md`; issue #2670 (owner approval to build, 2026-12-17).
 **Measured against**: `origin/master` `d7693f88`; spec 213 at `origin/feat/213-url-redirects`
 `f7982b61` (re-read after its review round; first read at `57bf65b1`). Every file cited was read at those commits.
-**Owner questions**: OQ-1 – OQ-4 (spec.md § *Questions for the owner*) are open; the plan proceeds
-on each recommendation, and tasks.md tags the dependent tasks `[OQ-n]`.
+**Rulings**: Rulings dated 2026-12-17, made on the owner's behalf; owner informed, no override —
+OQ-1 – OQ-4 (spec.md § *Rulings*). The owner's direction is that breaking changes belong in now,
+while adoption is low: the feature is delivered and marked **breaking** (research R-8, R-16).
 
 ## Summary
 
@@ -32,8 +33,14 @@ Keys are flat — `/c/<key>`, one segment (R-2).
   runs first (automatic rules compiled out while the address is live), then 214's resolve, then 213's
   lazy branch only on 404 — one hop (contracts/ports-and-events.md §6; the edits 213 needs are §7).
 - **Upgrade**: one `catalog` migration creates the table, de-duplicates live slugs (the category the
-  storefront showed keeps its slug — [OQ-1]) and swaps the per-parent unique index for a global one.
-  Zero address change for every category that was reachable (R-8).
+  storefront showed keeps its slug — ruling OQ-1) and swaps the per-parent unique index for a global one.
+  Zero address change for every category that was reachable (R-8). Every rename is recorded in
+  `category_upgrade_slug_renames` and echoed as a migration NOTICE; the category panel shows it.
+- **Redirect-shadow warning** (ruling OQ-4a, R-19): while `url_redirects` is present, a new key
+  whose address is the exact source of a redirect rule asks the admin for confirmation and is a
+  per-row warning in the file; through an optional `degrades-without` port, absent ⇒ no warning.
+- **Release gate** (ruling OQ-4b, R-20): 214 never ships in a release before 213's automatic
+  redirects — see § *Release gate*.
 - **Admin**: a section of the category panel, saved with it; **file**: `urlKey@<channel>` and
   `urlKey@<channel>/<language>` columns with the product grammar (R-11, R-12).
 
@@ -42,7 +49,8 @@ Keys are flat — `/c/<key>`, one segment (R-2).
 **Language/Version**: TypeScript 5.x strict, Node ≥ 22.22.2 (repo baseline).
 **Primary Dependencies**: existing only — Fastify, MikroORM (PostgreSQL), Zod, the Command Bus, React
 19 admin with `@endora-commerce/admin-kit`, Next.js 15 storefront. **No new dependency.**
-**Storage**: PostgreSQL — one new `catalog` table, `category_url_keys`; one index swap on
+**Storage**: PostgreSQL — two new `catalog` tables, `category_url_keys` and the upgrade record
+`category_upgrade_slug_renames`; one index swap on
 `categories`; `btree_gist` already installed. No Redis structure added (megamenu's existing cache is
 invalidated, not extended).
 **Testing**: Vitest — co-located `catalog` tests (`packages/modules/catalog/src/**/*.test.ts`),
@@ -68,7 +76,7 @@ existing field's meaning; no dependency on `seo` or `url_redirects` for current-
 
 | Principle | Verdict | How |
 | --- | --- | --- |
-| I. Modular architecture (NN) | Pass | `catalog` owns keys, table, migration, resolve, i18n, tests. `seo`/`megamenu` read through `catalogCategoryReadPort` (already resolved by both); `import_export` through `catalogBulkImportPort`; spec 213 through an event and its own registry. No foreign internals imported. |
+| I. Modular architecture (NN) | Pass | `catalog` owns keys, tables, migration, resolve, i18n, tests. `seo`/`megamenu` read through `catalogCategoryReadPort` (already resolved by both); `import_export` through `catalogBulkImportPort`; spec 213 through an event and its own registry. The shadow warning reads `url_redirects` only through its published `urlRedirectRuleReadPort` type and container name, declared `degrades-without` in catalog's manifest; `url_redirects` gains no dependency on `catalog`. No foreign internals imported. |
 | II. API-first | Pass | Zod schemas first in `packages/contracts/src/category-url-keys.ts` and `catalog.ts`; every change additive (contracts/*.md). |
 | III. TDD (NN) | Pass | tasks.md orders a failing test before every implementation task; every FR maps to a test (tasks.md § *Traceability*). |
 | IV. YAGNI, minimal deps | Pass | No dependency, no setting, no new module, no category redirect table, no `PUT` route, no hierarchical mode. |
@@ -77,19 +85,19 @@ existing field's meaning; no dependency on `seo` or `url_redirects` for current-
 | IX. UI reuse | Pass | admin-kit `EditorSection`, `Table`, `ScopedField` (the product editor's inherit control), `Input`, `Badge`; the existing panel and its save; no new primitive. |
 | X. Queue consumers | N/A | No long-running work: keys are written synchronously; the migration's de-dup is one statement set. |
 | XI. Multi-tenant (NN) | Pass | `@GlobalEntity()` channel-scoped configuration like `product_url_keys`; no organisation path exists or is needed (research R-15). |
-| XII. Channel scoping (NN) | Pass | Resolve reads the kernel-resolved request channel, fails closed; keys are rows of `catalog`'s own table keyed by channel; no bridge is read by hand ([OQ-2] keeps membership semantics unchanged). |
+| XII. Channel scoping (NN) | Pass | Resolve reads the kernel-resolved request channel, fails closed; keys are rows of `catalog`'s own table keyed by channel; no bridge is read by hand (ruling OQ-2 keeps membership semantics unchanged). |
 | XIII. Command Bus auditing (NN) | Pass | Every key write is inside `category.create` / `category.update` / `category.url_keys.set` / `category.delete` / `catalog.categories.import`; before/after carry keys (data-model.md §6). The migration's data step is not a domain write (upgrade, documented). |
 | XIV. Entity-agnostic extensibility | Pass | Keys are a first-class address model, not a "field"; spec 213's open `entityType` is used, nothing hard-codes categories into `url_redirects`. |
 | XV. Untouched core / overlay | Pass | A deployment customises addresses by data (keys) or by an overlay registering its own 213 address source; nothing requires editing core. |
 | XVI. Command palette | Pass | No new screen; the category tree's existing palette action reaches the panel. |
-| XVII. Operator-toggleable (NN) | Pass | `catalog` is non-deactivatable; every consumer subscription is `ctx.subscribe` (gated); behaviour with `url_redirects`, `seo`, `megamenu`, `import_export`, `cms`, `search` off is specified and tested (research R-13). |
+| XVII. Operator-toggleable (NN) | Pass | `catalog` is non-deactivatable; every consumer subscription is `ctx.subscribe` (gated); behaviour with `url_redirects`, `seo`, `megamenu`, `import_export`, `cms`, `search` off is specified and tested (research R-13). The `urlRedirectRuleReadPort` is resolved per use only after `effectiveState.isPresent('url_redirects')`, never in a `catch`; with `url_redirects` off a save asks nothing and a file reports no shadow warning — as if it were never installed (R-19). |
 
 Routed checklists applied: composition (port methods published in the existing registrations, no
 new edges; subscribers via `ctx.subscribe`), activation (off-state tests, R-13), migrations
-(scaffolded, registered, owner-only writes, R-8), admin surfaces (no new permission/palette/nav;
-the panel's one save), audit state (full values, platform-global), i18n (catalog bundle `en`+`pl`,
+(scaffolded, registered, owner-only writes, rename record, R-8), admin surfaces (no new permission/palette/nav;
+the panel's one save, the shadow confirmation inside it), audit state (full values, platform-global), i18n (catalog bundle `en`+`pl`,
 backend-translated errors with codes), documentation (catalog module pages + `docs/i18n/pl/`
-copies, upgrade note), contract surface (additions only, R-16), release intent (a changeset per PR).
+copies, upgrade note), contract surface (additions only, R-16), release intent (a changeset per PR; `minor` with a *Breaking* paragraph — `major` is refused in 0.x, D-225).
 
 ## Project Structure
 
@@ -99,13 +107,13 @@ copies, upgrade note), contract surface (additions only, R-16), release intent (
 specs/214-category-url-keys/
 ├── spec.md
 ├── plan.md
-├── research.md            # R-1 – R-18
+├── research.md            # R-1 – R-20
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/
 │   ├── admin-api.md
 │   ├── storefront-api.md
-│   ├── ports-and-events.md   # §4 address functions, §6 check order, §7 edits spec 213 needs
+│   ├── ports-and-events.md   # §4 address functions, §6 check order, §7 edits spec 213 needs, §8 shadow port
 │   └── csv-format.md
 ├── checklists/requirements.md
 └── tasks.md
@@ -120,10 +128,12 @@ packages/contracts/src/
 │                                   # CatalogCategoryReadPort.effectiveUrlKeys; CatalogCategoryCommandPort.setUrlKeys;
 │                                   # CategoryImportRow (+id, urlKeys); categoryUrlKeysUpdatedEventSchema
 ├── import-export.ts                # doc comment of fieldErrors widened to categories
-└── errors.ts                       # CATEGORY_URL_KEY_TAKEN, CATEGORY_NOT_FOUND
+└── errors.ts                       # CATEGORY_URL_KEY_TAKEN, CATEGORY_NOT_FOUND, CATEGORY_URL_KEY_SHADOWS_REDIRECT
 packages/modules/catalog/
 ├── src/migrations/<scaffolded>_catalog_category_url_keys.ts   # NEW
 ├── src/backend/entities/category-url-key.entity.ts             # NEW
+├── src/backend/entities/category-upgrade-slug-rename.entity.ts # NEW (ruling OQ-1)
+├── src/backend/services/category-redirect-shadows.ts           # NEW: findRedirectShadows over the optional port (ruling OQ-4a)
 ├── src/backend/entities/category.entity.ts                     # doc comment
 ├── src/backend/services/category-url-key.service.ts            # NEW: the one writer + read for the admin
 ├── src/backend/services/category-storefront-paths.ts           # NEW (or 213's, same signatures): paths, paged list, live classification
@@ -136,11 +146,11 @@ packages/modules/catalog/
 ├── src/backend/commands/category.commands.ts                   # create/update/delete through the writer; category.url_keys.set; events
 ├── src/backend/routes.public.ts, routes.admin.ts               # resolve; GET url-keys; channelUrlKeys on POST/PATCH
 ├── src/backend/index.ts                                        # wiring; subscriber for category.url_keys.updated.v1
-├── src/manifest.ts                                             # error codes
+├── src/manifest.ts                                             # error codes; degrades-without edge on url_redirects
 ├── src/admin/pages/CategoriesTree.tsx (+ components/CategoryUrlKeysSection.tsx NEW)
 ├── i18n/{en,pl}.json
 └── docs/catalog/url-keys-and-redirects.md, docs/catalog/category-server-side-writes.md, docs/catalog.md
-packages/modules/import_export/src/backend/services/adapters/categories.adapter.ts (+ test)
+packages/modules/import_export/src/backend/services/adapters/categories.adapter.ts (+ categories.adapter.test.ts NEW: export writes id, round trip)
 packages/modules/import_export/docs/import_export.md
 packages/modules/seo/src/backend/services/sitemap-generator.service.ts, src/backend/index.ts
 packages/modules/megamenu/src/backend/services/category-tree.ts, cross-module-ports.ts, src/backend/index.ts
@@ -157,26 +167,54 @@ the new seam.
 
 | PR | Ships | Depends on |
 | --- | --- | --- |
-| **PR-1** model, migration, writer, admin API | contracts, table + migration (de-dup, index swap), `CategoryUrlKeyService`, Commands through the writer, `GET …/url-keys`, `channelUrlKeys` on POST/PATCH, `setUrlKeys`, `effectiveUrlKeys`, events, error codes, docs fragment | — |
+| **PR-1** model, migration, writer, admin API | contracts, tables + migration (de-dup with rename record, index swap), the shadow 409 / warning shapes (contracts only), `CategoryUrlKeyService`, Commands through the writer, `GET …/url-keys`, `channelUrlKeys` on POST/PATCH, `setUrlKeys`, `effectiveUrlKeys`, events, error codes, docs fragment | — |
 | **PR-2** resolution and emitters | resolve endpoint, `urlKey`/`path` on reads, storefront page + resolution, every storefront and `cms-components` emitter, the emitter guard, `seo` sitemap, `megamenu` links + cache invalidation, perf bench | PR-1 — **must ship in the same release as PR-1** (PR-1 accepts narrower keys the storefront honours only after PR-2) |
-| **PR-3** admin section | the panel section, i18n, a11y | PR-1 (PR-2 for correct previews of storefront behaviour, not for code) |
-| **PR-4** categories file | adapter columns, id identity, conflict reporting | PR-1 |
-| **PR-5** spec 213 interplay | 213's catalog `category` source on 214's three address functions (built in PR-1) with `category.url_keys.updated.v1` in its `changeEvents`, `notFoundOrRedirect` only after the resolve's 404 in `/c/[slug]`, end-to-end tests of observed moves and of the check order | PR-1, PR-2 **and** spec 213's catalog source (213 PR-2) and automatic redirects (213 PR-7) |
-| **PR-6** docs and upgrade note | catalog pages EN + PL, `import_export` page, upgrade note (data, uniqueness, API fields, storefront) | all |
+| **PR-3** admin section | the panel section, the shadow confirmation dialog (against the 409 shape of PR-1; live once PR-5 lands), the upgrade-rename notice, i18n, a11y | PR-1 (PR-2 for correct previews of storefront behaviour, not for code) |
+| **PR-4** categories file | adapter columns, `urlKey` alias and the both-columns refusal, id identity and the export round trip, conflict reporting | PR-1 |
+| **PR-5** spec 213 interplay | 213's catalog `category` source on 214's three address functions (built in PR-1) with `category.url_keys.updated.v1` in its `changeEvents`, `notFoundOrRedirect` only after the resolve's 404 in `/c/[slug]`, end-to-end tests of observed moves and of the check order; the redirect-shadow check over `urlRedirectRuleReadPort.rulesAtSources` (degrades-without edge, admin 409, port and file warnings — it needs 213's published port type, so it cannot land earlier); the release-gate test | PR-1, PR-2 **and** spec 213's catalog source (213 PR-2) and automatic redirects (213 PR-7) |
+| **PR-6** docs and upgrade note | catalog pages EN + PL, `import_export` page, upgrade note (breaking: renamed categories were unreachable before, the read-only duplicate query, the rename-record query, uniqueness, API fields, storefront) | all |
+| **Integration MR** | `integration/214-category-url-keys` → `master`, one merge request | every PR above **and** the release gate below |
 
-Each PR carries its own changeset and the docs fragment for what it ships; PR-6 completes and
+Every PR above targets `integration/214-category-url-keys`, not `master` (the same delivery shape
+as spec 213's `integration/213-url-redirects`). Each PR carries its own changeset and the docs fragment for what it ships; PR-6 completes and
 translates. Generated artefacts (`composer:generate`, `manifests:generate`, `pnpm install
 --lockfile-only`) are regenerated in every PR that adds a migration, an entity, an error code or a
 manifest field (PR-1; re-checked in the others).
 
+## Release gate (ruling OQ-4b, research R-20)
+
+214 **must not ship in a release before spec 213's automatic redirects** (213 PR-7). Without them a
+key change on a live channel loses the old address with no redirect, and the shadow warning has no
+port to call. The gate has two parts, both required:
+
+1. **Merge order** — `integration/214-category-url-keys` merges to `master` only after 213's single
+   integration MR (`integration/213-url-redirects`) is on `master`; checked on the 214 integration MR
+   by `git merge-base --is-ancestor <213 integration merge commit> origin/master` (T062). Since
+   release PRs are cut from `master`, merge order is release order.
+2. **A test that reds while the gate is open** — T061,
+   `backend/test/unit/catalog/category-url-keys-release-gate.test.ts`, asserts on the composed
+   registries that the `url_redirects` manifest exists, that its catalog `category` address source
+   has `tracksMoves: true` and lists `category.url_keys.updated.v1` in `changeEvents`, and that
+   `urlRedirectRuleReadPort` declares `rulesAtSources`. It is written in PR-5 (which rebases the
+   integration branch onto a `master` holding 213), so the integration branch cannot reach `master`
+   green while 213 is absent. Once both are on `master` it stays as a regression guard of the
+   hand-off (contracts/ports-and-events.md §7).
+
+D-198 keeps contract and integration suites off merge requests — so the guard is a **unit** test,
+which `quality` does run.
+
 ## Risks
 
-- **Duplicate slugs in production data** — handled by the deterministic rename ([OQ-1]); the upgrade
-  note gives the pre-upgrade query.
+- **Duplicate slugs in production data** — handled by the deterministic rename (ruling OQ-1), recorded
+  per category; the upgrade note gives the read-only pre-upgrade query and says a renamed category
+  was unreachable before, so no live address changes.
 - **Integrations relying on per-parent uniqueness** — now `409`; documented as the one behavioural
   break (research R-8). The categories file reports it per row.
-- **PR-1 without PR-2 in a release** — narrower keys would be stored but not served; the PR table
-  forbids it, and PR-1's admin API documents the dependency.
+- **PR-1 without PR-2 in a release**, or **214 before 213** — impossible by delivery shape: every PR
+  lands on the integration branch, which reaches `master` once, behind the release gate.
+- **A key shadowing a redirect rule** — the operator is asked (admin) or warned (file); not a hard
+  reservation (ruling OQ-4a). A rule created between the pre-flight read and the commit is not
+  reported; acceptable for a warning.
 - **Spec 213 and 214 both editing `category-storefront-paths.ts` and `/c/[slug]/page.tsx`** —
   signatures fixed in `contracts/ports-and-events.md` §4 and the check order in §6; whichever lands
   second adapts. 213 must list `category.url_keys.updated.v1` in the category source's
@@ -188,10 +226,11 @@ No Constitution violation; nothing to justify. No new runtime dependency.
 
 ## Handoff summary for `endora-commerce-dev`
 
-Build PR-1 → PR-2 (same release) → PR-3 / PR-4 in parallel → PR-5 when spec 213's catalog source and
-automatic redirects are on `master` → PR-6. Read first: research R-3 (invariants), R-4 (resolution order), R-5 (why no
+Build PR-1 → PR-2 → PR-3 / PR-4 in parallel → PR-5 when spec 213's integration MR is on `master`
+(rebase `integration/214-category-url-keys` first) → PR-6 → the integration MR behind § *Release
+gate*. Every PR targets the integration branch. Read first: research R-3 (invariants), R-4 (resolution order), R-5 (why no
 redirect table and no move event), R-10 (the address functions and the check order with spec 213), R-6 (why `slug` keeps its meaning), R-7 (the writer), R-8 (migration). The product
 implementation is the reference for everything shaped alike: `url-key.service.ts`,
 `url-key-resolution.service.ts`, `storefront/app/(catalog)/p/[slug]/resolution.ts`,
-`products-csv-grammar.ts`. Owner questions OQ-1 – OQ-4 are open; build on the recommendations and
-keep the `[OQ-n]` tasks easy to revisit.
+`products-csv-grammar.ts`. The four rulings (spec.md § *Rulings*) are settled; R-19 (shadow warning)
+and R-20 (release gate) carry what they added.

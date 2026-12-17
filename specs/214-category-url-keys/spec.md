@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/214-category-url-keys`
 **Created**: 2026-12-17
-**Status**: Draft
+**Status**: Draft — owner questions ruled 2026-12-17 (§ *Rulings*)
 **Input**: GitHub issue #2670 ("Category URL keys per sales channel and language"), building approved
 by the owner on 2026-12-17. Must agree with `specs/213-url-redirects/` (issue #2666, PR #2676) on how
 a category's former address is kept. Related, out of scope: #2667 (sitemap index), #2668
@@ -121,8 +121,10 @@ storefront and both sitemaps emit before the upgrade, upgrade, and list them aga
 2. **Given** an instance where two live categories share a slug under different parents, **When**
    it is upgraded, **Then** the category the storefront served at that address before the upgrade
    keeps it, and the other one receives a new, unique Global key built from its parent's key
-   ([OQ-1]) — an address that before the upgrade showed a different category than this one. The
-   upgrade note tells the operator how to find such categories before and after the upgrade.
+   (ruling OQ-1). The renamed category was unreachable before the upgrade — its address showed the
+   other category — so no live address changes. Every rename is recorded (category id, old slug,
+   new slug) where an operator can read it after the upgrade, and the upgrade note gives the
+   read-only query that lists the affected categories before upgrading.
 3. **Given** page-builder links, menu items, e-mail links and integrations that name a category by
    its slug, **When** the instance is upgraded, **Then** they keep working: the slug is the Global
    key, and a Global key overridden by a narrower key still answers with one permanent redirect to
@@ -162,6 +164,16 @@ the effective addresses, then remove the Channel key and save again.
    **Then** they see the keys and the effective addresses read-only.
 6. **Given** the admin in Polish, **When** the operator uses the section, **Then** every label,
    hint and error is in Polish.
+7. **Given** URL redirects is on and a rule on *Retail* has the source `/en/c/drills` (any origin),
+   **When** the operator saves `drills` as the category's English key on *Retail*, **Then** the save
+   stops and asks for explicit confirmation, naming the rule and saying what will happen: an "only
+   when not found" rule stops applying because the category page now lives there; an "always" rule
+   keeps redirecting, so the category will not be reachable at that address. Confirming saves; a
+   rule that already targets this same category does not ask (ruling OQ-4a).
+8. **Given** URL redirects is off or not installed, **When** the same key is saved, **Then** no
+   question is asked (ruling OQ-4a).
+9. **Given** a category renamed by the upgrade, **When** the operator opens it, **Then** the panel
+   says which key it had before the upgrade and that the upgrade changed it (ruling OQ-1).
 
 ---
 
@@ -198,7 +210,16 @@ import, read the report, export again and compare.
    them taken, **When** it returns, **Then** two keys are written, the third is reported
    `written: false` with its holder, and one audit entry records the write.
 6. **Given** a file whose rows carry `id` and a changed `slug`, **When** it is imported, **Then**
-   the row's category gets that slug as its new Global key ([OQ-3]).
+   the row's category gets that slug as its new Global key (ruling OQ-3).
+7. **Given** a file with a `urlKey` column instead of `slug`, **When** it is imported, **Then** it
+   behaves exactly as `slug`; **given** a file with both columns, **then** the whole file is refused
+   and nothing is written (ruling OQ-3).
+8. **Given** an exported categories file, **When** it is imported unchanged, **Then** every row is
+   matched by its `id` and nothing changes; the export always writes `id` (ruling OQ-3).
+9. **Given** URL redirects is on and a cell's key equals the source of an existing rule on that
+   channel, **When** the file is imported, **Then** the key is written and the row's report carries
+   a warning naming the rule — an import never stops for it (ruling OQ-4a). The command port's key
+   write reports the same warning in its outcome.
 
 ---
 
@@ -249,7 +270,7 @@ Channel × language key; request every former address in every language of every
 - **A new sales channel**: every category is served there at its Global key until a narrower key
   is set.
 - **A category not bound to a channel** in `sales_channel_categories` is still served on that
-  channel's storefront today; this feature keeps that ([OQ-2]) and lets keys be set for every
+  channel's storefront today; this feature keeps that (ruling OQ-2; alignment is issue #2680) and lets keys be set for every
   channel.
 - **A key equal to a reserved storefront word** (`cart`, `checkout`, …) is allowed: it is never a
   first path segment, always under `/c/`.
@@ -346,7 +367,9 @@ Channel × language key; request every former address in every language of every
 
 - **FR-024**: The categories file MUST export and import `urlKey@<channel code>` and
   `urlKey@<channel code>/<language>` columns with the product file's grammar and cell tokens, and
-  MUST keep `slug` as the Global key column ([OQ-3] for row identity and a bare `urlKey` column).
+  MUST keep `slug` as the Global key column; `urlKey` MUST be accepted as its alias, and a file
+  holding both MUST be refused as a whole; a row with an `id` MUST be matched by id, and the export
+  MUST write `id` (ruling OQ-3).
 - **FR-025**: The category command port MUST offer a key write returning a per-key outcome, in
   integration mode (FR-016).
 
@@ -356,7 +379,21 @@ Channel × language key; request every former address in every language of every
   change the address of any category the storefront served before the upgrade (US3).
 - **FR-027**: Live categories sharing a slug MUST be made unique by the upgrade, keeping the slug
   on the category the storefront served at that address, and renaming the others
-  deterministically ([OQ-1]).
+  deterministically (ruling OQ-1).
+- **FR-029**: Every rename made by the upgrade MUST be recorded durably (category id, old slug, new
+  slug, when), readable by an operator after the upgrade in the admin and by a read-only query
+  (ruling OQ-1).
+
+**Interplay with URL redirects**
+
+- **FR-030**: When a key write would make a category live at an address that is the source of an
+  existing URL redirects rule on that channel (and language, or a rule for all channels or all
+  languages), the admin MUST require explicit confirmation naming the rule and its effect, and the
+  categories file and the command port MUST write the key and report a warning. A rule that already
+  targets the same category is not reported. With URL redirects off or absent, nothing is checked
+  and nothing is reported; catalog MUST NOT depend on URL redirects to save a key (ruling OQ-4a).
+- **FR-031**: The implementation MUST NOT reach a release before spec 213's automatic redirects
+  (ruling OQ-4b).
 
 **Documentation**
 
@@ -400,7 +437,7 @@ Channel × language key; request every former address in every language of every
 ## Assumptions
 
 - Categories are served on every sales channel today (the storefront tree does not filter by
-  `sales_channel_categories`); keys follow that, see [OQ-2].
+  `sales_channel_categories`); keys follow that (ruling OQ-2). Aligning the two is issue #2680.
 - A category's audience is not restricted per customer; whether the category page lists any
   products for a buyer is the listing's business, not the key's.
 - Keys are flat; the category tree is shown by breadcrumbs, not by the address.
@@ -417,37 +454,38 @@ Channel × language key; request every former address in every language of every
   them possible: the `@<channel>/<language>` column grammar is the one 216 will extend, and
   `/c/<key>/…` is left free for 218.
 - Former-key reservation for categories (the product shape) — research R-5 says why.
-- Aligning category reachability with `sales_channel_categories` membership ([OQ-2]).
+- Aligning category reachability with `sales_channel_categories` membership, including the backend
+  sitemap's divergent membership filter — issue #2680 (ruling OQ-2).
 - Rewriting stored page-builder and e-mail links to the effective key (they resolve with one hop
   where a narrower key overrides the Global key, as product links do today).
 
-## Questions for the owner
+## Rulings
 
-Each question has a recommendation; the design proceeds on it, and every task that depends on the
-answer is tagged `[OQ-n]` in tasks.md.
+**Rulings dated 2026-12-17, made on the owner's behalf; owner informed, no override.** The owner
+added that breaking changes belong in now, while adoption is low. The ids are kept for traceability
+(`ruling OQ-n` in research.md, plan.md and the contracts; tasks.md § *Ruling traceability*); no task
+is blocked.
 
-- **OQ-1 — Duplicate slugs at upgrade.** Live categories sharing a slug (allowed today under
-  different parents) cannot keep it. **Recommendation**: the category the storefront reached first
-  at that address keeps it (the one visitors actually saw); every other one becomes
-  `<parent's slug>-<slug>` (cut to 160 characters), then with `-2`, `-3` … until free; a root
-  category without a parent gets `-2`, `-3` …. No address that worked changes; the renamed
-  categories were unreachable at the shared address anyway. The upgrade note gives the query that
-  lists them beforehand. *Alternative*: refuse the upgrade until the operator renames them —
-  rejected, it blocks `migrate` on data an operator may not know exists.
-- **OQ-2 — Which channels a category is on, for keys.** The storefront serves every active
-  category on every channel; the backend sitemap lists only categories bound in
-  `sales_channel_categories`. **Recommendation**: keys can be set on every sales channel and
-  uniqueness is checked per channel across all categories — the storefront's reality, so no
-  address changes. Making the storefront honour membership is a separate change (it would hide
-  categories on channels that never bound them) and should get its own issue.
-- **OQ-3 — Categories file identity and a bare `urlKey` column.** **Recommendation**: a row with
-  an `id` cell is matched by id, so its `slug` cell can rename the Global key; a row without one is
-  matched by `slug`, as today. `slug` stays the Global key column; a bare `urlKey` header is accepted
-  as its alias (a file carrying both is refused). *Alternative*: keep matching by `slug` only —
-  then a Global key can never be renamed through the file, which a Magento migration needs.
-- **OQ-4 — Former keys through URL redirects, not reserved like products.** The issue asks for the
-  spec 213 mechanism. Consequence the owner should accept knowingly: a changed category key leaves
-  a redirect only while URL redirects is on, a former key does not stop another category from
-  taking it, until spec 213's automatic redirects ship a key change leaves no redirect at all (as a
-  slug change today), and if a change event is lost the redirect appears at spec 213's next
-  15-minute sweep instead of within seconds. **Recommendation**: accept (research R-5).
+- **OQ-1 — Duplicate slugs at upgrade: as recommended, and the change stays marked breaking.** The
+  category the storefront reached first at that address keeps it; every other one becomes
+  `<parent's slug>-<slug>` (cut to 160 characters), then `-2`, `-3` … until free; a root category
+  gets `-2`, `-3` …. Additionally: the migration records every rename (category id, old slug, new
+  slug) in a catalog table the admin shows on the category and an operator can query (research R-8);
+  the upgrade note says a renamed category was unreachable before, so no live address changes, and
+  gives the read-only duplicate query.
+- **OQ-2 — Keys on every sales channel, no membership check: as recommended.** Aligning category
+  visibility with `sales_channel_categories` — including the backend sitemap's divergent membership
+  filter — is issue #2680, and is not fixed here.
+- **OQ-3 — Categories file: as recommended.** Rows with an `id` are matched by id; `urlKey` is an
+  alias of `slug`; a file holding both is refused as a whole; the export writes `id` (it already
+  does — `exportHeader` starts with `id` — and a test now holds it, so the round trip works).
+- **OQ-4 — Former keys through URL redirects, no reservation: accepted, with two conditions.**
+  - **(a) Shadow warning.** No hard reservation, but the admin key field and the file (and the
+    command port) warn when the new key is the source of an existing URL redirects rule on that
+    channel — the live category would shadow the rule, as spec 213's `LAZY_RULE_OVER_LIVE_PAGE`
+    reasoning says. The admin form asks for explicit confirmation; the file reports a per-row
+    warning. Catalog asks through an optional port that is simply absent while URL redirects is off,
+    which means no warning (research R-19; Constitution I and XVII).
+  - **(b) Release gate.** 214's implementation does not ship in a release before spec 213's automatic
+    redirects (213 PR-7; spec 213 reaches `master` as one merge request from
+    `integration/213-url-redirects`). plan.md § *Release gate*; enforced by tasks T061–T062.

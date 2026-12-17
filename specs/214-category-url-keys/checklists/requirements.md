@@ -13,8 +13,8 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain — the four open points are owner questions with a
-  recommendation the design proceeds on (spec.md § *Questions for the owner*)
+- [x] No [NEEDS CLARIFICATION] markers remain — the four former owner questions are settled by
+  rulings dated 2026-12-17, made on the owner's behalf; owner informed, no override (spec.md § *Rulings*)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic

@@ -68,7 +68,7 @@ is what releases them, so the constraint never holds a deleted category's key.
 - **Address moves** are not computed by `catalog`: spec 213 derives them by comparing its
   known-addresses table with `categoryStorefrontPaths` (213 R-8).
 
-## 5. Upgrade data step (same migration, research R-8, [OQ-1])
+## 5. Upgrade data step (same migration, research R-8, ruling OQ-1)
 
 ```text
 for each slug S held by ≥ 2 live categories:
@@ -88,6 +88,22 @@ alter it), so `check:module-boundary` R2 is satisfied. Deterministic and idempot
 finds no duplicates). `down()` drops `category_url_keys` and restores the per-parent index; renamed
 slugs stay renamed (doc block says so).
 
+## 5a. `category_upgrade_slug_renames` (new) — entity `CategoryUpgradeSlugRename` (ruling OQ-1)
+
+| Column | Type | Null | Notes |
+| --- | --- | --- | --- |
+| `id` | uuid | no | PK |
+| `category_id` | uuid | no | **no FK** — the record outlives a later delete of the category |
+| `old_slug` | varchar(160) | no | the shared slug the category lost |
+| `new_slug` | varchar(160) | no | the slug the upgrade gave it |
+| `renamed_at` | timestamptz | no | the migration's `now()` |
+
+Index `(category_id)`. Written only by the upgrade migration (one row per rename, in the same
+`do $$ … $$` block that renames, with a `raise notice` per rename as a best-effort echo); read by
+`GET …/categories/:id/url-keys` (`upgradeRenames`) and by the upgrade note's query. `down()` keeps
+it. `@GlobalEntity()`; never written by a Command (it records a schema upgrade, not a domain write —
+research R-8).
+
 ## 6. Audit state
 
 All values may be recorded (platform-global records, `specs/conventions/audit-state.md`).
@@ -95,7 +111,7 @@ All values may be recorded (platform-global records, `specs/conventions/audit-st
 | Command | `before` / `after` adds |
 | --- | --- |
 | `category.create` | `after.urlKeys: [{ channelId, languageCode, key }]` when any were sent |
-| `category.update` (incl. via `PATCH` with `channelUrlKeys`) | `slug` (as today) and `urlKeys` lists, sorted by channel then language; `changedFields` includes `urlKeys` |
+| `category.update` (incl. via `PATCH` with `channelUrlKeys`) | `slug` (as today) and `urlKeys` lists, sorted by channel then language; `changedFields` includes `urlKeys`; `after.confirmedRedirectShadows` (keys and rule ids the operator confirmed, ruling OQ-4a) when any |
 | `category.url_keys.set` (new, port) | `{ slug, urlKeys }` before and after, plus `issues` (skipped keys) in `after` |
 | `category.delete` | `before.urlKeys` (released) |
 | `catalog.categories.import` | `after.urlKeys: { written, skipped }` counts beside today's row counts |

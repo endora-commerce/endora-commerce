@@ -35,11 +35,13 @@ categoryUrlKeysResponseSchema = z.object({ data: z.object({
     source: z.enum(['channel_language', 'channel', 'global']),
     path: z.string(),                // categoryPath(): with the language prefix, e.g. "/en/c/drills"
   })),
+  /** Ruling OQ-1 — renames made by the upgrade's de-duplication; usually empty. */
+  upgradeRenames: z.array(z.object({ oldSlug: z.string(), newSlug: z.string(), renamedAt: isoDateTimeSchema })),
 }) });
 ```
 
 `effective` lists every sales channel (ordered by code) × each of its languages (channel order) —
-every channel, not only bound ones (research R-3, [OQ-2]). Unknown, malformed or deleted id ⇒
+every channel, not only bound ones (research R-3, ruling OQ-2). Unknown, malformed or deleted id ⇒
 `404 NOT_FOUND` (the category routes' existing code).
 
 ## 3. `POST /api/v1/admin/catalog/categories` and `PATCH /api/v1/admin/catalog/categories/:id` — `catalog:write`
@@ -47,7 +49,9 @@ every channel, not only bound ones (research R-3, [OQ-2]). Unknown, malformed or
 Both request schemas gain an optional field:
 
 ```ts
-channelUrlKeys: z.array(categoryChannelUrlKeyWriteSchema).max(2000).optional()
+channelUrlKeys: z.array(categoryChannelUrlKeyWriteSchema).max(2000).optional(),
+/** Ruling OQ-4a — keys whose redirect-rule shadowing the operator confirmed (normalised keys). */
+confirmRedirectShadows: z.array(categoryUrlKeySchema).max(200).optional(),
 ```
 
 - Absent ⇒ no key row changes. Listed entries are applied; entries not listed are unchanged.
@@ -62,6 +66,7 @@ channelUrlKeys: z.array(categoryChannelUrlKeyWriteSchema).max(2000).optional()
 | --- | --- | --- | --- |
 | 409 | `CATEGORY_SLUG_TAKEN` (existing) | the Global key is another live category's Global key or one of its key rows | `{ slug, conflicts: [{ channelId: null \| uuid, languageCode: null \| string, key, heldByCategoryId, heldByCategoryName }] }` — `slug` kept for existing clients |
 | 409 | `CATEGORY_URL_KEY_TAKEN` (new) | a Channel or Channel × language key is another live category's key on that channel or its Global key | `{ conflicts: [ …same entry shape… ] }` |
+| 409 | `CATEGORY_URL_KEY_SHADOWS_REDIRECT` (new, ruling OQ-4a) | only while `url_redirects` is present: an address the write makes live is the exact source of an enabled rule on that channel (or all channels), in that language (or none), not targeting this category, and its key is not in `confirmRedirectShadows` | `{ shadows: [{ channelId, languageCode, key, path, ruleId, applies: 'always' \| 'only_when_not_found' }] }` — no rule target or name |
 | 422 | `SCOPE_INVALID` (existing) | the channel does not exist, or does not offer `languageCode` | `{ channelId, languageCode?, reason: 'unknown_channel' \| 'language_not_offered' }` |
 | 422 | `VALIDATION_FAILED` | grammar, length, `null` key, duplicate scope in one request | field path |
 
@@ -69,6 +74,17 @@ channelUrlKeys: z.array(categoryChannelUrlKeyWriteSchema).max(2000).optional()
 falling back to its Global key. Categories have no admin visibility restriction, so the holder is
 always named. Every message is translated (catalog bundle, `en` + `pl`); the codes are declared in
 the catalog manifest's error list.
+
+### The shadow check (ruling OQ-4a, research R-19)
+
+Run **before** the Command, after the request validates and the writer's plan is known: catalog
+resolves `urlRedirectRuleReadPort` only when `effectiveState.isPresent('url_redirects')` holds and
+calls `rulesAtSources(channelId, newlyLiveItems, { entityType: 'category', entityId })` once per
+channel touched. Absent module ⇒ no call, no warning. There is **no `catch` around the call**
+(composition checklist item 7, `check:port-catches`): presence was decided first, so a
+`ModuleDisabledError` cannot be the expected case, and any other failure of the read fails the save
+with its own error rather than silently skipping a warning the operator was promised. The admin panel turns the 409 into a confirmation dialog listing each address
+and its effect, then re-sends with `confirmRedirectShadows`.
 
 ## 4. Audit
 
