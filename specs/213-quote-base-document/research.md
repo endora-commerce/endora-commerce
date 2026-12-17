@@ -721,9 +721,22 @@ T050's (block C).
   of the Superseded A, of B and the list. No horizontal scroll on the admin screens. Two defects fixed (above).
   Seen and **not** changed, both predating this feature: the create screen's line table is very narrow at 320 px,
   and the storefront quote page is 380 px wide at 320 px because of the existing reject-reason row.
-- **T051 is not ticked.** Typecheck, lint, `check:naming`, `check:language`, `composer:generate` and
-  `manifests:generate` pass with no diff, but each user story's *Independent Test* was not walked through by hand
-  end to end in both languages on a fresh instance, and User Story 5 was not run with CRM off in the browser.
+- **T051, walked (2026-12-17).** Each language on its own fresh instance (`db` dropped, `pnpm run setup`, `cli demo
+  seed`), the real admin and storefront dev servers driven in Chromium; the outcome of each step read back through the
+  API. 34 checks per language, all passing in English and in Polish:
+  - **US1**: A with three lines, a group and a separator; *New quote based on this one* from More; one quantity
+    changed; *Save without sharing*. B is unshared with its own number, A's lines with the one change, the group and
+    the separator, and A as its base; A's version, `updatedAt` and lines are unchanged.
+  - **US2**: B's panel shows *Based on* A, its link opens A; A lists B with its status; A's history has the derived
+    entry with actor and moment; B's history names A as a link.
+  - **US3**: before B is shared, A's customer page has no trace of B; after the share, B shows *Based on* A and A
+    shows *Newer quote* B, each a link, and both histories show their entries.
+  - **US4**: quote-led mode switched on for the first time on that instance; A shared, B derived and shared with the
+    preselected choice: B has its own opportunity, A's is in the *Superseded* stage, closed and not lost.
+  - **US5, CRM off**: default choice *close*; the customer is still offered *Accept* on A before the share; after it
+    A is *Superseded* for both sides, *Accept* is gone, and accept and convert answer `409 RFQ_SUPERSEDED`. With
+    *Keep open*: the confirmation says A stays open, and the customer accepts A and B and may order both.
+  No defect was found in this walk, so no test was added for it.
 
 ### Block C — final verification (2026-12-17)
 

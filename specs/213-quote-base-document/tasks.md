@@ -410,7 +410,7 @@ The tasks say what to build and prove, not how it reads.
   with it; the migration: stop every API and worker process of the previous release first, and after a lock
   timeout run it again; the ids now withheld from a reader who may not open that quote; the trigger to map. Then
   `pnpm --filter backend run check:release-intent -- --since origin/master`. (FR-041)
-- [ ] T051 [Q] Final pass: typecheck, lint, `check:naming`, `check:language`, `composer:generate` and
+- [x] T051 [Q] Final pass: typecheck, lint, `check:naming`, `check:language`, `composer:generate` and
   `manifests:generate` leave no diff; each user story's *Independent Test* is run by hand in English and Polish
   on a fresh instance, User Story 5 with CRM off. (SC-001, SC-002, SC-005, SC-006)
 
