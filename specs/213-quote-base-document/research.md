@@ -679,3 +679,12 @@ T050's (block C).
 - **Header menu**: the existing order tests in `RfqDetail.header-actions.test.tsx` were updated to ui.md §1's order
   (new-quote action, separator, PDFs, separator, Cancel); "a closed request with the PDFs off has no header actions"
   no longer holds by design — More always holds the new-quote action.
+
+### Phase 12 (T050)
+
+- **Upgrade notes** are on a new page `docs/docs/upgrading-an-instance/0.117.0.md` (EN and PL, pinned): Q-A ships the
+  marker in `0.116.0` and this feature in the next release. The page follows `0.116.0`'s "written while prepared"
+  form; a page ahead of the platform's version is the precedent `0.116.0` already sets.
+- **Changesets**, one per meaning, for every package the range touches since the merge base with upstream
+  `master` (`6ae02e42e`): contracts (minor), quote_requests ×2 (minor: the base chain; the closure on share),
+  orders (minor), crm (minor), projects (minor), `mod-i18n` and `mod-customers` (patch, the labels).
