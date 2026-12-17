@@ -62,6 +62,22 @@ export const manifest = defineModuleManifest({
    */
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  /**
+   * `audit_log:read` is a core `PERMISSION_CATALOGUE` row, which carries its
+   * label and names this module as its owner; re-declaring it adds what only
+   * this module can state (D-175, issue #177). The viewer filters by
+   * administrator with the shared administrator picker, whose list answers
+   * `admin_users:read` — a read, not the right to manage accounts — and by
+   * customer with the customer picker (`customers:read`). Advisory: the viewer
+   * still opens without them, with those two filters empty.
+   */
+  permissions: [
+    {
+      code: 'audit_log:read',
+      label: 'View audit log',
+      requires: ['admin_users:read', 'customers:read'],
+    },
+  ],
   actions: [
     {
       id: 'open-audit-log',

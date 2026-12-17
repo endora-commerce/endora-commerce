@@ -19,5 +19,6 @@
   "roles.twoFactor.notice.encryption_key_missing": "Not in force: no encryption key (MFA_SECRET_ENCRYPTION_KEY).",
   "module.name": "Admin users",
   "module.description": "Admin user accounts, sessions, and impersonation flows.",
-  "module.nonDeactivatableReason": "Owns admin login, sessions and impersonation; switched off, no operator could sign in to the Admin UI at all — including to switch it back on."
+  "module.nonDeactivatableReason": "Owns admin login, sessions and impersonation; switched off, no operator could sign in to the Admin UI at all — including to switch it back on.",
+  "adminRoles.permission.admin_users:read": "View admin users"
 }

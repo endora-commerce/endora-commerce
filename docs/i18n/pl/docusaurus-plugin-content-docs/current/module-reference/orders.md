@@ -73,7 +73,10 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 ## Uprawnienia
 
-_Brak._
+| Kod | Etykieta | Wymaga też |
+| --- | --- | --- |
+| `orders:read` | View orders | `customers:read` |
+| `orders:write` | Edit orders / change status | `customers:read`, `catalog:read` |
 
 ## Paleta poleceń
 

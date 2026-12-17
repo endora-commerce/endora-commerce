@@ -62,7 +62,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `catalog:write` | Edit catalog | `catalog:read` |
+| `catalog:write` | Edit catalog | `catalog:read`, `assets.read`, `customers:read` |
 
 ## Command palette
 
