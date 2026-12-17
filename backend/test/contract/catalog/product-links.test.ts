@@ -314,12 +314,11 @@ describe('Admin Product Links contract (T098)', () => {
       const created = await createLinks(source, [{ targetProductId: target, kind: 'accessory' }]);
       expect(created.statusCode, created.body).toBe(201);
       const linkId = (created.json() as { data: LinkRow[] }).data[0]!.id;
-      const entries = await h.em().fork().find(AuditLogEntry, { action: 'product_link.create', objectId: linkId });
+      const entries = await h.em().fork().find(AuditLogEntry, { action: 'product_link.bulk_create', objectId: source });
       expect(entries).toHaveLength(1);
-      expect(entries[0]!.stateAfter).toMatchObject({ sourceProductId: source, targetProductId: target, kind: 'accessory' });
-      const commands = await h.em().fork().find(AuditLogEntry, { action: 'product_link.bulk_create', objectId: source });
-      expect(commands).toHaveLength(1);
-      expect(commands[0]!.stateAfter).toMatchObject({ kinds: ['accessory'] });
+      expect(entries[0]!.stateAfter).toMatchObject({ sourceProductId: source, count: 1, kinds: ['accessory'] });
+      // The Command's entry is the only one: the route records none of its own about the link (issue #2474).
+      expect(await h.em().fork().find(AuditLogEntry, { objectId: linkId })).toHaveLength(0);
 
       const refused = await h.app.inject({
         method: 'POST',

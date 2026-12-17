@@ -467,7 +467,8 @@ T030, T035 and `contracts/catalog.md` are stale. On `d2cf3f0860`:
   *Built:* the migration case runs in its own rolled-back transaction, in
   `IT/catalog/product-link-accessory-kind-migration.test.ts`, with the statements taken off the shipped
   class (precedent `IT/catalog/product-status-drop-draft-migration.test.ts`). The `product_link.bulk_create`
-  Command's state gains `kinds`; the route's per-link `product_link.create` entry already carried `kind`.
+  Command's state gains `kinds`; it is the request's only entry since #2474
+  (the route's per-link `product_link.create` entry is gone).
 - [x] T030 [US4] Implement:
   - the scaffold `migration:new -- --module catalog --name product_link_accessory_kind` (`data-model.md` §2.1);
   - `StoredProductLinkKind` in `CAT/src/backend/entities/product-link.entity.ts`;
