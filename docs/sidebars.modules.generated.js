@@ -588,6 +588,7 @@ const modules = [
       'module-reference/mfa',
     ],
   },
+  { type: 'doc', id: 'module-reference/url-redirects', label: 'url_redirects', key: 'url_redirects' },
   {
     type: 'category',
     label: 'Webhooks', key: 'webhooks',

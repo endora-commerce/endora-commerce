@@ -1,0 +1,73 @@
+{
+  "name": "@endora-commerce/mod-url-redirects",
+  "version": "0.115.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "URL redirects per sales channel: migration maps, automatic address moves, a not-found log and a map tester.",
+  "license": "MIT",
+  "endora": {
+    "type": "module",
+    "id": "url_redirects"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/endora-commerce/endora-commerce.git",
+    "directory": "packages/modules/url_redirects"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/manifest.d.ts",
+      "default": "./dist/manifest.js"
+    },
+    "./backend": {
+      "types": "./dist/backend/index.d.ts",
+      "default": "./dist/backend/index.js"
+    },
+    "./migrations": {
+      "types": "./dist/migrations/index.d.ts",
+      "default": "./dist/migrations/index.js"
+    },
+    "./admin": {
+      "types": "./dist/admin/index.d.ts",
+      "default": "./dist/admin/index.js"
+    },
+    "./tailwind.css": "./tailwind.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "i18n",
+    "tailwind.css",
+    "!dist/**/*.map"
+  ],
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "scripts": {
+    "build": "node ../../../scripts/clean-package-dist.mjs --src src --out dist && tsc -p tsconfig.build.json && tsc -p tsconfig.ui.build.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@endora-commerce/admin-kit": "workspace:*",
+    "@endora-commerce/contracts": "workspace:*",
+    "@endora-commerce/platform": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@endora-commerce/admin-kit": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@endora-commerce/admin-kit": "workspace:*",
+    "@endora-commerce/contracts": "workspace:*",
+    "@endora-commerce/platform": "workspace:*",
+    "@types/node": "^22.20.7",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12"
+  }
+}

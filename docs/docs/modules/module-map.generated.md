@@ -88,4 +88,5 @@ of the platform, not of what happens to be written.
 | [Tasks](./tasks.md) | Tasks for administrators — several assignees, due dates, priorities, tags, an operator-defined workflow, a list and a board, comments, sub-tasks, links, reminders and a daily digest — which other modules can own through a Task context | @endora-commerce/mod-tasks |
 | [Taxes](./taxes.md) | Tax-rate resolver narrowed by country / product type / VAT status | @endora-commerce/mod-taxes |
 | [Transactional emails](./transactional-emails.md) | Admin-editable transactional emails — subject, content and look, globally and per sales channel | @endora-commerce/mod-transactional-emails |
+| `url_redirects` | _no page yet_ | @endora-commerce/mod-url-redirects |
 | [Webhooks](./webhooks.md) | Outbound HMAC-signed event subscriptions | @endora-commerce/mod-webhooks |
