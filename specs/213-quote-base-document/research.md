@@ -706,3 +706,12 @@ T050's (block C).
   (`test/account/module-presence-nav.test.tsx`); the admin quote screens are route-gated by the shell, and the
   sidebar's Projects panel is filtered by the zone renderer (`ProjectPanel.test.tsx`). No new case was owed.
 - **Docs**: the four module pages (quote_requests, crm, projects, orders) and their Polish pages, pinned.
+
+### Seen in the browser (T051, the parts that ran)
+
+- **Defect, fixed:** the admin history gave every creation entry `relatedQuote: null` when the quote had no base, which
+  the contract reserves for "a base out of reach", so a plain quote's history said *A related quote exists outside
+  your access*. The projection now takes `hasBase` (a readable or an out-of-reach base) and leaves the key out
+  otherwise (`history-projection.test.ts`, seen failing first).
+- **Fixed:** on the create screen a carried separator heading sat beside the line's quantity and price inputs; the
+  heading has a fixed height and the line's other cells start below it.
