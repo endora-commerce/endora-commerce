@@ -569,7 +569,12 @@ describe('Organization merge — end to end (T072)', () => {
     const picture: Record<string, unknown> = {};
     for (const col of columns) {
       const key = `${col.moduleId}:${col.label}${col.discriminator ? `[${col.discriminator.value}]` : ''}`;
-      picture[key] = { survivor: await referencing(col, survivorId), loser: await referencing(col, loserId) };
+      // The merge's own notifications are its run's history, not its outcome: an
+      // interrupted run also tells the operator it needed attention, so it
+      // records one more than the uninterrupted control (issue #2136). Every
+      // other notification about an Organization is compared.
+      const extra = col.label === 'AdminNotification.subjectId' ? `"kind" not like 'organization.merge.%'` : undefined;
+      picture[key] = { survivor: await referencing(col, survivorId, extra), loser: await referencing(col, loserId, extra) };
     }
     const [counter] = await sql<Array<{ count: number }>>(
       `select sum("count")::int as "count" from "promotion_usage_counters" where "scope_type" = 'organization' and "scope_key" like ?`,

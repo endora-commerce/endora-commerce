@@ -84,6 +84,7 @@ export class RelatedPayerRequest {
   @Property({ type: 'datetime', nullable: true })
   decidedAt: Date | null = null;
 
+  // merge-participation: no-host-reference — names the deciding customer account (counterparty, sender) or admin user (operator); null for system and merge, never an Organization
   @Property({ type: 'string', length: 16, nullable: true })
   decidedByKind: string | null = null;
 
