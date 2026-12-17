@@ -453,6 +453,7 @@
   "base.create.onShare.close": "When you share this quote, quote {id} becomes Superseded.",
   "base.create.onShare.keep": "When you share this quote, quote {id} stays open.",
   "base.create.onShare.closed": "Quote {id} is already closed; sharing this quote does not change it.",
+  "base.panel.supersededBy": "Replaced by",
   "documentTexts.fields.productName": "Product",
   "documentTexts.fields.variant": "Variant",
   "documentTexts.fields.sku": "SKU",

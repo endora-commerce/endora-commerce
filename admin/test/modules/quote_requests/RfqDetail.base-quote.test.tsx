@@ -225,6 +225,46 @@ describe('RfqDetail — the base quote panel (T041, T042)', () => {
     expect(region).toHaveTextContent(core('rfq.status.pending'));
   });
 
+  it.each([
+    ['the closing quote readable: names it with a link', { supersededByRfqId: DERIVED_NEW }, true],
+    ['the closing quote out of reach (its id withheld): says nothing of it', {}, false],
+  ] as const)('a Superseded quote, %s', async (_name, closure, named) => {
+    serve(
+      payload({
+        status: 'Superseded',
+        sharedWithCustomer: true,
+        baseQuote: null,
+        baseQuoteOnShare: null,
+        derivedQuotes: [
+          { id: DERIVED_NEW, businessId: 'QR-000013', status: 'Pending' },
+          { id: DERIVED_OLD, businessId: 'QR-000012', status: 'Canceled' },
+        ],
+        events: [
+          {
+            id: '00000000-0000-4000-8000-0000000000f9',
+            eventType: 'superseded',
+            actorAdminUserId: null,
+            actorCustomerAccountId: null,
+            actorRoleLabel: null,
+            payload: { type: 'superseded', ...closure },
+            revisionId: null,
+            createdAt: '2026-12-02T10:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    renderDetail();
+    const region = await panel();
+    const line = within(region).queryByText(quote('base.panel.supersededBy'));
+    if (named) {
+      expect(within(line!.closest('div')!).getByRole('link', { name: 'QR-000013' })).toHaveAttribute('href', `/quote-requests/${DERIVED_NEW}`);
+    } else {
+      expect(line).toBeNull();
+      // Control: the derived quotes are still listed.
+      expect(within(region).getByRole('link', { name: 'QR-000013' })).toBeInTheDocument();
+    }
+  });
+
   it('a related quote out of reach: one sentence, no number, no count, no choice; the share names no outcome', async () => {
     serve(payload({ baseQuote: null, baseQuoteOutOfReach: true, baseQuoteOnShare: null, derivedQuotesOutOfReach: true }));
     renderDetail();

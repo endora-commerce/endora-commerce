@@ -17,6 +17,20 @@ export interface BaseQuoteChainFields {
   readonly baseQuoteOnShare?: BaseQuoteOnShare | null | undefined;
   readonly derivedQuotes?: readonly RelatedQuote[] | undefined;
   readonly derivedQuotesOutOfReach?: boolean | undefined;
+  /** The history events, for the closure's `supersededByRfqId` (left out when the reader may not open it). */
+  readonly events?: ReadonlyArray<{ readonly eventType: string; readonly payload: Record<string, unknown> }> | undefined;
+}
+
+/**
+ * The quote that replaced a Superseded one, when the reader may open it: the closure event names it
+ * only then (admin-api §5), and it is then one of `derivedQuotes`. `null` otherwise, saying nothing.
+ */
+export function supersedingQuote(quote: BaseQuoteChainFields): RelatedQuote | null {
+  if (quote.status !== 'Superseded') return null;
+  const closure = [...(quote.events ?? [])].reverse().find((event) => event.eventType === 'superseded');
+  const id = closure?.payload['supersededByRfqId'];
+  if (typeof id !== 'string') return null;
+  return quote.derivedQuotes?.find((related) => related.id === id) ?? null;
 }
 
 /** The refusals after which the stored quote has moved on: the screen reads it again first. */
@@ -67,6 +81,7 @@ export function BaseQuotePanel(props: {
 
   const base = quote.baseQuote ?? null;
   const derived = quote.derivedQuotes ?? [];
+  const replacedBy = supersedingQuote(quote);
   const choice = quote.baseQuoteOnShare ?? null;
   const editable = base !== null && choice !== null && quote.sharedWithCustomer === false && quote.status === 'Created from admin';
 
@@ -134,7 +149,13 @@ export function BaseQuotePanel(props: {
           {base !== null ? relatedLink(base) : <span>{t('base.panel.outOfReach')}</span>}
         </div>
       ) : null}
-      {derived.length > 0 || quote.derivedQuotesOutOfReach === true ? (
+      {replacedBy !== null ? (
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="text-muted-foreground">{t('base.panel.supersededBy')}</span>
+          {relatedLink(replacedBy)}
+        </div>
+      ) : null}
+            {derived.length > 0 || quote.derivedQuotesOutOfReach === true ? (
         <div className="space-y-1">
           <p className="text-muted-foreground">{t('base.panel.derived')}</p>
           {derived.length > 0 ? (
