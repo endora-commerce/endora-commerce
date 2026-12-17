@@ -67,8 +67,8 @@ Body `{ onShare: 'close' | 'keep_open' }`, strict. Honours `If-Match`. Answers t
 | `404 NOT_FOUND` | unknown or out of reach |
 | `409 RFQ_ALREADY_SHARED` | B is shared |
 | `409 RFQ_NOT_QUOTED` | B is not an open draft |
-| `409 RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE` (*new*) | no base, or the base is closed |
-| `404 NOT_FOUND` | the base is out of the caller's reach: no choice exists for them, and its status is not told |
+| `409 RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE` (*new*) | no base, or the base is closed, or (a merge half-way) of another Organization |
+| `404 NOT_FOUND` | the base is out of the caller's reach: no choice exists for them, and its status is not told; judged before the base's status |
 | `409 VERSION_CONFLICT` | stale `If-Match` |
 
 ## 4. `POST /api/v1/admin/quote-requests/:id/share` — extended

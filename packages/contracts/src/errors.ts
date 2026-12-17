@@ -231,6 +231,8 @@ export const ERROR_CODES = {
   RFQ_SUPERSEDED: 'RFQ_SUPERSEDED',
   /** 409 — the base quote was accepted after the share confirmation was shown; confirm again or keep it open. */
   RFQ_BASE_QUOTE_ACCEPTED: 'RFQ_BASE_QUOTE_ACCEPTED',
+  /** 409 — no choice for the base quote exists: the quote has no base, or the base is closed. */
+  RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE: 'RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE',
   // Issue #1906 — 422: a command hook on the buyer's `quote_request.create`
   // named an assignee who is not an active administrator holding `rfqs:handle`
   // and reaching the request's Organization.

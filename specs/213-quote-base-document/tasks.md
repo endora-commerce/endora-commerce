@@ -260,7 +260,7 @@ tests, found with `egrep -rl "QUOTE_VALIDITY_ENDED|sourceQuoteRequestId" backend
   warning. Neither Command declares revert records. Add the `acknowledgedDependencies` entry for
   `orderQuoteSourcePort` to `QR/src/manifest.ts`; run `manifests:generate` and `composer:generate`. Audit entry for
   A, and its case in `quote-request-audit-sentinels.test.ts`. (FR-051, FR-053, FR-055 – FR-059, FR-040)
-- [ ] T030 [Q] [PG] `quote_request.set_base_quote_choice` and its route, tests first in
+- [x] T030 [Q] [PG] `quote_request.set_base_quote_choice` and its route, tests first in
   `CTT/quote_requests/base-quote-choice.contract.test.ts`: every refusal of admin-api §3, the base out of reach
   included; no revision, no history
   entry, audited, with its case in `quote-request-audit-sentinels.test.ts`. (FR-053, FR-040)

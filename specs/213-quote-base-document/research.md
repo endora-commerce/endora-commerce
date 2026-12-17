@@ -497,3 +497,20 @@ transactions and placements after itself, so one failure cannot mask the next.
 
 The case "a basket whose line relies on a superseded quote is refused although its mark names another" names no lock:
 it proves T027's refusal on a line's quote.
+
+### Phase 7 (T028–T032)
+
+- **T028 and T029 were written in that order but first run together.** Each check the share adds was then seen to
+  fail without it: with the same-Organization test removed, the merge half-way case closes A; with the Order ignored,
+  the "an Order naming an Approved A" case closes A. The reach test (`adminCanSeeOrganization` on A) cannot be seen
+  to fail on its own: a quote's reach is its Organization's, and a share has already proved the caller reaches B's,
+  so once both are one Organization the reach of A is the reach of B. It stays, as R-05's second line.
+- **Merge half-way (prompt for T028)**: A moved to another Organization while B has not, and a platform
+  administrator who reaches both: B is shared with its link only and A is untouched.
+- **The rows of step 3 are read with plain SQL past the tenant filter**, so A out of reach is still locked and judged;
+  B is then read again through the entity, under the same lock, for the share's own checks.
+- **`set_base_quote_choice`** judges A's reach before A's status, so an out-of-reach base answers the unknown id's
+  `404` whatever its status; a base of another Organization (only a merge half-way can make one) answers
+  `RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE`, since the share would not close it. contracts/admin-api.md §3 says so now.
+- **`backend/test/fixtures/openapi-baseline.json`** lacked block A's `derivation-draft` route; refreshed with
+  T030's route.

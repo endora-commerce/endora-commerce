@@ -657,6 +657,7 @@ export const manifest = defineModuleManifest({
     { code: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED' },
     { code: 'RFQ_SUPERSEDED' },
     { code: 'RFQ_BASE_QUOTE_ACCEPTED' },
+    { code: 'RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE' },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries

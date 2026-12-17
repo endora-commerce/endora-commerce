@@ -7967,8 +7967,26 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/{id}/base-quote-choice": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/{id}/cancel": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/{id}/derivation-draft": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

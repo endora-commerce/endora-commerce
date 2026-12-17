@@ -2612,6 +2612,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'close a base quote the customer accepted after the share confirmation was shown. The noun is the ' +
       'base-document link, `quote_requests`\' own column, and the one raise site is its share Command.',
   },
+  RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/213-quote-base-document/` (FR-053) for a change of a derived draft\'s choice for ' +
+      'its base quote when there is nothing to choose: no base, or a closed one. The noun is the ' +
+      'base-document link, `quote_requests`\' own column, and the one raise site is its choice Command.',
+  },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
     reason:

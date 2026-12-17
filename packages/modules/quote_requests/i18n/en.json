@@ -48,6 +48,7 @@
   "errors.RFQ_BASE_QUOTE_ORGANIZATION_FIXED": "The buyer of a quote based on another one cannot be changed. Start a new quote instead.",
   "errors.RFQ_SUPERSEDED": "This quote was replaced by a newer one.",
   "errors.RFQ_BASE_QUOTE_ACCEPTED": "The customer accepted the base quote in the meantime. Confirm again to close it, or keep it open.",
+  "errors.RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE": "The base quote is already closed; there is nothing to choose.",
   "nav.quoteRequests.label": "Quote requests",
   "organizationSales.title": "New quote request",
   "organizationSales.description": "Prepare a quote request for this organization.",

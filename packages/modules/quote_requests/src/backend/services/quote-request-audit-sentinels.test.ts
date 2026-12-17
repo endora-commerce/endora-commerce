@@ -22,6 +22,7 @@ import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { makeSendDocumentCommand, type DocumentCommandDeps } from '../commands/document-template-commands.js';
 import { makeSupersedeQuoteRequestCommand } from '../commands/supersede-command.js';
+import { makeSetBaseQuoteChoiceCommand } from '../commands/base-quote-choice-command.js';
 import { makePrepareCustomerBasketCommand } from '../commands/quote-request-admin-commands.js';
 import {
   makeBuyerConvertToOrderCommand,
@@ -417,6 +418,33 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
       expect.objectContaining({ quoteRequestId: quote.id, eventType: 'superseded', payload: { type: 'superseded', supersededByRfqId: derived } }),
       expect.anything(),
     );
+  });
+
+  it('spec 213 — .set_base_quote_choice records the code before and after and the version, nothing of either quote (T030)', async () => {
+    const h = harness();
+    const base = randomUUID();
+    const quote = seedQuote(h.em);
+    Object.assign(quote, { status: 'Created from admin', sharedWithCustomer: false, baseQuoteRequestId: base, baseQuoteOnShare: 'close' });
+    // The base's Organization and status, then the row lock's version and status.
+    h.em.execute = async (sql: string) =>
+      sql.includes('"organization_id"') ? [{ organization_id: ORG, status: 'Pending' }] : [{ version: quote.version, status: quote.status }];
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeSetBaseQuoteChoiceCommand(
+          { quoteRequestId: quote.id, onShare: 'keep_open', expectedVersion: 3, adminUserId: ADMIN },
+          { salesRepAssignment: { canSeeOrganization: async () => true }, isPlatformAdmin: () => true },
+        ),
+      ),
+    );
+    expectNoAuditValues(h.entries, [...SENTINELS, 'QR-000470']);
+    expectOnlyAllowedKeys(h.entries);
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({
+      action: 'quote_request.set_base_quote_choice',
+      objectId: quote.id,
+      stateBefore: { baseQuoteOnShare: 'close', version: 3 },
+      stateAfter: { baseQuoteOnShare: 'keep_open', version: 4 },
+    });
   });
 });
 

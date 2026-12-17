@@ -32,6 +32,7 @@ import {
   type AdminQuoteRequestPartyCandidatesResponse,
   type OrderQuoteSourcePort,
   type RfqStatus,
+  type BaseQuoteOnShare,
 } from '@endora-commerce/contracts';
 import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -76,6 +77,7 @@ import { quoteRequestAmount } from './quote-amount.js';
 import type { QuoteLineVisibility } from './admin-product-visibility.js';
 import { normaliseShareValidityDays } from './operator-quote-sharing.js';
 import { makeShareQuoteRequestCommand } from '../commands/share-command.js';
+import { makeSetBaseQuoteChoiceCommand } from '../commands/base-quote-choice-command.js';
 import { makeChangeQuoteRequestPartiesCommand } from '../commands/party-commands.js';
 import { assertApprovedForBasket } from './rfq-service.js';
 import {
@@ -1021,6 +1023,22 @@ export class RfqAdminService {
   }
 
   /**
+   * `specs/213-quote-base-document/` T030 (contracts/admin-api.md §3) — what sharing this derived
+   * draft does to its base quote: `quote_request.set_base_quote_choice`. Notifies nobody.
+   */
+  async setBaseQuoteChoice(ctx: AdminContext, rfqId: string, expectedVersion: number | null, onShare: BaseQuoteOnShare): Promise<RfqDto> {
+    return this.#writeAnswered(
+      ctx,
+      'setBaseQuoteChoice',
+      makeSetBaseQuoteChoiceCommand(
+        { quoteRequestId: rfqId, onShare, expectedVersion, adminUserId: RfqAdminService.operatorOf(ctx).adminUserId },
+        { salesRepAssignment: this.deps.salesRepAssignment },
+      ),
+      { notifies: false },
+    );
+  }
+
+  /**
    * `specs/199-quote-request-parties/` T028, T029 (contracts/admin-api.md §3) — change the
    * contact, the branch or the payer: `quote_request.change_parties`. A contact change on a
    * shared quote records `prepared` for the new contact, so the delivery is kicked.
@@ -1284,7 +1302,7 @@ export class RfqAdminService {
 }
 
 /** The operator's writes whose answer carries the "no fixed price" marker. */
-type AdminWriteOperation = 'createOnBehalf' | 'modify' | 'share' | 'approve' | 'cancel' | 'assign' | 'changeParties';
+type AdminWriteOperation = 'createOnBehalf' | 'modify' | 'share' | 'approve' | 'cancel' | 'assign' | 'changeParties' | 'setBaseQuoteChoice';
 
 /** What an operator's write answers once committed, beside what it wrote. */
 interface AnsweredWrite<R, A> {

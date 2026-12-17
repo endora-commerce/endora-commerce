@@ -16,6 +16,7 @@ import {
   adminQuoteRequestDerivationDraftSchema,
   adminQuoteRequestListQuerySchema,
   adminShareQuoteRequestSchema,
+  adminSetBaseQuoteChoiceSchema,
   createQuoteRequestSavedViewRequestSchema,
   customFieldFiltersQueryParamSchema,
   ERROR_CODES,
@@ -246,6 +247,20 @@ export async function registerQuoteRequestsAdminRoutes(
       const ctx = await resolveAdminContext(request);
       const body = adminChangeQuoteRequestPartiesSchema.parse(request.body);
       const rfq = await adminService.changeParties(ctx, request.params.id, parseIfMatch(request), body);
+      setEtag(reply, rfq.version);
+      return { data: rfq };
+    },
+  );
+
+  // `specs/213-quote-base-document/` T030 (contracts/admin-api.md §3) — what sharing this derived
+  // draft does to its base quote. `If-Match` as on `PATCH /:id`; creates no revision.
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/quote-requests/:id/base-quote-choice',
+    { preHandler: guard, schema: { body: adminSetBaseQuoteChoiceSchema } },
+    async (request, reply) => {
+      const ctx = await resolveAdminContext(request);
+      const body = adminSetBaseQuoteChoiceSchema.parse(request.body);
+      const rfq = await adminService.setBaseQuoteChoice(ctx, request.params.id, parseIfMatch(request), body.onShare);
       setEtag(reply, rfq.version);
       return { data: rfq };
     },
