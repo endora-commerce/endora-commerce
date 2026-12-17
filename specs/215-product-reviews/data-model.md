@@ -100,7 +100,7 @@ State transitions:
 
 Audit (`PRODUCT_REVIEW_AUDIT_KEYS`, `specs/conventions/audit-state.md` list 1): `id`, `productId`,
 `salesChannelId`, `language`, `status`, `previousStatus`, `rejectionReason`, `verified`,
-`verificationBasis`, `redactionReason`, `source`, `version`, `openReportCount`, `changedFields`, and
+`verificationBasis`, `redactionReason`, `redactedAt`, `source`, `version`, `openReportCount`, `changedFields`, and
 counts for batch Commands. Never `rating` (named in `changedFields`), `title`, `body`, `displayName`
 (before or after a redaction), `internalNote`, `replyBody`, `customerAccountId`, `organizationId`,
 `externalId`. `verifiedOrderId` is an id of another record (list 1) but is left out too: nothing reads

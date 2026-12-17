@@ -3,8 +3,10 @@
 Every decision is written as **decision → rationale → alternatives rejected**. File paths are the
 tree at `origin/master` d7693f88d0 (2026-12-17). Revision 2 (same day) folds in the rulings of
 `spec.md` § *Rulings dated 2026-12-17* and the Omnibus requirement; the questions it raised are
-`spec.md` § *Open* (OQ-7, OQ-8). A decision that rests on a ruling or an open question names it. New
-in revision 2: R-5a, R-27, R-28, R-29; rewritten: R-5, R-14, R-15.
+OQ-7 and OQ-8, ruled in revision 3 on the owner's behalf (owner informed, no override). A decision
+that rests on a ruling names it. New in revision 2: R-5a, R-27, R-28, R-29; rewritten: R-5, R-14,
+R-15. Revision 3: the rule/statement single source (R-27), the fail-safe consent call (R-29, #2681),
+the redaction audit entry's contents (R-15).
 
 ---
 
@@ -123,10 +125,11 @@ spam is bounded per account (FR-016), and the erasure path is the existing accou
 surface for a capability no owner has asked for beyond Magento parity; the data model does not block
 adding it later (nullable attribution already exists for imports).
 
-## R-5 — Verified purchase (OQ-4, ruled; OQ-7 open)
+## R-5 — Verified purchase (OQ-4 and OQ-7, ruled)
 
 **Ruling.** An order the author may read, any status but cancelled, and not one whose lines for the
-product were fully returned or refunded (spec FR-012).
+product were fully returned or refunded (spec FR-012); a complaint settled with money while the goods
+are kept does not count as refunded (OQ-7).
 
 **Decision.** Two published reads, each answering only its owner's facts, composed in
 `product_reviews`:
@@ -167,7 +170,9 @@ returned quantities are taken as none — the `invoices` degrade — and the rev
 present (R-5a).
 
 A complaint settled with money while the buyer keeps the goods (`listPriceReductions`) does **not**
-remove the badge — open question OQ-7, with the reasons there.
+remove the badge — ruling OQ-7 (made on the owner's behalf; owner informed, no override): only a full
+return or a full refund of that product's lines does. The terms that remove and keep the badge are
+one constant, `PRODUCT_REVIEW_VERIFICATION_RULE`, shared with the default statement (R-27).
 
 A whole-order refund through `payments` sets the order's payment status to `refunded`; a partial
 refund made in `payments` without a return case cannot be attributed to lines and does not remove the
@@ -540,8 +545,12 @@ unchanged), recomputes `text_review_count` if title and body became empty, and e
 `product_review.redacted.v1` (revalidation). Works on authorless reviews. The public shape carries
 `editedByShop: true` (FR-092). An author's later edit replaces the text and clears the marker.
 
-**Decision — the audit state does not keep the redacted original.** The entry records
-`changedFields` (e.g. `['body']`), `redactionReason` (code) and the ids — nothing else. Three reasons:
+**Decision — what the redaction's audit entry holds (revision 3).** *Who*: the entry's
+`actorAdminUserId` column, set by the Command Bus from the acting administrator
+(`audit-state.md` §7). *When*: the entry's own timestamp, and `redactedAt` in `stateAfter` (a
+timestamp, list 1). *Why*: `redactionReason` (code). *What*: `changedFields` (e.g. `['body']`), plus
+the review id. The note of an `other` reason stays on the review row, not in the entry (free text).
+**The audit state does not keep the redacted original, nor the new text.** Three reasons:
 (1) `specs/conventions/audit-state.md` list 2 forbids free text in a tenant-scoped record's state,
 and `ProductReview` is `@CustomerScoped`; (2) the audit log is platform-global and read without
 organisation reach, so a copy there would publish the personal data more widely than the review
@@ -713,6 +722,15 @@ reviews.
 
 **Decision.**
 
+- **One rule, two readers (revision 3, ruling OQ-7).** `PRODUCT_REVIEW_VERIFICATION_RULE`
+  (`packages/contracts/src/product-reviews.ts`) lists the terms that remove the badge (`cancelled`,
+  `refunded_in_full`, `returned_in_full`) and those that keep it (`complaint_money_goods_kept`,
+  `partial_return`). The verification service's test table is generated from it (one case per term),
+  and the built-in statements are composed from one clause key per term, with a storefront test that
+  every term has its clause in both languages and both policies. Adding a term without its clause, or
+  changing the service so a term's case flips, fails a test. Feasible because both sides are in this
+  repository and the terms are a closed list; the residual risk — a clause whose wording misdescribes
+  its term — is a translation review, not a test.
 - **Statement.** A per-channel setting `product_reviews.verification_statement`, value type `json`:
   `{ "<language code>": "<plain text ≤ 1 000 characters>" }`, default `{}` — the per-language JSON
   shape of `blog.url_prefix_by_language` (`packages/modules/blog/src/manifest.ts`), validated at write
@@ -779,7 +797,7 @@ withdrawal time — so both consents answer an audit the same way.
 overruled; (d) operator-editable consent text in v1 — YAGNI; versioned code copy is enough and the
 newsletter definitions exist for shops that need marketing consents of their own.
 
-## R-29 — The checkout checkbox: mechanism (OQ-3; OQ-8 open)
+## R-29 — The checkout checkbox: mechanism (OQ-3; OQ-8 ruled)
 
 **Looked for.** The extension points the ruling names, in this tree:
 
@@ -803,8 +821,10 @@ newsletter definitions exist for shops that need marketing consents of their own
    consent read answers `{ offered: true, active: false }` (requests on for the channel, no active
    consent); an unticked native checkbox with the backend-supplied consent text. The checkout server
    action, **after** a successful placement, calls `POST /api/v1/me/product-reviews/request-consent`
-   with `{ source: 'checkout', orderId }` when the box was ticked; a failure is logged and swallowed —
-   the order confirmation is shown regardless (FR-066). This is the mount pattern the checkout
+   with `{ source: 'checkout', orderId }` when the box was ticked; a failure is logged (ids and the
+   error code only) and swallowed — the order confirmation is shown regardless, no consent row exists,
+   so the sweep sends nothing (it checks consent at scheduling and at sending), and the account toggle
+   still offers consent (FR-066). This is the mount pattern the checkout
    already uses for optional modules, and the separate-write pattern the storefront registration
    uses for a newsletter consent (`source: 'registration'`, `specs/196-newsletter-consents/` R-7).
 2. **Backend** — `product_reviews`' own consent route and Command (R-28); the route checks that
@@ -819,8 +839,9 @@ consent failure roll back an order, or force the hook to swallow errors inside a
 **Rejected.** (a) `order.place` hook with `extensions` — needs an `extensions` field on the buyer
 placement route (a public contract change in `orders` for one consumer) and couples a marketing
 consent to the order's transaction; (b) a checkout custom-field surface — see above; (c) a new
-generic storefront checkout slot — a new mechanism for one consumer (Principle IV); if the owner
-prefers it, OQ-8 records that this section moves into such a slot unchanged; (d) asking for consent
+generic storefront checkout slot inside this feature — a new mechanism for one consumer (Principle
+IV); it is tracked as its own feature, #2681, which lists this section as one of its three migration
+targets, and the section moves into the slot unchanged; (d) asking for consent
 only in the account area — the ruling requires the checkout checkbox, and checkout is where a buyer
 decides.
 

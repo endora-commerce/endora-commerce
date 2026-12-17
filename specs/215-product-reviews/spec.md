@@ -3,12 +3,12 @@
 **Feature Branch**: `feat/215-product-reviews`
 **Feature directory**: `specs/215-product-reviews/`
 **Created**: 2026-12-17
-**Status**: Draft, revision 2 — design approved for build by the owner on 2026-12-17; the six
-original questions are ruled (§ *Rulings dated 2026-12-17*); two questions this revision raised are
-open (§ *Open*), and the design proceeds on their recommendations
+**Status**: Draft, revision 3 — design approved for build by the owner on 2026-12-17; every question
+is ruled (§ *Rulings dated 2026-12-17*); none is open
 **Input**: GitHub issue endora-commerce/endora-commerce#2671 — *"Product reviews module"*. Related:
 the Magento SEO migration issues #2666, #2667, #2668; the v1 exclusions are tracked in #2678
-(§ *Follow-up issue*).
+(§ *Follow-up issue*); the generic checkout slot / extension mechanism is #2681, of whose three
+migration targets this feature's checkout section is one (OQ-8).
 
 ## Context
 
@@ -484,7 +484,7 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   review was written (FR-019); the review is not re-moderated.
 - A partial return (some units kept): the order still counts.
 - A complaint settled with money while the buyer keeps the goods: the order still counts (the buyer
-  bought and used the product) — open question OQ-7.
+  bought and used the product) — ruling OQ-7; the default verification statement says so (FR-091).
 - The `returns` module is off when a review is verified: returned quantities cannot be read, so the
   order counts as if nothing was returned, and the review is re-checked by the daily maintenance run
   once `returns` is present again.
@@ -494,6 +494,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - An anonymised author's verified review: the link to the verifying order is cleared and the marker
   is kept as it was at anonymisation; it is no longer re-evaluated.
 - A customer ticks the consent box but the placement fails: no consent is recorded.
+- A customer ticks the consent box, the order is placed, but recording the consent fails: the order
+  is confirmed as usual, the failure is logged, no consent exists and no review request is sent; the
+  customer can still consent on the account page (FR-066).
 - A customer withdraws consent and later grants it again: both records are kept; the new grant counts.
 - An operator redacts a review and the author later edits it: the author's edit replaces the text and
   re-enters moderation as any edit; the *Edited by the shop* marker is cleared.
@@ -594,7 +597,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   authorless ones. The rating MUST NOT be editable by an operator. A redacted review is publicly
   marked *Edited by the shop*. The original text MUST NOT be kept anywhere by the module — not on the
   review, not in a history store, not in the audit entry, which records the changed field names and
-  the reason code only (owner ruling OQ-2; research R-15). The documentation tells operators that a
+  the reason code only (owner ruling OQ-2; research R-15). The audit entry MUST record who redacted
+  (the acting administrator), when, the reason code and the changed field names, and MUST NOT contain
+  the original or the new text. The documentation tells operators that a
   redaction removes data and must not change the review's meaning (FR-095).
 
 #### Display and scoping
@@ -679,8 +684,10 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-065**: Each consent MUST be stored with the time it was given, its source (`checkout` |
   `account`), the sales channel, the language and the exact text shown; a withdrawal with its time and
   source (`email_link` | `account`). Records are kept as a history: a renewed consent is a new record.
-- **FR-066**: Recording a checkout consent MUST NOT delay, change or fail the order placement; when it
-  cannot be recorded, the customer has no consent.
+- **FR-066**: Recording a checkout consent is a separate write after the order is placed and MUST NOT
+  delay, change or fail the placement. When it cannot be recorded, the failure is logged (without the
+  consent text or any personal data beyond ids), the customer has no consent and receives no review
+  request, and the account-area toggle still lets them consent (ruling OQ-8).
 - **FR-067**: The documentation (EN, PL) MUST state that review requests require prior consent and
   cite the Polish Electronic Communications Law (*Prawo komunikacji elektronicznej*, art. 398) as the
   reason.
@@ -714,9 +721,12 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   (`product_reviews.verification_statement`); a language without operator text MUST show the built-in
   default for the channel's submission policy, shipped in English and Polish.
 - **FR-091**: The built-in default statements MUST describe what the system actually does: who can
-  write a review, what *Verified purchase* means (an order in this shop, not cancelled, refunded or
-  fully returned), how imported reviews are marked, and that reviews are rejected only for the listed
-  reasons and never because of their rating.
+  write a review, what *Verified purchase* means (an order in this shop that is not cancelled, not
+  refunded in full and whose lines for the product were not fully returned — while a complaint settled
+  with money, where the buyer keeps the goods, does **not** remove the badge; ruling OQ-7), how
+  imported reviews are marked, and that reviews are rejected only for the listed reasons and never
+  because of their rating. The statement and the verification rule MUST be derived from one shared
+  definition, so that a change to one without the other fails a test.
 - **FR-092**: Every public review MUST carry exactly one verification marker, exposed by the public
   API and rendered on the page: *Verified purchase* (verified by an order, FR-012), *Verified
   purchase (previous shop)* (imported with `verified_at_source`), *Imported, not verified* (imported
@@ -802,8 +812,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 
 ## Rulings dated 2026-12-17
 
-The six questions of the first revision are ruled. OQ-1, OQ-4, OQ-5 and OQ-6 were relayed from the
-migration session on 2026-12-17; OQ-2 and OQ-3 are **owner rulings** of 2026-12-17. A ruled question
+Every question is ruled. OQ-1, OQ-4, OQ-5 and OQ-6 were relayed from the migration session on
+2026-12-17; OQ-2 and OQ-3 are **owner rulings** of 2026-12-17; OQ-7 and OQ-8 were **made on the owner's
+behalf; owner informed, no override** (2026-12-17). A ruled question
 no longer tags tasks in `tasks.md`; the tasks that carry a ruling out cite the FR it produced.
 
 ### OQ-1 — Guest (signed-out) reviews — ruled: as recommended
@@ -834,7 +845,7 @@ stored with its time, source, channel, language and the text shown, on the model
 `specs/196-newsletter-consents/`'s subscriber consents, in a table of this module's own (research
 R-28 says why the newsletter's table is not reused). The checkout checkbox is a presence-gated
 storefront section plus a separate consent write after placement, with no change to `orders`
-(research R-29; OQ-8 below).
+(research R-29; ruling OQ-8 below).
 
 ### OQ-4 — What counts as a verified purchase — ruled: as recommended, plus a returns condition
 
@@ -856,42 +867,30 @@ verifying order is cancelled, refunded or returned (FR-019, research R-5a).
 No photos, helpful votes, Q&A, rating sort or Google Merchant ratings feed in v1. They are listed in
 § *Follow-up issue*.
 
+### OQ-7 — A complaint settled with money — ruled: as recommended (made on the owner's behalf; owner informed, no override)
+
+A complaint settled with money where the buyer keeps the goods (`returns`'
+`listPriceReductions`) does **not** remove the verified-purchase badge; only a full return or a full
+refund of that product's lines does (FR-012 (d), (e)). A buyer compensated for a defect bought and
+used the product, which is what the Directive's verification is about, and treating them as
+unverified would systematically strip the badge from critical reviews. The default verification
+statement says this in English and Polish, so the shop's published description matches what the
+code does, and one shared rule definition feeds both the verification service and the statement,
+with a test that fails when they diverge (FR-091; research R-27).
+
+### OQ-8 — The checkout consent checkbox — ruled: as recommended (made on the owner's behalf; owner informed, no override)
+
+No checkout extension point exists today (research R-29). The checkout page
+(`storefront/app/(commerce)/checkout/page.tsx`) gains a reviews section shown only while the module is
+on, the pattern it already uses for `related_payers` and `quote_requests`; after a successful
+placement a separate call records the consent; `orders` and the placement are untouched. The call
+fails safe: no consent row means no e-mail, the buyer can still consent on the account page, and the
+failure is logged (FR-066). A generic checkout slot / extension mechanism is tracked in **#2681**;
+this section is one of its three migration targets and moves into it unchanged when it exists.
+
 ## Open
 
-Raised by this revision; the design proceeds on each recommendation, and the tasks that depend on one
-are tagged with it.
-
-### OQ-7 — Does a complaint settled with money count as "refunded"?
-
-`returns` records two kinds of money back per order line: a **return** (the goods came back —
-`listReturnedQuantities`) and a **complaint price reduction** (the buyer keeps the goods and gets
-money for a defect — `listPriceReductions`). The ruling says "fully returned or refunded".
-
-**Recommendation:** count only returns and a whole-order refund (FR-012 (d), (e)). A buyer
-compensated for a defect bought and used the product, which is exactly what the Directive's
-verification is about, and their review is often the most informative one; treating it as
-unverified would systematically strip the badge from critical reviews. If the owner rules
-otherwise, a line whose complaint money reaches its paid amount is excluded too — a change to the
-verification service only.
-
-### OQ-8 — The checkout checkbox has no slot to plug into
-
-The ruling asks for the checkbox through an existing extension point — checkout custom fields, a form
-extension or a storefront slot. None of the three exists for checkout today (research R-29):
-custom-field buyer input is offered only on `organization.register`; form extensions
-(`specs/193-admin-form-extensions/`) are admin-side; the reference storefront has no slot registry.
-The backend extension point that does exist — the `order.place` hookable action with
-`extensions.<moduleId>` (`packages/contracts/src/order-hooks.ts`) — is not reachable from the buyer's
-placement route, whose body (`placeOrderRequestSchema`) carries no `extensions`.
-
-**Recommendation:** no change to `orders` or to placement: the storefront checkout gains one
-presence-gated module section — the pattern `storefront/app/(commerce)/checkout/page.tsx` already
-uses for `related_payers` and `quote_requests` — and, after a successful placement, calls this
-module's consent endpoint, the way the storefront registration records a newsletter consent with
-`source: 'registration'` (`specs/196-newsletter-consents/` research R-7). The storefront is the
-reference application, not core; the platform's checkout code is untouched. If the owner wants a
-generic storefront checkout slot instead, that is a separate feature and this section moves into it
-unchanged.
+None.
 
 ## Follow-up issue
 

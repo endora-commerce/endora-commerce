@@ -54,8 +54,9 @@ per reason — reporters are not shown to operators in v1).
   'other', internalNote? (required with other), title?: string | null, body?: string | null,
   displayName?: string | null }` (strict; at least one of the three; **no `rating`**) → row. Status and
   verification unchanged; `redacted_*` set; `text_review_count` recomputed when title and body become
-  empty; event `product_review.redacted.v1`. The audit state records `changedFields` and
-  `redactionReason` only — never the old or new text (research R-15). The admin confirms with *The
+  empty; event `product_review.redacted.v1`. The audit entry records who (`actorAdminUserId`, from the
+  Command Bus), when (the entry time and `redactedAt`), why (`redactionReason`) and what
+  (`changedFields`) — never the old or new text, nor the note (research R-15). The admin confirms with *The
   original text will not be kept anywhere and cannot be restored.*
 - `reply` PUT body `{ body: string(1..2000) }` → row; DELETE → row.
 - `reports/dismiss` → row (`open_report_count = 0`).

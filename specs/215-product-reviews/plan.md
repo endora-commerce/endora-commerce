@@ -3,8 +3,8 @@
 **Branch**: `feat/215-product-reviews` (design); implementation branches per PR below | **Date**: 2026-12-17 | **Spec**: [spec.md](./spec.md)
 **Input**: Feature specification from `specs/215-product-reviews/spec.md` (issue #2671; build approved
 by the owner on 2026-12-17). Revision 2 (2026-12-17): OQ-1 … OQ-6 ruled (OQ-2 and OQ-3 by the owner),
-the Omnibus transparency requirement added (US9, FR-090 – FR-095); OQ-7 and OQ-8 open, the plan
-proceeds on their recommendations.
+the Omnibus transparency requirement added (US9, FR-090 – FR-095). Revision 3: OQ-7 and OQ-8 ruled on
+the owner's behalf (owner informed, no override); no question is open.
 
 ## Summary
 
@@ -205,7 +205,7 @@ own), no route without a permission or a customer guard, no audit state with a l
 redaction entry included), no storefront surface without a presence condition (the checkout checkbox
 included), no new dependency. The one storefront change outside reviews' own files — a presence-gated
 section in the checkout page — follows the checkout's existing pattern for optional modules and is
-flagged as OQ-8, not hidden. **PASS.**
+ruled under OQ-8, and the generic checkout slot that will host it is #2681. **PASS.**
 
 ## Complexity Tracking
 
@@ -214,10 +214,9 @@ Empty — no principle is violated and no new dependency is introduced.
 ## Handoff to `endora-commerce-dev`
 
 Start with `tasks.md` PR A. Read the routed documents named in the tasks' standing rules before each
-kind of task. OQ-1 … OQ-6 are ruled and no longer tag tasks. The tasks tagged `[OQ-7]` (complaint
-refunds and verification) and `[OQ-8]` (the checkout mount) follow the recommendations in `spec.md`
-§ *Open*; if the owner rules otherwise, only those tasks change. Do not start PR C, D or E before PR B
+kind of task. Every question is ruled and no task carries an `[OQ-n]` tag. Do not start PR C, D or E before PR B
 is merged. Things easy to get wrong: never resolve `returnRefundReadPort` without asking presence
 first and never catch its refusal; re-verification never touches the moderation status; the redaction
 Command must not write the old text anywhere, including a log line; the checkout consent call runs
-after the placement and its failure is swallowed.
+after the placement, and its failure is logged and swallowed; the default verification statement is
+composed from `PRODUCT_REVIEW_VERIFICATION_RULE`, never written as free prose.

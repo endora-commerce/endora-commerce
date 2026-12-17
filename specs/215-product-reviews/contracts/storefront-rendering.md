@@ -113,30 +113,49 @@ copy, the verification markers (`marker.order`, `marker.source`, `marker.importe
 and the two built-in verification statements. The consent **text** itself is not storefront copy: it
 comes from the backend state read (research R-28), so the stored text is the shown text.
 
-Built-in statements (FR-091), en-US and pl-PL (quoted copy):
+Built-in statements (FR-091, ruling OQ-7), en-US and pl-PL (quoted copy). Each statement is
+**composed** from an opening sentence chosen by the policy, one clause per term of the shared rule
+definition `PRODUCT_REVIEW_VERIFICATION_RULE` (`packages/contracts/src/product-reviews.ts`), and a
+fixed closing:
+
+```ts
+export const PRODUCT_REVIEW_VERIFICATION_RULE = {
+  /** Terms that remove the badge — FR-012 (c)–(e). */
+  excludes: ['cancelled', 'refunded_in_full', 'returned_in_full'],
+  /** Terms that keep it — ruling OQ-7. */
+  keeps: ['complaint_money_goods_kept', 'partial_return'],
+} as const;
+// storefront clause keys: statement.rule.excludes.<term>, statement.rule.keeps.<term>
+```
+
+The verification service's tests take one case per term from the same constant (each `excludes` term
+must remove the badge, each `keeps` term must keep it), and a storefront test asserts that both
+built-in statements, in both languages, render exactly one clause per term — so the published
+description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a). Composed texts:
 
 - `statement.signed_in` — en: "Reviews are written by customers signed in to their account in this
   shop. A review marked 'Verified purchase' comes from a customer whose order of this product in our
-  shop we have confirmed — orders that were cancelled, refunded or fully returned do not count.
-  Reviews marked 'Imported' come from our previous shop; 'Verified purchase (previous shop)' means
-  that shop confirmed the purchase. We publish positive and negative reviews alike and reject a review
-  only for a listed reason (spam, offensive content, off-topic, personal data, not about the
-  product), never because of its rating." — pl: "Opinie wystawiają klienci zalogowani na swoje konto
-  w naszym sklepie. Opinia oznaczona „Zweryfikowany zakup” pochodzi od klienta, którego zamówienie
-  tego produktu w naszym sklepie potwierdziliśmy — zamówienia anulowane, zwrócone w całości lub z
-  pełnym zwrotem pieniędzy nie są brane pod uwagę. Opinie oznaczone „Zaimportowana” pochodzą z
-  naszego poprzedniego sklepu; „Zweryfikowany zakup (poprzedni sklep)” oznacza, że zakup potwierdził
-  tamten sklep. Publikujemy opinie pozytywne i negatywne i odrzucamy opinię wyłącznie z podanego
-  powodu (spam, treści obraźliwe, nie na temat, dane osobowe, nie dotyczy produktu), nigdy z powodu
-  wystawionej oceny."
+  shop we have confirmed. An order does not count if it was cancelled, refunded in full, or if the
+  product was returned in full. A complaint settled with money while the customer kept the product,
+  or a partial return, does not remove the mark. Reviews marked 'Imported' come from our previous
+  shop; 'Verified purchase (previous shop)' means that shop confirmed the purchase. We publish
+  positive and negative reviews alike and reject a review only for a listed reason (spam, offensive
+  content, off-topic, personal data, not about the product), never because of its rating." — pl:
+  "Opinie wystawiają klienci zalogowani na swoje konto w naszym sklepie. Opinia oznaczona
+  „Zweryfikowany zakup” pochodzi od klienta, którego zamówienie tego produktu w naszym sklepie
+  potwierdziliśmy. Zamówienie nie jest brane pod uwagę, jeśli zostało anulowane, w całości zwrócono za
+  nie pieniądze albo produkt zwrócono w całości. Reklamacja rozpatrzona zwrotem pieniędzy, gdy klient
+  zatrzymał produkt, ani częściowy zwrot nie odbierają oznaczenia. Opinie oznaczone „Zaimportowana”
+  pochodzą z naszego poprzedniego sklepu; „Zweryfikowany zakup (poprzedni sklep)” oznacza, że zakup
+  potwierdził tamten sklep. Publikujemy opinie pozytywne i negatywne i odrzucamy opinię wyłącznie z
+  podanego powodu (spam, treści obraźliwe, nie na temat, dane osobowe, nie dotyczy produktu), nigdy z
+  powodu wystawionej oceny."
 - `statement.verified_buyers` — the same, with the first two sentences replaced — en: "Only customers
-  who bought this product in our shop can review it: we check every review against our orders, and
-  orders that were cancelled, refunded or fully returned do not count." — pl: "Opinię może wystawić
-  wyłącznie klient, który kupił ten produkt w naszym sklepie: każdą opinię sprawdzamy w naszych
-  zamówieniach, a zamówienia anulowane, zwrócone w całości lub z pełnym zwrotem pieniędzy nie są brane
-  pod uwagę."
+  who bought this product in our shop can review it: we check every review against our orders." — pl:
+  "Opinię może wystawić wyłącznie klient, który kupił ten produkt w naszym sklepie: każdą opinię
+  sprawdzamy w naszych zamówieniach." The rule clauses and the closing follow unchanged.
 
-## 7. Checkout consent field (PR E; research R-29, OQ-8)
+## 7. Checkout consent field (PR E; research R-29, ruling OQ-8; generic mechanism #2681)
 
 - `storefront/components/reviews/ReviewRequestConsentField.tsx`, rendered by
   `storefront/app/(commerce)/checkout/page.tsx` beside the existing optional-module sections, only when
@@ -146,6 +165,9 @@ Built-in statements (FR-091), en-US and pl-PL (quoted copy):
   with the terms acceptance or a newsletter box.
 - The checkout server action, **after** `placeOrder` succeeds and only when the box was ticked, calls
   `POST /api/v1/me/product-reviews/request-consent` with `{ source: 'checkout', orderId }`; a failure is
-  logged and swallowed — the confirmation is shown either way (FR-066).
+  logged (ids and the error code only, never the consent text) and swallowed — the confirmation is
+  shown either way, no consent row exists, no review request will be sent, and the account toggle
+  still offers consent (FR-066).
+- When #2681 delivers a generic checkout slot, this section moves into it unchanged.
 - With the module absent nothing is fetched or rendered and the action never posts a consent. Error codes are mapped to keys; an unknown code renders the generic failure (module-i18n URL
 rule).
