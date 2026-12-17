@@ -279,8 +279,9 @@ Creating, editing or discarding the draft changes nothing on the base quote; onl
 it. You may change the choice until the draft is shared. When the base quote is already closed, no
 choice is offered and its status does not change.
 
-The share confirmation — of **Share with customer** and of **Create and share** — names the base
-quote and says what will happen to it. A share that closes the base quote does both in one write:
+The create screen's banner says what sharing will do to the base quote, following the choice. The
+share confirmation — of **Share with customer** and of **Create and share** — names the base quote
+and says what will happen to it, in a paragraph of its own. A share that closes the base quote does both in one write:
 the new quote is shared and the base quote becomes `Superseded`, or neither happens. The customer
 is told about the new quote by the usual *quote prepared* notification and gets no separate message
 about the closure.
@@ -315,16 +316,18 @@ A basket that relies on its prices is refused at checkout with `410 QUOTE_VALIDI
 `details.code` `superseded`. The customer reads *This quote was replaced by a newer one.*
 
 **What a reader does with it**: open the newer quote from the link on the quote's screen —
-*Derived quotes* in the Admin UI, *Newer quote* in the customer's account — and work with that one.
+*Replaced by* in the Admin UI's *Related quotes*, *Newer quote* in the customer's account — and work
+with that one.
 A customer who may not open the newer quote sees the status and the notice without a link, and asks
 their representative.
 
 ### What each reader sees {#based-on-another-visibility}
 
 - **Admin screen.** A derived quote shows *Based on* with the base quote's number and status; a base
-  quote lists its *Derived quotes*, newest first, quotes submitted again included. The History holds
-  *Quote … created based on this quote* and *Superseded by quote …* on the base quote, and
-  *Created based on quote …* on the derived one.
+  quote lists its *Derived quotes*, newest first, quotes submitted again included, and a
+  `Superseded` one names the quote that *Replaced* it. The History holds *New quote created based on
+  this quote* and *Superseded by a newer quote*, each with the other quote's number as a link, on the
+  base quote, and *Created based on quote …* on the derived one.
 - **Customer's account.** Nothing of an unshared derived quote shows anywhere: no link, number,
   count, history entry or notification. Once it is shared, each quote links the other and both
   history entries appear, dated at the share.

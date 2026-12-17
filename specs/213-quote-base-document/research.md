@@ -745,3 +745,40 @@ T050's (block C).
 `check:module-docs` 0 findings; `scripts/check-naming.sh`, `scripts/check-language.sh` pass; `manifests:generate` and
 `composer:generate` leave no diff. Every phase's Verification line was run (phase 9: 7 files 99 tests; phase 10:
 9 files 190 tests; phase 11: 7 files 88 tests; phase 12: 4 PG files 53 tests).
+
+## Final review, fix round 1 (2026-12-17)
+
+- **Choice focus (block)**: the radios are no longer disabled while the choice saves; a change made meanwhile is
+  queued and sent after the first answer, on the version it returned.
+- **Orders index migration**: `up()` puts `lock_timeout` back to the default, since the migrator runs every pending
+  migration in one transaction; `down()` never sets it.
+- **Copied prices on the base's own channel** hold, and the screen states the base's currency there (R-08), whatever
+  that channel's default currency. The channel hint still calls it "this channel's currency" in that rare case.
+- **Texts**: the base is named *Quote {id}* / *Oferta {id}*; the share question says the base's outcome in its own
+  paragraph; the create banner says what sharing will do to the base, following the choice; the Polish close hint
+  matches the English meaning.
+- **After a share** the focus moves to the page title (made focusable for it); the header's status line announces the
+  result once.
+- **A Superseded quote's Overview** names the quote that replaced it (*Replaced by*), from the closure event's
+  `supersededByRfqId`, which the reply carries only when the reader may open that quote. No contract change.
+- **Checkout notice contrast**: inside `.b2b-auth` the paragraph rule made the body muted on amber, measured in the
+  browser at 4.34:1; the paragraph now names `text-warn`, 4.51:1 (industria light; the shared-class test covers every
+  theme). The commit message rounded these as 4.33 and 4.6.
+- **History**: the derived and superseded entries' body is the other quote's number alone, as a link; the projected
+  derived entry carries the creator's role from the derived quote's creation event.
+- **Storefront, `?error=RFQ_SUPERSEDED`**: said once, in the alert.
+- **Not done — the newer quote's status label in the customer's Related block.** The list and the quote's own page
+  say *Awaiting your acceptance* from `awaitingCustomerRevisionAcceptance`, which the customer `RelatedQuote`
+  (`{ id, businessId, status }`) does not carry. Matching them needs that field in the reply, a contract change,
+  so it is left for a decision.
+- **`Order.sourceQuoteRequestId` index metadata**: not declared on the entity. No entity in the repository declares a
+  partial index (the `orders_payer_organization_id_index` of the same table is migration-only), so the migration is
+  the one place, as for that one.
+
+### Known limits and follow-ups (not done here)
+
+- The cart gives no warning for a basket of a Superseded quote before checkout; checkout refuses it.
+- The muted ink on tinted backgrounds (the status badge, `industria-status--draft`) is a token issue shared with
+  older statuses; recorded as a separate change.
+- The base row's `for share` lock could start later in the create transaction; the reason it starts early stands
+  (reviewer accepted).

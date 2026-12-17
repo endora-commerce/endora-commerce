@@ -268,8 +268,9 @@ Utworzenie, edycja czy odrzucenie szkicu niczego w ofercie bazowej nie zmienia; 
 udostępnienie. Wybór można zmieniać, dopóki szkic nie zostanie udostępniony. Gdy oferta bazowa jest
 już zamknięta, wyboru nie ma, a jej status się nie zmienia.
 
-Potwierdzenie udostępnienia — przy **Udostępnij klientowi** i przy **Utwórz i udostępnij** —
-wymienia ofertę bazową i mówi, co się z nią stanie. Udostępnienie, które zamyka ofertę bazową, robi
+Baner ekranu tworzenia mówi, co udostępnienie zrobi z ofertą bazową, zgodnie z wyborem. Potwierdzenie
+udostępnienia — przy **Udostępnij klientowi** i przy **Utwórz i udostępnij** — wymienia ofertę bazową
+i w osobnym akapicie mówi, co się z nią stanie. Udostępnienie, które zamyka ofertę bazową, robi
 obie rzeczy w jednym zapisie: nowa oferta zostaje udostępniona, a bazowa otrzymuje status
 `Superseded`, albo nie dzieje się nic. Klient dowiaduje się o nowej ofercie ze zwykłego powiadomienia
 o przygotowanej ofercie i nie dostaje osobnej wiadomości o zamknięciu.
@@ -306,16 +307,17 @@ Koszyk, który opiera się na jej cenach, jest odrzucany przy składaniu zamówi
 `410 QUOTE_VALIDITY_ENDED`, `details.code` `superseded`. Klient czyta *Ta oferta została zastąpiona
 nowszą.*
 
-**Co z nią zrobić**: otwórz nowszą ofertę z odnośnika na ekranie oferty — *Oferty pochodne* w panelu
-administracyjnym, *Nowsza oferta* na koncie klienta — i pracuj z nią. Klient, który nie może otworzyć
+**Co z nią zrobić**: otwórz nowszą ofertę z odnośnika na ekranie oferty — *Zastąpiona przez* w sekcji
+*Powiązane oferty* panelu administracyjnego, *Nowsza oferta* na koncie klienta — i pracuj z nią. Klient, który nie może otworzyć
 nowszej oferty, widzi status i komunikat bez odnośnika i pyta swojego opiekuna.
 
 ### Co widzi każdy czytelnik {#based-on-another-visibility}
 
 - **Ekran administratora.** Oferta pochodna pokazuje *Na bazie* z numerem i statusem oferty bazowej;
   oferta bazowa wymienia swoje *Oferty pochodne*, od najnowszej, łącznie z zapytaniami złożonymi
-  ponownie. Historia zawiera *Na bazie tej oferty utworzono ofertę …* i *Zastąpiona ofertą …* przy
-  ofercie bazowej oraz *Utworzona na bazie oferty …* przy pochodnej.
+  ponownie, a oferta `Superseded` wskazuje ofertę, przez którą została *zastąpiona*. Historia zawiera
+  *Na bazie tej oferty utworzono nową ofertę* i *Zastąpiona nowszą ofertą*, każdy z numerem drugiej
+  oferty jako odnośnikiem, przy ofercie bazowej oraz *Utworzona na bazie oferty …* przy pochodnej.
 - **Konto klienta.** Nic z nieudostępnionej oferty pochodnej nigdzie się nie pokazuje: żaden
   odnośnik, numer, licznik, wpis historii ani powiadomienie. Po jej udostępnieniu każda z ofert
   wskazuje drugą, a oba wpisy historii pojawiają się z datą udostępnienia.
