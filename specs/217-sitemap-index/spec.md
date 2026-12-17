@@ -6,6 +6,8 @@
 recorded 2026-12-17** (§ *Owner rulings*), made on the owner's behalf: the owner asked for breaking
 changes to be made now, while adoption is low. The same rulings added the declared-registry and
 central-filter requirements (FR-028, FR-081, FR-082) and the off-state warnings (FR-073, FR-074).
+**Revised 2026-12-17 after the architecture review of PR #2696** (B1, B2, S1 – S14, N1 – N14): no
+ruling reopened; the changes are listed in § *Applied after the architecture review*.
 **Input**: GitHub issue #2667 ("Sitemap index per channel, split by type, without the 5 000-product
 cap"). Related: #2666 → `specs/213-url-redirects/` (redirect sources never in a sitemap),
 `specs/214-category-url-keys/` (category addresses per channel × language), #2680 (category
@@ -93,11 +95,14 @@ the reason is removed.
 2. **Given** a product live in Polish and switched off in English on the channel, **When** the
    sitemap is generated, **Then** only its Polish address is listed.
 3. **Given** a product whose publication window opens tomorrow, **When** the window opens, **Then**
-   the product appears in the sitemap within the freshness bound of User Story 3.
+   the product appears in the sitemap within 7 minutes — the catalogue's publication-window check runs
+   every 5 minutes, plus the 2-minute bound of User Story 3 (FR-041).
 4. **Given** a sales channel closed to anonymous visitors, **When** its sitemap address is fetched,
-   **Then** the index names no file.
-5. **Given** a sales channel whose default robots directive forbids indexing, **When** its sitemap
-   address is fetched, **Then** the index names no file *(ruling OQ-7)*.
+   **Then** it answers "not found": the channel advertises no sitemap.
+5. **Given** a sales channel whose default robots directive forbids indexing — or whose directive
+   cannot be read — **When** its sitemap address is fetched, **Then** it answers "not found": the
+   channel advertises no sitemap *(ruling OQ-7; an index naming no file is not a valid sitemap
+   document)*.
 6. **Given** a URL redirect rule that always redirects a live product address, **When** the sitemap
    is generated, **Then** that address is not listed; **Given** the rule is deleted, **Then** it is
    listed again (spec 213, FR-038).
@@ -143,6 +148,17 @@ and a product file during the rebuild.
    entry's last-modified time moves.
 5. **Given** a change that is missed (for example a crash between a write and its notification),
    **Then** the sitemap is reconciled with the data within 6 hours regardless.
+6. **Given** a rebuild is running, **When** an operator, a channel change or a crawler asks for
+   another, **Then** another rebuild follows the running one; no request is lost, and repeated
+   requests start one rebuild, not many.
+7. **Given** a product import of 20 000 rows completes, **Then** the products it created or changed
+   are reflected within the freshness bound, although an import announces no per-product change.
+8. **Given** the operator chooses a different CMS page as the home page, **Then** the newly chosen page
+   leaves the content-page file and the former home page enters it, within the freshness bound.
+9. **Given** the generation process is stopped in the middle of a rebuild, **Then** the last complete
+   sitemap is still served, the admin row shows the rebuild as interrupted, and a rebuild runs again
+   without an operator's action.
+10. **Given** a reconciliation over data that has not changed, **Then** no file is rewritten.
 
 ---
 
@@ -224,9 +240,16 @@ answering "not found" loses the merchant's Search Console history.
    it after the upgrade, **Then** it receives the index (a valid sitemap index at the same address).
 4. **Given** an integration that fetches the backend's `GET /api/v1/catalog/sitemap.xml`, **Then**
    it still answers `200` with a sitemap document for the request's channel — now the channel's
-   sitemap index without the storefront-pages file *(ruling OQ-2, breaking)*; **Given** a custom
+   sitemap index without the storefront-pages file *(ruling OQ-2, breaking)* — and "not found" for a
+   channel that advertises no sitemap, as the storefront's address does; **Given** a custom
    storefront that proxied that address as a flat sitemap, **Then** the upgrade note tells it exactly
    what to add so the files the index names resolve on its host.
+5. **Given** a channel whose storefront address is configured neither per channel nor for the
+   deployment, **Then** it advertises no sitemap (its sitemap address answers "not found",
+   `robots.txt` names none) and the admin row says why and how to fix it.
+6. **Given** a sitemap address fetched on a host other than the one the channel's sitemap is
+   stamped with, **Then** it answers "temporarily unavailable" and the mismatch is logged — it never
+   lists another host's addresses.
 
 ---
 
@@ -238,18 +261,24 @@ answering "not found" loses the merchant's Search Console history.
    addresses answer "not found"), `robots.txt` names none, and the admin shows no sitemap surface
    *(ruling OQ-3)*; **Given** it is switched back on, **Then** the last built sitemap is served again
    and a rebuild is queued.
-5. **Given** an operator about to switch the SEO module off, **When** they read its description on
+2. **Given** an operator about to switch the SEO module off, **When** they read its description on
    the platform modules screen (in English or Polish) or the module's documentation, **Then** they are
    told that the sitemap and the `Sitemap:` line go with it, so search engines lose the shop's
    sitemap-based discoverability — stated beside the existing warning that a `NOINDEX` channel becomes
    indexable again.
-2. **Given** the Blog module is switched off, **Then** the index names no blog file from the next
-   request on, and every other file is unchanged.
-3. **Given** the URL redirects module is switched off, **Then** the sitemap no longer omits any
+3. **Given** the Blog module is switched off, **Then** the index names no blog file from the next
+   request on, every other file is unchanged, and no other type is rebuilt; **Given** a full rebuild
+   or a reconciliation runs while it is off, **Then** the blog files are kept for its return.
+4. **Given** the URL redirects module is switched off, **Then** the sitemap no longer omits any
    address on account of a redirect rule, within the freshness bound (spec 213: "the sitemaps MUST be
    as before this feature").
-4. **Given** a module that contributes a content type is switched off and on again, **Then** nothing
-   was deleted that the rebuild cannot restore.
+5. **Given** a module that contributes a content type is switched off and on again, **Then** nothing
+   was deleted that the rebuild cannot restore, and switching it on re-renders only its own type.
+6. **Given** the CMS module is switched off, **Then** the sitemap is still served, without the
+   content-page file, and the SEO module stays on.
+7. **Given** a module that contributes a content type is on but its content type failed to register,
+   **When** a rebuild runs, **Then** the rebuild fails, the last complete sitemap stays served, and the
+   admin row names the missing type — no type's addresses silently disappear.
 
 ### Edge Cases
 
@@ -259,8 +288,16 @@ answering "not found" loses the merchant's Search Console history.
   impossible at the platform's limits on languages per channel; the renderer still refuses to emit an
   over-limit file and records the failure instead.
 - A channel with no products: the index names no product file; it does not name an empty one.
-- A channel whose storefront address is not configured: URLs are stamped with the deployment's
-  fallback address, exactly as today, and the admin row shows which source the address came from.
+- A channel whose storefront address is not configured: the channel advertises no sitemap (an
+  address nobody configured is not one to advertise), and the admin row says why and names the two
+  ways to configure it (FR-029).
+- A sitemap address served on a host other than the one the sitemap is stamped with: "temporarily
+  unavailable", logged (FR-029).
+- An address longer than 2 048 characters: not listed, and logged (FR-017).
+- A default robots directive that cannot be read: treated as forbidding indexing, as the robots
+  answer already treats it (FR-025).
+- Two content types listing the same address (an owner defect): listed once by every full pass, which
+  logs it; between passes it may be listed twice for at most 6 hours.
 - A channel's languages or language prefixes change, or its storefront address changes: the whole
   channel is rebuilt.
 - A CMS page's parent is moved: every descendant's address changes and the content-page file is
@@ -268,6 +305,8 @@ answering "not found" loses the merchant's Search Console history.
 - The backend is unreachable when a crawler fetches the storefront's sitemap: the storefront answers
   "temporarily unavailable, retry later", never an empty or partial index.
 - An entity id appears twice in a source's answer (data race during a build): it is listed once.
+- A content-type module that is installed but switched off during a rebuild: its files are kept, not
+  served (FR-048).
 - Very long URL keys and non-ASCII characters: every address is percent-encoded and XML-escaped.
 - A product review is approved: the product's page changed, but no URL is added or removed; the
   entry's last-modified time follows the product, not its reviews (spec 215 keeps reviews on the
@@ -283,16 +322,17 @@ answering "not found" loses the merchant's Search Console history.
 - **FR-001**: Each sales channel MUST have exactly one sitemap, generated by the platform, which both
   the storefront's sitemap address and the backend's sitemap address lead to; the storefront MUST
   NOT enumerate products, categories, content pages or blog content itself.
-- **FR-002**: The storefront MUST contribute only its own fixed pages (home, catalogue, search,
-  contact) as one "storefront pages" file of the index; the platform's files list every entity
-  page.
+- **FR-002**: The storefront MUST contribute only the **list** of its own fixed pages (home,
+  catalogue, search, contact); the platform filters them like every other type (FR-028) and serves
+  them as one "storefront pages" file of the index; the platform's files list every entity page.
 - **FR-003**: The content files reachable from the storefront's and the backend's sitemap addresses
   for one channel MUST list identical URL sets.
 
 **The index and its files**
 
-- **FR-010**: The channel's sitemap address (`/sitemap.xml` on the channel's storefront host) MUST
-  answer a sitemap index naming one or more files per content type: products, categories, content
+- **FR-010**: The channel's sitemap address (`/sitemap.xml` on the channel's storefront host) MUST,
+  for a channel that advertises a sitemap, answer a sitemap index naming one or more files per
+  content type: products, categories, content
   pages, blog, storefront pages, and any type a later module contributes (spec 218's landing pages).
 - **FR-011**: No file MAY hold more than 50 000 URLs or more than 50 MB uncompressed; the platform
   MUST split a type into numbered files well below those limits (target 10 000 URLs per file).
@@ -303,6 +343,8 @@ answering "not found" loses the merchant's Search Console history.
 - **FR-015**: Files MUST NOT be split per language *(ruling OQ-1)*: a type is split only by count, and
   an entity's language versions — with their `hreflang` alternates — are listed together, in one file.
 - **FR-016**: URL entries MUST NOT carry change-frequency or priority values *(ruling OQ-5)*.
+- **FR-017**: No address longer than 2 048 characters MAY be listed, as an entry or as an alternate;
+  such an address is omitted and logged.
 
 **What qualifies**
 
@@ -324,7 +366,9 @@ answering "not found" loses the merchant's Search Console history.
   (`specs/213-url-redirects/` FR-038, ruling R2). No sitemap MAY reveal where a visitor-dependent rule
   sits.
 - **FR-025**: A channel closed to anonymous visitors, or whose default robots directive forbids
-  indexing, MUST answer an index naming no file *(ruling OQ-7)*.
+  indexing — or cannot be read — MUST advertise no sitemap: both sitemap addresses answer "not found"
+  and `robots.txt` names none *(ruling OQ-7: no sitemap is advertised; an index naming no file is not
+  a valid sitemap document, so "not found" is how that outcome is answered)*.
 - **FR-026**: The listing MUST be able to exclude an individual page marked "noindex" once per-page
   robots directives exist (#2689), without a change to the index, file or serving design.
 - **FR-027**: Every listed URL MUST be the page's canonical address on the channel's storefront host,
@@ -334,7 +378,12 @@ answering "not found" loses the merchant's Search Console history.
   step (FR-026) and de-duplication MUST be applied **centrally**, by the platform's sitemap pipeline,
   to the entries of **every** content type, after the type's own answer and before rendering. No
   content type applies them itself, none can bypass them, and a newly contributed type is filtered
-  with no code of its own.
+  with no code of its own. The storefront's fixed pages (FR-002) pass the same filters.
+- **FR-029**: A channel's sitemap MUST be advertised only on a configured storefront address (the
+  channel's own storefront address setting, or the deployment-wide one); a channel with neither
+  advertises no sitemap, as in FR-025. A sitemap address served on a host other than the one the
+  channel's files are stamped with MUST answer "temporarily unavailable" and log the mismatch, never
+  another host's addresses.
 
 **Entry details**
 
@@ -342,9 +391,6 @@ answering "not found" loses the merchant's Search Console history.
   records it *(ruling OQ-5)*: never the generation time, the request time or any other "now", and
   never substituted when unknown — an entry with no known time carries none. The storefront-pages file
   carries none. A rebuild with no data change MUST NOT move any entry's time.
-- **FR-033**: Every content type MUST state where its entries' modification time comes from (for the
-  built-in types: products, categories, content pages, blog index, blog categories and blog posts),
-  and that source MUST be covered by a test of that type.
 - **FR-031**: Each entry of a page offered in more than one language on the channel MUST declare its
   language alternates — the same set, `x-default` included, that the page's head declares; alternates
   never cross sales channels.
@@ -352,43 +398,75 @@ answering "not found" loses the merchant's Search Console history.
   and only when that image is publicly reachable by an anonymous visitor *(ruling OQ-4)*; otherwise it
   names none. No other gallery image is named, and no other built-in type carries image entries.
 
+- **FR-033**: Every content type MUST state where its entries' modification time comes from (for the
+  built-in types: products, categories, content pages, blog index, blog categories and blog posts),
+  and that source MUST be covered by a test of that type.
+
 **Freshness and generation**
 
 - **FR-040**: Serving the index or a file MUST NOT wait for generation; the last complete version is
   served while a newer one is built.
 - **FR-041**: A change to an entity that alters what a file lists or any listed entry MUST be
   reflected within 2 minutes, by re-rendering only the files that hold the entity, or the whole type
-  when the change does not name entities.
-- **FR-042**: A channel-wide change — its languages or prefixes, its storefront address, its default
-  robots directive, its anonymous access, a URL redirect rule change, or a contributing module being
-  switched on or off — MUST rebuild the channel's sitemap within 2 minutes.
+  when the change does not name entities (a bulk import, a change of the page chosen as home). A
+  publication window opening or closing is reflected within 7 minutes: the catalogue notices a
+  crossed window bound within 5 minutes, and the 2-minute bound follows.
+- **FR-042**: A channel-wide change MUST be reflected within 2 minutes plus the duration of one pass
+  over the channel's sitemap (SC-002 bounds a full pass: 10 minutes at 500 000 products in 3
+  languages); bursts of such changes coalesce into one pass. The changes are: its languages or
+  language prefixes, its storefront address, and a URL redirect rule change. A change of its default
+  robots directive or of its anonymous access takes effect on the next request, since whether a
+  channel advertises a sitemap is decided when serving. (The event that carries each change:
+  `research.md` R-4.)
 - **FR-043**: Every channel's sitemap MUST be fully reconciled with the data at least every 6 hours.
 - **FR-044**: A channel never built MUST answer "temporarily unavailable" with a retry hint and start
-  a build.
+  a build; repeated requests MUST start one build, and the requests a crawler can cause MUST be
+  rate-limited.
 - **FR-045**: A rebuild MUST replace the served version atomically: a crawler never receives an
-  index that names files from two different builds that disagree.
+  index that names files from two different builds that disagree, and no entity is listed in two
+  files.
+- **FR-046**: A cache in front of the sitemap MUST NOT be able to pair an index with file content it
+  did not name: files are revalidated on every use, and every file an index named in the last 5
+  minutes keeps answering after a rebuild replaced it.
+- **FR-047**: No request for a rebuild — from the operator, a channel change, the reconciliation or a
+  crawler — MAY be lost: a request that arrives while a rebuild runs is honoured by a rebuild after it.
+  An interrupted rebuild MUST leave the last complete sitemap served and MUST be retried without an
+  operator's action.
+- **FR-048**: A rebuild MUST NOT remove the files of a content type whose module is installed but
+  switched off (they are kept, not served), MUST remove those of a module no longer in the
+  deployment, and MUST fail — keeping the last complete sitemap served and naming the type — when a
+  switched-on module's content type has no source.
+- **FR-049**: A reconciliation over unchanged data MUST rewrite no file; only a change of the
+  channel's address, languages or language prefixes, or a re-split of a type, produces a whole new
+  copy of the channel's sitemap.
 
 **Discovery and migration**
 
 - **FR-050**: A channel's `robots.txt` MUST name the absolute address of that channel's sitemap index
-  on the channel's storefront host, and MUST name none when FR-025 applies or the SEO module is off.
+  on the channel's storefront host, and MUST name none when FR-025 or FR-029 applies or the SEO module
+  is off.
 - **FR-051**: A channel's `llms.txt` MUST link the same address.
 - **FR-052**: The storefront's `/sitemap.xml` MUST keep answering at the same address, as the index.
 - **FR-053**: The backend's `GET /api/v1/catalog/sitemap.xml` MUST keep answering `200` for the
-  request's channel, as the same index without the storefront-pages file, which only the storefront
-  renders *(ruling OQ-2)*.
+  request's channel when it advertises a sitemap, as the same index without the storefront-pages file,
+  which only the storefront's address includes *(ruling OQ-2)*; for a channel that advertises none
+  (FR-025, FR-029) it MUST answer "not found", as the storefront's address does.
 - **FR-054**: The upgrade note MUST state the changed addresses' new meaning, that resubmitting the
   sitemap is optional, and — marked **Breaking** — the custom-storefront case: a storefront that
   proxied `GET /api/v1/catalog/sitemap.xml` as a flat sitemap now receives an index whose files live
   at the root of its own host, and the note MUST say how to adapt (serve those file addresses by
   proxying the backend's file route, or render the index itself from the backend's sitemap manifest)
-  *(ruling OQ-2)*.
+  *(ruling OQ-2)*. It MUST also state the precondition of FR-029 (configure each channel's storefront
+  address, or the deployment's), and give storefronts scaffolded before this release an adoption
+  list: the files to delete, copy and edit, and what such a storefront serves until it adopts.
 
 **Admin**
 
 - **FR-060**: The SEO screen MUST show, per active channel: sitemap address, address source, state
-  (not built, queued, building, built, failed), last complete build time, total URLs and size, and,
-  expanded, every file with type, URL count, size and last-modified time.
+  (not built, queued, building, built, failed — with the reason, "interrupted" included), whether the
+  sitemap is advertised and if not why, last complete build time, total URLs and size, and, expanded,
+  every file with type, URL count, size, last-modified time and whether it is withheld because its
+  module is off.
 - **FR-061**: The operator MUST be able to preview and download the index and each file, and request
   a rebuild; a rebuild request MUST return at once and MUST NOT queue a duplicate.
 - **FR-062**: The screen MUST warn when two active channels resolve to the same storefront host.
@@ -402,9 +480,10 @@ answering "not found" loses the merchant's Search Console history.
   MUST name no sitemap, the admin MUST show no sitemap surface, and no generation work MAY run.
   Built data is kept; switching the module on serves it again and queues a rebuild.
 - **FR-071**: With a contributing module off (Blog, or a later one), its type MUST disappear from the
-  index from the next request, without a rebuild of the other types.
+  index from the next request, with no rebuild of anything; its files are kept (FR-048). Switching it
+  back on MUST re-render only its own type.
 - **FR-072**: With the URL redirects module off, no address MAY be omitted on account of a redirect
-  rule (FR-042 rebuilds).
+  rule, within the bound of FR-042 (switching it on or off counts as a URL redirect rule change).
 - **FR-073**: The SEO module's documentation, in English and Polish, MUST warn in its off-state
   section, beside the existing warning that a `NOINDEX` channel becomes indexable again, that switching
   the module off now also withdraws every channel's sitemap and `Sitemap:` line, which removes the
@@ -412,6 +491,8 @@ answering "not found" loses the merchant's Search Console history.
 - **FR-074**: The SEO module's description on the platform modules screen (the activation control),
   in English and Polish, MUST say the same: switching it off withdraws the sitemap and removes
   discoverability *(ruling OQ-3)*.
+- **FR-075**: With the CMS module off, the SEO module MUST stay on and the sitemap MUST still be
+  served, without the content-page type (FR-071); only CMS pages' metadata is unavailable.
 
 **Extensibility**
 
@@ -437,9 +518,11 @@ answering "not found" loses the merchant's Search Console history.
 - **Sitemap index (per channel)**: the list of the channel's files, each with an address and a
   last-changed time; the address crawlers are given.
 - **Sitemap file**: one content type's numbered part for one channel — the URL entries it holds,
-  their count, its size, the time its content last changed, and the build it belongs to.
-- **Sitemap build state (per channel)**: which build is served, whether one is queued, running or
-  failed, and when the last one completed.
+  their count, its size, the time its content last changed, the build it belongs to and the module
+  that contributed it.
+- **Sitemap build state (per channel)**: which build is served (and which one was served just
+  before, while it still answers), whether a rebuild or a refresh is requested, running or failed,
+  and when the last one completed.
 - **Sitemap source**: a module's contribution of one content type to the declared registry — how to
   enumerate its listable pages on a channel, and the notice it gives when what it lists has changed.
   The registry is the only place types come from (FR-081).
@@ -461,9 +544,14 @@ answering "not found" loses the merchant's Search Console history.
   or legacy-spelled addresses are listed.
 - **SC-006**: The URL sets reachable from the storefront's and the backend's sitemap addresses of a
   channel are identical.
-- **SC-007**: For each entity type, the alternates of a listed entry equal the page head's alternates.
-- **SC-008**: After the upgrade, the addresses `/sitemap.xml` (storefront) and
-  `/api/v1/catalog/sitemap.xml` (backend) answer `200` with a valid sitemap document.
+- **SC-007**: For each entity type, the alternates of a listed entry equal the page head's alternates
+  restricted to the language versions the sitemap lists (a version omitted by a filter, such as a
+  redirect rule over it, is in the page head and not in the sitemap).
+- **SC-008**: After the upgrade, on a channel that advertises a sitemap, the addresses `/sitemap.xml`
+  (storefront) and `/api/v1/catalog/sitemap.xml` (backend) answer `200` with a document that validates
+  against the sitemaps.org schema; on a channel that advertises none, both answer `404`.
+- **SC-009**: A reconciliation of an unchanged 500 000-product channel writes no file, and the
+  steady-state storage of a channel's sitemap is one copy of it.
 
 ## Assumptions
 
@@ -473,7 +561,11 @@ answering "not found" loses the merchant's Search Console history.
   blog page already decide for a visitor without a session; this feature reuses those decisions.
 - A deployment that runs the platform's queue workers runs the sitemap worker; a composition with no
   queue connection (tests, a single-process development setup) builds a channel's sitemap on the
-  request that finds none, as today.
+  request that finds none, and rebuilds it on the request that finds it older than 6 hours or changed
+  since, as today.
+- Every advertised channel has a configured storefront address (FR-029); the upgrade note asks for it.
+- A storefront scaffolded before this release keeps its own sitemap until it adopts the reference
+  storefront's files (FR-054).
 - Category membership vs storefront visibility (#2680) may later change which categories the
   storefront serves; FR-021 then follows without a sitemap change.
 
@@ -500,7 +592,7 @@ ruling keep their `[OQ-n]` tag in `tasks.md` for traceability; none is blocked.
   per-language coverage reports.
 - **OQ-2 — What does the backend's `GET /api/v1/catalog/sitemap.xml` answer?** **Ruling: the same
   index** the storefront serves for that channel, without the storefront-pages file, which only the
-  storefront can render (as recommended; FR-053). This is **breaking**: the upgrade note names the
+  storefront's address includes (as recommended; FR-053). This is **breaking**: the upgrade note names the
   custom-storefront proxy case and says how to adapt (FR-054). *Alternative considered*: keep it as a
   flat document of the first 50 000 URLs — a second, capped implementation, which is what this feature
   removes.
@@ -526,6 +618,11 @@ ruling keep their `[OQ-n]` tag in `tasks.md` for traceability; none is blocked.
 - **OQ-7 — A channel whose default robots forbids indexing?** **Ruling: an empty index and no
   `Sitemap:` line**, like a closed channel (FR-025, FR-050). *Alternative considered*: list as normal
   and let the page directive decide — a sitemap of pages that each say "do not index" is contradictory.
+  *How it is carried (review of PR #2696, S1; the ruling is unchanged)*: the ruling's outcome is that
+  **no sitemap is advertised** — no file listed, no `Sitemap:` line. An index naming no file is
+  invalid under the sitemaps.org schema (`siteindex.xsd` requires at least one `<sitemap>`), so the
+  outcome is answered as "not found" at both sitemap addresses, which is also what a closed channel
+  and an unconfigured storefront address answer.
 - **OQ-8 — Which blog pages?** **Ruling: the blog index, the blog categories and the published
   posts**; **no** tag pages and **no** `?page=N` listing pages (FR-023). Today only the latest posts are
   listed. *Alternative considered*: include tag pages.
@@ -540,3 +637,24 @@ ruling keep their `[OQ-n]` tag in `tasks.md` for traceability; none is blocked.
 - The overlap with `specs/213-url-redirects/` tasks T060/T062 (both adapt the storefront's
   `app/sitemap.ts`, which this feature deletes) is settled in `tasks.md` § *Coordination* and task
   T055a; spec 213's files are not edited by this feature.
+
+## Applied after the architecture review of PR #2696 (2026-12-17)
+
+No ruling was reopened. Within the rulings, the review changed:
+
+- **No lost rebuilds** (B1): requests are durable and a request during a rebuild is honoured after it
+  (FR-044, FR-047; US3-6, US3-9).
+- **Unknown is not missing** (B2): a rebuild keeps the files of a switched-off module's type and fails
+  when a switched-on module's type has no source (FR-048; US7-3, US7-7).
+- **No empty index** (S1): "no sitemap advertised" is answered "not found" at both addresses (FR-025,
+  FR-053, SC-008; OQ-7 note).
+- **No unconfigured or foreign host** (S2): FR-029, US6-5, US6-6.
+- **The storefront's pages are filtered too** (S3): FR-002, FR-028.
+- **Stated freshness bounds** (S4): FR-041, FR-042, US2-3, US3-7, US3-8.
+- **Steady storage, no rewrite without a change** (S6): FR-049, SC-009, US3-10.
+- **Caches cannot mix builds** (S7): FR-046.
+- **`cms` off keeps the sitemap** (S8): FR-075, US7-6.
+- **Contributor on/off** (S10): FR-071.
+- **Adoption by scaffolded storefronts** (S12) and the address precondition (S2): FR-054.
+- **Smaller items**: unreadable robots (N1, FR-025), over-long addresses (N2, FR-017), SC-007 qualified
+  (N3), cross-type duplicates (N4, edge cases), US7 scenario order and FR-033 placement (N11).

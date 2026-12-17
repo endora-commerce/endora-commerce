@@ -1,8 +1,15 @@
 # Contract: the sitemap source registry, change events and manifest edges
 
 Contract-surface rules: `specs/conventions/contract-surface.md`. Everything here is an **addition**.
-Owner rulings OQ-1 – OQ-8 recorded 2026-12-17 (`spec.md` § *Owner rulings*).
+Owner rulings OQ-1 – OQ-8 recorded 2026-12-17 (`spec.md` § *Owner rulings*). Revised after the
+architecture review of PR #2696 (2026-12-17): the registry's classification rule (B2), the marks
+(B1), the change reports (S4, S10), the `cms` edge (S8), the tiers (S13) and the pipeline's numbering
+(N9).
 Types live in `packages/contracts/src/seo-sitemap.ts` (new, exported from the package index).
+
+**Tiers** (`research.md` R-20): `SitemapSource`, `SitemapEntity`, `SitemapEntry` — **additive-only**,
+direction `write` (contributors supply them): they may gain **only optional members**.
+`SitemapSourceChannel` and `SitemapChange` — additive-only. `createSitemapChangeRelay` — stable.
 
 ## 1. `seoSitemapSourceRegistry` (owner: `seo`, declared contribution registry)
 
@@ -28,7 +35,10 @@ export interface SitemapSourceChannel {
   readonly defaultLanguage: string;
 }
 
-/** One listable language version of one page. Paths are logical-with-prefix, never absolute. */
+/**
+ * One listable language version of one page. Paths are logical-with-prefix, never absolute.
+ * Tier: additive-only, supplied by contributors — new members are optional.
+ */
 export interface SitemapEntry {
   readonly languageCode: string;
   /** Storefront path including the language prefix, e.g. `/en/p/drill-x`. */
@@ -48,7 +58,7 @@ export interface SitemapEntry {
   readonly images?: readonly string[];
 }
 
-/** One entity and all its listable language versions on the channel. */
+/** One entity and all its listable language versions on the channel. Tier: as `SitemapEntry`. */
 export interface SitemapEntity {
   /** The keyset key: the entity id as text. Strictly increasing within one `list` answer. */
   readonly key: string;
@@ -69,8 +79,13 @@ export interface SitemapChange {
 
 export type SitemapChangeNotify = (change: SitemapChange) => void;
 
+/** Tier: additive-only, implemented by contributors — new members are optional. */
 export interface SitemapSource {
-  /** The contributing module — a switched-off contributor's type is withheld at once. */
+  /**
+   * The contributing module. Stored on every file the source produces (`sitemap_file.
+   * contributor_module_id`): a switched-off contributor's type is withheld at once, and a build
+   * classifies the type by this module's presence (below).
+   */
   readonly contributorModuleId: string;
   /** `^[a-z][a-z0-9]{1,23}$`, unique, never `pages`. Built-in: products, categories, cms, blog. */
   readonly type: string;
@@ -115,17 +130,36 @@ gate: a switched-off contributor's type is withheld anyway), and needs no new ed
 inside the contribution it pushes.
 
 **What `seo`'s `notify` does** (bound per source, so the type is never passed): returns at once if
-`seo` is not effectively present (switching `seo` on queues a full build, so nothing is lost);
-otherwise `SADD`s the marks of data-model § *Redis keys* and enqueues `render-dirty`. It never throws
-into the contributor's subscriber: a Redis or queue failure is logged by `seo` and left to the
-reconcile. It does not resolve any port, so `check:port-catches` has nothing to read.
+`seo` is not effectively present (switching `seo` on requests a refresh of every channel, so nothing
+is lost); otherwise writes the marks of `data-model.md` § *Redis keys* — `ZADD LT` of the ids (or `*`)
+into the channel's pending set, **then** the type into `dirty-types`, **then** the channel into
+`dirty-channels` — and calls the throttled wake (`research.md` R-3, R-4). It never throws into the
+contributor's subscriber: a Redis failure is logged by `seo` and left to the reconcile. In the no-queue
+mode it adds the channels to an in-process stale set instead (R-3). It does not resolve any port, so
+`check:port-catches` has nothing to read.
 
 **Registry behaviour**: enumerates only sources whose `contributorModuleId` is effectively present; a
 second source of an already-registered type, a malformed type or `pages` is refused with a logged
 error (boot continues; a unit test in each contributor asserts its source registers). The set of
 contributor module ids that `seo`'s `module.activation.changed` trigger reacts to is **derived** from
-the registered sources, not written down. Dropped silently when `seo` is not in the composition
-(`contribution-sinks.ts`, module-composition item 4b).
+the registered sources, not written down; a contributor switched **on** marks only its own types
+(`*`), a contributor switched **off** causes no work (R-4, review S10). Dropped silently when `seo` is
+not in the composition (`contribution-sinks.ts`, module-composition item 4b).
+
+**Unknown is not missing — what a build does with each type** (review B2; `research.md` R-11; spec
+213 R-8's reconcile is the precedent). A new generation and an in-place refresh classify every type of
+the served generation and every registered source's type by `effectiveState.presence(<contributor>)`:
+
+| Contributor | Source registered for the type | Outcome |
+| --- | --- | --- |
+| effectively present | yes | rebuilt / refreshed |
+| effectively present | no (failed to register, or refused) | the build **fails**; `last_error` names the type and the module; the served generation stays served |
+| installed but not effectively present (switched off, or off through a binding dependency) | either | **copied forward** unchanged into a new generation (same bytes, same `content_changed_at`); left alone by a refresh |
+| absent from the composition (`presence` undefined or `platformAvailable = false`) | — | dropped |
+
+Serving withholds every file whose stored `contributor_module_id` is not effectively present
+(FR-071). A contributor retires a type on purpose by registering a source that answers nothing for one
+release (FR-012 then removes the rows), and only then dropping the registration.
 
 **The index orders files by type code, then part** — alphabetical, so no list of types decides the
 order; the storefront puts its own `sitemap-pages.xml` first.
@@ -137,10 +171,10 @@ an exclusive `after`, so seo passes the previous part's last key.
 
 | Type | `list` predicate | `entries` | `lastModified` (data source, ruling OQ-5) | reports changes on (its own `ctx.subscribe`) |
 | --- | --- | --- | --- | --- |
-| `products` (`catalog`) | live product, member (`entityIdsInChannelSubquery`), and per language: on, inside window, anonymous audience (`describeChannelAvailability`) | one per live language, path `productPath({ key: effectiveKey, languageCode, channel })`; `images`: the main image's absolute public URL when publicly reachable, else none (OQ-4) | per language: max of `products.updated_at`, the channel's `product_channel_scopes.updated_at`, the (channel, language) `product_channel_language_scopes.updated_at`, and the effective `product_url_keys.updated_at` for that language | `product.{created,updated,archived,deleted}.v1` → those ids, all channels; `product.updated.v1` only when `changedFields` meets the fields the source renders (the former `SITEMAP_PRODUCT_FIELDS`, now private to the source); `sales_channels.membership_changed` with `entityType: 'product'` → that channel + id |
-| `categories` (`catalog`) | `listCategoryStorefrontPaths` (reachable) ∩ member (ruling OQ-6) | one per channel language, the effective path | `categories.updated_at`; once spec 214 lands, max with the category's URL-key rows' `updated_at` unless 214 makes every key write a category write | `category.{created,updated,deleted}.v1` → id (activation or parent change: whole type, since descendants move); `category.url_keys.updated.v1` (spec 214) → id; membership with `entityType: 'category'` |
-| `cms` (`cms`) | published, active, member; not the home page (setting `homepage_cms_page_slug`) | one per language the page has content in that the channel serves, at its full localized path | max of `cms_pages.updated_at` and `published_at` when ≤ now (the page row has no per-language time; every language entry carries the page's time) | `cms.content_changed.v1` with `kind: 'page'` → whole type, all channels; membership with `entityType: 'cms-page'` |
-| `blog` (`blog`) | channel has blog routing; the blog index, the blog categories and the published posts of the channel — no tag pages, no `?page=N` (ruling OQ-8) | per language under the channel's blog prefix (`blogPath`) | post: max of `blog_posts.updated_at` and `published_at` when ≤ now; category: `blog_categories.updated_at`; index: the newest `lastModified` among the posts it lists, `null` when it lists none | `blog.content_changed.v1` (§3) → `{ salesChannelIds, entityIds: null }` |
+| `products` (`catalog`) | live product, member (`entityIdsInChannelSubquery`), and per language: on, inside window, anonymous audience (`describeChannelAvailability`) | one per live language, path `productPath({ key: effectiveKey, languageCode, channel })`; `images`: the main image's absolute public URL when publicly reachable, else none (OQ-4) | per language: max of `products.updated_at`, the channel's `product_channel_scopes.updated_at`, the (channel, language) `product_channel_language_scopes.updated_at`, and the effective `product_url_keys.updated_at` for that language | every `product.{created,updated,archived,deleted}.v1` → those ids, all channels — **no field filter** (`SITEMAP_PRODUCT_FIELDS` is deleted: `lastmod` follows `updated_at`, and `['media']` changes the main image; hash gating absorbs no-op updates — review S4 c); the catalogue sweep's `['publicationWindow']` arrives the same way, every 5 minutes; a committed bulk import run → `{ salesChannelIds: null, entityIds: null }`, called by `catalog` itself (the import emits no product event — S4 d); `sales_channels.membership_changed` with `entityType: 'product'` → that channel + id |
+| `categories` (`catalog`) | `listCategoryStorefrontPaths` (reachable) ∩ member (ruling OQ-6) | one per channel language, the effective path | `categories.updated_at`; once spec 214 lands, max with the category's URL-key rows' `updated_at` unless 214 makes every key write a category write | `category.{created,updated,deleted}.v1` → id (activation or parent change: whole type, since descendants move); `category.url_keys.updated.v1` (spec 214) → id; membership with `entityType: 'category'`; a committed bulk import run → whole type |
+| `cms` (`cms`) | published, active, member; not the home page (setting `homepage_cms_page_slug`) | one per language the page has content in that the channel serves, at its full localized path | max of `cms_pages.updated_at` and `published_at` when ≤ now (the page row has no per-language time; every language entry carries the page's time) | `cms.content_changed.v1` with `kind: 'page'` → whole type, all channels; **`settings.value_changed` for `homepage_cms_page_slug`** → whole type, the channels it names (all for a platform-wide write) — review S4 e; membership with `entityType: 'cms-page'` |
+| `blog` (`blog`) | channel has blog routing; the blog index, the blog categories and the posts with `status = 'published'` **and `active = true`** assigned to the channel, per language the post exists in — the storefront's predicate (`blog-storefront-resolver.ts:317`, review N5); no tag pages, no `?page=N` (ruling OQ-8); blog has no scheduling | per language under the channel's blog prefix (`blogPath`) | post: max of `blog_posts.updated_at` and `published_at`; category: `blog_categories.updated_at`; index: the newest `lastModified` among the posts it lists, `null` when it lists none | `blog.content_changed.v1` (§3) → `{ salesChannelIds, entityIds: null }` |
 
 A write that changes what a page shows without moving any of the columns named above is a gap in the
 owner's timestamps, recorded in the implementing PR and closed in the owner — **never** compensated by
@@ -149,23 +183,32 @@ stamping "now" (FR-030). The storefront-pages file carries no `lastmod`.
 Keys for the blog type: `index`, `c:<categoryId>`, `p:<postId>` (text order is fine; the type is small
 and re-rendered whole).
 
-## 2a. The central pipeline (owner: `seo`) — applied to every source
+## 2a. The central pipeline (owner: `seo`) — applied to every source and to the storefront's pages
 
-Every entry of every registered source passes the same steps, in this order, inside
-`sitemap-build.service.ts`, per rendered part (research R-6; FR-028). No source implements any of
-them, and none can opt out: the build has no per-type branch.
+Every entry of every registered source — and every entry of `sitemap-pages.xml`, expanded from the
+logical paths the storefront passes (`storefront-sitemap-api.md` §2a, review S3) — passes the same
+steps, in this order, inside `sitemap-build.service.ts`, per rendered part (FR-028). **The step
+numbers are `research.md` R-6's**, where step 1 is the source's own `list` (review N9). No source
+implements any of steps 2 – 6, and none can opt out: the build has no per-type branch.
 
-1. **Channel gate** — closed channel or effective `seo.default_robots` starting `NOINDEX` ⇒ no file
-   for any type (FR-025, ruling OQ-7).
-2. **Redirect filter** — the URL-source filters of `specs/213-url-redirects/`, centrally: one
+2. **Channel gate** — the channel advertises no sitemap when it is inactive or closed, when its
+   effective `seo.default_robots` starts `NOINDEX` **or cannot be read** (treated as `NOINDEX`, as
+   `crawler-files.service.ts`'s `POLICY_WHEN_UNREADABLE` does — N1), or when its origin comes from the
+   `fallback` rung (S2) ⇒ `state: none`, both addresses `404`, no file built (FR-025, FR-029, ruling
+   OQ-7). Evaluated again when serving.
+3. **Redirect filter** — the URL-source filters of `specs/213-url-redirects/`, centrally: one
    `urlRedirectMapPort.redirectSources(channelId, items)` call per part over `(path, languageCode,
    logicalPath)` of every entry; `true` ⇒ omitted. Only **public** rules are considered, so a live page
    that is a lazy rule's source stays listed (213 ruling R2). Resolved only after
    `effectiveState.isPresent('url_redirects')` (§4).
-3. **Indexability** — the internal `SitemapIndexability` step (FR-026, #2689).
-4. **De-duplication** by absolute `loc` within the channel build.
-5. **Rendering** — alternates written only over the entries that survived 2 – 4, so an alternate
-   never points at an omitted address.
+4. **Indexability** — the internal `SitemapIndexability` step (FR-026, #2689).
+5. **De-duplication** by absolute `loc`: within a part always; across types over a whole generation or
+   refresh pass (a set of 64-bit `loc` hashes; a later type's duplicate dropped and logged). A dirty
+   render of one part does not check other types — type addresses are disjoint by construction, and
+   the next pass logs a collision (N4).
+6. **Rendering** — alternates written only over the entries that survived 2 – 5, so an alternate
+   never points at an omitted address; a `loc` over 2 048 characters is dropped with every alternate
+   pointing at it, and logged (N2).
 
 ## 3. New event `blog.content_changed.v1` (owner: `blog`)
 
@@ -187,9 +230,12 @@ redirects is off.' }]` — added by whichever of 213 PR-4 and this feature's PR-
 | Module | Edge | Kind |
 | --- | --- | --- |
 | `catalog`, `cms`, `blog` (and any later contributor, e.g. spec 218) | `seoSitemapSourceRegistry` | `contributes-to` (`reason`: "lists this module's pages in each channel's sitemap") |
-| `seo` | `catalog`, `cms`, `auth` | `dependencies` — unchanged |
+| `seo` | `catalog`, `auth` | `dependencies` — `cms` leaves the list (review S8) |
+| `seo` | `cmsPageReadPort` | `degrades-without` — `whenAbsent`: "Meta tags of CMS pages are not resolved and CMS pages are withheld from the sitemap while CMS is off; the sitemap stays served." Resolved by the meta-tag resolver only after `effectiveState.isPresent('cms')` (`check:port-catches`) |
 | `seo` | `urlRedirectMapPort` | `degrades-without` (§4) |
 
 `seo` no longer resolves `catalogProductReadPort`, `catalogCategoryReadPort`,
 `catalogProductAvailabilityPort` or `catalogProductUrlKeyReadPort` **for the sitemap** (the meta-tag
-resolver keeps its own resolutions); `cmsPageReadPort` likewise. `check:port-dependencies` re-derives.
+resolver keeps its own resolutions); `cmsPageReadPort` likewise, and the meta-tag resolver's remaining
+resolution of it is presence-gated. `check:port-dependencies` re-derives. With `cms` off, `seo` stays
+on: the sitemap is served with the `cms` type withheld (R-11).

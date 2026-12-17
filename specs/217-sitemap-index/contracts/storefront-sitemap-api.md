@@ -2,17 +2,32 @@
 
 Schemas in `packages/contracts/src/seo-sitemap.ts`. All public routes resolve the channel from the
 request scope (`x-sales-channel`, host map, system default) and use `config: { salesChannelAccess:
-'open' }` like the crawler-files route (a closed channel is answered, with no files). Each is added to
-`backend/test/contract/http/unauthenticated-routes.ledger.ts`.
+'open' }` like the crawler-files route (a closed channel is answered — as advertising no sitemap).
+Each is added to `backend/test/contract/http/unauthenticated-routes.ledger.ts`.
+
+Revised after the architecture review of PR #2696 (2026-12-17): `none` answers `404` (S1), the
+`origin_unconfigured` reason and the storefront's origin check (S2), the pages route (S3), cache
+lifetimes (S7), the D-302 markers (S13), compression (N14).
 
 ## 1. Backend — `GET /api/v1/storefront/seo/sitemap` (new)
 
 ```ts
+/**
+ * `ready`: files below are served. `pending`: never built, a build is requested (retry later).
+ * `none`: the channel advertises no sitemap (`research.md` R-6 step 2).
+ * @extensible unknown values: treat as "no sitemap advertised" (answer 404, name no Sitemap line).
+ */
+export const sitemapManifestStateSchema = z.enum(['ready', 'pending', 'none']);
+/**
+ * Why `none`: `closed` (inactive, or closed to anonymous visitors), `noindex` (default robots
+ * NOINDEX, or unreadable — N1), `origin_unconfigured` (the address came from the fallback rung — S2).
+ * @extensible unknown values: treat as "no sitemap advertised" and show the value as text.
+ */
+export const sitemapManifestReasonSchema = z.enum(['closed', 'noindex', 'origin_unconfigured']);
+
 export const sitemapManifestSchema = z.object({
-  /** `ready`: files below are served. `pending`: never built, a build is queued (retry later).
-   *  `none`: the channel advertises no sitemap (closed, or default robots NOINDEX). */
-  state: z.enum(['ready', 'pending', 'none']),
-  reason: z.enum(['closed', 'noindex']).optional(),     // only with `none`
+  state: sitemapManifestStateSchema,
+  reason: sitemapManifestReasonSchema.optional(),       // only with `none`
   /** Absolute origin the URLs are stamped with, no trailing slash. */
   origin: z.string().url(),
   /** `<origin>/sitemap.xml`. */
@@ -29,23 +44,45 @@ export const sitemapManifestSchema = z.object({
 // response: { data: SitemapManifest }
 ```
 
-Files are those of the served generation whose type's source is present now (FR-071), ordered by
-type code alphabetically, then part — no list of types decides the order (FR-081). `seo` off ⇒ `503
-MODULE_DISABLED` (gate).
+Files are those of the served generation whose stored contributor is effectively present now
+(FR-071), ordered by type code alphabetically, then part — no list of types decides the order
+(FR-081). `files` is empty unless `state` is `ready`. A `pending` answer has also requested a build —
+rate-limited (at most one request write per channel per 30 s per process) and idempotent (`research.md`
+R-3, FR-044). `seo` off ⇒ `503 MODULE_DISABLED` (gate). `Cache-Control: no-store` (the storefront
+caches what it renders from it).
 
 ## 2. Backend — `GET /api/v1/storefront/seo/sitemap/files/:name` (new)
 
 `:name` must match `SITEMAP_FILE_NAME_RE`, else `404`. Answers the stored `payload`,
-`Content-Type: application/xml; charset=utf-8`, `ETag: "<content_hash>"`, `Last-Modified:
-<content_changed_at>`, `Cache-Control: public, max-age=3600`; `If-None-Match` ⇒ `304`. A name not in
-the served generation, or of an absent source ⇒ `404`. Never generates.
+`Content-Type: application/xml; charset=utf-8`, `Content-Encoding` absent (identity — N14),
+`ETag: "<content_hash>"` (strong), `Last-Modified: <content_changed_at>`, **`Cache-Control: public,
+no-cache`** — a shared cache may keep the bytes but revalidates on every use (review S7);
+`If-None-Match` ⇒ `304`. The name is looked up in the served generation, then in the retired
+generation while `retired_until` has not passed (so an index cached before a flip still names files
+that answer — S7). A name in neither, of a file whose contributor is not effectively present, or of a
+channel that advertises no sitemap ⇒ `404`. Never generates.
+
+## 2a. Backend — `GET /api/v1/storefront/seo/sitemap/pages?path=<logical path>&path=…` (new — review S3)
+
+The storefront's fixed pages, filtered and rendered by the central pipeline like every other type
+(`sitemap-sources.md` §2a). The storefront passes its `SITEMAP_STATIC_ROUTES`; the backend owns no
+list of storefront routes (`research.md` R-1). Each `path` must match `^/[a-z0-9][a-z0-9/-]{0,254}$` or
+be `/`; at most 32; otherwise `400`. Answers a `<urlset>`: each path once per channel language under
+its prefix, `x-default` at the unprefixed path (as `pageAlternates`), no `lastmod`, after steps 2 – 6
+(a public 213 rule over `/kontakt` omits it). `none` ⇒ `404`; `seo` off ⇒ `503 MODULE_DISABLED`.
+`Cache-Control: public, no-cache`, `ETag` = SHA-256 of the body, `304` on `If-None-Match`. Rendered per
+request (four paths × the channel's languages; one `redirectSources` call), never stored.
 
 ## 3. Backend — `GET /api/v1/catalog/sitemap.xml` (existing, meaning changed — ruling OQ-2, **breaking**)
 
-`200` `<sitemapindex>` of §1's files (`renderSitemapIndex`); `none` ⇒ an empty `<sitemapindex/>`;
-`pending` ⇒ `503`, `Retry-After: 120`, `Cache-Control: no-store`. With no queue in the composition the
-`pending` case builds inline and answers the index (tests, single-process dev). Deprecated in favour
-of §1 (doc comment and changeset); not removed.
+`200` `<sitemapindex>` of §1's files (`renderSitemapIndex`), `Cache-Control: public, max-age=300`;
+**`none` ⇒ `404`** — an index naming no `<sitemap>` is invalid under sitemaps.org's `siteindex.xsd`, and
+the storefront answers the same (review S1); a `ready` channel whose served generation lists no file
+(nothing to list) ⇒ `404` as well, for the same reason — the storefront's index still names its pages
+file; `pending` ⇒ `503`, `Retry-After: 120`, `Cache-Control:
+no-store`. With no queue in the composition the `pending` case builds inline and answers the index
+(tests, single-process dev), and a served generation older than `staleAfterMs` or marked stale is
+rebuilt inline first (N7). Deprecated in favour of §1 (doc comment and changeset); not removed.
 
 **Breaking for a custom storefront that proxied this address as a flat sitemap** (ruling OQ-2): the
 `<loc>`s are now the channel's file addresses on its storefront host (`<origin>/sitemap-<type>-<n>.xml`).
@@ -56,21 +93,30 @@ given as code); or (b) render the index from §1 and proxy §2, as the reference
 ## 4. Backend — crawler files (existing, additive)
 
 `storefrontCrawlerFilesSchema` gains `sitemapUrl: z.string().url().nullable().optional()`:
-the §1 `indexUrl`, or `null` when §1 would answer `none`. Absent from an older backend.
+the §1 `indexUrl`, or `null` when §1 would answer `none` — closed, `noindex` (or unreadable robots) or
+an unconfigured origin. Absent from an older backend.
 
 ## 5. Storefront routes
 
 | Address | Served by | Answer |
 | --- | --- | --- |
-| `/sitemap.xml` | `storefront/app/sitemap.xml/route.ts` | §1 `ready` ⇒ index of `sitemap-pages.xml` + §1 files; `none` ⇒ empty index `200`; `pending` ⇒ `503` `Retry-After: 120`; `MODULE_DISABLED` ⇒ `404`; unreachable ⇒ `503` `Retry-After: 300`. `Cache-Control: public, max-age=300` on `200`. |
-| `/sitemap-pages.xml` | rewrite → `storefront/app/seo-sitemaps/[file]/route.ts` | `SITEMAP_STATIC_ROUTES` × channel languages under each prefix, alternates by `pageAlternates`, no `lastmod`; same `404`/`503` rules (it asks §1 for `origin` and state). |
-| `/sitemap-<type>-<n>.xml` | rewrite → same route | stream of §2, forwarding `ETag`/`If-None-Match`/`304`, `Last-Modified`, `Cache-Control`; §2 `404` ⇒ `404`. |
+| `/sitemap.xml` | `storefront/app/sitemap.xml/route.ts` | §1 `ready` ⇒ index of `sitemap-pages.xml` + §1 files, `Cache-Control: public, max-age=300`; **`none` ⇒ `404`**, `public, max-age=300` (S1); `pending` ⇒ `503` `Retry-After: 120`; `MODULE_DISABLED` ⇒ `404`; unreachable ⇒ `503` `Retry-After: 300`; **origin mismatch ⇒ `503` `Retry-After: 300`** and a `sitemapOriginMismatch` log line (S2). |
+| `/sitemap-pages.xml` | rewrite → `storefront/app/seo-sitemaps/[file]/route.ts` | stream of §2a with `SITEMAP_STATIC_ROUTES` as `path`s (S3), forwarding `ETag`/`If-None-Match`/`304` and `Cache-Control`; same `404`/`503` and origin rules (it asks §1 for `origin` and state). |
+| `/sitemap-<type>-<n>.xml` | rewrite → same route | stream of §2, forwarding `ETag`/`If-None-Match`/`304`, `Last-Modified`, `Cache-Control`; §2 `404` ⇒ `404`; same origin rule. |
+
+**Origin check** (review S2): the manifest's `origin` host must equal the host the request was served
+on (`request.nextUrl.host` — the `Host` / forwarded host the deployment's proxy sets); otherwise every
+route above answers `503` and logs both values. It is a check, never a source of stamped URLs
+(`research.md` R-10, R-15).
+
+**Compression** (N14): the storefront asks the backend for `identity` and lets Next compress towards
+the client; it never forwards a backend `Content-Encoding`.
 
 Rewrite (`storefront/next.config.js`, `rewrites().beforeFiles`):
 `{ source: '/:file(sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\\.xml)', destination: '/seo-sitemaps/:file' }`.
 
 The index `<loc>`s and every URL in `sitemap-pages.xml` use §1 `origin`, so the storefront's file and
-the backend's files are on one host.
+the backend's files are on one host — the host the origin check holds the request to.
 
 ## 6. XML shapes
 
@@ -106,7 +152,8 @@ File:
   gave `xDefaultPath`. The `image:` namespace is declared in a file exactly when one of its entries
   carries an image — decided from the entries, never from the type name; among the built-in types only
   `products` supplies images (ruling OQ-4: the main image, absolute, publicly reachable).
-- Every `loc`/`href` is the percent-encoded path joined to `origin`, then XML-escaped.
+- Every `loc`/`href` is the percent-encoded path joined to `origin`, then XML-escaped; one longer
+  than 2 048 characters is not written, and neither is any alternate pointing at it (N2).
 - `lastmod` in W3C datetime, seconds precision, UTC — the entry's `lastModified` exactly; absent when
   it is `null`; never the build or request time (ruling OQ-5).
 - No `<changefreq>`, no `<priority>` (ruling OQ-5).

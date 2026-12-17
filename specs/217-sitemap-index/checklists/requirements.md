@@ -43,3 +43,14 @@
   the docs and the activation description, English and Polish), FR-081 / FR-082 (declared source
   registry, no hand-kept list) — each traces to a test task in `tasks.md` § *Traceability*.
 - Validation passed on the first iteration; re-validated after the rulings (2026-12-17).
+- Re-validated after the architecture review of PR #2696 (2026-12-17). No ruling was reopened. Added
+  requirements FR-017 (2 048-character addresses), FR-029 (configured origin, host check), FR-046 –
+  FR-049 (caches cannot mix builds; no lost rebuild request; unknown is not missing; no rewrite without
+  a change), FR-075 (CMS off keeps the sitemap) and SC-009; rewrote FR-002, FR-025, FR-041, FR-042,
+  FR-044, FR-053, FR-054, FR-060, FR-071, SC-007 and SC-008. Ruling OQ-7's outcome ("no sitemap
+  advertised") is now answered "not found", because an empty index is schema-invalid — recorded as a
+  note under the ruling, not a change to it. Each new or rewritten requirement traces to a test task
+  in `tasks.md` § *Traceability* and § *Review index*.
+- The spec still names no implementation: the freshness bounds cite the catalogue's 5-minute window
+  check as a measured fact of the platform, and the events that carry each channel-wide change are in
+  `research.md` R-4, not in the spec.

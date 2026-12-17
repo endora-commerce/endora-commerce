@@ -1,7 +1,9 @@
 # Contract: admin API and the SEO screen's sitemap card
 
 All routes keep `requireAdmin('catalog:write')` (no new permission code; the admin permission
-manifest is unchanged). Schemas in `packages/contracts/src/seo.ts` (extended, additive).
+manifest is unchanged). Schemas in `packages/contracts/src/seo.ts` (extended, additive). Revised after
+the architecture review of PR #2696 (2026-12-17): durable rebuild requests (B1), `withheld` rows that
+exist (B2, N10), `origin_unconfigured` (S2), D-302 markers (S13).
 
 ## 1. `GET /api/v1/admin/seo/sitemap` (existing, extended)
 
@@ -10,8 +12,13 @@ manifest is unchanged). Schemas in `packages/contracts/src/seo.ts` (extended, ad
 gains:
 
 ```ts
-state: z.enum(['not_built', 'queued', 'building', 'built', 'failed']),
-advertised: z.enum(['yes', 'closed', 'noindex']),
+/** @extensible unknown values: show the value as text, with no state badge colour. */
+state: sitemapAdminStateSchema,          // z.enum(['not_built', 'queued', 'building', 'built', 'failed'])
+/**
+ * Why the channel advertises no sitemap (`research.md` R-6 step 2).
+ * @extensible unknown values: treat as not advertised and show the value as text.
+ */
+advertised: sitemapAdvertisedSchema,     // z.enum(['yes', 'closed', 'noindex', 'origin_unconfigured'])
 lastFailedAt: z.string().datetime().nullable(),
 lastError: z.string().nullable(),
 fileCount: z.number().int(),
@@ -22,16 +29,28 @@ sharedHostWith: z.array(z.string()),
 
 ## 2. `GET /api/v1/admin/seo/sitemap/:channelCode/files` (new)
 
-`{ data: Array<{ name, type, part, urlCount, byteSize, lastModified, renderedAt }> }` for the served
-generation, every type (an absent contributor's files are shown with `withheld: true`). Unknown
-channel ⇒ `404`.
+```ts
+{ data: Array<{
+  name: string; type: string; part: number;
+  contributorModuleId: string;
+  urlCount: number; byteSize: number; lastModified: string; renderedAt: string;
+  /** The contributor is installed but not effectively present: kept by every build, not served (R-11). */
+  withheld: boolean;
+}> }
+```
+
+For the served generation, every type. A withheld row is a row that exists: builds copy it forward
+while its contributor is off (review B2), and the card shows it greyed with "withheld — <module> is
+off". Unknown channel ⇒ `404`.
 
 ## 3. `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` (existing, now asynchronous)
 
-`202 { data: { salesChannelCode, state: 'queued' | 'building' } }`; enqueues `build:<channelId>`
-(BullMQ de-duplicates: a second call while one is queued returns the same state). With no queue in the
-composition the build runs inline and answers `200` with `state: 'built'` (tests). Unknown channel ⇒
-`404`.
+`202 { data: { salesChannelCode, state: 'queued' | 'building' } }`; sets the channel's durable
+`generation_requested_at` request if it is not set and wakes the worker (`research.md` R-3) — no job
+with a fixed id. A second call while one is queued changes nothing and returns the same state; a call
+while a build is **running** leaves a request that the next pass honours after it (FR-047). With no
+queue in the composition the build runs inline and answers `200` with `state: 'built'` (tests).
+Unknown channel ⇒ `404`.
 
 ## 4. `GET /api/v1/admin/seo/sitemap/:channelCode/status` (existing, extended as §1's row)
 
@@ -49,7 +68,9 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
 - Row expands (`Collapsible`) into a file table: file name, type label, URLs, size, last modified,
   preview, download.
 - `Alert` (warning) on a row with `sharedHostWith` non-empty; `Alert` (info) when `advertised` is not
-  `yes` explaining why no file is listed.
+  `yes` explaining why no sitemap is advertised — for `origin_unconfigured`, naming the fix (set the
+  channel's storefront URL setting, or `STOREFRONT_BASE_URL`); `failed` shows `lastError`
+  (`interrupted` for a killed build; the type and module for a missing source).
 - Polls `GET …/status` every 5 s while a row is `queued` or `building`; stops on unmount.
 - States: loading skeleton, empty (no active channel), error with retry, per-row busy.
 - Every string under `seo.sitemap.*` in `packages/modules/seo/i18n/{en,pl}.json`; type labels through
