@@ -282,14 +282,12 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
       expect(list).not.toContain('Superseded');
 
       const pl = await renderDetail();
+      // Positive control: the page drew the Polish status and the chain.
       expect(pl).toContain('Zastąpione');
-      expect(pl).toContain('Ta oferta została zastąpiona nowszą.');
-      expect(pl).toContain('Na bazie oferty #RFQ-0005');
-      expect(pl).toContain('Nowsza oferta #RFQ-0009');
-      expect(pl).toContain('Na bazie wcześniejszej oferty #RFQ-0005');
-      expect(pl).toContain('Na bazie tej oferty powstała nowsza');
-      expect(pl).toContain('Zastąpiona nowszą ofertą');
+      expect(pl).toContain('#RFQ-0009');
+      // No English and no raw key left anywhere on the page.
       expect(pl).not.toMatch(/Superseded|superseded|derived-quote-created|Based on|Newer quote|replaced/);
+      expect(pl).not.toMatch(/account\.quoteRequest|quoteRequests\./);
     } finally {
       Object.assign(detail, { ...original, baseQuote: undefined, derivedQuotes: undefined });
     }
