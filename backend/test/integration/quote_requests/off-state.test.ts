@@ -50,9 +50,11 @@ import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest
 import {
   createCrmOpportunity,
   crmPlacedDocumentsHandled,
+  restoreDefaultCrmWorkflow,
   setCrmSetting,
   whenCrmEventSettled,
 } from '../../helpers/seed-crm.js';
+import { shareQuoteRequestForTest } from '../../helpers/quote-request-share.js';
 
 /**
  * `quote_requests` off-state — Constitution XVII item 6, from a **package**
@@ -121,8 +123,13 @@ describe('quote_requests off-state, from a package (Constitution XVII)', () => {
    * off. The share is probed on a real draft: before the flip it shares it,
    * after the restore it answers that it already is — neither is the module's
    * absence.
+   *
+   * `specs/213-quote-base-document/` T048 (FR-046) — the derivation draft and
+   * the choice of what the share does to the base join the same probe. On the
+   * shared draft, which has no base, the choice answers a refusal of its own
+   * (`RFQ_ALREADY_SHARED`), and the derivation draft its prefill.
    */
-  it('the share route, the create defaults and the default-validity setting are absent while off', async () => {
+  it('the share route, the create defaults, the derivation routes and the default-validity setting are absent while off', async () => {
     const created = await h.app.inject({
       method: 'POST',
       url: '/api/v1/admin/quote-requests',
@@ -139,6 +146,13 @@ describe('quote_requests off-state, from a package (Constitution XVII)', () => {
       routes: [
         { method: 'POST', url: `/api/v1/admin/quote-requests/${id}/share`, cookies: admin },
         { url: '/api/v1/admin/quote-requests/create-defaults', cookies: admin },
+        { url: `/api/v1/admin/quote-requests/${id}/derivation-draft`, cookies: admin },
+        {
+          method: 'PUT',
+          url: `/api/v1/admin/quote-requests/${id}/base-quote-choice`,
+          cookies: admin,
+          payload: { onShare: 'keep_open' },
+        },
       ],
       settingWrite: {
         code: QUOTE_REQUESTS_SETTING_CODES.DEFAULT_VALIDITY_DAYS,
@@ -981,6 +995,166 @@ describe('quote_requests off-state, from a package (Constitution XVII)', () => {
         expect(await storedGrants()).toContain(CODE);
       },
     );
+  });
+
+  /**
+   * `specs/213-quote-base-document/` T048 (FR-046, FR-034) — a quote based on another while the
+   * module is off. Its two routes are probed with the share above. Here: the base-document link and
+   * the *Superseded* status are stored rows the flip leaves alone, and both published reads answer
+   * them again once the module is back; and a `rfq.superseded.v1` still in flight when the module
+   * goes off moves no Opportunity, which the same event does once it is back.
+   */
+  describe('213 — a quote based on another (FR-046)', () => {
+    const QR = '/api/v1/admin/quote-requests';
+    type Related = { id: string; businessId: string; status: string };
+    type Chain = { status: string; baseQuote: Related | null; derivedQuotes: Related[] };
+
+    const sql = <T>(statement: string, params: unknown[] = []) =>
+      h.em().fork().getConnection().execute(statement, params) as Promise<T[]>;
+
+    async function adminCreate(extra: Record<string, unknown> = {}): Promise<string> {
+      return whenCrmEventSettled(h, 'rfq.created_by_admin.v1', () => true, async () => {
+        const res = await h.app.inject({
+          method: 'POST',
+          url: QR,
+          cookies: admin,
+          payload: {
+            organizationId: TEST_ORGANIZATION_ID,
+            customerAccountId: TEST_CUSTOMER_ID,
+            items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2, agreedUnitPrice: 10 }],
+            ...extra,
+          },
+        });
+        expect(res.statusCode, res.body).toBe(201);
+        return (res.json() as { data: { id: string } }).data.id;
+      });
+    }
+    /** A shared base A, and B based on it, shared with *close*: A is `Superseded`. */
+    async function supersededPair(): Promise<{ a: string; b: string }> {
+      const a = await adminCreate();
+      await shareQuoteRequestForTest(h.app, a);
+      const b = await adminCreate({ baseQuoteRequestId: a, baseQuoteOnShare: 'close' });
+      await whenCrmEventSettled(h, 'rfq.superseded.v1', (event) => event['rfqId'] === a, () =>
+        shareQuoteRequestForTest(h.app, b),
+      );
+      return { a, b };
+    }
+    async function chainOf(url: string, cookies: Record<string, string>): Promise<Chain> {
+      const res = await h.app.inject({ method: 'GET', url, cookies });
+      expect(res.statusCode, `${url}: ${res.body}`).toBe(200);
+      const { status, baseQuote, derivedQuotes } = (res.json() as { data: Chain }).data;
+      return { status, baseQuote, derivedQuotes };
+    }
+
+    it.each(['deactivated', 'platform-unavailable'] as const)(
+      'while %s the link and the Superseded status are kept, and both reads answer them again after',
+      async (axis) => {
+        const { a, b } = await supersededPair();
+        const stored = () =>
+          sql<Record<string, unknown>>(
+            `select "id", "business_id", "status", "base_quote_request_id", "base_quote_on_share", "superseded_at"
+               from "quote_requests" where "id" in (?, ?) order by "id" = ? desc`,
+            [a, b, a],
+          );
+        const reads = async () => ({
+          adminA: await chainOf(`${QR}/${a}`, admin),
+          adminB: await chainOf(`${QR}/${b}`, admin),
+          customerA: await chainOf(`/api/v1/quote-requests/${a}`, customer),
+          customerB: await chainOf(`/api/v1/quote-requests/${b}`, customer),
+        });
+        const rows = await stored();
+        const readsBefore = await reads();
+        const [aBusinessId, bBusinessId] = rows.map((row) => row['business_id']);
+        const bStatus = 'Created from admin';
+        expect(rows).toEqual([
+          {
+            id: a,
+            business_id: expect.any(String),
+            status: 'Superseded',
+            base_quote_request_id: null,
+            base_quote_on_share: null,
+            superseded_at: expect.any(String),
+          },
+          { id: b, business_id: expect.any(String), status: bStatus, base_quote_request_id: a, base_quote_on_share: 'close', superseded_at: null },
+        ]);
+        const linkToA = { id: a, businessId: aBusinessId, status: 'Superseded' };
+        const linkToB = { id: b, businessId: bBusinessId, status: bStatus };
+        expect(readsBefore).toEqual({
+          adminA: { status: 'Superseded', baseQuote: null, derivedQuotes: [linkToB] },
+          adminB: { status: bStatus, baseQuote: linkToA, derivedQuotes: [] },
+          customerA: { status: 'Superseded', baseQuote: null, derivedQuotes: [linkToB] },
+          customerB: { status: bStatus, baseQuote: linkToA, derivedQuotes: [] },
+        });
+
+        await withModuleOff('quote_requests', axis, async () => {
+          expect(await stored()).toEqual(rows);
+        });
+
+        expect(await reads()).toEqual(readsBefore);
+      },
+    );
+
+    describe('in quote-led mode, the trigger', () => {
+      const opportunityOf = async (quoteRequestId: string) =>
+        (
+          await sql<{ opportunity_id: string }>(
+            `select "opportunity_id" from "crm_quote_opportunities" where "quote_request_id" = ? and "state" = 'created'`,
+            [quoteRequestId],
+          )
+        )[0]!.opportunity_id;
+      const opportunity = async (id: string) =>
+        (
+          await sql<{ status_code: string; closed_kind: string | null }>(
+            `select "status_code", "closed_kind" from "crm_opportunities" where "id" = ?`,
+            [id],
+          )
+        )[0]!;
+      const supersededOutcomes = (opportunityId: string) =>
+        sql(
+          `select "outcome" from "crm_quote_trigger_outcomes" where "opportunity_id" = ? and "trigger_code" = 'superseded'`,
+          [opportunityId],
+        );
+
+      beforeAll(async () => {
+        await restoreDefaultCrmWorkflow(h.em());
+        // The first switch-on seeds the defaults, `superseded` mapped to its own closing stage (FR-033).
+        await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
+        await (h.container.resolve('crmQuoteLedSeedService') as { ensureSeeded(): Promise<string> }).ensureSeeded();
+      });
+      afterAll(async () => {
+        await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, false);
+        await restoreDefaultCrmWorkflow(h.em());
+      });
+
+      it('a rfq.superseded.v1 delivered while off moves no Opportunity; the same event once back on does', async () => {
+        // Superseded with CRM off, so A's Opportunity is still where the closure left it.
+        const a = await adminCreate();
+        const b = await adminCreate({ baseQuoteRequestId: a, baseQuoteOnShare: 'close' });
+        await withModuleOff('crm', 'deactivated', () => shareQuoteRequestForTest(h.app, b));
+        expect(await sql(`select "status" from "quote_requests" where "id" = ?`, [a])).toEqual([{ status: 'Superseded' }]);
+        const oppA = await opportunityOf(a);
+        const before = await opportunity(oppA);
+        expect(before.closed_kind).toBeNull();
+
+        const deliver = () =>
+          whenCrmEventSettled(h, 'rfq.superseded.v1', (event) => event['rfqId'] === a, async () => {
+            h.eventBus.emit('rfq.superseded.v1' as never, {
+              eventId: randomUUID(),
+              occurredAt: new Date().toISOString(),
+              rfqId: a,
+              supersededByRfqId: b,
+              organizationId: TEST_ORGANIZATION_ID,
+            } as never);
+          });
+
+        await withModuleOff('quote_requests', 'deactivated', deliver);
+        expect(await opportunity(oppA)).toEqual(before);
+        expect(await supersededOutcomes(oppA)).toEqual([]);
+
+        await deliver();
+        expect(await opportunity(oppA)).toEqual({ status_code: 'superseded', closed_kind: 'closed' });
+      });
+    });
   });
 });
 

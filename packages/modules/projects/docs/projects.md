@@ -565,6 +565,15 @@ with the project, quote request, Organization and administrator ids and a
 unexpected failure is logged as an error instead, and the quote request still
 stands.
 
+**A quote request based on another one.** A quote request created based on
+another (see the Quote Requests module's page) that names no origin of its own
+joins the project its base quote is in. The rule is the one above: checked once
+the quote request exists, as the administrator who created it, linked by the
+same action and recorded the same way, and the warning of a refusal also names
+`baseQuoteRequestId`. An origin the create names wins over the base quote's
+project, and a base quote in no project links nothing. While Projects is
+switched off nothing is linked, and nothing is linked when it is back on.
+
 ## Notes, messages and references
 
 A project has two threads, both **internal** — no customer ever sees them, on

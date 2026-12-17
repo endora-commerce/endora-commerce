@@ -14,7 +14,8 @@ klienta i ta w panelu administracyjnym pokazują tę samą historię w kolejnoś
 
 ## Statusy
 
-Sześć wartości, które zastąpiły zestaw z wczesnej wersji platformy:
+Siedem wartości. Pierwsze sześć zastąpiło zestaw z wczesnej wersji platformy; `Superseded` doszedł
+razem z ofertami na bazie innej:
 
 - `Created from admin` — przygotowane przez opiekuna handlowego lub administratora, czeka na
   akceptację klienta. Oferta utworzona przez operatora pozostaje **nieudostępniona** — klient jej
@@ -25,8 +26,14 @@ Sześć wartości, które zastąpiły zestaw z wczesnej wersji platformy:
 - `Completed` — na podstawie tego zapytania złożono zamówienie.
 - `Canceled` — odrzucone przez którąkolwiek ze stron (z opcjonalnym powodem).
 - `Expired` — automatycznie przestawione przez worker wygasania po upływie skonfigurowanego czasu.
+- `Superseded` (w interfejsie *Zastąpione*) — zamknięte przez udostępnienie nowszej oferty
+  utworzonej na jej bazie; zob. [Oferty na bazie innej](#based-on-another). Ani anulowane, ani
+  wygasłe, i nigdy nie wraca do otwartych.
 
-`Canceled`, `Completed` i `Expired` są statusami końcowymi.
+`Canceled`, `Completed`, `Expired` i `Superseded` są statusami końcowymi. Kod, który czyta statusy
+ofert, musi być gotowy na wartości, których jeszcze nie zna: `QuoteRequestStatus` jest oznaczony
+jako rozszerzalny, a nieznaną wartość należy traktować jako zamkniętą — ani otwartą, ani taką, z
+której można zamówić.
 
 ## Publiczne API
 
@@ -55,9 +62,11 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `GET /api/v1/admin/quote-requests` | administrator | Jedna strona listy, zawężonej do przypisań opiekuna handlowego. Serwer stosuje `assignmentScope`, `organizationId`, `status`, `q` (numer zapytania, nazwa organizacji lub klienta albo pełny identyfikator), `sharing` (`unshared` lub `shared`; brak = oba), `sort` (`updatedAt` lub `total`, `asc` / `desc`) i stronicowanie (`page`, `pageSize` do 200, domyślnie 25); `pagination` podaje `page`, `pageSize` i `total`. |
 | `GET /api/v1/admin/quote-requests/:id` | administrator | Szczegóły z pełną tożsamością wykonawców w dzienniku zdarzeń oraz, dla każdej pozycji, ceną referencyjną i propozycją klienta — zob. *Cena referencyjna*. |
 | `GET /api/v1/admin/quote-requests/:id/history` | administrator | Historia zapytania w postaci czytelnych wpisów — zob. *Historia*. |
-| `POST /api/v1/admin/quote-requests` | administrator | Utworzenie w imieniu klienta → status `Created from admin`, oferta nieudostępniona. Pozycje mogą pozostać bez ceny. |
+| `POST /api/v1/admin/quote-requests` | administrator | Utworzenie w imieniu klienta → status `Created from admin`, oferta nieudostępniona. Pozycje mogą pozostać bez ceny. Z `baseQuoteRequestId` — oferta na bazie innej, zob. [Oferty na bazie innej](#based-on-another). |
 | `GET /api/v1/admin/quote-requests/create-defaults` | administrator | `{ validityDays }` — domyślna ważność, z którą startuje nowa oferta (`null` = bez terminu). |
-| `POST /api/v1/admin/quote-requests/:id/share` | administrator | Udostępnienie nieudostępnionej oferty jej klientowi — zob. *Oferty nieudostępnione i udostępnianie*. Opcjonalny `If-Match`. |
+| `GET /api/v1/admin/quote-requests/:id/derivation-draft` | administrator | Wypełnienie formularza nowej oferty na bazie tej. Tylko odczyt. |
+| `PUT /api/v1/admin/quote-requests/:id/base-quote-choice` | administrator | `{ onShare }` (`close` albo `keep_open`): co udostępnienie tego szkicu zrobi z jego ofertą bazową. Opcjonalny `If-Match`. |
+| `POST /api/v1/admin/quote-requests/:id/share` | administrator | Udostępnienie nieudostępnionej oferty jej klientowi — zob. *Oferty nieudostępnione i udostępnianie*. Opcjonalny `If-Match`; dla oferty na bazie innej opcjonalne pole treści `confirmedBaseQuoteStatus`. |
 | `PATCH /api/v1/admin/quote-requests/:id` | administrator | Zmiana zapytania w statusie Pending lub Created from admin → wymaga ponownej akceptacji klienta (przy ofercie nieudostępnionej nikt nie dostaje powiadomienia). |
 | `POST /api/v1/admin/quote-requests/:id/approve` | administrator | Zatwierdzenie zapytania w statusie Pending, którego każda pozycja ma uzgodnioną cenę jednostkową. |
 | `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket` | administrator | Wypełnienie koszyka klienta, do którego należy zatwierdzone zapytanie, pozycjami po uzgodnionych cenach jednostkowych — z zastąpieniem jego dotychczasowej zawartości — aby klient sfinalizował zakup w checkoucie. Koszyk należy do kanału, w którym złożono zapytanie. Te same zasady co przy konwersji wykonywanej przez klienta; zapisywane w audycie jako `quote_request.prepare_customer_basket`. |
@@ -142,10 +151,12 @@ Udostępnienie jest odrzucane — nic nie jest zapisywane i nikt nie dostaje pow
 | --- | --- |
 | Oferta jest już udostępniona — dotyczy to także zapytania złożonego przez klienta i oferty operatora sprzed tego zachowania | `409 RFQ_ALREADY_SHARED` |
 | Oferta nie ma już statusu `Created from admin` (została anulowana lub wygasła) | `409 RFQ_NOT_QUOTED` |
+| Oferta ma status `Superseded` | `409 RFQ_SUPERSEDED` |
 | `If-Match` wskazuje starszą wersję | `409 VERSION_CONFLICT` |
 | Pozycja nie ma uzgodnionej ceny jednostkowej | `409 QUOTE_INCOMPLETE`; `details.code` to `share`, a `details.lines` wymienia każdą taką pozycję (`id`, `position`, `productName`, `variantLabel`, `groupName`) w kolejności wyświetlania |
 | Konto klienta nie należy już do organizacji oferty, zostało usunięte lub zanonimizowane albo jest zablokowane | `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE`; `details.code` to `not_member`, `inactive` lub `blocked` |
 | Odmawia hook innego modułu | status, kod i `details` tego hooka — zob. [Akcja dostępna dla hooków](#hookable-action) |
+| Udostępnienie zamknęłoby ofertę bazową, którą klient zaakceptował, gdy potwierdzenie pokazywało jeszcze inny status | `409 RFQ_BASE_QUOTE_ACCEPTED`; `details.status` to status oferty bazowej — zob. [Oferty na bazie innej](#based-on-another-share) |
 
 Oferta organizacji, której wywołujący nie widzi, odpowiada `404`. Dwa jednoczesne udostępnienia tej
 samej oferty są wykonywane po kolei: drugie odpowiada `409 RFQ_ALREADY_SHARED`, a klient dostaje
@@ -199,6 +210,162 @@ wartość `null` dla oferty bez kanału. Hook, który potrzebuje pozycji, odczyt
   `ctx.noteAuditChanges`.
 
 Żaden inny zapis tego modułu nie jest dostępny dla hooków.
+
+## Oferty na bazie innej {#based-on-another}
+
+Opiekun, który musi zmienić ofertę już widzianą przez klienta — inne ilości, inny produkt, lepsza
+cena — może zamiast ją poprawiać utworzyć **nową ofertę na jej bazie**. Nowa oferta, oferta
+*pochodna*, startuje ze starej, swojej oferty *bazowej*: dostaje własny numer, a obie są powiązane w
+obie strony. Gdy nowa oferta zostanie udostępniona, ofertę bazową można zamknąć ze statusem
+`Superseded`, tak aby klient nie mógł jej już zaakceptować ani zamówić po starych cenach.
+
+### Tworzenie {#based-on-another-create}
+
+**Nowa oferta na bazie tej** to pierwsza pozycja menu **Więcej** na ekranie oferty — w każdym
+statusie, udostępnionej czy nie — a jedna oferta może być bazą dowolnie wielu ofert. Wymaga
+`rfqs:handle` i dostępu do organizacji oferty; każdy inny dostaje odpowiedź jak dla oferty, która nie
+istnieje. Otwiera ekran *Utwórz zapytanie ofertowe* wypełniony z oferty bazowej. Nic nie jest
+zapisywane, dopóki nie zapiszesz, a wyjście z ekranu niczego nie zapisuje przy ofercie bazowej.
+
+- **Kopiowane**: organizacja nabywcy, osoba kontaktowa, oddział i płatnik (każde, dopóki nadal
+  spełnia warunki; w przeciwnym razie wybór pyta), waluta, kanał sprzedaży, notatka nagłówka,
+  wartości pól niestandardowych, grupy pozycji i separatory oraz każda pozycja z produktem,
+  wariantem, opakowaniem, ilością, notatką klienta do pozycji, Twoim opisem pozycji, miejscem na
+  liście i uzgodnioną ceną. Pozycja, której produktu nie możesz już użyć, jest pomijana, a ekran ją
+  wymienia.
+- **Niekopiowane**: ceny proponowane przez klienta, termin ważności (nowa oferta startuje z domyślną
+  ważnością liczoną od jej własnego udostępnienia), historia zmian i ceny referencyjne. Nowa oferta
+  zapisuje własne ceny referencyjne, więc jej pokazany rabat może się różnić od rabatu oferty
+  bazowej przy tej samej uzgodnionej cenie. Kanał sprzedaży w innej walucie czyści skopiowane ceny,
+  a ekran o tym informuje.
+- **Przypisana do Ciebie** jako opiekuna, który ją utworzył.
+- **Projekt oferty bazowej.** Gdy oferta bazowa należy do projektu, nowa oferta dołącza do niego,
+  jeśli możesz ją tam powiązać; regułę opisuje strona modułu Projekty. W przeciwnym razie oferta
+  powstaje bez powiązania, a ekran to mówi — chyba że nie widzisz tego projektu.
+
+Powiązanie ustawia się raz, przy tworzeniu oferty, i nigdy go nie zmienia ani nie usuwa. Nie można
+zmienić organizacji nabywcy oferty utworzonej na bazie innej ani nabywcy oferty, która ma oferty
+pochodne: ekran tworzenia blokuje oddział, a API odmawia kodem
+`422 RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH` przy tworzeniu i `409 RFQ_BASE_QUOTE_ORGANIZATION_FIXED`
+przy zmianie stron oferty. Zmiany osoby kontaktowej i płatnika nadal przechodzą.
+
+**Złóż ponownie** po stronie klienta ustawia to samo powiązanie z ofertą, z której wysłano
+zapytanie, i nigdy jej nie zamyka ani o nią nie pyta. Zapytania złożone ponownie, zanim to
+zachowanie zainstalowano, dostały powiązanie z zapisanego źródła, o ile to źródło nadal istnieje w tej
+samej organizacji.
+
+### Udostępnienie: zamknąć ofertę bazową czy zostawić ją otwartą {#based-on-another-share}
+
+Dopóki oferta bazowa jest otwarta, ekran tworzenia i ekran szkicu oferują wybór, zapisywany razem ze
+szkicem:
+
+- **Zamknij ofertę bazową, gdy ta oferta zostanie udostępniona** — zaznaczone domyślnie. Oferta
+  bazowa otrzyma status *Zastąpione*, a klient nie będzie mógł jej zaakceptować ani zamówić. Do tego
+  czasu pozostaje ważna.
+- **Zostaw ofertę bazową otwartą** — klient może przyjąć i zamówić obie oferty.
+
+Utworzenie, edycja czy odrzucenie szkicu niczego w ofercie bazowej nie zmienia; zamyka ją dopiero
+udostępnienie. Wybór można zmieniać, dopóki szkic nie zostanie udostępniony. Gdy oferta bazowa jest
+już zamknięta, wyboru nie ma, a jej status się nie zmienia.
+
+Potwierdzenie udostępnienia — przy **Udostępnij klientowi** i przy **Utwórz i udostępnij** —
+wymienia ofertę bazową i mówi, co się z nią stanie. Udostępnienie, które zamyka ofertę bazową, robi
+obie rzeczy w jednym zapisie: nowa oferta zostaje udostępniona, a bazowa otrzymuje status
+`Superseded`, albo nie dzieje się nic. Klient dowiaduje się o nowej ofercie ze zwykłego powiadomienia
+o przygotowanej ofercie i nie dostaje osobnej wiadomości o zamknięciu.
+
+- **Zaakceptowana w międzyczasie.** Jeśli klient zaakceptował ofertę bazową po tym, jak
+  potwierdzenie pokazało Ci jej status, udostępnienie zostaje odrzucone kodem
+  `409 RFQ_BASE_QUOTE_ACCEPTED` i niczego nie zmienia: potwierdź ponownie, aby zamknąć
+  zaakceptowaną ofertę, albo przełącz wybór na pozostawienie jej otwartej.
+- **Klient API wysyła `confirmedBaseQuoteStatus`.** Treść `POST …/:id/share` przyjmuje status
+  oferty bazowej taki, jaki zobaczył Twój użytkownik (`baseQuote.status` ze szczegółów). Bez tego
+  pola udostępnienie, które zamknęłoby ofertę bazową w statusie `Approved`, jest zawsze odrzucane
+  kodem `RFQ_BASE_QUOTE_ACCEPTED`; odczytaj `details.status`, potwierdź z użytkownikiem i wyślij
+  udostępnienie ponownie z `confirmedBaseQuoteStatus: "Approved"`.
+- **Już zamówiona.** Oferta bazowa, z której złożono zamówienie, liczy się jako zrealizowana, nawet
+  zanim jej status to pokaże: nie zostaje zastąpiona.
+- **Zmieniony w trakcie.** Wybór przełączony na zamknięcie w chwili, gdy udostępnienie się
+  rozpoczynało, daje `409 VERSION_CONFLICT`; udostępnij ponownie.
+- **Ostateczne.** Ani udostępnienia, ani zamknięcia nie da się cofnąć, a anulowanie, odrzucenie czy
+  wygaśnięcie nowej oferty nie otwiera ponownie oferty bazowej. Aby zaproponować ją znowu, utwórz
+  nową ofertę na bazie którejkolwiek z nich.
+
+### Status Superseded {#superseded}
+
+Oferta w statusie `Superseded` (*Zastąpione*) jest zamknięta i ostateczna: nigdy nie liczy się jako
+anulowana, wygasła ani otwarta, a worker wygasania ją pomija. Jej nazwa jest widoczna na obu ekranach
+oferty, na obu listach i w PDF, a lista w panelu administracyjnym, jej filtr i zapisane widoki ją
+oferują.
+
+| Odrzucane kodem `409 RFQ_SUPERSEDED` | Nadal dostępne |
+| --- | --- |
+| Administrator: zmiana, zatwierdzenie, anulowanie, udostępnienie, zmiana stron oferty, wysyłka PDF, przygotowanie koszyka klienta. Klient: akceptacja, odrzucenie, edycja szkicu, zamiana w koszyk. | Odczyt, pobranie PDF, przypisanie, pola niestandardowe, *Nowa oferta na bazie tej* oraz *Złóż ponownie* po stronie klienta |
+
+Koszyk, który opiera się na jej cenach, jest odrzucany przy składaniu zamówienia kodem
+`410 QUOTE_VALIDITY_ENDED`, `details.code` `superseded`. Klient czyta *Ta oferta została zastąpiona
+nowszą.*
+
+**Co z nią zrobić**: otwórz nowszą ofertę z odnośnika na ekranie oferty — *Oferty pochodne* w panelu
+administracyjnym, *Nowsza oferta* na koncie klienta — i pracuj z nią. Klient, który nie może otworzyć
+nowszej oferty, widzi status i komunikat bez odnośnika i pyta swojego opiekuna.
+
+### Co widzi każdy czytelnik {#based-on-another-visibility}
+
+- **Ekran administratora.** Oferta pochodna pokazuje *Na bazie* z numerem i statusem oferty bazowej;
+  oferta bazowa wymienia swoje *Oferty pochodne*, od najnowszej, łącznie z zapytaniami złożonymi
+  ponownie. Historia zawiera *Na bazie tej oferty utworzono ofertę …* i *Zastąpiona ofertą …* przy
+  ofercie bazowej oraz *Utworzona na bazie oferty …* przy pochodnej.
+- **Konto klienta.** Nic z nieudostępnionej oferty pochodnej nigdzie się nie pokazuje: żaden
+  odnośnik, numer, licznik, wpis historii ani powiadomienie. Po jej udostępnieniu każda z ofert
+  wskazuje drugą, a oba wpisy historii pojawiają się z datą udostępnienia.
+- **Oferta, której czytelnik nie może otworzyć**, nigdy nie jest wskazana numerem ani odnośnikiem.
+  Administrator czyta jedno zdanie, *Powiązana oferta jest poza Twoim dostępem.*, i nigdy liczbę;
+  klient nie czyta nic, a oferta `Superseded` mówi, że została zastąpiona, bez odnośnika.
+
+**Wstrzymane identyfikatory.** Odpowiedzi pomijają identyfikator oferty, której czytelnik nie może
+otworzyć — traktuj te pola jako opcjonalne:
+
+| Odpowiedź | Pole | Pomijane |
+| --- | --- | --- |
+| Szczegóły administratora, `events[].payload` | `sourceRfqId`, `newRfqId`, `baseRfqId`, `supersededByRfqId` | gdy wywołujący nie może odczytać oferty, którą wskazuje |
+| Historia administratora | `relatedQuoteRequestId` | `null`, gdy wywołujący nie może odczytać oferty |
+| Szczegóły klienta, `events[].payload` | `sourceRfqId`, `newRfqId` | gdy użytkownik nie może otworzyć oferty, którą wskazuje; dawniej wysyłane zawsze |
+| Szczegóły klienta, `events[].payload` | `baseRfqId`, `supersededByRfqId` | zawsze |
+
+### Dla integracji {#based-on-another-api}
+
+`RelatedQuote` to `{ id, businessId, status }`.
+
+| Odpowiedź lub treść | Pole | Znaczenie |
+| --- | --- | --- |
+| Szczegóły administratora | `baseQuote`, `baseQuoteOutOfReach` | oferta bazowa albo `null`; `true`, gdy istnieje, ale wywołujący nie może jej odczytać |
+| Szczegóły administratora | `derivedQuotes`, `derivedQuotesOutOfReach` | czytelne oferty pochodne, od najnowszej; `true`, gdy co najmniej jednej nie można odczytać |
+| Szczegóły administratora | `baseQuoteOnShare` | `close`, `keep_open` albo `null`, gdy udostępnienie nie zamknęłoby oferty bazowej |
+| Szczegóły administratora | `supersededAt` | kiedy oferta otrzymała status `Superseded` |
+| Historia administratora | `relatedQuote` | oferta wskazana przez wpis albo `null` |
+| Szczegóły klienta | `baseQuote`, `derivedQuotes` | tylko oferty, które ten użytkownik może otworzyć; żaden znacznik nie mówi, że istnieje inna |
+| Treść utworzenia przez administratora | `baseQuoteRequestId`, `baseQuoteOnShare`, `items[].baseLineId` | oferta bazowa, wybór (domyślnie `close`, gdy oferta bazowa jest otwarta) i pozycja bazowa, z której przeniesiono pozycję — jej wariant i opakowanie są kopiowane z tamtej pozycji |
+
+`quoteRequestCommandPort.create` przyjmuje te same trzy pola i nie sprawdza czytelnika. Trasa wyboru
+odmawia kodami `404 NOT_FOUND` (nieznana oferta albo oferta bazowa poza zasięgiem),
+`409 RFQ_ALREADY_SHARED`, `409 RFQ_NOT_QUOTED`, `409 RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE` (brak oferty
+bazowej albo jest zamknięta) i `409 VERSION_CONFLICT`.
+
+**Zdarzenia.** `rfq.created_by_admin.v1` niesie `baseQuoteRequestId`. Zamknięcie emituje
+`rfq.superseded.v1` — `rfqId` (oferta bazowa), `supersededByRfqId`, `organizationId` — raz, po
+zatwierdzeniu udostępnienia, niezależnie od tego, czy ktoś go słucha. To zdarzenie wewnątrz procesu,
+nieoferowane webhookom wychodzącym. Subskrybent, który cokolwiek mówi klientowi, najpierw sprawdza,
+czy obie oferty są mu udostępnione.
+
+### Przy wyłączonych modułach {#based-on-another-off}
+
+- **Zapytania ofertowe wyłączone**: znikają akcja, obie trasy, pola i powiązania, a nic nie jest
+  zamykane. Zapisane powiązania, wybory i statusy `Superseded` zostają i wracają razem z modułem.
+- **CRM wyłączony albo jego tryb prowadzony ofertą wyłączony**: oferta bazowa jest zamykana
+  dokładnie tak samo. Co robi z tym CRM, opisuje wyzwalacz `superseded` na stronie modułu CRM.
+- **Projekty wyłączone**: nowa oferta powstaje bez projektu oferty bazowej i nie zostaje z nim
+  powiązana później.
 
 ## Strony oferty: oddział, osoba kontaktowa i płatnik {#parties}
 
@@ -1751,6 +1918,7 @@ wierszy:
 | `organizationId` | Organizacja, dla której je utworzono. |
 | `adminUserId` | Administrator, który je utworzył, albo `null`, gdy utworzył je kod serwerowy bez udziału administratora — zob. *Zapisy po stronie serwera*. |
 | `origin` | To, co żądanie utworzenia niosło jako `origin`, albo `null`. |
+| `baseQuoteRequestId` | Oferta bazowa oferty utworzonej na bazie innej; w pozostałych przypadkach pola nie ma. |
 
 Jest emitowane przy utworzeniu oferty, gdy jest ona jeszcze nieudostępniona: to ogłoszenie po
 stronie operatora, które nie dociera do żadnego klienta. Udostępnienie nie emituje żadnego zdarzenia

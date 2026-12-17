@@ -688,3 +688,21 @@ T050's (block C).
 - **Changesets**, one per meaning, for every package the range touches since the merge base with upstream
   `master` (`6ae02e42e`): contracts (minor), quote_requests ×2 (minor: the base chain; the closure on share),
   orders (minor), crm (minor), projects (minor), `mod-i18n` and `mod-customers` (patch, the labels).
+- **`check:release-intent`, measured** against upstream `master` fetched with its tags (contract base `v0.115.0`):
+  the intent part passes (7 changesets added, 0 violations). The contract-surface comparison reports 10
+  `contract-changed-without-deprecation` findings, every one a `quoteRequestCommandPort` / `quoteRequestReadPort`
+  method whose return type is wider because `QuoteRequestStatus` gained `Superseded`. That is the expected refusal
+  of R-01 until a release carries the `@extensible` marker (T002); it is not worked around here.
+
+### Phase 12 (T048, T049)
+
+- **Orders off** cannot be tested: `orders` is `nonDeactivatable` and the platform refuses to compose without it.
+- **CRM off** with a superseding share was already proven twice (`IT/crm/quote-superseded-trigger.test.ts`,
+  `IT/quote_requests/supersede-on-share.test.ts`); `IT/crm/quote-led-off-state.test.ts` adds the state nobody tested,
+  quote-led mode never switched on (classic mode).
+- **Projects off** is now `IT/projects/off-state.test.ts`'s, on both axes with an on-state control; the deactivated-axis
+  case with a fixed 200 ms sleep in `IT/projects/quote-request-base-project.test.ts` was removed as its near-copy.
+- **Admin and storefront with the module absent**: the storefront's quote pages are gated in their layout
+  (`test/account/module-presence-nav.test.tsx`); the admin quote screens are route-gated by the shell, and the
+  sidebar's Projects panel is filtered by the zone renderer (`ProjectPanel.test.tsx`). No new case was owed.
+- **Docs**: the four module pages (quote_requests, crm, projects, orders) and their Polish pages, pinned.

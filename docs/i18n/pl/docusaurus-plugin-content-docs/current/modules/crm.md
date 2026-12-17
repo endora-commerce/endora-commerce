@@ -1529,8 +1529,9 @@ pustej konfiguracji wartość wyliczana wynosi 0.
 | `PUT /api/v1/admin/crm/value-counting-statuses` | `crm:configure` | Zastąpienie zbioru: `{ "order": ["paid", "completed"], "quoteRequest": ["Approved"] }`. |
 
 `order` zawiera kody statusów zamówień; `quoteRequest` — dowolne z `Created
-from admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`.
-Bieżący zbiór to `valueCountingStatuses` w odpowiedzi
+from admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`,
+`Superseded`. Oferta `Superseded` liczy się tylko wtedy, gdy ten status jest
+wybrany; jego pojawienie się nie zmienia zapisanego zbioru. Bieżący zbiór to `valueCountingStatuses` w odpowiedzi
 `GET /api/v1/admin/crm/workflow`.
 
 Punkt końcowy odpowiada **202**: zbiór jest zapisany, a każda szansa z
@@ -1726,6 +1727,7 @@ w **CRM → Konfiguracja** (`crm:configure`):
 | `rejected` | klient odrzuca ofertę | *Przegrana* |
 | `canceled` | operator anuluje ofertę, którą klient widział | *Przegrana* |
 | `draft_discarded` | operator anuluje nigdy nieudostępniony szkic | *Szkic odrzucony* (bez wyniku) |
+| `superseded` | oferta zostaje zamknięta ze statusem *Zastąpione* przez udostępnienie nowszej oferty utworzonej na jej bazie | *Zastąpiona* (bez wyniku) |
 | `expired` | oferta wygasa | *Oferta wygasła* (przegrana) |
 
 Inny moduł może dodać własny wyzwalacz. Wyzwalacz bez etapu niczego nie przesuwa. Każde
@@ -1740,6 +1742,20 @@ przejścia z każdego otwartego etapu, których mapowanie potrzebuje. Etap, któ
 tym samym kodem, jest używany i nie jest zmieniany. Wyłączenie i ponowne włączenie trybu niczego
 nie zakłada, nawet jeśli założony etap usunięto. Etapu, na który wskazuje wyzwalacz, nie można
 usunąć (`409 CRM_STATUS_IN_TRIGGER_MAPPING`).
+
+**`superseded` w instalacji, która włączyła tryb, zanim ten wyzwalacz powstał: zmapuj go ręcznie.**
+Tylko pierwsze włączenie mapuje `superseded` na etap *Zastąpiona*. Tam, gdzie tryb był już raz
+włączony — zanim ten wyzwalacz doszedł — etap istnieje, ale wyzwalacz pozostaje niezmapowany, a
+szansa zastąpionej oferty nie przesuwa się, dopóki administrator nie zmapuje go na zakładce
+*Wyzwalacze ofert*. Tak samo jest, gdy istnieje etap o kodzie `superseded` innego rodzaju niż
+*zamknięta — bez wyniku*: zakładanie zostawia wyzwalacz niezmapowany.
+
+**Oferta utworzona na bazie innej** (zob. stronę modułu Zapytania ofertowe) dostaje własną szansę,
+jak każda nowa oferta, i nigdy nie dołącza do szansy swojej oferty bazowej. Gdy jej udostępnienie
+zamyka ofertę bazową, wyzwalacz `superseded` przesuwa szansę oferty bazowej, jeden raz; pominięte
+przesunięcie zostaje później zastosowane przez nadrabianie w tle, na podstawie statusu oferty.
+Szansa już zamknięta — także wygrana, dla oferty zaakceptowanej przez klienta — nie jest
+przesuwana.
 
 **Zamknięta — bez wyniku** to czwarty rodzaj etapu, obok otwartego, wygranej i przegranej: zamyka
 szansę ani jako wygraną, ani jako przegraną (*Zastąpiona*, *Szkic odrzucony*). Etap tego rodzaju

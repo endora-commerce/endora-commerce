@@ -106,7 +106,7 @@ describe('crm quote-led mode off — today’s behaviour (FR-003, US5 1)', () =>
     return (res.json() as { data: { version: number } }).data.version;
   }
   const submit = () => whenCrmEventSettled(h, 'rfq.created.v1', () => true, () => submitCrmQuoteRequest(h));
-  async function adminDraft(): Promise<string> {
+  async function adminDraft(extra: Record<string, unknown> = {}): Promise<string> {
     return whenCrmEventSettled(h, 'rfq.created_by_admin.v1', () => true, async () => {
       const res = await h.app.inject({
         method: 'POST',
@@ -116,6 +116,7 @@ describe('crm quote-led mode off — today’s behaviour (FR-003, US5 1)', () =>
           organizationId: TEST_ORGANIZATION_ID,
           customerAccountId: TEST_CUSTOMER_ID,
           items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2, agreedUnitPrice: 10 }],
+          ...extra,
         },
       });
       expect(res.statusCode, res.body).toBe(201);
@@ -357,6 +358,28 @@ describe('crm quote-led mode off — today’s behaviour (FR-003, US5 1)', () =>
       ).toEqual([before]);
       expect(await outcomeRows()).toBe(0);
       expect(await triggerMoves()).toBe(0);
+    });
+
+    // `specs/213-quote-base-document/` T048 (FR-034, DR-7): with the mode off a quote based on
+    // another is a new quote like any other, and the share that supersedes its base moves nothing.
+    it('a quote based on another gets a classic opportunity of its own; the share that supersedes the base moves neither', async () => {
+      const stages = (ids: string[]) =>
+        sql(`select "id", "status_code", "closed_kind" from "crm_opportunities" where "id" in (?, ?) order by "id" = ? desc`, [
+          ...ids,
+          ids[0],
+        ]);
+      const base = await adminDraft();
+      const derived = await adminDraft({ baseQuoteRequestId: base, baseQuoteOnShare: 'close' });
+      const opportunities = [(await linkOf(base))!, (await linkOf(derived))!];
+      expect(opportunities).toEqual([expect.any(String), expect.any(String)]);
+      expect(opportunities[1]).not.toBe(opportunities[0]);
+      const before = await stages(opportunities);
+
+      await whenCrmEventSettled(h, 'rfq.superseded.v1', (payload) => payload['rfqId'] === base, () => share(derived));
+      expect(await sql(`select "status" from "quote_requests" where "id" = ?`, [base])).toEqual([{ status: 'Superseded' }]);
+      expect(await stages(opportunities)).toEqual(before);
+      expect(await pairingRows()).toBe(0);
+      expect(await outcomeRows()).toBe(0);
     });
   });
 

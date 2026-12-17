@@ -584,6 +584,16 @@ oraz polem `reason`: `no-creating-administrator`, `project-not-visible`,
 `link-refused` z kodem, statusem i szczegółami odmowy w całości. Nieoczekiwany
 błąd jest zapisywany jako błąd, a zapytanie ofertowe i tak pozostaje.
 
+**Zapytanie ofertowe utworzone na bazie innego.** Zapytanie ofertowe utworzone
+na bazie innego (zob. stronę modułu Zapytania ofertowe), które nie wskazuje
+własnego źródła, dołącza do projektu, w którym jest jego oferta bazowa. Reguła
+jest ta sama co wyżej: sprawdzana, gdy zapytanie ofertowe już istnieje, jako
+administrator, który je utworzył, podpinana tą samą akcją i zapisywana tak samo,
+a ostrzeżenie o odmowie wymienia także `baseQuoteRequestId`. Źródło wskazane
+przy tworzeniu ma pierwszeństwo przed projektem oferty bazowej, a oferta bazowa
+spoza projektów niczego nie podpina. Gdy moduł Projekty jest wyłączony, nic nie
+jest podpinane — ani wtedy, ani po jego ponownym włączeniu.
+
 ## Notatki, wiadomości i odwołania
 
 Projekt ma dwa wątki, oba **wewnętrzne** — żaden klient nigdy ich nie widzi, ani

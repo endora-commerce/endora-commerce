@@ -324,8 +324,13 @@ describe('projects off-state (Constitution XVII)', () => {
    * subscriber on `rfq.created_by_admin.v1` runs nothing: a create naming a
    * Project as its origin is created as any other, and nothing is linked —
    * not while off, and not once the module is back (the event is not replayed).
+   *
+   * `specs/213-quote-base-document/` T048 (FR-004, FR-046) — the same for a quote
+   * based on another that sits in a Project: it is created and joins no Project.
+   * Its control is a second quote based on the same one once the module is back,
+   * which does join it.
    */
-  describe('a quote request naming a Project as its origin (207 FR-016)', () => {
+  describe('a quote request naming a Project as its origin (207 FR-016), or based on a quote in one (213)', () => {
     const created: string[] = [];
 
     afterAll(async () => {
@@ -342,6 +347,21 @@ describe('projects off-state (Constitution XVII)', () => {
             [quoteRequestId],
           )) as Array<{ n: number }>
       )[0]!.n;
+    const createQuote = async (extra: Record<string, unknown>): Promise<string> => {
+      const response = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/quote-requests',
+        cookies: admin,
+        payload: {
+          organizationId: TEST_ORGANIZATION_ID,
+          customerAccountId: TEST_CUSTOMER_ID,
+          items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10 }],
+          ...extra,
+        },
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      return (response.json() as { data: { id: string } }).data.id;
+    };
 
     it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
       'is created and linked nowhere while %s, and stays unlinked after',
@@ -349,19 +369,7 @@ describe('projects off-state (Constitution XVII)', () => {
         const project = await createProject(h, { title: `Origin while off ${axis}`, organizationIds: [TEST_ORGANIZATION_ID] });
         created.push(project.id);
         const quoteRequestId = await withModuleOff('projects', axis, async () => {
-          const response = await h.app.inject({
-            method: 'POST',
-            url: '/api/v1/admin/quote-requests',
-            cookies: admin,
-            payload: {
-              organizationId: TEST_ORGANIZATION_ID,
-              customerAccountId: TEST_CUSTOMER_ID,
-              items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10 }],
-              origin: { type: 'projects_project', id: project.id },
-            },
-          });
-          expect(response.statusCode, response.body).toBe(201);
-          const id = (response.json() as { data: { id: string } }).data.id;
+          const id = await createQuote({ origin: { type: 'projects_project', id: project.id } });
           expect(await linkedQuoteRequests(id)).toBe(0);
           return id;
         });
@@ -369,6 +377,21 @@ describe('projects off-state (Constitution XVII)', () => {
         const links = await h.app.inject({ method: 'GET', url: `${API}/${project.id}/links`, cookies: admin });
         expect(links.statusCode, links.body).toBe(200);
         expect((links.json() as { data: unknown[] }).data).toEqual([]);
+      },
+    );
+
+    it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
+      'a quote based on one in a Project is created and joins none while %s, nor after; one created after does',
+      async (axis) => {
+        const project = await createProject(h, { title: `Base while off ${axis}`, organizationIds: [TEST_ORGANIZATION_ID] });
+        created.push(project.id);
+        const base = await createQuote({ origin: { type: 'projects_project', id: project.id } });
+        await vi.waitFor(async () => expect(await linkedQuoteRequests(base)).toBe(1), { timeout: 5_000, interval: 20 });
+
+        const whileOff = await withModuleOff('projects', axis, () => createQuote({ baseQuoteRequestId: base }));
+        const after = await createQuote({ baseQuoteRequestId: base });
+        await vi.waitFor(async () => expect(await linkedQuoteRequests(after)).toBe(1), { timeout: 5_000, interval: 20 });
+        expect(await linkedQuoteRequests(whileOff)).toBe(0);
       },
     );
   });

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ProjectLinkListResponseSchema, RFQ_CREATED_BY_ADMIN_EVENT, type ProjectDetail, type ProjectLink } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { withModuleOff } from '../../helpers/off-state.js';
 import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { seedCrmAdmin } from '../../helpers/seed-crm.js';
@@ -15,8 +14,8 @@ type Cookies = { b2b_session: string };
  * `specs/213-quote-base-document/` T035 (FR-004, FR-042; research R-10) — a quote created based on
  * another, with no Project origin, joins the base quote's Project through the Projects module's own
  * link Command, as the administrator who created it, under 207's checks. An explicit Project origin
- * wins. A refusal leaves the quote created and links nothing; a base in no Project, Projects off and a
- * redelivered event do nothing more.
+ * wins. A refusal leaves the quote created and links nothing; a base in no Project and a
+ * redelivered event do nothing more. Projects off is `IT/projects/off-state.test.ts`'s, on both axes.
  */
 describe('projects — a quote based on another joins the base’s Project', () => {
   let h: BackendServerHandle;
@@ -136,17 +135,5 @@ describe('projects — a quote based on another joins the base’s Project', () 
     }
     expect(await linkRowsOf(b)).toEqual([{ project_id: p.id }]);
     expect(await linkAudit(p.id)).toHaveLength(auditBefore);
-  });
-
-  it('Projects off: nothing is linked, and nothing is caught up once back on', async () => {
-    const p = await project('Base project, off');
-    const a = await quote({ origin: { type: ORIGIN_TYPE, id: p.id } });
-    let b = '';
-    await withModuleOff('projects', 'deactivated', async () => {
-      b = await quote({ baseQuoteRequestId: a });
-    });
-    expect(await linkRowsOf(b)).toEqual([]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(await linkRowsOf(b)).toEqual([]);
   });
 });

@@ -845,6 +845,9 @@ An order placed from the basket an accepted quote request filled records that
 quote request in `sourceQuoteRequestId` (`orders.source_quote_request_id`). The
 Quote Requests module completes the quote request when it sees such an order,
 and other modules read the field to tell which order a quote request became.
+The column has a partial index over the orders that name a quote request
+(`orders_source_quote_request_id_index`), which placement and the quote
+module's share read under their lock.
 
 The basket only carries a claim, and placement checks it against the quote
 request as it is at that moment. The order records the quote request when all
@@ -868,11 +871,23 @@ order.** Before anything is reserved or written, placement checks every basket
 line still priced at a quote's agreement (still at the agreed quantity) against
 that quote as it is now, and refuses with `410 QUOTE_VALIDITY_ENDED` when the
 quote's validity date has passed (`details.code` `lapsed`), when it no longer
-applies — re-opened, canceled, expired or gone (`withdrawn`) — or when the Quote
-Requests module is switched off and nothing can confirm the prices
-(`unavailable`). The basket stays as it was. A quote another order has already
+applies — re-opened, canceled, expired or gone (`withdrawn`) — when it was
+replaced by a newer quote (`superseded`), or when the Quote Requests module is
+switched off and nothing can confirm the prices (`unavailable`). The basket
+stays as it was. A quote another order has already
 completed still binds its prices until its validity date. The Quote Requests
 module page, under *Validity date*, describes the rule from the buyer's side.
+
+**Placement and a quote being superseded take turns.** Sharing a quote based on
+another one can close the base quote as *Superseded* (see the Quote Requests
+module's page). That share and the placement of an order relying on the base
+quote's prices take the same lock on the quote, so one waits for the other.
+Shared first, the placement is refused as `superseded`. Placed first, an order
+that records the quote in `sourceQuoteRequestId` makes it count as completed,
+and the share does not supersede it; an order that relied on the quote through
+some of its lines only, under another quote's record, does not. A
+basket relying on several quotes takes their locks in one order, so two
+placements cannot deadlock on them.
 
 With the Quote Requests module switched off, a basket without quote prices is
 placed exactly as before and records no quote request.

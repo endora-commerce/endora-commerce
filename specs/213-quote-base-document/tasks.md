@@ -395,16 +395,16 @@ The tasks say what to build and prove, not how it reads.
 
 ## Phase 12 — Off state, documents, release
 
-- [ ] T048 [Q] [PG] Off states: extend `IT/quote_requests/off-state.test.ts` (both new routes, the event, the
+- [x] T048 [Q] [PG] Off states: extend `IT/quote_requests/off-state.test.ts` (both new routes, the event, the
   fields; links and statuses kept and back after switching on), `IT/crm/quote-led-off-state.test.ts`,
   `IT/projects/off-state.test.ts`, and the admin and storefront tests above with the module absent. (FR-034, FR-046,
   SC-006)
-- [ ] T049 [Q] Documentation: `QR/docs/quote_requests.md` and `packages/modules/{crm,projects,orders}/docs/`, with the
+- [x] T049 [Q] Documentation: `QR/docs/quote_requests.md` and `packages/modules/{crm,projects,orders}/docs/`, with the
   Polish pages under `docs/i18n/pl/docusaurus-plugin-content-docs/current/modules/` and their pins
   (`docs:translations:pin`). Say that an installation that already switched quote-led mode on must map
   the trigger by hand (FR-033), and that a share refused by an API client needs `confirmedBaseQuoteStatus`.
   (FR-033, FR-041)
-- [ ] T050 [Q] One changeset per meaning for contracts, quote requests, orders, CRM, projects and customers;
+- [x] T050 [Q] One changeset per meaning for contracts, quote requests, orders, CRM, projects and customers;
   a section in the upgrade notes of the release this ships in, EN and PL: the new status and what a reader does
   with it; the migration: stop every API and worker process of the previous release first, and after a lock
   timeout run it again; the ids now withheld from a reader who may not open that quote; the trigger to map. Then
