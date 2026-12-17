@@ -156,8 +156,17 @@ export function matcherVectors(): readonly MatcherVector[] {
   }
   {
     const r = vectorRule({ matchType: 'pattern', sourcePath: '/x/p-*', target: { kind: 'path', path: '/y/$1' } });
-    // U+0130 folds to two code points, so the folded segment is longer: the folded capture is used.
-    add('a capture whose case folding changes its length uses the folded capture', [r], req('/x/p-%C4%B0a'), redirect(r.id, '/y/i%CC%87a'));
+    // U+0130 folds to two code points; the capture is still cut at code-point boundaries and keeps the visitor's spelling.
+    add('a capture whose case folding changes its length keeps the visitor\'s spelling', [r], req('/x/p-%C4%B0a'), redirect(r.id, '/y/%C4%B0a'));
+    // A `*` captures at least one character (review nit): `p-` alone is not `p-*`.
+    add('an empty `*` capture does not match', [r], req('/x/p-'), null);
+  }
+  {
+    const r = vectorRule({ matchType: 'pattern', sourcePath: '/a/k*', target: { kind: 'path', path: '/b/$1' } });
+    // KELVIN SIGN folds 9 encoded characters to 1 and each U+0130 folds 6 to 7: the segment keeps its
+    // encoded length, but a slice by encoded offset would cut a percent-escape (review nit).
+    const segment = `%E2%84%AA${'%C4%B0'.repeat(8)}z`;
+    add('a capture is never cut inside a percent-escape', [r], req(`/a/${segment}`), redirect(r.id, `/b/${'%C4%B0'.repeat(8)}z`));
   }
 
   // --- R-6: targets --------------------------------------------------------------------------------
@@ -300,6 +309,9 @@ export const TRAILING_SLASH_VECTORS: readonly { readonly pathname: string; reado
   { pathname: '/.well-known/x/', search: '', expected: { status: 308, location: '/.well-known/x', refresh: '0;url=/.well-known/x' } },
   { pathname: '/en/x/', search: '', expected: { status: 308, location: '/en/x', refresh: '0;url=/en/x' } },
   { pathname: '/cms/x/y/', search: '', expected: { status: 308, location: '/cms/x/y', refresh: '0;url=/cms/x/y' } },
+  // Never a protocol-relative location (review): the helper does not rely on Next collapsing slashes first.
+  { pathname: '//evil.example/', search: '', expected: null },
+  { pathname: '/\\evil.example/', search: '', expected: null },
 ];
 
 /**
