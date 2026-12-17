@@ -1,6 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  compareDecimals,
   moneySum,
+  type OrderPriceReduction,
   type OrderRefundedCharges,
   type OrderReturnRefund,
   type OrderReturnedQuantity,
@@ -11,7 +13,7 @@ import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { settledReturnLine } from '../domain/refund-math.js';
 import { MONEY_RESOLUTIONS, entersKeptState } from '../domain/kept-state.js';
-import { isOrderCaseItem } from './default-refund-service.js';
+import { complaintMoney, isOrderCaseItem, loadOrderCases } from './default-refund-service.js';
 
 /**
  * `returnRefundReadPort` — what the order's settled return cases refunded
@@ -102,5 +104,23 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
       delivery: moneySum(cases.map((c) => c.approvedDeliveryRefund)),
       surcharge: moneySum(cases.map((c) => c.approvedSurchargeRefund)),
     };
+  }
+
+  /**
+   * The complaint money of each order line (issue #1364): per line, the
+   * approved amounts of the order's complaints settled with a refund or a
+   * credit, whether or not the money has been paid out yet — the set and the
+   * amounts the default refund counts against the line ({@link complaintMoney}),
+   * so an invoice issued afterwards takes off exactly what the refunds were
+   * bounded by. A line with nothing is left out; lines in order item order.
+   */
+  async listPriceReductions(orderId: string): Promise<OrderPriceReduction[]> {
+    const history = await loadOrderCases(this.emFactory(), orderId);
+    const byLine = new Map<string, string[]>();
+    for (const c of complaintMoney(history)) byLine.set(c.orderItemId, [...(byLine.get(c.orderItemId) ?? []), c.amount]);
+    return [...byLine]
+      .map(([orderItemId, amounts]) => ({ orderItemId, gross: moneySum(amounts) }))
+      .filter((line) => compareDecimals(line.gross, 0) > 0)
+      .sort((a, b) => (a.orderItemId < b.orderItemId ? -1 : a.orderItemId > b.orderItemId ? 1 : 0));
   }
 }

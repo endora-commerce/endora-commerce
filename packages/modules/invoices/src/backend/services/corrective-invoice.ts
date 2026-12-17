@@ -107,10 +107,12 @@ export interface CorrectionCharge {
 }
 
 /**
- * On a correction, a goods line (one naming an order item) stored with
- * quantity 0 is a price reduction (issue #885): its value changed, not its
- * quantity. Corrections written before #885 never stored a goods line with
- * quantity 0, so the rule holds for the whole history.
+ * On any document, a line naming an order item stored with quantity 0 is a
+ * price reduction: its value changed, not its quantity. A correction writes one
+ * for a complaint refunded after the invoice (issue #885); an invoice or a
+ * proforma for a complaint refunded before it (issue #1364). Corrections
+ * written before #885 and invoices issued before #1364 never stored a goods
+ * line with quantity 0, so the rule holds for the whole history.
  */
 export function isPriceReductionLine(l: { orderItemId?: string | null; quantity: string | number }): boolean {
   return !!l.orderItemId && Number(l.quantity) === 0;
@@ -328,14 +330,23 @@ export function correctionAmounts(input: CorrectionInput): {
   });
 
   // What the invoice invoiced and earlier corrections credited, per order item.
-  const invoiced = new Map<string, { quantity: number; net: string[]; unitNetPrice: string }>();
+  // An invoice issued after a complaint also carries the complaint's price
+  // reduction on the item (issue #1364): its net is part of what the line
+  // still charges, its quantity 0 adds no unit, and the unit price the kept
+  // units are valued at is the goods line's, whichever is read first.
+  const invoiced = new Map<string, { quantity: number; net: string[]; unitNetPrice: string; fromGoods: boolean }>();
   for (const o of input.originalLines) {
+    const goods = !isPriceReductionLine(o);
     const cur = invoiced.get(o.orderItemId);
     if (cur) {
       cur.quantity += o.quantity;
       cur.net.push(o.net);
+      if (goods && !cur.fromGoods) {
+        cur.unitNetPrice = o.unitNetPrice;
+        cur.fromGoods = true;
+      }
     } else {
-      invoiced.set(o.orderItemId, { quantity: o.quantity, net: [o.net], unitNetPrice: o.unitNetPrice });
+      invoiced.set(o.orderItemId, { quantity: o.quantity, net: [o.net], unitNetPrice: o.unitNetPrice, fromGoods: goods });
     }
   }
   const creditedBeforeOf = (orderItemId: string) => {
@@ -421,7 +432,9 @@ export function correctionAmounts(input: CorrectionInput): {
     } else {
       const before = input.earlierLines.filter((e) => e.orderItemId === group);
       const cumulativeGross = moneySum([...before.map((e) => e.gross), gross]);
-      const original = input.originalLines.find((o) => o.orderItemId === group);
+      const original =
+        input.originalLines.find((o) => o.orderItemId === group && !isPriceReductionLine(o)) ??
+        input.originalLines.find((o) => o.orderItemId === group);
       const cumulativeNet =
         original && compareDecimals(original.gross, 0) > 0
           ? quotientHalfUp(decimalProduct(original.net, cumulativeGross), original.gross)
@@ -649,10 +662,16 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     // A correction mirrors the line it corrects. The link is `orderItemId`:
     // issuance snapshots it on every product line of the original, and a return
     // case item names the same order item.
+    // Read in the order the invoice lists them: the discount line and the
+    // charge lines below are each the first of their shape.
     const mirrorByOrderItem = new Map<string, MirroredLine>();
-    const originalLines = await em.find(InvoiceLine, { invoiceId: original.id });
+    const originalLines = await em.find(InvoiceLine, { invoiceId: original.id }, { orderBy: { ordinal: 'asc' } });
     for (const l of originalLines) {
-      if (l.orderItemId) mirrorByOrderItem.set(l.orderItemId, { rate: l.taxRate, unit: l.unit });
+      if (!l.orderItemId) continue;
+      // A price reduction on the invoice (issue #1364) names the item too, at
+      // the goods' rate; the goods line is the one mirrored.
+      if (isPriceReductionLine(l) && mirrorByOrderItem.has(l.orderItemId)) continue;
+      mirrorByOrderItem.set(l.orderItemId, { rate: l.taxRate, unit: l.unit });
     }
     // Resolve every line before the transaction opens, so a line that cannot
     // be mirrored refuses without having drawn a correction number.

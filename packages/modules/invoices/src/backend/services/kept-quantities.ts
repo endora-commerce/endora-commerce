@@ -5,6 +5,7 @@ import {
   moneyDifference,
   moneySum,
   roundHalfUp,
+  type OrderPriceReduction,
   type OrderReturnedQuantity,
 } from '@endora-commerce/contracts';
 
@@ -42,31 +43,47 @@ export function keptDiscount(orderDiscount: string | number, returned: readonly 
 }
 
 /**
- * The amounts withheld on the order's returns, one per order line something
- * was withheld from, in the order's order (issue #854, owner ruling of
- * 2026-11-07: the amount withheld on a return is part of the goods' price, at
- * the goods' VAT rate). Each is a gross at the rate of the line it was withheld
- * from, and its net is found by the row-target rule over the kept goods
- * (`grossPartsAtRowTarget`): the rate's row gross on the invoice is the kept
- * goods' gross plus what was withheld there, wherever a net carries it. The
- * branch is on stored data only — each line's own rate — never on the order's
- * VAT method.
+ * The adjustments of the goods' price an invoice issued after a return or a
+ * complaint lists, one per order line with any, in the order's order. Both are
+ * gross amounts at the VAT rate of the line they belong to:
+ *
+ * - what a settled return withheld (issue #854, owner ruling of 2026-11-07:
+ *   the amount withheld on a return is part of the goods' price);
+ * - what a complaint settled with money refunded or credited (issue #1364: a
+ *   price reduction of the goods the buyer keeps, `kept-state.ts` in
+ *   `returns`). It carries no discount, as a correction's reduction carries
+ *   none (#885).
+ *
+ * Per order line the two are netted: what was withheld less the complaint
+ * money. Positive, it is a `retained` line; negative, a `price_reduction`;
+ * zero, no line — which cancels the difference the line ceiling leaves when a
+ * complaint already paid part of a line (#1356). `kept` is the quantity of the
+ * line the buyer kept. Each net is found by the row-target rule over the kept
+ * goods (`grossPartsAtRowTarget`), so the rate's row gross on the invoice is
+ * the kept goods' gross plus the adjustments there, wherever a net carries it.
+ * The branch is on stored data only — each line's own rate — never on the
+ * order's VAT method.
  */
-export function retainedOnReturnLines<T extends { id: string; quantity: number; unitPrice: string | number; taxRate: string | number }>(
+export function priceAdjustmentLines<T extends { id: string; quantity: number; unitPrice: string | number; taxRate: string | number }>(
   items: readonly T[],
   returned: readonly OrderReturnedQuantity[],
-): Array<{ item: T; rate: string; gross: string; net: string; exact: boolean }> {
+  reductions: readonly OrderPriceReduction[],
+): Array<{ item: T; kind: 'retained' | 'price_reduction'; kept: number; rate: string; gross: string; net: string; exact: boolean }> {
   const withheld = new Map<string, string[]>();
   for (const r of returned) {
     if (r.retained === undefined || compareDecimals(r.retained, 0) <= 0) continue;
     withheld.set(r.orderItemId, [...(withheld.get(r.orderItemId) ?? []), r.retained]);
   }
+  const refunded = new Map<string, string[]>();
+  for (const r of reductions) refunded.set(r.orderItemId, [...(refunded.get(r.orderItemId) ?? []), r.gross]);
+  const keptLines = keptOrderLines(items, returned);
+  const keptOf = new Map(keptLines.map(({ item, quantity }) => [item.id, quantity]));
   const from = items.flatMap((item) => {
-    const amounts = withheld.get(item.id);
-    return amounts ? [{ item, gross: moneySum(amounts) }] : [];
+    const gross = moneyDifference(moneySum(['0', ...(withheld.get(item.id) ?? [])]), moneySum(['0', ...(refunded.get(item.id) ?? [])]));
+    return compareDecimals(gross, 0) === 0 ? [] : [{ item, gross }];
   });
   if (from.length === 0) return [];
-  const goods = keptOrderLines(items, returned).map(({ item, quantity }) => ({
+  const goods = keptLines.map(({ item, quantity }) => ({
     net: lineAmountHalfUp(item.unitPrice, quantity),
     rate: item.taxRate,
   }));
@@ -75,5 +92,10 @@ export function retainedOnReturnLines<T extends { id: string; quantity: number; 
     parts: from.map((f) => ({ gross: f.gross, rate: f.item.taxRate })),
     unit: 'fraction',
   });
-  return from.map((f, i) => ({ item: f.item, ...parts[i]! }));
+  return from.map((f, i) => ({
+    item: f.item,
+    kind: compareDecimals(f.gross, 0) > 0 ? ('retained' as const) : ('price_reduction' as const),
+    kept: keptOf.get(f.item.id) ?? 0,
+    ...parts[i]!,
+  }));
 }
