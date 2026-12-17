@@ -40,5 +40,6 @@
   FR-090 – FR-095, with SC-009 – SC-011; consent is FR-060 – FR-067 and SC-012.
 - Revision 4 (PR #2677 review): S2 and S4 ruled as option A on the owner's behalf (owner informed,
   no override) and recorded in the spec's rulings section; B1, S1, S3, S5 – S16 and N1 – N11 fixed;
-  new FR-028 and FR-072. *Open* is still empty.
+  new FR-028 and FR-072. Re-review at `de1e7fffcb`: S4 is open with the owner (Constitution XVII;
+  options recorded in the spec), so *Open* holds one item; everything else it raised is fixed.
 - SC-004 (Rich Results test) is verified manually against a staging URL; SC-003 is automated.

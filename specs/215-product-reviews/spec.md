@@ -215,8 +215,9 @@ A's reviews appear; with the module off the HTML contains none of it.
    page is requested without JavaScript, **Then** the HTML contains the summary, the first page of
    reviews in newest-first order, and links to further pages.
 2. **Given** the same page, **When** its structured data is read, **Then** the `Product` object has
-   an `aggregateRating` whose value and count equal the summary shown and a `review` array of
-   exactly the reviews rendered on that page; no `Organization` object carries a rating.
+   an `aggregateRating` whose value and count equal the summary shown and a `review` array of the
+   reviews rendered on that page that have a display name (an *Anonymous customer* review is counted
+   but not listed, FR-038); no `Organization` object carries a rating.
 3. **Given** a product with no visible reviews, **When** its page is rendered, **Then** there is no
    `aggregateRating` and no `review` in the structured data and the page invites the first review.
 4. **Given** channel B keeps its own reviews, **When** a product page is rendered on B, **Then**
@@ -877,7 +878,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **SC-011**: A review's badge follows its verifying order: granted within one minute of the order's
   payment being processed, revoked within one minute of the order being cancelled, refunded in full,
   fully returned or its payment failing; for an event missed while the module or its publisher was
-  off, within the daily run's re-check windows (FR-019).
+  off, within the daily run's re-check windows (FR-019). The one-minute grant covers reviews written
+  under the order's own organisation; a review written under an organisation above it in the roll-up
+  (an author who sees the subsidiary's orders) is granted by the daily run, within a day.
 - **SC-012**: 0 review-request e-mails are sent to a customer without an active consent recorded
   before the send (sweep tests), and 100 % of consents have a time, source, language and text.
 
@@ -993,6 +996,21 @@ route; withdrawal works whether the module is on or off. Nothing else is exempt:
 granting, no review surface (FR-062; research R-29a). Option B (re-confirmation after an off period)
 is not needed.
 
+**Open (with the owner), raised by the re-review at `de1e7fffcb`:** the re-review holds that this
+ruling conflicts with Constitution XVII (NN), whose text allows a single exception — the module's own
+activation control — and that a documentation change (T102a) cannot widen a non-negotiable
+principle. The owner chooses between:
+
+- **(a)** amend Constitution XVII to admit a legally required path declared with
+  `ctx.ungatedRoutes(reason)`, under the S4a criterion — the design as written stands;
+- **(b)** a design compliant with XVII as it is: the withdrawal route stays gated; while the module is
+  off nothing is sent; on re-activation, every consent granted before the last deactivation stays
+  **suspended** — no request is scheduled or sent on it — until the customer re-confirms it in the
+  account area (this differs from the "withdraw on re-activation" option rejected in research R-29a).
+
+The S4 ruling, its tasks (T102, T102a, T103, T104a) and research R-29a are unchanged until the owner
+decides; implementation of PR E's withdrawal route waits for that decision.
+
 ### S2a — What "deferred" means — confirmed (made on the owner's behalf; owner informed, no override)
 
 *Deferred* means exactly the orders the code marks `deferred` at placement — today only orders paid
@@ -1012,7 +1030,7 @@ nothing else of the module.
 
 ## Open
 
-None.
+- **S4 / Constitution XVII** — with the owner; options (a) and (b) are under *S4* above.
 
 ## Follow-up issue
 

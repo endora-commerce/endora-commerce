@@ -182,9 +182,11 @@ description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a).
   opinię wyłącznie z podanego powodu (spam, treści obraźliwe, nie na temat, dane osobowe, nie dotyczy
   produktu albo inny powód, który odnotowujemy), nigdy z powodu wystawionej oceny."
 - `statement.verified_buyers` — the same, with the first two sentences replaced — en: "Only customers
-  who bought this product in our shop can review it: we check every review against our orders." — pl:
-  "Opinię może wystawić wyłącznie klient, który kupił ten produkt w naszym sklepie: każdą opinię
-  sprawdzamy w naszych zamówieniach." The rule, marker, moderation and closing clauses follow
+  who bought this product in our shop can review it: we check every review written in this shop
+  against our orders." — pl: "Opinię może wystawić wyłącznie klient, który kupił ten produkt w naszym
+  sklepie: każdą opinię napisaną w tym sklepie sprawdzamy w naszych zamówieniach." (Imported reviews
+  were not checked against this shop's orders; the imported-reviews clause says how they are marked —
+  re-review N-new-2.) The rule, marker, moderation and closing clauses follow
   unchanged (the *Not verified* clause stays: a page can be read before its summaries are recomputed).
 - Moderation clauses (`statement.moderation.<mode>`), in place of "Every review is read…" —
   `manual`: en "Every review is read by our staff before it is published." / pl "Każdą opinię przed

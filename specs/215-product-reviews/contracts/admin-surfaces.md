@@ -66,8 +66,10 @@ Rules: `specs/conventions/module-admin-surfaces.md`, `module-activation.md`, `mo
   reason is *Other*). Bulk reject acts on the selected rows only; there is no "select all matching".
 - **Against rating-driven rejection (review S7, FR-020):** the *Pending* tab offers no rating filter
   and no rating sort (the list's rating controls are hidden on that tab and the API refuses them);
-  on the other tabs, while a rating filter is active, the bulk *Reject* action is disabled with the
-  hint *"Bulk reject is not available while filtering by rating."*; the *Pending* tab's header shows
+  on the other tabs, while a rating filter **or a rating sort** (`rating_asc`, `rating_desc`) is
+  active, the bulk *Reject* action is disabled with the hint *"Bulk reject is not available while
+  filtering or sorting by rating."* (re-review: sorting by rating and selecting the page is the same
+  two-click path); the *Pending* tab's header shows
   the age of the oldest pending review (`oldestPendingAt`); the product tab's summary table shows the
   rejected-rating distribution next to the approved one (FR-028).
 - Drawer action *Edit text* (redaction): title, text and display name fields prefilled, a reason

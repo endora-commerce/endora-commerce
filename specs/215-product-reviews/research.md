@@ -714,11 +714,21 @@ like `forms`' — `packages/modules/forms/src/backend/index.ts` lines 128–143 
 product tag and the summaries tag, after commit, best-effort. *(review S6)* Every write that changes
 a public answer revalidates: submit, edit, delete, approve, reject, **reply set and removed**,
 redaction, re-verification, **erasure** (each product touched) and **import** (each product
-touched, once per batch) — the Commands that emit no domain event call the revalidator from their
-own after-commit step. A third tag, `product_reviews:all`, is on every public read, and a
+touched, once per batch) — for the Commands that emit no domain event, the calling service
+revalidates after `commandBus.run` returns, since a Command has no after-commit step of its own
+(re-review N-new-1). A third tag, `product_reviews:all`, is on every public read, and a
 `settings.value_changed` subscriber drops it (and the summaries tag) when the changed code is one of
 the module's channel settings (statement, pool, language display, page size, `channel_enabled`,
 listing stars, policy, moderation mode) — a setting changes every product's answer on its channels.
+*(re-review N-new-6)* A settings change made while the module is off is never processed (its
+subscriber does not run), and no hook may run on activation (`module-composition.md` item 9). So the
+daily maintenance run — the first thing of the module that runs after re-activation on a schedule —
+computes a fingerprint of the module's channel-setting values, compares it with the one it stored in
+Redis on its previous run (`product_reviews:maintenance:settings_fingerprint`), and drops
+`product_reviews:all` and the summaries tag when they differ or when no fingerprint is stored. A
+change made while off is therefore visible within a day of re-activation (and at once when the
+operator next saves any of the settings). Rejected: an activation hook — forbidden; dropping `all`
+on every run — would empty the cache daily for nothing.
 The session-bound reads (eligibility, own reviews) are `no-store`. No Redis layer, no `InProcessCacheRegistry` entry: the backend reads are
 indexed queries and the settings layer already caches the per-channel settings.
 

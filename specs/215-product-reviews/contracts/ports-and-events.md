@@ -110,7 +110,18 @@ daily maintenance run backs every row up within its windows (FR-019), including 
 
 `OrderService.transitionPaymentStatus` (Command `order.payment_status_transition`) — the operator's
 whole-order payment-status change, including `refunded` — emits nothing today, and `payments`' events
-cover only the gateway path. It gains an after-commit emission:
+cover only the gateway path. Commands on master have no after-commit step of their own (`afterCommit`
+exists only for hook handlers run through the outbox), so the service emits it **after
+`commandBus.run` returns**, beside the existing `transitionEffects.drainForOrder` call *(re-review
+N-new-1)*:
+
+- the Command's result (`makeOrderPaymentStatusTransitionCommand`,
+  `packages/modules/orders/src/backend/commands/order-payment-status-transition.command.ts`) gains
+  `from: PaymentStatus` — the status read on the locked row before the decision;
+- when the decision was `unchanged` (`from === order.paymentStatus`, the branch that already returns
+  with `skipAudit: true`) nothing is emitted;
+- otherwise the service emits once, after the commit the bus has already completed, so a refused or
+  rolled-back Command emits nothing because `run` threw.
 
 ```ts
 export const ORDER_PAYMENT_STATUS_CHANGED_EVENT = 'order.payment_status_changed.v1';
@@ -118,18 +129,22 @@ export interface OrderPaymentStatusChangedEventV1 extends EventBase {
   orderId: string;
   organizationId: string;
   salesChannelId: string;
-  from: OrderPaymentStatus;
-  to: OrderPaymentStatus;
-  /** Who moved it: `admin` for the operator Command, `system` otherwise. Ids only. */
+  from: PaymentStatus;   // the existing type in packages/contracts/src/orders.ts
+  to: PaymentStatus;
+  /**
+   * The kind of the ambient actor the Command ran under: `admin` for the admin payment-status route
+   * (the only caller today), `system` for a call made under a system scope. No actor id.
+   */
   actor: 'admin' | 'system';
 }
 ```
 
-Declared in `packages/contracts/src/orders.ts` beside the existing order events; emitted by the
-Command's after-commit step only when `from !== to`. Additive (a new event is not a contract break);
+Declared in `packages/contracts/src/orders.ts` beside the existing order events; emitted by
+`OrderService.transitionPaymentStatus` after `commandBus.run`, only when `from !== to`. Additive (a new event is not a contract break);
 changesets `@endora-commerce/contracts` minor, `@endora-commerce/mod-orders` minor. Test in `orders`:
-an operator transition emits one event with `from`/`to`; a no-op transition emits none; a rolled-back
-Command emits none. `OrderPaymentStatusApplyService` (the settlement path on `payments`' transaction)
+an operator transition emits one event with `from`/`to`; an `unchanged` decision emits none; a refused
+transition (`ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED`) and a rolled-back Command emit none; the
+Command result carries `from`. `OrderPaymentStatusApplyService` (the settlement path on `payments`' transaction)
 is unchanged — its outcome already reaches subscribers as `payments`' own events.
 
 ## 2. `productReviewImportPort` — published by `product_reviews` (PR D)
@@ -180,7 +195,7 @@ or exported', reason: … }]`.
 | `product_review.reject` | `product_review` | admin | `product_review.status_changed.v1` |
 | `product_review.redact` | `product_review` | admin | `product_review.redacted.v1` |
 | `product_review.reverify` | `product_review` | system | `product_review.verification_changed.v1` (only when `verified` or the basis changed) |
-| `product_review.reply_set` / `.reply_remove` | `product_review` | admin | — (revalidates the product from its after-commit step, review S6) |
+| `product_review.reply_set` / `.reply_remove` | `product_review` | admin | — (the admin service revalidates the product after `commandBus.run` returns, review S6) |
 | `product_review.reports_dismiss` | `product_review` | admin | — |
 | `product_review.remove` | `product_review` | admin | `product_review.deleted.v1` |
 | `product_review.report` | `product_review` | customer | — |

@@ -62,7 +62,7 @@ per reason — reporters are not shown to operators in v1).
   reject), internalNote? (required with other) }` → `{ succeeded: uuid[], failed: Array<{ id, code }> }`.
   Each id is its own Command and transaction (FR-022); an out-of-reach id fails as
   `PRODUCT_REVIEW_NOT_FOUND`. Ids only: there is no filter-addressed variant. The admin disables bulk
-  reject while a rating filter is active (admin-surfaces.md); the API cannot know the screen's
+  reject while a rating filter or a rating sort is active (admin-surfaces.md); the API cannot know the screen's
   filter, so this is a UI rule with its own component test (review S7).
 - `content` PUT (redaction, FR-027) body `{ expectedVersion, reason: 'personal_data' | 'offensive' |
   'other', internalNote? (required with other), title?: string | null, body?: string | null,

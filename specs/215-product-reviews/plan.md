@@ -204,7 +204,7 @@ packages/modules/product_reviews/
 ├── i18n/{en,pl}.json
 └── docs/product-reviews/{index.md, import.md}
 packages/contracts/src/product-reviews.ts (+ errors.ts, orders.ts, storefront-cache-tags.ts, admin-actions.ts)
-packages/modules/orders/src/backend/… (one read, one after-commit event emission)
+packages/modules/orders/src/backend/… (one read; one event emitted by `OrderService.transitionPaymentStatus` after `commandBus.run`)
 packages/modules/returns/src/backend/services/return-settlement-service.ts (one payload field)
 packages/modules/import_export/src/backend/services/adapters/product-reviews.adapter.ts
 storefront/{lib/api/product-reviews.ts, lib/seo/product-reviews-json-ld.ts, components/reviews/,
