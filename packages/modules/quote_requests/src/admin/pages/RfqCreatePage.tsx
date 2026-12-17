@@ -772,7 +772,11 @@ export function RfqCreatePage(): ReactNode {
   const pricedForRef = useRef<string | null>(null);
   // `specs/213-quote-base-document/` (research R-08) — a copied price holds while the channel's
   // currency is the base's; a channel of another currency clears it, and that is said.
-  const channelCurrency = channelOptions?.find((c) => c.id === chosenChannelId)?.defaultCurrency ?? null;
+  // On the base's own channel the quote keeps the base's currency, whatever that channel's default.
+  const onBaseChannel = draftReady !== null && draftReady.salesChannelId !== null && chosenChannelId === draftReady.salesChannelId;
+  const channelCurrency = onBaseChannel
+    ? draftReady.currency
+    : (channelOptions?.find((c) => c.id === chosenChannelId)?.defaultCurrency ?? null);
   const copiedPricesHold = draftReady === null || channelCurrency === null || channelCurrency === draftReady.currency;
   useEffect(() => {
     // Identity and organization, not the object: re-reading the same customer is no change.
@@ -878,7 +882,8 @@ export function RfqCreatePage(): ReactNode {
   // Issue #2001 — the currency the server stamps on every line of the request: the chosen
   // channel's default (`line-currency.ts`). Until a channel is chosen there is none to say,
   // and the amount is said alone, as the section summaries say it.
-  const currency = channelOptions?.find((c) => c.id === chosenChannelId)?.defaultCurrency ?? null;
+  // `specs/213-quote-base-document/` — on the base's own channel, the base's currency (research R-08).
+  const currency = channelCurrency;
   const money = (amount: number): string => (currency === null ? format.amount(amount) : format.money(amount, currency));
   // Feature 159 — every group needs a name before the request can be created.
   const groupsNamed = groups.every((group) => group.name.trim() !== '');

@@ -252,6 +252,17 @@ describe('RfqCreatePage — a quote based on another one: the prefill (T038, T03
     expect(screen.getByText(quote('base.create.pricesCleared'))).toHaveAttribute('role', 'status');
   });
 
+  it('on the base’s own channel the copied prices hold even when that channel’s default currency is another', async () => {
+    // The server keeps the base's currency on the base's channel (research R-08).
+    draftAnswer = { data: draft({ currency: 'EUR' }) };
+    renderPage();
+    await waitFor(() => expect(screen.getByLabelText(core('rfqCreate.field.salesChannel'))).toHaveValue('Wholesale'));
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    expect(priceOf('Widget')).toHaveValue(8);
+    expect(priceOf('Gadget')).toHaveValue(5);
+    expect(screen.queryByText(quote('base.create.pricesCleared'))).toBeNull();
+  });
+
   it('an unknown or unreachable base: one alert, no form', async () => {
     draftAnswer = new ApiError(404, { error: { code: 'NOT_FOUND', message: 'Quote Request not found.' } });
     renderPage();
