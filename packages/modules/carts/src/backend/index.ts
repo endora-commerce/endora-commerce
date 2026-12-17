@@ -258,7 +258,7 @@ export function registerModule(ctx: ModuleContext): void {
 
     cartApprovalService: ctx
       .asFunction(
-        ({ emFactory, cartAuditService }: CartsCradle) =>
+        ({ emFactory, cartAuditService, commandBus }: CartsCradle) =>
           new CartApprovalService(
             emFactory,
             cartAuditService,
@@ -286,6 +286,8 @@ export function registerModule(ctx: ModuleContext): void {
                 )?.defaultLanguage ?? null,
               log: (message, context) => ctx.log.warn(context, message),
             }),
+            // Issue #2474 — submit, approve and reject run as Commands.
+            commandBus,
           ),
       )
       .singleton(),
@@ -539,7 +541,6 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin: cradle.requireAdmin,
       cartAdminService: new CartAdminService(
         emFactory,
-        cradle.cartAuditService,
         lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
         lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
         lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
@@ -549,6 +550,8 @@ export function registerModule(ctx: ModuleContext): void {
           taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
           taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
         }),
+        // Issue #2474 — `reject` runs as the `cart.admin_rejected` Command.
+        cradle.commandBus,
       ),
       resolveAdminUserId: (req: FastifyRequest): string | null => {
         const prodActor = (req as { actor?: { kind?: string; adminUserId?: string } }).actor;
