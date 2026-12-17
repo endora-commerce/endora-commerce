@@ -1,0 +1,80 @@
+# Contract: admin surfaces and manifest declarations
+
+Rules: `specs/conventions/module-admin-surfaces.md`, `module-activation.md`, `module-i18n.md`.
+
+## 1. Manifest (`packages/modules/product_reviews/src/manifest.ts`)
+
+- `id: 'product_reviews'`, `name: 'Product reviews'`, `description` (one sentence),
+  `i18n: { bundlesDir: 'i18n' }`, `docs: { dir: 'docs' }`.
+- `activation: { settingCode: 'product_reviews.enabled', default: false }` (OQ-5).
+- `dependencies`: research R-2. `nonBindingDependencies`: `admin_notifications` /
+  `adminNotificationRecordPort` (`degrades-without`).
+- `permissions`:
+
+  | Code | Label (en) | `requires` |
+  | --- | --- | --- |
+  | `product_reviews:read` | View product reviews | — |
+  | `product_reviews:moderate` | Moderate product reviews | `['product_reviews:read']` |
+  | `product_reviews:import` | Import product reviews | `['product_reviews:read']` |
+
+- `actions` (Principle XVI):
+
+  | id | targetRoute | requiredPermission | icon | keywords (en) |
+  | --- | --- | --- | --- | --- |
+  | `open-product-reviews` | `/product-reviews` | `product_reviews:read` | `Star` | `reviews`, `ratings`, `moderation` |
+  | `open-reported-product-reviews` | `/product-reviews/reported` | `product_reviews:read` | `Flag` | `reported`, `abuse`, `reviews` |
+
+  `labelKey` / `descriptionKey` / `keywordsKey` under `actions.openProductReviews.*` and
+  `actions.openReportedProductReviews.*`. `Star` and `Flag` join `KnownIconNameSchema`
+  (`packages/contracts/src/admin-actions.ts`) and `admin/src/lib/admin-actions/icon-map.ts` in the
+  same PR if absent.
+- `errorCodes`: contracts/storefront-api.md §3, each added with its first raise site.
+- `erasureActions: ['product_review.erase_personal_data']`.
+- `merge`: contracts/ports-and-events.md §6.
+- `settings`: data-model.md §6.
+
+## 2. Admin contributions (`packages/modules/product_reviews/src/admin/index.ts`)
+
+- Routes: `/product-reviews` (index), `/product-reviews/reported`.
+- Sidebar: section *Catalog*, entry *Reviews* (`nav.productReviews.label`, `requiredPermission:
+  'product_reviews:read'`), sub-entry *Reported* (`nav.reportedProductReviews.label`).
+- Record tabs (`specs/197-universal-record-tabs/` contract RT7–RT15):
+  - `product.editor.tabs` → tab id `product_reviews.reviews`, label `tabs.reviews.label`, weight 500
+    (after content tabs, before history), body `ProductReviewsTab` (per-channel summary table +
+    the review list filtered by `productId`, status *All*).
+  - `customer.detail.tabs` → tab id `product_reviews.reviews`, body `CustomerReviewsTab` (list
+    filtered by `customerAccountId`).
+  - Neither joins a save session; every action is immediate and says so (admin-surfaces "Zone-panel
+    editors" item 4).
+- Screen composition (Principle IX): `admin-kit` list page, filters bar, `DataTable` with row
+  selection and bulk actions, a side drawer for the detail, `ConfirmDialog` for delete,
+  `defineEnumLabels` maps in `src/admin/lib/labels.ts` (`reviewStatusLabels`,
+  `rejectionReasonLabels`, `reportReasonLabels`, `reviewSourceLabels`), a read-only star display
+  built from `lucide-react`'s `Star` (a new tiny `RatingStars` component inside the module unless
+  `admin-kit` already has one — checked in T-setup; the storefront has its own).
+- Write controls render only when `hasPermission('product_reviews:moderate')`.
+
+## 3. Bundles (`i18n/en.json`, `i18n/pl.json`, flat)
+
+Key families: `adminRoles.permission.product_reviews:{read,moderate,import}`,
+`actions.openProductReviews.{label,description,keywords}`,
+`actions.openReportedProductReviews.{label,description,keywords}`, `nav.*`, `tabs.reviews.label`,
+`settingLabels.<code>.{name,description}` for every setting, `status.*`, `rejectionReason.*`,
+`reportReason.*`, `source.*`, `list.*`, `detail.*`, `bulk.*`, `reply.*`, `confirmDelete.*`,
+`notifications.pending.{title,body}`, `errors.<CODE>` for every declared code. Text budget:
+`check:text-budget`.
+
+## 4. Admin notification (FR-025)
+
+`adminNotificationRecordPort.record({ audience: 'all_admins', kind: 'product_review.pending',
+subjectType: 'product_review', subjectId, title: 'New product review awaiting moderation', body:
+'<product name> — <channel name>', linkPath: '/product-reviews', titleMessage: { scope:
+'product_reviews', key: 'notifications.pending.title' }, bodyMessage: { scope: 'product_reviews', key:
+'notifications.pending.body', params: { product, channel } } })` — after commit, only when
+`notify_pending` is on and `effectiveState.isPresent('admin_notifications')`; never the review text.
+
+## 5. Import centre
+
+`import_export` lists `product-reviews` (label from `import_export`'s own bundle,
+`entities.product-reviews.label`, both languages) when `product_reviews` and `catalog` are present;
+import offered only to `product_reviews:import` holders.

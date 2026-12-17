@@ -146,9 +146,9 @@ action buttons and gets 403 from the write routes.
 5. **Given** a selection of pending reviews, **When** the operator bulk-approves them, **Then** each
    is approved in its own audited write and a failure on one leaves the others approved and is
    reported by review.
-6. **Given** an operator approved a review by mistake, **When** they undo the operation from the
-   audit trail, **Then** the review's previous status is restored (status changes are reversible;
-   deletion is not).
+6. **Given** an operator approved a review by mistake, **When** they reject it (or a rejected one,
+   approve it), **Then** the status changes back and both decisions stay in the audit trail; there
+   is no separate undo (research R-11).
 7. **Given** a review is submitted while moderation is manual, **When** the module's admin
    notification setting is on, **Then** operators get one bell notification naming the product,
    never the review text.
@@ -441,8 +441,9 @@ see the feature.
   per review, editable and removable), dismiss reports and delete a review.
 - **FR-022**: Bulk approve and bulk reject (≤ 200 reviews) MUST apply one audited write per review
   and report per-review failures.
-- **FR-023**: Approve and reject MUST be undoable (restores the previous status); deletion and reply
-  removal MUST NOT offer undo.
+- **FR-023**: Every moderation decision MUST be correctable by the opposite decision (reject an
+  approved review, approve a rejected one), itself audited; deletion is final and asks for
+  confirmation. No platform undo is offered (research R-11).
 - **FR-024**: Every write — submit, edit, delete, approve, reject, reply, dismiss, report, import,
   erase, request scheduling and sending, opt-out — MUST be one Command with one audit entry whose
   state names fields, codes, counts and ids only, never a title, text, display name, reply, note,
