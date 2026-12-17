@@ -21,6 +21,7 @@ import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { Webhook } from '../entities/webhook.entity.js';
 import { WebhookService } from './webhook-service.js';
+import { createDeliveryProcessor } from './webhook-delivery-worker.js';
 
 const ADMIN_USER = randomUUID();
 const ORGANIZATION = randomUUID();
@@ -345,5 +346,83 @@ describe('a webhook subscription write is a Command (#2474)', () => {
 
     expect(h.lookups).toEqual([]);
     expect(h.transactions.opened).toBe(0);
+  });
+});
+
+describe('a webhook entry records the target URL without its query string or fragment (#2564)', () => {
+  const WITH_QUERY = 'https://public.example:8443/in/orders?token=S2564-QUERY&mode=x#S2564-FRAGMENT';
+  const RECORDED = 'https://public.example:8443/in/orders';
+
+  it('a create whose URL carries a query and a fragment records scheme, host, port and path only', async () => {
+    const h = harness();
+
+    const webhook = await asAdmin(() =>
+      h.service.create({ name: 'Partner', url: WITH_QUERY, eventTypes: [EVENT] }),
+    );
+
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({ action: 'webhook.create', stateAfter: { url: RECORDED } });
+    expect(JSON.stringify(h.entries)).not.toContain('S2564-QUERY');
+    expect(JSON.stringify(h.entries)).not.toContain('S2564-FRAGMENT');
+    // The subscription itself keeps the full URL.
+    expect(webhook.url).toBe(WITH_QUERY);
+    expect(h.rows[0]?.['url']).toBe(WITH_QUERY);
+  });
+
+  it('a create whose URL carries only a fragment records it without the fragment', async () => {
+    const h = harness();
+
+    await asAdmin(() =>
+      h.service.create({ name: 'Partner', url: 'https://public.example/in#S2564-FRAGMENT', eventTypes: [EVENT] }),
+    );
+
+    expect(h.entries[0]?.stateAfter).toMatchObject({ url: 'https://public.example/in' });
+  });
+
+  it('a create whose URL carries no query string records it unchanged', async () => {
+    const h = harness();
+
+    await asAdmin(() =>
+      h.service.create({ name: 'Partner', url: 'https://public.example:8443/in/orders', eventTypes: [EVENT] }),
+    );
+
+    expect(h.entries[0]?.stateAfter).toMatchObject({ url: 'https://public.example:8443/in/orders' });
+  });
+
+  it('a change to a URL with a query string records no part of the query and stores the full URL', async () => {
+    const existing = storedWebhook('Old');
+    const h = harness([existing]);
+
+    await asAdmin(() => h.service.update(existing['id'] as string, { url: WITH_QUERY }));
+
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({ action: 'webhook.update' });
+    expect(JSON.stringify(h.entries)).not.toContain('S2564-QUERY');
+    expect(JSON.stringify(h.entries)).not.toContain('S2564-FRAGMENT');
+    // `webhook.update` names the name, the status and the bound organization; it records no URL.
+    expect(Object.keys(h.entries[0]!.stateAfter ?? {}).sort()).toEqual(['name', 'organizationId', 'status']);
+    expect(existing['url']).toBe(WITH_QUERY);
+  });
+
+  it('delivery still finds and posts to the full URL, query string included', async () => {
+    const h = harness();
+    await asAdmin(() => h.service.create({ name: 'Partner', url: WITH_QUERY, eventTypes: [EVENT] }));
+
+    const receivers = await h.service.findActiveByEventType(EVENT, null);
+    expect(receivers.map((r) => r.url)).toEqual([WITH_QUERY]);
+
+    const posted: string[] = [];
+    const fakeFetch: typeof fetch = async (input) => {
+      posted.push(String(input));
+      return new Response('', { status: 200 });
+    };
+    const processor = createDeliveryProcessor({ fetchFn: fakeFetch });
+    const receiver = receivers[0]!;
+    await processor({
+      data: { ...receiver, eventId: 'evt_2564', eventType: EVENT, payload: {} },
+      attemptsMade: 0,
+    } as never);
+
+    expect(posted).toEqual([WITH_QUERY]);
   });
 });

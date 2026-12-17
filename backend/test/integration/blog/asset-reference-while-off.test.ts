@@ -16,6 +16,7 @@ import { AssetsLibraryService } from '../../../../packages/modules/assets_librar
 import { AssetVisibility } from '../../../../packages/modules/assets_library/src/backend/services/asset-visibility.js';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { LanguageReferenceRegistry } from '../../../../packages/modules/languages/src/backend/services/language-reference-registry.js';
+import { assetsLibraryTransactionBoundCommandBus } from '../../helpers/assets-library-command-bus.js';
 
 /**
  * D-68 — an asset a **switched-off** `blog` still references cannot be deleted.
@@ -104,6 +105,8 @@ describe('an asset a deactivated blog still references cannot be deleted (D-68)'
         tenantContext: () => ({ actor: { kind: 'system' } }),
       }),
       loadUploadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
+      // Issue #2474 — the library's writes are Commands; this suite calls it with no request around it.
+      commandBus: assetsLibraryTransactionBoundCommandBus(() => h.em()),
     });
   }
 

@@ -112,6 +112,9 @@ export const ORGANIZATION_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'customFieldChoices',
   'source',
   'participantCounts',
+  // Issue #2071 — module ids whose `participantCounts` were narrowed to what
+  // the starting administrator sees; written only when there is one.
+  'participantCountsNarrowed',
   'roleMapSize',
   'taxIdTaken',
   'state',
