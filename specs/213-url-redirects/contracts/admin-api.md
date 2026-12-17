@@ -11,7 +11,7 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 | --- | --- | --- | --- |
 | `GET /rules` | `url_redirects:read` | — | filters: `channelId` (uuid \| `all`), `languageCode`, `matchType`, `origin` (incl. `product`, `blog` for the read-only former keys), `statusCode`, `enabled`, `health`, `q` (source/target substring), `targetEntityType` + `targetEntityId`; sort `source`, `hits`, `lastHitAt`, `createdAt`; cursor pagination, 50 per page (max 200) |
 | `GET /rules/:id` | `url_redirects:read` | — | includes `health`, `resolvedTarget` per language (from the last compile) |
-| `POST /rules` | `url_redirects:write` | `url_redirect.create` | body `urlRedirectRuleInputSchema`; optional `confirmShadowing: true`, `flattenChains: true`, `notFoundEntryId` |
+| `POST /rules` | `url_redirects:write` | `url_redirect.create` | body `urlRedirectRuleInputSchema`; optional `confirmShadowing: true`, `flattenChains: true`, `notFoundEntryId`; `statusCode` omitted ⇒ `301` (FR-004) |
 | `PATCH /rules/:id` | `url_redirects:write` | `url_redirect.update` | `expectedVersion` required; same options |
 | `DELETE /rules/:id` | `url_redirects:write` | `url_redirect.delete` | reversible |
 | `POST /rules/bulk` | `url_redirects:write` | `url_redirect.bulk_update` | `{ ids: uuid[≤1000], action: 'enable' \| 'disable' \| 'delete' }` |
@@ -40,7 +40,8 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 ```
 
 Response row (`urlRedirectRuleSchema`): the input fields plus `id`, `sourceDisplay`, `origin`,
-`publication` (`public` \| `resolve` — whether the storefront's public map carries the target or only the source, research R-20),
+`tier` (`public` \| `lazy` \| `none` — whether the last compile put the rule in the storefront's
+public map, in the backend-only lazy set answered on a would-be 404, or in neither; research R-20),
 `importId`, `hitCount`, `lastHitAt`, `version`, `createdAt`, `updatedAt`, `health`, and for entity
 targets `targetLabel` — the entity's name from its owner's admin read **only when the caller may see
 it** (product visibility rules; otherwise absent, the address is shown instead).
@@ -67,14 +68,13 @@ Promotion is `POST /rules` with `notFoundEntryId` (research R-10).
 
 | Method & path | Permission | Command |
 | --- | --- | --- |
-| `POST /test-runs` | `url_redirects:read` for `mode: 'simulate'`; `url_redirects:write` for `mode: 'live'` | `url_redirect.test_run.create` — body `{ mode, channelId?, baseUrl?, rows: [{ url, expected? }] (≤ 10 000) }` or a CSV text; simulate answers the results inline, live answers `202` with the run id |
-| `GET /test-runs`, `GET /test-runs/:id`, `GET /test-runs/:id/results.csv` | `url_redirects:read` | — |
+| `POST /test-runs/simulate` | `url_redirects:read` | — **not a Command**: a read that persists nothing (research R-9). Body `{ channelId, rows: [{ url, expected? }] (≤ 10 000) }` or a CSV text; answers the per-row results inline, each with `tier` (`public` \| `lazy` \| `none`) |
+| `POST /test-runs/live` | `url_redirects:write` | `url_redirect.test_run.create` — body `{ channelId, baseUrl, rows }`; answers `202` with the run id |
+| `GET /test-runs`, `GET /test-runs/:id`, `GET /test-runs/:id/results.csv` | `url_redirects:read` | — live runs only; every cell of `results.csv` through `csvCell` (remote `final_url` and hop URLs included) |
 | `POST /test-runs/:id/cancel` | `url_redirects:write` | `url_redirect.test_run.cancel` |
 | `GET /channels` | `url_redirects:read` | — per channel: revision, compiled at, counts, warnings, limits used |
 
-Because the live route needs `url_redirects:write` while simulate needs `:read`, the route is split
-in the implementation (`/test-runs/simulate`, `/test-runs/live`) so each `requireAdmin` is a literal
-the permission inventory reads.
+The two routes are separate so each `requireAdmin` is a literal the permission inventory reads.
 
 ## 5. Error codes (manifest `errorCodes`, sentences in `i18n/{en,pl}.json` `errors.*`)
 
@@ -101,7 +101,14 @@ the permission inventory reads.
 
 Warnings (in `validate` and dry runs, never refusals): `OVERRIDES_ENTITY_REDIRECT`,
 `SHADOWED_BY_LIVE_PAGE` (if_not_found, inactive while the page lives), `TARGET_UNAVAILABLE`,
-`PATTERN_TARGET_MAY_CHAIN`.
+`PATTERN_TARGET_MAY_CHAIN`, `LAZY_RULE_OVER_LIVE_PAGE` (the target is not public, so the rule is
+consulted only on a would-be 404 and cannot hide the live page, research R-20 §6), `TARGET_MOVED`
+(a path target equal to an automatic rule's source: served in one hop, better pointed at the entity,
+research R-12 step 6).
+
+**Restricted administrators**: `targetLabel` is present only when the caller may see the entity;
+an entity picker lists only entities the caller may see; `GET /rules` shows a hidden entity target
+as its address only. Import and export: `contracts/csv-format.md`.
 
 ## 6. Permissions and palette (manifest)
 

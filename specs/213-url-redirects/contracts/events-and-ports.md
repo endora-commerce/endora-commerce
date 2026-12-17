@@ -1,24 +1,27 @@
 # Contract: events, ports, the address-source registry and manifest edges
 
-## 1. Events (Zod schemas in `packages/contracts`)
+## 1. Events (Zod schemas in `packages/contracts/src/url-redirects.ts`)
 
-| Event | Schema file | Emitted by | Payload | Consumers |
-| --- | --- | --- | --- | --- |
-| `storefront_address.moved.v1` | `storefront-address.ts` | `catalog` (category slug change), `cms` (page address change, page and descendants); later landing pages (#2668) — from inside the owner's Command | `{ entityType: string, entityId: uuid, moves: [{ salesChannelId: uuid, languageCode: string, formerPath: string, currentPath: string }] (1..500) }` — logical paths, no prefix | `url_redirects` (automatic rules, R-8) |
-| `url_redirects.rules.changed.v1` | `url-redirects.ts` | every rule Command, after commit | `{ salesChannelIds: uuid[] \| null }` (`null` = an all-channels rule changed) | `url_redirects` compile trigger; `seo` (`markAllStale`) |
-| `url_redirects.map.compiled.v1` | `url-redirects.ts` | compile worker, only when the revision changed | `{ salesChannelId: uuid, revision: number }` | `seo` (`markAllStale`) |
+| Event | Emitted by | Payload | Consumers |
+| --- | --- | --- | --- |
+| `url_redirects.rules.changed.v1` | every rule Command, after commit | `{ salesChannelIds: uuid[] \| null }` (`null` = an all-channels rule changed) | `url_redirects` compile trigger; `seo` (`markAllStale`) |
+| `url_redirects.map.compiled.v1` | compile worker, when either tier changed | `{ salesChannelId: uuid }` — **no revision**: the public revision is not bumped by a lazy-only change (storefront-map.md §2), and the event must not say which tier moved | `seo` (`markAllStale`) |
 
-None of the three is offered to webhooks in this feature (`webhook-offered-events.test.ts` lists
-them as internal).
+Neither is offered to webhooks in this feature (`webhook-offered-events.test.ts` lists them as
+internal).
 
-Emitter detail:
-- `catalog`: `category.commands.ts`' update Command computes `/c/<old slug>` → `/c/<new slug>` for
-  every channel that carries the category (membership accessor) and every language of each channel;
-  the category Command port's update uses the same factory, so both paths emit.
-- `cms`: the `cms_page.update` Command (`cms-page-service.ts`) and the parent-change path compute the
-  page's public paths per channel and language before and after (`page-paths.ts`), for the page and
-  every descendant whose path includes it; a change in `translations[lang].slug`, `slug`,
-  `parentPageId` or `parentPathInUrl` triggers it. Chunked at 500 moves per event.
+**No address-move event.** The first draft had owners emit `storefront_address.moved.v1` from inside
+their Commands. The in-process `EventBus` is not durable (`packages/platform/src/events/bus.ts`), so
+a crash between commit and dispatch would lose a move for good. Address moves are now **observed** by
+`url_redirects` itself (research R-8):
+
+- a periodic reconcile compares each tracked entity's current addresses, read through the
+  address-source registry, with the last addresses it recorded;
+- the owners' existing change events — the `changeEvents` each source names — only make that
+  reconcile happen sooner for the entities they name.
+
+The owners emit nothing new, and a new entity type gets automatic redirects by registering a source
+(FR-026).
 
 ## 2. Ports published by `url_redirects` (`ctx.di.providePort`, gated on presence)
 
@@ -28,8 +31,14 @@ All three are declared in `packages/contracts/src/url-redirects.ts` with the `Co
 
 ```ts
 interface UrlRedirectMapPort {
-  /** The channel's compiled map as the storefront receives it, or an empty map. Never compiles synchronously more than once per revision. */
+  /** The channel's public map, as the storefront receives it, or an empty map. */
   compiledFor(salesChannelId: string): Promise<CompiledRedirectMap>;
+  /**
+   * For the backend sitemap only (research R-11): whether a (language, logical path, raw path)
+   * would be redirected by **any** rule in force on the channel — public or lazy — for some visitor.
+   * Answers booleans; never a rule, a target or a tier.
+   */
+  redirectSources(salesChannelId: string, items: readonly SitemapCandidate[]): Promise<boolean[]>;
 }
 ```
 Module off: the gate answers `MODULE_DISABLED`; `seo` resolves it per use only after
@@ -39,7 +48,8 @@ Module off: the gate answers `MODULE_DISABLED`; `seo` resolves it per use only a
 
 ```ts
 interface UrlRedirectRuleReadPort {
-  exportRows(filter: UrlRedirectExportFilter, cursor: string | null, limit: number): Promise<{ rows: UrlRedirectCsvRow[]; next: string | null }>;
+  /** Rows the **caller** may see (research R-16): a rule whose entity target is hidden from the caller is omitted and counted. */
+  exportRows(filter: UrlRedirectExportFilter, cursor: string | null, limit: number): Promise<{ rows: UrlRedirectCsvRow[]; omittedNotVisible: number; next: string | null }>;
 }
 ```
 
@@ -47,7 +57,7 @@ interface UrlRedirectRuleReadPort {
 
 ```ts
 interface UrlRedirectRuleCommandPort {
-  /** One `url_redirect.import` Command (dryRun: none). Refusals per row are in the report, not thrown. */
+  /** One `url_redirect.import` Command (dryRun: none). Refusals per row are in the report, not thrown. Business keys resolve within the caller's visibility. */
   importRules(rows: readonly UrlRedirectCsvRow[], options: AggregateCommandOptions & { dryRun: boolean; flattenChains: boolean; fileName: string }): Promise<UrlRedirectImportReport>;
 }
 ```
@@ -57,16 +67,18 @@ module off ⇒ `MODULE_DISABLED` (the centre withdraws the entity first, so the 
 
 ## 3. Registry owned by `url_redirects`: `urlAddressSourceRegistry`
 
-Interface `UrlAddressSource` in `packages/contracts/src/url-redirects.ts` (research R-19, with
-`compileAddresses` answering `public` addresses or `restricted`, and `visibleAddress` evaluated in
-the visitor's request context for the resolve endpoint, research R-20). The
-registry enumerates only sources whose contributing module is effectively present. Contributions:
+Interface `UrlAddressSource` in `packages/contracts/src/url-redirects.ts` (research R-19). The
+registry enumerates only sources whose contributing module is effectively present, and records the
+contributing module id on each entry; an absent source's entity type is **unknown**, never
+**missing** (research R-8: nothing is purged or re-baselined while its owner is off).
+Contributions:
 
-| Contributor | Entity types | Built over |
-| --- | --- | --- |
-| `catalog` | `product`, `category` | `ProductUrlKeyReadService.effectiveKeys`, product availability (anonymous audience ⇒ `public`, other audiences ⇒ `restricted`, window, status, membership; `visibleAddress` through the product page's own reachability check, `UrlKeyResolutionService`'s `assertReachable`), category membership and slug; former keys from `product_url_redirects` |
-| `cms` | `cms_page` | `page-paths.ts` public paths, published + member of channel; slug lookup |
-| `blog` | `blog_post`, `blog_category` | blog key service, presence of the channel's blog routing; former keys from `blog_url_redirects` |
+| Contributor | Entity types | `tracksMoves` | Built over |
+| --- | --- | --- | --- |
+| `catalog` | `product` | no — former keys are its own (R-3) | `ProductUrlKeyReadService.effectiveKeys`, product availability (anonymous audience ⇒ `public`, other audiences ⇒ `restricted`, window, status, membership; `visibleAddress` through the product page's own reachability check, `UrlKeyResolutionService`'s `assertReachable`); former keys from `product_url_redirects`; `resolveKeys` by SKU within the admin caller's product visibility |
+| `catalog` | `category` | yes | category membership and slug, one function `categoryStorefrontPaths` (spec 214 changes it in one place) |
+| `cms` | `cms_page` | yes; `addressesOf(ids, { includeDependents: true })` adds every descendant whose path includes a named page | `page-paths.ts` public paths, published + member of channel; slug lookup |
+| `blog` | `blog_post`, `blog_category` | no — former keys are its own | blog key service, presence of the channel's blog routing; former keys from `blog_url_redirects` |
 
 Each is pushed from a **contribution-only** boot hook (no presence probe;
 `specs/conventions/module-activation.md` boot-hook rule) and declared in the contributor's manifest
@@ -80,6 +92,8 @@ as `nonBindingDependencies: [{ moduleId: 'url_redirects', name: 'urlAddressSourc
   boot, and cannot be switched off, so the edge binds nothing an operator could flip (the
   `analytics` manifest precedent). `settingsReadPort` is the host's contribution
   (`packages/platform/src/composition/compose-app.ts`), not a module port, so it adds no edge.
+  **No** dependency on `catalog`, `cms` or `blog`: that is why automatic redirects are observed
+  through the registry rather than through command hooks, which would require one (research R-8).
 - The deployment's reserved storefront segments are read from the setting
   `cms.reserved_slug_segments` through that same `settingsReadPort` (the `seo` →
   `sales_channels.storefront_url` precedent). With `cms` off or uninstalled the value reads as its
@@ -98,6 +112,3 @@ as `nonBindingDependencies: [{ moduleId: 'url_redirects', name: 'urlAddressSourc
 | `seo` | `urlRedirectMapPort` | `degrades-without` | "Sitemaps list every address as before; nothing redirects while URL redirects is off." |
 | `import_export` | `urlRedirectRuleReadPort`, `urlRedirectRuleCommandPort` | `degrades-without` | "The import/export centre stops offering the URL redirects entity; every other entity is unaffected." |
 | `catalog`, `cms`, `blog` | `urlAddressSourceRegistry` | `contributes-to` | (none — a push) |
-
-`catalog` and `cms` emit `storefront_address.moved.v1` without any edge (an event is not a
-dependency).

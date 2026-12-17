@@ -8,7 +8,7 @@ Constraints and partial indexes are raw SQL in the migration, as `catalog` does 
 `product_url_redirects`. No column is added to another module's table.
 
 Migration plan (by ownership and dependency, not by number):
-1. `url_redirects_init` — the five tables below. Depends on nothing but `core` (the `sales_channels`
+1. `url_redirects_init` — the seven tables of §1–§5a. Depends on nothing but `core` (the `sales_channels`
    kernel table is referenced by id only, no foreign key, as `product_url_redirects` does).
 2. No data migration: product and blog former keys are not moved (research R-3).
 
@@ -39,18 +39,30 @@ Migration plan (by ownership and dependency, not by number):
 | `note` | varchar(500) | yes | |
 | `hit_count` | bigint | no | default 0; telemetry (research R-15) |
 | `last_hit_at` | timestamptz | yes | telemetry |
-| `version` | integer | no | optimistic concurrency, `expectedVersion` on update; undo conflict check |
+| `natural_key_hash` | char(64) | no | sha256 (hex) of the canonical natural key — see Constraints |
+| `version` | integer | no | optimistic concurrency, `expectedVersion` on update; undo conflict check. **Not** bumped by the hit counters |
 | `created_at`, `updated_at` | timestamptz | no | |
 
 **Constraints**:
-- Natural key unique: `(coalesce(sales_channel_id, '00000000-0000-0000-0000-000000000000'),
-  coalesce(language_code, ''), match_type, source_path, source_query_key)`.
+- Natural key unique **on its hash**: `unique (natural_key_hash)`, where the service computes
+  `sha256(coalesce(sales_channel_id::text, '*') ‖ '\0' ‖ coalesce(language_code, '') ‖ '\0' ‖
+  match_type ‖ '\0' ‖ source_path ‖ '\0' ‖ source_query_key)` and a `check` recomputes it in SQL
+  (`encode(sha256(convert_to(…, 'UTF8')), 'hex')`), so a row whose hash disagrees with its columns
+  cannot be written. A composite unique over the raw columns would exceed PostgreSQL's btree tuple
+  limit (≈ 2 700 bytes) for a 2 048-character source with a 512-character query key.
 - `check`: `status_code = 410` ⇔ `target_kind = 'none'`; exactly the target column of
   `target_kind` is non-null; `keep_remainder` only with `match_type = 'prefix'`;
   `source_query` non-null ⇔ `query_handling = 'match'` ⇔ `match_type = 'exact'`;
   `origin = 'automatic'` ⇒ `target_kind = 'entity'` and `language_code is not null`.
 - Indexes: `(sales_channel_id)`, `(target_entity_type, target_entity_id)` (deletion, entity
   change → recompile), `(import_id)`, `(origin)`, `(last_hit_at)`.
+
+**Hit counters are telemetry, written outside the entity** (research R-15): the maintenance worker
+runs one raw statement per batch —
+`update url_redirect_rules set hit_count = hit_count + $n, last_hit_at = greatest(last_hit_at, $t)
+where id = $id` — through the connection, never through the entity manager, so `version` and
+`updated_at` do not move and an operator's edit or an import undo never meets a spurious version
+conflict.
 
 **Validation (service, before the Command writes; errors in `contracts/admin-api.md` §5)**:
 source rules FR-013 and research R-4 (incl. the regex-looking refusal, Ruling OQ-2); target rules FR-019/FR-020 and research R-6; the graph check
@@ -59,9 +71,13 @@ one of the channel's languages (for an all-channels rule: of any channel's); the
 (registry `missing`).
 
 **State**: `enabled` true/false only. Derived (not stored) health, computed at compile and read from
-`url_redirect_channel_states.warnings`: `in_force`, `in_force_resolve` (published source-only, research R-20), `shadowed_by_live_page` (if_not_found over a live
-address), `shadows_live_page` (always over a live address), `target_unavailable`, `target_missing`,
-`language_not_served`, `channel_inactive`, `dropped_loop`, `unsafe_target`.
+`url_redirect_channel_states.warnings`: `in_force` (public map), `in_force_lazy` (lazy set —
+answered only on a would-be 404 to a visitor who may see the target, research R-20),
+`shadowed_by_live_page` (if_not_found over a live address), `shadows_live_page` (always over a live
+address), `lazy_only_when_not_found` (an `always` rule in the lazy set over a live address: it cannot
+hide the page), `target_moved` (a path target equal to an automatic rule's source; served in one hop,
+research R-12 step 6), `target_unavailable`, `target_missing`, `language_not_served`,
+`channel_inactive`, `dropped_loop`, `unsafe_target`.
 
 ## 2. `url_redirect_channel_states` — `UrlRedirectChannelState`
 
@@ -70,9 +86,11 @@ One row per sales channel that has ever compiled; the Redis map is the serving c
 | Column | Type | Notes |
 | --- | --- | --- |
 | `sales_channel_id` | uuid PK | |
-| `revision` | bigint | increases on every compile whose output differs |
+| `revision` | bigint | the public map's revision: increases only when `public_hash` changes |
+| `public_hash` | char(64) | sha256 of the canonical public payload |
+| `lazy_hash` | char(64) | sha256 of the lazy set (decides whether the lazy copy in Redis is rewritten; never served) |
 | `compiled_at` | timestamptz | |
-| `rule_count` | integer | rules in force |
+| `rule_count` | integer | rules in force (public + lazy; admin only) |
 | `exact_count`, `pattern_count`, `prefix_count` | integer | |
 | `byte_size` | integer | serialised map size |
 | `warnings` | jsonb | `[{ ruleId, code }]`, at most 1 000, then a truncated count |
@@ -113,15 +131,17 @@ markers — no personal data column exists.
 
 ## 5. `url_redirect_test_runs` / `url_redirect_test_results`
 
+**Live runs only.** A simulate run is a read: it answers inline, persists nothing and runs no
+Command (research R-9); its CSV is built in the admin from the inline result through `csvCell`.
+
 `url_redirect_test_runs`:
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | uuid PK | |
-| `mode` | varchar(8) | `simulate` \| `live` |
-| `sales_channel_id` | uuid null | simulate: the channel whose map is used |
-| `base_url` | varchar(512) null | live: the channel's own storefront origin or an allow-listed origin |
-| `base_kind` | varchar(12) null | live: `own_origin` \| `allow_listed` (which guard applies) |
+| `sales_channel_id` | uuid | the channel whose own origin decides `base_kind` |
+| `base_url` | varchar(512) | the channel's own storefront origin or an allow-listed origin |
+| `base_kind` | varchar(12) | `own_origin` \| `allow_listed` (which guard applies) |
 | `status` | varchar(12) | `queued` → `running` → `completed` \| `failed` \| `cancelled` |
 | `total`, `passed`, `failed`, `errored` | integer | |
 | `created_by_admin_user_id` | uuid | to list "my runs"; also in the audit entry |
@@ -129,15 +149,40 @@ markers — no personal data column exists.
 
 `url_redirect_test_results`: `(run_id, row_number)` PK, `input_url`, `expected_url` null,
 `first_status` smallint null, `hops` smallint, `final_url` varchar(2048) null, `final_status` null,
-`outcome` (`pass` \| `fail` \| `loop` \| `too_many_hops` \| `left_allowed_hosts` \| `error`),
-`error_code` null, `matched_rule_id` uuid null (simulate), `chain` jsonb (each hop: url, status).
-Deleted with the run.
+`outcome` (`pass` \| `fail` \| `loop` \| `too_many_hops` \| `left_allowed_hosts` \|
+`restricted_not_checked` \| `error`), `error_code` null, `chain` jsonb (each hop: url, status).
+Deleted with the run. `final_url` and every hop URL are remote values: the results CSV writes them
+through `csvCell` (`packages/contracts/src/csv-cell.ts`).
+
+## 5a. `url_redirect_known_addresses` — `UrlRedirectKnownAddress`
+
+The last storefront address `url_redirects` observed for each tracked entity (research R-8), so a
+move is detected by comparison and survives a lost event. Only entity types whose source declares
+`tracksMoves` (category, cms_page; later landing pages) have rows.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `entity_type` | varchar(32) | |
+| `entity_id` | uuid | |
+| `sales_channel_id` | uuid | |
+| `language_code` | varchar(16) | |
+| `logical_path` | varchar(2048) | without language prefix |
+| `path_hash` | char(64) | sha256 of `logical_path` (index-sized) |
+| `observed_at` | timestamptz | |
+
+PK `(entity_type, entity_id, sales_channel_id, language_code)`; index `(sales_channel_id,
+language_code, path_hash)`. Not audited (a derived observation, like the compiled map); the
+automatic rules it leads to are Commands. Rows of an entity type whose source is absent are left
+untouched; rows of an entity the source reports `missing` are deleted with its automatic rules.
 
 ## 6. Redis keys (derived, not authoritative)
 
 | Key | Content | Writer |
 | --- | --- | --- |
-| `url_redirects:map:<channelId>` | `{ revision, json }` compiled map (`contracts/storefront-map.md`) | compile worker |
+| `url_redirects:map:<channelId>` | `{ revision, json }` public map (`contracts/storefront-map.md` §2) | compile worker |
+| `url_redirects:lazy:<channelId>` | `{ hash, json }` lazy set — **never served** by any route | compile worker |
+| `url_redirects:rl:resolve:<key>` | token bucket of the resolve limiter (key = trusted client IP or session hash) | resolve route |
+| `url_redirects:nf-quota:<channelId>:<window>` | hash: `trusted`, `direct`, `ip:<addr>` → new paths accepted | telemetry route |
 | `url_redirects:nf:<channelId>` | sorted set path → hits since last flush | telemetry route |
 | `url_redirects:nf-seen:<channelId>` | hash path → first/last seen | telemetry route |
 | `url_redirects:hits` | hash ruleId → hits, `ruleId:last` → timestamp | telemetry route |
@@ -153,3 +198,4 @@ Losing Redis loses at most five minutes of telemetry and forces a recompile on t
   registry; no FK into another module's table (Principle I).
 - Rule → import: `import_id`, set null when the import is purged.
 - Not-found path → rule: `resolved_rule_id`, set null if the rule is deleted.
+- Known address → entity: `(entity_type, entity_id)` through the registry; no FK.

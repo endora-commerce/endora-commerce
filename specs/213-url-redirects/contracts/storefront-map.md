@@ -1,68 +1,102 @@
-# Contract: the storefront map, the matcher, telemetry and the middleware step
+# Contract: the storefront map, the matcher, telemetry, the middleware step and lazy resolution
+
+Two tiers (ruling of 2026-12-17 on B1, which replaces the "source-only resolve entries" part of
+OQ-6; research R-20):
+
+- the **public map** holds only rules whose outcome an anonymous visitor may see, with source and
+  target. No other rule appears in it in any form — no source, no rule id, no marker;
+- every other rule is in the **lazy set**, which never leaves the backend. It is consulted only
+  when a request has missed the public map and a storefront route is about to answer 404 (§7).
 
 ## 1. `GET /api/v1/storefront/url-redirects/map`
 
-- Public storefront route registered with `config: { salesChannelAccess: 'open' }` (as
-  `seo`'s `robots-policy` route is), because the middleware reads it for anonymous visitors of a
-  store closed to them. Channel = the request's resolved sales channel (`x-sales-channel`, else
-  the default channel, as every storefront call). An unresolved or inactive channel answers an empty
-  map (`rules: []`) — fail closed (Principle XII).
-- A channel closed to anonymous visitors **is answered** (Ruling OQ-6, research R-20): its map has
-  `anonymousAccess: false`, every entry is a resolve entry (no target, no status), and
-  `allowedHosts` is `[]`.
+- Public storefront route registered with `config: { salesChannelAccess: 'open' }` (as `seo`'s
+  `robots-policy` route is), because the middleware reads it before any session exists. Channel =
+  the request's resolved sales channel (`x-sales-channel`, else the default channel, as every
+  storefront call). An unresolved or inactive channel answers the empty map — fail closed
+  (Principle XII).
+- **A channel closed to anonymous visitors answers the empty map** — the same bytes, apart from
+  `channelId`, as a channel with no rules. Chosen over "the endpoint answers nothing" (a 404 or a
+  refusal) because:
+  1. the storefront drops its map only on `503 MODULE_DISABLED` (below); a refusal would be one
+     more status it has to classify, and misclassifying it would either keep a stale map or drop a
+     good one;
+  2. an empty map is indistinguishable from "no rules", so the response does not even reveal that
+     the closed channel has rules, and its revision never moves (the revision follows the public
+     payload's hash, §2);
+  3. the existing closed-store gate in the middleware already sends anonymous visitors to sign-in;
+     nothing in the map is needed for that.
 - `200 { data: CompiledRedirectMap }` with `ETag: "<channelId>.<revision>"`,
   `Cache-Control: no-cache`, `Vary: x-sales-channel`; `If-None-Match` equal → `304`.
-- Module off → `503 MODULE_DISABLED` (gated route). The storefront treats anything but 200/304 as
-  "no map" and drops its cached map (research R-7) — except a transport failure (timeout, refused
-  connection), which keeps the last known map, as `createChannelCache` keeps the last robots policy.
+- Module off → `503` with code `MODULE_DISABLED` (gated route).
+- **Storefront reader** (`storefront/lib/redirects/redirect-map.ts`, research R-7):
+  - `200` → replace; `304` → keep;
+  - `503` whose body code is `MODULE_DISABLED` → **drop** the channel's map (off means absent);
+  - anything else — a transport failure, a timeout, `502`, `504`, a `503` without that code, a
+    `404` from an older backend, an unparseable body — **keeps** the last known map, as
+    `createChannelCache` keeps the last robots policy. A proxy's outage page must not switch every
+    redirect off during the outage.
 
 ## 2. `CompiledRedirectMap` (format version 1)
 
 Types exported from `@endora-commerce/contracts/url-redirect-matcher`; Zod schema
 `compiledRedirectMapSchema` in `url-redirects.ts`; the storefront validates with a hand-written guard
-held equal to the schema by a test.
+held equal to the schema by a test. The same type, with `entityTargets`, is the backend-only lazy set
+(§7); the public schema refuses `entityTargets`.
 
 ```ts
 interface CompiledRedirectMap {
   formatVersion: 1;
   channelId: string;
-  revision: number;
+  revision: number;                // changes only when the public payload's hash changes
   caseSensitive: boolean;
-  anonymousAccess: boolean;        // false ⇒ every entry is a resolve entry (research R-20)
-  notFoundLog: boolean;            // url_redirects.not_found_log_enabled for this channel
-  allowedHosts: string[];          // hosts an absolute target may name (research R-6); [] when closed
+  notFoundLog: boolean;            // url_redirects.not_found_log_enabled for this channel (§4 stamps a header from it)
+  allowedHosts: string[];          // hosts an absolute target may name (research R-6)
   languages: string[];             // channel languages, for language-scoped keys
   targets: string[];               // distinct target templates (path or https URL), index-addressed
-  // Columnar rule table; index i describes one rule. Channel-specific rules precede all-channels rules.
+  // Columnar rule table; index i describes one rule, in the total order of §3.1.
   rules: {
-    id: string[];                  // rule ids (hit counting)
-    status: number[];              // 301 | 302 | 307 | 308 | 410; 0 for a resolve entry
-    target: number[];              // index into targets, -1 for 410 and for a resolve entry
-    resolve: boolean[];            // true = source-only entry: ask POST …/resolve (§7) on a hit
+    id: string[];                  // rule ids (hit counting) — public rules only
+    status: number[];              // 301 | 302 | 307 | 308 | 410
+    target: number[];              // index into targets, -1 for 410
     language: (string | null)[];   // null = raw path rule
     query: number[];               // 0 ignore | 1 pass | 2 match
     keepRemainder: boolean[];
     // Entity targets are pre-resolved: for a language-less rule to the channel default language's
     // full browser path; for a language rule to the logical path (prefixed at match time).
   };
-  exact: Record<string, number[]>;      // key → rule indexes, best first; key = normalised raw path,
-                                         // or `${language}\u0000${logicalPath}` for language rules;
-                                         // several entries only when query-matched rules share a path
+  exact: Record<string, number[]>;      // key → rule indexes in §3.1 order; key = normalised raw path,
+                                         // or `${language}\u0000${logicalPath}` for language rules
   queryConditions: Record<number, [string, string][]>; // rule index → required params (match mode)
   prefixes: Record<string, number[]>;   // normalised prefix (raw or language-keyed) → rule indexes
-  patterns: Record<string, number[]>;   // first literal segment (or language-keyed) → rule indexes, best first
+  patterns: Record<string, number[]>;   // first literal segment (or language-keyed) → rule indexes
   patternSources: Record<number, string>; // rule index → normalised pattern
+  // Lazy set only (never in the public payload): rule index → the entity to ask about.
+  entityTargets?: Record<number, { entityType: string; entityId: string }>;
 }
 ```
 
-Rules dropped at compile (not in the map): disabled; `if_not_found` whose source is currently a live
-address; entity target missing or not on the channel; language not served; channel inactive; members
-of a loop; targets failing the safety check. Each appears in the channel state's `warnings`.
+**Which tier a rule goes to** (compiler, research R-20):
 
-Rules compiled as **resolve entries** (source, match type, language, query mode, precedence position;
-no target, no status): an entity target the source reports `restricted` (research R-20); and, on a
-closed channel, every rule. **The serialised map never contains the address of an entity anonymous
-visitors may not see** — a compiler test asserts it over a fixture of restricted products and pages.
+| Rule | Open channel | Closed channel |
+| --- | --- | --- |
+| path target, allowed `https` target, or 410 | public | lazy |
+| entity target the source reports `public` on the channel | public, target pre-resolved | lazy |
+| entity target the source reports `restricted` | lazy | lazy |
+| entity target missing, not on the channel, or its owner module absent | lazy (it answers `none` until the target is back) | lazy |
+| a path target equal to the source of an automatic rule whose entity is restricted (research R-12 step 6) | lazy | lazy |
+
+Dropped from both tiers (reported in the channel state's `warnings`): disabled rules; `if_not_found`
+rules whose source is currently a live address; rules whose language the channel does not serve;
+an inactive channel's rules; members of a loop; targets failing the safety check.
+
+**The revision.** `revision` increases when — and only when — the sha256 of the canonical public
+payload changes. A change confined to the lazy set (a restricted target moved, a hidden rule added,
+a target became missing) leaves the public map byte-identical, so its ETag reveals nothing either.
+
+**What the public payload never contains** (asserted by the compiler test over the serialised JSON):
+any source, id, target or count of a lazy rule; any address of an entity anonymous visitors may not
+see; on a closed channel, any rule at all.
 
 ## 3. The matcher (`@endora-commerce/contracts/url-redirect-matcher`)
 
@@ -76,28 +110,90 @@ function matchRedirect(map: CompiledRedirectMap, request: {
 type RedirectDecision =
   | { kind: 'redirect'; ruleId: string; status: 301 | 302 | 307 | 308; location: string }
   | { kind: 'gone'; ruleId: string }
-  | { kind: 'resolve'; ruleId: string; languageCode: string | null; search: string }; // resolve entry won
+  | { kind: 'entity'; ruleId: string; status: 301 | 302 | 307 | 308; entityType: string; entityId: string;
+      languageCode: string | null; remainder: string; search: string }; // lazy set only (§7)
 ```
 
-Algorithm (research R-4, R-5): normalise; for each of [raw key, language key] look up `exact`
-(query-conditioned entries first, checking `queryConditions`), then `patterns` in the first-segment
-bucket, then `prefixes` at each segment boundary from longest to shortest — channel rules precede
-all-channels rules because the compiler orders indexes so. A resolve entry takes part in this
-precedence exactly like any rule; if it wins, the answer is `resolve` and **no lower rule is tried**
-(research R-20 §3). Every consumer that only asks "is this address a redirect source?" — both sitemap
-filters, the dry run's live-page check — treats `resolve` as a match. Otherwise build `location`: target template with
-`$n` substituted (each capture percent-encoded per segment), remainder appended for `keepRemainder`,
-language prefix added for language rules with a path target, query composed per `query`; then
-`validateTarget(location, map.allowedHosts)` — failure ⇒ `null`. Pure and synchronous; no RegExp
+### 3.1 Precedence — the one total order
+
+This is the **single** statement of precedence; FR-007, research R-4 and the vectors (T006) cite it.
+Among the rules that match a request, the first in this order wins and no other rule is tried:
+
+0. **Tier**: every public rule before every lazy rule. (Structural: the lazy set is consulted only
+   after the public map missed and the page would be a 404, §7.)
+1. **Scope**: a rule of the request's channel before an all-channels rule.
+2. **Match type**: `exact` with a query condition, then `exact`, then `pattern`, then `prefix`.
+3. **Specificity**, within the match type:
+   - `exact` with a query condition: more required parameters first;
+   - `pattern`: more literal segments first, then fewer wildcards, then `*` before a trailing `**`,
+     then the longer normalised source;
+   - `prefix`: more segments first (the longest prefix).
+4. **Addressing**: a raw-path rule (no language) before a language rule.
+5. **Age**: older `created_at` first.
+6. **Identity**: lower rule id (lexicographic) first — never reached for two rules with the same
+   natural key, which the unique index forbids, but it makes the order total.
+
+The compiler sorts every bucket in this order, so the matcher takes the first entry that matches;
+the order is never recomputed per request.
+
+### 3.2 Algorithm
+
+Normalise (research R-5); for each of [raw key, language key] look up `exact` (query-conditioned
+entries checked against `queryConditions`), `patterns` in the first-segment bucket, and `prefixes`
+at each segment boundary; collect the candidates and take the first in §3.1 order (each bucket is
+already ordered, so this is a merge of at most three short lists). Then build `location`: the target
+template with `$n` substituted, the remainder appended for `keepRemainder`, the language prefix
+added for a language rule with a path target, the query composed per `query`; then
+`validateTarget(location, map.allowedHosts)` — failure ⇒ `null`. Pure and synchronous; no `RegExp`
 constructed from data.
 
-Also exported: `normalizeRequestPath`, `normalizeSource`, `validateTarget`, `TRACKING_PARAMETERS`,
-`PROTECTED_PATHS` (technical addresses never matched: `/api`, `/_next`, `/robots.txt`, `/sitemap.xml`,
-`/llms.txt`, `/manifest.webmanifest`, `/auth/federated/*`, `/service-unavailable`, `/gone`).
+**Captures keep the visitor's spelling.** Matching runs on the case-folded path (unless the channel
+is case-sensitive), but `$n` substitutes the captured segment from the **case-preserved** normalised
+path, at the same segment index: `/Shop/Bosch-X.html` against `/shop/*/*.html` captures `Bosch-X`,
+not `bosch-x`. For a `*` with literal parts inside a segment (`p-*`), the capture is the original
+segment minus the literal prefix and suffix lengths; if case folding changed that segment's length
+(a few Unicode characters do), the folded capture is used. Each capture is percent-encoded per
+segment.
+
+Also exported: `normalizeRequestPath`, `normalizeSource`, `validateTarget`, `isRedirectSource`,
+`trailingSlashRedirect` (§4.0), `TRACKING_PARAMETERS`, `PROTECTED_PATHS` (technical addresses never
+matched: `/api`, `/_next`, `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`,
+`/auth/federated/*`, `/service-unavailable`, `/gone`).
 
 ## 4. Middleware step (`storefront/middleware.ts`)
 
-(Resolve decisions: see step 2's last bullets and §7.)
+### 4.0 Trailing slash (research R-21)
+
+`storefront/next.config.js` gains `skipTrailingSlashRedirect: true`. Without it Next answers
+`/x/` with its own `308` to `/x` **before** the middleware runs, so a rule on `/x` would cost two
+hops. The middleware therefore reproduces Next's own redirect for every request it does not
+redirect by a rule:
+
+- **What Next did** (`next@15.5.29`, `dist/lib/load-custom-routes.js`, `trailingSlash: false`): the
+  internal redirect `/:path+/` → `/:path+`, permanent (`308`), query kept, `Refresh: 0;url=<dest>`
+  header on a 308, body = the destination; applied to every path but `/`.
+- `trailingSlashRedirect(pathname, search)` in the matcher module is that rule as a pure function;
+  its vectors are taken from Next's behaviour on the pre-change storefront.
+- **Order**: first in the middleware, before the locale parse, the outage gate and the closed-store
+  check — where Next's redirect used to be. A request with a trailing slash is first matched against
+  the map (normalisation ignores the slash, research R-5): a rule hit redirects in one hop; otherwise
+  the reproduced `308` is answered.
+- **Unconditional**: it runs whether or not the module is present and whether or not the channel has
+  a map — the configuration change is static, so SC-007's identity holds only if the reproduction
+  always runs.
+- **Config redirects run before middleware.** `next.config.js`' own `redirects()` (`/cms/:path*` →
+  `/:path*`) still runs before the middleware. So that its trailing-slash family answers exactly as
+  before, an entry reproducing Next's slash removal for that family is placed before it; the identity
+  test includes `/cms/`, `/cms/x/` and `/cms/x/y/`.
+- Paths outside the middleware matcher (`/_next/static/…`) no longer get Next's slash redirect;
+  nothing addresses them with a trailing slash.
+- **Repeated slashes and backslashes** are not affected by this setting: Next 15.5 answers them with
+  its own `308` (`normalizeRepeatedSlashes`, `base-server.js` and `router-utils/resolve-routes.js`)
+  before the middleware, with no option to turn it off. `[NEEDS CLARIFICATION]` — such a variant of a
+  rule's source therefore takes two hops (Next's, then the rule's); the choice is research R-21's
+  open question.
+
+### 4.1 Rules
 
 1. Files branch (`!isDocumentPath`): read the map with the other facts; `matchRedirect` on the raw
    path only (`language: null`) — legacy image and download addresses can be redirected; a match
@@ -107,67 +203,133 @@ Also exported: `normalizeRequestPath`, `normalizeSource`, `validateTarget`, `TRA
    check and the language redirect:
    - `language` = the parse's render language and logical path; when the parse is a language
      redirect, the target is re-parsed (`targetOf`) so a language rule matches in one hop;
-   - a `redirect` decision (open channels only — a closed channel's map holds only resolve entries):
-     `NextResponse.redirect(location, status)` with the caching headers of research R-13;
-   - a `gone` decision: `NextResponse.rewrite('/gone', { status: 410 })` with `X-Robots-Tag: noindex`;
-   - a `resolve` decision: no session cookie on an open channel ⇒ proceed as if no rule matched;
-     no session on a closed channel ⇒ the sign-in redirect with the requested URL as `next`;
-     a session ⇒ `POST …/resolve` (§7, timeout 1.5 s, session forwarded); `redirect`/`gone` answers
-     are applied with `Cache-Control: private, no-store` and `Vary: Cookie`; `none`, an error or a
-     timeout ⇒ proceed as if no rule matched;
-   - every redirect or gone actually answered increments the in-process hit counter for `ruleId`.
-3. No map for the channel, or a map with no entries (module on, no rules — Ruling OQ-3) ⇒ the step
-   is skipped entirely and the response is byte-identical to today's (SC-007).
+   - a `redirect` decision: `NextResponse.redirect(location, status)` with the caching headers of
+     research R-13;
+   - a `gone` decision: `NextResponse.rewrite('/gone', { status: 410 })` with `X-Robots-Tag: noindex`
+     and the internal request header of §6;
+   - every redirect or gone answered increments the in-process hit counter for `ruleId`.
+3. No map for the channel, or an empty map (module on, no rules — ruling OQ-3; or a closed channel)
+   ⇒ the rule step is skipped and the response is byte-identical to today's (SC-007). §4.0 still runs.
+
+### 4.2 Request headers the middleware stamps
+
+Every incoming request has these headers **removed** first, whatever their value, so a visitor can
+never set them:
+
+| Header | Set when | Read by |
+| --- | --- | --- |
+| `x-endora-not-found-log: 1` | the channel's map says `notFoundLog: true` | `app/not-found.tsx`'s reporter (§5) — so the render runtime holds no copy of the map |
+| `x-endora-gone: 1` | a `gone` decision rewrites to `/gone` | `app/gone/page.tsx` (§6) |
 
 ## 5. `POST /api/v1/storefront/url-redirects/telemetry`
 
 - Body (≤ 64 KB): `{ hits: [{ ruleId, count, lastAt }] (≤ 2 000), notFound: [{ path, count, firstAt, lastAt }] (≤ 1 000), dropped?: number }`.
-- `salesChannelAccess: 'open'`. Channel from the request scope; `ruleId`s not in the channel's current map are ignored; paths are
-  re-normalised and re-filtered (protected and reserved areas) server-side; rate-limited per client
-  IP; answers `202` with no body. Module off ⇒ `503` (the reporter then stops until the map is back).
-- Storefront side: `storefront/lib/redirects/telemetry.ts`, one aggregator per runtime, flush at most
-  every 60 s piggy-backed on a request, fire-and-forget (a failure drops the batch; counts are
-  approximate, FR-035). The not-found reporter is called by `app/not-found.tsx` and skips when
-  `url_redirects.not_found_log_enabled` is off for the channel (the flag rides in the map).
+- `salesChannelAccess: 'open'`. Channel from the request scope; `ruleId`s not in the channel's
+  current public map are ignored; paths are re-normalised and re-filtered server-side with the same
+  `notFoundPathAdmissible` function the storefront uses (research R-10: logical path, reserved
+  segments, `@`, secret-looking segments); answers `202` with no body. Module off ⇒ `503` (the
+  reporter then stops until the map is back).
+- **Quotas inside the five-minute window** (research R-10): a flush whose socket peer is a trusted
+  proxy (the storefront, listed in `TRUSTED_PROXY_*`) and that carries no forwarded client address
+  counts against the channel's 2 000 new paths only; any other caller is a **direct** caller, limited
+  to 200 new paths per client IP per channel per window, and direct callers together to 500 per
+  channel per window. Over a quota the paths are counted as dropped. Ordinary per-IP rate limit on
+  top, like other public writes.
+- **Storefront side**: `storefront/lib/redirects/telemetry.ts`, one aggregator per runtime.
+  The middleware's hit counts flush through `event.waitUntil` (`NextFetchEvent`); the not-found
+  reporter, called by `app/not-found.tsx` only when `x-endora-not-found-log` is present, flushes
+  through `after()` from `next/server`. Flush at most every 60 s; a failure drops the batch (counts
+  are approximate, FR-035).
 
 ## 6. `/gone`
 
 New storefront route `app/gone/page.tsx`: translated "This page no longer exists" with links to home
-and search, `robots: { index: false }`. `gone` is added to `RESERVED_TOP_LEVEL_SEGMENTS` and to the
-language-neutral segments; `check:storefront-indexability` sees it as non-indexable.
+and search, `robots: { index: false }`. **It renders only when the request carries
+`x-endora-gone: 1`** (stamped by the middleware's rewrite, §4.2); a request for `/gone` itself —
+which the middleware stripped of that header — answers the ordinary not-found, with the module on
+or off. `gone` is added to `RESERVED_TOP_LEVEL_SEGMENTS` and to the language-neutral segments;
+`check:storefront-indexability` sees it as non-indexable. An existing CMS page with the slug `gone`
+becomes unreachable at `/gone`; the upgrade note says so and how to find one.
 
-## 7. `POST /api/v1/storefront/url-redirects/resolve` (research R-20)
+## 7. Lazy resolution — `POST /api/v1/storefront/url-redirects/resolve` (research R-20)
 
-- **Who**: the visitor, through the storefront's server transport, with the visitor's own session
-  cookie forwarded as on every server call; channel from the request scope. Ordinary storefront
-  channel access (not `open`): on a closed channel an anonymous caller is refused before the handler
-  runs.
-- **Body** (`urlRedirectResolveRequestSchema`, ≤ 2 KB): `{ ruleId: uuid, revision: number,
-  languageCode: string | null, search: string (≤ 1 024) }`. **No path**: only a rule the channel's
-  public map lists can be asked about.
-- **Checks**: `ruleId` is a resolve entry of the channel's compiled map at `revision` or the
-  revision before it (a refresh race); the rule is enabled; the visitor may see the target — the
-  owner source's `visibleAddress` in this request's context. On a closed channel, a path/URL/410
-  rule answers its own target to any caller who passed channel access.
+### 7.1 Where the storefront calls it
+
+Only in the **not-found branch**: a storefront route that is about to call `notFound()` for a
+document path calls `notFoundOrRedirect(context)` (`storefront/lib/redirects/lazy-resolve.ts`)
+instead. The call sites are the category route `app/(catalog)/c/[slug]/page.tsx`, the product route
+`app/(catalog)/p/[slug]/page.tsx`, the blog route `app/blog/[[...slug]]/page.tsx` and the CMS
+catch-all `app/(content)/[...slug]/page.tsx`, which receives every path no other route claims. A
+static test lists every `notFound()` in a document route and requires the helper.
+
+The helper:
+
+1. **No signed-in customer session ⇒ plain 404, no call.** The backend's answer to an anonymous
+   caller is `none` by construction: every lazy rule's outcome is one anonymous visitors may not see
+   (on an open channel), and on a closed channel the middleware's closed-store gate has already sent
+   an anonymous visitor to sign-in with the old URL as the return address. The backend enforces the
+   same rule independently (§7.3).
+2. **Negative cache**: a per-process LRU (≤ 5 000 entries, 60 s) keyed by
+   `(channelId, normalised path + query, sha256(session cookie))`. A hit ⇒ plain 404, no call.
+   Positive answers are **never** cached.
+3. Otherwise one call, 1.5 s timeout, forwarding the session cookie and the visitor's
+   `x-forwarded-for` as received (the `storefront/lib/api/forms.ts` precedent). `none`, an error or a
+   timeout ⇒ plain 404 (errors and timeouts are not cached).
+4. `redirect` ⇒ `permanentRedirect(location)` (308) for a 301/308 rule, `redirect(location)` (307)
+   for a 302/307 rule — a route component cannot answer 301 or 302. `gone` ⇒ the plain 404. Both are
+   acceptable because a lazy answer is never given to an anonymous crawler (research R-20 §5).
+   The routes keep no `loading.tsx` boundary, so the status is a real HTTP status, not a client-side
+   hop; a test asserts it per route.
+
+### 7.2 Request and answer
+
+- Ordinary storefront channel access (not `open`): on a closed channel an anonymous caller is refused
+  before the handler runs.
+- **Body** (`urlRedirectResolveRequestSchema`, ≤ 4 KB): `{ path: string (≤ 2 048, the raw request
+  path), search: string (≤ 1 024), language: { code, logicalPath, prefix } | null }`.
 - **Answer**: always `200` with `Cache-Control: private, no-store`:
   `{ kind: 'redirect', status, location }` | `{ kind: 'gone' }` | `{ kind: 'none' }`. `none` is the
-  **single** answer for a hidden target, a missing target, a disabled rule, an unknown rule id, a rule
-  that is not a resolve entry and a stale revision — no other status code, no error code, no field
-  that differs. An unknown rule id never reaches an entity read (no timing branch on the entity).
-  `location` is composed (query per the rule's mode) and validated on the backend; the storefront
-  re-checks it structurally (`validateTarget` with the channel's storefront hosts).
-- **Rate limit** (confirmed 2026-12-17): one limiter for the whole route, 60 requests per minute with
-  a burst of 10, applied **per client IP and per session** (both must have room), state in Redis so it
-  holds across API processes. Over the limit the answer is the same `{ kind: 'none' }` with `200`, so
-  the limiter is not an oracle either (and the middleware then simply proceeds).
-- **Rule ids** are random UUIDs, never sequential; an id absent from the channel's public map answers
-  `none` without any read.
-- Module off ⇒ `503` (the middleware proceeds as if no rule matched; its map is dropped anyway).
+  **single** answer for: no lazy rule matches; the target is hidden from this visitor; the target is
+  missing; the caller is anonymous; the caller is over the rate limit. No other status code, no
+  error code, no field that differs.
+- **Response time floor**: every answer is sent no earlier than 50 ms after the request was
+  received, so "a rule matched but its target is hidden from you" is not distinguishable by timing
+  from "no rule" for the common case. The floor is recorded in plan.md § Risks with its residual.
+- Module off ⇒ `503` (the helper treats it as `none`).
+
+### 7.3 What the backend computes
+
+1. No authenticated customer session ⇒ `none`, without reading anything.
+2. Rate limit (§7.4); over ⇒ `none`.
+3. `matchRedirect` over the channel's **lazy set** (Redis `url_redirects:lazy:<channelId>`, never
+   served). No match ⇒ `none`.
+4. An `entity` decision ⇒ the source's `visibleAddress(visitorContext, entityId, languageCode)`;
+   `null` ⇒ `none`; else the location is composed (remainder, query per the rule's mode) and checked
+   with `validateTarget` against the channel's storefront hosts.
+   A `redirect`/`gone` decision (closed channel's path, URL and 410 rules) is answered as it is —
+   the caller passed the channel's access check.
+5. A redirect or gone answered increments the rule's hit counter in Redis directly.
+
+### 7.4 Rate limit (OQ-6 numbers, confirmed 2026-12-17; key per the B1 ruling)
+
+- One limiter for the whole route, 60 requests per minute with a burst of 10, Redis-backed so it
+  holds across API processes.
+- **Keyed on the visitor, never on the storefront server**:
+  - the client IP, **only** when the platform's trusted-proxy resolution
+    (`packages/platform/src/http/trusted-proxy.ts`) took it from a forwarded hop — that is, the
+    request's socket peer is a configured trusted proxy (`TRUSTED_PROXY_ADDRESSES` /
+    `TRUSTED_PROXY_HOPS` lists the storefront server) and `request.ip` differs from the peer;
+  - otherwise the session (`sha256` of the session id).
+- **Deployment prerequisite**: the storefront server must be listed in `TRUSTED_PROXY_*`; without
+  it the limiter falls back to per-session keys (still per visitor). The module page and the
+  upgrade note say so.
+- Because the call happens only on would-be 404s, only for signed-in visitors, and behind a 60 s
+  negative cache, an ordinary buyer does not approach the limit.
 
 ## 8. Not-found eviction (Ruling OQ-4)
 
 Server-side only; listed here because the storefront's aggregator bound is part of it. The storefront
 sends at most 1 000 distinct paths per flush; the backend accepts at most 2 000 new paths per channel
-per five-minute window; the table holds at most 20 000 per channel, evicting by
-`selectEvictions(rows, cap)` — least recently hit first, single-hit entries before multi-hit ones
-(research R-10).
+per five-minute window (with the direct-caller quotas of §5); the table holds at most 20 000 per
+channel, evicting by `selectEvictions(rows, cap)` — least recently hit first, single-hit entries
+before multi-hit ones (research R-10).

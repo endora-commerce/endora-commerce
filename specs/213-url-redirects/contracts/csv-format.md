@@ -1,7 +1,11 @@
 # Contract: the URL redirects CSV (import/export centre entity `url-redirects`)
 
-Parsed with `parseCsv` (`packages/contracts/src/csv-codec.ts`), UTF-8, header row required, column
-order free, unknown columns refused. Zod row schema `urlRedirectCsvRowSchema` in
+Parsed with `parseCsv` (`packages/contracts/src/csv-codec.ts:25`), UTF-8, header row required, column
+order free, unknown columns refused. Written with `csvCell` (`packages/contracts/src/csv-cell.ts`),
+which prefixes an apostrophe to a cell beginning with `=`, `+`, `-`, `@`, a tab or a carriage return;
+on import **every** cell goes through its inverse `readCsvCell` before validation, so an exported
+file re-imports unchanged (US2 scenario 9) — a `note` such as `-old campaign` survives the round
+trip, and a source or target never begins with one of those characters anyway. Zod row schema `urlRedirectCsvRowSchema` in
 `packages/contracts/src/url-redirects.ts`. At most 100 000 data rows per file.
 
 | Column | Required | Values | Default |
@@ -15,7 +19,7 @@ order free, unknown columns refused. Zod row schema `urlRedirectCsvRowSchema` in
 | `applies` | no | `always` \| `if_not_found` | `always` |
 | `status` | no | `301` \| `302` \| `307` \| `308` \| `410` | `301` |
 | `target_type` | yes unless `status` = 410 | `path` \| `url` \| `product` \| `category` \| `cms_page` \| `blog_post` \| `blog_category` \| any registered type | — |
-| `target` | yes unless `status` = 410 | path; `https://` URL; entity id (uuid) or business key: product SKU, category slug path (`tools/drills`), CMS page slug, blog slug | — |
+| `target` | yes unless `status` = 410 | path; `https://` URL; entity id (uuid) or business key: product SKU, category slug path (`tools/drills`), CMS page slug, blog slug — resolved only among entities the importing administrator may see; a hidden one is `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND`, the same as a missing one | — |
 | `keep_remainder` | no | `true` \| `false` (prefix only) | `false` |
 | `enabled` | no | `true` \| `false` | `true` |
 | `note` | no | ≤ 500 characters | empty |
@@ -38,4 +42,6 @@ warnings with a count, as the products report is. With `flattenChains`, flattene
 
 **Export**: filters as the rule list (`channel`, `language`, `origin`, `enabled`); rows ordered by
 channel, language, match type, source; entity targets exported as `target_type` + entity **id**
-(stable), never the business key.
+(stable), never the business key. Rules whose entity target the exporting administrator may not see
+are omitted and their number reported (`omittedNotVisible`), so no hidden entity's id leaves through
+the file.

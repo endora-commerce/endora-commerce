@@ -16,11 +16,16 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
 5. Add `/OLD-Page/` → path `/kontakt`. `curl -sI '…/old-page?utm_source=x&SID=1'` → `301`,
    `Location: /kontakt?utm_source=x`.
 6. Try target `//evil.example/x` → refused `URL_REDIRECT_TARGET_OFFSITE`.
-7. Add `/b2b-old` → a product restricted to one organisation's audience. `curl -s …/api/v1/storefront/url-redirects/map`
-   shows the source with `resolve: true` and **no** product address anywhere in the body. Anonymous
-   `curl -sI …/b2b-old` → the storefront's normal answer for that path; signed in as a buyer of that
-   organisation (browser) → redirected to the product (research R-20).
-8. Try source `^/shop/(.*)\.html$` → refused `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`.
+7. Add `/b2b-old` → a product restricted to one organisation's audience.
+   `curl -s …/api/v1/storefront/url-redirects/map` contains **neither** `/b2b-old` **nor** the rule's
+   id nor the product's address, and its `ETag` is the one it had before the rule was added.
+   Anonymous `curl -sI …/b2b-old` → the storefront's ordinary 404; signed in as a buyer of that
+   organisation (browser) → a 308 to the product; signed in as another organisation's buyer → 404
+   (research R-20).
+8. Trailing slash: `curl -sI …/old-drill.html/` → **one** `301` to the product. `curl -sI …/kontakt/`
+   → `308` to `/kontakt`, exactly as before this feature (research R-21).
+9. Try source `^/shop/(.*)\.html$` → refused `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`.
+10. `curl -sI …/gone` → the ordinary 404 (the page renders only behind the middleware's rewrite).
 
 ## 2. Import with a dry run (User Story 2)
 
@@ -45,17 +50,22 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
    redirects too.
 3. Create a new category with slug `drills` → `/c/drills` serves the new category (the automatic
    rule is shadowed, shown as such in the rule list).
+4. Durability: stop the API process right after renaming another category (or flush the job queue so
+   the change event's reconcile never runs). Within 15 minutes the periodic reconcile creates the
+   rule anyway.
 
 ## 5. Not-found log and hits (User Story 6)
 
-1. Request `/nothing-here` five times and `/returns/track/abc` once.
+1. Request `/nothing-here` five times, `/returns/track/abc` and `/en/returns/track/abc` once each,
+   and `/x/AbC123dEf456GhI789jKl0` once.
 2. After ≤ 6 min (60 s flush + 5 min persistence): Not found log lists `/nothing-here` (5 hits),
-   not the return-tracking path. **Create redirect** → saved → the entry leaves the open list.
+   and none of the other three. **Create redirect** → saved → the entry leaves the open list.
 3. The rule list shows hits for the rules requested above.
 
 ## 6. Tester (User Story 7)
 
-1. Tester → paste 10 URLs including the loop fixture → **Simulate** → per-row report.
+1. Tester → paste 10 URLs including the loop fixture and `/b2b-old` → **Simulate** → per-row
+   report; `/b2b-old` is `restricted`. Nothing is written and no audit entry appears.
 2. **Live** against the channel's own storefront address (for a dev stack `STOREFRONT_BASE_URL`,
    e.g. `http://localhost:3000`) with **no setup** → same results with real statuses; any other host
    is refused until it is on the tester's allowed hosts, and a rule redirecting to such a host ends
