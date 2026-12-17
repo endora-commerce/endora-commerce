@@ -83,6 +83,7 @@
   "adminSearch.status.approved": "Approved",
   "adminSearch.status.completed": "Completed",
   "adminSearch.status.expired": "Expired",
+  "adminSearch.status.superseded": "Superseded",
   "errors.QUOTE_REQUEST_PDF_TOO_LARGE": "The quote PDF is too large to send by e-mail. Download it and send it another way.",
   "errors.QUOTE_REQUEST_PDF_EMAIL_UNAVAILABLE": "The quote PDF cannot be sent by e-mail right now.",
   "errors.QUOTE_REQUEST_PDF_EMAIL_UNAVAILABLE.deactivated": "The \"Quote request PDF\" e-mail is switched off. Switch it on in E-mail templates, or download the PDF and send it yourself.",

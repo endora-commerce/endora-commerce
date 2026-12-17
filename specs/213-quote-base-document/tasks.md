@@ -209,12 +209,12 @@ re-run. Findings are closed before phase 5.
 - [x] T022 [Q] Implement `assertNotSuperseded` and call it in each path **after** the visibility check and before any
   status or version check, on the row as locked; `assertApprovedForBasket` and the PDF send included.
   (FR-014, FR-023, FR-054)
-- [ ] T023 [Q] Status name everywhere a server writes it, tests first beside each: `admin-search-provider.ts`,
+- [x] T023 [Q] Status name everywhere a server writes it, tests first beside each: `admin-search-provider.ts`,
   `quote-request-status-name.ts`, `document/texts.ts` (`document/data-builder.test.ts`: *Superseded* / *Zastąpione*
   on the PDF). The list filter and saved views accept it: extend `CTT/quote_requests/admin-list-paging.test.ts` and
   `list-views.test.ts` [PG]. Open counts exclude it: extend `quote-request-read-port.test.ts` and
   `CTT/organizations/sales-reps.test.ts` [PG]. (FR-050)
-- [ ] T024 [Q] `order-completion-reactor.ts`, test first: takes the row lock; leaves a *Superseded* quote alone and
+- [x] T024 [Q] `order-completion-reactor.ts`, test first: takes the row lock; leaves a *Superseded* quote alone and
   logs the quote and the order. (FR-056, FR-057)
 
 **Verification**: `VB test/integration/quote_requests/superseded-refusals.test.ts test/contract/quote_requests/pdf-send.test.ts test/integration/quote_requests/admin-prepare-customer-basket.test.ts test/integration/quote_requests/expiry-sweep.test.ts test/contract/quote_requests/admin-list-paging.test.ts test/contract/quote_requests/list-views.test.ts test/contract/organizations/sales-reps.test.ts`;

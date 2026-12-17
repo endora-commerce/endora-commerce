@@ -40,7 +40,18 @@ function rig(options: {
   const logged: string[] = [];
   const append = vi.fn(async (_input: unknown, _within?: unknown) => ({ id: 'event' }));
   /** The EntityManager a transaction hands its callback; `transactions` counts them. */
-  const tx = { findOne: async () => quote, flush: async () => undefined };
+  const statements: string[] = [];
+  const tx = {
+    findOne: async () => quote,
+    flush: async () => undefined,
+    // The row lock (`lockUnchangedRow`): the row as stored.
+    execute: async (sql: string) => {
+      statements.push(sql);
+      return [{ version: quote.version, status: quote.status }];
+    },
+  };
+  /** What the reactor logged as a warning. */
+  const warnings: Array<{ context: Record<string, unknown>; message: string }> = [];
   let transactions = 0;
   const em = {
     findOne: async () => quote,
@@ -60,11 +71,12 @@ function rig(options: {
         logged.push(error instanceof Error ? error.message : String(error));
       }),
     stillPresent: options.present ?? (() => true),
+    log: { warn: (context, message) => warnings.push({ context, message }) },
     sleep: async (milliseconds) => {
       slept.push(milliseconds);
     },
   });
-  return { reactor, quote, findById, slept, logged, append, tx, transactions: () => transactions };
+  return { reactor, quote, findById, slept, logged, append, tx, statements, warnings, transactions: () => transactions };
 }
 
 describe('order completion reactor', () => {
@@ -85,6 +97,22 @@ describe('order completion reactor', () => {
     expect(r.transactions()).toBe(1);
     // The entry is written on the transaction's EntityManager, not on one of its own.
     expect(r.append.mock.calls[0]![1]).toBe(r.tx);
+  });
+
+  it('takes the row lock before it writes (spec 213, research R-06)', async () => {
+    const r = rig({ reads: [order()] });
+    await r.reactor.onOrderCreated({ orderId: ORDER_ID });
+    expect(r.statements.some((sql) => /for update/.test(sql))).toBe(true);
+    expect(r.quote.status).toBe('Completed');
+  });
+
+  it('leaves a Superseded quote alone and logs the quote and the order (spec 213, FR-056, FR-057)', async () => {
+    const r = rig({ reads: [order()], quoteStatus: 'Superseded' });
+    await r.reactor.onOrderCreated({ orderId: ORDER_ID });
+    expect(r.quote).toMatchObject({ status: 'Superseded', convertedOrderId: null, completedAt: null, version: 3 });
+    expect(r.append).not.toHaveBeenCalled();
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]!.context).toMatchObject({ quoteRequestId: QUOTE_ID, orderId: ORDER_ID, organizationId: ORG });
   });
 
   it('looks again for an order whose commit was still in flight, and completes when it appears', async () => {

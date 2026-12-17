@@ -83,6 +83,7 @@
   "adminSearch.status.approved": "Zatwierdzone",
   "adminSearch.status.completed": "Zakończone",
   "adminSearch.status.expired": "Wygasłe",
+  "adminSearch.status.superseded": "Zastąpione",
   "errors.QUOTE_REQUEST_PDF_TOO_LARGE": "PDF oferty jest za duży, aby wysłać go e-mailem. Pobierz go i wyślij w inny sposób.",
   "errors.QUOTE_REQUEST_PDF_EMAIL_UNAVAILABLE": "Nie można teraz wysłać PDF oferty e-mailem.",
   "errors.QUOTE_REQUEST_PDF_EMAIL_UNAVAILABLE.deactivated": "E-mail „PDF zapytania ofertowego” jest wyłączony. Włącz go w Szablonach e-maili albo pobierz PDF i wyślij go samodzielnie.",

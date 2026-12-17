@@ -118,6 +118,22 @@ describe('Admin quote request list — server-side page, filters and sort (issue
     expect(body.pagination.total).toBe(body.data.length);
   });
 
+  it('narrows to Superseded on the server, and lists a Superseded quote with its status (spec 213, FR-050)', async () => {
+    const closed = priced[2]!;
+    await h.em().getConnection().execute(`update "quote_requests" set "status" = 'Superseded', "superseded_at" = now() where "id" = ?`, [closed.id]);
+    try {
+      const body = await list(`assignmentScope=all&pageSize=200&status=Superseded`);
+      expect(body.data.map((r) => [r.id, r.status])).toEqual([[closed.id, 'Superseded']]);
+      expect(body.pagination.total).toBe(1);
+      const all = await list('assignmentScope=all&pageSize=200');
+      expect(all.data.find((r) => r.id === closed.id)?.status).toBe('Superseded');
+      const created = await list(`assignmentScope=all&pageSize=200&status=${encodeURIComponent('Created from admin')}`);
+      expect(created.data.map((r) => r.id)).not.toContain(closed.id);
+    } finally {
+      await h.em().getConnection().execute(`update "quote_requests" set "status" = 'Created from admin', "superseded_at" = null where "id" = ?`, [closed.id]);
+    }
+  });
+
   it('searches the business id on the server', async () => {
     const target = priced[1]!;
     const body = await list(`assignmentScope=all&pageSize=200&q=${encodeURIComponent(target.businessId)}`);

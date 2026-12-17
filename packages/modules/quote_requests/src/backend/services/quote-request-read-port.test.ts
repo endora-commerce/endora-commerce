@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
-import { toQuoteRequestRecord } from './quote-request-read-port.js';
+import { QuoteRequestReadService, toQuoteRequestRecord } from './quote-request-read-port.js';
 
 /**
  * `specs/192-quote-request-draft-share/` T006 (research R-3) — the read-port
@@ -45,5 +45,23 @@ describe('toQuoteRequestRecord — parties and currency', () => {
     const record = toQuoteRequestRecord(quote({ currency: 'PLN' }));
     expect(record.payerOrganizationId).toBeNull();
     expect(record.payerFixedAt).toBeNull();
+  });
+});
+
+/** `specs/213-quote-base-document/` T023 (FR-050) — a *Superseded* quote is closed: never counted open. */
+describe('listOpenForOrganizations — Superseded is not open', () => {
+  it('asks for the open statuses only, Superseded not among them', async () => {
+    const wheres: Array<Record<string, unknown>> = [];
+    const em = {
+      find: async (_entity: unknown, where: Record<string, unknown>) => {
+        wheres.push(where);
+        return [];
+      },
+    };
+    const port = new QuoteRequestReadService((() => em) as never, async (key: string) => key);
+    await port.listOpenForOrganizations(['00000000-0000-4000-8000-000000000001']);
+    const statuses = (wheres[0]!['status'] as { $in: string[] }).$in;
+    expect(statuses).toEqual(expect.arrayContaining(['Pending', 'Created from admin', 'Approved']));
+    expect(statuses).not.toContain('Superseded');
   });
 });

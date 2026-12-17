@@ -254,6 +254,16 @@ describe('Quote Request saved views — names, ownership and the gate (spec 147)
     expect((await listAs(admin)).some((v) => v.id === view.id)).toBe(false);
   });
 
+  it('saves and reads back a view filtered on Superseded (spec 213, FR-050)', async () => {
+    const created = await createView(admin, { name: `Superseded ${run}`, shared: false, filters: { scope: 'all', status: ['Superseded'] } });
+    expect(created.statusCode, JSON.stringify(created.body)).toBe(201);
+    const view = (created.body as { data: ViewItem }).data;
+    expect(view.filters).toEqual({ scope: 'all', status: ['Superseded'] });
+    expect((await listAs(admin)).find((v) => v.id === view.id)?.filters).toEqual({ scope: 'all', status: ['Superseded'] });
+    const del = await h.app.inject({ method: 'DELETE', url: `${URL}/${view.id}`, ...admin });
+    expect(del.statusCode).toBe(200);
+  });
+
   it('stores a view without sort or columns as null for both', async () => {
     const created = await createView(admin, { name: `Bare ${run}`, shared: false });
     expect(created.statusCode).toBe(201);

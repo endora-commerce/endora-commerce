@@ -479,6 +479,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     eventService,
     defer: options.deferAfterCommit,
     stillPresent: options.isStillPresent,
+    ...(options.log ? { log: { warn: (context: Record<string, unknown>, message: string) => options.log!.warn(context, message) } } : {}),
   });
 
   return {

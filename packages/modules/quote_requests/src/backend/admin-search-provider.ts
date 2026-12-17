@@ -1,4 +1,5 @@
 import type {
+  RfqStatus,
   AdminSearchFieldDescriptor,
   AdminSearchProvider,
   AdminSearchProviderQuery,
@@ -21,7 +22,9 @@ export const QUOTE_REQUEST_ADMIN_SEARCH_STATUS_KEYS: Readonly<Record<string, str
   Approved: 'adminSearch.status.approved',
   Completed: 'adminSearch.status.completed',
   Expired: 'adminSearch.status.expired',
-};
+  // `specs/213-quote-base-document/` (FR-050).
+  Superseded: 'adminSearch.status.superseded',
+} satisfies Record<RfqStatus, string>;
 
 export interface QuoteRequestAdminSearchQuery {
   readonly text: string;

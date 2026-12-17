@@ -90,6 +90,15 @@ describe('quote_requests admin search provider — mapping', () => {
     ]);
   });
 
+  it('names a Superseded quote by its label (spec 213, FR-050)', async () => {
+    const provider = createQuoteRequestAdminSearchProvider({
+      search: async () => ({ rows: [{ ...row, status: 'Superseded' }], hasMore: false }),
+      translate: async (key, language) => `${language}:${key}`,
+    });
+    const { hits } = await provider.search(query());
+    expect(hits[0]).toMatchObject({ status: { code: 'Superseded', label: 'pl:adminSearch.status.superseded' } });
+  });
+
   it('shows an unknown status by its code', async () => {
     const provider = createQuoteRequestAdminSearchProvider({
       search: async () => ({ rows: [{ ...row, status: 'Mystery', organizationName: null, submittedAt: null }], hasMore: false }),

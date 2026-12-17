@@ -1,7 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { OrderReadPort, OrderRecord } from '@endora-commerce/contracts';
+import { ERROR_CODES, type OrderReadPort, type OrderRecord } from '@endora-commerce/contracts';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { RfqEventService } from './rfq-event-service.js';
+import { lockUnchangedRow } from './transition-lock.js';
 
 export interface OrderCompletionReactorDeps {
   emFactory: () => EntityManager;
@@ -22,6 +23,11 @@ export interface OrderCompletionReactorDeps {
   defer: (work: () => Promise<void>) => Promise<void>;
   /** Whether this module is still present — asked before every deferred read. */
   stillPresent: () => boolean;
+  /**
+   * `specs/213-quote-base-document/` (FR-057) — where a refused completion is said. The
+   * composition's logger; without one, the console.
+   */
+  log?: { warn(context: Record<string, unknown>, message: string): void };
   /** Injected so a test does not wait; `setTimeout` in the composed module. */
   sleep?: (milliseconds: number) => Promise<void>;
 }
@@ -55,6 +61,10 @@ export interface OrderCompletionReactorDeps {
  * the one-request-one-Order rule.)
  */
 const COMMIT_WAIT_PAUSES = [10, 25, 75, 150, 250, 500, 1000] as const;
+
+const consoleWarn = {
+  warn: (context: Record<string, unknown>, message: string): void => console.warn(message, context),
+};
 
 /**
  * US5 — when an order is created carrying `sourceQuoteRequestId`, flip the
@@ -97,6 +107,23 @@ export function createOrderCompletionReactor(deps: OrderCompletionReactorDeps): 
     // The status and its `completed` history entry commit together
     // (`specs/179-rfq-and-customer-notifications/` research R-6): a completion
     // whose entry failed is not left `Completed` without one.
+    //
+    // `specs/213-quote-base-document/` (research R-06) — under the row lock, as every other write
+    // of the status: the row is read, locked and compared (`lockUnchangedRow`), so the status judged
+    // below is the one stored when the lock was taken. A row that changed between the read and the
+    // lock is read again, a bounded number of times.
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await completeOnce(order, sourceQuoteRequestId);
+        return;
+      } catch (error) {
+        const conflict = (error as { code?: string }).code === ERROR_CODES.VERSION_CONFLICT;
+        if (!conflict || attempt >= 3) throw error;
+      }
+    }
+  };
+
+  const completeOnce = async (order: OrderRecord, sourceQuoteRequestId: string): Promise<void> => {
     await deps.emFactory().transactional(async (em) => {
       const rfq = await em.findOne(QuoteRequest, { id: sourceQuoteRequestId });
       if (!rfq || rfq.status === 'Completed') return;
@@ -105,6 +132,18 @@ export function createOrderCompletionReactor(deps: OrderCompletionReactorDeps): 
       // order of one Organization never completes a request of another, whoever
       // wrote the column.
       if (rfq.organizationId !== order.organizationId) return;
+      await lockUnchangedRow(em, rfq);
+      // `specs/213-quote-base-document/` (FR-056, FR-057) — a *Superseded* quote is final. The
+      // share that closes a quote takes the order's lock first and leaves a quote an order names
+      // open, so this is unreachable while those locks hold; if it is ever reached, the quote stays
+      // as it is and both records are named for an operator.
+      if (rfq.status === 'Superseded') {
+        (deps.log ?? consoleWarn).warn(
+          { quoteRequestId: rfq.id, orderId: order.id, organizationId: order.organizationId, status: rfq.status },
+          'quote_requests: an order names a superseded quote; the quote was left superseded',
+        );
+        return;
+      }
       rfq.status = 'Completed';
       rfq.completedAt = new Date();
       rfq.convertedOrderId = order.id;
