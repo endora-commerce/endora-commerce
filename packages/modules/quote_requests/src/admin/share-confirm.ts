@@ -1,4 +1,5 @@
 import { formatDate } from '@endora-commerce/admin-kit/lib';
+import { OPEN_QUOTE_REQUEST_STATUSES } from '@endora-commerce/contracts';
 import { MS_PER_DAY, validityDeadlineDays } from './validity.js';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
@@ -40,4 +41,29 @@ export function shareConfirmMessage(
         })
       : t('share.confirm.validityNone');
   return t('share.confirm.message', { customer: input.customer, validity });
+}
+
+/**
+ * `specs/213-quote-base-document/` (FR-053, FR-055; contracts/ui.md §1) — what the share does to the
+ * base quote, as one more sentence of the share question, on the detail screen and before *Create
+ * and share*: it closes the base, it leaves it open, or the base is already closed. `null` when there
+ * is nothing to say: no base, or a base out of the reader's reach (`baseQuote` absent), of which the
+ * question tells nothing, and a base still open that the share will not close (`choice` `null` on an
+ * open base: two Organizations after a merge half-way). `statusLabel` names a closed base's status
+ * (`rfqStatusLabels`, read with the `core` bundle).
+ */
+export function baseQuoteShareSentence(
+  t: Translate,
+  statusLabel: (status: string) => string,
+  input: {
+    readonly baseQuote: { readonly businessId: string; readonly status: string } | null | undefined;
+    readonly choice: 'close' | 'keep_open' | null | undefined;
+  },
+): string | null {
+  const base = input.baseQuote;
+  if (!base) return null;
+  if (input.choice === 'close') return t('base.share.closes', { id: base.businessId });
+  if (input.choice === 'keep_open') return t('base.share.keeps', { id: base.businessId });
+  if ((OPEN_QUOTE_REQUEST_STATUSES as readonly string[]).includes(base.status)) return null;
+  return t('base.choice.closed', { id: base.businessId, status: statusLabel(base.status) });
 }

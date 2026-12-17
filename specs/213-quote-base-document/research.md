@@ -332,6 +332,10 @@ it cannot yet show what FR-004 copies.
 read-only, note and description, separators as rows that can be removed. If 208 H3 lands first, its
 components are used instead. The admin block starts with that check (T037).
 
+**Checked 2026-12-17 (T037).** Upstream `master` at `a8c1cfd94` (fetched from the canonical repository, not
+merged or rebased): 208's H1 (T064–T068), H2 (T069–T071) and H3 (T072–T073) are all still open, and
+`QR/src/admin/lines/` does not exist. So this feature's own minimal additions stand (block C notes, phase 9).
+
 ## Questions for the owner — decided 2026-12-16
 
 - **Q-A — Release path for the new status: A.** The marker ships in `0.116.0`, the feature in the next release. The merge
@@ -614,3 +618,29 @@ T050's (block C).
   true at commit if A's Organization cannot change before then, and a branch change of A takes its row `for update`,
   so holding `for share` until B is committed is what keeps the check valid; releasing it earlier would let A move
   between the check and the commit (T019, T020).
+
+## Block C — build notes
+
+### Phase 9 (T037–T040)
+
+- **T037.** 208 H1–H3 have not landed (R-13); the create screen carries what derived lines need itself.
+- **What a carried line shows.** Variant label, packaging, the customer's note and the representative's description
+  are shown read-only under the product name and sent back unchanged (`lineNote`, `lineDescription`, `baseLineId`);
+  the variant and packaging are not sent, since the server copies them from the base line. Editing note and
+  description is 208 H3's, not this feature's.
+- **Separators** are carried as heading rows inside the product cell of the line they stand before (the editor has
+  no spanning row until 208), each with a remove button; a heading at the end of a section, or whose line was
+  removed, is drawn at the end of its section. A heading of a group removed from the form is dropped.
+- **"Replacing a line's product drops its `baseLineId`" (T038)** has no control to test: the create screen has no
+  product replace (208 H3 brings it). A line is removed and another added instead, and a new line never carries a
+  `baseLineId`. Not tested, recorded here.
+- **Copied prices** are a fourth `priceSource`, `copied`: never prefilled over, kept while the chosen channel's
+  currency is the base's, cleared (with a `role="status"` line) by a channel of another currency, after which the
+  normal prefill asks for prices.
+- **Custom fields**: the base's stored values are sent with the operator's edits on top, only when the caller may
+  see custom fields (as before for any create); the server judges what the caller may write.
+- **Three keys beyond ui.md §6**, needed by the screen and absent there: `base.create.packaging`,
+  `base.create.separator`, `base.create.separatorRemove` (EN and PL).
+- **Confirmation sentence**: `baseQuoteShareSentence` in `share-confirm.ts` (closes / stays open / already closed /
+  nothing), shared with phase 10. A base that is open but will not be closed (choice `null`, a merge half-way) gets
+  no sentence rather than "already closed".
