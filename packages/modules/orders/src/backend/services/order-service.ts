@@ -450,6 +450,31 @@ interface QuoteRequestSourceAssessment {
  * which selects the buyer's sentence in `quote_requests`' bundle and which a
  * client can branch on.
  */
+/**
+ * `specs/213-quote-base-document/` (research R-06) — the quotes a placement locks: the basket's mark
+ * and every quote a line relies on ({@link quotesReliedOn}), each once, in id order. Empty for an
+ * ordinary basket.
+ */
+export function quoteIdsToLock(
+  cart: { sourceQuoteRequestId: string | null },
+  items: ReadonlyArray<QuoteCommitmentLine>,
+): string[] {
+  const ids = new Set(quotesReliedOn(cart, items).quoteRequestIds);
+  if (cart.sourceQuoteRequestId) ids.add(cart.sourceQuoteRequestId);
+  return [...ids].sort();
+}
+
+/**
+ * The one lock helper placement and `lockForSupersession` share: a transaction-scoped advisory lock
+ * per quote, under the key placement has always used, taken one by one in the order given (callers
+ * pass the sorted set). Held to the end of `tx`'s transaction.
+ */
+export async function lockQuoteSources(tx: EntityManager, quoteRequestIds: readonly string[]): Promise<void> {
+  for (const id of quoteRequestIds) {
+    await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`orders.source_quote_request_id:${id}`]);
+  }
+}
+
 function quoteCommitmentEnded(reason: QuoteCommitmentRefusal): HttpError {
   return new HttpError(
     410,
@@ -458,7 +483,9 @@ function quoteCommitmentEnded(reason: QuoteCommitmentRefusal): HttpError {
       ? 'The quote these prices were agreed on has expired; ask for a new quote before ordering.'
       : reason === 'withdrawn'
         ? 'The quote these prices were agreed on is no longer in force; ask for a new quote before ordering.'
-        : 'Prices agreed on a quote cannot be confirmed at the moment; remove the quoted items to order at current prices.',
+        : reason === 'superseded'
+          ? 'The quote these prices were agreed on was replaced by a newer one; order from the newer quote.'
+          : 'Prices agreed on a quote cannot be confirmed at the moment; remove the quoted items to order at current prices.',
     { code: reason },
   );
 }
@@ -1810,20 +1837,31 @@ export class OrderService {
    * makes two concurrent placements take turns: without it both count zero
    * under `read committed`, both stamp, and both keep the exemption.
    *
-   * **Lock order (feature 155, plan I7).** Called right after the basket is
-   * read and before its products are (`specs/202-product-visibility-rules/`
-   * FR-090: the vouched quote decides which lines that read admits) — before
-   * the minimum check, the value gate, the business id, any stock reservation
-   * and the credit reservation — so the
+   * **The lock is not taken here** (`specs/213-quote-base-document/`, research
+   * R-06). Placement takes it, before this is called, in **one** call to
+   * {@link lockQuoteSources} with the distinct, sorted set of the basket's mark
+   * and every quote a line relies on. Taken here, first and alone, the mark's
+   * lock would come before the lines' locks, and two baskets with crossed marks
+   * and lines (mark X with a line of Y, mark Y with a line of X) would wait on
+   * each other for ever.
+   *
+   * **Lock order (feature 155, plan I7; spec 213).** The locks are taken right
+   * after the basket is read and before its products are
+   * (`specs/202-product-visibility-rules/` FR-090: the vouched quote decides
+   * which lines that read admits) — before the minimum check, the value gate,
+   * the business id, any stock reservation and the credit reservation — so the
    * exemption is granted under the same lock that makes "no Order names it yet"
    * true, and the lock is held to commit. A placement therefore takes, in this
-   * order: the request's advisory lock (only for a basket that carries a mark),
-   * then the `stock_levels` row locks (`lockAvailabilityForPlacement`), then the
-   * business-id sequence and its own rows. An ordinary basket never takes the
-   * advisory lock, and no placement takes it after a row lock, so no
-   * transaction waits for the advisory lock while holding a row another one
-   * needs: there is no cycle to deadlock on. Two placements of one request
-   * simply take turns for the whole placement instead of its tail.
+   * order: the quotes' advisory locks, in id order (only for a basket that
+   * relies on a quote), then the `stock_levels` row locks
+   * (`lockAvailabilityForPlacement`), then the business-id sequence and its own
+   * rows. A share that closes a quote takes the same advisory lock
+   * (`lockForSupersession`) and only then the quote rows, which placement never
+   * locks. An ordinary basket never takes an advisory lock, and no placement
+   * takes one after a row lock, so no transaction waits for an advisory lock
+   * while holding a row another one needs: there is no cycle to deadlock on.
+   * Two placements of one request simply take turns for the whole placement
+   * instead of its tail.
    */
   async #vouchedQuoteRequestSource(
     tx: EntityManager,
@@ -1834,9 +1872,8 @@ export class OrderService {
     if (!claimedQuoteRequestId) return NO_QUOTE_REQUEST_SOURCE;
     const quoteRequests = this.neighbours.quoteRequestRead();
     if (!quoteRequests) return NO_QUOTE_REQUEST_SOURCE;
-    await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [
-      `orders.source_quote_request_id:${claimedQuoteRequestId}`,
-    ]);
+    // The request's lock is already held: placement took it with every other quote the basket
+    // relies on, in one sorted call (`lockQuoteSources`), before this read.
     return this.#assessQuoteRequestSource(quoteRequests, {
       organizationId,
       claimedQuoteRequestId,
@@ -1891,6 +1928,22 @@ export class OrderService {
       input.basketLines,
     );
     return assessed.honoursExemptions;
+  }
+
+  /**
+   * `specs/213-quote-base-document/` (FR-056, research R-06) — `OrderQuoteSourcePort.lockForSupersession`:
+   * placement's lock on the quote, taken on the caller's transaction, and whether an Order names the
+   * quote, counted under it. A call outside a transaction throws: the lock would end with the
+   * statement and protect nothing.
+   */
+  async lockForSupersession(input: { quoteRequestId: string; tx: unknown }): Promise<{ orderExists: boolean }> {
+    const tx = input.tx as EntityManager;
+    if (typeof tx?.isInTransaction !== 'function' || !tx.isInTransaction()) {
+      throw new Error('lockForSupersession must be called inside a transaction: the lock is held until it ends.');
+    }
+    await lockQuoteSources(tx, [input.quoteRequestId]);
+    const orders = await tx.count(Order, { sourceQuoteRequestId: input.quoteRequestId }, { filters: false });
+    return { orderExists: orders > 0 };
   }
 
   async #assessQuoteRequestSource(
@@ -2252,6 +2305,13 @@ export class OrderService {
         // (`quoteBoundProductIds`), and on every line of an admin create (FR-091). The vouch needs
         // only the basket's lines, and the reads it now precedes take no lock (see
         // `#vouchedQuoteRequestSource`), so the lock order is unchanged.
+        //
+        // `specs/213-quote-base-document/` (FR-056, research R-06) — **one** lock call, before any
+        // quote is read: the distinct, sorted set of the basket's mark and every quote a line relies
+        // on. A share that closes a quote takes the same lock (`lockForSupersession`) before its row
+        // locks, so a closure and a placement at that quote's prices take turns; sorted, so two
+        // baskets with crossed marks and lines cannot deadlock. An ordinary basket takes none.
+        await lockQuoteSources(tx, quoteIdsToLock(cart, items));
         const quoteSource = await this.#vouchedQuoteRequestSource(
           tx,
           ctx.organizationId,

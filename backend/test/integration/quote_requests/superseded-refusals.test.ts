@@ -142,7 +142,7 @@ describe('a Superseded quote refuses every change and every order, and says why'
     const basketBefore = await basketLines();
     const res = await verb.send(quote.id, verb.audience === 'admin' ? ADMIN : CUSTOMER);
     expect(res.statusCode, res.body).toBe(409);
-    expect((res.json() as { error: { code: string; message: string } }).error).toMatchObject({ code: 'RFQ_SUPERSEDED' });
+    expect((JSON.parse(res.body) as { error: { code: string; message: string } }).error).toMatchObject({ code: 'RFQ_SUPERSEDED' });
     // It names no quote.
     expect(res.body).not.toContain(quote.id);
     expect(await quoteFootprint(h, quote.id, CUSTOMER)).toEqual(before);

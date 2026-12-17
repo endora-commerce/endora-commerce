@@ -599,7 +599,7 @@ export const manifest = defineModuleManifest({
     // `specs/192-quote-request-draft-share/` (research R-8) — `share`: a share
     // refused while a line has no agreed price; `details.lines` names them.
     { code: 'QUOTE_INCOMPLETE', tokens: ['share'] },
-    { code: 'QUOTE_VALIDITY_ENDED', tokens: ['lapsed', 'withdrawn', 'unavailable'] },
+    { code: 'QUOTE_VALIDITY_ENDED', tokens: ['lapsed', 'withdrawn', 'unavailable', 'superseded'] },
     { code: 'RFQ_ALREADY_CLAIMED' },
     { code: 'RFQ_EMPTY' },
     { code: 'RFQ_EXPIRED' },

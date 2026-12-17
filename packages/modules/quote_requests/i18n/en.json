@@ -16,6 +16,7 @@
   "errors.QUOTE_VALIDITY_ENDED.lapsed": "The quote these prices were agreed on has expired, so the basket cannot be ordered at them. Ask your sales representative for a new quote, or remove the quoted items from your basket.",
   "errors.QUOTE_VALIDITY_ENDED.withdrawn": "The quote these prices were agreed on is no longer in force, so the basket cannot be ordered at them. Ask your sales representative for a new quote, or remove the quoted items from your basket.",
   "errors.QUOTE_VALIDITY_ENDED.unavailable": "Prices agreed on a quote cannot be confirmed at the moment, so the basket cannot be ordered at them. Remove the quoted items from your basket to order at current prices.",
+  "errors.QUOTE_VALIDITY_ENDED.superseded": "The quote these prices were agreed on was replaced by a newer one, so the basket cannot be ordered at them. Order from the newer quote, or remove the quoted items from your basket.",
   "errors.RFQ_SAVED_VIEW_NAME_TAKEN": "You already have a saved view with this name on the quote request list. Choose a different name.",
   "errors.RFQ_SALES_CHANNEL_NOT_ALLOWED": "This sales channel is not one of the organization's active sales channels. Choose one of them.",
   "errors.RFQ_SALES_CHANNEL_NOT_ALLOWED.no_channel": "No sales channel to raise this quote request on. Name the sales channel.",

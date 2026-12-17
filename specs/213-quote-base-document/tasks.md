@@ -222,18 +222,18 @@ re-run. Findings are closed before phase 5.
 
 ## Phase 6 — Orders: one lock for placing and closing
 
-- [ ] T025 [Q] [PG] Failing test `IT/orders/quote-supersession-lock.test.ts`: `lockForSupersession` holds placement
+- [x] T025 [Q] [PG] Failing test `IT/orders/quote-supersession-lock.test.ts`: `lockForSupersession` holds placement
   until the caller's transaction ends; reports an order that names the quote; throws outside a transaction; a basket
   relying on two quotes locks both in id order; two baskets with **crossed** mark and line quotes (mark X with a
   line of Y, mark Y with a line of X) placed together, forced as in T031, do not deadlock; a basket whose **line**
   relies on a superseded quote is refused although its cart mark names another. (FR-056, SC-007, SC-008)
-- [ ] T026 [Q] Declare `OrderQuoteSourcePort.lockForSupersession` in `CT/orders.ts` and implement it in
+- [x] T026 [Q] Declare `OrderQuoteSourcePort.lockForSupersession` in `CT/orders.ts` and implement it in
   `orders/src/backend/index.ts` and `order-service.ts` in the same task, with every typed stub of the port in
   `packages/modules/carts` and `backend/test`; one lock helper shared with placement. Placement
   calls it **once**, before `#vouchedQuoteRequestSource`, with the distinct, sorted set of the cart's mark and
   `quotesReliedOn`; the lock inside `#vouchedQuoteRequestSource` is removed and its comment on lock order rewritten.
   An ordinary basket still takes none. (FR-054, FR-056)
-- [ ] T027 [Q] `domain/quote-commitment.ts`, test first: *Superseded* answers `superseded`, in placement and
+- [x] T027 [Q] `domain/quote-commitment.ts`, test first: *Superseded* answers `superseded`, in placement and
   preview. (FR-054)
 
 **Verification**: `VB test/integration/orders/quote-supersession-lock.test.ts`; the existing quote placement

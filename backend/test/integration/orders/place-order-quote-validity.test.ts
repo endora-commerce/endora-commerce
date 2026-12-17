@@ -101,7 +101,7 @@ describe('orders — a quote’s validity is checked again when the order is pla
     return rfq;
   };
 
-  const expectRefused = async (reason: 'lapsed' | 'withdrawn' | 'unavailable') => {
+  const expectRefused = async (reason: 'lapsed' | 'withdrawn' | 'unavailable' | 'superseded') => {
     const res = await place();
     expect(res.statusCode, res.body).toBe(410);
     expect((res.json() as ErrorBody).error).toMatchObject({
@@ -206,6 +206,17 @@ describe('orders — a quote’s validity is checked again when the order is pla
     const cancelled = await seededBasket();
     await setQuote(cancelled.id, `"status" = 'Canceled', "canceled_at" = now()`);
     await expectRefused('withdrawn');
+  });
+
+  it('a quote superseded after the basket was seeded: the preview and placement say it was replaced (spec 213, FR-054)', async () => {
+    const superseded = await seededBasket();
+    await setQuote(superseded.id, `"status" = 'Superseded', "superseded_at" = now()`);
+    expect((await preview()).quoteCommitmentRefusal).toBe('superseded');
+    await expectRefused('superseded');
+    const pl = await place('pl');
+    expect((pl.json() as ErrorBody).error).toMatchObject({ message: PL['errors.QUOTE_VALIDITY_ENDED.superseded'], details: { code: 'superseded' } });
+    expect(await quoteStatus(superseded.id)).toBe('Superseded');
+    expect(await basketLines()).toHaveLength(1);
   });
 
   describe('with quote_requests off', () => {

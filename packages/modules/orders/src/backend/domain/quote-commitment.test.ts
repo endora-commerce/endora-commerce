@@ -145,6 +145,23 @@ describe('judgeQuoteCommitments — a quote’s agreed prices bind until its val
     },
   );
 
+  it('refuses a Superseded quote as superseded, not withdrawn: the buyer is told it was replaced (spec 213, FR-054)', () => {
+    expect(judge({ [QUOTE]: approved({ status: 'Superseded' }) })).toBe('superseded');
+  });
+
+  it('says superseded for a line’s quote whatever the other quote of the basket, lapsed one included', () => {
+    expect(
+      judge({
+        [OTHER_QUOTE]: approved({ expiresAt: new Date('2026-11-01T12:00:00.000Z') }),
+        [QUOTE]: approved({ status: 'Superseded' }),
+      }),
+    ).toBe('superseded');
+  });
+
+  it('refuses a Superseded quote of another Organization as withdrawn: its status is not told', () => {
+    expect(judge({ [QUOTE]: approved({ status: 'Superseded', organizationId: OTHER_ORG }) })).toBe('withdrawn');
+  });
+
   it('refuses a quote that no longer exists', () => {
     expect(judge({ [QUOTE]: null })).toBe('withdrawn');
   });

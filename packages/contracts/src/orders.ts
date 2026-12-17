@@ -1774,6 +1774,16 @@ export interface OrderQuoteSourcePort {
     quoteRequestId: string;
     basketLines: readonly QuoteSourceBasketLine[];
   }): Promise<boolean>;
+  /**
+   * `specs/213-quote-base-document/` (FR-056, research R-06) — takes, on the caller's transaction,
+   * the lock placement takes before it relies on a quote, and answers whether an Order names the
+   * quote. Held until that transaction ends: no Order can be placed from the quote, or at its
+   * prices, meanwhile. Call it before locking any quote row.
+   *
+   * `tx` is the caller's entity manager, opaque here as in `RelatedPayerPolicyPort.assertUsable`.
+   * A call outside a transaction throws, since the lock would be released at once.
+   */
+  lockForSupersession(input: { quoteRequestId: string; tx: unknown }): Promise<{ orderExists: boolean }>;
 }
 
 export interface OrderStatusActor {

@@ -453,3 +453,47 @@ A's Verification lines (17 files, 495 tests) and `pnpm -r run typecheck` all pas
   notification record, e-mail, centre entry or storefront feed names an unshared A, by id or by number, after B is
   created from it and shared. Controls: the stored `created` payload and the in-process event carry A's id, a
   customer's own submission reaches the subscription, and B's customer notifications exist.
+
+### Phase 5 (T021–T024)
+
+- **The guard is asked twice where a path locks.** `assertNotSuperseded` runs on the row as read, after visibility and
+  before status and version; `lockUnchangedRow(…, { refuseSuperseded: true })` asks the locked row's status again, so
+  a closure between the read and the lock is refused as `RFQ_SUPERSEDED`, not `VERSION_CONFLICT`. The PDF send and the
+  basket seed take no transition lock; each reads the status `for share` on its Command's transaction instead, so a
+  closure (which holds the row `for update`) and a send or a seed take turns.
+- **T023's PDF name is tested in `document/quote-request-document-type.test.ts`**, not `data-builder.test.ts`: the
+  builder hands the stored code on, and the document type's `resolveVariables` is what prints the name. The three
+  name maps (`QUOTE_REQUEST_ADMIN_SEARCH_STATUS_KEYS`, the PDF texts) are now typed over every `RfqStatus`, so a
+  further status cannot print as its code.
+- **The completion reactor** reads, locks (`lockUnchangedRow`) and judges; a row changed between the read and the
+  lock is read again, at most three times. A *Superseded* quote is left as it is and a warning names the quote, the
+  order and the Organization.
+
+### Phase 6 (T025–T027)
+
+- `OrderQuoteSourcePort` has **no typed stub** anywhere (`carts`' tests build `CartApprovalService` with `never`
+  casts), so T026's "every typed stub" changed nothing.
+- `quoteIdsToLock` + `lockQuoteSources` (`order-service.ts`) are the one helper placement and `lockForSupersession`
+  share; `#vouchedQuoteRequestSource` no longer locks. The locks are taken one statement per id, in sorted order: a
+  single `select … from unnest(…) order by` would not guarantee the order of evaluation.
+- `superseded` beats `lapsed` and loses to `withdrawn` when a basket relies on several quotes; another
+  Organization's *Superseded* quote stays `withdrawn`, so its status is not told. `QUOTE_VALIDITY_ENDED` gains the
+  `superseded` token with its EN and PL sentence.
+
+### Race cases, and how each failed without the lock or order it names
+
+Each overlap is forced: a transaction of the test holds the contended advisory lock, the placements start, `pg_locks`
+must show them waiting (the case fails when it never does), then the lock is released. Each case cleans up its held
+transactions and placements after itself, so one failure cannot mask the next.
+
+| Case (`IT/orders/quote-supersession-lock.test.ts`) | Mutation | Failure seen |
+| --- | --- | --- |
+| `lockForSupersession` holds placement until the caller's transaction ends | the port takes no lock | the placement is never seen waiting (`waitUntilBlocked` throws after 15 s) |
+| a basket relying on two quotes locks both, in id order (higher held) | mark first, then the lines | the lower quote is not held while placement waits |
+| — the same | lines not locked (mark only) | the lower quote is not held while placement waits |
+| the lower one held: the higher is not yet taken | mark first | the higher quote is held while placement waits on the lower |
+| — the same | lines not locked | placement never waits (the wait is not seen) |
+| two baskets with crossed mark and line quotes, both locks held, then released together | mark first | `40P01 deadlock detected`, a `500` (2 of 2 runs) |
+
+The case "a basket whose line relies on a superseded quote is refused although its mark names another" names no lock:
+it proves T027's refusal on a line's quote.
