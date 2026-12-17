@@ -193,8 +193,8 @@ consent rows are not. The sweep claims rows with
 
 ## 5. Review-request consents — in `customer_accounts`' register (PR R)
 
-Owner ruling S4 moved them out of this module: the rows are `customer_communication_consents` (and the
-e-mail withdrawal tokens `customer_communication_consent_tokens`) of `customer_accounts`, purpose
+Owner ruling S4 moved them out of this module: the rows are `customer_communication_consents` of
+`customer_accounts` (withdrawal tokens are derived from the consent id, not stored), purpose
 `product_reviews.review_requests`, with exactly the columns, constraints, audit rules and erasure this
 section used to define — text as shown (override-resolved), `text_hash`, language, channel, source,
 provenance (`order`, for checkout grants), withdrawal time and source, one active row per account and

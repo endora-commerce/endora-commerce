@@ -860,7 +860,7 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   `sent` | `skipped` | `cancelled`), sent time.
 - **Review-request consent** (in the register, owned by `customer_accounts`): customer account,
   purpose code, time given, source, channel, language, text shown and its hash, withdrawal time and
-  source; a withdrawal token per e-mail sent.
+  source; a withdrawal link token derived from the consent (no stored token).
 
 ## Success Criteria *(mandatory)*
 

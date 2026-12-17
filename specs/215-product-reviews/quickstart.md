@@ -74,7 +74,7 @@ customer and a product available on the default channel.
 ## After PR R — the communication-consent register
 
 1. `check-entity-tenant-classification --list | grep -i communication` lists
-   `CustomerCommunicationConsent` and `CustomerCommunicationConsentToken` customer-scoped.
+   `CustomerCommunicationConsent` customer-scoped.
 2. Signed in, open *Account → Communication consents*: an empty list (no module registers a purpose
    yet); `POST /api/v1/communication-consents/withdraw` with a random token answers `204` and writes
    nothing.

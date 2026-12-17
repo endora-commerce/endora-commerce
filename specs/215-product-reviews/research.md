@@ -580,8 +580,8 @@ and not yet reviewed by the customer, send through `templateEmailPort.trySend`
 (`code: 'product_reviews.review_request'`, the customer's preferred language, the order's channel,
 `messageId` = the request id for idempotency), mark `sent` / `skipped`. Every e-mail carries a
 withdrawal link to the **register's** storefront page `/consent/withdraw?token=…`, the token issued
-for that e-mail by `communicationConsentPort.issueWithdrawalToken` (random 32 bytes, stored hashed by
-the register); the page shows one confirm button that posts the token to the register's
+for the customer's active consent by `communicationConsentPort.withdrawalToken` (derived from the
+consent id with an HMAC key, bound to that consent, nothing stored); the page shows one confirm button that posts the token to the register's
 `POST /api/v1/communication-consents/withdraw` (a button rather than a withdrawal on page load, so a
 mail scanner that follows links does not withdraw). Both belong to `customer_accounts` and so work
 while this module is off (owner ruling S4, R-31). The account area has this module's toggle
@@ -947,7 +947,7 @@ stores that resolved text and its hash. The text a client sends is never stored.
 the key from overrides — an operator legitimately needs to word a consent to their shop's purpose and
 legal advice, and the hash makes the override safe. Since the owner's S4 ruling the Commands are the
 register's, `communication_consent.grant` / `.withdraw`, names-only audit (`purposeCode`, `source`,
-`language`, `textHash`, ids) — R-31.
+`language`, ids; not the hash, which is on the row — re-review F2) — R-31.
 
 **Rationale for not reusing newsletter's table.** (1) It is keyed by `newsletter_subscribers`, an
 e-mail list entry with its own lifecycle (double opt-in, suppression, unsubscribe), not by a customer
@@ -1070,7 +1070,7 @@ register is designed for later purposes; the newsletter consents are not migrate
 Rejected owners: `transactional_emails` (non-deactivatable, but it owns templates and sending, not the
 customer; its FK to the account would cross a module and it does not depend on `customer_accounts`);
 `customer_notifications` and `newsletter` (both deactivatable — the problem the ruling solves);
-`customers` (deactivatable); a new core module (a module for two tables and a port, with the account
+`customers` (deactivatable); a new core module (a module for one table and a port, with the account
 as the anchor anyway — Principle I asks for ownership by domain, and the domain is the account's).
 
 **Decision — the shape.** `contracts/communication-consents.md`:
@@ -1088,12 +1088,20 @@ as the anchor anyway — Principle I asks for ownership by domain, and the domai
 - **Withdraw anywhere, always.** The token route, the account consent list and the port's `withdraw`
   work for any stored purpose, registered or not, contributor present or not.
 - **Senders ask the register.** Reviews' scheduler and sweep call `activeAmong(...)` (batch) and
-  `issueWithdrawalToken(...)` per e-mail. The request row holds no token any more.
+  `withdrawalToken(...)` per e-mail — the same token for every e-mail about one consent, bound to that
+  consent's id (re-review N-d1, N-d2). The request row holds no token any more.
+- **Never read an absent contributor** (re-review F1). The registration is a contribution the host must
+  filter at every read, or it is the fail-open "captured cross-module registration" of
+  module-composition item 4a: `state` and `grant` refuse `COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE`
+  without calling `resolveText`, and the account list answers `label: null` with the stored text.
+  Withdrawal, the token route and `activeAmong` read only the register's rows and stay unconditional.
 - **Off.** While reviews is off its sweep does not run, so nothing is sent; consents are untouched and
   apply again on re-activation. The register's routes and pages never depend on reviews' presence, so
   this module's gate has no exception and Constitution XVII is untouched.
 - **Later purposes.** Any module that sends a consent-based e-mail registers a purpose and gets the
-  same storage, proof, withdrawal link and account listing; the source enum grows additively.
+  same storage, proof, withdrawal link and account listing; both source enums carry the D-302
+  `@extensible unknown values: …` marker from PR R's first release (re-review F3), so a new member is
+  not a contract break.
 - **Not migrated.** `newsletter_subscriber_consents` stays where it is: keyed by an e-mail-list
   subscriber, not an account, with its own double opt-in lifecycle (R-28). Its move is #2690.
 

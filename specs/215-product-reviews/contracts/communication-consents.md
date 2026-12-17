@@ -21,8 +21,9 @@ untouched).
  *
  * A contribution point (module-composition item 4a, "a boot-time contribution the host filters"): a
  * module declares each consent purpose it sends e-mail under from a contribution `ctx.onBoot` hook,
- * without a presence probe. The host filters by contributor presence where it matters (granting);
- * withdrawal never depends on it.
+ * without a presence probe. The host filters by contributor presence at **every** read of a
+ * contribution: it never calls an absent contributor's `resolveText` and never resolves its
+ * `labelMessage` (re-review F1). Withdrawal and the stored rows never depend on it.
  */
 export interface CommunicationConsentPurposeRegistryPort {
   register(purpose: CommunicationConsentPurpose): void;
@@ -44,14 +45,35 @@ export interface CommunicationConsentPurpose {
 'product_reviews', resolveText: (lang) => <its requestConsent.text, override-resolved>, labelMessage:
 { scope: 'product_reviews', key: 'consentPurpose.reviewRequests.label' } }`.
 
-A code that is stored but no longer registered (the contributor was hard-uninstalled) stays
-withdrawable and listed; nothing can grant it.
+**Contributor presence (re-review F1).** The register asks `effectiveState.isPresent(contributorModuleId)`
+before touching a purpose's contribution:
+
+| Operation | Contributor present | Contributor off, or purpose no longer registered |
+| --- | --- | --- |
+| `state`, `grant` | as specified | refused `COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` (422); `resolveText` is not called |
+| account list `GET` | `label` resolved from `labelMessage` | `label: null`; the **stored** text of the row is shown; the message is not resolved |
+| `activeAmong` | answers from the rows | answers from the rows (no contribution read) |
+| `withdraw`, account `DELETE`, token route | unconditional | unconditional |
+
+A code that is stored but no longer registered (the contributor was hard-uninstalled) is treated as
+"off": withdrawable and listed with `label: null`; nothing can grant it.
 
 ## 2. The port — `communicationConsentPort` (owner `customer_accounts`)
 
 ```ts
-export type CommunicationConsentSource = 'checkout' | 'account';          // additive enum
+/**
+ * Where a consent was given.
+ * @extensible unknown values: show the consent without a source label and treat it as a valid grant.
+ */
+export type CommunicationConsentSource = 'checkout' | 'account';
+/**
+ * How a consent was withdrawn.
+ * @extensible unknown values: treat the consent as withdrawn and show no source label.
+ */
 export type CommunicationConsentWithdrawalSource = 'email_link' | 'account';
+// Both closed sets carry the D-302 marker from their first release (re-review F3,
+// `specs/conventions/contract-surface.md` § Closed sets a consumer reads), so a later purpose may add
+// a member without a contract break.
 
 export interface CommunicationConsentState {
   purposeCode: string;
@@ -64,7 +86,8 @@ export interface CommunicationConsentState {
 }
 
 export interface CommunicationConsentPort {
-  /** The caller's state for one purpose. Refuses an unregistered purpose. */
+  /** The caller's state for one purpose. Refuses an unregistered purpose or an absent contributor
+   *  (`COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE`) without calling its `resolveText`. */
   state(customerAccountId: string, purposeCode: string, language: string): Promise<CommunicationConsentState>;
   /**
    * Records a grant (Command `communication_consent.grant`). Re-resolves the text; a `textHash` that
@@ -82,8 +105,15 @@ export interface CommunicationConsentPort {
   withdraw(customerAccountId: string, purposeCode: string, source: CommunicationConsentWithdrawalSource): Promise<void>;
   /** For senders: the subset of the given accounts holding an active consent for the purpose. */
   activeAmong(customerAccountIds: readonly string[], purposeCode: string): Promise<Set<string>>;
-  /** A fresh withdrawal token (random 32 bytes, stored hashed) for one e-mail. */
-  issueWithdrawalToken(customerAccountId: string, purposeCode: string): Promise<{ token: string }>;
+  /**
+   * The withdrawal token of the account's **active** consent for the purpose, or null when none is
+   * active. Derived, not stored (re-review N-d1, N-d2): `base64url(consentId (16 bytes) ‖
+   * HMAC-SHA256(key, 'communication-consent-withdrawal:' + consentId)[0..16])` — 43 characters. Every
+   * e-mail about one consent carries the same token, nothing accumulates, and a token withdraws only
+   * the consent it was issued for: once that consent is withdrawn, an old (or forwarded) link no
+   * longer touches a later re-grant, which has a new id.
+   */
+  withdrawalToken(customerAccountId: string, purposeCode: string): Promise<{ token: string } | null>;
 }
 ```
 
@@ -94,9 +124,9 @@ resolving this port adds no new edge and no cycle; `customer_accounts` learns no
 
 | Method | Path | Caller | Answer |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/me/communication-consents` | signed-in customer | `{ consents: Array<{ purposeCode, label: string \| null, grantedAt, source, text }> }` — the caller's **active** consents, the stored text as granted; `label` from the purpose's message when registered |
+| `GET` | `/api/v1/me/communication-consents` | signed-in customer | `{ consents: Array<{ purposeCode, label: string \| null, grantedAt, source, text }>, offered: boolean }` — the caller's **active** consents, the stored text as granted; `label` from the purpose's message only while its contributor is present, else `null` (F1); `offered` is true when at least one registered purpose's contributor is present |
 | `DELETE` | `/api/v1/me/communication-consents/:purposeCode` | signed-in customer | `204`; withdraws with source `account`; nothing active → `204`, nothing written |
-| `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (43 chars, base64url) → `204` whether or not the token matched (no oracle); a match withdraws that customer's consent for the token's purpose with source `email_link` |
+| `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (43 chars, base64url) → `204` whether or not the token verified (no oracle); a verified token withdraws **the consent whose id it carries**, if that consent is still active, with source `email_link`; a token for an already withdrawn consent writes nothing |
 
 Granting has no route of the register's own: a purpose's module grants through the port from its own
 route, where it checks what only it can check (for reviews: the channel offers requests, the `orderId`
@@ -129,25 +159,28 @@ Partial unique index `(customer_account_id, purpose_code) where withdrawn_at is 
 `(purpose_code, customer_account_id) where withdrawn_at is null` for `activeAmong`. Never updated except
 the withdrawal columns; a renewed consent is a new row.
 
-`customer_communication_consent_tokens` — `CustomerCommunicationConsentToken`, `@CustomerScoped()`:
-`id`, `customer_account_id`, `purpose_code`, `token_hash` char(64) **unique**, `created_at`. A token
-stays valid while the account exists (a withdrawal link must keep working); a withdrawal through it
-withdraws whatever consent for that purpose is active at that moment.
+**No token table** (re-review N-d1, N-d2). Withdrawal tokens are derived from the consent id with an
+HMAC key held in a `customer_accounts` setting of the **`secret`** value type,
+`customer_accounts.consent_link_key` (platform scope, not shown in the admin's value field), generated
+on first use by the register through the Command Bus under a named system scope when unset. A token
+stays valid while its consent exists and is active; rotating the key invalidates earlier links, which
+the documentation states (the account list still withdraws). Verification is a constant-time compare
+of the recomputed MAC.
 
 ## 5. Commands and audit
 
 | Action | Object type | Actor | Audit state (names only) |
 | --- | --- | --- | --- |
-| `communication_consent.grant` | `customer_communication_consent` | customer | `purposeCode`, `source`, `language`, `textHash`, `salesChannelId`, `provenanceKind` |
+| `communication_consent.grant` | `customer_communication_consent` | customer | `purposeCode`, `source`, `language`, `salesChannelId`, `provenanceKind` — **not** `textHash`, which is not on `audit-state.md` list 1 and is already on the row (re-review F2) |
 | `communication_consent.withdraw` | `customer_communication_consent` | customer (account) / system (token) | `purposeCode`, `withdrawalSource` |
 
-Never the text, the token or an e-mail address (sentinel tests). The anonymous token route runs the
+Never the text, its hash, the token or an e-mail address (sentinel tests). The anonymous token route runs the
 withdraw Command under one named `withSystemScope` reason.
 
 ## 6. Erasure and retention
 
 `customer_accounts`' own anonymisation Command (`customer-account-anonymize.command.ts`) deletes the
-account's consent and token rows in the same write, as it scrubs its other personal fields — there is
+account's consent rows in the same write, as it scrubs its other personal fields — there is
 nobody left to e-mail, so nothing remains to prove (the `specs/196-newsletter-consents/` R-9
 precedent). Otherwise rows are kept as the proof of consent and of its withdrawal.
 
@@ -155,10 +188,18 @@ precedent). Otherwise rows are kept as the proof of consent and of its withdrawa
 
 - `storefront/app/consent/withdraw/page.tsx` — reads the token from the URL, one *Withdraw consent*
   button posting it through a server action (no withdrawal on page load, so a mail scanner cannot
-  withdraw), confirmation copy in en-US and pl-PL, no token echoed. Not conditioned on any module.
+  withdraw), confirmation copy in en-US and pl-PL, no token echoed. Not conditioned on any module. The
+  response carries `Referrer-Policy: no-referrer` (set for the route in `storefront/middleware.ts` or
+  the page's headers). The token travels as the query parameter `token`, which the platform's request
+  log already masks (`LOG_MASKED_PARAMETERS`, `packages/platform/src/http/log-redaction.ts`), and the
+  backend route takes it in the body, never in the URL; the storefront's own request logging is
+  checked to mask it the same way (re-review N-d3).
 - `storefront/app/(account)/communication-consents/page.tsx` and an account-navigation entry — the
   caller's active consents with their stored text and a *Withdraw* button each (`DELETE`). Not
   conditioned on any module: a consent whose purpose's module is off is still listed and withdrawable.
+  The navigation entry is shown only when the list is non-empty **or** `offered` is true (a registered
+  purpose's module is on), so an instance using no consent-based e-mail shows no empty page; the page
+  itself always answers (re-review N-d4).
 - Messages in `storefront/lib/i18n/messages/communication-consents.ts` (`defineMessages`, en-US + pl-PL).
 
 ## 8. What a purpose's module does while it is off
