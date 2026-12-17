@@ -465,7 +465,11 @@ rule lets it through.
   withheld — the default less the approved amount — is invoiced as part of the goods' price at the line's VAT
   rate (see *Invoices*). On an order that was
   invoiced, a return's correction credits the returned goods and leaves on the
-  invoice the VAT per rate on the nets the buyer kept.
+  invoice the VAT per rate on the nets the buyer kept. The returned goods carry
+  their whole share of the order discount back, whatever amount was approved:
+  the correction credits the goods at the approved amount plus that share and
+  the share on the discount line, so what was withheld stays at the goods' VAT
+  rate, as on an invoice issued after the return.
 - **A complaint refund is a price reduction** — a complaint settled with a
   refund or a credit leaves the goods with the buyer, so on an invoiced order
   its correction credits the approved amount at the line's VAT rate as a price
