@@ -154,8 +154,13 @@ stawki korekta wynika z tego, co faktura zatrzymuje:
   dokładnie tej kwoty brutto (na przykład 6,00 z 12,32 przy 23 %). Wtedy sama korekta stosuje
   regułę, a to, co zatrzymuje faktura, może różnić się od niej o 0,01 w tej stawce aż do następnej
   korekty. Pieniądze zawsze zgadzają się co do grosza.
-- Część rabatu zamówienia, która przypadała na zwrócone towary, jest uznawana z powrotem w pozycji
-  0 %.
+- Cała część rabatu zamówienia, która przypadała na zwrócone towary, jest uznawana z powrotem w
+  pozycji 0 %, niezależnie od zatwierdzonej kwoty, a towary są uznawane w wysokości zatwierdzonej
+  kwoty powiększonej o tę część. To, co zatrzymano, zostaje na fakturze według stawki VAT towarów,
+  tak jak pokazuje to faktura wystawiona po zwrocie. Na przykład przy 3 × 10,01 przy 23 % z rabatem
+  6,94 zatwierdzenie 5,00 za jedną sztukę uznaje 5,94 netto i 1,37 VAT przy 23 % oraz −2,31 przy
+  0 %, razem 5,00, i zostawia 24,09 netto i 5,54 VAT przy 23 % oraz −4,63 przy 0 %. Korekty
+  wystawione przed 0.116.0 uznawały część proporcjonalną do zatwierdzonej kwoty i się nie zmieniają.
 - Dostawa i dopłata za płatność są uznawane tylko przy odstąpieniu konsumenta: zwrocie, który
   zamyka odstąpienie od zamówienia B2C. Każda jest uznawana w osobnej pozycji (`lineKind`
   `delivery` albo `payment_surcharge`), nazwanej jak pozycja faktury i z jej stawką VAT (dziś 0 %),

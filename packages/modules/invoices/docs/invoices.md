@@ -169,8 +169,15 @@ per-rate VAT method, the correction is worked out from what the invoice keeps:
   correction itself then follows the rule, and what the invoice keeps may differ
   from it by 0.01 at that rate until the next correction. The money is always
   exact.
-- The share of the order discount that the returned goods carried is credited
-  back on a 0 % line.
+- The returned goods' whole share of the order discount is credited back on a
+  0 % line, whatever amount was approved, and the goods are credited at the
+  approved amount plus that share. What was withheld stays on the invoice at the
+  goods' VAT rate, as an invoice issued after the return shows it. For example,
+  on 3 × 10.01 at 23 % less a 6.94 discount, approving 5.00 for one unit credits
+  5.94 net and 1.37 VAT at 23 % and −2.31 at 0 %, a total of 5.00, and leaves
+  24.09 net and 5.54 VAT at 23 % and −4.63 at 0 %. Corrections issued before
+  0.116.0 credited a share in proportion to the amount approved and are not
+  changed.
 - The delivery and the payment surcharge are credited only on a consumer's
   withdrawal: the return that completes the withdrawal from a B2C order. Each is
   credited on a line of its own (`lineKind` `delivery` or `payment_surcharge`),
