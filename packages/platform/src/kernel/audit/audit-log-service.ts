@@ -71,6 +71,7 @@ export class AuditLogService implements AuditPort {
       ...(input.actorCustomerAccountId !== undefined
         ? { actorCustomerAccountId: input.actorCustomerAccountId }
         : {}),
+      ...(input.callerSource !== undefined ? { callerSource: input.callerSource } : {}),
       ...(input.stateBefore !== undefined ? { stateBefore: input.stateBefore } : {}),
       ...(input.stateAfter !== undefined ? { stateAfter: input.stateAfter } : {}),
       ...(input.ipAddress !== undefined ? { ipAddress: input.ipAddress } : {}),

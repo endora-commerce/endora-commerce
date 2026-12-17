@@ -120,7 +120,11 @@ describe('catalogProductCommandPort from a worker (186 T072)', () => {
     expect(written.map((e) => e.action)).toEqual(['product.update', 'product.scoped_values.import', 'product.archive']);
     for (const entry of [...written, ...(await entries('product_variant', variant.id))]) {
       expect(entry.actor_admin_user_id, entry.action).toBeNull();
-      expect(entry.state_after, entry.action).toMatchObject({ source: SOURCE });
+      // Issue #2672 — the caller's code is the entry's own column. Only the scoped-values import
+      // also keeps it in its state, beside the cells, as it always has.
+      expect(entry.caller_source, entry.action).toBe(SOURCE);
+      if (entry.action === 'product.scoped_values.import') expect(entry.state_after).toMatchObject({ source: SOURCE });
+      else expect(entry.state_after, entry.action).not.toHaveProperty('source');
     }
   });
 

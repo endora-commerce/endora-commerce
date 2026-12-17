@@ -350,8 +350,8 @@ function runChild<T>(ctx: CommandContext, child: Command<T>): Promise<T> {
 /**
  * `quote_request.assign`, inside the buyer's create — the same action and the
  * same state as the operator's assign (`quote-request-admin-commands.ts`), its
- * own audit entry, with `source` the hook's module id, as a port caller's code
- * is recorded. The request is the one this write created, on its `em`: there
+ * own audit entry, with the hook's module id as its `callerSource`, as a port
+ * caller's code is recorded (issue #2672). The request is the one this write created, on its `em`: there
  * is no other reader to refuse it to, no version to compare, and its version
  * stays the creation's.
  */
@@ -361,6 +361,7 @@ function makeAssignWithinCreateCommand(rfq: QuoteRequest, adminUserId: string, s
     action: 'quote_request.assign',
     objectType: 'quote_request',
     objectId: rfq.id,
+    callerSource: source,
     // Buffered with the parent's events: sent once, on the create's commit.
     event: (assigned) => rfqAssignedEvent(assigned, before),
     run: async ({ em }) => {
@@ -371,7 +372,7 @@ function makeAssignWithinCreateCommand(rfq: QuoteRequest, adminUserId: string, s
       return {
         result: rfq,
         before: { assignedAdminUserId: previous },
-        after: { assignedAdminUserId: adminUserId, source },
+        after: { assignedAdminUserId: adminUserId },
       };
     },
   };

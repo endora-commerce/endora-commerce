@@ -12,8 +12,7 @@ import {
   type OrderExternalReferenceWrite,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import { withCallerOptions, type CallerOptions, type Command, type CommandBus } from '@endora-commerce/platform/commands';
 import { Order } from '../entities/order.entity.js';
 import { OrderExternalReference } from '../entities/order-external-reference.entity.js';
 

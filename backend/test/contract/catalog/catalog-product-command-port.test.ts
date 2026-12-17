@@ -346,6 +346,8 @@ describe('catalogProductCommandPort — the admin routes’ Commands (#1825)', (
     );
     expect(viaPort.audit.map((e) => e.action)).toEqual(['product.scoped_values.import']);
     expect(viaPort.audit[0]!.stateAfter).toMatchObject({ source: 'pim_connector' });
+    // Issue #2672 — and, like every port write, the entry's own column.
+    expect(viaPort.audit[0]!.callerSource).toBe('pim_connector');
     expect((viaPort.sideEffects as Array<{ name: string }>).map((e) => e.name)).toContain('product.updated.v1');
   });
 

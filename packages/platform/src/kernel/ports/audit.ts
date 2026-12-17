@@ -119,6 +119,13 @@ export interface RecordAuditInput {
    * research R-21). `null` under impersonation, which the two fields above record.
    */
   actorCustomerAccountId?: string | null;
+  /**
+   * The code of the integration that asked for the write through an aggregate
+   * port (issue #2672): `aggregateCommandSourceSchema`'s shape, recorded in its
+   * own column and never inside `stateAfter`. The Command Bus sets it from
+   * `Command.callerSource`; `null` or absent when no caller named one.
+   */
+  callerSource?: string | null;
   action: string;
   objectType: string;
   objectId: string;

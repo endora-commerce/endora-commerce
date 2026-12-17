@@ -1,9 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import { recordAuditFromContext, type CommandBus } from '@endora-commerce/platform/commands';
+import { recordAuditFromContext, withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { requireActingAdmin, type TaskAccess } from './task-access.js';
 import { TASK_AUDIT_OBJECT_TYPE } from './task-history-service.js';
 

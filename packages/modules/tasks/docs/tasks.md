@@ -717,10 +717,10 @@ change of the values registers once.
 **Options**, the last argument of every method:
 
 - `source`: a code naming your integration (`^[a-z][a-z0-9_.-]{0,63}$`),
-  recorded on the audit entry of the command a method runs, beside the actor.
-  The entries that command writes for another object (a deleted task's former
-  sub-tasks, the other task of a relation, reminders a cleared due date
-  removes) carry the actor but not the `source`. Anything else is refused
+  recorded as the `callerSource` of the audit entry of the command a method
+  runs, beside the actor. The entries that command writes for another object (a
+  deleted task's former sub-tasks, the other task of a relation, reminders a
+  cleared due date removes) carry the actor but no `callerSource`. Anything else is refused
   `422` `VALIDATION_FAILED` before anything is read.
 - `expectedVersion`: ignored. A task has no version, and `setStatus`'s `from`
   is its check.

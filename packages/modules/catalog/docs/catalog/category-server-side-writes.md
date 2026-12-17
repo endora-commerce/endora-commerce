@@ -62,7 +62,7 @@ customer-facing route.
 The last parameter of every method:
 
 - `source` — a lower-case code naming the integration (`pim`, `pim.categories`,
-  at most 64 characters), recorded as `source` in the audit entry beside the
+  at most 64 characters), recorded as the audit entry's own `callerSource` beside the
   actor. It is what tells two integrations apart when both write as the system.
   Any other value is refused with `422 VALIDATION_FAILED` before anything is
   read or written.

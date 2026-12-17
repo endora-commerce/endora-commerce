@@ -82,7 +82,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const CUSTOMER = { b2b_session: 'stub-customer-session' };
 const QR = '/api/v1/admin/quote-requests';
 
-type Entry = Pick<AuditLogEntry, 'action' | 'objectType' | 'objectId' | 'stateBefore' | 'stateAfter'>;
+type Entry = Pick<AuditLogEntry, 'action' | 'objectType' | 'objectId' | 'stateBefore' | 'stateAfter' | 'callerSource'>;
 
 const topLevelKeys = (entries: readonly Entry[]): string[] =>
   [...new Set(entries.flatMap((e) => [...Object.keys(e.stateBefore ?? {}), ...Object.keys(e.stateAfter ?? {})]))].sort();

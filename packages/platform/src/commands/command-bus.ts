@@ -6,8 +6,9 @@ import { forkScopedEm } from '../tenancy/scoped-em.js';
 import { getTenantContext } from '../tenancy/tenant-context.js';
 import { HttpError } from '../http/error-envelope.js';
 import type { EventBus } from '../events/bus.js';
-import { COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
+import { aggregateCommandSourceSchema, COMMAND_HOOK_MAX_DEPTH, hookableActionRe, outboxDataViolations } from '@endora-commerce/contracts';
 import { NO_KEPT_NETWORK_DETAILS, recordsNetworkDetails, resolveCommandActor } from './actor.js';
+import { invalidCallerSource } from './caller-options.js';
 import type { AuditState, Command, CommandActor, CommandContext } from './command.js';
 import { buyerSelfServiceUnbound, type BuyerSelfServiceGrant, type BuyerSelfServiceGrantRegistry } from './buyer-self-service-grant.js';
 import { erasureUnbound, type ErasureGrantRegistry } from './erasure-grant.js';
@@ -111,6 +112,13 @@ import type { OutboxWakePort } from './outbox/wake.js';
  * outbox rows and the hook-cycle bound — is keyed on the Command's hook key,
  * `hookAction ?? action`. The audit entry, the domain event and middleware
  * keep the audit `action`.
+ *
+ * **The caller's code** (issue #2672). A Command an aggregate port runs
+ * carries the code its caller named itself with as `callerSource`; the bus
+ * refuses a malformed one `422 VALIDATION_FAILED` at `execute` entry, before
+ * anything is captured or run, and records it as the entry's own
+ * `callerSource`, beside the actor — never inside the after-state. Children do
+ * not inherit it.
  */
 
 /**
@@ -561,6 +569,12 @@ export class CommandBus {
     lineage: Lineage = ROOT_LINEAGE,
     isRoot = false,
   ): Promise<TResult> {
+    // Issue #2672 — the caller's code is a code, whoever built the Command: a
+    // port checked it already, a Command built by hand is checked here, before
+    // anything else, so a refused one is not admitted, captured or run.
+    if (command.callerSource !== undefined && !aggregateCommandSourceSchema.safeParse(command.callerSource).success) {
+      throw invalidCallerSource();
+    }
     const hooks = this.options.hooks;
     // Issue #1887 — before the key is used for anything, so a refused
     // hookAction is not admitted, captured or run.
@@ -638,6 +652,8 @@ export class CommandBus {
         actorAdminUserId: actor.actorAdminUserId,
         impersonatedCustomerAccountId: actor.impersonatedCustomerAccountId,
         actorCustomerAccountId: actor.actorCustomerAccountId ?? null,
+        // Issue #2672 — its own column, on every entry this Command writes.
+        callerSource: command.callerSource ?? null,
         stateBefore: skipAudit ? null : (before ?? captured ?? null),
         stateAfter: withNotedChanges(skipAudit ? null : (after ?? null), noted),
         ipAddress: network ? (meta.ipAddress ?? null) : null,

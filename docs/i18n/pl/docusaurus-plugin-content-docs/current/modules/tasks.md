@@ -777,10 +777,10 @@ zmianę wartości, rejestruje się raz.
 **Opcje**, ostatni argument każdej metody:
 
 - `source`: kod nazywający twoją integrację (`^[a-z][a-z0-9_.-]{0,63}$`),
-  zapisywany obok aktora we wpisie audytu polecenia, które uruchamia metoda.
-  Wpisy, które to polecenie zapisuje dla innego obiektu (dawne podzadania
-  usuniętego zadania, drugie zadanie powiązania, przypomnienia usunięte razem z
-  terminem), mają aktora, ale nie mają `source`. Każda inna wartość jest odrzucana z `422` `VALIDATION_FAILED`, zanim
+  zapisywany obok aktora w polu `callerSource` wpisu audytu polecenia, które
+  uruchamia metoda. Wpisy, które to polecenie zapisuje dla innego obiektu (dawne
+  podzadania usuniętego zadania, drugie zadanie powiązania, przypomnienia
+  usunięte razem z terminem), mają aktora, ale nie mają `callerSource`. Każda inna wartość jest odrzucana z `422` `VALIDATION_FAILED`, zanim
   cokolwiek zostanie odczytane.
 - `expectedVersion`: pomijane. Zadanie nie ma wersji, a jego sprawdzeniem jest
   `from` w `setStatus`.

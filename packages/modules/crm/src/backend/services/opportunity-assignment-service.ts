@@ -9,14 +9,13 @@ import {
   type OpportunityDocumentKind,
   type SalesRepAssignmentPort,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 import { pickDefaultAssignee } from '../domain/default-assignee.js';
 import type { AdminReach } from './admin-reach.js';
 import { crmNotificationText, tellAfterCommit, type CrmNotifier } from './crm-notifier.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import type { QuoteLedGuard } from './quote-led-guard.js';
 import { loadOpportunity } from './opportunity-access.js';
 

@@ -463,7 +463,7 @@ describe('orderCommandPort.place — the checkout’s order.place Command (186 U
     const record = await asWorker(() => legacy.placeOrder(BUYER, body({ paymentMethodId: SEED_PAYMENT_METHOD_ID })));
     expect(record).toMatchObject({ payer: { organizationId: y } });
     const entries = await entriesOf(record.id);
-    expect(entries.map((e) => [e.action, e.callerSource, (e.stateAfter as Record<string, unknown> | null)?.source])).toEqual([
+    expect(entries.map((e) => [e.action, e.callerSource ?? null, (e.stateAfter as Record<string, unknown> | null)?.source])).toEqual([
       ['order.place', null, undefined],
     ]);
   });

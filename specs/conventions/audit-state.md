@@ -151,14 +151,25 @@ directly decides it itself — the attempt throttle records the address only for
 Network details for such entries are found by joining `requestId` to the request log,
 which keeps the remote address under its operational retention. Historical rows stay as they are.
 
+`callerSource` is the code an integration names itself with when it writes through an aggregate
+port (`options.source`, shaped by `aggregateCommandSourceSchema`), and it is recorded (issue
+#2672). It has one meaning and is set only from `Command.callerSource` (the Command Bus, on every
+entry the Command records, including one that holds only hook notes) or from
+`RecordAuditInput.callerSource`. `withCallerOptions` never puts the caller's code into
+`stateBefore` or `stateAfter`, so a record field named `source` in a state is the record's; the one
+action that also keeps it in its states is `product.scoped_values.import`, whose states have always
+named the import's `source` beside its cells and hold no product field of that name. The Command Bus
+refuses a value that does not match the schema with `422 VALIDATION_FAILED` before the Command
+runs; a child Command does not inherit it. `withCallerOptions` from
+`@endora-commerce/platform/commands` sets it from a port's options. Entries recorded before
+0.116.0 carry the code as `stateAfter.source` and stay as they are.
+
 ### 8. A removal's state (issue #1989)
 
 A removal — a delete, an unlink, a reminder taken off — records the removed record's fields in
 `stateBefore`. Its `stateAfter` is either `null` or carries **only notes about the write**, never
 a field of the removed record. The notes are a closed list:
 
-- `source` — the caller's code, which an aggregate port's `withCallerOptions` adds; a `null`
-  after-state becomes `{ source }`;
 - `reason` — a code from a closed set saying why the record went (`tasks.task.delete` records
   `{ reason: 'context_gone' }` when the maintenance sweep removes a Task whose context is gone);
 - `extensions` — what command hooks noted they wrote; the Command Bus turns a `null` after-state

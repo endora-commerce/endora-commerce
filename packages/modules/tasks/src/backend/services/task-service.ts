@@ -33,7 +33,7 @@ import {
   type TaskWorkflow,
   type UpdateTaskBody,
 } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type Command, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { TaskAdminSearchQuery, TaskAdminSearchRow } from '../admin-search-provider.js';
@@ -48,7 +48,6 @@ import {
 } from '../domain/list-cursor.js';
 import type { TaskStatusGraph } from '../domain/task-status-graph.js';
 import type { TaskPriority } from '../entities/task-priority.entity.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
   actingAdminUserId,
   isSomeoneElsesPrivate,

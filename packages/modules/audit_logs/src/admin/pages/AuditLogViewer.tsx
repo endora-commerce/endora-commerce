@@ -89,6 +89,11 @@ interface AuditLogRow {
   ipAddress: string | null;
   userAgent: string | null;
   requestId: string | null;
+  /**
+   * The code an integration named itself with when it wrote through a port
+   * (issue #2672). Absent from a server that predates it.
+   */
+  callerSource?: string | null;
 }
 
 interface AuditLogPage {
@@ -427,12 +432,28 @@ function ObjectIdCell({
 }
 
 /**
- * Renders the actor column: an admin user's name + email (linked to the
+ * Renders the actor column: the actor, and under it the code of the
+ * integration that wrote through a port, when the entry names one (issue #2672).
+ */
+function ActorCell({ row }: { row: AuditLogRow }): ReactNode {
+  const ta = useTranslation('audit_logs');
+  const code = row.callerSource?.trim();
+  if (!code) return <ActorLabel row={row} />;
+  return (
+    <div className="flex flex-col gap-0.5">
+      <ActorLabel row={row} />
+      <span className="text-xs text-muted-foreground">{ta('auditLog.actor.integration', { code })}</span>
+    </div>
+  );
+}
+
+/**
+ * Renders the actor: an admin user's name + email (linked to the
  * users admin page) when resolvable, the bare id as a fallback, a customer who
  * acted for themselves as "Customer: <label>" (issue #741), or the "system"
  * label when there is no actor.
  */
-function ActorCell({ row }: { row: AuditLogRow }): ReactNode {
+function ActorLabel({ row }: { row: AuditLogRow }): ReactNode {
   const t = useTranslation('core');
   if (!row.actorAdminUserId) {
     if (row.actorCustomerAccountId) {

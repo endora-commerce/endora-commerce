@@ -63,7 +63,7 @@ więc nigdy nie używaj go w trasie dostępnej dla klienta.
 Ostatni parametr każdej metody:
 
 - `source` — kod z małych liter nazywający integrację (`pim`, `pim.categories`,
-  najwyżej 64 znaki), zapisywany jako `source` we wpisie dziennika obok
+  najwyżej 64 znaki), zapisywany w polu `callerSource` wpisu dziennika obok
   wykonawcy. To po nim rozróżnisz dwie integracje, gdy obie piszą jako system.
   Każda inna wartość jest odrzucana z `422 VALIDATION_FAILED`, zanim cokolwiek
   zostanie odczytane lub zapisane.
