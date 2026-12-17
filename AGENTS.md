@@ -294,5 +294,5 @@ See "Repo map" above.
 
 ## Recent Changes
 - 215-product-reviews
+- 213-url-redirects
 - 209-quote-led-crm
-- 208-quote-line-editing

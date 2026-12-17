@@ -207,13 +207,24 @@ nie przy kupującym. Płatnik pobiera ją przez swój widok zamówienia tylko do
 od statusu `ready`, zmieniana wyłącznie korektą).
 
 `InvoiceLine` (niezmienny zapis jednej pozycji z chwili wystawienia). Jej `lineKind`
-mówi, czym jest pozycja: `goods`, `delivery`, `payment_surcharge` lub `discount` na
-fakturze i fakturze proforma; `price_reduction` jest zarezerwowane dla pozycji korekty.
+mówi, czym jest pozycja: `goods`, `delivery`, `payment_surcharge`, `discount`,
+`retained` (kwota zatrzymana przy zwrocie) lub `price_reduction` (reklamacja zwrócona przed
+wystawieniem faktury) na fakturze i fakturze proforma.
 Zapisuje go każda pozycja dokumentu wystawionego od tego wydania, także pozycje dostawy
 i dopłaty za płatność ze stawką 0 %; nie zmienia żadnej kwoty. Pozycja wystawiona
-wcześniej oraz pozycje towarów i rabatu w korekcie mają `null` i są rozróżniane jak dotąd: po tym,
-czy wskazują pozycję zamówienia, i po znaku kwoty. Uznana w korekcie dostawa lub dopłata ma
-`delivery` albo `payment_surcharge`.
+wcześniej oraz pozycje towarów, obniżki ceny i rabatu w korekcie mają `null` i są rozróżniane
+jak dotąd: po tym, czy wskazują pozycję zamówienia, po ilości i po znaku kwoty. Uznana w korekcie
+dostawa lub dopłata ma `delivery` albo `payment_surcharge`.
+
+Szczegóły faktury (`InvoiceDetail` w `@endora-commerce/contracts`, zwracane przez
+`GET /api/v1/admin/invoices/:id` i przekazywane do renderowania PDF) publikują oba zapisane pola
+w każdej pozycji faktury, faktury proforma i korekty: `orderItemId` (pozycja zamówienia, z której
+wystawiono pozycję faktury, albo `null`) i `lineKind` (rodzaj opisany wyżej albo `null`). Obniżka
+ceny wskazuje przez `orderItemId` pozycję towaru, którą obniża: pozycję towaru z tym samym
+`orderItemId` na tym samym dokumencie albo, w przypadku korekty, na dokumencie korygowanym.
+Odbiorca szczegółów faktury, np. serializer e-faktury lub eksport do ERP, łączy je po
+`orderItemId`, a nie po nazwie pozycji, którą może zmienić nadpisanie tłumaczenia. Oba pola są
+w schemacie opcjonalne, więc producent spoza tego modułu może je pominąć.
 
 ## Numeracja
 
