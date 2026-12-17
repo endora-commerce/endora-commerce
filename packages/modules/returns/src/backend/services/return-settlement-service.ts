@@ -19,7 +19,7 @@ import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
-import { approvedAmount, carriedDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
+import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
@@ -538,15 +538,16 @@ export class ReturnSettlementService {
           amount,
         };
         if (priceReduction) return { ...line, basis: 'price_reduction' as const };
-        // Against the effective default: a return approved at it carries its
-        // full default discount, because the goods leave and their share of
-        // the discount leaves with them (the #885 amendment, section 4).
-        const d = defaultOf(it);
-        const discount = carriedDiscount(d.discount, d.effective, amount);
+        // The line's whole recomputed default discount, whatever was approved
+        // (issue #1365): the goods leave and their share of the discount
+        // leaves with them, and what was withheld stays at the goods' rate
+        // (#854). The figure the read port reports for the line once stored
+        // as `defaultDiscountAmount` below.
+        const discount = returnedLineDiscount(defaultOf(it).discount);
         return {
           ...line,
           basis: 'returned_goods' as const,
-          // The order-level discount this amount carries (issue #417).
+          // The order-level discount the returned goods carry back (issue #417).
           ...(compareDecimals(discount, 0) > 0 ? { discount: Number(discount) } : {}),
         };
       }),
