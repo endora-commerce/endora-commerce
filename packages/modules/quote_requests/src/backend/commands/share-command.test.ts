@@ -293,6 +293,17 @@ describe('quote_request.share (contracts/admin-api.md §1)', () => {
       expect(children).toEqual([]);
     });
 
+    it('a caller who may not see B is answered 404 before any lock: neither the orders lock nor a row lock', async () => {
+      const { command, ctx, deps, statements } = derived({ status: 'Pending' }, { canSee: false });
+      expect(await refusal(command.run(ctx))).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
+      expect(deps.orderQuoteSource.lockForSupersession).not.toHaveBeenCalled();
+      expect(statements.filter((sql) => /for update/.test(sql))).toEqual([]);
+      // Control: the same share by a caller who sees B takes the orders lock on A.
+      const seen = derived({ status: 'Pending' });
+      await seen.command.run(seen.ctx);
+      expect(seen.deps.orderQuoteSource.lockForSupersession).toHaveBeenCalledTimes(1);
+    });
+
     it('a choice that became keep open after the first read applies: A is left open', async () => {
       const { command, ctx, children } = rig({
         quote: { baseQuoteRequestId: BASE, baseQuoteOnShare: 'keep_open' } as never,

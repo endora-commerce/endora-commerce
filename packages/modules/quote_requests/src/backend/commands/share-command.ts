@@ -113,7 +113,7 @@ export function makeShareQuoteRequestCommand(
       if (!isUuidShape(input.quoteRequestId)) throw notFound();
       // `specs/213-quote-base-document/` research R-06 — the lock order every share takes:
       //  1. B read plainly for its base and its choice (the base id never changes; the choice is
-      //     read again under the row lock);
+      //     read again under the row lock), and the caller's reach on B judged on that read;
       //  2. with a base and the choice *close*: `orders`' lock on A, on this transaction, and
       //     whether an Order names A;
       //  3. both quote rows `for update`, in id order, in one statement;
@@ -125,8 +125,15 @@ export function makeShareQuoteRequestCommand(
         `select "id", "organization_id", "status", "base_quote_request_id", "base_quote_on_share" from "quote_requests" where "id" = ?`,
         [input.quoteRequestId],
       );
-      const baseId = plain?.base_quote_request_id ?? null;
-      const closingAtStart = baseId !== null && plain?.base_quote_on_share === 'close';
+      if (!plain) throw notFound();
+      // Reach is judged on the plain read first, so a caller who may not see B is answered the `404`
+      // of an unknown id before any lock is taken, the orders lock included; it is judged again on
+      // the locked row below.
+      const canSee = (organizationId: string) =>
+        adminCanSeeOrganization(deps.salesRepScope, actor.actorAdminUserId, organizationId, deps.isPlatformAdmin ?? isPlatformWideScope);
+      if (!(await canSee(plain.organization_id))) throw notFound();
+      const baseId = plain.base_quote_request_id;
+      const closingAtStart = baseId !== null && plain.base_quote_on_share === 'close';
       let orderExists = false;
       if (closingAtStart) {
         if (!deps.orderQuoteSource) throw new Error('quote_request.share: orderQuoteSourcePort is not composed.');
@@ -144,13 +151,7 @@ export function makeShareQuoteRequestCommand(
       const quote = await em.findOne(QuoteRequest, { id: input.quoteRequestId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
       if (!quote) throw notFound();
       // A quote of an organisation the caller may not see answers as an unknown one.
-      const reach = await adminCanSeeOrganization(
-        deps.salesRepScope,
-        actor.actorAdminUserId,
-        quote.organizationId,
-        deps.isPlatformAdmin ?? isPlatformWideScope,
-      );
-      if (!reach) throw notFound();
+      if (!(await canSee(quote.organizationId))) throw notFound();
       // `specs/213-quote-base-document/` (FR-054) — on the row as locked, after visibility and
       // before every other check.
       assertNotSuperseded(quote);
@@ -189,7 +190,7 @@ export function makeShareQuoteRequestCommand(
       const mayClose =
         closing &&
         base.organization_id === quote.organizationId &&
-        (await adminCanSeeOrganization(deps.salesRepScope, actor.actorAdminUserId, base.organization_id, deps.isPlatformAdmin ?? isPlatformWideScope));
+        (await canSee(base.organization_id));
       if (closing && !mayClose) {
         deps.log?.warn(
           { quoteRequestId: quote.id, baseQuoteRequestId: base.id, organizationId: quote.organizationId },
