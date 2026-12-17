@@ -90,7 +90,8 @@ product changed, no audit entry written.
 1. **Given** products holding own SEO values at Global, Channel and Channel × language, **When** the
    products file is exported, **Then** it carries one `seo:<field>`, `seo:<field>@<channel>` or
    `seo:<field>@<channel>/<language>` column wherever any product holds an own value, with the value,
-   `NULL` for a deliberately empty one and `INHERIT` where that product inherits.
+   `NULL` for a deliberately empty one, `INHERIT` where that product inherits at a Channel or
+   Channel × language column, and an empty cell where it holds no Global value.
 2. **Given** that file, **When** it is imported unchanged — with an opted-in profile or not —
    **Then** no product is changed, no audit entry is written and no change announcement is sent.
 3. **Given** a value starting with `=`, `+`, `-` or `@`, **When** exported, **Then** the spreadsheet
@@ -140,11 +141,12 @@ run, apply, export again and compare.
 
 1. **Given** categories and CMS pages with overrides in two languages, **When** the SEO sheet is
    exported, **Then** each override is one row naming the page type, its `id`, its key (the
-   category's Global URL key, the CMS page's path), the language and the five values.
+   category's Global URL key, the CMS page's slug), the language and the five values — for every
+   category that is not deleted (active or not) and every CMS page that exists.
 2. **Given** a row with an `id`, **When** imported, **Then** it is matched by `id`; a `key` that
    names a different page only adds a warning to that row (the `id` wins). **Given** a row without
-   an `id`, **then** it is matched by type and key; a key naming no live page, or more than one, is
-   refused for that row.
+   an `id`, **then** it is matched by type and key; a key naming no page, or more than one, is
+   refused for that row. An `id` is looked up within the row's type.
 3. **Given** a cell `INHERIT`, **Then** the field's override is removed and the page uses its derived
    value in that language; when every field of the override is removed, the override is removed.
    **Given** `NULL`, **then** that cell is refused — a category or CMS page has no deliberately empty
@@ -156,6 +158,9 @@ run, apply, export again and compare.
    in one audited operation, the refused rows are listed with their reasons, and re-uploading the
    corrected rows alone is safe.
 7. **Given** a language no sales channel offers, **Then** the row is written and warned about.
+   **Given** a language the SEO editor accepts (for example `es-419` or `zh-Hant`), **then** the sheet
+   accepts it too, and two overrides of one page whose languages differ only in letter case
+   (`pl-PL`, `pl-pl`) export as two rows and re-import unchanged.
 8. **Given** the exported sheet, **When** it is imported unchanged, **Then** every row is reported
    unchanged, nothing is written and no audit entry or import record is created.
 
@@ -175,12 +180,13 @@ the admin; undo; verify the restored state and the reported conflict.
 **Acceptance Scenarios**:
 
 1. **Given** an applied import, **When** it is undone, **Then** every override it created is removed,
-   every override it changed is restored and every override it removed is recreated.
-2. **Given** an override changed by someone after the import, **When** the import is undone, **Then**
-   that override is left as it is and listed as a conflict; the rest is undone.
+   every override it changed is restored and every override it removed is recreated. An override it
+   created that somebody has deleted since already holds its pre-import state and counts as undone.
+2. **Given** an override changed by someone after the import — edited, deleted after an update, or
+   (for one the import removed) re-created at the same page and language — **When** the import is
+   undone, **Then** that override is left as it is and listed as a conflict; the rest is undone.
 3. **Given** an import already undone, or older than the most recent 20 imports, **When** undo is
-   asked for, **Then** it is refused with a sentence saying the import can no longer be undone
-  .
+   asked for, **Then** it is refused with a sentence saying the import can no longer be undone.
 4. **Given** an undo, **Then** it is one audit entry naming the import and the counts.
 
 ---
@@ -198,8 +204,11 @@ open the import/export centre and the import profile dialog.
 
 1. **Given** `seo` is off, **When** the products file is exported, **Then** it carries no `seo:*`
    column.
-2. **Given** `seo` is off, **When** a products file with a `seo:*` column is imported, **Then** the
-   whole file is refused, naming the columns and saying SEO is switched off; nothing is written.
+2. **Given** `seo` is off and a profile without the opt-in, **When** a products file with `seo:*`
+   columns is imported, **Then** the columns are ignored with the same warning as with `seo` on, and
+   the rest of the file applies — a nightly sync keeps working. **Given** a profile **with** the
+   opt-in, **then** the whole file is refused, naming the columns and saying SEO is switched off;
+   nothing is written.
 3. **Given** `seo` is off, **Then** the centre does not offer the SEO sheet, and an import or export
    naming it is answered as for an unknown entity; the import history and undo answer that the
    module is disabled.
@@ -216,16 +225,26 @@ open the import/export centre and the import profile dialog.
   refused as for any unknown column (ruling OQ-3).
 - A products row writing the same SEO field through a scope column and a mapped source-locale
   column: the row is refused, as for other fields.
-- A category that is inactive or deleted, or a CMS page that is deleted: its row is refused as not
-  found, and its overrides are not exported.
-- A file of more than 50 000 rows or 10 MiB: refused as a whole, before anything is written.
+- A deleted category or CMS page: its row is refused as not found and its overrides are not
+  exported. An inactive category is a page like any other here — a migration often sets SEO before a
+  category goes live — although the SEO editor refuses it today (feature 068).
+- A file of more than 50 000 rows or 10 MiB: refused as a whole (`400 VALIDATION_FAILED` for rows,
+  `413` for the body), before anything is written.
+- A file that is not UTF-8 (a spreadsheet re-saved in a Windows code page): refused as a whole,
+  naming the first row with an undecodable character; nothing is written.
+- A products export whose SEO columns would take it over the import's 500-column limit: the full
+  export is refused with a sentence offering the two partial exports (catalog columns only, or `sku`
+  plus SEO columns only), each of which re-imports.
+- A narrowed administrator (product visibility, spec 202): the products file, SEO columns included,
+  is refused as today; the SEO sheet carries no product and is allowed.
 - An SEO sheet row naming a category key that more than one live category holds (possible before
   spec 214's uniqueness reaches the instance): refused as ambiguous; the export's `id` avoids it.
 - An admin edit of an override while an SEO sheet import runs: the later write wins; an undo then
   reports that override as a conflict.
-- The language spelling: a row's language matches an existing override case-insensitively and keeps
-  the stored spelling; a new override takes a sales channel's spelling of that language when one
-  offers it, otherwise the file's.
+- The language spelling: a row's language matches an existing override of that page with exactly
+  that spelling first; otherwise case-insensitively, but only when exactly one override matches; a
+  new override takes a sales channel's spelling of that language when one offers it, otherwise the
+  file's. Duplicates are detected on the resolved override.
 
 ## Requirements *(mandatory)*
 
@@ -274,12 +293,16 @@ open the import/export centre and the import profile dialog.
 **Products file — export**
 
 - **FR-015**: The products export MUST write one SEO column per field and scope at which any product
-  holds an own value, each product's own value there, `NULL` for a deliberately empty one and
-  `INHERIT` where it inherits; Global SEO columns follow the fixed columns, then the scoped ones in
-  the existing column order.
+  holds an own value, each product's own value there and `NULL` for a deliberately empty one; where
+  a product holds none, a Channel or Channel × language cell is `INHERIT` and a **Global** cell is
+  **empty** (no change — Global has nothing to inherit from, and the import refuses `INHERIT` there).
+  Global SEO columns follow the fixed columns, then the scoped ones in the existing column order.
 - **FR-016**: Own values at a channel the product has left or a language the channel no longer
   offers MUST NOT be exported.
 - **FR-017**: Importing an exported products file unchanged MUST write nothing (US2).
+- **FR-018**: A products export whose columns would exceed the import's 500-column limit MUST be
+  refused with a sentence naming the count and offering a catalog-only export and an SEO-only export
+  (`sku` plus SEO columns); each partial export MUST re-import unchanged.
 
 **SEO sheet**
 
@@ -287,12 +310,14 @@ open the import/export centre and the import profile dialog.
   per category or CMS page and language with an override, with the columns `entity_type`, `id`,
   `key`, `language`, `title`, `description`, `ogTitle`, `ogDescription`, `ogImageUrl`.
 - **FR-021**: The export MUST always write `id`; `key` MUST be the category's Global URL key or the
-  CMS page's path; only overrides of live, active categories and existing CMS pages MUST be
-  exported.
+  CMS page's slug; the overrides of every category that is not deleted and every existing CMS page
+  MUST be exported.
 - **FR-022**: An import row MUST be matched by `id` when present (the `id` wins over a differing
-  `key`, which adds a row warning), otherwise by `entity_type` and `key`; an unknown `id`, a key
-  naming no live page or several, a missing `language`, a `product` row and a duplicate page and
-  language in the file MUST each refuse the row.
+  `key`, which adds a row warning), otherwise by `entity_type` and `key` (a category key compared
+  after the URL-key normalisation of spec 214: NFC, lower case); an `id` is looked up within the
+  row's `entity_type`. An unknown `id`, a key naming no page or several, a missing or over-long
+  `language` (the SEO editor's 2–10 characters), a `product` row and two rows resolving to the same
+  override MUST each refuse the row.
 - **FR-023**: Values MUST follow FR-002 (except that `NULL` is refused: these pages have no
   deliberately empty value) and FR-003's lengths and image URL rule; FR-004's warnings MUST apply.
 - **FR-024**: `INHERIT` MUST remove that field's override; an override left with no field MUST be
@@ -302,7 +327,8 @@ open the import/export centre and the import profile dialog.
 - **FR-026**: An applied import MUST write every accepted row in one audited operation recording the
   counts, MUST skip refused rows, and MUST create no record when nothing changed.
 - **FR-027**: A header naming an unknown column, two columns naming the same field, more than 50 000
-  rows or a body over 10 MiB MUST refuse the whole file.
+  rows, a body over 10 MiB, or a body that is not valid UTF-8 MUST refuse the whole file before
+  anything is validated against stored data.
 - **FR-028**: Export and import of the SEO sheet MUST require the permission the SEO screen's own
   editor requires for the same overrides.
 
@@ -311,8 +337,9 @@ open the import/export centre and the import profile dialog.
 - **FR-030**: The SEO screen MUST list the 20 most recent SEO sheet imports with when, who, the
   counts and whether each can still be undone.
 - **FR-031**: Undoing an import MUST restore every override it created, changed or removed, except
-  overrides changed since, which MUST be left as they are and listed as conflicts; it MUST be one
-  audited operation.
+  overrides changed since — including a removed override's page and language taken by a new one —
+  which MUST be left as they are and listed as conflicts; it MUST be one audited operation. An undo
+  that restored nothing leaves the import undoable; one that restored anything is final.
 - **FR-032**: An import already undone, or no longer among the 20 most recent, MUST refuse undo with
   a translated sentence.
 - **FR-033**: Products file imports have no whole-import undo; the documentation MUST advise
@@ -320,12 +347,26 @@ open the import/export centre and the import profile dialog.
 
 **Switched off**
 
-- **FR-040**: With `seo` off the products export MUST carry no SEO column, and a products import
-  whose header names an SEO column MUST be refused as a whole with a sentence naming the columns.
+- **FR-040**: With `seo` off the products export MUST carry no SEO column. A products import whose
+  header names SEO columns MUST ignore them with FR-011's warning when its profile has not opted in,
+  and MUST be refused as a whole with a sentence naming the columns when it has. Ignored SEO headers
+  MUST still pass the header grammar (channel, language, duplicates), so a file's validity does not
+  depend on the opt-in.
 - **FR-041**: With `seo` off the SEO sheet MUST not be offered, and import, export, the import list
   and undo MUST answer as for an absent module; nothing stored MUST be changed or deleted.
 - **FR-042**: With `seo` off the profile dialog MUST hide the SEO choice and keep each profile's
   stored value.
+
+**Encoding, access and side effects**
+
+- **FR-045**: Both files MUST be UTF-8; their exports MUST begin with a UTF-8 byte order mark so a
+  spreadsheet opens them in UTF-8, and imports MUST accept it with or without one.
+- **FR-046**: The products file with SEO columns MUST stay refused to a narrowed administrator
+  (spec 202), as the products file is today; the SEO sheet MUST be allowed to them.
+- **FR-047**: Every change the SEO sheet import or its undo makes MUST be announced to the
+  storefront exactly as the SEO editor's own save of the same override is (bug #2688 defines that
+  signal); the sheet MUST have no sitemap and no search effect. A product change that touched only
+  SEO MUST NOT trigger a search re-index.
 
 **Cross-cutting**
 
@@ -356,9 +397,11 @@ open the import/export centre and the import profile dialog.
 ### Measurable Outcomes
 
 - **SC-001**: An operator migrates meta titles and descriptions for 30 000 products in two languages
-  with one products file and no script, dry run and apply each finishing within 15 minutes.
-- **SC-002**: Exporting the products file and the SEO sheet and importing both unchanged changes
-  zero values and writes zero audit entries, on a catalogue of 50 000 products.
+  with no script, in files within the import's limits (10 MiB, 50 000 rows, 500 columns — about
+  three files of 10 000 products each), dry run and apply of each file within 5 minutes.
+- **SC-002**: Exporting the products file and the SEO sheet and importing them unchanged, file by
+  file within the import's limits, changes zero values and writes zero audit entries, on a
+  catalogue of 50 000 products.
 - **SC-003**: A dry run and an apply of a 50 000-row SEO sheet each complete within 60 seconds.
 - **SC-004**: Through a profile without the opt-in, 0 SEO values change, whatever the file holds.
 - **SC-005**: Undoing an SEO sheet import restores 100 % of the overrides not changed since, and
@@ -371,8 +414,9 @@ open the import/export centre and the import profile dialog.
 - Spec 214's Global URL key is a category's `slug`; the sheet's category `key` is that value. Until
   214's uniqueness is on the instance, a key held by several live categories is refused as
   ambiguous rather than guessed.
-- A CMS page is keyed by its path (the address its default language serves), as spec 213 keys a
-  CMS page target.
+- A CMS page is keyed by its slug, as spec 213 keys a CMS page target
+  (`specs/213-url-redirects/contracts/csv-format.md`, column `target`); a slug that more than one
+  page holds (nested pages) is refused as ambiguous, and the export's `id` avoids it.
 - The products file's limits (50 000 rows, 500 columns, 10 MiB) are unchanged; SEO columns count
   towards the 500.
 - No new permission code: the products file stays on `catalog:read` / `catalog:write`; the SEO sheet
@@ -387,6 +431,8 @@ open the import/export centre and the import profile dialog.
   ships; 216 is release-gated on both (ruling OQ-1).
 - Per-page robots and canonical: feature issue #2689 (ruling OQ-3).
 - CMS pages' own meta title and description fields, which `cms` stores on the page.
+- Blog posts and blog categories: `seo` stores no overrides for them; they can join the sheet
+  additively as entity types later.
 - An undo for products file imports (ruling OQ-5).
 
 ## Rulings
@@ -404,7 +450,7 @@ rejected alternatives.
   true of **admin-entered overrides today** as well: they are saved and silently ignored. Filed as
   bugs **#2687** (resolver) and **#2688** (storefront rendering). Bugs come before features: both are
   fixed as small standalone PRs **before** 216's implementation ships, and 216 is release-gated on
-  them (plan.md § *Release gate*, tasks T073). The documentation limitation (FR-053) applies only if
+  them (plan.md § *Release gate*: a merge gate on every 216 PR, task T051). The documentation limitation (FR-053) applies only if
   they slip.
 - **OQ-2 — A profile without the opt-in and a file with SEO columns: as recommended.** The columns
   are ignored with one warning that names them and the profile setting *Allow SEO metadata columns*

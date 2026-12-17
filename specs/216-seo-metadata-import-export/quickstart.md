@@ -2,7 +2,8 @@
 
 Prerequisites: `pnpm run build:packages`, `pnpm run dev:infra`, `pnpm run setup`, `pnpm run dev`;
 an administrator with `catalog:write`; two sales channels `pl_retail` (`pl-PL`, `en-US`) and
-`pl_b2b`; a few products sold in both; a category `drills` and a CMS page `about-us`.
+`pl_b2b`; a few products sold in both; a category `drills` (Global key) and a CMS page whose slug is `about-us`. Building PR-3 and later
+also needs the fixes of #2687 and #2688 on `master`.
 
 ## 1. Product SEO in (US1)
 
@@ -22,8 +23,11 @@ an administrator with `catalog:write`; two sales channels `pl_retail` (`pl-PL`, 
 
 ## 2. Round trip (US2)
 
-Export products: the four SEO columns are present. Import the file unchanged with any profile:
-`imported: 0`, no new audit entry.
+Export products: the file starts with a UTF-8 byte order mark and carries the four SEO columns;
+products without a Global title have an **empty** `seo:title` cell, products without a value at a
+scope `INHERIT`. Import the file unchanged with any profile: `imported: 0`, no new audit entry, no
+`product.updated.v1`. Export with `?columns=seo`: `sku` and the SEO columns only. Re-save the file
+in a spreadsheet as Windows-1250 and import it: `400`, the body is not UTF-8.
 
 ## 3. Recurring sync is safe (US3)
 
@@ -32,7 +36,8 @@ carries `seo_columns_ignored`; the product's SEO title is unchanged.
 
 ## 4. Category and CMS sheet (US4, US5)
 
-1. Export **SEO metadata**: one row per override with `id`.
+1. Export **SEO metadata** (`GET /api/v1/admin/export/seo_meta.csv`): one row per override with
+   `id`; a CMS page's `key` is its slug.
 2. Upload:
 
    ```csv
@@ -42,15 +47,16 @@ carries `seo_columns_ignored`; the product's SEO title is unchanged.
    product,SKU-001,pl-PL,x,,
    ```
 
-   Dry run: row 2 `created`; row 3 `created` with `ogImageUrl` refused `unsafe_url`; row 4 refused
+   Dry run (`POST /api/v1/admin/import/seo_meta?dryRun=true`): row 2 `created`; row 3 `created` with `ogImageUrl` refused `unsafe_url`; row 4 refused
    `product_in_products_file`. Apply. SEO screen → Recent imports lists it.
 3. Edit the category override in the SEO editor, then **Undo import**: the CMS override is removed,
-   the category override is listed as a conflict and kept. Undo again: `409
-   SEO_META_IMPORT_NOT_REVERTIBLE`.
+   the category override is listed as a conflict and kept. The import is
+   `partially_reverted`; undo again: `409 SEO_META_IMPORT_NOT_REVERTIBLE`.
 
 ## 5. Off (US6)
 
 Switch `seo` off on the platform modules screen. Export products: no SEO columns. Import the file
-of step 1: `400`, header issues naming the SEO columns. The centre no longer lists **SEO
+of step 1 through *PIM nightly*: it imports, with `seo_columns_ignored`. Through *Magento
+migration*: `400`, header issues naming the SEO columns. The centre no longer lists **SEO
 metadata**; `GET /api/v1/admin/seo/meta-imports` answers `503 MODULE_DISABLED`; the profile dialog
 hides the choice. Switch it back on: everything is as before.
