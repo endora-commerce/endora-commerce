@@ -5,7 +5,7 @@ export interface NaturalKeyParts {
   readonly salesChannelId: string | null;
   readonly languageCode: string | null;
   readonly matchType: string;
-  /** Normalised and case-folded. */
+  /** Normalised with its case preserved (owner ruling OD-2). */
   readonly sourcePath: string;
   readonly sourceQueryKey: string;
 }
@@ -18,4 +18,39 @@ export interface NaturalKeyParts {
 export function naturalKeyHash(parts: NaturalKeyParts): string {
   const text = [parts.salesChannelId ?? '*', parts.languageCode ?? '', parts.matchType, parts.sourcePath, parts.sourceQueryKey].join('\n');
   return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+/** The parts of a rule's **folded** natural key: the natural key with the source case-folded. */
+export interface FoldedNaturalKeyParts {
+  readonly salesChannelId: string | null;
+  readonly languageCode: string | null;
+  readonly matchType: string;
+  readonly sourcePathFolded: string;
+  readonly sourceQueryKey: string;
+}
+
+/**
+ * The advisory-lock key of a rule's folded natural key (research R-22 §3 step 1): the first 8 bytes,
+ * as a signed bigint, of `sha256('url_redirects:nk' ‖ '\n' ‖ folded key)`, the folded key joined as
+ * {@link naturalKeyHash} joins its parts. The source is folded whatever the channel's setting, so
+ * case variants share a lock; a collision only serialises two unrelated writes.
+ */
+export function naturalKeyLockKey(parts: FoldedNaturalKeyParts): bigint {
+  const folded = [parts.salesChannelId ?? '*', parts.languageCode ?? '', parts.matchType, parts.sourcePathFolded, parts.sourceQueryKey].join('\n');
+  return createHash('sha256').update(`url_redirects:nk\n${folded}`, 'utf8').digest().readBigInt64BE(0);
+}
+
+/**
+ * Takes one transaction-scoped advisory lock per distinct folded natural key, in ascending order of
+ * the lock key so two writers never deadlock (research R-22 §3 step 1). Every path that writes a
+ * rule's natural key calls it inside its write transaction, before its own duplicate check: the
+ * unique index is on the case-preserved key (owner ruling OD-2), so it cannot see two case
+ * variants racing on a channel that ignores case. PR-10's undo and the import reuse it.
+ */
+export async function lockNaturalKeys(
+  em: { execute(sql: string, params: unknown[]): Promise<unknown> },
+  keys: readonly FoldedNaturalKeyParts[],
+): Promise<void> {
+  const locks = [...new Set(keys.map(naturalKeyLockKey))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const lock of locks) await em.execute('select pg_advisory_xact_lock(?::bigint)', [lock.toString()]);
 }

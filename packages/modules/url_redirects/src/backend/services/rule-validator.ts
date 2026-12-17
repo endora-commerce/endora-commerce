@@ -1,4 +1,5 @@
 import { domainToASCII } from 'node:url';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ENTITY_ADDRESSED_SEGMENTS,
   URL_REDIRECT_PATTERNS_PER_CHANNEL,
@@ -40,7 +41,11 @@ export interface RuleValidatorStore {
    * key whose case-folded source equals `sourcePathFolded` and whose stored source differs from
    * `sourcePath` — the rules a case-insensitive channel could not tell apart from this one.
    */
-  findCaseVariants(key: CaseVariantKey, excludeId: string | null): Promise<ReadonlyArray<{ readonly id: string; readonly sourcePath: string }>>;
+  findCaseVariants(
+    key: CaseVariantKey,
+    excludeId: string | null,
+    em?: EntityManager,
+  ): Promise<ReadonlyArray<{ readonly id: string; readonly sourcePath: string }>>;
 }
 
 export interface CaseVariantKey {
@@ -319,8 +324,10 @@ export class RuleValidator {
     excludeId: string | null,
     channels?: readonly RuleValidatorChannel[],
     alongside: ReadonlyArray<CaseVariantKey & { readonly id: string }> = [],
+    /** The write transaction, for the re-check under the natural-key locks; else a fresh read. */
+    em?: EntityManager,
   ): Promise<UrlRedirectIssue | null> {
-    const stored = await this.deps.store.findCaseVariants(key, excludeId);
+    const stored = await this.deps.store.findCaseVariants(key, excludeId, em);
     const together = alongside.filter(
       (other) =>
         other.id !== excludeId &&

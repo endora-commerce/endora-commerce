@@ -87,8 +87,8 @@ export function registerModule(ctx: ModuleContext): void {
                 }
                 return out;
               },
-              findCaseVariants: async (key, excludeId) => {
-                const rows = await emFactory().find(UrlRedirectRule, {
+              findCaseVariants: async (key, excludeId, em) => {
+                const rows = await (em ?? emFactory()).find(UrlRedirectRule, {
                   enabled: true,
                   salesChannelId: key.salesChannelId,
                   languageCode: key.languageCode,

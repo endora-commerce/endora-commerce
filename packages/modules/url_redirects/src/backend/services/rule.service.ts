@@ -33,6 +33,7 @@ import {
 } from '../commands/rule.commands.js';
 import { UrlRedirectNotFoundPath } from '../entities/url-redirect-not-found-path.entity.js';
 import type { UrlAddressSourceRegistry } from './address-source-registry.js';
+import { lockNaturalKeys } from './natural-key.js';
 import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
 import { checkRuleGraph, type GraphChannel, type GraphReport, type GraphRule, type GraphRuleStore } from './graph-check.js';
 import { refusalError, throwFirstRefusal } from './issues.js';
@@ -279,9 +280,14 @@ export class RuleService {
    * every stored rule, enabled or not, so enabling adds nothing to them.
    */
   async bulk(body: UrlRedirectBulkBody): Promise<{ affected: number }> {
-    const check = async (em: EntityManager): Promise<void> => {
+    const check = async (em: EntityManager, locked = false): Promise<void> => {
       const rows = await em.find(UrlRedirectRule, { id: { $in: [...body.ids] }, enabled: false });
       if (rows.length === 0) return;
+      // Inside the write transaction: the folded natural keys first, then the rules' lock (R-22 §3 step 1).
+      if (locked) {
+        await lockNaturalKeys(em, rows.map(foldedKeyOf));
+        await lockRules(em);
+      }
       // Case variants, among the stored rules and among the rules enabled together (owner ruling OD-2).
       const keys = rows.map((row) => ({
         id: row.id,
@@ -293,7 +299,7 @@ export class RuleService {
         sourceQueryKey: row.sourceQueryKey,
       }));
       for (const key of keys) {
-        const variant = await this.deps.validator.caseVariantIssue(key, key.id, undefined, keys);
+        const variant = await this.deps.validator.caseVariantIssue(key, key.id, undefined, keys, locked ? em : undefined);
         if (variant !== null) throw refusalError(variant);
       }
       const report = await this.graph(rows.map((row) => ({ ...graphRule(row), enabled: true })), em);
@@ -303,8 +309,7 @@ export class RuleService {
     const guard: RuleWriteGuard | undefined =
       body.action === 'enable'
         ? async (em) => {
-            await lockRules(em);
-            await check(em);
+            await check(em, true);
           }
         : undefined;
     const result = await this.deps.commandBus.run(
@@ -408,10 +413,18 @@ export class RuleService {
     }
     const final = rule;
     const guard: RuleWriteGuard = async (tx) => {
+      // Every natural key this write touches — its own, the one an update leaves, the flattened
+      // rules' — locked folded, before the duplicate re-check (research R-22 §3 step 1).
+      const rewritten = rewrites.length === 0 ? [] : await tx.find(UrlRedirectRule, { id: { $in: rewrites.map((r) => r.ruleId) } });
+      await lockNaturalKeys(tx, [foldedKeyOf(final), ...(stored === null ? [] : [foldedKeyOf(stored)]), ...rewritten.map(foldedKeyOf)]);
       await lockRules(tx);
+      if (final.enabled) {
+        const variant = await this.deps.validator.caseVariantIssue(foldedKeyOf(final), id, undefined, [], tx);
+        if (variant !== null) throw refusalError(variant);
+      }
       const drafts: GraphRule[] = [draftOf(final, ownId, createdAt, stored?.version)];
       for (const rewrite of rewrites) {
-        const row = await tx.findOne(UrlRedirectRule, { id: rewrite.ruleId });
+        const row = rewritten.find((r) => r.id === rewrite.ruleId) ?? null;
         if (row === null) continue;
         const target = rewrite.target;
         drafts.push({
@@ -584,6 +597,25 @@ export function toResponse(row: UrlRedirectRule, targetLabel?: string): UrlRedir
     updatedAt: row.updatedAt.toISOString(),
     health: row.enabled ? 'not_compiled' : 'disabled',
     ...(targetLabel === undefined ? {} : { targetLabel }),
+  };
+}
+
+/** A rule's folded natural key, and the key the case-variant check reads. */
+function foldedKeyOf(rule: {
+  salesChannelId?: string | null;
+  languageCode?: string | null;
+  matchType: string;
+  sourcePath: string;
+  sourcePathFolded: string;
+  sourceQueryKey: string;
+}): { salesChannelId: string | null; languageCode: string | null; matchType: 'exact' | 'prefix' | 'pattern'; sourcePath: string; sourcePathFolded: string; sourceQueryKey: string } {
+  return {
+    salesChannelId: rule.salesChannelId ?? null,
+    languageCode: rule.languageCode ?? null,
+    matchType: rule.matchType as 'exact' | 'prefix' | 'pattern',
+    sourcePath: rule.sourcePath,
+    sourcePathFolded: rule.sourcePathFolded,
+    sourceQueryKey: rule.sourceQueryKey,
   };
 }
 
