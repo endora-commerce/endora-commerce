@@ -1,0 +1,550 @@
+# Feature Specification: URL redirects — migration maps, automatic address moves, a 404 log and a map tester
+
+**Feature Branch**: `feat/213-url-redirects`
+**Created**: 2026-12-17
+**Status**: Draft
+**Input**: GitHub issue #2666 ("URL redirect module"), building approved by the owner on 2026-12-17.
+Related, out of scope unless they touch the redirect design: #2667 (sitemap index; the storefront
+sitemap caps products at 5 000 and duplicates the backend `seo` sitemap) and #2668 (indexable
+filter-combination landing pages, which will need automatic redirects when their address changes).
+
+## Context
+
+A merchant moving to Endora Commerce from another platform (Magento 2, Shopware, PrestaShop,
+WooCommerce…) arrives with thousands of old addresses that must answer a permanent redirect to
+their new counterpart, in one step. Today the platform:
+
+- keeps a former **product** URL key as a permanent redirect when the key changes (`catalog`,
+  at most 50 per product and sales channel, never chained) and does the same for **blog** posts
+  and blog categories (`blog`); both are served only while the `seo` module is switched on;
+- has nothing for an arbitrary old address → new address, no file import or export of redirects,
+  no "gone" answer, no normalisation of case, trailing slash or query string, no redirect when a
+  **category** slug or a **CMS page** address changes (the CMS documentation says so in as many
+  words: "the old address stops answering; there is no automatic redirect from it"), and no log
+  of addresses that answer "not found".
+
+So the migration map lives in nginx or the CDN, outside the platform, its audit log and its admin.
+
+This feature adds a module that owns **redirect rules** — per sales channel and optionally per
+language — an import and export of them, automatic redirects when a category or CMS page address
+changes, a log of "not found" addresses with a one-click "create a redirect", hit counts for
+cleanup, and a tester that runs a list of old addresses against a storefront and reports where
+each one ends up.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 — Old addresses land on their new page in one hop (Priority: P1)
+
+An operator preparing a launch enters (or imports, Story 2) the old shop's addresses and where
+each should go now: a product, a category, a CMS page, a blog entry, a storefront path, or — for
+addresses that should simply disappear — "gone". After the launch every old address a visitor or
+a search engine requests answers one redirect straight to the final page.
+
+**Why this priority**: it is the reason the feature exists; without it the migration map has to
+live outside the platform.
+
+**Independent Test**: create one rule per target kind on a sales channel, request each source
+address on that channel's storefront, and observe one redirect with the chosen status to the
+expected final address, and a "gone" answer for the gone rule.
+
+**Acceptance Scenarios**:
+
+1. **Given** a rule `/old-drill.html` → product *Cordless drill* (301) on channel *Retail*,
+   **When** a visitor requests `https://retail.example/old-drill.html`, **Then** the answer is
+   `301` to the product's current address on *Retail* in the channel's default language, and the
+   next request lands on the product page with `200`.
+2. **Given** the product's URL key is later changed, **When** the old address is requested again,
+   **Then** it redirects to the **new** key's address directly — never to the previous key.
+3. **Given** a rule with status 410 for `/discontinued-range`, **When** it is requested, **Then**
+   the storefront answers `410` with a "this page no longer exists" page that search engines are
+   told not to index.
+4. **Given** the same source on channel *Retail* and on "all channels" with different targets,
+   **When** it is requested on *Retail*, **Then** the *Retail* rule wins; on any other channel the
+   all-channels rule applies.
+5. **Given** a rule with a language (*en*) whose source is `/c/power-tools`, **When** the channel
+   serves English under `/en`, **Then** `/en/c/power-tools` is redirected and `/pl/c/power-tools`
+   is not; and when the channel's default-language prefix switch is later flipped, the rule still
+   matches the English address under its new spelling without a second hop.
+6. **Given** a rule is saved, **When** at most one minute has passed, **Then** every storefront
+   process of that channel applies it; a deleted or disabled rule stops applying within the same
+   bound.
+7. **Given** a rule whose target is a product not available to anonymous visitors on the channel
+   (out of the channel, unpublished, archived, outside its window or restricted to an audience),
+   **When** its source is requested, **Then** the answer is the storefront's ordinary "not found"
+   — never a redirect that discloses the hidden product's address.
+
+---
+
+### User Story 2 — Import, export and dry-run a migration map (Priority: P1)
+
+The operator exports the old shop's URL list into a spreadsheet, fills in the targets, and imports
+it through the import/export centre. A dry run first reports, row by row, what would be created or
+updated and what is refused or suspicious: an address that is already a live page, loops, chains,
+duplicates, unknown products, and targets that would send visitors to another site.
+
+**Why this priority**: tens of thousands of rules cannot be typed in; the dry run is what makes a
+migration safe to apply.
+
+**Independent Test**: import a file of 50 000 rows in dry-run mode, read the report, fix the
+refused rows, apply, export, and compare the export with the file.
+
+**Acceptance Scenarios**:
+
+1. **Given** a file with 50 000 valid rows, **When** it is dry-run, **Then** the report lists
+   created/updated/unchanged counts and nothing is written; **when** it is applied, **then** all
+   rows are in force on the storefront within the bound of Story 1 scenario 6.
+2. **Given** rows `A → B` and `B → C`, **When** the file is dry-run, **Then** both are reported as
+   a **chain** and the report offers to point `A` straight at `C`; applying with that option writes
+   `A → C` and `B → C`.
+3. **Given** rows `A → B` and `B → A` (or a row whose target is its own source), **When** the file
+   is dry-run, **Then** the rows are refused as a **loop** and nothing of the loop is written.
+4. **Given** a row whose target is `//evil.example/x`, `/\evil.example`, `http://…` or an
+   `https://` address on a host that is neither one of the platform's own storefront addresses nor
+   on the allowed-hosts list, **When** it is dry-run, **Then** the row is refused as an **off-site
+   target**.
+5. **Given** a row whose source is the current address of a live product, category, CMS page or
+   blog entry, **When** it is dry-run, **Then** it is reported as **shadowing a live page**: with
+   "always" it is accepted with that warning; with "only when not found" it is accepted and noted
+   as inactive while the page lives.
+6. **Given** a row whose source is one of a product's former URL keys, **When** it is dry-run,
+   **Then** it is accepted with the warning that it **overrides the product's own redirect**.
+7. **Given** a row naming a product by SKU, **When** no live product has that SKU, **Then** the row
+   is refused as an **unknown target**.
+8. **Given** an applied import, **When** the operator chooses **Undo import**, **Then** every rule
+   the import created is removed and every rule it changed is restored, except rules changed since,
+   which are listed as conflicts and left as they are.
+9. **Given** any set of rules, **When** they are exported, **Then** the file re-imports to the same
+   set (round trip), and the export also lists, marked read-only, the product and blog redirects the
+   platform keeps on its own.
+
+---
+
+### User Story 3 — Search engines are never told about an address that redirects (Priority: P1)
+
+**Why this priority**: a sitemap that lists a redirecting address is a defect search engines
+report, and an "always" rule may cover the address of a live page.
+
+**Independent Test**: create an "always" rule whose source is a live product's address, then read
+the backend sitemap and the storefront sitemap of that channel.
+
+**Acceptance Scenarios**:
+
+1. **Given** an "always" rule whose source is a live product's, category's, CMS page's or blog
+   entry's address in a language, **When** either sitemap of that channel is generated, **Then**
+   that address in that language is absent from it.
+2. **Given** the rule is deleted or disabled, **When** the sitemaps are next served, **Then** the
+   address is listed again.
+3. **Given** the redirect module is switched off, **When** the sitemaps are served, **Then** they
+   list exactly what they listed before this feature.
+
+---
+
+### User Story 4 — A category or CMS page keeps its old address alive when it moves (Priority: P2)
+
+An editor renames a category's slug, or a CMS page's slug in a language, or moves a CMS page
+under another parent while "include the parent page's path" is on. The old address now answers a
+permanent redirect to the new one, in every sales channel and language where it was served.
+
+**Why this priority**: today such a change silently breaks every inbound link; products and blog
+entries already behave this way.
+
+**Independent Test**: change a category slug and a CMS page slug; request the former addresses.
+
+**Acceptance Scenarios**:
+
+1. **Given** a category served at `/c/drills` on two channels, **When** its slug becomes
+   `power-drills`, **Then** `/c/drills` on both channels (in every language prefix) answers a
+   permanent redirect to `/c/power-drills`.
+2. **Given** a CMS parent page is renamed while its children include the parent's path, **When**
+   the save completes, **Then** every child's former address redirects to its new address.
+3. **Given** a slug is changed twice (`a → b → c`), **When** `/a` or `/b` is requested, **Then**
+   each redirects straight to `/c`.
+4. **Given** a former address is later taken by another live page, **When** it is requested,
+   **Then** the live page is served (an automatic redirect never hides a live page).
+5. **Given** the entity is deleted, **When** its former addresses are requested, **Then** they
+   answer "not found", and the automatic rules are removed.
+6. **Given** the redirect module is switched off while a slug changes, **When** it is switched
+   back on, **Then** that change produced no redirect (off means absent), and the documentation
+   says so.
+
+---
+
+### User Story 5 — Patterns, normalisation and "gone" (Priority: P2)
+
+Old platforms produced whole families of addresses: `/catalog/product/view/id/123`,
+`/index.php/…`, `/Shop/Drills/`, `?SID=…`. The operator covers a family with a prefix or a pattern
+rule, and every spelling variant of an old address — upper case, a trailing slash, a session
+parameter — reaches its target in one hop.
+
+**Independent Test**: create a prefix rule and a pattern rule, request variants of their sources
+with different case, trailing slashes and query strings, and observe one hop to the expected
+target each time.
+
+**Acceptance Scenarios**:
+
+1. **Given** a prefix rule `/blog-old/` → `/blog/` with "keep the rest", **When** `/blog-old/2019/x`
+   is requested, **Then** it redirects to `/blog/2019/x`.
+2. **Given** a pattern rule `/shop/*/*.html` → `/c/$1`, **When** `/shop/drills/bosch-x.html` is
+   requested, **Then** it redirects to `/c/drills`.
+3. **Given** an exact rule for `/old-page`, **When** `/OLD-PAGE/`, `/old-page/` or
+   `/old-page?utm_source=news` is requested, **Then** each redirects to the target, the last one
+   carrying `utm_source=news` over.
+4. **Given** a rule whose query handling is "match" for `/index.php?id_product=12`, **When**
+   `/index.php?id_product=12&id_lang=1` is requested, **Then** it matches; `/index.php?id_product=13`
+   does not.
+5. **Given** both an exact rule and a pattern rule match a request, **When** it is requested,
+   **Then** the exact rule applies.
+6. **Given** a pattern with more wildcards than allowed, or a channel already at its pattern limit,
+   **When** it is saved, **Then** it is refused with the limit named.
+
+---
+
+### User Story 6 — Find broken inbound links and fix them (Priority: P2)
+
+After launch the operator opens the **Not found** log: the addresses visitors asked for that
+answered "not found", per channel, with how often and when last. One action turns an entry into a
+redirect; another dismisses it. Each rule shows its own hit count and last hit, so rules nobody
+uses any more can be removed.
+
+**Independent Test**: request a few non-existent addresses on a channel, open the log, promote one
+to a rule, and request it again.
+
+**Acceptance Scenarios**:
+
+1. **Given** visitors requested `/old-x` 40 times and `/old-y` twice, **When** the operator opens
+   the log for that channel, **Then** both are listed, most frequent first, with first and last
+   seen times and no query string.
+2. **Given** an entry, **When** the operator chooses **Create redirect**, **Then** a rule form
+   opens with the source filled in; saving it removes the entry from the open list.
+3. **Given** an address under a storefront area that carries personal or secret parts (account,
+   sign-in, return-tracking links), **When** it answers "not found", **Then** it is not logged.
+4. **Given** the log is switched off in the settings, **When** addresses answer "not found",
+   **Then** nothing is recorded; already recorded entries remain until they expire.
+5. **Given** an entry not seen for longer than the retention period (default 90 days), **When**
+   the daily cleanup runs, **Then** it is removed.
+6. **Given** a rule that matched 120 requests, **When** the rule list is opened, **Then** it shows
+   about 120 hits and the time of the last one, and can be sorted and filtered by both.
+
+---
+
+### User Story 7 — Test a migration map against a storefront (Priority: P3)
+
+Before switching DNS the operator uploads the old URL list (optionally with the expected target
+per row) and runs it against the staging storefront. The report shows, per row, the first status,
+the final address and status, the number of hops, and whether it matches the expectation.
+
+**Independent Test**: run a list of 20 addresses (redirected, chained, looping, not found) against
+a storefront the platform knows, and download the report.
+
+**Acceptance Scenarios**:
+
+1. **Given** a list of addresses and a storefront address that is one of the channels' storefront
+   addresses or on the tester's allowed-hosts list, **When** the run completes, **Then** each row
+   shows first status, final address, final status, hop count and pass/fail against the expected
+   target.
+2. **Given** an address that loops, **When** it is tested, **Then** the row is reported as a loop
+   after at most 10 hops.
+3. **Given** a storefront address on any other host, or one that resolves to a private network
+   address without being explicitly allowed, **When** a run is started, **Then** it is refused.
+4. **Given** the operator only wants to check the rules, not a live storefront, **When** they
+   choose **Simulate**, **Then** the list is evaluated against the rules as stored, without any
+   network request, and the same report is produced.
+
+---
+
+### User Story 8 — Switching the module off (Priority: P1)
+
+**Acceptance Scenarios**:
+
+1. **Given** the redirect module is switched off, **When** any rule's source is requested, **Then**
+   the storefront answers exactly as if the module had never been installed — the page if one
+   exists there, else "not found"; no 404 is logged and no hit is counted.
+2. **Given** it is off, **When** an administrator looks for it, **Then** there is no sidebar entry,
+   no ⌘K action, no "URL redirects" entity in the import/export centre, no settings group, and its
+   API answers "module disabled".
+3. **Given** it is off, **When** a product URL key or a blog key changes, **Then** the existing
+   product and blog redirects keep working exactly as they do today (they depend on the `seo`
+   module, not on this one).
+4. **Given** it is switched back on, **Then** every rule, log entry and setting is as it was, and
+   the storefront applies the rules again within the bound of Story 1 scenario 6.
+
+### Edge Cases
+
+- **Two rules with the same source** at the same scope: refused (`409`), naming the existing rule.
+- **A source that is a technical storefront address** (`/api/…`, `/_next/…`, `/robots.txt`,
+  `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`, the federated sign-in handlers, the outage
+  page) or under a storefront area the deployment reserves (`/cart`, `/checkout`, `/account`, …):
+  refused — such a rule would break the shop. Addresses under the product (`/p/`) and category
+  (`/c/`) areas and the blog prefixes are data, not routes, and are allowed.
+- **The home page** `/` as a source: refused.
+- **A target that is its own source**, after normalisation: refused as a loop.
+- **A pattern capture that would produce `//host` or a backslash** at the start of the target:
+  the rule is refused on save; a request that would produce one at match time is not redirected.
+- **A source with non-ASCII characters** (`/żółw`) or percent-encoding (`/%C5%BC%C3%B3%C5%82w`):
+  both spellings are the same source.
+- **The target entity is deleted**: manual rules stay and are shown as "target missing" (they do not
+  redirect); automatic rules are removed.
+- **A channel is deactivated**: its rules stay and do nothing; reactivation restores them.
+- **A language is removed from a channel**: its language-scoped rules stay and do nothing on that
+  channel; they are shown as "language not served".
+- **The storefront cannot reach the backend at start-up**: it serves no redirects until its first
+  successful read (bounded wait of two seconds once), then keeps serving the last known rules while
+  the backend is unreachable.
+- **A closed store** (anonymous access off): a matched rule still answers in one hop; the sign-in
+  redirect is computed on the rule's target.
+- **A product's former key covered by a manual rule**: the manual rule wins (it is evaluated first);
+  the rule list shows the override.
+- **An "always" rule over a live page**: the page is no longer reachable at that address; the rule
+  form shows the warning before save, and the sitemaps drop the address.
+- **More rules than the per-channel limit** (100 000, counting all-channels rules): a save or an
+  import beyond it is refused with the limit named.
+- **A restricted administrator** (product visibility rules) creating a rule for a product hidden
+  from them cannot pick it; an existing rule targeting it shows its address only, never its name.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Rules**
+
+- **FR-001**: The system MUST let an operator create, edit, enable/disable and delete redirect rules.
+  A rule has a scope (one sales channel or all channels; optionally one language of that scope), a
+  source, a match type (exact, prefix, pattern), a query-string handling, an "applies" mode
+  ("always" or "only when not found"), a status (301, 302, 307, 308 or 410), a target (unless 410),
+  an optional note, and an origin (manual, import, automatic, from the not-found log).
+- **FR-002**: A target MUST be one of: a storefront path; an absolute `https://` address on an
+  allowed host (FR-020); or an entity — product, category, CMS page, blog post, blog category, and
+  any entity type another module later registers (e.g. landing pages, #2668). An entity target
+  MUST always resolve to the entity's **current** address on the request's channel in the rule's
+  language (the channel's default language for a rule without one), so rules never chain because
+  an entity moved.
+- **FR-003**: A rule without a language MUST match the address as the browser sends it. A rule
+  with a language MUST match the address within that language regardless of how the channel
+  currently spells that language's path prefix, and a path target of such a rule MUST be served
+  under that language's prefix.
+- **FR-004**: Default status for a new manual or imported rule MUST be 301; automatic rules use 308,
+  as the product and blog redirects do.
+- **FR-005**: A 410 rule MUST answer `410 Gone` with a page search engines are told not to index.
+
+**Matching, precedence, normalisation**
+
+- **FR-006**: Every redirect MUST be answered by the storefront **before** the page is rendered and
+  without a request to the backend per visitor request; rule changes MUST be in force on every
+  storefront process within 60 seconds (SC-002).
+- **FR-007**: Precedence MUST be deterministic: channel-specific rules before all-channels rules;
+  within a scope, exact before pattern before prefix; an exact rule with a query condition before
+  one without; among patterns the one with more literal segments, then the longer source, then the
+  older rule; among prefixes the longest prefix. At most one rule applies to a request.
+- **FR-008**: "Only when not found" rules MUST NOT apply while the source is the current address of
+  a live entity on that channel and language.
+- **FR-009**: Patterns MUST be limited to literal segments, `*` (exactly one path segment, captured)
+  and a trailing `**` (the rest of the path, captured), referenced in the target as `$1`…`$9`; at
+  most 8 wildcards per pattern and 1 000 prefix-or-pattern rules per channel. No regular expressions.
+- **FR-010**: Matching MUST ignore case (per channel setting, default on), a trailing slash
+  (except on `/`), repeated slashes and percent-encoding differences of the path.
+- **FR-011**: Query handling MUST be per rule: **ignore** (default — the request's query is dropped
+  except the tracking parameters `utm_*`, `gclid`, `fbclid`, `msclkid`, which are carried over),
+  **pass** (all request parameters are carried over; the target's own parameters win on a clash),
+  **match** (the rule's source names parameters that must all be present with those values; other
+  parameters are ignored and dropped as under ignore).
+- **FR-012**: A redirect answer MUST carry the caching headers the storefront uses for its existing
+  redirects: a permanent one is cacheable for at most one hour; a temporary one is not stored by a
+  shared cache.
+
+**Safety**
+
+- **FR-013**: A source MUST be refused when it is empty, `/`, longer than 2 048 characters, not a
+  path, a technical storefront address or under an area the deployment reserves (Edge Cases), or
+  when it duplicates another rule's source at the same scope.
+- **FR-014**: A rule MUST be refused when it forms a **loop** with existing rules (following exact
+  and prefix targets, and pattern targets after substitution where they are literal).
+- **FR-015**: A rule MUST be refused when it creates a **chain** (its target is another rule's
+  source, or its source is another rule's target), unless the operator chooses to **flatten** —
+  the earlier rule is re-pointed at the final target in the same save.
+- **FR-016**: Saving a rule whose source is a live entity's current address MUST require the
+  operator to confirm the shadowing ("always") or MUST be accepted as inactive while the page lives
+  ("only when not found").
+- **FR-017**: Saving a rule whose source is a product's or blog entry's former key MUST warn that it
+  overrides the platform's own redirect.
+- **FR-018**: Every rule change MUST report, before save, the warnings of FR-016/FR-017 and the
+  refusals of FR-013 to FR-015 through a validation endpoint the form calls as the operator types.
+- **FR-019**: A target MUST be refused when it is protocol-relative (`//`), starts with `/\`, holds
+  a control character or a scheme other than `https`, or would start with `//` or `/\` after
+  pattern substitution.
+- **FR-020**: An absolute target MUST be refused unless its host is one of the sales channels'
+  configured storefront addresses or appears on the operator's allowed-hosts list.
+- **FR-021**: The storefront MUST re-check every target at match time against FR-019 and the
+  allowed hosts it was given, and MUST NOT redirect when the check fails.
+- **FR-022**: An entity target that is not available to anonymous visitors on the channel MUST NOT
+  be redirected to (Story 1 scenario 7).
+
+**Automatic redirects**
+
+- **FR-023**: When a category's slug changes, or a CMS page's address changes in any channel or
+  language (its slug, a language's slug, its parent while the parent's path is included, or the
+  parent-path option itself), the system MUST create "only when not found" rules from each former
+  address to the entity, per channel and language where it was served, unless the operator has
+  switched automatic redirects off in the settings.
+- **FR-024**: An automatic rule's source that equals an existing manual rule's source MUST NOT
+  replace the manual rule.
+- **FR-025**: Automatic rules of a deleted entity MUST be removed.
+- **FR-026**: The address-change notification MUST be generic, so another module (landing pages,
+  #2668) can produce automatic rules without a change to this module.
+
+**Existing product and blog redirects**
+
+- **FR-027**: Product and blog former-key redirects MUST keep their current storage, behaviour, key
+  reservation, limits and `seo` dependency unchanged. They MUST appear read-only in the rule list
+  (filter "Kept by products and blog") and in the export, marked as such, and MUST be ignored by
+  the import.
+
+**Import and export**
+
+- **FR-028**: "URL redirects" MUST be an entity of the import/export centre, with export (all or
+  filtered rules) and import (create, update by natural key, delete) of a CSV file of at most
+  100 000 rows.
+- **FR-029**: An import MUST support a dry run reporting per row: created, updated, unchanged,
+  deleted, refused (with reason: invalid source, protected source, invalid target, off-site
+  target, unknown target, duplicate in file, loop, chain, limit) and warnings (shadows a live
+  page, overrides a product or blog redirect, target unavailable on the channel).
+- **FR-030**: Entity targets in a file MUST be addressable by the entity's id or a business key:
+  product SKU, category path of slugs, CMS page slug, blog entry slug.
+- **FR-031**: An applied import MUST be undoable as a whole, with conflicts for rules changed since
+  (Story 2 scenario 8).
+
+**Not-found log and hits**
+
+- **FR-032**: The storefront MUST report, per channel, addresses that answered "not found"
+  (path only, normalised, no query string), excluding areas the deployment reserves and technical
+  addresses; the backend MUST aggregate them into hit count, first seen and last seen per address.
+- **FR-033**: The log MUST be bounded (at most 20 000 addresses per channel, the least recently
+  and least often seen dropped first) and expire entries not seen for the retention period
+  (setting, default 90 days); it MUST store no IP address, user agent, cookie, referrer or
+  customer identity.
+- **FR-034**: The operator MUST be able to dismiss an entry and to create a rule from it; creating
+  the rule MUST resolve the entry.
+- **FR-035**: Every rule MUST show its hit count and last hit, counted by the storefront; counts are
+  approximate (they may be lost on a storefront restart) and are not audited.
+
+**Tester**
+
+- **FR-036**: The operator MUST be able to run a list of up to 10 000 addresses (pasted or a CSV
+  with optional expected targets) either **simulated** against the stored rules or **live** against
+  a storefront address, and download the per-row report described in User Story 7.
+- **FR-037**: A live run MUST only call hosts that are a channel's storefront address or on the
+  tester's allowed-hosts list, MUST refuse hosts resolving to private or loopback addresses unless
+  that host is explicitly listed, MUST follow at most 10 hops, MUST be rate-limited, and MAY send
+  HTTP basic credentials stored as a secret setting.
+
+**Sitemaps**
+
+- **FR-038**: No address that a rule in force would redirect on a channel (in a language) may be
+  listed in that channel's backend sitemap or in the storefront's sitemap.
+- **FR-039**: A rule change MUST mark the affected channels' cached sitemaps stale.
+
+**Platform obligations**
+
+- **FR-040**: Every rule, import, undo, not-found dismissal, test run and setting write MUST be an
+  audited Command; automatic rules are created by a Command under the system actor naming the
+  change that caused them.
+- **FR-041**: The module MUST register its permissions (`url_redirects:read`, `url_redirects:write`),
+  command-palette actions for the rule list, a new rule, the not-found log and the tester, and ship
+  every string in English and Polish, with documentation pages in both languages.
+- **FR-042**: With the module off, the storefront MUST apply no rule, log no "not found", count no
+  hit; the sitemaps MUST be as before this feature; the admin MUST show no surface; the API MUST
+  answer "module disabled"; automatic rules MUST NOT be created; and nothing MUST be deleted.
+- **FR-043**: Rules MUST be platform configuration bound to sales channels, not to organisations;
+  the storefront MUST receive only the rules of its resolved channel (plus all-channels rules), and
+  an unresolved channel MUST receive none.
+
+### Key Entities
+
+- **Redirect rule** — a source (path or pattern) on a channel (or all channels) and optionally a
+  language, how it matches, what it does with the query, when it applies, its status and its target
+  (path, external address or entity), origin, note, enabled flag, hit count and last hit.
+- **Channel redirect map** — the rules of one channel as the storefront applies them, with entity
+  targets already resolved to addresses and a revision that changes whenever the outcome changes.
+- **Redirect import** — one applied file: who, when, counts, and what is needed to undo it.
+- **Not-found address** — a channel, a normalised path, hit count, first and last seen, dismissed or
+  resolved by a rule.
+- **Tester run** — a list of addresses, a mode (simulated or live against a storefront address), and
+  a result per row.
+- **Address move** — a notification from the module owning an entity that one or more of its
+  addresses changed, per channel and language, from which automatic rules are made.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: With 50 000 exact rules and 1 000 pattern/prefix rules on a channel, the storefront's
+  added time per request for redirect matching stays under 1 ms at p95, and the storefront process
+  holds the channel's rules in under 40 MB.
+- **SC-002**: A saved rule, a deleted rule and an applied 50 000-row import are in force on every
+  storefront process of the channel within 60 seconds.
+- **SC-003**: A dry run of a 50 000-row file completes in under 60 seconds and reports every loop,
+  chain, off-site target and live-page conflict planted in it (zero misses on the test fixture).
+- **SC-004**: 100 % of old addresses in a migration map reach their final page in exactly one hop
+  when tested with the tester against the storefront (fixture of 1 000 rows mixing every target
+  kind, case and slash variant).
+- **SC-005**: No URL in either sitemap of a channel is the source of a rule in force on that channel
+  (checked over a fixture with "always" rules over live pages of every entity type).
+- **SC-006**: After a category or CMS page address change, 100 % of the former addresses answer one
+  permanent redirect to the new address within 60 seconds.
+- **SC-007**: With the module off, the storefront's answers to a fixed list of 200 addresses
+  (rule sources, live pages, product former keys, unknown paths) are byte-identical in status and
+  `Location` to an instance where the module was never installed.
+- **SC-008**: An operator can turn a "not found" entry into a working redirect in under 30 seconds
+  from the log.
+
+## Assumptions
+
+- The reference storefront (`storefront/`) is the one that applies the rules. A custom storefront
+  applies them by reading the same published map and the same published matching function; a
+  headless consumer that does neither simply does not redirect (documented).
+- One storefront process serves a handful of channels at most; memory budgets are per channel.
+- Hit counts and not-found counts are operational telemetry, not business records: approximate,
+  unaudited, and lost on a storefront crash between flushes (at most one minute of counts).
+- Rule sources are compared after normalisation; the original spelling is kept for display.
+- Rules apply to anonymous and signed-in visitors alike; there is no per-organisation redirect.
+- The tester's live mode is for the operator's own storefronts (production or staging); it is not a
+  general crawler.
+
+## Out of scope
+
+- A sitemap index and lifting the storefront sitemap's 5 000-product cap (#2667). This feature only
+  removes redirected addresses from whatever each sitemap lists.
+- Filter-combination landing pages (#2668). This feature only provides the generic address-move
+  notification and entity-target registration they will use.
+- Moving product and blog former-key redirects into the shared rules (research R-3 says why not).
+- Regular-expression rules; host-to-host redirects at the domain level (`old-shop.example` →
+  `new-shop.example` is DNS/CDN configuration — a channel can only redirect requests that reach it).
+- Removing redirected addresses from `llms.txt` (follow-up; noted in research R-11).
+
+## Questions for the owner
+
+Each question has the architect's recommendation; the design proceeds on the recommendation until
+the owner rules otherwise.
+
+- **OQ-1 — Does switching `seo` off also stop the new rules?** Product and blog former-key
+  redirects are served only while `seo` is on (spec 163 Q-C). *Recommendation*: **no** — the new
+  module is its own switch; a migration map is business continuity, not SEO garnish, and coupling
+  would make `seo`'s switch silently withdraw a merchant's whole migration. Product and blog
+  redirects keep their `seo` dependency unchanged.
+- **OQ-2 — Pattern language.** *Recommendation*: segment wildcards (`*`, trailing `**`) and prefix
+  rules only, no regular expressions in this feature. Regular expressions would need a linear-time
+  engine (a new native dependency) to be safe against catastrophic backtracking, and every
+  migration family in the issue's examples is expressible without them.
+- **OQ-3 — Default activation.** *Recommendation*: **on** for new and upgraded instances. With no
+  rules it changes nothing for visitors except that category and CMS address changes start leaving
+  redirects behind and "not found" addresses start being logged (path only).
+- **OQ-4 — Not-found log retention and bound.** *Recommendation*: 90 days (setting), at most 20 000
+  addresses per channel, no query strings, no visitor data.
+- **OQ-5 — Tester against hosts on a private network** (a staging storefront behind a VPN).
+  *Recommendation*: allowed only for hosts explicitly listed in the tester's allowed-hosts setting
+  (which needs `settings:write`); every other host resolving to a private or loopback address is
+  refused.
+- **OQ-6 — Is the published rule map acceptable as a public document?** The storefront reads the
+  channel's rules anonymously (there is no storefront-server credential), so anyone can download a
+  channel's redirect sources and targets, as anyone can read its sitemap. *Recommendation*: accept
+  and document it; hidden-entity targets are never compiled into the map (FR-022), and redirects are
+  not a place for secret addresses.

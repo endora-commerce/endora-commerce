@@ -1,0 +1,40 @@
+# Contract: the URL redirects CSV (import/export centre entity `url-redirects`)
+
+Parsed with `parseCsv` (`packages/contracts/src/csv-codec.ts`), UTF-8, header row required, column
+order free, unknown columns refused. Zod row schema `urlRedirectCsvRowSchema` in
+`packages/contracts/src/url-redirects.ts`. At most 100 000 data rows per file.
+
+| Column | Required | Values | Default |
+| --- | --- | --- | --- |
+| `action` | no | `upsert` \| `delete` | `upsert` |
+| `channel` | no | sales channel **code**; empty = all channels | empty |
+| `language` | no | language code of the channel; empty = raw browser path | empty |
+| `match` | no | `exact` \| `prefix` \| `pattern` | `exact` |
+| `source` | yes | path (with `?query` when `query` = `match`) or pattern | — |
+| `query` | no | `ignore` \| `pass` \| `match` | `ignore` |
+| `applies` | no | `always` \| `if_not_found` | `always` |
+| `status` | no | `301` \| `302` \| `307` \| `308` \| `410` | `301` |
+| `target_type` | yes unless `status` = 410 | `path` \| `url` \| `product` \| `category` \| `cms_page` \| `blog_post` \| `blog_category` \| any registered type | — |
+| `target` | yes unless `status` = 410 | path; `https://` URL; entity id (uuid) or business key: product SKU, category slug path (`tools/drills`), CMS page slug, blog slug | — |
+| `keep_remainder` | no | `true` \| `false` (prefix only) | `false` |
+| `enabled` | no | `true` \| `false` | `true` |
+| `note` | no | ≤ 500 characters | empty |
+| `origin` | export only | `manual` \| `import` \| `automatic` \| `not_found_log` \| `product` \| `blog` | — |
+| `id` | export only | rule id | — |
+
+**Natural key** (upsert/delete matching): `channel`, `language`, `match`, normalised `source` (incl.
+its query for `match`). `id` is informative on export and ignored on import.
+
+**Read-only rows**: exported rows with `origin` `product` or `blog` (the platform's own former keys)
+are skipped on import and counted as `skipped_read_only`.
+
+**Dry-run report** (`UrlRedirectImportReport`): `{ created, updated, unchanged, deleted, skipped,
+refused, rows: [{ line, outcome: 'created' | 'updated' | 'unchanged' | 'deleted' | 'refused' |
+'skipped_read_only', code?, details?, warnings?: string[] }] }` — refusal codes are the error codes
+of `admin-api.md` §5 plus `DUPLICATE_IN_FILE`; the rows list is truncated after 5 000 refusals and
+warnings with a count, as the products report is. With `flattenChains`, flattened rows report
+`updated` with warning `CHAIN_FLATTENED` and the final target.
+
+**Export**: filters as the rule list (`channel`, `language`, `origin`, `enabled`); rows ordered by
+channel, language, match type, source; entity targets exported as `target_type` + entity **id**
+(stable), never the business key.

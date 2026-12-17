@@ -1,0 +1,64 @@
+# Quickstart: validating URL redirects (feature 213)
+
+A walk an implementer or reviewer runs on a local stack once the phases in `plan.md` are built.
+Prerequisites: `pnpm run build:packages`, `pnpm run dev:infra`, `pnpm run setup`, `pnpm run dev`;
+signed in to the admin as a user with `url_redirects:write`; the demo channel `retail` with
+languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
+
+## 1. One rule per target kind (User Story 1)
+
+1. ⌘K → "URL redirects" → **New redirect**. Source `/old-drill.html`, target *Product* → pick a
+   live product, status 301. Save.
+2. Within 60 s: `curl -sI http://localhost:3000/old-drill.html` → `301`, `Location: /p/<key>`.
+3. Change the product's URL key in the product editor. Repeat the `curl` → `Location` is the **new**
+   key, one hop.
+4. Add `/discontinued` → status 410. `curl -sI …/discontinued` → `410`, `X-Robots-Tag: noindex`.
+5. Add `/OLD-Page/` → path `/kontakt`. `curl -sI '…/old-page?utm_source=x&SID=1'` → `301`,
+   `Location: /kontakt?utm_source=x`.
+6. Try target `//evil.example/x` → refused `URL_REDIRECT_TARGET_OFFSITE`.
+
+## 2. Import with a dry run (User Story 2)
+
+1. Import/export centre → entity **URL redirects** → import
+   `specs/213-url-redirects/fixtures/migration-sample.csv` (created by the tests task; 1 000 rows with a
+   planted loop, chain, off-site target and live-page shadow) with **Dry run**.
+2. The report lists exactly those four findings; nothing is written (`GET /api/v1/admin/url-redirects/rules?origin=import` is empty).
+3. Apply with **Flatten chains**. Export → the file re-imports as all `unchanged`.
+4. URL redirects → Imports → **Undo** → the rules are gone.
+
+## 3. Sitemaps (User Story 3)
+
+1. Add an "always" rule over a live category's `/c/<slug>` → `/c/<other>`.
+2. `curl -s http://localhost:3000/sitemap.xml | grep '/c/<slug>'` → nothing; same for the backend
+   sitemap (`GET /api/v1/catalog/sitemap.xml` with the channel header). Delete the rule → listed again.
+
+## 4. Automatic redirects (User Story 4)
+
+1. Rename a category slug `drills` → `power-drills`. `curl -sI …/c/drills` and `…/en/c/drills` →
+   `308` to the new address in each language.
+2. Rename a CMS parent page whose child includes the parent path → the child's former address
+   redirects too.
+3. Create a new category with slug `drills` → `/c/drills` serves the new category (the automatic
+   rule is shadowed, shown as such in the rule list).
+
+## 5. Not-found log and hits (User Story 6)
+
+1. Request `/nothing-here` five times and `/returns/track/abc` once.
+2. After ≤ 6 min (60 s flush + 5 min persistence): Not found log lists `/nothing-here` (5 hits),
+   not the return-tracking path. **Create redirect** → saved → the entry leaves the open list.
+3. The rule list shows hits for the rules requested above.
+
+## 6. Tester (User Story 7)
+
+1. Tester → paste 10 URLs including the loop fixture → **Simulate** → per-row report.
+2. **Live** against `http://localhost:3000` (add `localhost:3000` to the tester's allowed hosts
+   first) → same results with real statuses; a host not on the list is refused.
+
+## 7. Off-state (User Story 8)
+
+1. `/platform/modules` → switch **URL redirects** off.
+2. Within 60 s `curl -sI …/old-drill.html` → the storefront's 404 (as if never installed); a former
+   product key `/p/<previous-key>` still answers its `308` (served by `catalog` while `seo` is on).
+3. No sidebar entry, no ⌘K action, no "URL redirects" entity in the import/export centre; the admin
+   API answers `503 MODULE_DISABLED`.
+4. Rename a category: no rule is created. Switch the module on: every earlier rule is back.
