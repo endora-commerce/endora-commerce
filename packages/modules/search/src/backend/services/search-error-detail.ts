@@ -21,7 +21,9 @@
  *    — replaced by its length;
  *  - **size** — a string longer than 8 KB is cut there, ending `…[truncated N chars]`; a structure
  *    deeper than 8 levels ends in `[nested too deep]`, never in `String(value)`, which could print
- *    a secret this function did not get to redact.
+ *    a secret this function did not get to redact. The string patterns run over the first 8 KB
+ *    and a {@link SEARCH_ERROR_SCRUB_MARGIN} past it only, so describing a string costs the same
+ *    however long it is (issue #2705), and a URL or token that straddles the cut is still matched.
  *
  * Matched by property, never by class: the module holds no value import of the client's error
  * types, and a second copy of a class would make `instanceof` answer wrong.
@@ -29,6 +31,11 @@
 
 export const SEARCH_ERROR_MAX_DEPTH = 8;
 export const SEARCH_ERROR_MAX_STRING = 8_192;
+/**
+ * How far past {@link SEARCH_ERROR_MAX_STRING} the string patterns still read, so a value that
+ * straddles the cut (a URL whose `@` lies past it) is matched before the string is cut.
+ */
+export const SEARCH_ERROR_SCRUB_MARGIN = 1_024;
 
 const SECRET_KEYS = new Set([
   'authorization',
@@ -48,20 +55,29 @@ const REDACTED = '[redacted]';
 
 const isSecretKey = (key: string): boolean => SECRET_KEYS.has(key.toLowerCase());
 
-/** `scheme://user:password@host` → `scheme://[redacted]@host`. */
-const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^/\s@?#]+@/gi;
+/**
+ * `scheme://user:password@host` → `scheme://[redacted]@host`. The scheme is at most 32 chars
+ * (issue #2705): unbounded, a long run of letters made the pattern retry from every start to the
+ * end of the run, which grows with the square of its length.
+ */
+const URL_USERINFO = /([a-z][a-z0-9+.-]{0,31}:\/\/)[^/\s@?#]+@/gi;
 /** `?apiKey=…`, `&api_key=…`, `&token=…`, `&access_token=…`, `&password=…`, `&secret=…` → the value redacted. */
 const URL_SECRET_PARAM = /([?&](?:api[-_]?key|access_token|token|password|secret)=)[^&#\s"'<>]*/gi;
 /** `Bearer <token>` anywhere in a string (a header echoed into a message). */
 const BEARER = /\b(bearer\s+)[A-Za-z0-9\-._~+/]*[A-Za-z0-9\-_~+/]=*/gi;
 
 function scrub(text: string): string {
-  const clean = text
+  // Only the part that can be kept is matched (issue #2705); the rest is cut unread.
+  const window = text.length > SEARCH_ERROR_MAX_STRING + SEARCH_ERROR_SCRUB_MARGIN
+    ? text.slice(0, SEARCH_ERROR_MAX_STRING + SEARCH_ERROR_SCRUB_MARGIN)
+    : text;
+  const clean = window
     .replace(URL_USERINFO, `$1${REDACTED}@`)
     .replace(URL_SECRET_PARAM, `$1${REDACTED}`)
     .replace(BEARER, `$1${REDACTED}`);
-  if (clean.length <= SEARCH_ERROR_MAX_STRING) return clean;
-  return `${clean.slice(0, SEARCH_ERROR_MAX_STRING)}…[truncated ${clean.length - SEARCH_ERROR_MAX_STRING} chars]`;
+  const length = clean.length + (text.length - window.length);
+  if (length <= SEARCH_ERROR_MAX_STRING) return clean;
+  return `${clean.slice(0, SEARCH_ERROR_MAX_STRING)}…[truncated ${length - SEARCH_ERROR_MAX_STRING} chars]`;
 }
 
 export type ErrorDetail = Record<string, unknown>;
