@@ -238,13 +238,7 @@ async function runBulkFieldsUpdate(
     });
     return { delegated: true, bulkOperationId: op.id };
   }
-  const result = await services.bulkUpdateService.bulkUpdate(scope, request, {
-    actorAdminUserId: ctx.adminUserId,
-    impersonatedCustomerAccountId: null,
-    ipAddress: ctx.auditCtx.ipAddress ?? null,
-    userAgent: ctx.auditCtx.userAgent ?? null,
-    requestId: ctx.auditCtx.requestId ?? null,
-  });
+  const result = await services.bulkUpdateService.bulkUpdate(scope, request);
   return {
     summary: {
       total: result.summary.total,
@@ -338,13 +332,7 @@ export function catalogPromptMutationTools(deps: CatalogPromptToolsDeps): Prompt
         });
         return { delegated: true, bulkOperationId: op.id };
       }
-      const result = await bulkUpdateService.bulkUpdate(scope, request, {
-        actorAdminUserId: ctx.adminUserId,
-        impersonatedCustomerAccountId: null,
-        ipAddress: ctx.auditCtx.ipAddress ?? null,
-        userAgent: ctx.auditCtx.userAgent ?? null,
-        requestId: ctx.auditCtx.requestId ?? null,
-      });
+      const result = await bulkUpdateService.bulkUpdate(scope, request);
       return {
         summary: {
           total: result.summary.total,

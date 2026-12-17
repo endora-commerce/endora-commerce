@@ -43,6 +43,38 @@ export const KERNEL_MERGE_PARTICIPATIONS: readonly MergeParticipationOwnership[]
         polymorphic: { discriminator: 'objectType', value: 'organization' },
         disposition: 'kept',
       },
+      // The outbox row names the committed Command's object; its delivery is
+      // history like the audit entry (issue #2136).
+      {
+        entity: 'CommandOutboxEntry',
+        property: 'objectId',
+        polymorphic: { discriminator: 'objectType', value: 'organization' },
+        disposition: 'kept',
+      },
+    ],
+  },
+  {
+    // The same two logs for a Project merge: Commands on a Project record
+    // `objectType = 'project'`, and neither log is rewritten (issue #2136).
+    moduleId: 'core',
+    host: 'project',
+    key: 'kernel-logs',
+    phase: undefined,
+    trailing: false,
+    batchSize: undefined,
+    references: [
+      {
+        entity: 'AuditLogEntry',
+        property: 'objectId',
+        polymorphic: { discriminator: 'objectType', value: 'project' },
+        disposition: 'kept',
+      },
+      {
+        entity: 'CommandOutboxEntry',
+        property: 'objectId',
+        polymorphic: { discriminator: 'objectType', value: 'project' },
+        disposition: 'kept',
+      },
     ],
   },
 ];

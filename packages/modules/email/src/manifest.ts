@@ -191,4 +191,24 @@ export const manifest = defineModuleManifest({
       'The outbound transport every message leaves through. A business configures a driver; ' +
       'it does not switch the transport off.',
   },
+  // `specs/192-organization-merge/` (issue #2136) — a delivery record is a log:
+  // one naming a merged-away Project (`documentType = 'project'`, the projects
+  // stage alerts) stays as sent, like the command outbox. A participation of
+  // `kept` alone writes nothing: no phase, no step, no participant.
+  merge: {
+    participates: [
+      {
+        host: 'project',
+        key: 'delivery-documents',
+        references: [
+          {
+            entity: 'EmailDelivery',
+            property: 'documentId',
+            polymorphic: { discriminator: 'documentType', value: 'project' },
+            disposition: 'kept',
+          },
+        ],
+      },
+    ],
+  },
 });
