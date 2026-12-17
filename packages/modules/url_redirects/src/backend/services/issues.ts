@@ -1,0 +1,64 @@
+import type { ErrorCode, UrlRedirectIssue } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
+
+/** The HTTP status each refusal answers with (`specs/213-url-redirects/contracts/admin-api.md` §5). */
+const REFUSAL_STATUS: Readonly<Record<string, number>> = {
+  URL_REDIRECT_RULE_NOT_FOUND: 404,
+  URL_REDIRECT_SOURCE_INVALID: 422,
+  URL_REDIRECT_SOURCE_PROTECTED: 422,
+  URL_REDIRECT_SOURCE_TAKEN: 409,
+  URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED: 422,
+  URL_REDIRECT_PATTERN_INVALID: 422,
+  URL_REDIRECT_TARGET_INVALID: 422,
+  URL_REDIRECT_TARGET_OFFSITE: 422,
+  URL_REDIRECT_TARGET_ENTITY_NOT_FOUND: 422,
+  URL_REDIRECT_LOOP: 409,
+  URL_REDIRECT_CHAIN: 409,
+  URL_REDIRECT_SHADOWS_LIVE_PAGE: 409,
+  URL_REDIRECT_LIMIT_REACHED: 422,
+  URL_REDIRECT_LANGUAGE_NOT_SERVED: 422,
+  URL_REDIRECT_VERSION_CONFLICT: 409,
+  UNKNOWN_SALES_CHANNEL: 422,
+};
+
+/** The English sentence of each refusal; the admin translates the code (`errors.*`). */
+const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
+  URL_REDIRECT_RULE_NOT_FOUND: 'This redirect does not exist.',
+  URL_REDIRECT_SOURCE_INVALID: 'The old address is not a valid storefront path.',
+  URL_REDIRECT_SOURCE_PROTECTED: 'The old address is a technical address or a reserved storefront area.',
+  URL_REDIRECT_SOURCE_TAKEN: 'Another redirect already uses this old address.',
+  URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED:
+    'Regular expressions are not supported. Use * for one segment and ** for the rest of the address, and percent-encode literal characters.',
+  URL_REDIRECT_PATTERN_INVALID: 'The pattern places its wildcards where they are not allowed.',
+  URL_REDIRECT_TARGET_INVALID: 'The new address is not valid.',
+  URL_REDIRECT_TARGET_OFFSITE: 'The new address leaves the storefront for a host that is not allowed.',
+  URL_REDIRECT_TARGET_ENTITY_NOT_FOUND: 'The page this redirect points to does not exist.',
+  URL_REDIRECT_LOOP: 'This redirect would create a loop.',
+  URL_REDIRECT_CHAIN: 'This redirect would create a chain of redirects.',
+  URL_REDIRECT_SHADOWS_LIVE_PAGE: 'The old address is a live page; confirm that the redirect should hide it.',
+  URL_REDIRECT_LIMIT_REACHED: 'The sales channel has reached its redirect limit.',
+  URL_REDIRECT_LANGUAGE_NOT_SERVED: 'The sales channel does not offer this language.',
+  URL_REDIRECT_VERSION_CONFLICT: 'This redirect was changed by someone else. Reload and try again.',
+  UNKNOWN_SALES_CHANNEL: 'The sales channel does not exist.',
+};
+
+/** The HTTP status of a refusal code. */
+export function refusalStatus(code: string): number {
+  return REFUSAL_STATUS[code] ?? 422;
+}
+
+/** The refusal as the error envelope carries it. */
+export function refusalError(issue: UrlRedirectIssue): HttpError {
+  return new HttpError(
+    refusalStatus(issue.code),
+    issue.code as ErrorCode,
+    REFUSAL_MESSAGE[issue.code] ?? 'The redirect was refused.',
+    issue.details ?? {},
+  );
+}
+
+/** Throws the first refusal, when there is one. */
+export function throwFirstRefusal(refusals: readonly UrlRedirectIssue[]): void {
+  const first = refusals[0];
+  if (first !== undefined) throw refusalError(first);
+}

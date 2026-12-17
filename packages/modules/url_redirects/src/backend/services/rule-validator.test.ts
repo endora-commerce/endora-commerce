@@ -1,0 +1,316 @@
+import { describe, expect, it } from 'vitest';
+import type { AddressClass, CompiledEntityAddresses, UrlAddressSource, UrlRedirectRuleInput } from '@endora-commerce/contracts';
+import { addressClassKey } from '@endora-commerce/contracts';
+import { UrlAddressSourceRegistry } from './address-source-registry.js';
+import { naturalKeyHash } from './natural-key.js';
+import { RuleValidator, type RuleValidatorChannel, type RuleValidatorDeps } from './rule-validator.js';
+
+/**
+ * `specs/213-url-redirects/` T016 — every refusal of `contracts/admin-api.md` §5 the validator
+ * owns, the warnings, and the regex-looking refusal of ruling OQ-2, over a fake address-source
+ * registry, fake settings and a fake rule store.
+ */
+
+const CHANNEL_A = '21300000-0000-4000-8000-00000000000a';
+const CHANNEL_B = '21300000-0000-4000-8000-00000000000b';
+const CLOSED = '21300000-0000-4000-8000-00000000000c';
+const PRODUCT = '21300000-0000-4000-8000-0000000000f1';
+const HIDDEN_PRODUCT = '21300000-0000-4000-8000-0000000000f2';
+const GONE_PRODUCT = '21300000-0000-4000-8000-0000000000f3';
+
+const CHANNELS: RuleValidatorChannel[] = [
+  { id: CHANNEL_A, active: true, anonymousAccess: true, defaultLanguage: 'en-US', prefixDefaultLanguage: false, languages: ['en-US', 'pl-PL'] },
+  { id: CHANNEL_B, active: true, anonymousAccess: true, defaultLanguage: 'de-DE', prefixDefaultLanguage: false, languages: ['de-DE'] },
+  { id: CLOSED, active: true, anonymousAccess: false, defaultLanguage: 'en-US', prefixDefaultLanguage: false, languages: ['en-US'] },
+];
+
+interface FakeOptions {
+  readonly reserved?: string[];
+  readonly blogPrefix?: string;
+  readonly allowedExternalHosts?: string;
+  readonly storefrontUrls?: Record<string, string>;
+  readonly taken?: Map<string, string>;
+  readonly counts?: Record<string, { rules: number; patterns: number }>;
+  /** `channel|language|path` → class */
+  readonly classes?: Record<string, AddressClass>;
+}
+
+function productSource(classes: Record<string, AddressClass>): UrlAddressSource {
+  return {
+    entityType: 'product',
+    changeEvents: [],
+    tracksMoves: false,
+    compileAddresses: async (_channelId, ids) => {
+      const out = new Map<string, CompiledEntityAddresses>();
+      for (const id of ids) {
+        if (id === PRODUCT) out.set(id, { visibility: 'public', paths: new Map([['en-US', '/p/drill']]) });
+        if (id === HIDDEN_PRODUCT) out.set(id, { visibility: 'restricted', paths: new Map([['en-US', '/p/secret']]) });
+      }
+      return out;
+    },
+    visibleAddress: async () => null,
+    classifyPaths: async (channelId, items) => {
+      const out = new Map<string, AddressClass>();
+      for (const item of items) {
+        const cls = classes[`${channelId}|${item.languageCode}|${item.logicalPath}`];
+        if (cls !== undefined) out.set(addressClassKey(item.languageCode, item.logicalPath), cls);
+      }
+      return out;
+    },
+    resolveKeys: async () => new Map(),
+    visibleToAdmin: async (ids) => new Set(ids),
+    missing: async (ids) => new Set(ids.filter((id) => id === GONE_PRODUCT)),
+    formerAddresses: async () => ({ items: [], next: null }),
+  };
+}
+
+function validator(options: FakeOptions = {}): RuleValidator {
+  const registry = new UrlAddressSourceRegistry();
+  registry.register(productSource(options.classes ?? {}), 'catalog');
+  const storefrontUrls = options.storefrontUrls ?? { [CHANNEL_A]: 'https://a.example', [CHANNEL_B]: 'https://b.example' };
+  const deps: RuleValidatorDeps = {
+    channels: async () => CHANNELS,
+    settings: {
+      getMany: async (codes, channelId) => {
+        const values: Record<string, unknown> = {
+          'cms.reserved_slug_segments': options.reserved ?? ['cart', 'checkout', 'p', 'c', 'blog', 'account'],
+          'blog.url_prefix': options.blogPrefix ?? 'blog',
+          'blog.url_prefix_by_language': {},
+          'url_redirects.allowed_external_hosts': options.allowedExternalHosts ?? 'partner.example',
+          'sales_channels.storefront_url': channelId === null ? '' : (storefrontUrls[channelId] ?? ''),
+        };
+        return new Map(codes.map((code) => [code, code in values ? { ok: true as const, value: values[code] } : { ok: false as const, error: 'not_registered' as const }]));
+      },
+    },
+    registry,
+    store: {
+      findIdByNaturalKeyHash: async (hash) => options.taken?.get(hash) ?? null,
+      countInForce: async (channelIds) =>
+        new Map(channelIds.map((id) => [id, options.counts?.[id] ?? { rules: 0, patterns: 0 }])),
+    },
+  };
+  return new RuleValidator(deps);
+}
+
+function rule(overrides: Partial<UrlRedirectRuleInput> = {}): UrlRedirectRuleInput {
+  return {
+    salesChannelId: CHANNEL_A,
+    languageCode: null,
+    matchType: 'exact',
+    source: '/old-page',
+    queryHandling: 'ignore',
+    applies: 'always',
+    statusCode: 301,
+    target: { kind: 'path', path: '/new-page' },
+    enabled: true,
+    note: null,
+    ...overrides,
+  };
+}
+
+const codes = (issues: readonly { code: string }[]) => issues.map((issue) => issue.code);
+
+describe('RuleValidator — regex-looking sources (213 T016, ruling OQ-2)', () => {
+  it.each([
+    ['^/a', '^'],
+    ['/a$', '$'],
+    ['/a/.*', '.*'],
+    ['/a\\d+', '\\d'],
+    ['/(a|b)', '(a|b)'],
+    ['/[a-z]', '[a-z]'],
+    ['/a{2}', '{2}'],
+    ['(?i)/a', '(?'],
+  ])('refuses %s naming the token', async (source) => {
+    const result = await validator().validate(rule({ source }));
+    expect(codes(result.refusals)).toEqual(['URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED']);
+    expect(typeof result.refusals[0]?.details?.['token']).toBe('string');
+    expect(String(result.refusals[0]?.details?.['token']).length).toBeGreaterThan(0);
+  });
+
+  it.each(['/a%28b%29', '/a+b', '/a$b', '/price%24'])('accepts the literal address %s', async (source) => {
+    const result = await validator().validate(rule({ source }));
+    expect(result.refusals).toEqual([]);
+    expect(result.normalized?.sourcePath).toBeTruthy();
+  });
+});
+
+describe('RuleValidator — the source (213 T016)', () => {
+  it.each(['', '/', 'old-page', '/a/../b', '/a/./b', '/%E0%A4%A'])('refuses the source %j as invalid', async (source) => {
+    const result = await validator().validate(rule({ source }));
+    expect(codes(result.refusals)).toContain('URL_REDIRECT_SOURCE_INVALID');
+  });
+
+  it('refuses a source longer than 2 048 characters', async () => {
+    const result = await validator().validate(rule({ source: `/${'a'.repeat(2048)}` }));
+    expect(codes(result.refusals)).toContain('URL_REDIRECT_SOURCE_INVALID');
+  });
+
+  it('refuses a technical address and a reserved storefront area, naming the segment', async () => {
+    for (const [source, segment] of [['/api/x', 'api'], ['/_next/static/a.js', '_next'], ['/cart', 'cart'], ['/Checkout/step', 'checkout']] as const) {
+      const result = await validator().validate(rule({ source }));
+      expect(result.refusals).toEqual([{ code: 'URL_REDIRECT_SOURCE_PROTECTED', details: { segment } }]);
+    }
+  });
+
+  it('lets a rule name the entity-addressed segments p and c and the blog prefixes', async () => {
+    for (const source of ['/p/old-drill', '/c/tools', '/blog/old-post', '/news/old-post']) {
+      const result = await validator({ blogPrefix: 'news', reserved: ['cart', 'p', 'c', 'news', 'blog'] }).validate(rule({ source }));
+      // `/blog/…` stays allowed only while it is a prefix; with `news` as the prefix it is reserved.
+      if (source.startsWith('/blog/')) expect(codes(result.refusals)).toEqual(['URL_REDIRECT_SOURCE_PROTECTED']);
+      else expect(result.refusals).toEqual([]);
+    }
+  });
+
+  it('refuses a source another rule already holds, naming that rule', async () => {
+    const hash = naturalKeyHash({ salesChannelId: CHANNEL_A, languageCode: null, matchType: 'exact', sourcePath: '/old-page', sourceQueryKey: '' });
+    const result = await validator({ taken: new Map([[hash, 'other-rule']]) }).validate(rule({ source: '/Old-Page/' }));
+    expect(result.refusals).toEqual([{ code: 'URL_REDIRECT_SOURCE_TAKEN', details: { ruleId: 'other-rule' } }]);
+    // The rule itself is not "another rule".
+    const own = await validator({ taken: new Map([[hash, 'own']]) }).validate(rule(), { id: 'own' });
+    expect(own.refusals).toEqual([]);
+  });
+
+  it.each([
+    ['/*/x', 'no_leading_literal'],
+    ['/a/**/b', 'double_star_not_last'],
+    ['/a/*x*', 'two_wildcards_in_segment'],
+    ['/a/*/*/*/*/*/*/*/*/*', 'too_many_wildcards'],
+  ])('refuses the pattern %s', async (source, reason) => {
+    const result = await validator().validate(rule({ matchType: 'pattern', source }));
+    expect(result.refusals).toEqual([{ code: 'URL_REDIRECT_PATTERN_INVALID', details: { reason } }]);
+  });
+
+  it('normalises the source and computes the natural key hash', async () => {
+    const result = await validator().validate(rule({ source: '/Old-Page/', languageCode: 'pl-PL' }));
+    expect(result.normalized).toMatchObject({
+      sourcePath: '/old-page',
+      sourceDisplay: '/Old-Page/',
+      sourceQuery: null,
+      sourceQueryKey: '',
+      naturalKeyHash: naturalKeyHash({ salesChannelId: CHANNEL_A, languageCode: 'pl-PL', matchType: 'exact', sourcePath: '/old-page', sourceQueryKey: '' }),
+    });
+    const match = await validator().validate(rule({ source: '/list?b=2&a=1', queryHandling: 'match' }));
+    expect(match.normalized).toMatchObject({ sourcePath: '/list', sourceQuery: [['a', '1'], ['b', '2']], sourceQueryKey: 'a=1&b=2' });
+  });
+});
+
+describe('RuleValidator — the target (213 T016)', () => {
+  it.each([
+    [{ kind: 'path', path: 'new-page' }, 'URL_REDIRECT_TARGET_INVALID'],
+    [{ kind: 'path', path: '//evil.example/x' }, 'URL_REDIRECT_TARGET_OFFSITE'],
+    [{ kind: 'path', path: '/\\evil.example' }, 'URL_REDIRECT_TARGET_OFFSITE'],
+    [{ kind: 'url', url: 'http://a.example/x' }, 'URL_REDIRECT_TARGET_OFFSITE'],
+    [{ kind: 'url', url: 'https://evil.example/x' }, 'URL_REDIRECT_TARGET_OFFSITE'],
+    [{ kind: 'url', url: 'https://user@a.example/x' }, 'URL_REDIRECT_TARGET_OFFSITE'],
+    [{ kind: 'url', url: 'https://a.example:8443/x' }, 'URL_REDIRECT_TARGET_OFFSITE'],
+    [{ kind: 'url', url: 'https://10.0.0.1/x' }, 'URL_REDIRECT_TARGET_OFFSITE'],
+    [{ kind: 'url', url: 'not a url' }, 'URL_REDIRECT_TARGET_INVALID'],
+  ] as const)('refuses %j', async (target, code) => {
+    const result = await validator().validate(rule({ target }));
+    expect(codes(result.refusals)).toEqual([code]);
+  });
+
+  it('accepts a path, a channel storefront host, an allowed external host (IDNA-folded) and a capture within the pattern', async () => {
+    for (const target of [
+      { kind: 'path', path: '/new' },
+      { kind: 'url', url: 'https://b.example/x' },
+      { kind: 'url', url: 'https://PARTNER.example/x' },
+    ] as const) {
+      expect((await validator().validate(rule({ target }))).refusals).toEqual([]);
+    }
+    const idn = await validator({ allowedExternalHosts: 'żółw.example' }).validate(rule({ target: { kind: 'url', url: 'https://żółw.example/a' } }));
+    expect(idn.refusals).toEqual([]);
+    expect(idn.normalized?.targetUrl).toBe('https://xn--w-uga1v8h.example/a');
+    const capture = await validator().validate(rule({ matchType: 'pattern', source: '/shop/*/*.html', target: { kind: 'path', path: '/p/$2' } }));
+    expect(capture.refusals).toEqual([]);
+  });
+
+  it('refuses a capture the pattern does not produce, and a capture in the first segment', async () => {
+    const beyond = await validator().validate(rule({ matchType: 'pattern', source: '/shop/*', target: { kind: 'path', path: '/p/$2' } }));
+    expect(codes(beyond.refusals)).toEqual(['URL_REDIRECT_TARGET_INVALID']);
+    const exact = await validator().validate(rule({ target: { kind: 'path', path: '/p/$1' } }));
+    expect(codes(exact.refusals)).toEqual(['URL_REDIRECT_TARGET_INVALID']);
+    const first = await validator().validate(rule({ matchType: 'pattern', source: '/shop/*', target: { kind: 'path', path: '/$1' } }));
+    expect(codes(first.refusals)).toEqual(['URL_REDIRECT_TARGET_INVALID']);
+  });
+
+  it('refuses an entity of an unregistered type and an entity its source reports missing', async () => {
+    const unknown = await validator().validate(rule({ target: { kind: 'entity', entityType: 'landing_page', entityId: PRODUCT } }));
+    expect(unknown.refusals).toEqual([{ code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', details: { entityType: 'landing_page' } }]);
+    const missing = await validator().validate(rule({ target: { kind: 'entity', entityType: 'product', entityId: GONE_PRODUCT } }));
+    expect(codes(missing.refusals)).toEqual(['URL_REDIRECT_TARGET_ENTITY_NOT_FOUND']);
+    const ok = await validator().validate(rule({ target: { kind: 'entity', entityType: 'product', entityId: PRODUCT } }));
+    expect(ok.refusals).toEqual([]);
+  });
+});
+
+describe('RuleValidator — language and limits (213 T016)', () => {
+  it('refuses a language the channel does not serve; an all-channels rule may use any channel language', async () => {
+    const result = await validator().validate(rule({ languageCode: 'de-DE' }));
+    expect(result.refusals).toEqual([{ code: 'URL_REDIRECT_LANGUAGE_NOT_SERVED', details: { languageCode: 'de-DE' } }]);
+    expect((await validator().validate(rule({ salesChannelId: null, languageCode: 'de-DE' }))).refusals).toEqual([]);
+    expect(codes((await validator().validate(rule({ salesChannelId: null, languageCode: 'fr-FR' }))).refusals)).toEqual([
+      'URL_REDIRECT_LANGUAGE_NOT_SERVED',
+    ]);
+  });
+
+  it('refuses an unknown channel', async () => {
+    const result = await validator().validate(rule({ salesChannelId: '21300000-0000-4000-8000-0000000000ff' }));
+    expect(codes(result.refusals)).toEqual(['UNKNOWN_SALES_CHANNEL']);
+  });
+
+  it('refuses the 100 001st rule and the 1 001st prefix or pattern of a channel, counting all-channels rules', async () => {
+    const full = await validator({ counts: { [CHANNEL_A]: { rules: 100_000, patterns: 0 } } }).validate(rule());
+    expect(full.refusals).toEqual([{ code: 'URL_REDIRECT_LIMIT_REACHED', details: { limit: 'rules', max: 100_000 } }]);
+    const patterns = await validator({ counts: { [CHANNEL_A]: { rules: 10, patterns: 1_000 } } }).validate(
+      rule({ matchType: 'prefix', source: '/old-blog' }),
+    );
+    expect(patterns.refusals).toEqual([{ code: 'URL_REDIRECT_LIMIT_REACHED', details: { limit: 'patterns', max: 1_000 } }]);
+    // An exact rule does not count against the pattern limit.
+    expect((await validator({ counts: { [CHANNEL_A]: { rules: 10, patterns: 1_000 } } }).validate(rule())).refusals).toEqual([]);
+    // An all-channels rule counts against every channel.
+    const all = await validator({ counts: { [CHANNEL_B]: { rules: 100_000, patterns: 0 } } }).validate(rule({ salesChannelId: null }));
+    expect(codes(all.refusals)).toEqual(['URL_REDIRECT_LIMIT_REACHED']);
+    // An update does not add a rule.
+    expect((await validator({ counts: { [CHANNEL_A]: { rules: 100_000, patterns: 0 } } }).validate(rule(), { id: 'own' })).refusals).toEqual([]);
+  });
+});
+
+describe('RuleValidator — live pages and warnings (213 T016)', () => {
+  const live = { [`${CHANNEL_A}|en-US|/old-page`]: 'live' as const };
+
+  it('refuses an "always" rule over a live address unless confirmed', async () => {
+    const result = await validator({ classes: live }).validate(rule());
+    expect(codes(result.refusals)).toEqual(['URL_REDIRECT_SHADOWS_LIVE_PAGE']);
+    const confirmed = await validator({ classes: live }).validate(rule(), { confirmShadowing: true });
+    expect(confirmed.refusals).toEqual([]);
+  });
+
+  it('warns SHADOWED_BY_LIVE_PAGE for an "if not found" rule over a live address', async () => {
+    const result = await validator({ classes: live }).validate(rule({ applies: 'if_not_found' }));
+    expect(result.refusals).toEqual([]);
+    expect(codes(result.warnings)).toEqual(['SHADOWED_BY_LIVE_PAGE']);
+  });
+
+  it('warns LAZY_RULE_OVER_LIVE_PAGE for an entity target the source reports restricted over a live address', async () => {
+    const result = await validator({ classes: live }).validate(
+      rule({ target: { kind: 'entity', entityType: 'product', entityId: HIDDEN_PRODUCT } }),
+    );
+    expect(result.refusals).toEqual([]);
+    expect(codes(result.warnings)).toEqual(['LAZY_RULE_OVER_LIVE_PAGE']);
+  });
+
+  it('warns OVERRIDES_ENTITY_REDIRECT for a source that is a former key an owner keeps', async () => {
+    const result = await validator({ classes: { [`${CHANNEL_A}|en-US|/old-page`]: 'former' } }).validate(rule());
+    expect(result.refusals).toEqual([]);
+    expect(codes(result.warnings)).toEqual(['OVERRIDES_ENTITY_REDIRECT']);
+  });
+
+  it('warns TARGET_UNAVAILABLE for an entity the channel does not offer', async () => {
+    const result = await validator().validate(
+      rule({ salesChannelId: CHANNEL_B, target: { kind: 'entity', entityType: 'product', entityId: GONE_PRODUCT.replace('f3', 'f4') } }),
+    );
+    expect(result.refusals).toEqual([]);
+    expect(codes(result.warnings)).toEqual(['TARGET_UNAVAILABLE']);
+  });
+});

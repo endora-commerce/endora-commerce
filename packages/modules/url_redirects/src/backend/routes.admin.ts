@@ -1,0 +1,105 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { ZodError, type z } from 'zod';
+import {
+  isUuidShape,
+  urlRedirectBulkBodySchema,
+  urlRedirectCheckUrlBodySchema,
+  urlRedirectCreateBodySchema,
+  urlRedirectListQuerySchema,
+  urlRedirectUpdateBodySchema,
+  urlRedirectValidateBodySchema,
+  type AdminViewerContext,
+} from '@endora-commerce/contracts';
+import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { refusalError } from './services/issues.js';
+import type { RuleService } from './services/rule.service.js';
+
+export interface UrlRedirectAdminRoutesDeps {
+  readonly rules: RuleService;
+  readonly requireAdmin: RequireAdminFactory;
+  readonly resolveAdminContext: (request: FastifyRequest) => { adminUserId: string };
+}
+
+const BASE = '/api/v1/admin/url-redirects';
+
+/**
+ * Parses a body. A shape refusal that names one of this module's codes (a 410 with a target, a
+ * kept remainder on a non-prefix rule, a query condition on a non-exact rule) answers that code
+ * with `422`, as `contracts/admin-api.md` §5 lists it; any other shape error is the platform's
+ * `400 VALIDATION_FAILED`.
+ */
+function parseBody<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
+  try {
+    return schema.parse(body ?? {});
+  } catch (error) {
+    if (error instanceof ZodError) {
+      const coded = error.issues.find(
+        (issue) => issue.code === 'custom' && typeof (issue as { params?: { code?: unknown } }).params?.code === 'string',
+      ) as { params: { code: string }; path: PropertyKey[] } | undefined;
+      if (coded !== undefined && error.issues.every((issue) => issue.code === 'custom')) {
+        throw refusalError({ code: coded.params.code, details: { path: coded.path.map(String).join('.') } });
+      }
+    }
+    throw error;
+  }
+}
+
+function ruleId(raw: string): string {
+  if (!isUuidShape(raw)) throw refusalError({ code: 'URL_REDIRECT_RULE_NOT_FOUND', details: { ruleId: raw } });
+  return raw;
+}
+
+/**
+ * The rule routes of `specs/213-url-redirects/contracts/admin-api.md` §1. Registered through
+ * `ctx.routes`, so with the module absent every one answers `503 MODULE_DISABLED`; each is gated
+ * by a literal `requireAdmin` code as its `preHandler`, which runs before the body is read — a
+ * caller without the permission learns nothing about what it sent. Every write is one Command.
+ */
+export async function registerUrlRedirectAdminRoutes(app: FastifyInstance, deps: UrlRedirectAdminRoutesDeps): Promise<void> {
+  const { rules, requireAdmin, resolveAdminContext } = deps;
+  const viewer = (request: FastifyRequest): AdminViewerContext => ({ adminUserId: resolveAdminContext(request).adminUserId });
+
+  app.get(`${BASE}/rules`, { preHandler: requireAdmin('url_redirects:read') }, async (request) => {
+    const query = urlRedirectListQuerySchema.parse(request.query ?? {});
+    return rules.list(query, viewer(request));
+  });
+
+  app.get<{ Params: { id: string } }>(`${BASE}/rules/:id`, { preHandler: requireAdmin('url_redirects:read') }, async (request) => {
+    return { data: await rules.get(ruleId(request.params.id), viewer(request)) };
+  });
+
+  app.post(`${BASE}/rules`, { preHandler: requireAdmin('url_redirects:write') }, async (request, reply) => {
+    const body = parseBody(urlRedirectCreateBodySchema, request.body);
+    const data = await rules.create(body, viewer(request));
+    reply.status(201);
+    return { data };
+  });
+
+  app.patch<{ Params: { id: string } }>(`${BASE}/rules/:id`, { preHandler: requireAdmin('url_redirects:write') }, async (request) => {
+    const id = ruleId(request.params.id);
+    const body = parseBody(urlRedirectUpdateBodySchema, request.body);
+    return { data: await rules.update(id, body, viewer(request)) };
+  });
+
+  app.delete<{ Params: { id: string } }>(`${BASE}/rules/:id`, { preHandler: requireAdmin('url_redirects:write') }, async (request, reply) => {
+    await rules.delete(ruleId(request.params.id));
+    reply.status(204);
+    return reply.send();
+  });
+
+  app.post(`${BASE}/rules/bulk`, { preHandler: requireAdmin('url_redirects:write') }, async (request) => {
+    const body = parseBody(urlRedirectBulkBodySchema, request.body);
+    return { data: await rules.bulk(body) };
+  });
+
+  // A read: the form's live check writes nothing, so it needs only the read permission.
+  app.post(`${BASE}/rules/validate`, { preHandler: requireAdmin('url_redirects:read') }, async (request) => {
+    const body = parseBody(urlRedirectValidateBodySchema, request.body);
+    return { data: await rules.validate(body) };
+  });
+
+  app.post(`${BASE}/rules/check-url`, { preHandler: requireAdmin('url_redirects:read') }, async (request) => {
+    const body = parseBody(urlRedirectCheckUrlBodySchema, request.body);
+    return { data: await rules.checkUrl(body, viewer(request)) };
+  });
+}

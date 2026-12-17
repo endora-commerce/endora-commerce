@@ -1,0 +1,325 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  addressClassKey,
+  urlRedirectListResponseSchema,
+  urlRedirectRuleSchema,
+  urlRedirectValidateResponseSchema,
+  type AddressClass,
+  type UrlAddressSource,
+} from '@endora-commerce/contracts';
+import { AuditLogEntry, hashPassword, SalesChannel } from '@endora-commerce/platform/kernel';
+import {
+  setupBackendServer,
+  teardownBackendServer,
+  type BackendServerHandle,
+} from '../../helpers/test-server.js';
+import { AdminUser } from '../../helpers/package-entities.js';
+import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
+
+/**
+ * `specs/213-url-redirects/` T019 — every rule route of `contracts/admin-api.md` §1 with its
+ * `requireAdmin` literal (`url_redirects:read` / `url_redirects:write`), the refusal before any
+ * validation, list filters and cursor, `validate` writing nothing, `check-url`, the
+ * `confirmShadowing` and `flattenChains` round trips, the error-envelope codes, and `targetLabel`
+ * absent for an entity hidden from the caller.
+ */
+
+/** `stub-settings-viewer-session` — given `url_redirects:read` and nothing else below. */
+const READER_ID = '00000000-0000-4000-8000-0000000000d1';
+const ADMIN = { b2b_session: 'stub-admin-session' };
+const READER = { b2b_session: 'stub-settings-viewer-session' };
+const BASE = '/api/v1/admin/url-redirects';
+
+const TEST_ENTITY_TYPE = 'url_redirects_test_page';
+const VISIBLE_ENTITY = randomUUID();
+const HIDDEN_ENTITY = randomUUID();
+
+describe('url_redirects rules API (213 T019)', () => {
+  let h: BackendServerHandle;
+  let channelId: string;
+  let language: string;
+  const tag = randomUUID().slice(0, 8);
+  const live = new Set<string>();
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    const channel = await h.em().findOneOrFail(SalesChannel, { systemDefault: true });
+    channelId = channel.id;
+    language = channel.defaultLanguage;
+
+    const role = await h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/admin-roles/url_redirects_reader',
+      cookies: ADMIN,
+      payload: { code: 'url_redirects_reader', name: 'URL redirects reader', permissions: ['url_redirects:read'] },
+    });
+    expect(role.statusCode, role.body).toBe(200);
+    const roleId = (role.json() as { data: { id: string } }).data.id;
+    const em = h.em();
+    const reader = await em.findOne(AdminUser, { id: READER_ID });
+    if (reader === null) {
+      em.create(AdminUser, {
+        id: READER_ID,
+        email: 'url-redirects-reader@example.com',
+        passwordHash: await hashPassword(STUB_CUSTOMER_PASSWORD),
+        firstName: 'Redirects',
+        lastName: 'Reader',
+        adminRoleId: roleId,
+        status: 'active',
+      });
+    } else {
+      reader.adminRoleId = roleId;
+    }
+    await em.flush();
+
+    // A fake address source: one entity every administrator may see, one nobody may, and a set
+    // of live addresses the tests fill in.
+    const source: UrlAddressSource = {
+      entityType: TEST_ENTITY_TYPE,
+      changeEvents: [],
+      tracksMoves: false,
+      compileAddresses: async (_channel, ids) =>
+        new Map(ids.map((id) => [id, { visibility: 'public' as const, paths: new Map([[language, `/page-${id.slice(0, 8)}`]]) }])),
+      visibleAddress: async () => null,
+      classifyPaths: async (_channel, items) =>
+        new Map<string, AddressClass>(
+          items.filter((i) => live.has(i.logicalPath)).map((i) => [addressClassKey(i.languageCode, i.logicalPath), 'live']),
+        ),
+      resolveKeys: async () => new Map(),
+      visibleToAdmin: async (ids) => new Set(ids.filter((id) => id !== HIDDEN_ENTITY)),
+      missing: async () => new Set(),
+      formerAddresses: async () => ({ items: [], next: null }),
+    };
+    h.container.resolve<{ register(s: UrlAddressSource, m: string): void }>('urlAddressSourceRegistry').register(source, 'catalog');
+  });
+
+  afterAll(async () => {
+    await teardownBackendServer(h);
+  });
+
+  const create = (payload: Record<string, unknown>, cookies = ADMIN) =>
+    h.app.inject({ method: 'POST', url: `${BASE}/rules`, cookies, payload });
+
+  const body = (source: string, target: Record<string, unknown> = { kind: 'path', path: `/new-${tag}` }, extra: Record<string, unknown> = {}) => ({
+    salesChannelId: channelId,
+    languageCode: null,
+    matchType: 'exact',
+    source,
+    target,
+    ...extra,
+  });
+
+  it('refuses an anonymous caller with 401 and a reader with 403 before reading the body', async () => {
+    const anonymous = await h.app.inject({ method: 'POST', url: `${BASE}/rules`, payload: { junk: true } });
+    expect(anonymous.statusCode).toBe(401);
+    for (const [method, url] of [
+      ['POST', `${BASE}/rules`],
+      ['PATCH', `${BASE}/rules/${randomUUID()}`],
+      ['DELETE', `${BASE}/rules/${randomUUID()}`],
+      ['POST', `${BASE}/rules/bulk`],
+    ] as const) {
+      const res = await h.app.inject({ method, url, cookies: READER, payload: { junk: true } });
+      expect(res.statusCode, `${method} ${url}`).toBe(403);
+    }
+    for (const [method, url] of [
+      ['GET', `${BASE}/rules`],
+      ['GET', `${BASE}/rules/${randomUUID()}`],
+      ['POST', `${BASE}/rules/validate`],
+      ['POST', `${BASE}/rules/check-url`],
+    ] as const) {
+      const res = await h.app.inject({ method, url, payload: method === 'GET' ? undefined : { junk: true } });
+      expect(res.statusCode, `${method} ${url}`).toBe(401);
+    }
+  });
+
+  it('creates a rule with 301 when no status is sent, normalised, audited once', async () => {
+    const res = await create(body(`/Old-${tag}/`));
+    expect(res.statusCode, res.body).toBe(201);
+    const rule = urlRedirectRuleSchema.parse(res.json().data);
+    expect(rule).toMatchObject({
+      statusCode: 301,
+      source: `/old-${tag}`,
+      sourceDisplay: `/Old-${tag}/`,
+      origin: 'manual',
+      version: 1,
+      tier: 'none',
+      health: 'not_compiled',
+    });
+    const audits = await h.em().find(AuditLogEntry, { action: 'url_redirect.create', objectId: rule.id });
+    expect(audits).toHaveLength(1);
+
+    const duplicate = await create(body(`/old-${tag}`));
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json().error).toMatchObject({ code: 'URL_REDIRECT_SOURCE_TAKEN', details: { ruleId: rule.id } });
+  });
+
+  it('answers the §5 codes in the error envelope', async () => {
+    const regex = await create(body('^/shop/(.*)\\.html$'));
+    expect(regex.statusCode).toBe(422);
+    expect(regex.json().error.code).toBe('URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED');
+
+    const protectedSource = await create(body('/api/v1/x'));
+    expect(protectedSource.statusCode).toBe(422);
+    expect(protectedSource.json().error).toMatchObject({ code: 'URL_REDIRECT_SOURCE_PROTECTED', details: { segment: 'api' } });
+
+    const gone = await create(body(`/gone-${tag}`, { kind: 'path', path: '/x' }, { statusCode: 410 }));
+    expect(gone.statusCode).toBe(422);
+    expect(gone.json().error.code).toBe('URL_REDIRECT_TARGET_INVALID');
+
+    const offsite = await create(body(`/off-${tag}`, { kind: 'url', url: 'https://evil.example/x' }));
+    expect(offsite.statusCode).toBe(422);
+    expect(offsite.json().error.code).toBe('URL_REDIRECT_TARGET_OFFSITE');
+
+    const pattern = await create(body('/*/x', undefined, { matchType: 'pattern' }));
+    expect(pattern.statusCode).toBe(422);
+    expect(pattern.json().error.code).toBe('URL_REDIRECT_PATTERN_INVALID');
+
+    const entity = await create(body(`/ent-${tag}`, { kind: 'entity', entityType: 'nothing_registered', entityId: randomUUID() }));
+    expect(entity.statusCode).toBe(422);
+    expect(entity.json().error.code).toBe('URL_REDIRECT_TARGET_ENTITY_NOT_FOUND');
+  });
+
+  it('reads, updates with the version check, and deletes a rule', async () => {
+    const created = urlRedirectRuleSchema.parse((await create(body(`/edit-${tag}`))).json().data);
+    const read = await h.app.inject({ method: 'GET', url: `${BASE}/rules/${created.id}`, cookies: READER });
+    expect(read.statusCode).toBe(200);
+    expect(read.json().data.resolvedTarget).toEqual([{ languageCode: null, location: `/new-${tag}` }]);
+
+    expect((await h.app.inject({ method: 'GET', url: `${BASE}/rules/${randomUUID()}`, cookies: ADMIN })).json().error.code).toBe(
+      'URL_REDIRECT_RULE_NOT_FOUND',
+    );
+    expect((await h.app.inject({ method: 'GET', url: `${BASE}/rules/not-a-uuid`, cookies: ADMIN })).statusCode).toBe(404);
+
+    const stale = await h.app.inject({
+      method: 'PATCH',
+      url: `${BASE}/rules/${created.id}`,
+      cookies: ADMIN,
+      payload: { ...body(`/edit-${tag}`, { kind: 'path', path: '/elsewhere' }), expectedVersion: 7 },
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.code).toBe('URL_REDIRECT_VERSION_CONFLICT');
+
+    const updated = await h.app.inject({
+      method: 'PATCH',
+      url: `${BASE}/rules/${created.id}`,
+      cookies: ADMIN,
+      payload: { ...body(`/edit-${tag}`, { kind: 'path', path: '/elsewhere' }, { statusCode: 302 }), expectedVersion: 1 },
+    });
+    expect(updated.statusCode, updated.body).toBe(200);
+    expect(updated.json().data).toMatchObject({ version: 2, statusCode: 302, target: { kind: 'path', path: '/elsewhere' } });
+
+    const deleted = await h.app.inject({ method: 'DELETE', url: `${BASE}/rules/${created.id}`, cookies: ADMIN });
+    expect(deleted.statusCode).toBe(204);
+    expect((await h.app.inject({ method: 'GET', url: `${BASE}/rules/${created.id}`, cookies: ADMIN })).statusCode).toBe(404);
+    expect(await h.em().count(AuditLogEntry, { objectId: created.id, action: { $like: 'url_redirect.%' } })).toBe(3);
+  });
+
+  it('lists with filters and a cursor, and bulk-disables', async () => {
+    const ids: string[] = [];
+    for (const n of [1, 2, 3]) {
+      ids.push(urlRedirectRuleSchema.parse((await create(body(`/list-${tag}-${n}`))).json().data).id);
+    }
+    const first = await h.app.inject({ method: 'GET', url: `${BASE}/rules?q=list-${tag}&limit=2&sort=source&order=asc`, cookies: READER });
+    expect(first.statusCode, first.body).toBe(200);
+    const page1 = urlRedirectListResponseSchema.parse(first.json());
+    expect(page1.data.map((r) => r.sourceDisplay)).toEqual([`/list-${tag}-1`, `/list-${tag}-2`]);
+    expect(page1.nextCursor).not.toBeNull();
+    const second = await h.app.inject({
+      method: 'GET',
+      url: `${BASE}/rules?q=list-${tag}&limit=2&sort=source&order=asc&cursor=${encodeURIComponent(page1.nextCursor as string)}`,
+      cookies: READER,
+    });
+    const page2 = urlRedirectListResponseSchema.parse(second.json());
+    expect(page2.data.map((r) => r.sourceDisplay)).toEqual([`/list-${tag}-3`]);
+    expect(page2.nextCursor).toBeNull();
+
+    const bulk = await h.app.inject({ method: 'POST', url: `${BASE}/rules/bulk`, cookies: ADMIN, payload: { ids: ids.slice(0, 2), action: 'disable' } });
+    expect(bulk.statusCode).toBe(200);
+    expect(bulk.json().data).toEqual({ affected: 2 });
+    const disabled = urlRedirectListResponseSchema.parse(
+      (await h.app.inject({ method: 'GET', url: `${BASE}/rules?q=list-${tag}&enabled=false`, cookies: READER })).json(),
+    );
+    expect(disabled.data.map((r) => r.id).sort()).toEqual(ids.slice(0, 2).sort());
+    expect(disabled.data.every((r) => r.health === 'disabled')).toBe(true);
+    const exact = urlRedirectListResponseSchema.parse(
+      (await h.app.inject({ method: 'GET', url: `${BASE}/rules?q=list-${tag}&matchType=prefix`, cookies: READER })).json(),
+    );
+    expect(exact.data).toEqual([]);
+  });
+
+  it('validates without writing', async () => {
+    const before = await h.em().count(AuditLogEntry, { action: { $like: 'url_redirect.%' } });
+    const res = await h.app.inject({ method: 'POST', url: `${BASE}/rules/validate`, cookies: READER, payload: body('/a$') });
+    expect(res.statusCode, res.body).toBe(200);
+    const answer = urlRedirectValidateResponseSchema.parse(res.json().data);
+    expect(answer.refusals.map((r) => r.code)).toEqual(['URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED']);
+    const ok = urlRedirectValidateResponseSchema.parse(
+      (await h.app.inject({ method: 'POST', url: `${BASE}/rules/validate`, cookies: READER, payload: body(`/Valid-${tag}`) })).json().data,
+    );
+    expect(ok).toMatchObject({ refusals: [], normalizedSource: `/valid-${tag}` });
+    expect(await h.em().count(AuditLogEntry, { action: { $like: 'url_redirect.%' } })).toBe(before);
+    const listed = urlRedirectListResponseSchema.parse(
+      (await h.app.inject({ method: 'GET', url: `${BASE}/rules?q=valid-${tag}`, cookies: READER })).json(),
+    );
+    expect(listed.data).toEqual([]);
+  });
+
+  it('refuses a chain and a loop, and flattens a chain on request', async () => {
+    await create(body(`/chain-b-${tag}`, { kind: 'path', path: `/chain-c-${tag}` }));
+    const chain = await create(body(`/chain-a-${tag}`, { kind: 'path', path: `/chain-b-${tag}` }));
+    expect(chain.statusCode).toBe(409);
+    expect(chain.json().error.code).toBe('URL_REDIRECT_CHAIN');
+    const flattened = await create(body(`/chain-a-${tag}`, { kind: 'path', path: `/chain-b-${tag}` }, { flattenChains: true }));
+    expect(flattened.statusCode, flattened.body).toBe(201);
+    expect(flattened.json().data.target).toEqual({ kind: 'path', path: `/chain-c-${tag}` });
+
+    const loop = await create(body(`/chain-c-${tag}`, { kind: 'path', path: `/chain-b-${tag}` }, { flattenChains: true }));
+    expect(loop.statusCode).toBe(409);
+    expect(loop.json().error.code).toBe('URL_REDIRECT_LOOP');
+  });
+
+  it('refuses an "always" rule over a live page until confirmed', async () => {
+    // A language rule: its source is the logical path the source classifies (the default channel
+    // prefixes its default language, so a raw path is not any language's address).
+    live.add(`/live-${tag}`);
+    const refused = await create(body(`/live-${tag}`, undefined, { languageCode: language }));
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.code).toBe('URL_REDIRECT_SHADOWS_LIVE_PAGE');
+    const confirmed = await create(body(`/live-${tag}`, undefined, { languageCode: language, confirmShadowing: true }));
+    expect(confirmed.statusCode, confirmed.body).toBe(201);
+  });
+
+  it('labels an entity target only for a caller who may see the entity', async () => {
+    const visible = await create(body(`/ent-v-${tag}`, { kind: 'entity', entityType: TEST_ENTITY_TYPE, entityId: VISIBLE_ENTITY }));
+    expect(visible.statusCode, visible.body).toBe(201);
+    expect(visible.json().data.targetLabel).toBe(`/page-${VISIBLE_ENTITY.slice(0, 8)}`);
+    const hidden = await create(body(`/ent-h-${tag}`, { kind: 'entity', entityType: TEST_ENTITY_TYPE, entityId: HIDDEN_ENTITY }));
+    expect(hidden.statusCode).toBe(201);
+    expect(hidden.json().data).not.toHaveProperty('targetLabel');
+    const listed = urlRedirectListResponseSchema.parse(
+      (await h.app.inject({ method: 'GET', url: `${BASE}/rules?targetEntityId=${HIDDEN_ENTITY}`, cookies: READER })).json(),
+    );
+    expect(listed.data).toHaveLength(1);
+    expect(listed.data[0]).not.toHaveProperty('targetLabel');
+  });
+
+  it('checks an address against the channel', async () => {
+    await create(body(`/check-${tag}`, { kind: 'path', path: `/checked-${tag}` }));
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `${BASE}/rules/check-url`,
+      cookies: READER,
+      payload: { channelId, url: `https://shop.example/Check-${tag}/?utm_source=x&sid=1` },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().data).toMatchObject({
+      decision: { kind: 'redirect', status: 301, location: `/checked-${tag}?utm_source=x` },
+      rule: { sourceDisplay: `/check-${tag}` },
+      live: false,
+      formerKey: null,
+    });
+    const none = await h.app.inject({ method: 'POST', url: `${BASE}/rules/check-url`, cookies: READER, payload: { channelId, url: `/nothing-${tag}` } });
+    expect(none.json().data).toMatchObject({ rule: null, decision: null });
+  });
+});
