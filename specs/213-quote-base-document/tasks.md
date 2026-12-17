@@ -293,13 +293,13 @@ tests, found with `egrep -rl "QUOTE_VALIDITY_ENDED|sourceQuoteRequestId" backend
 
 ## Phase 8 — CRM and Projects
 
-- [ ] T033 [Q] Failing tests: `quote-triggers.test.ts` (event kind; what a *Superseded* record owes, with and
+- [x] T033 [Q] Failing tests: `quote-triggers.test.ts` (event kind; what a *Superseded* record owes, with and
   without `approvedAt`) and [PG]
   `IT/crm/quote-superseded-trigger.test.ts`: A moves to the mapped stage and is not lost; B has its own
   opportunity; nothing moves when unmapped, kept open, already closed or won; a dropped event is caught up
   by the sweep, once; first switch-on maps it, an older installation keeps it unmapped; value not counted
   unless selected; CRM off and mode off. (FR-030 – FR-034, SC-005)
-- [ ] T034 [Q] Implement in `packages/modules/crm/src/backend/{index.ts,domain/quote-triggers.ts}`: the event kind,
+- [x] T034 [Q] Implement in `packages/modules/crm/src/backend/{index.ts,domain/quote-triggers.ts}`: the event kind,
   the subscription with the value recalculation, and the catch-up. Sentences, labels and the seed are T005's.
   Correct the comments that count seven triggers or six statuses. (FR-030 – FR-034)
 - [ ] T035 [Q] Failing tests: `quote-request-origin-link-service.test.ts` and [PG]

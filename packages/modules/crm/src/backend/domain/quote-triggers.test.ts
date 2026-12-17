@@ -18,6 +18,32 @@ const draft: TriggerQuoteFacts = { ...operatorShared, sharedWithCustomer: false,
 const unfired = { sharedTriggerAt: null };
 const fired = { sharedTriggerAt: SHARED_AT };
 
+describe('superseded — specs/213-quote-base-document/ (FR-030 – FR-032, research R-09)', () => {
+  it('rfq.superseded.v1 fires superseded, whatever the pair has fired', () => {
+    expect(triggersOf('superseded', operatorShared, unfired)).toEqual(['superseded']);
+    expect(triggersOf('superseded', operatorShared, fired)).toEqual(['superseded']);
+    expect(triggersOf('superseded', draft, unfired)).toEqual(['superseded']);
+  });
+
+  it('a Superseded record owes shared when it was shared, then superseded', () => {
+    expect(triggersOwedBy({ ...operatorShared, status: 'Superseded', payerFixedAt: null, approvedAt: null })).toEqual(['shared', 'superseded']);
+  });
+
+  it('a Superseded record accepted before it was closed owes shared, accepted, then superseded: it lands in the accepted stage first', () => {
+    expect(
+      triggersOwedBy({ ...operatorShared, status: 'Superseded', payerFixedAt: SHARED_AT, approvedAt: SHARED_AT }),
+    ).toEqual(['shared', 'accepted', 'superseded']);
+  });
+
+  it('an operator draft closed unseen owes superseded only', () => {
+    expect(triggersOwedBy({ ...draft, status: 'Superseded', payerFixedAt: null, approvedAt: null })).toEqual(['superseded']);
+  });
+
+  it('approvedAt is read only for a Superseded record: an Approved one owes accepted as before', () => {
+    expect(triggersOwedBy({ ...operatorShared, status: 'Approved', payerFixedAt: null, approvedAt: SHARED_AT })).toEqual(['shared', 'accepted']);
+  });
+});
+
 describe('triggersOf — research R-06', () => {
   it('shared: rfq.shared.v1 fires it once', () => {
     expect(triggersOf('shared', operatorShared, unfired)).toEqual(['shared']);

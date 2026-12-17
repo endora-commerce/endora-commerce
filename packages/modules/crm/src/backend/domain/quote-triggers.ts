@@ -1,6 +1,6 @@
 import type { BUILT_IN_QUOTE_TRIGGERS } from '@endora-commerce/contracts';
 
-/** One of the seven triggers CRM derives itself (contracts/events-and-ports.md §8). */
+/** One of the triggers CRM derives itself (contracts/events-and-ports.md §8), `BUILT_IN_QUOTE_TRIGGERS`. */
 export type BuiltInQuoteTrigger = (typeof BUILT_IN_QUOTE_TRIGGERS)[number];
 
 /**
@@ -17,11 +17,13 @@ export type BuiltInQuoteTrigger = (typeof BUILT_IN_QUOTE_TRIGGERS)[number];
  * | `canceled`        | `rfq.canceled.v1`, cancelled by an operator, the quote with the customer  |
  * | `draft_discarded` | `rfq.canceled.v1`, cancelled by an operator, never shared                 |
  * | `expired`         | `rfq.expired.v1`                                                          |
+ * | `superseded`      | `rfq.superseded.v1`: the share of a quote derived from it closed it       |
+ * |                   | (`specs/213-quote-base-document/` research R-09)                          |
  *
  * `shared` fires once: the caller claims `shared_trigger_at` in the transition's Command. An
  * operator draft's edits never fire it — its `shared` comes only from `rfq.shared.v1`.
  */
-export type QuoteEventKind = 'shared' | 'modified' | 'approved' | 'canceled' | 'expired' | 'converted';
+export type QuoteEventKind = 'shared' | 'modified' | 'approved' | 'canceled' | 'expired' | 'converted' | 'superseded';
 
 /** What the derivation reads of the quote, from its record — never from an event payload. */
 export interface TriggerQuoteFacts {
@@ -60,6 +62,8 @@ export function triggersOf(event: QuoteEventKind, quote: TriggerQuoteFacts, pair
       return ['expired'];
     case 'converted':
       return ['converted'];
+    case 'superseded':
+      return ['superseded'];
   }
 }
 
@@ -73,9 +77,19 @@ function canceledTrigger(quote: TriggerQuoteFacts): BuiltInQuoteTrigger {
  * The trigger a quote's **record** owes, for the sweep's catch-up (research R-07): its status
  * and facts read now. Several may be owed (a shared quote that was then accepted). A first
  * response is seen as `payerFixedAt` set on a quote that started shared.
+ *
+ * `specs/213-quote-base-document/` (research R-09) — a *Superseded* quote owes `shared` when it was
+ * shared or answered, `accepted` when it had been accepted (`approvedAt`), then `superseded`: an
+ * accepted quote lands in its accepted stage first and stays there, since that stage closes the
+ * Opportunity.
  */
 export function triggersOwedBy(
-  quote: TriggerQuoteFacts & { readonly status: string; readonly payerFixedAt: Date | string | null },
+  quote: TriggerQuoteFacts & {
+    readonly status: string;
+    readonly payerFixedAt: Date | string | null;
+    /** Read for a *Superseded* quote only. */
+    readonly approvedAt?: Date | string | null;
+  },
 ): BuiltInQuoteTrigger[] {
   const owed: BuiltInQuoteTrigger[] = [];
   const responded = quote.sharedAt !== null || (startedShared(quote) && quote.payerFixedAt !== null);
@@ -92,6 +106,10 @@ export function triggersOwedBy(
       break;
     case 'Expired':
       owed.push('expired');
+      break;
+    case 'Superseded':
+      if ((quote.approvedAt ?? null) !== null) owed.push('accepted');
+      owed.push('superseded');
       break;
     default:
       break;
