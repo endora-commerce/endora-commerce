@@ -237,14 +237,27 @@ issued/sale/due dates, currency and totals; immutable once `ready`, changed only
 by a correction).
 
 `InvoiceLine` (an immutable snapshot of one line at issuance). Its `lineKind`
-says what the line is: `goods`, `delivery`, `payment_surcharge` or `discount`
-on an invoice or a proforma, with `price_reduction` reserved for a
-correction's line. Every line of a document issued from this release records
-it, the 0 % delivery and surcharge lines included; it changes no amount. A line
-issued before, and a correction's goods and discount lines, carry `null` and are
-told apart as before, by whether they name an order line and by their sign. A
-correction's credited delivery or surcharge carries `delivery` or
+says what the line is: `goods`, `delivery`, `payment_surcharge`, `discount`,
+`retained` (an amount withheld on a return) or `price_reduction` (a complaint
+refunded before the invoice) on an invoice or a proforma. Every line of a
+document issued from this release records it, the 0 % delivery and surcharge
+lines included; it changes no amount. A line issued before, and a correction's
+goods, price-reduction and discount lines, carry `null` and are told apart as
+before, by whether they name an order line, by their quantity and by their
+sign. A correction's credited delivery or surcharge carries `delivery` or
 `payment_surcharge`.
+
+The invoice detail (`InvoiceDetail` in `@endora-commerce/contracts`, returned by
+`GET /api/v1/admin/invoices/:id` and handed to the PDF render) publishes both
+stored fields on every line of an invoice, a proforma and a correction:
+`orderItemId` (the order line the invoice line was issued from, or `null`) and
+`lineKind` (the kind above, or `null`). A price reduction names, through
+`orderItemId`, the goods line it reduces: the goods line with the same
+`orderItemId` on the same document or, for a correction, on the original. A
+consumer of the detail, such as an e-invoice serializer or an ERP export,
+matches the two on `orderItemId` rather than on the line's name, which a
+translation override can change. Both fields are optional in the schema, so a
+producer outside this module may leave them out.
 
 ## Numbering
 
