@@ -2927,6 +2927,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
       'rule changed since the caller read it (`expectedVersion`).',
   },
+  URL_REDIRECT_SOURCE_CASE_VARIANT: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, owner ruling OD-2), ' +
+      'which did not exist when the prefix chain was deleted: on a case-insensitive channel the ' +
+      'rule covers, an enabled rule of the same scope differs from it only in case.',
+  },
+  URL_REDIRECT_CASE_VARIANTS_EXIST: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, owner ruling OD-2), ' +
+      'which did not exist when the prefix chain was deleted: case sensitivity cannot be turned ' +
+      'off on a channel whose rules differ only in case.',
+  },
   FORM_NOT_FOUND: {
     to: 'forms',
     reason:

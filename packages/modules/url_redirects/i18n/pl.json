@@ -48,6 +48,8 @@
   "errors.URL_REDIRECT_LIMIT_REACHED": "Ten kanał sprzedaży ma już maksymalną liczbę przekierowań.",
   "errors.URL_REDIRECT_LANGUAGE_NOT_SERVED": "Kanał sprzedaży nie oferuje tego języka.",
   "errors.URL_REDIRECT_VERSION_CONFLICT": "Ktoś inny zmienił to przekierowanie. Wczytaj je ponownie i spróbuj jeszcze raz.",
+  "errors.URL_REDIRECT_SOURCE_CASE_VARIANT": "Inne przekierowanie używa tego starego adresu z innymi wielkimi literami, a ten kanał sprzedaży nie rozróżnia wielkości liter.",
+  "errors.URL_REDIRECT_CASE_VARIANTS_EXIST": "Nie można wyłączyć rozróżniania wielkości liter, dopóki przekierowania w tym kanale sprzedaży różnią się tylko wielkością liter. Najpierw je zmień lub usuń.",
   "warnings.OVERRIDES_ENTITY_REDIRECT": "Ten adres jest dawnym adresem produktu lub wpisu bloga; przekierowanie zastępuje własne przekierowanie platformy.",
   "warnings.SHADOWED_BY_LIVE_PAGE": "Pod tym adresem jest strona, więc przekierowanie nie działa, dopóki strona istnieje.",
   "warnings.TARGET_UNAVAILABLE": "Cel nie jest dostępny w tym kanale sprzedaży; przekierowanie nie działa, dopóki nie będzie.",

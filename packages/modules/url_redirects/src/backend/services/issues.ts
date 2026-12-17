@@ -18,6 +18,8 @@ const REFUSAL_STATUS: Readonly<Record<string, number>> = {
   URL_REDIRECT_LIMIT_REACHED: 422,
   URL_REDIRECT_LANGUAGE_NOT_SERVED: 422,
   URL_REDIRECT_VERSION_CONFLICT: 409,
+  URL_REDIRECT_SOURCE_CASE_VARIANT: 422,
+  URL_REDIRECT_CASE_VARIANTS_EXIST: 422,
   UNKNOWN_SALES_CHANNEL: 422,
   VALIDATION_FAILED: 422,
 };
@@ -40,6 +42,8 @@ const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   URL_REDIRECT_LIMIT_REACHED: 'The sales channel has reached its redirect limit.',
   URL_REDIRECT_LANGUAGE_NOT_SERVED: 'The sales channel does not offer this language.',
   URL_REDIRECT_VERSION_CONFLICT: 'This redirect was changed by someone else. Reload and try again.',
+  URL_REDIRECT_SOURCE_CASE_VARIANT: 'Another redirect uses this old address with different capital letters, and this sales channel ignores case.',
+  URL_REDIRECT_CASE_VARIANTS_EXIST: 'Case sensitivity cannot be turned off while redirects on this sales channel differ only in capital letters.',
   UNKNOWN_SALES_CHANNEL: 'The sales channel does not exist.',
   VALIDATION_FAILED: 'The request is not valid.',
 };

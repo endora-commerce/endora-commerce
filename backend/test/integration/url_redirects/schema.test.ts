@@ -78,17 +78,18 @@ describe('url_redirects schema (213 T015)', () => {
     const hash = row.hash ?? naturalKeyHash({ channelId, languageCode, matchType, sourcePath, sourceQueryKey });
     return h.em().getConnection().execute(
       `insert into "url_redirect_rules"
-         ("id", "sales_channel_id", "language_code", "match_type", "source_path", "source_query",
+         ("id", "sales_channel_id", "language_code", "match_type", "source_path", "source_path_folded", "source_query",
           "source_query_key", "source_display", "query_handling", "applies", "status_code",
           "target_kind", "target_path", "target_url", "target_entity_type", "target_entity_id",
           "keep_remainder", "enabled", "origin", "natural_key_hash", "version", "created_at", "updated_at")
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'always', ?, ?, ?, ?, ?, ?, ?, true, ?, ?, 1, now(), now())`,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'always', ?, ?, ?, ?, ?, ?, ?, true, ?, ?, 1, now(), now())`,
       [
         row.id ?? randomUUID(),
         channelId,
         languageCode,
         matchType,
         sourcePath,
+        sourcePath.toLowerCase(),
         row.sourceQuery === undefined ? null : JSON.stringify(row.sourceQuery),
         sourceQueryKey,
         sourcePath,
@@ -119,6 +120,17 @@ describe('url_redirects schema (213 T015)', () => {
     await expect(insertRule({ sourcePath })).rejects.toThrow(/natural_key_hash|unique/i);
     // The same source on all channels is another key.
     await insertRule({ sourcePath, channelId: null });
+  });
+
+  it('keeps the source with its case, so /Foo and /foo are two natural keys (owner ruling OD-2)', async () => {
+    const base = `/case-${randomUUID().slice(0, 8)}`;
+    await insertRule({ sourcePath: `${base}/Foo` });
+    await expect(insertRule({ sourcePath: `${base}/foo` })).resolves.toBeDefined();
+    const rows = (await h.em().getConnection().execute(
+      `select "source_path", "source_path_folded" from "url_redirect_rules" where "source_path_folded" = ? order by "source_path"`,
+      [`${base}/foo`],
+    )) as Array<{ source_path: string; source_path_folded: string }>;
+    expect(rows.map((r) => r.source_path)).toEqual([`${base}/Foo`, `${base}/foo`]);
   });
 
   it('refuses a row whose hash disagrees with its columns', async () => {

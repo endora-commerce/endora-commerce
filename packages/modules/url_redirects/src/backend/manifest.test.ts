@@ -86,6 +86,8 @@ describe('url_redirects manifest — permissions, actions, errors (T028)', () =>
         'URL_REDIRECT_LIMIT_REACHED',
         'URL_REDIRECT_LANGUAGE_NOT_SERVED',
         'URL_REDIRECT_VERSION_CONFLICT',
+        'URL_REDIRECT_SOURCE_CASE_VARIANT',
+        'URL_REDIRECT_CASE_VARIANTS_EXIST',
       ].sort(),
     );
   });

@@ -1735,6 +1735,10 @@ export const ERROR_CODES = {
   URL_REDIRECT_LANGUAGE_NOT_SERVED: 'URL_REDIRECT_LANGUAGE_NOT_SERVED',
   /** 409 — the rule changed since the caller read it (`expectedVersion`). */
   URL_REDIRECT_VERSION_CONFLICT: 'URL_REDIRECT_VERSION_CONFLICT',
+  /** 422 — on a case-insensitive channel the rule covers, an enabled rule of the same scope differs from it only in case (owner ruling OD-2). */
+  URL_REDIRECT_SOURCE_CASE_VARIANT: 'URL_REDIRECT_SOURCE_CASE_VARIANT',
+  /** 422 — case sensitivity cannot be turned off on a channel whose rules differ only in case (`details.groups`; owner ruling OD-2). */
+  URL_REDIRECT_CASE_VARIANTS_EXIST: 'URL_REDIRECT_CASE_VARIANTS_EXIST',
 
   // Forms (`specs/170-forms-module/`, research R-25) — the spellings of
   // `FORMS_ERROR_CODES`. Each is declared by the `forms` module's manifest and

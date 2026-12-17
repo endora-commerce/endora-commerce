@@ -48,6 +48,8 @@
   "errors.URL_REDIRECT_LIMIT_REACHED": "This sales channel already has the most redirects it may have.",
   "errors.URL_REDIRECT_LANGUAGE_NOT_SERVED": "The sales channel does not offer this language.",
   "errors.URL_REDIRECT_VERSION_CONFLICT": "Someone else changed this redirect. Reload it and try again.",
+  "errors.URL_REDIRECT_SOURCE_CASE_VARIANT": "Another redirect uses this old address with different capital letters, and this sales channel ignores case.",
+  "errors.URL_REDIRECT_CASE_VARIANTS_EXIST": "Case sensitivity cannot be turned off while redirects on this sales channel differ only in capital letters. Change or delete them first.",
   "warnings.OVERRIDES_ENTITY_REDIRECT": "This address is a former address of a product or blog entry; the redirect replaces the platform's own redirect.",
   "warnings.SHADOWED_BY_LIVE_PAGE": "A page lives at this address, so the redirect does nothing until the page is gone.",
   "warnings.TARGET_UNAVAILABLE": "The target is not available on this sales channel; the redirect does nothing until it is.",

@@ -202,6 +202,6 @@ describe('error codes', () => {
     expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED');
     expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_RULE_NOT_FOUND');
     expect(URL_REDIRECT_ERROR_CODES).not.toContain('URL_REDIRECT_TEST_HOST_NOT_ALLOWED');
-    expect(URL_REDIRECT_ERROR_CODES).toHaveLength(15);
+    expect(URL_REDIRECT_ERROR_CODES).toHaveLength(17);
   });
 });
