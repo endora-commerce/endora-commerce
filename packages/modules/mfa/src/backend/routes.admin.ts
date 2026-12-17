@@ -7,7 +7,6 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { orgInScope } from '@endora-commerce/platform/tenancy';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { MfaEnrolmentService } from './services/mfa-enrolment-service.js';
 import type { MfaOrgPolicyService } from './services/mfa-org-policy-service.js';
 import type { FactorWithdrawal } from './services/factor-withdrawal.js';
@@ -17,13 +16,11 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
  * Admin MFA management endpoints (feature 042). 2FA reset is a Platform-Admin
  * capability (`mfa:reset`, US6); per-organization enforcement is `mfa:manage`
  * (US3) and is registered by `registerMfaAdminOrgPolicyRoutes`. Every
- * mutation is audited.
+ * mutation runs as a Command, which records its audit entry (issue #2474).
  */
 export interface MfaAdminDeps {
   enrolmentService: MfaEnrolmentService;
-  auditLogService: AuditPort;
   requireAdmin: RequireAdminFactory;
-  resolveAdminActor: (req: FastifyRequest) => { adminUserId: string };
   /** Ends every session and pending login of an account whose factor was reset. */
   withdrawFactorGrants: FactorWithdrawal;
   /** Lists the customer-account ids belonging to an organization (US6 bulk). */
@@ -41,7 +38,7 @@ export async function registerMfaAdminRoutes(
   app: FastifyInstance,
   deps: MfaAdminDeps,
 ): Promise<void> {
-  const { enrolmentService, auditLogService, requireAdmin, resolveAdminActor } = deps;
+  const { enrolmentService, requireAdmin } = deps;
 
   /**
    * Whether the acting administrator reaches this buyer: the account resolves
@@ -69,17 +66,11 @@ export async function registerMfaAdminRoutes(
       if (!(await customerInReach(customerId))) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer account not found.');
       }
+      // The `mfa.reset` Command records its entry, `{ affected }`, whether or
+      // not anything was removed.
       const affected = await enrolmentService.reset({
         subjectType: 'customer',
         subjectId: customerId,
-      });
-      await auditLogService.record({
-        actorAdminUserId: resolveAdminActor(request).adminUserId,
-        action: 'mfa.reset',
-        objectType: 'customer_account',
-        objectId: customerId,
-        stateAfter: { affected },
-        ...(request.ip ? { ipAddress: request.ip } : {}),
       });
       // A reset is somebody else's decision about the account: no session of
       // it is kept. One that removed nothing ends nothing.
@@ -96,7 +87,6 @@ export async function registerMfaAdminRoutes(
     { preHandler: requireAdmin('mfa:reset'), schema: { body: mfaResetBulkRequestSchema } },
     async (request) => {
       const body = mfaResetBulkRequestSchema.parse(request.body);
-      const actorAdminUserId = resolveAdminActor(request).adminUserId;
       // An organization out of the administrator's reach is answered as the
       // policy route below answers it: 404, before anything is removed.
       if ('organizationId' in body && !(await orgInScope(body.organizationId))) {
@@ -107,36 +97,24 @@ export async function registerMfaAdminRoutes(
           ? body.customerIds
           : await deps.resolveOrganizationCustomerIds(body.organizationId);
 
-      let affected = 0;
+      // A buyer out of reach is skipped, and counted as a buyer with nothing
+      // to reset is: the summary does not tell the two apart.
+      const inReach: string[] = [];
       for (const customerId of customerIds) {
-        // A buyer out of reach is skipped, and counted as a buyer with nothing
-        // to reset is: the summary does not tell the two apart.
-        if (!(await customerInReach(customerId))) continue;
-        const did = await enrolmentService.reset({
-          subjectType: 'customer',
-          subjectId: customerId,
-        });
-        if (did) {
-          affected += 1;
-          await auditLogService.record({
-            actorAdminUserId,
-            action: 'mfa.reset',
-            objectType: 'customer_account',
-            objectId: customerId,
-            ...(request.ip ? { ipAddress: request.ip } : {}),
-          });
-          await deps.withdrawFactorGrants({ subjectType: 'customer', subjectId: customerId });
-        }
+        if (await customerInReach(customerId)) inReach.push(customerId);
       }
       const requested = customerIds.length;
-      await auditLogService.record({
-        actorAdminUserId,
-        action: 'mfa.reset_bulk',
-        objectType: 'customer_account',
+      // One `mfa.reset_bulk` Command: an `mfa.reset` entry per account it
+      // reset, and the summary, committed together.
+      const reset = await enrolmentService.resetCustomers(inReach, {
+        requested,
         objectId: 'organizationId' in body ? body.organizationId : 'selection',
-        stateAfter: { requested, affected, skipped: requested - affected },
-        ...(request.ip ? { ipAddress: request.ip } : {}),
       });
+      // After the commit: a reset ends the account's sessions and pending logins.
+      for (const customerId of reset) {
+        await deps.withdrawFactorGrants({ subjectType: 'customer', subjectId: customerId });
+      }
+      const affected = reset.length;
       return { data: { requested, affected, skipped: requested - affected } };
     },
   );
