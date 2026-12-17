@@ -188,4 +188,15 @@ describe('no warning surface pairs the pale amber with a mode-flipping ink (issu
       expect(plain).not.toMatch(/\btext-(fg|fg-soft|muted|subtle)\b/);
     }
   });
+
+  // Final review of spec 213, item 9 — the checkout renders this box inside `.b2b-auth`, whose
+  // `.b2b-auth p { text-muted }` beats the inherited warning ink: muted on the pale amber is 4.3:1.
+  // A paragraph of the box therefore names the warning ink itself (a utility, so it outranks the rule).
+  it('gives every paragraph of the checkout quote notice the warning ink, past the .b2b-auth paragraph rule', () => {
+    expect(rule('.b2b-auth p')).toMatch(/\btext-muted\b/);
+    const markup = renderToString(<QuoteValidityNotice id="q" refusal="superseded" locale="en" quoteRequestsPresent />);
+    const paragraphs = [...markup.matchAll(/<p\b[^>]*class="([^"]*)"/g)].map((match) => match[1]);
+    expect(paragraphs.length).toBeGreaterThan(0);
+    for (const classes of paragraphs) expect(classes).toMatch(/\btext-warn\b/);
+  });
 });

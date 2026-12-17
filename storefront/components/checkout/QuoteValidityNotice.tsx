@@ -62,7 +62,8 @@ export function QuoteValidityNotice({
         </svg>
         {t(`checkout.quoteEnded.heading.${refusal}`)}
       </h3>
-      <p className="m-0 mb-3 text-[13px]">{t(`checkout.quoteEnded.body.${refusal}`)}</p>
+      {/* The warning ink, named: inside checkout's `.b2b-auth` the paragraph rule would make it muted (4.3:1). */}
+      <p className="m-0 mb-3 text-[13px] text-warn">{t(`checkout.quoteEnded.body.${refusal}`)}</p>
       <div className="flex flex-wrap gap-2">
         {refusal !== 'unavailable' && quoteRequestsPresent ? (
           <LocalizedLink href="/quote-requests" className={LINK_CLASS}>
