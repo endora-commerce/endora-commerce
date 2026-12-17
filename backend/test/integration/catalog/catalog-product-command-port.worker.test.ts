@@ -35,8 +35,8 @@ describe('catalogProductCommandPort from a worker (186 T072)', () => {
   const asWorker = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('test: PIM product sync', fn);
 
   const entries = (objectType: string, objectId: string) =>
-    fx.sql<{ action: string; actor_admin_user_id: string | null; state_after: Record<string, unknown> | null }>(
-      `select action, actor_admin_user_id, state_after from audit_log_entries
+    fx.sql<{ action: string; actor_admin_user_id: string | null; caller_source: string | null; state_after: Record<string, unknown> | null }>(
+      `select action, actor_admin_user_id, caller_source, state_after from audit_log_entries
         where object_type = ? and object_id = ? order by acted_at, id`,
       [objectType, objectId],
     );
@@ -152,7 +152,9 @@ describe('catalogProductCommandPort from a worker (186 T072)', () => {
     const option = await asWorker(() => attributes.addOption(view.id, { value: 'xl', labelDefault: 'XL' }, { source: SOURCE }));
     expect(option.value).toBe('xl');
     const [entry] = await entries('product_attribute', view.id);
-    expect(entry).toMatchObject({ action: 'catalog.attribute.create', actor_admin_user_id: null, state_after: { source: SOURCE } });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(entry).toMatchObject({ action: 'catalog.attribute.create', actor_admin_user_id: null, caller_source: SOURCE });
+    expect(entry!.state_after).not.toHaveProperty('source');
     await asWorker(() => attributes.delete(view.id));
   });
 

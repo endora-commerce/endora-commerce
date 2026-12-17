@@ -207,9 +207,9 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
     expect(stored!.assigned_admin_user_id).toBe(TEST_ADMIN_ID);
 
     const entries = await auditOf(rfq.id);
-    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-      ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID, source: HOOK_MODULE }],
-      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }],
+    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter, entry.callerSource ?? null])).toEqual([
+      ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID }, HOOK_MODULE],
+      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }, null],
     ]);
     // The buyer is the actor of both: the hook acted inside their write.
     for (const entry of entries) {
@@ -237,8 +237,8 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
     expect(await operatorRecipients(rfq.id)).toEqual([`admin_email:${org.rep.id}`, `admin_in_app:${org.rep.id}`]);
     // The entry the hand audit recorded, byte for byte, with the buyer as its actor.
     const entries = await auditOf(rfq.id);
-    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }],
+    expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter, entry.callerSource ?? null])).toEqual([
+      ['quote_request.create', null, { status: 'Pending', itemCount: 1, salesChannelId: seen[0]!.salesChannelId }, null],
     ]);
     expect(entries[0]!.actorCustomerAccountId).toBe(org.requester.id);
     expect(announced.filter((id) => id === rfq.id)).toHaveLength(1);
@@ -330,9 +330,9 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
         }),
       ]);
       const entries = await auditOf(rfq.id);
-      expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-        ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID, source: HOOK_MODULE }],
-        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId }],
+      expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter, entry.callerSource ?? null])).toEqual([
+        ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID }, HOOK_MODULE],
+        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId }, null],
       ]);
       for (const entry of entries) expect(entry.actorCustomerAccountId).toBe(org.requester.id);
       expect(await operatorRecipients(rfq.id)).toEqual(

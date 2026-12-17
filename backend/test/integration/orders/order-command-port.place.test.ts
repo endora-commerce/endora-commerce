@@ -217,7 +217,8 @@ describe('orderCommandPort.place — the checkout’s order.place Command (186 U
           return (await asWorker(() => port.place(BUYER, body(), { source: 'erp' }))).id;
         }),
     });
-    expect(viaPort.audit.map((e) => [e.action, e.stateAfter?.source])).toEqual([['order.place', 'erp']]);
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(viaPort.audit.map((e) => [e.action, e.callerSource, e.stateAfter?.source])).toEqual([['order.place', 'erp', undefined]]);
     const sideEffects = viaPort.sideEffects as Awaited<ReturnType<typeof effects>>;
     // The effects compared are the ones that matter: stock allocated, credit reserved on the payer.
     expect(sideEffects.allocations.length).toBeGreaterThan(0);
@@ -240,9 +241,10 @@ describe('orderCommandPort.place — the checkout’s order.place Command (186 U
         action: e.action,
         admin: e.actorAdminUserId ?? null,
         customer: e.actorCustomerAccountId ?? null,
+        callerSource: e.callerSource,
         source: (e.stateAfter as Record<string, unknown> | null)?.source,
       })),
-    ).toEqual([{ action: 'order.place', admin: null, customer: null, source: 'erp' }]);
+    ).toEqual([{ action: 'order.place', admin: null, customer: null, callerSource: 'erp', source: undefined }]);
   });
 
   it('places without a payer, as the checkout does', async () => {
@@ -461,8 +463,8 @@ describe('orderCommandPort.place — the checkout’s order.place Command (186 U
     const record = await asWorker(() => legacy.placeOrder(BUYER, body({ paymentMethodId: SEED_PAYMENT_METHOD_ID })));
     expect(record).toMatchObject({ payer: { organizationId: y } });
     const entries = await entriesOf(record.id);
-    expect(entries.map((e) => [e.action, (e.stateAfter as Record<string, unknown> | null)?.source])).toEqual([
-      ['order.place', undefined],
+    expect(entries.map((e) => [e.action, e.callerSource, (e.stateAfter as Record<string, unknown> | null)?.source])).toEqual([
+      ['order.place', null, undefined],
     ]);
   });
 
