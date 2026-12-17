@@ -57,7 +57,9 @@ export const manifest = defineModuleManifest({
     {
       code: 'document_templates:write',
       label: 'Edit document templates',
-      requires: ['document_templates:read'],
+      // Issue #177 — the template builder's image field chooses from the
+      // assets library.
+      requires: ['document_templates:read', 'assets.read'],
     },
   ],
   errorCodes: [

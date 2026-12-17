@@ -37,7 +37,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
 | `settings:read` | View settings | — |
-| `settings:write` | Edit settings | — |
+| `settings:write` | Edit settings | `assets.read` |
 
 ## Paleta poleceń
 

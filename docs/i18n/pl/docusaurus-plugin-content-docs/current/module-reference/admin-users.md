@@ -43,6 +43,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
+| `admin_users:read` | View admin users | — |
 | `customers:impersonate` | Impersonate customers | — |
 
 ## Paleta poleceń

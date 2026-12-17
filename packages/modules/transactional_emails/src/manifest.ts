@@ -146,6 +146,9 @@ export const manifest = defineModuleManifest({
     {
       code: 'transactional_emails:write',
       label: 'Manage transactional emails, blocks, templates, and branding',
+      // Issue #177 (advisory, D-175) — the branding logo and the e-mail
+      // builder's image field choose from the assets library.
+      requires: ['assets.read'],
     },
   ],
   actions: [
