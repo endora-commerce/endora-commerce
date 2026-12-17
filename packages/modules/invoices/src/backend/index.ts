@@ -62,6 +62,7 @@ import {
   createChannelLanguageResolver,
   createChannelUrlFactsResolver,
   createRecipientEmailResolver,
+  createReturnRefundsLookup,
 } from './services/cross-module-context.js';
 import { INVOICE_ISSUED_DEFAULT } from './email-templates/invoice-issued.default.js';
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
@@ -289,27 +290,13 @@ export function registerModule(ctx: ModuleContext): void {
               };
             },
           },
-          // Issue #428 — what a settled return refunded outside `payments` (a
-          // manual transfer, a credit-limit top-up), from `returns` when it is
-          // present (a `degrades-without` dependency of this manifest).
-          returnRefunds: {
-            refundsFor: async (orderId) => {
-              if (!effectiveState.isPresent('returns')) return [];
-              return lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort').listForOrder(orderId);
-            },
-            // Issue #435 — what of the order came back, so an invoice issued
-            // after a return lists only the kept lines.
-            returnedQuantitiesFor: async (orderId) => {
-              if (!effectiveState.isPresent('returns')) return [];
-              return lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort').listReturnedQuantities(orderId);
-            },
-            // Issue #876 — what of the delivery and the surcharge a consumer's
-            // withdrawal refunded, so the invoice charges only what is left.
-            refundedChargesFor: async (orderId) => {
-              if (!effectiveState.isPresent('returns')) return { delivery: '0.00', surcharge: '0.00' };
-              return lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort').listRefundedCharges(orderId);
-            },
-          },
+          // What the order's settled return cases refunded, took back and
+          // reduced (issues #428, #435, #876, #1364), from `returns` when it
+          // is present (a `degrades-without` dependency of this manifest).
+          returnRefunds: createReturnRefundsLookup(
+            (moduleId) => effectiveState.isPresent(moduleId),
+            () => lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort'),
+          ),
           ledgerRouting: {
             numberingModeFor: async (salesChannelId) => {
               if (!effectiveState.isPresent('invoice_ledger')) return 'endora';

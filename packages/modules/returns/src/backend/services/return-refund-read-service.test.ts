@@ -20,7 +20,12 @@ const ORDER = 'order-1';
 type CaseRow = Pick<ReturnCase, 'id' | 'orderId' | 'kind' | 'statusCode' | 'resolutionType'>;
 type ItemRow = Pick<ReturnCaseItem, 'id' | 'returnCaseId' | 'orderItemId' | 'quantity' | 'approvedRefundAmount' | 'defaultRefundAmount'>;
 
-const kase = (id: string, kind: 'return' | 'complaint', resolutionType: CaseRow['resolutionType'], statusCode = 'resolved'): CaseRow => ({
+const kase = (
+  id: string,
+  kind: 'return' | 'complaint',
+  resolutionType: 'refund' | 'credit' | 'replacement' | 'repair' | null,
+  statusCode = 'resolved',
+): CaseRow => ({
   id,
   orderId: ORDER,
   kind,

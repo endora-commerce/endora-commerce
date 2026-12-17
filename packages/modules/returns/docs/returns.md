@@ -471,8 +471,11 @@ rule lets it through.
   its correction credits the approved amount at the line's VAT rate as a price
   reduction: quantity 0, no share of the order discount, and no effect on the
   quantity a later return of the line is credited from. A complaint resolved by
-  replacement or repair issues no correction. A complaint refunded before the
-  order was invoiced currently shows on the invoice as amount due.
+  replacement or repair issues no correction. A complaint settled with a refund
+  or a credit before the order was invoiced, whether or not the money has been
+  paid out yet, is shown on the invoice issued later, and on a proforma, as a
+  price reduction of the line at its VAT rate (quantity 0, no discount), netted
+  against what a return of the same line withheld (see *Invoices*).
 - **The default refund is recomputed at settlement** — the figure a case shows
   when it is opened is provisional. The settlement recomputes it, one
   settlement of an order at a time, from the cases settled by then. Only a
