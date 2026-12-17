@@ -603,3 +603,14 @@ T050's (block C).
   `document/quote-request-document-type.test.ts` prints *Zastąpione*). From `superseded-guard.test.ts` the `it.each`
   of passing statuses (every other status passes through the guard in the transition tests of `superseded-refusals`'
   controls and the share and accept suites).
+- **Known limit: an Order that relied on A through its lines only.** `lockForSupersession` counts the Orders whose
+  source mark (`orders.source_quote_request_id`) names A. A basket line carries the quote it was agreed on
+  (`cart_items.quote_request_id`), but placement does not copy it onto the order line: `order_items` stores no quote
+  id. So an Order placed under another quote's mark, with a line agreed on A, does not stop A from closing. Counting
+  it would need a new column on `order_items` and a backfill, which this feature does not add. Placement itself is
+  still safe: it locks every quote a line relies on (R-06), so a share closing A and such a placement exclude each
+  other; only the *after the fact* rule of FR-056 ("an Order relying on A counts as completed") sees the mark alone.
+- **Why the base row stays `for share` for the whole create transaction.** The same-Organization check on A is only
+  true at commit if A's Organization cannot change before then, and a branch change of A takes its row `for update`,
+  so holding `for share` until B is committed is what keeps the check valid; releasing it earlier would let A move
+  between the check and the commit (T019, T020).
