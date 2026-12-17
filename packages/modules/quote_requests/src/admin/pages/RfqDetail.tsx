@@ -326,6 +326,7 @@ export function RfqDetail(): ReactNode {
   /** Bumped to move the focus to the page alert once it shows (`specs/213-quote-base-document/`). */
   const [focusAlert, setFocusAlert] = useState(0);
   const pageAlertRef = useRef<HTMLDivElement | null>(null);
+  const titleRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     if (focusAlert > 0) pageAlertRef.current?.focus();
   }, [focusAlert]);
@@ -616,6 +617,7 @@ export function RfqDetail(): ReactNode {
       actionStatus.show(tPdf('share.success'));
       setHistoryNonce((n) => n + 1);
       await refresh();
+      titleRef.current?.focus();
     } catch (err) {
       const refusal = shareRefusalOf(err);
       if (refusal === null) {
@@ -871,7 +873,9 @@ export function RfqDetail(): ReactNode {
             : { label: t('rfq.list.title'), to: '/quote-requests' }
         }
         title={
-          <>
+          // `specs/213-quote-base-document/` (final review, item 6) — where the focus lands after a
+          // share takes its own button away; the header's status line announces the result.
+          <span ref={titleRef} tabIndex={-1} className="inline-flex items-center gap-2.5 outline-none">
             <button
               type="button"
               onClick={(): void => void copyId()}
@@ -902,7 +906,7 @@ export function RfqDetail(): ReactNode {
                 {t('rfq.detail.badge.validityEnded')}
               </Badge>
             ) : null}
-          </>
+          </span>
         }
         description={
           <span>
