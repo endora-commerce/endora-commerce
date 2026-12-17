@@ -55,8 +55,9 @@
   – FR-066 and US5 scenarios 6 – 8 (admin visibility of an unconfigured address, a host mismatch and a
   failed rebuild), each traced to tasks; OQ-7's ruling text now reads "404 plus no `Sitemap:` line".
 - Re-validated after owner ruling OQ-13 (2026-12-17, from the scope of `specs/218-filter-landing-pages/`
-  ruling OQ-2 / PR-9): added FR-018 and US2-11 (search pages never listed; no listed address carries a
-  query), traced to T005, T050, T050a, T051, T058, T070.
+  ruling OQ-2): added FR-018 and US2-11 (search pages never listed; no listed address carries a
+  query), traced to T005, T050, T050a, T051, T058, T070. The owner confirmed the consequence the same
+  day: `/search` is `noindex, follow` in every state, route-declared and not settings-driven.
 - The spec still names no implementation: the freshness bounds cite the catalogue's 5-minute window
   check as a measured fact of the platform, and the events that carry each channel-wide change are in
   `research.md` R-4, not in the spec.

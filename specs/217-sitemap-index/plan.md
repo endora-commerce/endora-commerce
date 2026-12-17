@@ -173,7 +173,7 @@ Owners contribute sources (Principle I).
 | R-19 | Integration branch `integration/217-sitemap-index`; PR order; EN + PL docs in every PR; adoption list for scaffolded storefronts. |
 | R-20 | Contract tiers: contributor-supplied types gain only optional members; read enums `@extensible`; `check:port-shape`, `check:release-intent`. |
 | R-21 | Owner rulings OQ-9 – OQ-12 (host-check record in its own table, not fenced build state; the failure record written under the token): the backend detects a host mismatch on the manifest request (`x-sitemap-request-host`), records it on the channel's state and logs it; unconfigured origin and failed rebuilds are shown per channel with their fix and the served age, and logged as named events; designer review of the card's states. |
-| R-22 | Search pages never listed (OQ-13): `/search` leaves `SITEMAP_STATIC_ROUTES` and `llms.txt`, the search page declares `noindex, follow` without canonical in every state (so `check:storefront-indexability` agrees), and the pipeline drops any path with `?` or `#`; cross-reference 218 PR-9. |
+| R-22 | Search pages never listed (OQ-13): `/search` leaves `SITEMAP_STATIC_ROUTES` and `llms.txt`, the search page declares `noindex, follow` without canonical in every state (so `check:storefront-indexability` agrees), and the pipeline drops any path with `?` or `#`. The search robots is route-declared, not settings-driven (owner confirmation 2026-12-17); 218 PR-9's setting covers only the `/c/<slug>` and `/catalog` filter threshold. |
 
 ## Consistency with sibling features
 
@@ -197,9 +197,9 @@ Owners contribute sources (Principle I).
   `lastmod`. 215's T032 is the model for this feature's verification tasks.
 - **216 (SEO import/export)**: no sitemap effect, as 216 R-12 states; SEO overrides do not move `lastmod`;
   #2689's per-page `noindex` slots into the pipeline's indexability step (FR-026).
-- **218 (landing pages, #2668)** — also its ruling OQ-2 and PR-9 (search results `noindex, follow` with
-  a query), from whose scope this feature's ruling OQ-13 keeps every search page out of the sitemap
-  (`research.md` R-22): contributes a `landing` source to the declared registry and reports
+- **218 (landing pages, #2668)** — also its ruling OQ-2, from whose scope this feature's ruling OQ-13 keeps every search page out of the sitemap
+  (`research.md` R-22; its PR-9 setting covers only the `/c/<slug>` and `/catalog` filter threshold —
+  search noindex is route-declared here, in PR-4): contributes a `landing` source to the declared registry and reports
   its own changes through the source's `notify`; no edit to `seo`, the contracts, the storefront or the
   admin (FR-080, FR-081). A Polish/English label for `landing` on the admin card is optional copy
   (FR-082).

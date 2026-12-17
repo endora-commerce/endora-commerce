@@ -975,9 +975,10 @@ admin PR merges (task T063a).
 ## R-22 — Search pages are never listed (owner ruling OQ-13)
 
 **Ruling** (`spec.md` § *Owner rulings*, OQ-13, 2026-12-17; from the scope of
-`specs/218-filter-landing-pages/` ruling OQ-2 and its PR-9, which makes internal search results
-`noindex, follow` whenever a query is present): the sitemap never lists a search page, with or without
-a query.
+`specs/218-filter-landing-pages/` ruling OQ-2): the sitemap never lists a search page, with or without
+a query. The owner confirmed the consequence the same day: `/search` is `noindex, follow` in every
+state with no canonical and no alternates, `llms.txt` stops naming it, and there is no `check-estate`
+exception.
 
 **Decision**:
 - `SITEMAP_STATIC_ROUTES` becomes `/`, `/catalog`, `/kontakt`. No source lists a search address:
@@ -995,9 +996,11 @@ a query.
   row): an indexable `/search` that the sitemap omits would be a finding. So PR-4 makes
   `storefront/app/(catalog)/search/page.tsx` declare `robots: { index: false, follow: true }` in every
   state — bare and with a query — with **no canonical and no language alternates** (218's rule: never
-  a `noindex` beside a canonical). With a query this is exactly what 218 PR-9's policy answers; without
-  one it is the ruling's "no indexable content". Whichever of 217 PR-4 and 218 PR-9 lands second keeps
-  both tests green; neither edits the other's files.
+  a `noindex` beside a canonical). This robots answer is **route-declared** — a constant of the
+  search page, not read from any setting — because search noindex is structural, not an operator
+  choice. `specs/218-filter-landing-pages/` PR-9's setting covers only the filter threshold of
+  `/c/<slug>` and `/catalog`; it has no search-results setting and does not touch the search page, so
+  217 PR-4 and 218 PR-9 edit disjoint files and land in either order.
 - `llms.txt` lists its pages from `SITEMAP_STATIC_ROUTES` (`storefront/lib/seo/llms-txt-base.ts`), whose
   test holds `LLMS_TXT_PAGE_TITLES` equal to that list, so the `'/search': 'Search'` title goes with it.
 

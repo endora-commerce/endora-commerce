@@ -699,11 +699,16 @@ for the owner (`research.md` R-21 records how each is carried).
   considered*: drop the type and publish without it.
 - **OQ-7 restated** — see OQ-7 above: no sitemap advertised is carried as `404` plus no `Sitemap:` line.
 - **OQ-13 — Search pages in the sitemap?** (from the scope of `specs/218-filter-landing-pages/` ruling
-  OQ-2, whose `seo` listing-robots policy — shipped in 218's PR-9 — makes internal search results
-  `noindex, follow` whenever a query is present). **Ruling: never listed, with or without a query** —
-  an empty search page has no indexable content (FR-018). The fixed pages the storefront names lose
-  `/search`. *Alternative considered*: list the bare `/search` and rely on the page directive for
-  queries — a sitemap entry for a page with nothing to index.
+  OQ-2). **Ruling: never listed, with or without a query** — an empty search page has no indexable
+  content (FR-018). The fixed pages the storefront names lose `/search`. **Consequence, confirmed by
+  the owner (2026-12-17)**: the search page declares `noindex, follow` in **every** state — bare and
+  with a query — with **no canonical and no language alternates**, and `llms.txt` no longer names it.
+  There is no `check-estate` exception for it. That robots answer is **route-declared** by the search
+  page itself (this feature's PR-4) and is **not settings-driven**: no setting can make a search page
+  indexable. The setting of `specs/218-filter-landing-pages/` PR-9 covers only the filter threshold of
+  the `/c/<slug>` and `/catalog` listings; 218 has no search-results setting. *Alternative
+  considered*: list the bare `/search` and rely on the page directive for queries — a sitemap entry
+  for a page with nothing to index.
 
 **Added with the rulings** (same date, same authority):
 
