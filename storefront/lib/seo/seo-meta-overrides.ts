@@ -11,12 +11,21 @@ import type { StorefrontSeoMeta } from '@endora-commerce/contracts';
  * alternates) stays the page's, and a page that declares a Twitter card shows on it what its Open
  * Graph card shows, as `cmsSocialMetadata` builds the two from one source.
  *
+ * A page with no sharing card of its own (a category) passes `openGraphSeed`, the card an Open
+ * Graph override opens: its title and canonical URL, so an overridden image alone does not make a
+ * card without `og:title` or `og:url`. It is used only when an Open Graph field is overridden and
+ * the page has no card; otherwise the head carries no card, as before (PR #2710 review).
+ *
  * It takes and returns the head fields alone: each route still returns its metadata as an object
  * literal naming `alternates.canonical`, which is what `check:storefront-indexability` reads.
  */
 export type SeoHead = Pick<Metadata, 'title' | 'description' | 'openGraph' | 'twitter'>;
 
-export function withSeoMetaOverrides(metadata: SeoHead, overrides: StorefrontSeoMeta | null): SeoHead {
+export function withSeoMetaOverrides(
+  metadata: SeoHead,
+  overrides: StorefrontSeoMeta | null,
+  openGraphSeed?: Metadata['openGraph'],
+): SeoHead {
   if (overrides === null) return metadata;
   const { title, description, ogTitle, ogDescription, ogImageUrl } = overrides;
   const out: SeoHead = { ...metadata };
@@ -24,7 +33,7 @@ export function withSeoMetaOverrides(metadata: SeoHead, overrides: StorefrontSeo
   if (description !== null) out.description = description;
   if (ogTitle !== null || ogDescription !== null || ogImageUrl !== null) {
     out.openGraph = {
-      ...metadata.openGraph,
+      ...(metadata.openGraph ?? openGraphSeed),
       ...(ogTitle !== null ? { title: ogTitle } : {}),
       ...(ogDescription !== null ? { description: ogDescription } : {}),
       ...(ogImageUrl !== null ? { images: [{ url: ogImageUrl }] } : {}),

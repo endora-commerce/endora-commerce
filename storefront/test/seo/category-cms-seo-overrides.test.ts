@@ -137,13 +137,28 @@ describe('category page head (#2688)', () => {
       ...today,
       title: FULL.title,
       description: FULL.description,
-      openGraph: { title: FULL.ogTitle, description: FULL.ogDescription, images: [{ url: FULL.ogImageUrl }] },
+      openGraph: {
+        title: FULL.ogTitle,
+        description: FULL.ogDescription,
+        url: '/c/zawory',
+        images: [{ url: FULL.ogImageUrl }],
+      },
     });
   });
 
-  it('keeps its own value for every field the override does not hold', async () => {
+  // PR #2710 review — a category has no sharing card of its own, so one the override opens is
+  // seeded with the page's title and canonical URL rather than carrying the image alone.
+  it('keeps its own value for every field the override does not hold, on a card seeded from the page', async () => {
     state.overrides = { ogImageUrl: FULL.ogImageUrl };
-    expect(await categoryMetadata()).toEqual({ ...today, openGraph: { images: [{ url: FULL.ogImageUrl }] } });
+    expect(await categoryMetadata()).toEqual({
+      ...today,
+      openGraph: { title: 'Zawory', url: '/c/zawory', images: [{ url: FULL.ogImageUrl }] },
+    });
+  });
+
+  it('opens no sharing card when only the title or description is overridden', async () => {
+    state.overrides = { title: FULL.title, description: FULL.description };
+    expect(await categoryMetadata()).toEqual({ ...today, title: FULL.title, description: FULL.description });
   });
 
   it('asks seo for this category, in the request language, under its own cache tag', async () => {
