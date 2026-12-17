@@ -86,6 +86,8 @@ customer and a product available on the default channel.
    Press it and sign in: the browser ends on `/pl/account/communication-consents#consents` with focus on
    the list's heading. Signed in, the same page offers *Zarządzaj zgodami na e-maile* straight to the list.
    Follow the original (valid) link again after withdrawing: the same confirmation, and no new audit entry.
+   Grant the consent again (the purpose module's own toggle) and follow the original link once more: it
+   now lands on the *link no longer works* page, and the new consent stays active.
 
 ## After PR E — review requests with consent
 

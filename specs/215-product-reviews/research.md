@@ -11,7 +11,7 @@ or deferred orders only) and S4 — since superseded by the **owner's S4 ruling*
 core communication-consent register in `customer_accounts` (R-31; R-29a withdrawn) — and fixes B1, S1, S3, S5–S16 and
 N1–N11; new R-30 (retention, review nits); the review item each change answers is named inline as
 *(review Xn)*. Amendment of 2026-12-17 (owner ruling WL-1, after merge): new R-32, the landing page for
-an unusable withdrawal link.
+an unusable withdrawal link (D3 revised and D3a added after the PR #2714 review).
 
 ---
 
@@ -1171,26 +1171,43 @@ only on confirm (the customer presses a button to learn the link is dead); verif
 (would spread the session key); withdrawing on `GET` (a mail scanner following links would withdraw —
 the reason the button exists, re-review K2).
 
-**D3 — A link to a deleted consent or account is a failure class.** Decision: a token that opens but
-whose consent row is gone (deleted with the account, or by anonymisation — contract §6) now answers
-`422 COMMUNICATION_CONSENT_LINK_INVALID`, where it answered `204` before; an existing but already
-withdrawn consent still answers `204`. Rationale: the owner's brief lists "customer deleted" among the
-failures; a `204` would show "your consent is withdrawn" about an account that no longer exists, which
-is not a confirmation of anything the visitor did. It leaks nothing a forger can use: only a genuine
-token reaches the row lookup, and its holder received the e-mail. Rejected: keeping `204` (a false
-confirmation; and it would make the page's class list incomplete).
+**D3 — The token binds one grant; a superseded grant's link fails, a gone row confirms** (revised
+after the PR #2714 review, S-2 and S-3). Decision: the token's payload is the consent row's id, and a
+renewed consent is a new row (contract §4), so a token names exactly the grant whose e-mail carried it.
+After the seal opens: an **active** row is withdrawn (`204`); a **withdrawn** row answers `204` with no
+write **only when no consent of the same account and purpose is active**; when a later grant is active
+it answers `422` (*superseded*) — confirming "withdrawn" while a new consent is live would be false, and
+the old link must not withdraw the new grant (re-review N-d1); a **gone** row (erasure or account
+deletion, contract §6) answers `204` with no write, as merged — no consent exists and nothing will be
+sent, so the confirmation is true. Rejected: the first WL-1 revision's `422` for a gone row (review S-3)
+— it sent exactly the person who asked to be erased to "Sign in…" for an account that no longer
+exists, a dead end, and K2's rule is "never a *false* confirmation", which this one is not; withdrawing
+the active grant through the old link (N-d1: a forwarded old link would revoke a consent its holder
+never received a link for). The superseded check is one indexed read (the partial unique index on
+`(customer_account_id, purpose_code) where withdrawn_at is null`) and runs only after a genuine seal
+opened, so it is no oracle for a forger.
+
+**D3a — Throttled per visitor, not per storefront** (review S-1). Both anonymous routes are called
+server-side, so without more the backend would see the storefront's address and one flood would put
+every customer into `429` — denying withdrawal to everyone, which a consent must never be. Decision: the
+storefront forwards the visitor's address as `x-forwarded-for` on the check and on the withdrawal, as
+`storefront/lib/api/returns-guest.ts` (line 31, line 50) does for the guest complaint routes, and the
+backend's trusted-proxy configuration (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`,
+`packages/platform/src/http/trusted-proxy.ts`) turns it into the client address the limit keys on. The
+documentation states the dependency (T120). Rejected: no limit on these routes (the check is an
+unauthenticated decrypt on demand); a global limit (the denial above).
 
 **D4 — An unreachable backend is not "the link no longer works".** Decision: a `5xx`, `429` or network
 failure at the check lets the visitor through to the confirmation page; at confirmation it keeps the
 cookie and shows a retry message. Rationale: telling a customer their valid link is dead, during an
 outage, sends them through sign-in for nothing and is untrue; FR-068 is about links, not availability.
 
-**D5 — "Expiry" is the hand-off, not a link lifetime** (flagged, spec § *Open* WL-1a). The token is one
+**D5 — "Expiry" is the hand-off, not a link lifetime** (owner ruling WL-1a, confirmed 2026-12-17). The token is one
 deterministic seal per consent by design (re-review K1); it carries no timestamp, so there is no link
 lifetime to expire. What expires is the 15-minute `consent_withdraw_token` cookie between following the
 link and confirming; a lapsed or missing cookie (a different browser, a mail-client viewer) lands on the
 page. Rejected for now: a sealed issue time with a lifetime — it changes the token, every e-mail would
-carry a different token, and a consent must stay withdrawable at any time; the owner may still ask for it.
+carry a different token, and a consent must stay withdrawable at any time.
 
 **D6 — Language: the link's prefix, then the request.** Decision: no new mechanism. The sender builds
 the link under the e-mail language's URL prefix (contract §7), every redirect on the way is built with
@@ -1200,8 +1217,9 @@ middleware's existing order (`?lang=`, the `lang` cookie, `Accept-Language`, the
 (an unusable token cannot be opened, so it would help exactly the cases that need it least) or in a
 query parameter of the landing page (a second, competing language rule).
 
-**D7 — Where the one action leads: the register's *E-mail consents* list** (flagged, spec § *Open*
-WL-1b). Decision: `/account/communication-consents#consents`, focus moved to the list's heading. Rationale:
+**D7 — Where the one action leads: the register's *E-mail consents* list** (owner ruling WL-1b,
+confirmed 2026-12-17; granting again stays in each purpose module's own surface, e.g. the
+review-request toggle of `product_reviews`). Decision: `/account/communication-consents#consents`, focus moved to the list's heading. Rationale:
 an unusable token names no consent, so the page cannot pick a purpose's own toggle; the review-request
 toggle on the reviews account page is gone while `product_reviews` is off (FR-080), while the register's
 list exists always and withdraws any active consent in one click. A signed-in visitor gets a direct
