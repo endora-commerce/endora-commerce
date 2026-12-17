@@ -719,6 +719,12 @@ zapisuje, czy powodem był upływ okresu przechowywania, czy żądanie, liczbę 
 pól. Żaden wpis nie zawiera adresu e-mail, imienia i nazwiska, telefonu, adresu, komentarza ani linku
 gościa.
 
+Każdy wpis zapisuje Command Bus razem z zapisem, którego dotyczy, więc zapis odrzucony albo
+nieudany nie zostawia żadnego wpisu. Wpis administratora wskazuje administratora i zawiera adres IP
+oraz user agenta żądania. Własny zapis klienta — złożenie sprawy, jej wycofanie, wybór metody
+dostawy zwrotu — wskazuje klienta i nie zawiera żadnego z nich. Rozliczenie zapisuje dwa wpisy:
+`return.status_changed` sprawy do statusu `resolved` oraz `return.settled`.
+
 ## Interfejsy między modułami
 
 Moduł odczytuje i zmienia dane innych domen wyłącznie przez udokumentowane porty, nigdy przez
