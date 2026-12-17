@@ -32,6 +32,21 @@ ruling**; it changed how the design carries them (index below).
 | S13 contract tiers | R-20 |
 | S14 verification | `tasks.md` T031, T042, T049, T060, T066, T072 |
 | Owner rulings OQ-9 – OQ-12, OQ-7 restated | R-21 |
+| Re-review NF-1 fence on every write | R-3 *Fencing* and *Recovery*; `data-model.md` § *Fencing* |
+| Re-review NF-2 atomic dirty-set exit, in-flight per holder | R-4 *Drain* |
+| Re-review NF-3 every `cms_page` path gated | R-11 *`cms` off* |
+| Re-review NF-4 one long build blocks no other channel | R-3 *Scheduling* |
+| Re-review nits | pages `404` R-15; off rows on a scope change R-11; D-302 alias R-20; database clock R-3; OQ-7 headline `spec.md` |
+| Re-review NF-1 fence on every write | R-3 *Fencing* and *Recovery*; `data-model.md` § *Fencing* |
+| Re-review NF-2 atomic dirty-set exit, in-flight per holder | R-4 *Drain* |
+| Re-review NF-3 every `cms_page` path gated | R-11 *`cms` off* |
+| Re-review NF-4 one long build blocks no other channel | R-3 *Scheduling* |
+| Re-review nits | pages `404` R-15; off rows on a scope change R-11; D-302 alias R-20; database clock R-3; OQ-7 headline `spec.md` |
+| Re-review NF-1 fence on every write | R-3 *Fencing* and *Recovery*; `data-model.md` § *Fencing* |
+| Re-review NF-2 atomic dirty-set exit, in-flight per holder | R-4 *Drain* |
+| Re-review NF-3 every `cms_page` path gated | R-11 *`cms` off* |
+| Re-review NF-4 one long build blocks no other channel | R-3 *Scheduling* |
+| Re-review nits | pages `404` R-15; off rows on a scope change R-11; D-302 alias R-20; database clock R-3; OQ-7 headline `spec.md` |
 | N1 – N14 | N1 R-6; N2 R-2, R-6; N3 spec SC-007; N4 R-6 step 5; N5 R-7; N6 R-4; N7 R-3; N8 R-3, plan XI; N9 R-6 / §2a / R-18 numbering; N10 `contracts/admin-api.md` §2; N11 spec; N12 T057a; N13 T002; N14 R-15 |
 
 ## What exists (read before deciding)
@@ -137,13 +152,36 @@ address).
   rejecting (search's `createThrottledWake`). Neither job carries data, so a dropped or lost job loses
   a tick, never a request. **Every job is added with `removeOnComplete: true`, `removeOnFail: true`,
   `attempts: 3` and `backoff: { type: 'exponential', delay: 2_000 }`**, and the queue's
-  `defaultJobOptions` say the same, so a fixed id is free again the moment its job ends. Worker
-  `concurrency: 1` per process, attached through `ctx.worker`.
+  `defaultJobOptions` say the same, so a fixed id is free again the moment its job ends. Attached
+  through `ctx.worker`.
+- **Scheduling: one long build blocks no other channel** (re-review NF-4). The tick and the wake do no
+  channel work themselves: they read what is due (R-4 below, *Scope*) and add one **channel job** per
+  channel with work — job id `seo.sitemap.channel.<channelId>`, the same `removeOnComplete` /
+  `removeOnFail` / attempts / backoff options, no data beyond the channel id. The worker runs with
+  `concurrency: 4` (`SITEMAP_WORKER_CONCURRENCY`), so a ten-minute new generation of channel A
+  occupies one slot while B's dirty renders run in another. **At most one full pass (new generation
+  or in-place refresh) runs per process at a time**, enforced by an in-process semaphore: a channel
+  job that finds the semaphore taken does only its dirty render and leaves its request in place for a
+  later tick — so memory stays at one build (SC-002) plus at most three part renders (≈ 6 MB each),
+  and several worker processes still build several channels in parallel. A channel job added while
+  the same channel's job is active is ignored by BullMQ, which loses nothing: the work is in the
+  stores, and the next tick (≤ 10 s) adds the job again once the active one has ended and been
+  removed. Within one channel, a running build still delays that channel's own dirty renders — they
+  apply to the generation being built anyway.
 - **Requests are durable rows, not jobs.** A *new generation* and an *in-place refresh* are requested
   by setting `sitemap_channel_state.generation_requested_at` / `refresh_requested_at` (data-model).
   Setting an already-set request changes nothing, so a second admin "rebuild" while one waits queues
   nothing more (US5-2). A pass clears a request only `WHERE …_requested_at <= <pass start>`, so a
-  request that arrives while the pass runs survives it and the next pass honours it (FR-047).
+  request that arrives while the pass runs survives it and the next pass honours it (FR-047). **The
+  pass start is the database clock** (re-review nit): it is the `now()` the token compare-and-set
+  returns, and every request is stamped with the database's `now()` too, so no process clock skew can
+  clear a request made after the pass began. **The
+  pass start is the database clock** (re-review nit): it is the `now()` the token compare-and-set
+  returns, and every request is stamped with the database's `now()` too, so no process clock skew can
+  clear a request made after the pass began. **The
+  pass start is the database clock** (re-review nit): it is the `now()` the token compare-and-set
+  returns, and every request is stamped with the database's `now()` too, so no process clock skew can
+  clear a request made after the pass began.
   **Reconcile is not a job**: a tick finds active channels whose `last_reconciled_at` is older than
   6 h and refreshes them (FR-043).
 - **Entity marks** are Redis sorted sets drained through an **in-flight claim set** (R-4).
@@ -151,19 +189,44 @@ address).
   heartbeat every 15 s, and a holder trusts its lease only for the TTL less one beat (45 s) after the
   last confirmed extend (search's `SEARCH_INDEX_SYNC_LEASE_*` constants and its `EXTEND` / `RELEASE`
   scripts). Every write of a channel's sitemap — new generation, refresh, dirty render — runs under
-  it. **Fencing**: a holder writes a fresh `build_token` to the channel's state row when it starts;
-  the generation flip and every in-place part write are conditional on that token, and each is
-  preceded by `guard.isLeaseLost() === false`, so a holder that lost its lease mid-build cannot flip
-  or overwrite what the next holder wrote (review S5).
+  it.
+- **Fencing — on every write, not only the flip** (review S5; re-review NF-1). The lease says who
+  *should* write; the Postgres token decides who *can*.
+  - **Taking the token is a compare-and-set.** After acquiring the lease, the holder reads
+    `build_token` (call it `prev`) and runs `UPDATE sitemap_channel_state SET build_token = $ours …
+    WHERE sales_channel_id = $c AND build_token IS NOT DISTINCT FROM $prev RETURNING now()`. No row ⇒
+    another holder changed the token in between ⇒ the pass stops and writes nothing.
+  - **Every write is conditional on the token, in the same transaction.** Each write transaction of a
+    holder — a part `INSERT` of a new generation, an in-place part `UPDATE`, a copy-forward, a row
+    `DELETE`, the flip, the failure transition, the failure record, clearing a request,
+    `last_reconciled_at` — begins with `SELECT 1 FROM sitemap_channel_state WHERE sales_channel_id =
+    $c AND build_token = $ours FOR SHARE`; no row ⇒ the transaction rolls back and the holder treats
+    its lease as lost. State-row writes carry `WHERE build_token = $ours` themselves. The row lock is
+    what closes the race: a new holder's compare-and-set **waits** for any in-flight write transaction
+    of the old one and, once it commits, every later write of the old one finds no row. Each is also
+    preceded by `guard.isLeaseLost() === false`, which saves work but is not relied on for safety.
+  - **A holder deletes only its own generation**: the failure transition deletes `sitemap_file` rows
+    `WHERE generation = <the number this holder allocated>` — never "whatever `building_generation`
+    names now" — under the token check; a fenced-out holder deletes nothing, and its rows become
+    orphans for the next holder's recovery.
+  - **A fenced-out holder writes, deletes and marks nothing**, Redis included: it does not complete or
+    put back claims, because its in-flight set is keyed by its own token (R-4) and the next holder has
+    already moved it back.
+  - *The scenario the re-review gave*: A loses its lease; B takes it, compare-and-sets the token
+    (waiting for A's open write, if any) and starts `gB`; A's next part insert and its flip find no row
+    and roll back; A's failure handler's delete is also fenced and would only ever name A's own
+    generation; B's recovery deletes A's orphans; B flips onto complete parts.
 - **A channel whose lease is held elsewhere is skipped**: its requests and marks stay where they are
   and the next tick (≤ 10 s) tries again. That is what a dirty render "does while a build holds the
   lock": it is retried after a delay, and loses nothing (review S5).
-- **Crash recovery, at the start of every holder's work on a channel** (review S5): (1) move the
-  channel's in-flight marks back to pending (search's `requeueInflight`); (2) delete the
-  `sitemap_file` rows of every generation that is neither `served_generation` nor an unexpired
-  `retired_generation` — the orphans of a killed build; (3) a state row left `status = 'building'` is,
-  by construction, one whose holder died (the lease is now ours), so it becomes `failed` with
-  `last_error = 'interrupted'` and the generation is requested again. Generation numbers come from
+- **Recovery, at the start of every holder's work on a channel, after the token compare-and-set**
+  (review S5; re-review NF-1): the previous holder **died or lost its lease** — it may still be
+  running, but the token now fences every write it attempts. (1) Move every other holder's in-flight
+  marks of the channel back to pending (search's `requeueInflight`, over the in-flight sets of R-4);
+  (2) delete the `sitemap_file` rows of every generation that is neither `served_generation` nor an
+  unexpired `retired_generation` — the orphans of a killed or fenced-out build; (3) a state row left
+  `status = 'building'` becomes `failed` with `last_failure_code = 'interrupted'` and the generation
+  is requested again. All three run under this holder's token. Generation numbers come from
   `generation_seq`, incremented when a build starts and never reused, so an orphan can never collide
   with the unique key even before step (2) runs.
 - **Work, under the lease, in this order**: (1) a **new generation** when requested — the first build,
@@ -253,10 +316,18 @@ copy.
   that moves them from pending to `seo:sitemap:inflight:<channelId>:<type>` with their scores —
   **before** reading Postgres; map each id to its part by `first_key`; re-render those parts (`*` ⇒
   every part of the type); on success remove the claimed ids from in-flight; on failure put them back
-  in pending. A crashed holder's in-flight ids go back to pending when the next holder starts (R-3).
-  The type leaves `dirty-types`, and the channel `dirty-channels`, only when pending is found empty
-  after the drain; a mark landing after that check re-adds them (mark order above). Marks made while
-  a pass runs stay pending and drain in the next pass — none is lost.
+  in pending. **The in-flight set is keyed by the holder's token** —
+  `seo:sitemap:inflight:<channelId>:<type>:<token>`, listed in `seo:sitemap:inflight-keys:<channelId>`
+  (re-review nit) — so a stale holder's `ZREM` reaches only its own claims, never the live holder's. A
+  crashed or fenced-out holder's in-flight ids go back to pending when the next holder starts (R-3).
+- **The dirty-set exit is atomic** (re-review NF-2): after the drain one Lua script runs, per type,
+  `if ZCARD pending == 0 then SREM dirty-types <type> end`, and then `if SCARD dirty-types == 0 then
+  SREM dirty-channels <channelId> end` — in one script, so no mark can land between the check and the
+  removal. With the mark order above, a mark is either visible to the script (its `ZADD` came first,
+  so `ZCARD > 0` and nothing is removed) or comes after it (its `SADD` re-adds the type and channel).
+  The first draft's "check, then `SREM`" in two round trips could strand an id in `pending` with no
+  type left to find it until the reconcile. Marks made while a pass runs stay pending and drain in the
+  next pass — none is lost.
 - Re-rendering a part re-lists its key range from the source, applies the central pipeline (R-6),
   renders, and compares the content hash: unchanged ⇒ no write, `content_changed_at` kept (FR-014
   stays honest).
@@ -573,18 +644,38 @@ spoofed value can only turn the answer into a `503`.
   | absent from the composition (`presence` undefined, or `platformAvailable = false`) | — | dropped |
 
   Serving withholds every row whose `contributor_module_id` is not effectively present (the stored
-  column, no registry read), which is FR-071. So a reconcile that runs while `blog` is off keeps the
+  column, no registry read), which is FR-071. **Exception — a scope change** (re-review nit): copied
+  rows carry the origin, languages and prefixes they were rendered with, so a new generation caused by
+  a `scope_signature` change **drops** an off contributor's rows instead of copying them; when the
+  contributor is switched on again, its types are rendered whole (a type with no part is rendered
+  from part 1 — R-3 *In-place refresh*), exactly as after any switch-on. **Exception — a scope change** (re-review nit): copied
+  rows carry the origin, languages and prefixes they were rendered with, so a new generation caused by
+  a `scope_signature` change **drops** an off contributor's rows instead of copying them; when the
+  contributor is switched on again, its types are rendered whole (a type with no part is rendered
+  from part 1 — R-3 *In-place refresh*), exactly as after any switch-on. **Exception — a scope change** (re-review nit): copied
+  rows carry the origin, languages and prefixes they were rendered with, so a new generation caused by
+  a `scope_signature` change **drops** an off contributor's rows instead of copying them; when the
+  contributor is switched on again, its types are rendered whole (a type with no part is rendered
+  from part 1 — R-3 *In-place refresh*), exactly as after any switch-on. So a reconcile that runs while `blog` is off keeps the
   blog files for when it returns, and T047 and the admin's `withheld` rows describe rows that exist.
   A built-in source that failed to register while its module is on fails the build rather than
   publishing a sitemap with no products — the refusal `seo`'s binding edge on `catalog` expresses
   (`seo/src/manifest.ts:21-29`). **Retiring a type on purpose**: the contributor keeps registering a
   source that answers nothing for one release; FR-012 then removes the type's rows, and a later release
   may drop the registration.
-- `cms` off (review S8): `seo`'s **binding** dependency on `cms` is relaxed to a `degrades-without`
-  edge on `cmsPageReadPort` — the meta-tag resolver's only use of `cms`, resolved only after
-  `effectiveState.isPresent('cms')`; while `cms` is off, a meta-tag request for a `cms_page` answers as
-  for an unknown page (the page is not served then either). So `cms` off leaves `seo` on: the sitemap
-  is served, with the `cms` type withheld. The `whenAbsent` text says exactly that.
+- `cms` off (review S8; owner ruling OQ-9): `seo`'s **binding** dependency on `cms` is relaxed to a
+  `degrades-without` edge on `cmsPageReadPort`. **Every `cms_page` path is gated, not only the rule
+  source** (re-review NF-3): in `meta-tag-resolver.service.ts`, `resolve` / `resolveWithSources`,
+  `getOverride`, `upsertOverride` and `deleteOverride` check `effectiveState.isPresent('cms')` first
+  for `entityType: 'cms_page'` and, while `cms` is off, answer exactly as for an unknown CMS page —
+  the same error `loadRuleSource` raises for a page that does not exist — without reading, writing or
+  deleting an override and without resolving the port. Stored `cms_page` overrides are **kept**
+  (Principle XVII: off is non-destructive) and apply again when `cms` returns. The admin screen's
+  entity-type select (`SeoPage.tsx`) offers `cms_page` only while `cms` is present (the admin shell's
+  module-presence projection). So `cms` off leaves `seo` on: the sitemap is served, with the `cms` type
+  withheld. The `whenAbsent` text says exactly that. (That select feeds `cms_page` ids from a
+  `CategorySelect` — a defect already on `master`, unrelated to this feature; raised for its own issue,
+  not fixed here.)
 - `blog` off: withheld when served, kept by builds (above); switched on ⇒ its type is marked `*` and
   only it is re-rendered (FR-071, review S10).
 - `url_redirects` off: the filter step does nothing; `module.activation.changed` requests an in-place
@@ -680,7 +771,19 @@ permission (out of scope; would change what existing roles see).
   → `/seo-sitemaps/:file`; `storefront/app/seo-sitemaps/[file]/route.ts` streams `sitemap-pages.xml`
   from `GET /api/v1/storefront/seo/sitemap/pages?path=…` (passing `SITEMAP_STATIC_ROUTES`; review S3)
   and any other name from the backend file route, forwarding `ETag` / `If-None-Match` and answering
-  `304`.
+  `304`. **When the filter removes every fixed page** (re-review nit), the pages route answers `404`
+  and the index omits `sitemap-pages.xml`: the storefront sends its `SITEMAP_STATIC_ROUTES` as `path`
+  parameters on the manifest call too, and the manifest answers `pagesUrlCount`; `0` ⇒ the file is
+  not named. An index left with no file at all answers `404` (R-6 step 2's reasoning: an empty index
+  is invalid). **When the filter removes every fixed page** (re-review nit), the pages route answers `404`
+  and the index omits `sitemap-pages.xml`: the storefront sends its `SITEMAP_STATIC_ROUTES` as `path`
+  parameters on the manifest call too, and the manifest answers `pagesUrlCount`; `0` ⇒ the file is
+  not named. An index left with no file at all answers `404` (R-6 step 2's reasoning: an empty index
+  is invalid). **When the filter removes every fixed page** (re-review nit), the pages route answers `404`
+  and the index omits `sitemap-pages.xml`: the storefront sends its `SITEMAP_STATIC_ROUTES` as `path`
+  parameters on the manifest call too, and the manifest answers `pagesUrlCount`; `0` ⇒ the file is
+  not named. An index left with no file at all answers `404` (R-6 step 2's reasoning: an empty index
+  is invalid).
 - `storefront/middleware.ts` treats the file names as files (no language parsing, no redirect step);
   spec 213's `PROTECTED_PATHS` gains the pattern; `RESERVED_TOP_LEVEL_SEGMENTS` gains `sitemap.xml`
   and `seo-sitemaps` (both now directories under `app/`); `robots-directive.ts`' matcher excludes the
@@ -785,8 +888,12 @@ fragments per PR translated in PR-6 (first draft — review S11: the convention 
   (direction `write`), so each may gain **only optional members**; `SitemapSourceChannel` is read by
   contributors (direction `read`) and may gain members.
 - `sitemapManifestSchema.state` and `.reason`, and the admin `state` and `advertised` enums, are closed
-  sets a consumer reads, so each ships with the D-302 marker on its exported alias **in this release**
-  (a marker and a new member cannot ship together):
+  sets a consumer reads, so each ships with the D-302 marker **in this release** (a marker and a new
+  member cannot ship together). **The marker goes on the exported `type … = z.infer<typeof …>` alias**,
+  which is what D-302 reads — each marked enum is its own exported schema constant with its own
+  exported alias; a comment on the `z.enum` constant does not count (re-review nit). The same holds for
+  `hostCheck`, `failureCode` and the admin `hostCheck.state` added by owner rulings OQ-11 / OQ-12.
+  Marker text:
   `@extensible unknown values: treat as "no sitemap advertised" and show the value as text.` (admin:
   `… show the value as text.`). That is what lets `reason` gain, say, a #2689 value later.
 - `createSitemapChangeRelay`, `renderSitemapIndex`, `SITEMAP_TYPE_RE`, `SITEMAP_FILE_NAME_RE`:
@@ -812,14 +919,17 @@ detects it **on the manifest request the storefront already makes**.
   resolved origin. Equal ⇒ `hostCheck: 'ok'`; different ⇒ `hostCheck: 'mismatch'`, and the storefront
   answers `503`; header absent (a custom storefront that does not send it, an older storefront) ⇒
   `hostCheck: 'unchecked'`, and nothing is recorded.
-- On a mismatch `seo` records, on the channel's `sitemap_channel_state` row, `host_mismatch_seen` (the
-  host, validated as a hostname and truncated to 253 characters — anything else is recorded as
-  `invalid`), `host_mismatch_at`; on a match, `host_match_at`. Writes are throttled to one per channel
+- On a mismatch `seo` records, in **its own table** `sitemap_channel_host_check` (one row per
+  channel), `mismatch_host` (the host, validated as a hostname and truncated to 253 characters —
+  anything else is recorded as `invalid`) and `mismatch_at`; on a match, `match_at`. **It is not build
+  state** (re-review NF-1 check): it is written by the serve path, not by a lease holder, touches no
+  build column and so takes no token; keeping it off `sitemap_channel_state` also keeps crawler
+  traffic from contending for the row lock that fences the builds. Writes are throttled to one per channel
   per state per 60 s per process, so a crawler storm costs one `UPDATE` a minute. It logs the named
   event `seo.sitemap.host_mismatch` at **warn** with the channel code, the configured host and the host
   seen, throttled the same way.
-- The admin shows "Host header does not match" while `host_mismatch_at` is within the last 24 hours and
-  later than `host_match_at`, or while both are within 24 hours (some requests match, some do not —
+- The admin shows "Host header does not match" while `mismatch_at` is within the last 24 hours and
+  later than `match_at`, or while both are within 24 hours (some requests match, some do not —
   the state is shown with both times). It clears by itself 24 hours after the last mismatch.
 - **Trust**: the header is set by the storefront server on a server-to-server call; a client that can
   make the storefront see a forged `Host` can at most make the admin show a mismatch with that
@@ -848,7 +958,9 @@ build, a refresh or a manifest request meets it.
 
 **Decision — a failed rebuild is visible (OQ-12, FR-066)**: `sitemap_channel_state` records
 `last_failure_code` (`source_missing` | `interrupted` | `render_error` | `error`) and, for
-`source_missing`, `last_failure_type` and `last_failure_module`. The admin row shows the code, the type
+`source_missing`, `last_failure_type` and `last_failure_module` — **written in the failure transition,
+under the holder's token** (R-3 *Fencing*): a fenced-out holder records no failure, and `interrupted`
+is written by the next holder under its own token during recovery. The admin row shows the code, the type
 and module for `source_missing`, and the age of the served sitemap (`servedGeneratedAt`, and its age in
 seconds computed by the backend so the card needs no clock rules). `seo` logs `seo.sitemap.build_failed`
 at **error** with the same fields; `interrupted` is logged at error by the holder that recovers it. A

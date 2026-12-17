@@ -2,7 +2,7 @@
 
 All tables are owned by `seo` and created by **one** `seo` migration scaffolded with
 `pnpm --filter backend run migration:new` (timestamped; no number is assigned here —
-`specs/conventions/module-migrations.md`). Both entities are `@GlobalEntity()`: a sitemap is public,
+`specs/conventions/module-migrations.md`). All three entities are `@GlobalEntity()`: a sitemap is public,
 per-channel data with no organisation scope (Principle XI's guard classifies them global, as
 `SitemapCache` is today). The migration depends only on `seo`'s own earlier migrations and on the
 platform's `sales_channels` table (foreign key), which is migrated before any module.
@@ -14,7 +14,7 @@ generation sequence and retired generation (B1, S5, S7 — `research.md` R-3), t
 ## Dropped
 
 `sitemap_cache` (`seo/src/backend/entities/sitemap-cache.entity.ts`) — derived data, replaced by the
-two tables below; dropped in the same migration. `down` recreates it empty.
+tables below; dropped in the same migration. `down` recreates it empty.
 
 ## `sitemap_channel_state`
 
@@ -28,7 +28,7 @@ One row per sales channel that has ever been asked for a sitemap.
 | `retired_until` | timestamptz NULL | flip time + 300 s (the index's `max-age`); its rows are deleted by the first holder after it |
 | `building_generation` | integer NULL | set while a new generation is written; cleared on flip or failure |
 | `generation_seq` | integer NOT NULL default 0 | the last generation number allocated; incremented when a build starts, **never reused**, so a killed build's orphans cannot collide with a later build (review S5) |
-| `build_token` | uuid NULL | fencing token of the lease holder writing now; the flip and every in-place part write are conditional on it (R-3) |
+| `build_token` | uuid NULL | fencing token of the lease holder writing now; taken by compare-and-set; **every** holder write is conditional on it (§ *Fencing*, R-3) |
 | `status` | varchar(16) NOT NULL default `'idle'` | `idle` \| `queued` \| `building` \| `failed` — `CHECK` constraint |
 | `generation_requested_at` | timestamptz NULL | a durable request for a new generation (first build, origin / language / prefix change, repack, admin rebuild, FR-044); cleared by a pass only `WHERE generation_requested_at <= <pass start>` (review B1) |
 | `refresh_requested_at` | timestamptz NULL | a durable request for an in-place refresh (filter-only change, `seo` switched on); same clearing rule |
@@ -41,25 +41,76 @@ One row per sales channel that has ever been asked for a sitemap.
 | `last_failure_code` | varchar(24) NULL | `source_missing` \| `interrupted` \| `render_error` \| `error`; cleared by the next successful build or refresh (owner ruling OQ-12, R-21) |
 | `last_failure_type` | varchar(24) NULL | with `source_missing`: the content type that has no source |
 | `last_failure_module` | varchar(64) NULL | with `source_missing`: the contributing module |
-| `host_mismatch_seen` | varchar(253) NULL | the last host a storefront sitemap request was served on that differed from the configured origin's host, validated (else `invalid`) (owner ruling OQ-11, R-21) |
-| `host_mismatch_at` | timestamptz NULL | when it was last seen; written at most once a minute per process |
-| `host_match_at` | timestamptz NULL | when a request on the configured host was last seen; same throttle |
 | `scope_signature` | char(64) NULL | SHA-256 of origin + channel languages + prefixes the served generation was built with; a different value requests a new generation (R-4) |
 | `updated_at` | timestamptz NOT NULL | |
 
-**State transitions**:
-- request: `idle|failed → queued` (a `…_requested_at` set; setting it again changes nothing);
-- `queued → building`: a holder acquired the channel's Redis lease, wrote a fresh `build_token`,
-  allocated `building_generation := ++generation_seq` (a refresh allocates none);
+**State transitions** (every holder write fenced — § *Fencing*):
+- request: `idle|failed → queued` (a `…_requested_at` set to the database's `now()`; setting it again
+  changes nothing) — written by serve, admin and triggers, not by a holder, so unfenced;
+- `queued → building`: a holder acquired the channel's Redis lease, took the token by compare-and-set
+  (the returned `now()` is the pass start), allocated `building_generation := ++generation_seq` (a
+  refresh allocates none);
 - `building → idle`: flip (`retired_generation := served_generation`, `retired_until := now() + 300 s`,
   `served_generation := building_generation`, `last_built_at := last_reconciled_at := now()`), in one
   statement `WHERE build_token = <ours>`;
-- `building → failed`: `building_generation` rows deleted, `served_generation` untouched, `last_error`;
-- **recovery**: a holder that finds `status = building` holds the lease, so the previous holder died —
-  `failed` with `last_error = 'interrupted'` and `generation_requested_at := now()`; rows of any
-  generation other than served and unexpired retired are deleted (R-3, review S5).
+- `building → failed`: `WHERE build_token = <ours>`; the rows of **the generation this holder
+  allocated** deleted (never of whatever `building_generation` names), `served_generation` untouched,
+  `last_error` and the failure record written;
+- **recovery**: a holder that finds `status = building` after its compare-and-set knows the previous
+  holder **died or lost its lease** (it may still run, fenced) — `failed` with `last_failure_code =
+  'interrupted'` and `generation_requested_at := now()`; rows of any generation other than served and
+  unexpired retired are deleted (R-3, review S5, re-review NF-1).
+
+## Fencing (re-review NF-1)
+
+| Write | Fence |
+| --- | --- |
+| take the token | `UPDATE … SET build_token = $ours WHERE sales_channel_id = $c AND build_token IS NOT DISTINCT FROM $prev RETURNING now()`; no row ⇒ stop |
+| any state-row write of a holder (flip, failure, failure record, clear request, `last_reconciled_at`, `generation_seq`) | `… WHERE sales_channel_id = $c AND build_token = $ours`; no row ⇒ lease lost |
+| part `INSERT` / copy-forward / in-place `UPDATE` / `DELETE` | in a transaction that first runs `SELECT 1 FROM sitemap_channel_state WHERE sales_channel_id = $c AND build_token = $ours FOR SHARE`; no row ⇒ rollback, lease lost |
+| failure delete | `DELETE FROM sitemap_file WHERE sales_channel_id = $c AND generation = <own allocated number>`, fenced as above |
+
+The `FOR SHARE` lock makes a new holder's compare-and-set wait for an in-flight write of the old one;
+after it commits, the old holder's next write finds no row. Requests (unfenced) and the host check
+(another table) never take part.
 
 A dirty render and an in-place refresh do not change `status`.
+
+## `sitemap_channel_host_check` (owner ruling OQ-11, R-21)
+
+One row per channel whose sitemap was requested with `x-sitemap-request-host`. Written by the serve
+path, never by a build, so not fenced and never locked against one (re-review NF-1).
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `sales_channel_id` | uuid PK, FK → `sitemap_channel_state(sales_channel_id)` ON DELETE CASCADE | |
+| `mismatch_host` | varchar(253) NULL | the last host seen that differed from the configured origin's host, validated as a hostname (else `invalid`) |
+| `mismatch_at` | timestamptz NULL | when it was last seen; written at most once a minute per channel per process |
+| `match_at` | timestamptz NULL | when a request on the configured host was last seen; same throttle |
+
+## `sitemap_channel_host_check` (owner ruling OQ-11, R-21)
+
+One row per channel whose sitemap was requested with `x-sitemap-request-host`. Written by the serve
+path, never by a build, so not fenced and never locked against one (re-review NF-1).
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `sales_channel_id` | uuid PK, FK → `sitemap_channel_state(sales_channel_id)` ON DELETE CASCADE | |
+| `mismatch_host` | varchar(253) NULL | the last host seen that differed from the configured origin's host, validated as a hostname (else `invalid`) |
+| `mismatch_at` | timestamptz NULL | when it was last seen; written at most once a minute per channel per process |
+| `match_at` | timestamptz NULL | when a request on the configured host was last seen; same throttle |
+
+## `sitemap_channel_host_check` (owner ruling OQ-11, R-21)
+
+One row per channel whose sitemap was requested with `x-sitemap-request-host`. Written by the serve
+path, never by a build, so not fenced and never locked against one (re-review NF-1).
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `sales_channel_id` | uuid PK, FK → `sitemap_channel_state(sales_channel_id)` ON DELETE CASCADE | |
+| `mismatch_host` | varchar(253) NULL | the last host seen that differed from the configured origin's host, validated as a hostname (else `invalid`) |
+| `mismatch_at` | timestamptz NULL | when it was last seen; written at most once a minute per channel per process |
+| `match_at` | timestamptz NULL | when a request on the configured host was last seen; same throttle |
 
 ## `sitemap_file`
 
@@ -111,11 +162,12 @@ Retention: the served generation always; the retired generation until `retired_u
 | Key | Type | Content |
 | --- | --- | --- |
 | `seo:sitemap:pending:<channelId>:<type>` | sorted set | entity ids (or `*` for the whole type), score = first-mark time (`ZADD LT`) |
-| `seo:sitemap:inflight:<channelId>:<type>` | sorted set | ids claimed by the current holder **before** it reads; removed on success, moved back to pending on failure or by the next holder (R-4) |
+| `seo:sitemap:inflight:<channelId>:<type>:<token>` | sorted set | ids claimed by the holder with that token **before** it reads; removed on success, moved back to pending on failure or by the next holder (R-4); keyed by token so a stale holder touches only its own claims |
+| `seo:sitemap:inflight-keys:<channelId>` | set | the in-flight keys of the channel, for recovery |
 | `seo:sitemap:dirty-types:<channelId>` | set | types with pending marks on the channel |
-| `seo:sitemap:dirty-channels` | set | channels with pending marks |
+| `seo:sitemap:dirty-channels` | set | channels with pending marks; a type and a channel leave their sets only through the atomic exit script (R-4, re-review NF-2) |
 | `seo:sitemap:lease:<channelId>` | string, `PX 60000` | the holder's token; heartbeat 15 s, trusted 45 s after the last confirmed extend |
-| BullMQ queue `seo.sitemap` | queue | scheduler `seo.sitemap.tick` (every 10 s) and the wake job `seo.sitemap.wake`; both `removeOnComplete: true`, `removeOnFail: true`, `attempts: 3`, exponential backoff from 2 s; neither carries data |
+| BullMQ queue `seo.sitemap` | queue | scheduler `seo.sitemap.tick` (every 10 s), the wake job `seo.sitemap.wake`, and one channel job `seo.sitemap.channel.<channelId>` per channel with work (worker `concurrency: 4`, one full pass per process — R-3, re-review NF-4); all `removeOnComplete: true`, `removeOnFail: true`, `attempts: 3`, exponential backoff from 2 s; neither carries data |
 
 No-queue mode keeps none of these: an in-process set of stale channels and a per-channel single-flight
 (R-3).

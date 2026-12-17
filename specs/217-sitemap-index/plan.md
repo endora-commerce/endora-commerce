@@ -154,7 +154,7 @@ Owners contribute sources (Principle I).
 | --- | --- |
 | R-1 | Backend `seo` is the single generator; storefront proxies its files and passes the list of its fixed pages, which `seo` filters and renders; `app/sitemap.ts` deleted. |
 | R-2 | Index at `/sitemap.xml`, files at the host root `/sitemap-<type>-<n>.xml`, 10 000 URLs target, 50 000 / 50 MB enforced, `loc` ≤ 2 048 chars, no per-language split, no changefreq/priority. |
-| R-3 | Tick + throttled wake (`search` shape), durable request columns, per-channel Redis lease + Postgres fencing token, crash recovery at every holder start, in-place refresh vs new generation, retired generation for 300 s, rate-limited FR-044, no-queue TTL, scope only with work. |
+| R-3 | Tick + throttled wake (`search` shape) fanning out per-channel jobs at `concurrency: 4` with one full pass per process (NF-4), durable request columns stamped by the database clock, per-channel Redis lease + Postgres token taken by compare-and-set and checked on **every** holder write (NF-1), crash recovery at every holder start, in-place refresh vs new generation, retired generation for 300 s, rate-limited FR-044, no-queue TTL, scope only with work. |
 | R-4 | Id-keyset parts; marks in pending sorted sets claimed into in-flight before reading; hash-gated re-render; no product field filter; bulk import and home-page setting notify; trigger table names every event; stated bounds. |
 | R-5 | Declared registry `seoSitemapSourceRegistry`; `catalog` (products, categories), `cms`, `blog` contribute; spec 218 adds `landing` with no edit here; `seo` → `cms` becomes `degrades-without`. |
 | R-6 | Pipeline steps 1 – 6 (the only numbering): source → channel gate (inactive / closed / `noindex` or unreadable / fallback origin ⇒ `404`) → 213 public-redirect filter → #2689 hook → dedup (cross-type per pass) → render (2 048-char rule). |
@@ -172,7 +172,7 @@ Owners contribute sources (Principle I).
 | R-18 | 213 T060/T062 (storefront filter in `app/sitemap.ts`) are carried by the central filter if landed, dropped if not; 213's files not edited here. |
 | R-19 | Integration branch `integration/217-sitemap-index`; PR order; EN + PL docs in every PR; adoption list for scaffolded storefronts. |
 | R-20 | Contract tiers: contributor-supplied types gain only optional members; read enums `@extensible`; `check:port-shape`, `check:release-intent`. |
-| R-21 | Owner rulings OQ-9 – OQ-12: the backend detects a host mismatch on the manifest request (`x-sitemap-request-host`), records it on the channel's state and logs it; unconfigured origin and failed rebuilds are shown per channel with their fix and the served age, and logged as named events; designer review of the card's states. |
+| R-21 | Owner rulings OQ-9 – OQ-12 (host-check record in its own table, not fenced build state; the failure record written under the token): the backend detects a host mismatch on the manifest request (`x-sitemap-request-host`), records it on the channel's state and logs it; unconfigured origin and failed rebuilds are shown per channel with their fix and the served age, and logged as named events; designer review of the card's states. |
 
 ## Consistency with sibling features
 
@@ -232,12 +232,15 @@ No constitution violation; **no new runtime dependency** (the default answer hol
 - #2689 per-page `noindex` implements the indexability step.
 - #2680 category visibility alignment — no sitemap change needed either way.
 - `llms.txt` page lists through the same source registry (spec 213 R-11 noted the same filter gap).
+- The SEO screen's entity-type select feeds `cms_page` ids from a `CategorySelect` — a defect already on
+  `master` (re-review NF-3), for its own issue.
 
 ## Handoff summary (for `endora-commerce-dev`)
 
 Start with T000 (integration branch), then PR-1 in task order. The three things most likely to be got
-wrong, each held by a named test: (1) never add a BullMQ job with a fixed id that outlives its run, and
-never take a mark out of Redis before its part is written (T021, T032, T034); (2) a build classifies
+wrong, each held by a named test: (1) never add a BullMQ job with a fixed id that outlives its run, never take a mark out of Redis
+before its part is written, and put the token check on **every** holder write, not only the flip
+(T017b, T021, T032, T034); (2) a build classifies
 each type by its contributor's presence — copy forward, drop, or fail — never "absent from the
 registry ⇒ delete" (T017, T047); (3) "no sitemap advertised" is `404` at both addresses, never an empty
 index (T023, T052). Docs edits ship EN + PL in the same PR.

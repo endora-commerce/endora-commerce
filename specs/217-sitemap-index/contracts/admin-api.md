@@ -11,6 +11,9 @@ exist (B2, N10), `origin_unconfigured` (S2), D-302 markers (S13).
 `storefrontUrlSource`, `generatedAt` (= `last_built_at`), `urlCount` (total), `byteSize` (total), and
 gains:
 
+Every `@extensible` comment below belongs, in the code, on the exported `type … = z.infer<…>` alias of
+that enum's own exported schema — which is where D-302 reads it (re-review nit; `research.md` R-20).
+
 ```ts
 /** @extensible unknown values: show the value as text, with no state badge colour. */
 state: sitemapAdminStateSchema,          // z.enum(['not_built', 'queued', 'building', 'built', 'failed'])

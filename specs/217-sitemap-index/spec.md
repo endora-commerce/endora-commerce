@@ -161,6 +161,8 @@ and a product file during the rebuild.
    sitemap is still served, the admin row shows the rebuild as interrupted, and a rebuild runs again
    without an operator's action.
 10. **Given** a reconciliation over data that has not changed, **Then** no file is rewritten.
+11. **Given** one channel's full rebuild is running for ten minutes, **When** a product on another
+    channel changes, **Then** that channel's sitemap reflects it within 2 minutes.
 
 ---
 
@@ -290,7 +292,8 @@ answering "not found" loses the merchant's Search Console history.
 5. **Given** a module that contributes a content type is switched off and on again, **Then** nothing
    was deleted that the rebuild cannot restore, and switching it on re-renders only its own type.
 6. **Given** the CMS module is switched off, **Then** the sitemap is still served, without the
-   content-page file, and the SEO module stays on.
+   content-page file, and the SEO module stays on; the SEO screen offers no CMS page, and a CMS page's
+   SEO metadata can be neither read, saved nor deleted until CMS is back, when it applies again.
 7. **Given** a module that contributes a content type is on but its content type failed to register,
    **When** a rebuild runs, **Then** the rebuild fails, the last complete sitemap stays served, and the
    admin row names the missing type — no type's addresses silently disappear.
@@ -446,7 +449,9 @@ answering "not found" loses the merchant's Search Console history.
 - **FR-047**: No request for a rebuild — from the operator, a channel change, the reconciliation or a
   crawler — MAY be lost: a request that arrives while a rebuild runs is honoured by a rebuild after it.
   An interrupted rebuild MUST leave the last complete sitemap served and MUST be retried without an
-  operator's action.
+  operator's action. A rebuild that has lost its turn — superseded by another while still running —
+  MUST NOT change, delete or record anything.
+- **FR-067**: A rebuild of one channel MUST NOT delay another channel's entity changes past FR-041.
 - **FR-048**: A rebuild MUST NOT remove the files of a content type whose module is installed but
   switched off (they are kept, not served), MUST remove those of a module no longer in the
   deployment, and MUST fail — keeping the last complete sitemap served and naming the type — when a
@@ -522,7 +527,9 @@ answering "not found" loses the merchant's Search Console history.
   in English and Polish, MUST say the same: switching it off withdraws the sitemap and removes
   discoverability *(ruling OQ-3)*.
 - **FR-075**: With the CMS module off, the SEO module MUST stay on and the sitemap MUST still be
-  served, without the content-page type (FR-071); only CMS pages' metadata is unavailable.
+  served, without the content-page type (FR-071); only CMS pages' metadata is unavailable — reading,
+  saving and deleting a CMS page's SEO metadata answer as for an unknown page, the screen does not
+  offer CMS pages, and stored metadata is kept for the module's return.
 
 **Extensibility**
 
@@ -711,5 +718,9 @@ No ruling was reopened. Within the rulings, the review changed:
 - **`cms` off keeps the sitemap** (S8): FR-075, US7-6.
 - **Contributor on/off** (S10): FR-071.
 - **Adoption by scaffolded storefronts** (S12) and the address precondition (S2): FR-054.
+- **Re-review** (same date): a superseded rebuild changes nothing (NF-1, FR-047); no change is
+  stranded between passes (NF-2); every CMS-page metadata path follows CMS off (NF-3, FR-075, US7-6);
+  one channel's rebuild does not hold back another's freshness (NF-4, FR-067, US3-11); a pages file
+  left empty by the filter is not named (FR-012).
 - **Smaller items**: unreadable robots (N1, FR-025), over-long addresses (N2, FR-017), SC-007 qualified
   (N3), cross-type duplicates (N4, edge cases), US7 scenario order and FR-033 placement (N11).

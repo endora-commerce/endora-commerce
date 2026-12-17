@@ -5,6 +5,18 @@ request scope (`x-sales-channel`, host map, system default) and use `config: { s
 'open' }` like the crawler-files route (a closed channel is answered — as advertising no sitemap).
 Each is added to `backend/test/contract/http/unauthenticated-routes.ledger.ts`.
 
+**D-302 markers** (re-review nit; `research.md` R-20): every `@extensible` enum below is its own
+exported schema constant **with an exported `type X = z.infer<typeof xSchema>` alias, and the marker
+is on that alias** — the comments shown on the constants here say what the alias carries.
+
+**D-302 markers** (re-review nit; `research.md` R-20): every `@extensible` enum below is its own
+exported schema constant **with an exported `type X = z.infer<typeof xSchema>` alias, and the marker
+is on that alias** — the comments shown on the constants here say what the alias carries.
+
+**D-302 markers** (re-review nit; `research.md` R-20): every `@extensible` enum below is its own
+exported schema constant **with an exported `type X = z.infer<typeof xSchema>` alias, and the marker
+is on that alias** — the comments shown on the constants here say what the alias carries.
+
 Revised after the architecture review of PR #2696 (2026-12-17): `none` answers `404` (S1), the
 `origin_unconfigured` reason and the storefront's origin check (S2), the pages route (S3), cache
 lifetimes (S7), the D-302 markers (S13), compression (N14).
@@ -33,7 +45,9 @@ export const sitemapManifestSchema = z.object({
    * (owner ruling OQ-11, `research.md` R-21): `mismatch` ⇒ the storefront answers 503.
    * @extensible unknown values: treat as "mismatch".
    */
-  hostCheck: z.enum(['ok', 'mismatch', 'unchecked']),
+  hostCheck: sitemapHostCheckSchema,   // z.enum(['ok', 'mismatch', 'unchecked']); alias SitemapHostCheck carries the marker
+  /** Rendered URL count of `sitemap-pages.xml` for the `path`s sent; `0` ⇒ the index omits the file. */
+  pagesUrlCount: z.number().int().min(0),
   /** Absolute origin the URLs are stamped with, no trailing slash. */
   origin: z.string().url(),
   /** `<origin>/sitemap.xml`. */
@@ -54,7 +68,9 @@ Files are those of the served generation whose stored contributor is effectively
 (FR-071), ordered by type code alphabetically, then part — no list of types decides the order
 (FR-081). `files` is empty unless `state` is `ready`. A `pending` answer has also requested a build —
 rate-limited (at most one request write per channel per 30 s per process) and idempotent (`research.md`
-R-3, FR-044). `seo` off ⇒ `503 MODULE_DISABLED` (gate). `Cache-Control: no-store` (the storefront
+R-3, FR-044). The storefront sends its `SITEMAP_STATIC_ROUTES` as `path` query
+parameters (the §2a rules) and `x-sitemap-request-host` (R-21); `pagesUrlCount` is what §2a would
+render for them. `seo` off ⇒ `503 MODULE_DISABLED` (gate). `Cache-Control: no-store` (the storefront
 caches what it renders from it).
 
 ## 2. Backend — `GET /api/v1/storefront/seo/sitemap/files/:name` (new)
@@ -75,7 +91,8 @@ The storefront's fixed pages, filtered and rendered by the central pipeline like
 list of storefront routes (`research.md` R-1). Each `path` must match `^/[a-z0-9][a-z0-9/-]{0,254}$` or
 be `/`; at most 32; otherwise `400`. Answers a `<urlset>`: each path once per channel language under
 its prefix, `x-default` at the unprefixed path (as `pageAlternates`), no `lastmod`, after steps 2 – 6
-(a public 213 rule over `/kontakt` omits it). `none` ⇒ `404`; `seo` off ⇒ `503 MODULE_DISABLED`.
+(a public 213 rule over `/kontakt` omits it). **Every path filtered out ⇒ `404`** (re-review nit).
+`none` ⇒ `404`; `seo` off ⇒ `503 MODULE_DISABLED`.
 `Cache-Control: public, no-cache`, `ETag` = SHA-256 of the body, `304` on `If-None-Match`. Rendered per
 request (four paths × the channel's languages; one `redirectSources` call), never stored.
 
