@@ -16,6 +16,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { assertCallerSource, type CallerOptions } from '../commands/caller-options.js';
+import { assertExpectedVersionShape } from '../commands/expected-version.js';
 import { toCatalogCategoryRecord } from './catalog-category-read.service.js';
 import type { CategoryAdminService } from './category-admin.service.js';
 
@@ -31,7 +32,9 @@ import type { CategoryAdminService } from './category-admin.service.js';
  * `CategoryAdminService`, which adds the caller's `source` and `extensions`
  * (`withCallerOptions`) and performs what the route does beside the write —
  * the default-channel bind after a create. `expectedVersion` is ignored: a
- * category has no version (research R-5).
+ * category has no version (research R-5). Its shape is still checked as the
+ * Product port checks it, so a negative or non-integer value is refused
+ * `422 VALIDATION_FAILED` on both (issue #1999).
  *
  * The service arrives as a getter so it is resolved from the container per
  * call — the module's own gated port, which a singleton may not hold.
@@ -42,8 +45,29 @@ const moveInputSchema = z
   .object({ parentId: uuidSchema.nullable(), position: z.number().int().optional() })
   .strict();
 
-/** `setInventoryThresholds`' patch, with the bounds of `inventory`'s `PATCH …/thresholds`. */
-const thresholdPatchSchema = thresholdTripleSchema.partial().strict();
+/** An integer written as a string, as Postgres casts one into an `integer` column. */
+const INTEGER_STRING = /^\s*[+-]?\d+\s*$/;
+
+/**
+ * One threshold: an integer, `null`, or an integer written as a string
+ * (`"5"`), which the threshold write took before the port, the column casting
+ * it (issue #1999, research R-20.4). A non-integer is refused.
+ */
+const thresholdValueSchema = z.preprocess(
+  (value) => (typeof value === 'string' && INTEGER_STRING.test(value) ? Number(value) : value),
+  thresholdTripleSchema.shape.high,
+);
+
+/**
+ * `setInventoryThresholds`' patch. Not strict: a key other than the three is
+ * ignored, as the threshold write before the port ignored it, so callers that
+ * moved onto this port get the answers they had (research R-16.5, R-20.4).
+ */
+const thresholdPatchSchema = z.object({
+  high: thresholdValueSchema.optional(),
+  medium: thresholdValueSchema.optional(),
+  low: thresholdValueSchema.optional(),
+});
 
 /**
  * Parses a port input with the admin route's schema; a refusal is the
@@ -66,11 +90,23 @@ function definedOnly<T extends object>(value: T): T {
 }
 
 /**
- * The caller's options as the Commands take them. `source` is refused here,
- * first, so nothing is read or written for a malformed one (issue #1922).
+ * {@link definedOnly}, and inside the custom-field patch too: a value given as
+ * `undefined` is an absent key, so the field is left alone rather than
+ * cleared (issue #1999). `null` still clears.
+ */
+function definedPatch(patch: UpdateCategoryInput): UpdateCategoryInput {
+  const defined = definedOnly(patch);
+  return defined.customFieldValues ? { ...defined, customFieldValues: definedOnly(defined.customFieldValues) } : defined;
+}
+
+/**
+ * The caller's options as the Commands take them. A malformed `source` or
+ * `expectedVersion` is refused here, first, so nothing is read or written for
+ * it (issues #1922, #1999).
  */
 function callerOf(options: AggregateCommandOptions): CallerOptions {
   assertCallerSource(options);
+  assertExpectedVersionShape(options);
   return { source: options.source, extensions: options.extensions };
 }
 
@@ -89,7 +125,7 @@ export class CatalogCategoryCommandService implements CatalogCategoryCommandPort
     options: AggregateCommandOptions = {},
   ): Promise<CatalogCategoryRecord> {
     const caller = callerOf(options);
-    const patch = definedOnly(parseOrRefuse(updateCategoryRequestSchema, input ?? {})) as UpdateCategoryInput;
+    const patch = definedPatch(parseOrRefuse(updateCategoryRequestSchema, input ?? {}) as UpdateCategoryInput);
     return toCatalogCategoryRecord(await this.getService().update(id, patch, caller));
   }
 
