@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addressClassKey, type AddressClass } from '@endora-commerce/contracts';
-import { checkRuleGraph, type GraphChannel, type GraphRule } from './graph-check.js';
+import { checkRuleGraph, memoryGraphStore, type GraphChannel, type GraphRule, type GraphRuleStore } from './graph-check.js';
 
 /**
  * `specs/213-url-redirects/` T017 — the one graph check of research R-12, over the contracts
@@ -36,13 +36,21 @@ function rule(id: string, source: string, target: string | null, overrides: Part
     targetEntityType: null,
     targetEntityId: null,
     enabled: true,
+    version: 1,
     createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, seq)),
     ...overrides,
   };
 }
 
-const run = (rules: GraphRule[], changed: string[], classify?: Parameters<typeof checkRuleGraph>[0]['classify']) =>
-  checkRuleGraph({ rules, changedIds: new Set(changed), channels: CHANNELS, allowedHosts: ALLOWED, ...(classify ? { classify } : {}) });
+/** The stored rules are `rules`; the ones named in `changed` are the drafts being saved. */
+const run = (rules: GraphRule[], changed: string[], classify?: Parameters<typeof checkRuleGraph>[0]['classify'], store?: GraphRuleStore) =>
+  checkRuleGraph({
+    changed: rules.filter((r) => changed.includes(r.id)),
+    store: store ?? memoryGraphStore(rules),
+    channels: CHANNELS,
+    allowedHosts: ALLOWED,
+    ...(classify ? { classify } : {}),
+  });
 
 describe('checkRuleGraph (213 T017, research R-12)', () => {
   it('finds a loop of two and of three, in cycle order', async () => {
@@ -63,7 +71,7 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
     const upstream = await run(rules, ['new']);
     expect(upstream.loops).toEqual([]);
     expect(upstream.chains).toEqual([
-      { ruleId: 'new', via: ['old'], channelId: A, formerKey: false, flattened: { target: { kind: 'path', path: '/c' }, statusCode: 301 } },
+      { ruleId: 'new', version: 1, via: ['old'], channelId: A, formerKey: false, flattened: { target: { kind: 'path', path: '/c' }, statusCode: 301 } },
     ]);
     const downstream = await run(rules, ['old']);
     expect(downstream.chains.map((c) => [c.ruleId, c.via])).toEqual([['new', ['old']]]);
@@ -91,7 +99,7 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
         items.filter((i) => i.logicalPath === '/p/old-drill').map((i) => [addressClassKey(i.languageCode, i.logicalPath), 'former']),
       );
     const report = await run([rule('new', '/x', '/p/old-drill')], ['new'], classify);
-    expect(report.chains).toEqual([{ ruleId: 'new', via: [], channelId: A, formerKey: true, flattened: null }]);
+    expect(report.chains).toEqual([{ ruleId: 'new', version: 1, via: [], channelId: A, formerKey: true, flattened: null }]);
   });
 
   it('only warns for a pattern target whose sentinel substitution matches a rule', async () => {
@@ -131,7 +139,7 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
       ['new'],
     );
     expect(report.chains).toEqual([
-      { ruleId: 'new', via: ['onB'], channelId: A, formerKey: false, flattened: { target: { kind: 'url', url: 'https://b.example/from-b' }, statusCode: 301 } },
+      { ruleId: 'new', version: 1, via: ['onB'], channelId: A, formerKey: false, flattened: { target: { kind: 'url', url: 'https://b.example/from-b' }, statusCode: 301 } },
     ]);
     // An external host has no edge.
     expect((await run([rule('new', '/x1', 'https://partner.example/x'), rule('onA', '/x', '/y')], ['new'])).chains).toEqual([]);
@@ -142,5 +150,36 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
     expect(all.chains.map((c) => [c.ruleId, c.channelId, c.via])).toEqual([['new', B, ['onB']]]);
     const disabled = await run([rule('new', '/a', '/b'), rule('old', '/b', '/c', { enabled: false })], ['new']);
     expect(disabled.chains).toEqual([]);
+  });
+
+  it('flattens a keep-the-rest prefix only through prefix hops, keeping the rest where every hop keeps it (review item 4)', async () => {
+    const keep = { matchType: 'prefix' as const, keepRemainder: true };
+    // An exact hop answers the bare address only: `/old/foo` still lands on `/mid/foo`, so it is no chain.
+    const exactHop = await run([rule('k', '/old', '/mid', keep), rule('e', '/mid', '/new')], ['k']);
+    expect(exactHop.chains).toEqual([]);
+    expect((await run([rule('k', '/old', '/mid', keep), rule('e', '/mid', '/new')], ['e'])).chains).toEqual([]);
+    // A keep-the-rest prefix hop composes: `/old/foo` → `/mid/foo` → `/new/foo`.
+    const prefixHop = await run([rule('k', '/old', '/mid', keep), rule('d', '/mid', '/new', keep)], ['k']);
+    expect(prefixHop.chains[0]?.flattened).toEqual({ target: { kind: 'path', path: '/new', keepRemainder: true }, statusCode: 301 });
+    // A prefix hop that drops the rest drops it for the flattened rule too.
+    const dropping = await run([rule('k', '/old', '/mid', keep), rule('d', '/mid', '/new', { matchType: 'prefix' })], ['k']);
+    expect(dropping.chains[0]?.flattened).toEqual({ target: { kind: 'path', path: '/new', keepRemainder: false }, statusCode: 301 });
+    // The bare address still loops through an exact hop: a loop is a loop.
+    expect((await run([rule('k', '/old', '/mid', keep), rule('e', '/mid', '/old')], ['e'])).loops).toEqual([['e', 'k']]);
+  });
+
+  it('walks only the changed rule and the rules that feed its source, on its own channels (review: cost)', async () => {
+    const memory = memoryGraphStore([rule('new', '/a', '/b'), rule('feeder', '/z', '/a'), rule('onB', '/q', '/r', { salesChannelId: B })]);
+    const asked: string[] = [];
+    const store: GraphRuleStore = {
+      inForce: async (channelId) => {
+        asked.push(channelId);
+        return memory.inForce(channelId);
+      },
+      absoluteTargets: () => memory.absoluteTargets(),
+    };
+    const report = await run([rule('new', '/a', '/b'), rule('feeder', '/z', '/a')], ['new'], undefined, store);
+    expect(report.chains.map((c) => [c.ruleId, c.via])).toEqual([['feeder', ['new']]]);
+    expect([...new Set(asked)]).toEqual([A]);
   });
 });
