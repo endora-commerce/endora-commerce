@@ -2,7 +2,7 @@
 
 Contract-surface rules: `specs/conventions/contract-surface.md`. Everything here is an addition.
 Owner rulings OQ-1 – OQ-10 recorded 2026-12-17 (`spec.md` § *Owner rulings*). The filtered-listing
-robots rule is `seo`'s, not this module's: `seo-listing-robots.md`.
+and search-results robots rules are `seo`'s, not this module's: `seo-listing-robots.md`.
 
 ## 1. Event `filter_landing_pages.changed.v1` (owner: `filter_landing_pages`)
 
@@ -56,9 +56,9 @@ export interface FilterLandingPageCommandPort {
 
 Interface: `specs/217-sitemap-index/contracts/sitemap-sources.md` §1 (types `SitemapSource`,
 `SitemapSourceChannel`, `SitemapEntity`, `SitemapEntry`, `SitemapChange`, and
-`createSitemapChangeRelay()` in `packages/contracts/src/seo-sitemap.ts`). Designed against branch
-`origin/feat/217-sitemap-index` `959ff08228`; 217 is in review, so `plan.md` § *Cross-spec findings*
-lists what this section takes from it.
+`createSitemapChangeRelay()` in `packages/contracts/src/seo-sitemap.ts`; tier *additive-only*, 217
+research R-20). Designed against branch `origin/feat/217-sitemap-index` `ffe8411fee`; 217 may still
+move, so `plan.md` § *Cross-spec findings* lists what this section takes from it.
 
 ```ts
 // packages/modules/filter_landing_pages/src/backend/services/sitemap-source.ts
@@ -73,8 +73,14 @@ export const landingSitemapSource: SitemapSource = {
 export const notifyLandingSitemap = relay.notify; // called by this module's own subscribers only
 ```
 
-Pushed from a contribution-only boot hook (no presence probe; `specs/conventions/module-activation.md`
-boot-hook rule; dropped silently when `seo` is not in the composition).
+Pushed from a contribution-only boot hook, **unconditionally** (no presence probe;
+`specs/conventions/module-activation.md` boot-hook rule; dropped silently when `seo` is not in the
+composition). It must succeed whenever this module is effectively present: 217's build classifies each
+type by its contributor's presence, and a present contributor with no registered source fails the
+channel's build (217 contract §1, *Unknown is not missing*). Off and absent need nothing from this
+module: `seo` stores `contributor_module_id` on every file, copies an installed-but-off contributor's
+files forward and withholds them, and drops an absent contributor's. Retiring the type would take one
+release of a source answering nothing before the registration is dropped.
 
 | Member | Value |
 | --- | --- |
@@ -92,7 +98,7 @@ Change reporting (this module's `ctx.subscribe`, after commit, presence-gated):
 
 Not reported, by design: channel languages / URL / robots and this module's activation (`seo`'s own
 channel-wide triggers; the activation set is derived from the registry), attribute-definition changes
-(no event; 217's 6-hour reconcile).
+(no event; 217's 6-hour reconcile). Switching this module on makes `seo` mark only `landing`.
 
 No edit to `seo`, to `packages/contracts/src/seo-sitemap.ts` or to the storefront's sitemap files.
 

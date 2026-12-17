@@ -4,7 +4,7 @@
 **Input**: `specs/218-filter-landing-pages/spec.md`; GitHub issue #2668.
 **Measured against**: `origin/master` `84b4071b9e`; `specs/214-category-url-keys/` on
 `origin/feat/214-category-url-keys` (PR #2679); `specs/217-sitemap-index/` on
-`origin/feat/217-sitemap-index` `959ff08228` (PR #2696, in another review round — its head may move;
+`origin/feat/217-sitemap-index` `ffe8411fee` (PR #2696, after its architecture review — its head may move;
 see *Cross-spec findings*); `specs/213-url-redirects/` on `origin/feat/213-url-redirects` `c128a4ab28`
 plus the agreed #2682 amendment. Every file cited was read at those commits.
 **Owner rulings**: OQ-1 – OQ-10 recorded 2026-12-17 (spec.md § *Owner rulings*); tasks that implement
@@ -25,11 +25,14 @@ through its change relay, and a tracked entity type of spec 213's address regist
 `filter_landing_pages` owns it all; `catalog` gains one additive read-port method, `cms` one zone
 contribution, `import_export` one adapter.
 
-Separately, and owned by **`seo`** (ruling OQ-2 (b)): category listing states with two or more active
-filter values carry `noindex, follow` and **no canonical** (ruling OQ-2 (a)), behind a per-channel SEO
-setting defaulting to "two or more". It applies whether landing pages are on or not, is withdrawn only
+Separately, and owned by **`seo`** (rulings OQ-2 (b), A, B): category (`/c/<key>`) and catalogue
+(`/catalog`) listing states with two or more active filter values, and search results (`/search?q=…`,
+`/catalog?q=…`) whatever their filters, carry `noindex, follow` with **no canonical and no hreflang
+alternates**, behind two per-channel SEO settings — "Do not index filtered listings" (default "two or
+more") and "Do not index search results" (default on). Bare `/search` is unchanged. One storefront
+function applies all three surfaces. It applies whether landing pages are on or not, is withdrawn only
 with `seo` off, and ships as its own PR (PR-9) on the integration branch with a breaking-change upgrade
-note. No new dependency.
+note (search results leave the index). No new dependency.
 
 ## Technical Context
 
@@ -54,7 +57,7 @@ note. No new dependency.
 | III TDD (NN) | Pass | Every phase opens with failing tests; FR → test map in tasks.md; shared signature vectors run by contracts, backend and storefront. |
 | IV YAGNI / deps | Pass | No dependency. No price ranges, no numbered pagination, no import undo, no record tab, no `seo` override type, no middleware map (research R-3 – R-7, R-13). |
 | V / VI / VIII | Pass | Module id `filter_landing_pages` (plural snake_case), tables plural snake_case, permission codes `filter_landing_pages:*`, Command actions `filter_landing_page.*`, URL paths kebab-case (`/filter-landing-pages`), English artefacts; `check:naming`, `check:language`. |
-| VII SEO / performance | Pass | Server-rendered landing pages with bare canonical, hreflang, JSON-LD, OG; one-hop redirects; `noindex, follow` without a canonical on facet states (OQ-2, `seo`); sitemap entries with alternates; SC-003 bench gates PR-4. |
+| VII SEO / performance | Pass | Server-rendered landing pages with bare canonical, hreflang, JSON-LD, OG; one-hop redirects; `noindex, follow` without canonical or hreflang on facet states and search results (OQ-2, A, B, `seo`); sitemap entries with alternates; SC-003 bench gates PR-4. |
 | IX UI reuse | Pass | Admin-kit data table, saved views, kit fields, the existing category tree picker, `ContentLanguageTabs`, the CMS Page Builder canvas through a zone; storefront reuses `FilterPanel`, `CategoryContent`, `Pagination`, `ProductGrid` (listing body extracted, not duplicated). Designer review before PR-3 merges. |
 | X Queues | Pass | No long-running work of its own: imports run inside the import/export centre's existing job; sitemap rendering is 217's worker; reconcile is 213's. Subscribers are `ctx.subscribe`. |
 | XI Tenancy (NN) | Pass | `@GlobalEntity()` tables (channel configuration); the storefront listing uses the existing audience-aware call; subscribers under `enterSystemScope`; no tenant-scoped data touched, no "no-organization" path. |
@@ -63,7 +66,7 @@ note. No new dependency.
 | XIV Entity-agnostic | Pass | Attribute-driven filters; entity-agnostic registries; no bespoke columns elsewhere. |
 | XV Untouched core | Pass | No deployment names; an overlay can add landing pages through the API or the file. |
 | XVI Palette | Pass | Two actions (list, new). |
-| XVII Toggleable (NN) | Pass | `filter_landing_pages`: deactivatable, default on (OQ-10) and inert until a landing page exists. Off ⇒ routes 503; storefront presence check ⇒ landing 404, category identical to never-installed (SC-004); sitemap type withheld by 217's registry; 213 targets unknown, not purged; import entity withdrawn; subscribers and work hooks gated; admin absent; the activation control's description warns of the 404s (OQ-9, FR-052); nothing deleted (research R-14). `seo` off ⇒ the filtered-listing rule is withdrawn through the existing `MODULE_DISABLED` path and its description says so (R-5, FR-073). |
+| XVII Toggleable (NN) | Pass | `filter_landing_pages`: deactivatable, default on (OQ-10) and inert until a landing page exists. Off ⇒ routes 503; storefront presence check ⇒ landing 404, category identical to never-installed (SC-004); sitemap type withheld by 217's registry; 213 targets unknown, not purged; import entity withdrawn; subscribers and work hooks gated; admin absent; the activation control's description warns of the 404s (OQ-9, FR-052); nothing deleted (research R-14). `seo` off ⇒ the listing and search-results rules are withdrawn through the existing `MODULE_DISABLED` path and its description says so (R-5, FR-073). |
 
 *Performance & Scale Targets*: unaffected adversely; SC-003 measured before PR-4 merges.
 
@@ -75,7 +78,7 @@ note. No new dependency.
 | R-2 | Address (OQ-1) | `/c/<effective category key>/<slug>`, slug unique per channel × category × language; storefront route `c/[slug]/[landing]`; 214's `categoryForKey` then this module's resolve; one hop by construction |
 | R-3 | Filters (OQ-4) | 1–8 option/boolean values over ≤ 4 filterable attributes; brand is an attribute; no price range; canonical signature shared by contracts, backend, storefront, file |
 | R-4 | Query form (ruling OQ-5) | Permanent redirect (308) to the clean address, non-filter parameters carried; the clean address's canonical stays bare; chip/clear links and "popular selections" link it; the landing page's form submits to the category path |
-| R-5 | Indexing (rulings OQ-2, OQ-3) | **Owned by `seo`**: setting `seo.noindex_filtered_listings` (default `two_or_more_filters`), an optional member of the existing robots-policy answer, forwarded by the middleware; `noindex, follow` with no canonical and no alternates at ≥ 2 values; withdrawn with `seo` off; pagination canonical stays the first page (#2698 follow-up) |
+| R-5 | Indexing (rulings OQ-2, A, B, OQ-3) | **Owned by `seo`**: settings `seo.noindex_filtered_listings` (default `two_or_more_filters`) and `seo.noindex_search_results` (boolean, default `true` — a separate switch, not a third enum value), an optional `listings` member of the existing robots-policy answer, forwarded by the middleware; one storefront function for `/c/<key>`, `/catalog` and `/search`: `noindex, follow` with no canonical and no alternates at ≥ 2 values or with a query; bare `/search` unchanged; withdrawn with `seo` off; pagination canonical stays the first page (#2698 follow-up) |
 | R-6 | Content (OQ-6) | Own title/description/heading; Page Builder intro and footer via a new zone `cms` fills; no `seo` override type |
 | R-7 | Storefront data | Two cached, tagged storefront endpoints; backend in-process index invalidated by Redis pub/sub and category events; `StorefrontRevalidator` |
 | R-8 | Sitemap (217) | `landing` source in `seoSitemapSourceRegistry`, built on `createSitemapChangeRelay()`; this module's own subscribers (its event, category membership) call `notify`; no edit to `seo` or 217's contracts |
@@ -119,7 +122,7 @@ packages/contracts/src/
 ├── admin-contributions.ts             # + zone 'filter_landing_page.content.editor' and props
 ├── catalog.ts                         # + CatalogCategoryReadPort.reachableStorefrontPaths
 ├── seo.ts                             # PR-9: + optional robots-policy member, pure helpers
-├── seo-filtered-listings.vectors.ts   # PR-9: NEW shared vectors
+├── seo-listing-robots.vectors.ts      # PR-9: NEW shared vectors
 └── index.ts                           # exports
 # seo-sitemap.ts (spec 217) is consumed, never edited
 
@@ -148,13 +151,15 @@ packages/modules/filter_landing_pages/   # NEW module package @endora-commerce/m
         ├── index.ts                    # routes, nav, zone host
         └── pages/FilterLandingPagesList.tsx, FilterLandingPageEditor.tsx
 
-packages/modules/seo/                  # PR-9: manifest setting + description, i18n, robots-policy.ts, routes.ts, docs
+packages/modules/seo/                  # PR-9: two manifest settings + description, i18n, robots-policy.ts, routes.ts, docs
 packages/modules/catalog/src/backend/  # reachableStorefrontPaths on the category read port (+ test)
 packages/modules/cms/src/admin/        # zones/FilterLandingPageContentEditor.tsx + contribution
 packages/modules/import_export/src/backend/adapters/filter-landing-pages.ts  # + manifest edges
 
 storefront/
-├── app/(catalog)/c/[slug]/page.tsx                     # redirect, links (PR-4); robots/canonical rule (PR-9)
+├── app/(catalog)/c/[slug]/page.tsx                     # redirect, links (PR-4); listing metadata (PR-9)
+├── app/(catalog)/catalog/page.tsx, search/page.tsx     # PR-9: generateMetadata through listingMetadata
+├── lib/seo/listing-metadata.ts                         # PR-9: NEW — the one code path for the three surfaces
 ├── app/(catalog)/c/[slug]/[landing]/page.tsx, seo.ts   # NEW
 ├── components/CategoryListing.tsx                      # NEW (extracted)
 ├── components/LandingPageLinks.tsx                     # NEW
@@ -162,7 +167,7 @@ storefront/
 ├── lib/api/filter-landing-pages.ts                     # NEW
 ├── lib/seo/sitemap-routes.ts                           # (spec 217 T051) + '/c/[slug]/[landing]' — route table
 ├── lib/seo/crawler-policy.ts, robots-directive.ts      # PR-9: carry + forward the listing policy
-├── middleware.ts                                       # PR-9: forward x-robots-filtered-listings
+├── middleware.ts                                       # PR-9: forward x-robots-filtered-listings, x-robots-search-results
 └── lib/i18n/messages/commerce.ts                       # popularSelections
 
 backend/test/{contract,integration}/filter_landing_pages/   # API, off-state, channel isolation
@@ -193,7 +198,7 @@ its own docs fragment and changeset.
 | **PR-3** admin UI | `filter_landing_pages` (+ `cms` zone) | list, editor, zone host, `cms` canvas contribution, palette actions, nav, breadcrumbs, i18n, designer review | PR-1 (PR-2 for paths in the editor) | integration |
 | **PR-4** reference storefront | storefront | landing route (bare canonical, always indexable), category redirect and links, `CategoryListing` extraction, `LandingPageLinks`, route-table entry, SC-003 bench, SC-004 equivalence | PR-2; spec 214 merged | integration |
 | **PR-8** docs (core) | `filter_landing_pages` | module page EN + PL, upgrade note EN + PL (landing sections), changesets completed | PR-1 – PR-4 | integration |
-| **PR-9** filtered-listing robots policy | **`seo`** (+ contracts, storefront) | setting `seo.noindex_filtered_listings`, robots-policy member, schema + pure helpers + vectors, middleware header, category `generateMetadata` (no canonical beside `noindex`), `seo` description, `seo` docs EN + PL, breaking upgrade-note section, changeset | — | integration |
+| **PR-9** listing robots policy | **`seo`** (+ contracts, storefront) | settings `seo.noindex_filtered_listings` and `seo.noindex_search_results`, robots-policy `listings` member, schema + pure helpers + vectors, middleware headers, `listingMetadata` used by the category, `/catalog` and `/search` pages (no canonical and no hreflang beside `noindex`), `seo` description, `seo` docs EN + PL, breaking upgrade-note section (filtered listings and search results leave the index), changeset | — | integration |
 | **PR-5** sitemap source | `filter_landing_pages` | `landing` source on 217's relay, own subscribers, tests | core merged; spec 217's registry merged (217 PR-1 + PR-2) | master |
 | **PR-6** automatic redirects | `filter_landing_pages` | address source incl. `entityIdsFrom`, redirect-shadow warning (`rulesAtSources`), tests | core merged; spec 213 PR-2 + PR-7 and the #2682 amendment merged | master |
 | **PR-7** import/export | `filter_landing_pages` + `import_export` | read/command ports, `import_export` adapter, dry run, SC-006 bench | core merged | master |
@@ -209,7 +214,10 @@ can break while 213's automatic redirects are absent. Until PR-5, landing pages 
    iterating it) are **withdrawn**: 217's current design has no list of events, `seo` subscribes to
    nothing for sources, and each source reports through `connect(notify)` /
    `createSitemapChangeRelay()` (`specs/217-sitemap-index/contracts/sitemap-sources.md` §1; 217 FR-081,
-   research R-4). PR-5 edits no 217 file.
+   research R-4). PR-5 edits no 217 file. Since `ffe8411fee` a contributor must also register
+   **unconditionally** — a present contributor without a source fails the channel's build — while
+   off/absent are classified by `seo` from `sitemap_file.contributor_module_id` (copied forward and
+   withheld / dropped); the interface is unchanged and now additive-only (217 research R-11, R-20).
 2. **Spec 217 — route table.** `SITEMAP_DYNAMIC_ROUTES` still exists in 217's design, moved to
    `storefront/lib/seo/sitemap-routes.ts` (217 T051) as the storefront's route table that
    `check:storefront-indexability` reconciles. The landing **route** (PR-4) adds `'/c/[slug]/[landing]'`
@@ -222,15 +230,20 @@ can break while 213's automatic redirects are absent. Until PR-5, landing pages 
 4. **Spec 213 — reading ids from change events.** Settled: `UrlAddressSource.entityIdsFrom(eventName,
    payload)` is agreed as part of the #2682 amendment; PR-6 implements it over `landingPageIds`; the
    15-minute reconcile stays the safety net.
-5. **Spec 214** — no conflict: `/c/<key>/…` was left free for this feature; one additive
+5. **Spec 217 — `/search`.** 217 is changed in parallel never to list `/search` in the sitemap
+   (`specs/217-sitemap-index/`); not yet at `ffe8411fee`, whose T051 still keeps it in
+   `SITEMAP_STATIC_ROUTES`. PR-9 does not depend on it and does not edit the route table; bare `/search`
+   keeps an indexable head (FR-076).
+6. **Spec 214** — no conflict: `/c/<key>/…` was left free for this feature; one additive
    `catalogCategoryReadPort` method wraps 214's internal functions.
 
 ## Risks
 
-- **Ruling OQ-2 is breaking**: every upgraded instance with `seo` on drops the canonical and adds
-  `noindex, follow` on category states with two or more filter values; mitigated by the upgrade note
-  (T111) and the `seo` setting (`never`).
-- **217 in review**: PR-5 is designed against `sitemap-sources.md` at `959ff08228`; a change to the
+- **Rulings OQ-2, A and B are breaking**: every upgraded instance with `seo` on drops the canonical
+  and hreflang and adds `noindex, follow` on category and catalogue states with two or more filter
+  values, and on every search results page — search results leave the index; mitigated by the upgrade
+  note (T111) and the two `seo` settings (`never`, off).
+- **217 in review**: PR-5 is designed against `sitemap-sources.md` at `ffe8411fee`; a change to the
   interface before 217 merges re-opens T060/T060a/T061 only.
 - **Stale storefront cache** after an attribute change (no event): up to 5 minutes (Data Cache) of a
   link or redirect to a page now "needs attention" (which answers 404). Accepted, documented.
@@ -240,7 +253,6 @@ can break while 213's automatic redirects are absent. Until PR-5, landing pages 
 ## Follow-ups (not in this feature)
 
 - Numbered pagination with self-canonical pages — issue #2698 (ruling OQ-3, alternative a).
-- The filtered-listing robots rule on the `/catalog` and search listings.
 - A Polish/English label for `landing` on the SEO admin card (217 FR-082), in `seo`.
 - An admin action converting landing pages into URL redirect rules (OQ-9 alternative b).
 - A "Landing pages" record tab on the category screen; an admin global-search provider.
@@ -252,7 +264,7 @@ can break while 213's automatic redirects are absent. Until PR-5, landing pages 
 | --- | --- | --- |
 | New module | Own switch, own domain (research R-1) | `seo` / `catalog` / `cms` each break XVII or ownership |
 | Additive edits in `catalog`, `cms`, `import_export`, contracts | Reachability belongs to `catalog`; the Page Builder canvas to `cms`; the file grammar to `import_export` | Re-deriving reachability here duplicates a rule that has diverged before; importing the page builder couples to a switchable owner |
-| The robots rule in `seo` (PR-9) | Ruling OQ-2 (b): it must apply whether landing pages are on or not; `seo` owns crawler policy | `filter_landing_pages` (ruled out); `catalog` (research R-5) |
+| The robots rules in `seo` (PR-9) | Rulings OQ-2 (b), B: they must apply whether landing pages are on or not, and cover `/search`; `seo` owns crawler policy | `filter_landing_pages` (ruled out); `catalog` (research R-5) |
 | One route-table line (`SITEMAP_DYNAMIC_ROUTES`) | `check:storefront-indexability` requires every indexable route there | None: it is how the storefront declares an indexable route |
 
 No new runtime, dev or workspace dependency.

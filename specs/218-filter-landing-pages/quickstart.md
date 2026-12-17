@@ -34,17 +34,24 @@ curl -s 'https://retail.localhost/c/wiertarki/bosch?sort=price_asc' | grep canon
 
 The category page shows "Popular selections: Wiertarki Bosch".
 
-## 3a. Filtered-listing robots (SEO module, ruling OQ-2; independent of landing pages)
+## 3a. Listing robots (SEO module, rulings OQ-2, A, B; independent of landing pages)
 
 ```bash
 curl -s 'https://retail.localhost/c/wiertarki?filter%5Battr.brand%5D=bosch&filter%5Battr.voltage%5D=18v' \
   | grep -E 'robots|canonical|hreflang'            # noindex, follow — and no canonical, no hreflang
 curl -s 'https://retail.localhost/c/wiertarki?filter%5Battr.voltage%5D=18v' | grep canonical
 #   one filter: canonical /c/wiertarki, as before
+curl -s 'https://retail.localhost/catalog?filter%5Battr.brand%5D=bosch&filter%5Battr.voltage%5D=18v' \
+  | grep -E 'robots|canonical|hreflang'            # same rule on /catalog
+curl -s 'https://retail.localhost/search?q=wiertarka' | grep -E 'robots|canonical|hreflang'
+#   noindex, follow — no canonical, no hreflang (search results)
+curl -s 'https://retail.localhost/search' | grep -E 'robots|canonical'
+#   bare /search: canonical /search, indexable, as before
 ```
 
 Settings → SEO → "Do not index filtered listings" → *Never* on *Retail*: the first request is back to
-today's head within a minute. Switch *Filter landing pages* off: nothing in this section changes.
+today's head within a minute; "Do not index search results" → off does the same for `?q=`. Switch
+*Filter landing pages* off: nothing in this section changes.
 Switch *SEO* off: every state canonicalises to the category again.
 
 ## 4. Sitemap (US4, after spec 217)

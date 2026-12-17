@@ -35,11 +35,12 @@
   OQ-10) were ruled on 2026-12-17 and are recorded in spec.md § *Owner rulings* with the alternatives
   considered. Tasks implementing a ruling keep their `[OQ-n]` tag in tasks.md for traceability; none is
   blocked.
-- Ruling OQ-2 moved the filtered-listing robots rule to the SEO module (FR-070 – FR-074, own PR);
-  FR-044 is retired with a pointer to FR-073 rather than renumbered.
+- Ruling OQ-2 moved the filtered-listing robots rule to the SEO module (own PR); rulings A and B
+  (2026-12-17) drop hreflang beside that `noindex` and widen it to `/catalog` and search results
+  (FR-070 – FR-076). FR-044 is retired with a pointer to FR-073 rather than renumbered.
 - The spec names the storefront's existing query grammar (`filter[attr.<key>]`, `minPrice`,
   `maxPrice`) and HTTP redirect kinds because they are the observable behaviour under test (what a
   crawler and a visitor see), not an implementation choice.
 - Validated in one iteration on 2026-12-17; re-validated after the owner rulings the same day
-  (every new FR — FR-018, FR-019, FR-052, FR-053, FR-070 – FR-074 — maps to a task in tasks.md's
-  FR → test map; SC-008 added).
+  (every new FR — FR-018, FR-019, FR-052, FR-053, FR-070 – FR-076 — maps to a task in tasks.md's
+  FR → test map; SC-008 added), and again after rulings A and B.
