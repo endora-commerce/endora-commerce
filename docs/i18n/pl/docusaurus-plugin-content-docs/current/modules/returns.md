@@ -425,7 +425,10 @@ reguła ich nie przepuści.
   zatrzymano — kwota domyślna pomniejszona o kwotę zatwierdzoną — jest fakturowane jako część ceny towarów według stawki VAT pozycji (zob.
   *Faktury*). Na zamówieniu, które
   zostało zafakturowane, korekta zwrotu uznaje zwrócone towary i zostawia na fakturze VAT dla każdej
-  stawki od wartości netto, które kupujący zatrzymał.
+  stawki od wartości netto, które kupujący zatrzymał. Zwrócone towary oddają całą swoją część rabatu
+  zamówienia, niezależnie od zatwierdzonej kwoty: korekta uznaje towary w wysokości zatwierdzonej
+  kwoty powiększonej o tę część, a tę część w pozycji rabatu, więc to, co zatrzymano, zostaje według
+  stawki VAT towarów, tak jak na fakturze wystawionej po zwrocie.
 - **Zwrot pieniędzy z reklamacji jest obniżką ceny** — reklamacja rozliczona zwrotem pieniędzy albo
   środkami na koncie zostawia towary u kupującego, więc na zafakturowanym zamówieniu jej korekta
   uznaje zatwierdzoną kwotę według stawki VAT pozycji jako obniżkę ceny: ilość 0, bez części rabatu
