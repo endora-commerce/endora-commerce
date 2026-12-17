@@ -19,6 +19,7 @@ A module is not imported by application code. The platform discovers the extensi
 | `@endora-commerce/mod-url-redirects/backend` | the composition root the platform calls, with the entities, services, routes and workers it registers |
 | `@endora-commerce/mod-url-redirects/migrations` | the module’s own schema migrations, in the order the platform runs them |
 | `@endora-commerce/mod-url-redirects/tailwind.css` | the Tailwind source declaration for the admin code above |
+| `@endora-commerce/mod-url-redirects/test-support` | development-only — the test doubles, fixtures and volatile tables this module’s own tests need |
 
 ## Depends on
 
@@ -29,6 +30,12 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@endora-commerce/admin-kit` — *optional*
 - `@endora-commerce/contracts`
 - `@endora-commerce/platform`
+
+**Third-party**
+
+- `@mikro-orm/core` ^7.2.11
+- `@mikro-orm/decorators` ^7.2.11
+- `@mikro-orm/migrations` ^7.2.11
 
 ## What the tarball carries
 
