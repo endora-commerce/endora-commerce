@@ -125,7 +125,7 @@ describe('bulk update — each product is re-checked inside its write (spec 202 
   const inline = async (r: Rig, adminUserId: string, fields: BulkUpdateProductsRequest['fields'], productIds = [visible, hidden]) => {
     const scope = await r.visibility.scopeFor(adminUserId);
     return withSystemScopeActingFor(adminUserId, 'spec 202 T154 inline bulk edit', () =>
-      r.bulkUpdate.bulkUpdate(scope, { productIds, fields } as BulkUpdateProductsRequest, { actorAdminUserId: adminUserId }),
+      r.bulkUpdate.bulkUpdate(scope, { productIds, fields } as BulkUpdateProductsRequest),
     );
   };
 
