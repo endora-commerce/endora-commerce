@@ -42,7 +42,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
-| `price_lists:read` | View price books and display modes | — |
+| `price_lists:read` | View price books and display modes | `customers:read`, `catalog:read` |
 | `price_lists:write` | Edit price books, base prices and display modes | `catalog:read` |
 
 ## Paleta poleceń

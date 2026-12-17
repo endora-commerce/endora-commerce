@@ -235,7 +235,8 @@ export const manifest = defineModuleManifest({
    * The action pays one of the fifteen entries `specs/deferred-defects.md`
    * still holds under *"Sixteen modules with an admin screen declare no
    * command-palette action"*. `admin_users:manage` is the code every endpoint
-   * under `/api/v1/admin/admin-users` enforces, which is what
+   * under `/api/v1/admin/admin-users` enforces — the list also answers
+   * `admin_users:read` (issue #177) — which is what
    * `check:action-route-permissions` holds this declaration to.
    *
    * **There is exactly one action and it points at `/admin-users`, not at
@@ -260,7 +261,15 @@ export const manifest = defineModuleManifest({
       weight: 200,
     },
   ],
-  permissions: [{ code: 'customers:impersonate', label: 'Impersonate customers' }],
+  permissions: [
+    { code: 'customers:impersonate', label: 'Impersonate customers' },
+    // Issue #177 — listing administrators without managing them. The list
+    // behind the shared `AdminUserPicker` answers it beside
+    // `admin_users:manage`, so a screen filtering by administrator (the audit
+    // log) needs this code rather than the right to manage accounts. Every
+    // other admin-users endpoint stays on `admin_users:manage`.
+    { code: 'admin_users:read', label: 'View admin users' },
+  ],
   // Issue #2574 — an `admin_user` entry written in a request that identifies
   // nobody (an administrator's own sign-in or password-reset paths) keeps the
   // request's IP address and user agent; an administrator is a platform-global

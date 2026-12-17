@@ -37,7 +37,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Code | Label | Also needs |
 | --- | --- | --- |
 | `settings:read` | View settings | — |
-| `settings:write` | Edit settings | — |
+| `settings:write` | Edit settings | `assets.read` |
 
 ## Command palette
 

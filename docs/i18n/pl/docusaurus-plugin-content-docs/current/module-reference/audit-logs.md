@@ -33,7 +33,9 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 ## Uprawnienia
 
-_Brak._
+| Kod | Etykieta | Wymaga też |
+| --- | --- | --- |
+| `audit_log:read` | View audit log | `admin_users:read`, `customers:read` |
 
 ## Paleta poleceń
 

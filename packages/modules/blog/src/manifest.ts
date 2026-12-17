@@ -289,6 +289,13 @@ export const manifest = defineModuleManifest({
   blockCategories: [{ key: 'content', titleKey: 'blocks.category.content', contexts: ['cms'], weight: 20 }],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  // `blog.write` is a core `PERMISSION_CATALOGUE` row naming this module as its
+  // owner; re-declaring it adds what only this module can state (D-175, issue
+  // #177): the post and category editors choose their images from the assets
+  // library.
+  permissions: [
+    { code: 'blog.write', label: 'Author + publish blog content', requires: ['assets.read'] },
+  ],
   actions: [
     // Principle XVI (issue #510): the three screens the sidebar lists were
     // reachable from the sidebar alone — the palette offered only the create
