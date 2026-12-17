@@ -111,6 +111,21 @@ describe('Returns — cross-tenant scoping (feature 050 US1)', () => {
         ]).flush();
       }
 
+      // Issue #1364 — a complaint settled with money on side B's order: what an
+      // invoice issued afterwards takes off the line, and only B's scope reads it.
+      const complaintB = em2.create(ReturnCase, {
+        kind: 'complaint', orderId: settled.B.orderId, salesChannelId: randomUUID(),
+        customerAccountId: randomUUID(), organizationId: orgBId, statusCode: 'resolved',
+        currency: 'PLN', submittedAt: new Date(), resolutionType: 'refund',
+      });
+      await em2.persist(complaintB).flush();
+      await em2.persist(
+        em2.create(ReturnCaseItem, {
+          returnCaseId: complaintB.id, orderItemId: randomUUID(), productId: randomUUID(),
+          productName: settled.B.productName, quantity: 1, defaultRefundAmount: '4.00', approvedRefundAmount: '4.00',
+        }),
+      ).flush();
+
       const buyerCase = em2.create(ReturnCase, {
         kind: 'return', orderId: randomUUID(), salesChannelId: randomUUID(),
         customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID, statusCode: 'requested',
@@ -214,7 +229,7 @@ describe('Returns — cross-tenant scoping (feature 050 US1)', () => {
     ]);
   });
 
-  it('reads no refund, returned quantity or refunded charge of another Organization through the refund read port (#2537)', async () => {
+  it('reads no refund, returned quantity, refunded charge or price reduction of another Organization through the refund read port (#2537, #1364)', async () => {
     const port = (h.container.cradle as unknown as { returnRefundReadPort: ReturnRefundReadPort }).returnRefundReadPort;
     const singleOrg = (organizationId: string): TenantContext => ({
       mode: 'single-org',
@@ -226,11 +241,13 @@ describe('Returns — cross-tenant scoping (feature 050 US1)', () => {
         refunds: await port.listForOrder(orderId),
         quantities: await port.listReturnedQuantities(orderId),
         charges: await port.listRefundedCharges(orderId),
+        reductions: await port.listPriceReductions(orderId),
       }));
 
     const foreign = await read(orgAId, settled.B.orderId);
     expect(foreign.refunds).toEqual([]);
     expect(foreign.quantities).toEqual([]);
+    expect(foreign.reductions).toEqual([]);
     expect(foreign.charges).toEqual((await read(orgAId, randomUUID())).charges);
     expect(Number(foreign.charges.delivery)).toBe(0);
     expect(Number(foreign.charges.surcharge)).toBe(0);
@@ -239,6 +256,7 @@ describe('Returns — cross-tenant scoping (feature 050 US1)', () => {
     expect(own.refunds).toEqual([expect.objectContaining({ resolutionType: 'refund', settlementState: 'issued' })]);
     expect(own.quantities).toEqual([expect.objectContaining({ quantity: 1 })]);
     expect(Number(own.charges.delivery)).toBe(5);
+    expect(own.reductions).toEqual([expect.objectContaining({ gross: '4.00' })]);
   });
 
   it('refuses recording a shipment on a case outside the scope, writing nothing (#2537)', async () => {

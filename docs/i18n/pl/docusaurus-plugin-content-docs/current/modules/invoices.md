@@ -89,8 +89,8 @@ Faktura wystawiona **po rozliczeniu zwrotu** obejmuje tylko to, co kupujący zat
 jeszcze faktury do skorygowania, więc sama faktura dokumentuje sprzedaż, która pozostała. Każda
 pozycja zamówienia jest fakturowana w zamówionej ilości pomniejszonej o ilość z rozliczonych zwrotów
 zamówienia (rodzaju *zwrot*, rozliczonych zwrotem pieniędzy albo środkami na koncie), niezależnie od
-tego, czy pieniądze zostały już wypłacone; pozycja zwrócona w całości jest pomijana. Wymiana,
-naprawa i reklamacja nie zmieniają żadnej pozycji. Pozycje dostawy i dopłaty za płatność są takie
+tego, czy pieniądze zostały już wypłacone; pozycja zwrócona w całości jest pomijana. Wymiana i
+naprawa nie zmieniają żadnej pozycji; reklamacja jest pokazywana jako obniżka ceny (poniżej). Pozycje dostawy i dopłaty za płatność są takie
 jak w zamówieniu, pomniejszone o to, co z nich zwróciło odstąpienie konsumenta; pozycja, z której
 nic nie zostało, jest pomijana. Pozycja rabatu obejmuje tylko część przypadającą na zatrzymane towary: rabat
 zamówienia pomniejszony o część, którą rozliczone zwroty oddały wraz ze zwrotem pieniędzy, i jest
@@ -113,12 +113,27 @@ tej reguły (0,03 przy 23 %), używana jest najbliższa wartość netto, a wiers
 Zatrzymana kwota nie niesie części rabatu zamówienia: zwrócone towary oddają całą swoją część.
 Zamówienie, którego wszystkie pozycje wróciły, jest fakturowane, gdy coś z nich zatrzymano, i
 obejmuje tylko te pozycje. Gdy reklamacja zwróciła już część wartości pozycji, a zwrot tej pozycji
-został z tego powodu obniżony, różnica jest fakturowana tak samo, a zwrot z reklamacji nadal jest
-widoczny jako kwota do zapłaty (poniżej).
+został z tego powodu obniżony, różnica jest rozliczana z pieniędzmi z reklamacji w tej samej pozycji
+(poniżej).
 
-**Reklamacja, za którą zwrócono pieniądze przed wystawieniem faktury**, jest obecnie widoczna na
-fakturze jako kwota do zapłaty: faktura obejmuje towary w całości, a zwrot z reklamacji pomniejsza
-to, co zapłacono.
+**Reklamacja, za którą zwrócono pieniądze przed wystawieniem faktury**, jest obniżką ceny towarów,
+które kupujący zatrzymuje, więc faktura i faktura proforma pokazują ją w osobnej pozycji *Obniżka ceny
+(reklamacja): produkt* (`line_kind: price_reduction`). Liczy się każda reklamacja rozliczona zwrotem
+pieniędzy albo środkami na koncie, niezależnie od tego, czy pieniądze zostały już wypłacone;
+reklamacja jeszcze nierozliczona, odrzucona, anulowana albo rozwiązana wymianą lub naprawą niczego
+nie zmienia. Pozycja ma ilość 0, stawkę VAT i jednostkę produktu oraz ujemną wartość: pieniądze z
+reklamacji, z wartością netto wyliczoną tak, by wiersz VAT stawki był kwotą brutto zatrzymanych
+towarów pomniejszoną o te pieniądze, według tej samej metody liczenia VAT dla każdej stawki. Jej cena
+jednostkowa to ta wartość netto rozłożona na zatrzymane sztuki, wyłącznie informacyjnie. Nie niesie
+części rabatu zamówienia. W każdej pozycji zamówienia to, co zatrzymano przy zwrocie, i to, co zwróciła
+reklamacja, są rozliczane w jedną pozycję: *Kwota zatrzymana przy zwrocie*, gdy zatrzymano więcej,
+obniżka ceny, gdy więcej zwrócono, i żadna pozycja, gdy się znoszą. Na przykład z 3 × 10,00 i
+1 × 20,00 netto przy 23 % reklamacja zwraca 20,00 w pierwszej pozycji, potem wracają dwie jej sztuki,
+a limit pozycji zostawia z ich zwrotu 16,90: faktura obejmuje zatrzymaną sztukę pierwszej pozycji za
+10,00, drugą pozycję za 20,00 i obniżkę ceny −10,00 netto i −12,30 brutto — 24,60, czyli to, co
+pozostało zapłacone. Zwrot, który nadal czeka na osobę, jest zdejmowany z faktury, zanim zostanie
+odjęty od tego, co zapłacono, więc do czasu wypłaty faktura pokazuje go jako nadpłatę. Sama obniżka
+ceny nie jest sprzedażą: zamówienie, którego wszystkie towary wróciły, nadal jest odrzucane.
 
 ### Faktury korygujące
 
@@ -154,8 +169,10 @@ stawki korekta wynika z tego, co faktura zatrzymuje:
 ich cena, a żadna ilość nie wraca. Pozycja korekty nazywa się *Obniżka ceny (reklamacja RMA-…):
 produkt* i ma ilość 0. Jej wartość netto to obniżka, a cena jednostkowa to obniżka rozłożona na
 sztuki, które nadal są na fakturze. Nie uznaje rabatu, bo rabat zostaje przy zatrzymanych towarach,
-i nie zmniejsza ilości, od której liczony jest późniejszy zwrot tej samej pozycji. Dla integracji,
-która czyta pozycje korekty: pozycja towarowa z ilością 0 to obniżka ceny.
+i nie zmniejsza ilości, od której liczony jest późniejszy zwrot tej samej pozycji. Późniejsza korekta
+faktury, na której jest obniżka ceny, liczy ją jako część tego, co pozycja nadal nalicza, i nigdy nie
+uznaje jej ponownie. Dla integracji, która czyta pozycje faktur: na każdym dokumencie pozycja z
+ilością 0 i niezerową wartością netto to obniżka ceny, a jej wartością są jej wartości netto i brutto.
 
 Korekta, która uznałaby w jednej stawce VAT więcej towarów, niż faktura nadal w niej nalicza, jest
 odrzucana z `422 INVOICE_CORRECTION_EXCEEDS_RATE_REMAINING` (`details`: `taxRate`, `vatRatePercent`,
