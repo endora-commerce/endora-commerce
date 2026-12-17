@@ -37,16 +37,6 @@ ruling**; it changed how the design carries them (index below).
 | Re-review NF-3 every `cms_page` path gated | R-11 *`cms` off* |
 | Re-review NF-4 one long build blocks no other channel | R-3 *Scheduling* |
 | Re-review nits | pages `404` R-15; off rows on a scope change R-11; D-302 alias R-20; database clock R-3; OQ-7 headline `spec.md` |
-| Re-review NF-1 fence on every write | R-3 *Fencing* and *Recovery*; `data-model.md` § *Fencing* |
-| Re-review NF-2 atomic dirty-set exit, in-flight per holder | R-4 *Drain* |
-| Re-review NF-3 every `cms_page` path gated | R-11 *`cms` off* |
-| Re-review NF-4 one long build blocks no other channel | R-3 *Scheduling* |
-| Re-review nits | pages `404` R-15; off rows on a scope change R-11; D-302 alias R-20; database clock R-3; OQ-7 headline `spec.md` |
-| Re-review NF-1 fence on every write | R-3 *Fencing* and *Recovery*; `data-model.md` § *Fencing* |
-| Re-review NF-2 atomic dirty-set exit, in-flight per holder | R-4 *Drain* |
-| Re-review NF-3 every `cms_page` path gated | R-11 *`cms` off* |
-| Re-review NF-4 one long build blocks no other channel | R-3 *Scheduling* |
-| Re-review nits | pages `404` R-15; off rows on a scope change R-11; D-302 alias R-20; database clock R-3; OQ-7 headline `spec.md` |
 | N1 – N14 | N1 R-6; N2 R-2, R-6; N3 spec SC-007; N4 R-6 step 5; N5 R-7; N6 R-4; N7 R-3; N8 R-3, plan XI; N9 R-6 / §2a / R-18 numbering; N10 `contracts/admin-api.md` §2; N11 spec; N12 T057a; N13 T002; N14 R-15 |
 
 ## What exists (read before deciding)
@@ -173,12 +163,6 @@ address).
   Setting an already-set request changes nothing, so a second admin "rebuild" while one waits queues
   nothing more (US5-2). A pass clears a request only `WHERE …_requested_at <= <pass start>`, so a
   request that arrives while the pass runs survives it and the next pass honours it (FR-047). **The
-  pass start is the database clock** (re-review nit): it is the `now()` the token compare-and-set
-  returns, and every request is stamped with the database's `now()` too, so no process clock skew can
-  clear a request made after the pass began. **The
-  pass start is the database clock** (re-review nit): it is the `now()` the token compare-and-set
-  returns, and every request is stamped with the database's `now()` too, so no process clock skew can
-  clear a request made after the pass began. **The
   pass start is the database clock** (re-review nit): it is the `now()` the token compare-and-set
   returns, and every request is stamped with the database's `now()` too, so no process clock skew can
   clear a request made after the pass began.
@@ -649,14 +633,6 @@ spoofed value can only turn the answer into a `503`.
   rows carry the origin, languages and prefixes they were rendered with, so a new generation caused by
   a `scope_signature` change **drops** an off contributor's rows instead of copying them; when the
   contributor is switched on again, its types are rendered whole (a type with no part is rendered
-  from part 1 — R-3 *In-place refresh*), exactly as after any switch-on. **Exception — a scope change** (re-review nit): copied
-  rows carry the origin, languages and prefixes they were rendered with, so a new generation caused by
-  a `scope_signature` change **drops** an off contributor's rows instead of copying them; when the
-  contributor is switched on again, its types are rendered whole (a type with no part is rendered
-  from part 1 — R-3 *In-place refresh*), exactly as after any switch-on. **Exception — a scope change** (re-review nit): copied
-  rows carry the origin, languages and prefixes they were rendered with, so a new generation caused by
-  a `scope_signature` change **drops** an off contributor's rows instead of copying them; when the
-  contributor is switched on again, its types are rendered whole (a type with no part is rendered
   from part 1 — R-3 *In-place refresh*), exactly as after any switch-on. So a reconcile that runs while `blog` is off keeps the
   blog files for when it returns, and T047 and the admin's `withheld` rows describe rows that exist.
   A built-in source that failed to register while its module is on fails the build rather than
@@ -773,14 +749,6 @@ permission (out of scope; would change what existing roles see).
   from `GET /api/v1/storefront/seo/sitemap/pages?path=…` (passing `SITEMAP_STATIC_ROUTES`; review S3)
   and any other name from the backend file route, forwarding `ETag` / `If-None-Match` and answering
   `304`. **When the filter removes every fixed page** (re-review nit), the pages route answers `404`
-  and the index omits `sitemap-pages.xml`: the storefront sends its `SITEMAP_STATIC_ROUTES` as `path`
-  parameters on the manifest call too, and the manifest answers `pagesUrlCount`; `0` ⇒ the file is
-  not named. An index left with no file at all answers `404` (R-6 step 2's reasoning: an empty index
-  is invalid). **When the filter removes every fixed page** (re-review nit), the pages route answers `404`
-  and the index omits `sitemap-pages.xml`: the storefront sends its `SITEMAP_STATIC_ROUTES` as `path`
-  parameters on the manifest call too, and the manifest answers `pagesUrlCount`; `0` ⇒ the file is
-  not named. An index left with no file at all answers `404` (R-6 step 2's reasoning: an empty index
-  is invalid). **When the filter removes every fixed page** (re-review nit), the pages route answers `404`
   and the index omits `sitemap-pages.xml`: the storefront sends its `SITEMAP_STATIC_ROUTES` as `path`
   parameters on the manifest call too, and the manifest answers `pagesUrlCount`; `0` ⇒ the file is
   not named. An index left with no file at all answers `404` (R-6 step 2's reasoning: an empty index
@@ -932,10 +900,24 @@ detects it **on the manifest request the storefront already makes**.
 - The admin shows "Host header does not match" while `mismatch_at` is within the last 24 hours and
   later than `match_at`, or while both are within 24 hours (some requests match, some do not —
   the state is shown with both times). It clears by itself 24 hours after the last mismatch.
-- **Trust**: the header is set by the storefront server on a server-to-server call; a client that can
-  make the storefront see a forged `Host` can at most make the admin show a mismatch with that
-  (validated) host — it changes no answer to anyone else, and the record names the time so an operator
-  can tell noise from a misconfigured proxy.
+- **Trust** (final review D2): the reference storefront sets the header on its server-to-server call,
+  but `GET /api/v1/storefront/seo/sitemap` is a **public** route, so **any client can send
+  `x-sitemap-request-host` with any value**. The recorded host is therefore a *claim by a requester*,
+  not a fact about crawlers, and everything downstream is worded and bounded that way. What a forged
+  header can do: raise the admin's "Host header does not match" for the channel, with the (validated)
+  claimed host — at most one `sitemap_channel_host_check` write per channel per state per minute per
+  process, shown for 24 h after the last one — and add throttled `seo.sitemap.host_mismatch` warn
+  lines. What it cannot do: change the answer to any other request (each request's `hostCheck` is
+  computed from its own header and stored nowhere it is read back), choose or change the channel (XII:
+  the channel is resolved from `x-sales-channel` / the host map, never from this header), or hide a
+  real mismatch (a forged matching host only sets `match_at`, and the state stays `mismatch` while any
+  mismatch is within 24 h — R-21's "both within 24 hours" rule). The admin copy says "a sitemap
+  request reported host …" and tells the operator to check the proxy *if* the host is theirs.
+  *Rejected (reviewer's optional suggestion)*: record a mismatch only on calls carrying the
+  storefront's server credential — the storefront has no credential for its backend calls today
+  (`storefront/lib/sealed-cookie.ts`'s `STOREFRONT_COOKIE_SECRET` seals cookies and is never sent to
+  the backend), so this would add a new shared secret, a `secret` Setting and a deployment step for a
+  diagnostic whose worst abuse is a misleading warning that clears itself.
 - **Principles**: XI — the state row is `@GlobalEntity()` and public per-channel data, as the rest of
   the sitemap; the manifest route runs with `salesChannelAccess: 'open'` and no organisation. XII — the
   channel is the request's resolved channel (`x-sales-channel` / host map), never a value from the new

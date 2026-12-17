@@ -9,14 +9,6 @@ Each is added to `backend/test/contract/http/unauthenticated-routes.ledger.ts`.
 exported schema constant **with an exported `type X = z.infer<typeof xSchema>` alias, and the marker
 is on that alias** — the comments shown on the constants here say what the alias carries.
 
-**D-302 markers** (re-review nit; `research.md` R-20): every `@extensible` enum below is its own
-exported schema constant **with an exported `type X = z.infer<typeof xSchema>` alias, and the marker
-is on that alias** — the comments shown on the constants here say what the alias carries.
-
-**D-302 markers** (re-review nit; `research.md` R-20): every `@extensible` enum below is its own
-exported schema constant **with an exported `type X = z.infer<typeof xSchema>` alias, and the marker
-is on that alias** — the comments shown on the constants here say what the alias carries.
-
 Revised after the architecture review of PR #2696 (2026-12-17): `none` answers `404` (S1), the
 `origin_unconfigured` reason and the storefront's origin check (S2), the pages route (S3), cache
 lifetimes (S7), the D-302 markers (S13), compression (N14).

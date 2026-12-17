@@ -71,34 +71,12 @@ One row per sales channel that has ever been asked for a sitemap.
 | failure delete | `DELETE FROM sitemap_file WHERE sales_channel_id = $c AND generation = <own allocated number>`, fenced as above |
 
 The `FOR SHARE` lock makes a new holder's compare-and-set wait for an in-flight write of the old one;
-after it commits, the old holder's next write finds no row. Requests (unfenced) and the host check
-(another table) never take part.
+after it commits, the old holder's next write finds no row. Requests are unfenced — they take no token
+and are never refused — but an `UPDATE` that sets a request column of the state row **does wait** for
+the row lock: behind a holder's `FOR SHARE` for the length of one part transaction (one file's write),
+never for a whole build (final review D3). The host check is another table and takes no part.
 
 A dirty render and an in-place refresh do not change `status`.
-
-## `sitemap_channel_host_check` (owner ruling OQ-11, R-21)
-
-One row per channel whose sitemap was requested with `x-sitemap-request-host`. Written by the serve
-path, never by a build, so not fenced and never locked against one (re-review NF-1).
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `sales_channel_id` | uuid PK, FK → `sitemap_channel_state(sales_channel_id)` ON DELETE CASCADE | |
-| `mismatch_host` | varchar(253) NULL | the last host seen that differed from the configured origin's host, validated as a hostname (else `invalid`) |
-| `mismatch_at` | timestamptz NULL | when it was last seen; written at most once a minute per channel per process |
-| `match_at` | timestamptz NULL | when a request on the configured host was last seen; same throttle |
-
-## `sitemap_channel_host_check` (owner ruling OQ-11, R-21)
-
-One row per channel whose sitemap was requested with `x-sitemap-request-host`. Written by the serve
-path, never by a build, so not fenced and never locked against one (re-review NF-1).
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `sales_channel_id` | uuid PK, FK → `sitemap_channel_state(sales_channel_id)` ON DELETE CASCADE | |
-| `mismatch_host` | varchar(253) NULL | the last host seen that differed from the configured origin's host, validated as a hostname (else `invalid`) |
-| `mismatch_at` | timestamptz NULL | when it was last seen; written at most once a minute per channel per process |
-| `match_at` | timestamptz NULL | when a request on the configured host was last seen; same throttle |
 
 ## `sitemap_channel_host_check` (owner ruling OQ-11, R-21)
 

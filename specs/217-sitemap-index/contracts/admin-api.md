@@ -37,11 +37,13 @@ servedAgeSeconds: z.number().int().nonnegative().nullable(),
 /** Host seen on storefront sitemap requests vs the configured one (owner ruling OQ-11, R-21). */
 hostCheck: z.object({
   /**
-   * `ok`: requests seen on the configured host only (or none in 24 h); `mismatch`: a request on another
-   * host in the last 24 h.
+   * `ok`: requests reporting the configured host seen in the last 24 h, none reporting another;
+   * `mismatch`: a request reporting another host in the last 24 h; `unchecked`: no request reported
+   * its host in the last 24 h (a storefront that does not send `x-sitemap-request-host`, or no
+   * traffic) — the check says nothing, so the screen must not show `ok` (final review D4).
    * @extensible unknown values: show as a warning with the code as text.
    */
-  state: sitemapHostCheckStateSchema,     // z.enum(['ok', 'mismatch'])
+  state: sitemapHostCheckStateSchema,     // z.enum(['ok', 'mismatch', 'unchecked'])
   configuredHost: z.string().nullable(),
   seenHost: z.string().nullable(),
   lastMismatchAt: z.string().datetime().nullable(),
@@ -101,17 +103,21 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
   | State (when) | Title | Fix / body |
   | --- | --- | --- |
   | `advertised: 'origin_unconfigured'` | "Storefront URL not set" | "Set the sales channel's storefront URL setting (`sales_channels.storefront_url`), or `STOREFRONT_BASE_URL` for the deployment. Until then this channel has no sitemap and robots.txt names none." |
-  | `hostCheck.state: 'mismatch'` | "Host header does not match" | "Crawlers reached the sitemap on {seenHost}, but this channel's storefront URL is {configuredHost}; they were told to retry later. The proxy in front of the storefront must forward the original Host header. Last seen {lastMismatchAt}." |
+  | `hostCheck.state: 'mismatch'` | "Host header does not match" | "A sitemap request reported host {seenHost}, but this channel's storefront URL is {configuredHost}; that request was told to retry later. If {seenHost} is your storefront's address, the proxy in front of it must forward the original Host header. The host is reported by the requester and is not verified. Last reported {lastMismatchAt}." |
   | `failureCode: 'source_missing'` | "Sitemap rebuild failed" | "The {missingSource.type} content of module {missingSource.contributorModuleId} did not register a sitemap source. The sitemap built {servedAge} ago is still served. Check the module's boot log, then rebuild." |
   | `failureCode: 'interrupted'` | "Sitemap rebuild was interrupted" | "The worker stopped during the rebuild; it is retried automatically. The sitemap built {servedAge} ago is still served." |
   | `failureCode: 'render_error'` / `'error'` | "Sitemap rebuild failed" | "{lastError}. The sitemap built {servedAge} ago is still served. Rebuild, or check the server log for `seo.sitemap.build_failed`." |
   | unknown code (D-302) | the code as text | "See the server log." |
 
+  `hostCheck.state: 'unchecked'` is not a problem state: the row shows an `Alert` (info) "Host not
+  checked" — "No sitemap request reported its host in the last 24 hours. A storefront that does not
+  send the `x-sitemap-request-host` header is never checked." — and no badge (final review D4).
+
   `servedAge` is formatted from `servedAgeSeconds` with the screen's relative-time formatter; with no
   served sitemap the sentence reads "No sitemap is served yet."
 - **i18n keys** (each in `SEO/i18n/en.json` **and** `pl.json`, the Polish written by the implementer and
   asserted present by T063): `seo.sitemap.problem.originUnconfigured.title`, `….body`;
-  `seo.sitemap.problem.hostMismatch.title`, `….body`; `seo.sitemap.problem.sourceMissing.title`,
+  `seo.sitemap.problem.hostMismatch.title`, `….body`; `seo.sitemap.hostUnchecked.title`, `….body`; `seo.sitemap.problem.sourceMissing.title`,
   `….body`; `seo.sitemap.problem.interrupted.title`, `….body`; `seo.sitemap.problem.buildFailed.title`,
   `….body`; `seo.sitemap.problem.unknown.body`; `seo.sitemap.servedAge`, `seo.sitemap.notServedYet`;
   `seo.sitemap.state.{notBuilt,queued,building,built,failed}`;
