@@ -29,7 +29,11 @@ import { registerAdminPublicRoutes } from './routes.public.js';
 import { registerImpersonationRoutes } from './routes.impersonation.js';
 import { registerAdminUsersAdminRoutes } from './routes.admin.js';
 import { registerAdminPreferenceRoutes } from './routes.preferences.js';
-import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type {
+  RequireAdminAnyFactory,
+  RequireAdminFactory,
+  SettingsReadPort,
+} from '@endora-commerce/platform/kernel';
 import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.js';
 
 /**
@@ -69,6 +73,8 @@ export interface AdminModuleOptions {
   /** `organizations` — the role an impersonation acts under, named on its answer (`specs/170-organization-roles/`). */
   organizationRoleReadPort: Pick<OrganizationRoleReadPort, 'roleRef'>;
   requireAdmin: RequireAdminFactory;
+  /** The any-of gate the administrators list is registered behind (issue #177). */
+  requireAdminAny: RequireAdminAnyFactory;
   /** Resolves the current admin's id from `request.actor` (prod) or
    *  `request.testActor` (test harness). Used by `GET /admin/me`. */
   resolveAdminContext: (req: FastifyRequest) => { adminUserId: string };
@@ -211,6 +217,7 @@ export function adminModule(
         permissionCataloguePort: options.permissionCataloguePort,
         permissionService: options.permissionService,
         requireAdmin: options.requireAdmin,
+        requireAdminAny: options.requireAdminAny,
         resolveAdminContext: options.resolveAdminContext,
         twoFactorEnrolments: options.twoFactorEnrolments,
         settingsReadPort: options.settingsReadPort,

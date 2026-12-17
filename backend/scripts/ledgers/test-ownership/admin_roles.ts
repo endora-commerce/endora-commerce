@@ -45,4 +45,9 @@ export const entries: Readonly<Record<string, TestOwnershipLedgerEntry>> = {
     'analysis — it reads `backend/src/apps/example` through `test/helpers/permission-scan-roots.ts` ' +
     'and the `check:action-route-permissions` host (`specs/190-overlay-full-modules/` T047, #1855). ' +
     "`admin_roles`'s package has no deployment to read, so in it the proof would have no subject.",
+  'backend/test/unit/admin_roles/picker-permission-requirements.test.ts':
+    'Retained: its subject is every admin screen embedding a shared picker, across all modules, ' +
+    "and the requirements the composed manifests declare for them (issue #177). It reads every " +
+    "package's admin sources and the application's `resolvedManifestEntries()`; `admin_roles`'s " +
+    'package holds neither, so in it the sweep would have no population.',
 };

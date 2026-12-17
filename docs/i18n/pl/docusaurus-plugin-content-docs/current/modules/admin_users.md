@@ -10,7 +10,9 @@ Konta administratorów platformy (oddzielne od kont klientów) oraz logowanie ja
 
 ## API publiczne
 
-Zarządzanie użytkownikami i rolami wymaga uprawnienia `admin_users:manage`.
+Zarządzanie użytkownikami i rolami wymaga uprawnienia `admin_users:manage`. Listę
+administratorów zwraca też uprawnienie `admin_users:read`, które pozwala ją wyświetlić — na
+potrzeby selektora administratora, np. filtra administratora w dzienniku audytu — i nic więcej.
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
@@ -18,7 +20,7 @@ Zarządzanie użytkownikami i rolami wymaga uprawnienia `admin_users:manage`.
 | `POST /api/v1/auth/admin/logout` | Zakończenie sesji administratora |
 | `GET /api/v1/admin/me` | Zalogowany administrator, z rolą, uprawnieniami i preferencjami Admin UI; dowolna sesja administratora, bez kodu uprawnienia |
 | `PATCH /api/v1/admin/me` | Zalogowany administrator edytuje własne imię i nazwisko oraz zmienia własne hasło; nie jest potrzebne żadne uprawnienie. Nowe `password` musi być wysłane razem z `currentPassword`: bez niego żądanie jest odrzucane z 400 `VALIDATION_FAILED`, z błędnym — z 403 `CURRENT_PASSWORD_INVALID`, z nowym hasłem takim samym jak obecne — z 400 `NEW_PASSWORD_UNCHANGED`, a odrzucone żądanie niczego nie zmienia — imienia i nazwiska również. Przyjęta zmiana hasła wylogowuje wszystkie pozostałe sesje konta (zob. *Sesje a zmiana hasła*). Powtarzane błędne bieżące hasła są ograniczane tak samo jak błędne hasła przy logowaniu (429 `ADMIN_AUTHENTICATION_THROTTLED`) |
-| `GET /api/v1/admin/admin-users` | Lista administratorów (usunięte konta są pomijane) |
+| `GET /api/v1/admin/admin-users` | Lista administratorów (usunięte konta są pomijane); `admin_users:read` lub `admin_users:manage` |
 | `POST /api/v1/admin/admin-users` | Utworzenie administratora. Pole `adminRoleId` jest wymagane: konto bez roli jest odrzucane z 400 `ADMIN_USER_ROLE_REQUIRED`. Powtórzony e-mail jest odrzucany z `EMAIL_ALREADY_REGISTERED` |
 | `PATCH /api/v1/admin/admin-users/:id` | Aktualizacja imienia, przypisanej roli lub statusu; nie ustawia hasła — pole `password` jest odrzucane z 400 `VALIDATION_FAILED`. Rolę można zmienić na inną, ale nie można jej usunąć: `adminRoleId: null` jest odrzucane z 400 `ADMIN_USER_ROLE_REQUIRED`. Ustawienie `status: 'inactive'` wylogowuje konto ze wszystkich sesji |
 | `POST /api/v1/admin/admin-users/:id/password` | Ustawienie hasła innego administratora; wylogowuje konto ze wszystkich sesji (zob. *Sesje a zmiana hasła*) |

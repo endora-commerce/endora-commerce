@@ -125,7 +125,13 @@ export const manifest = defineModuleManifest({
     },
   ],
   permissions: [
-    { code: PRICE_LIST_PERMISSIONS.READ, label: 'View price books and display modes' },
+    {
+      code: PRICE_LIST_PERMISSIONS.READ,
+      label: 'View price books and display modes',
+      // Issue #177 (advisory, D-175) — the price explainer picks the buyer and
+      // the product with the shared customer and product pickers.
+      requires: ['customers:read', 'catalog:read'],
+    },
     {
       code: PRICE_LIST_PERMISSIONS.WRITE,
       label: 'Edit price books, base prices and display modes',
