@@ -146,9 +146,11 @@ the backend sitemap and the storefront sitemap of that channel.
    address is listed again.
 3. **Given** the redirect module is switched off, **When** the sitemaps are served, **Then** they
    list exactly what they listed before this feature.
-4. **Given** a rule whose target only some signed-in buyers may see, **When** the backend sitemap is
-   generated, **Then** the rule's source is not listed; **and** nothing the storefront downloads to
-   build its own sitemap reveals that source.
+4. **Given** a rule whose target only some signed-in buyers may see, placed over a live page's
+   address, **When** either sitemap is generated, **Then** the page is listed in both — it answers
+   the page to every visitor — and the rule form warned that the rule cannot hide the page; **and**
+   nothing either sitemap or anything the storefront downloads reveals where such a rule sits
+   (Ruling R2).
 
 ---
 
@@ -375,12 +377,12 @@ a storefront the platform knows, and download the report.
   and a trailing `**` (the rest of the path, captured), referenced in the target as `$1`…`$9`; at
   most 8 wildcards per pattern and 1 000 prefix-or-pattern rules per channel. No regular expressions.
 - **FR-010**: Matching MUST ignore case (per channel setting, default on), a trailing slash
-  (except on `/`), repeated slashes and percent-encoding differences of the path, and the case,
-  trailing-slash, encoding and query variants of a source MUST reach the target in one hop. A
-  pattern's captured segments MUST keep the spelling the visitor used. [NEEDS CLARIFICATION:
-  repeated-slash and backslash variants are first normalised by the storefront framework with a
-  hop of its own, so they take two hops; narrow the promise (recommended) or change how the
-  storefront is served — research R-21.]
+  (except on `/`), repeated slashes and percent-encoding differences of the path. The case,
+  trailing-slash (with or without a language prefix), encoding and query variants of a source MUST
+  reach the target in one hop. Repeated-slash and backslash variants are first normalised by the
+  storefront framework with a hop of its own, so they take two hops; a deployment MAY remove that
+  hop by collapsing them at its reverse proxy or CDN, documented as an optional hardening step
+  (Ruling R1). A pattern's captured segments MUST keep the spelling the visitor used.
 - **FR-011**: Query handling MUST be per rule: **ignore** (default — the request's query is dropped
   except the tracking parameters `utm_*`, `gclid`, `fbclid`, `msclkid`, which are carried over),
   **pass** (all request parameters are carried over; the target's own parameters win on a clash),
@@ -425,22 +427,32 @@ a storefront the platform knows, and download the report.
   scenarios 7–8, Ruling OQ-6 as amended on 2026-12-17).
 - **FR-022a**: On a channel closed to anonymous visitors, the channel's public redirect data MUST be
   empty; an anonymous visitor on a rule's source MUST be sent to sign-in with the old address as the
-  return address, and after sign-in the rule MUST apply (Story 1 scenario 9).
+  return address, and after sign-in the rule MUST apply (Story 1 scenario 9). Because every rule of a
+  closed channel is answered only where the address would otherwise be "not found", a closed
+  channel MUST be documented as giving up four things: an "always" rule over a live page never
+  applies; a "gone" rule answers "not found"; a 301 or 302 rule answers with its method-preserving
+  equivalent (308 or 307); and a rule on a file address (an image, a download) never applies.
 - **FR-022b**: The backend's visitor-dependent answer MUST be asked by address, with the visitor's
   own session; it MUST give one and the same negative answer for every negative case (no rule, a
   target hidden from this visitor, a missing target, an anonymous caller, a caller over the limit),
   MUST answer anonymous callers without looking anything up, and MUST NOT let a caller tell a hidden
   rule from no rule by the answer or, in the common case, by its timing.
 - **FR-022c**: The backend's visitor-dependent answer MUST be limited to 60 requests per minute
-  (burst 10), shared across the whole route and across API processes, keyed on the **visitor** — the
-  visitor's address as forwarded by a trusted proxy, otherwise the visitor's session — and never on
-  the storefront server's own address. The storefront MAY remember a negative answer for one
-  visitor and address for about 60 seconds and MUST NOT reuse a positive answer for another visitor.
+  (burst 10), shared across the whole route and across API processes, keyed on the **visitor** and
+  never on the storefront server's own address: every request MUST have room both in the visitor's
+  session allowance and, when a trusted proxy forwarded the visitor's address, in that address's
+  allowance, so neither a forged address nor a fresh session escapes the limit. The storefront MAY
+  remember a negative answer for about 60 seconds per channel, address and visitor — one shared
+  entry for anonymous visitors, one per session for signed-in visitors — and MUST NOT share a
+  negative answer between a signed-in visitor and anyone else, nor reuse a positive answer at all
+  (Ruling R3).
 
 **Automatic redirects**
 
-- **FR-023**: When a category's slug changes, or a CMS page's address changes in any channel or
-  language (its slug, a language's slug, its parent while the parent's path is included, or the
+- **FR-023**: When a category's address changes on any sales channel where it is served, in any
+  language (its slug today; under spec 214 any address key — Global, Channel or Channel × language —
+  that changes its effective address), or a CMS page's address changes in any channel or language
+  (its slug, a language's slug, its parent while the parent's path is included, or the
   parent-path option itself), the system MUST create "only when not found" rules from each former
   address to the entity, per channel and language where it was served, unless the operator has
   switched automatic redirects off in the settings. A lost change notification MUST NOT lose the
@@ -471,7 +483,8 @@ a storefront the platform knows, and download the report.
   limit) and warnings (shadows a live
   page, overrides a product or blog redirect, target unavailable on the channel).
 - **FR-030**: Entity targets in a file MUST be addressable by the entity's id or a business key:
-  product SKU, category path of slugs, CMS page slug, blog entry slug — resolved only among the
+  product SKU, category path of slugs or the category's own address key, CMS page slug, blog entry
+  slug — resolved only among the
   entities the importing administrator may see. The export MUST leave out rules whose target the
   exporting administrator may not see, and say how many.
 - **FR-031**: An applied import MUST be undoable as a whole, with conflicts for rules changed since
@@ -520,12 +533,12 @@ a storefront the platform knows, and download the report.
 
 **Sitemaps**
 
-- **FR-038**: No address that a rule in force would redirect on a channel (in a language) for some
-  visitor may be listed in that channel's backend sitemap or in the storefront's sitemap; the
-  storefront's sitemap MUST achieve this without receiving the sources of FR-022's hidden rules.
-  [NEEDS CLARIFICATION: a live page whose address is also the source of a visitor-dependent rule
-  answers the page to every visitor; the backend sitemap omits it under this requirement while the
-  storefront sitemap lists it. Recommended: list it in both — research R-11, R-20 §7.]
+- **FR-038**: No address that a rule served to everyone would redirect on a channel (in a language)
+  may be listed in that channel's backend sitemap or in the storefront's sitemap. A live page whose
+  address is also the source of a visitor-dependent rule (FR-022) answers the page to every visitor
+  and MUST be listed in both; saving such a rule MUST warn that it cannot hide the page. Neither
+  sitemap, nor anything the storefront downloads, may reveal where a visitor-dependent rule sits
+  (Ruling R2).
 - **FR-039**: A rule change MUST mark the affected channels' cached sitemaps stale.
 
 **Platform obligations**
@@ -572,11 +585,12 @@ a storefront the platform knows, and download the report.
   chain, off-site target and live-page conflict planted in it (zero misses on the test fixture).
 - **SC-004**: 100 % of old addresses in a migration map reach their final page in exactly one hop
   when tested with the tester against the storefront (fixture of 1 000 rows mixing every target
-  kind, case, trailing-slash, encoding and query variant; repeated-slash variants per FR-010's open
-  question).
+  kind, case, trailing-slash — raw and language-prefixed — encoding and query variant; repeated-slash
+  variants are outside the promise, FR-010).
 - **SC-005**: No URL in either sitemap of a channel is the source of a rule in force on that channel
   (checked over a fixture with "always" rules over live pages of every entity type, and with rules
-  whose target only some buyers may see), apart from the one case FR-038 leaves open.
+  whose target only some buyers may see, which never hide a live page), and both sitemaps of a
+  channel list the same addresses.
 - **SC-006**: After a category or CMS page address change made while the module is on, 100 % of the
   former addresses still in place 15 minutes later answer one permanent redirect to the new address
   by then, with change notifications deliberately dropped in the test; with nothing dropped, within
@@ -600,8 +614,10 @@ a storefront the platform knows, and download the report.
 - Rules apply to anonymous and signed-in visitors alike, except that a rule whose target only some
   buyers may see redirects only those buyers, and only where the address would otherwise be "not
   found" (FR-022); there is no per-organisation rule.
-- The deployment lists the storefront server as a trusted proxy of the backend, so the backend sees
-  each visitor's address (FR-022c); without it the limit falls back to the visitor's session.
+- The deployment lists the storefront server as a trusted proxy of the backend, and a reverse proxy
+  in front of the storefront sets the visitor's forwarded address, so the backend sees each
+  visitor's address (FR-022c); without them the limit still applies per session, and the
+  storefront's own not-found reports are treated like any outside caller's (FR-033).
 - The tester's live mode is for the operator's own storefronts (production or staging); it is not a
   general crawler.
 
@@ -618,8 +634,10 @@ a storefront the platform knows, and download the report.
 
 ## Rulings
 
-Rulings dated 2026-12-17. Each was an open question of the first draft of this spec; the ids are
-kept for traceability (`OQ-n` in research.md, plan.md and tasks.md).
+Rulings dated 2026-12-17, made on the owner's behalf; owner informed, no override
+
+OQ-1 – OQ-6 were open questions of the first draft of this spec; R1 – R4 were raised by the review
+of PR #2676. The ids are kept for traceability (`OQ-n`, `Rn` in research.md, plan.md and tasks.md).
 
 - **OQ-1 — `seo` and URL redirects are independent switches.** Switching `seo` off does not stop
   the rules of this module; switching this module off does not stop the product and blog former-key
@@ -658,5 +676,16 @@ kept for traceability (`OQ-n` in research.md, plan.md and tasks.md).
     shared across the route, as confirmed earlier that day — is keyed on the visitor, never on the
     storefront server; the storefront may remember negative answers for about 60 seconds and never
     reuses a positive one across visitors (FR-022c);
-  - sitemaps exclude every redirect source, the visitor-dependent ones included, without the
-    storefront ever receiving those sources (FR-038).
+  - sitemaps never reveal a visitor-dependent rule, and the storefront never receives those rules'
+    sources (FR-038, as settled by R2 below).
+- **R1 — Repeated slashes and backslashes: narrow the promise.** One hop is promised for case,
+  trailing-slash, encoding and query variants; repeated-slash and backslash variants take the
+  storefront framework's own normalising hop first. Collapsing them at a reverse proxy or CDN is
+  documented as an optional hardening step, with an nginx example (FR-010, research R-21).
+- **R2 — A live page that is also a visitor-dependent rule's source is listed in both sitemaps**,
+  and saving such a rule keeps warning that it cannot hide the page; sitemaps omit only the sources
+  of rules served to everyone (FR-038, research R-11).
+- **R3 — Negative answers are remembered per channel, address and visitor**: one key per session
+  for signed-in visitors, one shared key for anonymous visitors; a negative answer is never shared
+  between a signed-in visitor and anyone else (FR-022c, research R-20).
+- **R4 — This section's heading line** reads as above; the rulings are not called owner rulings.

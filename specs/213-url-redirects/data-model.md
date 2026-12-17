@@ -76,7 +76,9 @@ answered only on a would-be 404 to a visitor who may see the target, research R-
 `shadowed_by_live_page` (if_not_found over a live address), `shadows_live_page` (always over a live
 address), `lazy_only_when_not_found` (an `always` rule in the lazy set over a live address: it cannot
 hide the page), `target_moved` (a path target equal to an automatic rule's source; served in one hop,
-research R-12 step 6), `target_unavailable`, `target_missing`, `language_not_served`,
+research R-12 step 6), `automatic_overflow` (a channel-level warning, no rule id: the number of
+moves the reconcile could not record because the channel is at its 100 000-rule cap; their known
+rows are left unchanged so a later pass retries them, research R-8), `target_unavailable`, `target_missing`, `language_not_served`,
 `channel_inactive`, `dropped_loop`, `unsafe_target`.
 
 ## 2. `url_redirect_channel_states` — `UrlRedirectChannelState`
@@ -181,7 +183,9 @@ untouched; rows of an entity the source reports `missing` are deleted with its a
 | --- | --- | --- |
 | `url_redirects:map:<channelId>` | `{ revision, json }` public map (`contracts/storefront-map.md` §2) | compile worker |
 | `url_redirects:lazy:<channelId>` | `{ hash, json }` lazy set — **never served** by any route | compile worker |
-| `url_redirects:rl:resolve:<key>` | token bucket of the resolve limiter (key = trusted client IP or session hash) | resolve route |
+| `url_redirects:rl:resolve:session:<hash>` | token bucket of the resolve limiter per session — always spent | resolve route |
+| `url_redirects:rl:resolve:ip:<addr>` | token bucket per trusted-proxy client IP — spent as well when present; a call needs room in both | resolve route |
+| `url_redirects:reconcile-pending:<entityType>` | set of entity ids named by change events, drained by the reconcile job | change-event subscribers / reconcile worker |
 | `url_redirects:nf-quota:<channelId>:<window>` | hash: `trusted`, `direct`, `ip:<addr>` → new paths accepted | telemetry route |
 | `url_redirects:nf:<channelId>` | sorted set path → hits since last flush | telemetry route |
 | `url_redirects:nf-seen:<channelId>` | hash path → first/last seen | telemetry route |

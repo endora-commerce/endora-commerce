@@ -19,7 +19,7 @@ trip, and a source or target never begins with one of those characters anyway. Z
 | `applies` | no | `always` \| `if_not_found` | `always` |
 | `status` | no | `301` \| `302` \| `307` \| `308` \| `410` | `301` |
 | `target_type` | yes unless `status` = 410 | `path` \| `url` \| `product` \| `category` \| `cms_page` \| `blog_post` \| `blog_category` \| any registered type | — |
-| `target` | yes unless `status` = 410 | path; `https://` URL; entity id (uuid) or business key: product SKU, category slug path (`tools/drills`), CMS page slug, blog slug — resolved only among entities the importing administrator may see; a hidden one is `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND`, the same as a missing one | — |
+| `target` | yes unless `status` = 410 | path; `https://` URL; entity id (uuid) or business key: product SKU, category slug path (`tools/drills`) or a bare category Global key (`drills`, unique once spec 214 lands; a value without `/` is tried as a Global key first, then as a one-segment slug path), CMS page slug, blog slug — resolved only among entities the importing administrator may see; a hidden one is `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND`, the same as a missing one | — |
 | `keep_remainder` | no | `true` \| `false` (prefix only) | `false` |
 | `enabled` | no | `true` \| `false` | `true` |
 | `note` | no | ≤ 500 characters | empty |

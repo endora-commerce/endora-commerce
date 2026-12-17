@@ -35,8 +35,10 @@ interface UrlRedirectMapPort {
   compiledFor(salesChannelId: string): Promise<CompiledRedirectMap>;
   /**
    * For the backend sitemap only (research R-11): whether a (language, logical path, raw path)
-   * would be redirected by **any** rule in force on the channel — public or lazy — for some visitor.
-   * Answers booleans; never a rule, a target or a tier.
+   * would be redirected by a **public** rule in force on the channel. Lazy rules are not
+   * considered (ruling R2, 2026-12-17): a sitemap lists live public pages only, and a lazy rule never
+   * fires on a live page, so omitting one would reveal where a hidden rule sits and de-index a page
+   * that works. Answers booleans; never a rule, a target or a tier.
    */
   redirectSources(salesChannelId: string, items: readonly SitemapCandidate[]): Promise<boolean[]>;
 }
@@ -68,6 +70,11 @@ module off ⇒ `MODULE_DISABLED` (the centre withdraws the entity first, so the 
 ## 3. Registry owned by `url_redirects`: `urlAddressSourceRegistry`
 
 Interface `UrlAddressSource` in `packages/contracts/src/url-redirects.ts` (research R-19). The
+reconcile's fast path (research R-8) adds every entity id a `changeEvents` event names to the Redis
+set `url_redirects:reconcile-pending:<entityType>` (`SADD`); the job — one per entity type,
+de-duplicated, 2 s delay — drains the set (`SPOP` in batches) and reconciles those ids on every
+active channel, so an event arriving while a job is queued or running adds ids instead of being
+dropped, and ids left after a crash are drained by the next job or the 15-minute pass (re-review S4). The
 registry enumerates only sources whose contributing module is effectively present, and records the
 contributing module id on each entry; an absent source's entity type is **unknown**, never
 **missing** (research R-8: nothing is purged or re-baselined while its owner is off).
@@ -76,7 +83,7 @@ Contributions:
 | Contributor | Entity types | `tracksMoves` | Built over |
 | --- | --- | --- | --- |
 | `catalog` | `product` | no — former keys are its own (R-3) | `ProductUrlKeyReadService.effectiveKeys`, product availability (anonymous audience ⇒ `public`, other audiences ⇒ `restricted`, window, status, membership; `visibleAddress` through the product page's own reachability check, `UrlKeyResolutionService`'s `assertReachable`); former keys from `product_url_redirects`; `resolveKeys` by SKU within the admin caller's product visibility |
-| `catalog` | `category` | yes | category membership and slug, one function `categoryStorefrontPaths` (spec 214 changes it in one place) |
+| `catalog` | `category` | yes | thin adapter over spec 214's catalog-internal functions in `packages/modules/catalog/src/backend/services/category-storefront-paths.ts` (`specs/214-category-url-keys/contracts/ports-and-events.md` §4): `categoryStorefrontPaths(em, categoryIds, channel)`, `listCategoryStorefrontPaths(em, channel, cursor, limit)`, `classifyCategoryPaths(em, channel, items)`. **Every sales channel where `categoryStorefrontPaths` answers the category** — not filtered by `sales_channel_categories` membership, because the storefront serves categories on every channel. `changeEvents`: `category.updated.v1`, `category.url_keys.updated.v1` (both required: a Channel or Channel × language key change emits only the second), `category.created.v1`, `category.deleted.v1`. `compileAddresses` always `visibility: 'public'` (categories have no audience); an unreachable category is absent (⇒ `missing` target ⇒ lazy set). `classifyPaths` answers `live` for **every current key** at (channel, language) — effective, Channel or Global — and never `former`. `resolveKeys`: slug path, or a bare Global key. `formerAddresses`: empty. |
 | `cms` | `cms_page` | yes; `addressesOf(ids, { includeDependents: true })` adds every descendant whose path includes a named page | `page-paths.ts` public paths, published + member of channel; slug lookup |
 | `blog` | `blog_post`, `blog_category` | no — former keys are its own | blog key service, presence of the channel's blog routing; former keys from `blog_url_redirects` |
 

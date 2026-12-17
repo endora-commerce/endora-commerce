@@ -22,8 +22,11 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
    Anonymous `curl -sI …/b2b-old` → the storefront's ordinary 404; signed in as a buyer of that
    organisation (browser) → a 308 to the product; signed in as another organisation's buyer → 404
    (research R-20).
-8. Trailing slash: `curl -sI …/old-drill.html/` → **one** `301` to the product. `curl -sI …/kontakt/`
-   → `308` to `/kontakt`, exactly as before this feature (research R-21).
+8. Trailing slash: `curl -sI …/old-drill.html/` → **one** `301` to the product. Add a language rule
+   (`en`) on `/c/power-tools` → `curl -sI …/en/c/power-tools/` → **one** redirect. `curl -sI
+   …/kontakt/` → `308` to `/kontakt`, exactly as before this feature (research R-21).
+   `curl -sI '…//old-drill.html'` → Next's own `308` to `/old-drill.html` first, then the rule's
+   `301`: two hops, as ruled (R1); §8 shows the optional proxy hardening.
 9. Try source `^/shop/(.*)\.html$` → refused `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`.
 10. `curl -sI …/gone` → the ordinary 404 (the page renders only behind the middleware's rewrite).
 
@@ -41,6 +44,8 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
 1. Add an "always" rule over a live category's `/c/<slug>` → `/c/<other>`.
 2. `curl -s http://localhost:3000/sitemap.xml | grep '/c/<slug>'` → nothing; same for the backend
    sitemap (`GET /api/v1/catalog/sitemap.xml` with the channel header). Delete the rule → listed again.
+3. Add an "always" rule over another live category's address → the restricted product of §1.7. The
+   form warns `LAZY_RULE_OVER_LIVE_PAGE`; the address stays listed in **both** sitemaps (ruling R2).
 
 ## 4. Automatic redirects (User Story 4)
 
@@ -71,6 +76,12 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
    is refused until it is on the tester's allowed hosts, and a rule redirecting to such a host ends
    its row with `left_allowed_hosts`.
 
+## 6a. Closed channel (FR-022a)
+
+On a channel closed to anonymous visitors, sign in as a buyer: a 301 rule answers `308`, a 410 rule
+answers 404, an "always" rule over a live page leaves the page served, a rule on `/img/old.jpg` does
+nothing — the four documented limits.
+
 ## 7. Off-state (User Story 8)
 
 1. `/platform/modules` → switch **URL redirects** off.
@@ -79,3 +90,15 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
 3. No sidebar entry, no ⌘K action, no "URL redirects" entity in the import/export centre; the admin
    API answers `503 MODULE_DISABLED`.
 4. Rename a category: no rule is created. Switch the module on: every earlier rule is back.
+
+## 8. Optional hardening: one hop for repeated slashes (ruling R1)
+
+Only for a deployment that puts nginx in front of the standalone storefront. Add the `if … rewrite`
+block of research R-21 to the storefront's `location /`, reload nginx, then:
+
+1. `curl -sI 'https://<shop>//old-drill.html'` → **one** `301` to the product (nginx forwarded the
+   collapsed path; the rule answered).
+2. `curl -sI 'https://<shop>/kontakt'` → unchanged: requests without `//` are forwarded byte for
+   byte.
+3. Run the tester's live mode over the migration list to confirm; backslash variants still take two
+   hops unless the CDN normalises them.

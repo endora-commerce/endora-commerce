@@ -1,7 +1,9 @@
 # Research: URL redirects (feature 213)
 
 **Rulings**: OQ-1 – OQ-6 were ruled on 2026-12-17 (spec.md § *Rulings*). Where a decision below
-cites an `OQ-n`, it follows that ruling. R-20 follows the ruling of 2026-12-17 on review item B1,
+cites an `OQ-n`, it follows that ruling. Rulings R1–R4 of 2026-12-17 settled the questions the
+review revision raised: R1 (repeated slashes, R-21), R2 (sitemaps, R-11), R3 (negative cache,
+R-20), R4 (how the rulings are labelled). R-20 follows the ruling of 2026-12-17 on review item B1,
 which replaced the "source-only resolve entries" part of OQ-6 with lazy resolution in the not-found
 branch. The review of PR #2676 also reshaped R-7 (when the storefront drops its map), R-8 (how
 moves are observed durably), R-10 (exclusions and quotas), R-11 (hidden sources and sitemaps) and
@@ -244,7 +246,8 @@ on save and to requests at match time:
 3. Collapse repeated `/`; resolve no `.`/`..` segments — a source containing them is refused, a
    request containing them does not match (Next normalises them before middleware anyway). Next
    also answers repeated slashes and backslashes with its own 308 before the middleware sees them
-   (R-21), so for those variants the collapse matters only to sources and to the tester.
+   (R-21), so for those variants the collapse matters only to sources, to the tester, and to a
+   deployment that collapses them at its proxy (R-21's optional hardening).
 4. Drop one trailing `/` except for `/` itself.
 5. Lower-case (Unicode `toLowerCase`, locale-independent) unless the channel's
    `url_redirects.case_sensitive` setting is on (default off — old platforms and crawlers mix case).
@@ -258,8 +261,8 @@ The rule keeps `source_display` (as typed/imported) beside `source_path` (normal
 on the normalised form.
 
 **Rationale**: the issue's "every variant of an old address reaches its target in one hop" — for
-case, trailing slash, encoding and query variants; repeated-slash variants are R-21's open
-question.
+case, trailing slash, encoding and query variants (ruling R1); repeated-slash variants take Next's
+own hop first (R-21).
 Redirecting `/Old-Page/` → `/old-page` → target would be two hops; matching normalised forms gives
 one. Tracking parameters are kept by default because a campaign link to a migrated address must not
 lose its attribution, while session/legacy parameters (`SID`, `id_lang`) are exactly what should be
@@ -356,26 +359,47 @@ source's current answer, so it is detected whether or not any event reached the 
 
 - **Tracked types**: a source declares `tracksMoves: true` and implements
   `addressesOf(ids, { includeDependents })` and `listAddresses(channelId, cursor, limit)` (R-19).
-  Today: `category` (catalog) and `cms_page` (cms; `includeDependents` adds every descendant whose
-  path includes a named page). Products and blog keep their own former keys (R-3) and do not track.
+  Today: `category` (catalog, over spec 214's `categoryStorefrontPaths` /
+  `listCategoryStorefrontPaths`, on every sales channel where they answer the category — not filtered
+  by `sales_channel_categories` membership, since the storefront serves categories on every channel;
+  `specs/214-category-url-keys/contracts/ports-and-events.md` §4) and `cms_page` (cms;
+  `includeDependents` adds every descendant whose path includes a named page). Products and blog keep their own former keys (R-3) and do not track.
   Landing pages (#2668) join by registering a tracking source — no change to `url_redirects`, no
   event to emit (FR-026).
-- **Fast path**: the source's existing `changeEvents` (`category.updated.v1`, the `cms_page.*`
-  events) are already subscribed for recompiles (R-2). The same subscription enqueues a reconcile of
-  the named entities (`url_redirects.reconcile`, job id per entity type and channel, 2 s delay,
-  de-duplicated). In the fault-free case a move becomes a rule in seconds, well inside SC-006's 60 s.
+- **Fast path**: the source's existing `changeEvents` are already subscribed for recompiles (R-2) —
+  for categories `category.updated.v1` **and** `category.url_keys.updated.v1` (a Channel or
+  Channel × language key change under spec 214 emits only the second), plus `category.created.v1`
+  and `category.deleted.v1`; for CMS pages the `cms_page.*` events. The same subscription adds each
+  named entity id to a Redis set per entity type (`url_redirects:reconcile-pending:<entityType>`) and
+  enqueues one de-duplicated `url_redirects.reconcile` job for that type (2 s delay). The job drains
+  the set and reconciles those ids on every active channel. **Ids accumulate; none is dropped**: an
+  event arriving while a job waits or runs adds its ids to the set, and the job — or the next one —
+  drains them (re-review S4). In the fault-free case a move becomes a rule in seconds, well inside
+  SC-006's 60 s.
 - **Guarantee**: a periodic reconcile (every 15 minutes, `ctx.worker` repeatable job) pages through
   `listAddresses` of every tracking source for every active channel and language and does the same
   comparison. A lost event — a process that died between commit and dispatch, a subscriber that
   threw, Redis down when the job was enqueued — is therefore repaired within one interval.
 - **The comparison**, per (entity, channel, language): no known row ⇒ record it, no rule (a new
-  entity, or a first observation); known path = current path ⇒ nothing; known path ≠ current path ⇒
-  one `url_redirect.automatic.record` Command (system actor, `source: 'address_reconcile'`) creating
-  an **exact, language-scoped, "only when not found", 308, entity-target** rule from the known path,
-  then the known row is updated. The Command skips (a) everything while `url_redirects.automatic_enabled`
-  is off — the known rows are still updated, so switching it on later does not replay old moves —
-  (b) a source held by a manual rule at the same scope (FR-024), and (c) a source an automatic rule
-  already holds (it is re-pointed to this entity; idempotent under a repeated reconcile).
+  entity, or a first observation); known path = current path ⇒ nothing; **no current path** (the
+  entity dropped out of `listAddresses` — unpublished, deactivated, unreachable) ⇒ keep the known row
+  and create no rule, so a later republication under a new address is still a move from the last
+  address it had (re-review nit); known path ≠ current path ⇒ a move.
+- **One Command per reconcile page, not per move** (re-review S5): the moves found in one page of at
+  most 1 000 entities are recorded by **one** `url_redirect.automatic.record` Command (system actor,
+  `source: 'address_reconcile'`), which creates per move an **exact, language-scoped, "only when not
+  found", 308, entity-target** rule from the known path, and updates the known rows in the same
+  transaction. Its audit entry carries the counts and the entity ids (`audit-state.md`), not one
+  entry per rule: renaming a CMS parent with 5 000 descendants on 3 channels × 3 languages is about
+  45 batches of Commands, not 45 000. Per move the Command skips (a) everything while
+  `url_redirects.automatic_enabled` is off — the known rows are still updated, so switching it on
+  later does not replay old moves — (b) a source held by a manual rule at the same scope (FR-024),
+  and (c) a source an automatic rule already holds (it is re-pointed to this entity; idempotent under
+  a repeated reconcile).
+- **At the 100 000-rule cap** of a channel the Command records the moves it has room for; for the
+  rest it leaves the known rows **unchanged** (so each later pass retries them once there is room)
+  and writes the channel warning `automatic_overflow` with the number of moves not recorded, shown
+  on the channel status screen (re-review S5).
 - **Chains cannot form**: targets are entities, so `a → b → c` leaves `a → entity` and
   `b → entity`, both landing on `/c` (Story 4 scenario 3). **Moving back** (`a → b → a`) leaves
   `b → entity` in force and `a → entity` dormant — `a` is a live address again, so the "only when
@@ -398,7 +422,7 @@ source's current answer, so it is detected whether or not any event reached the 
   leaves no redirect (Story 4 scenario 6).
 - **Cost**: one row per tracked entity × channel × language (5 000 categories and 5 000 pages on
   three channels with three languages ≈ 90 000 rows); the periodic pass reads them in pages of 1 000
-  and the sources' batched path reads. Measured by the compile bench's companion (T044a); if a pass
+  and the sources' batched path reads. Measured by the reconcile bench (T091a); if a pass
   exceeds 60 s at that size, the interval is lengthened, not the guarantee dropped.
 
 **SC-006 as now stated**: every address change made while both `url_redirects` and the entity's
@@ -617,47 +641,46 @@ ingest endpoint grants nothing more than browsing does (counts are advisory, doc
 
 **Decision**:
 - **Backend sitemap (`seo`)**: for each URL it is about to emit, `seo` asks
-  `urlRedirectMapPort.redirectSources(channelId, candidates)` (batched, booleans only) whether any
-  rule in force on the channel — **public or lazy** — matches `(rawPath = the localized path,
-  languageCode, logicalPath)` with the published matcher, and omits those URLs. The backend holds
-  the whole rule set, so it honours the ruling that sitemaps exclude every redirect source, hidden
-  ones included. `seo` declares a `degrades-without` edge (`whenAbsent`: "the sitemap lists every
+  `urlRedirectMapPort.redirectSources(channelId, candidates)` (batched, booleans only) whether a
+  **public** rule in force on the channel matches `(rawPath = the localized path, languageCode,
+  logicalPath)` with the published matcher, and omits those URLs. Lazy rules are not considered
+  (ruling R2, 2026-12-17; re-review S6): see below. `seo` declares a `degrades-without` edge (`whenAbsent`: "the sitemap lists every
   address, as before; nothing redirects while URL redirects is off") and subscribes to
   `url_redirects.rules.changed.v1` and `url_redirects.map.compiled.v1` → `markAllStale()` (FR-039).
-  The backend sitemap is served without a session, so it is itself a public surface: omitting a URL
-  reveals only that the URL is not listed, never why.
+  The backend sitemap is served without a session, so it is itself a public surface: had it omitted
+  a live public URL because a lazy rule covered it, comparing the sitemap with the live site would
+  show where a hidden rule sits (re-review S6). Considering public rules only closes that.
 - **Storefront sitemap (`storefront/app/sitemap.ts`)**: filters every product, category, CMS page
   and blog URL it emits through the **public map** with the same matcher. To keep no resident copy
   of the map in the render runtime (review item 13), it fetches the channel's public map once per
   generation and lets it go; it does not use the middleware's cache. With no map it filters nothing.
-- **How the storefront sitemap avoids hidden sources without receiving them.** It needs no
-  exclusion set, because of what it lists. It enumerates only entities anonymous visitors may see,
+- **Why neither sitemap needs the hidden sources.** Neither needs an exclusion set, because of what
+  they list. It enumerates only entities anonymous visitors may see,
   at their **current** addresses — every URL in it is a live page that answers `200` to an anonymous
   crawler. A lazy rule is consulted only on a would-be 404 (R-20), so a lazy rule whose source is
   one of those live addresses never redirects anyone there; the compiler flags it
-  `lazy_only_when_not_found`. A lazy rule whose source is not a live page cannot be in the
-  storefront sitemap at all. So the storefront sitemap leaks no hidden source by construction, and
-  nothing about the lazy set crosses to the storefront.
-  - **The one difference between the two sitemaps**, `[NEEDS CLARIFICATION]`: a live public page
-    whose address is also the source of a lazy rule (for instance an "always" rule to a restricted
-    product placed over a live category address) is omitted by the backend sitemap — the ruling
-    excludes every redirect source — and listed by the storefront sitemap, because for every visitor
-    that address serves the live page. The validator warns when such a rule is saved
-    (`LAZY_RULE_OVER_LIVE_PAGE`, a warning, never a refusal). Which answer is right is
-    for the owner (research R-20 §7).
+  `lazy_only_when_not_found`. A lazy rule whose source is not a live page cannot be in either
+  sitemap at all. So no sitemap leaks a hidden source by construction, and nothing about the lazy set
+  crosses to the storefront.
+  - **A live public page that is also a lazy rule's source** (for instance an "always" rule to a
+    restricted product placed over a live category address) is **listed in both sitemaps** (ruling
+    R2, 2026-12-17): it answers the page to every visitor. The validator warns when such a rule is
+    saved (`LAZY_RULE_OVER_LIVE_PAGE`, a warning, never a refusal), so the operator learns that the
+    rule will not hide the page.
 - Because "only when not found" rules whose source is live are dropped at compile (R-2), the only
   public rules that can hit a sitemap URL are "always" rules (and rules whose target is a live page
   are by definition not sitemap URLs).
 - Test fixture (SC-005): an "always" rule over a live address of each entity type, a pattern and a
-  prefix rule covering live addresses, and a lazy rule over a live address, asserted absent from the
-  backend sitemap; the public ones absent from the storefront sitemap; deleting the rules restores
-  them.
+  prefix rule covering live addresses — asserted absent from both sitemaps, and listed again once
+  the rules are deleted; and a lazy rule over a live address — asserted **listed** in both, so the
+  backend sitemap matches the storefront sitemap URL for URL.
 - `llms.txt` page lists (`storefront/lib/seo/llms-txt-pages.ts`) are not sitemaps; the same filter
   is a one-line follow-up there and is listed in the plan's follow-ups, not in scope.
 
 **Rationale**: one matcher means the sitemaps cannot disagree with what the middleware does. The
 port is a read with a natural degrade (absent ⇒ no rules ⇒ nothing to omit), which is the textbook
-`degrades-without` case; answering booleans keeps the lazy set inside `url_redirects`.
+`degrades-without` case; answering booleans about public rules only keeps the lazy set inside
+`url_redirects`, and the two sitemaps apply the same rule set.
 
 **Alternatives rejected**:
 - *Publish the hidden sources to the storefront sitemap* (a list, a hash set, a Bloom filter): any
@@ -665,6 +688,8 @@ port is a read with a natural degrade (absent ⇒ no rules ⇒ nothing to omit),
   checkable by anyone who guesses the path.
 - *A storefront-sitemap filter endpoint taking candidate paths*: an anonymous oracle for "is this
   path a hidden source".
+- *The backend sitemap also omitting lazy sources* (this design before ruling R2): a public listing
+  that differs from the live site exactly where hidden rules sit, and de-indexes pages that work.
 - *Have the storefront sitemap proxy the backend sitemap*: #2667's rewrite, not this feature's.
 - *`url_redirects` refuses "always" rules over live addresses*: the operator legitimately overrides
   live pages (e.g. merging two categories by redirecting one while it still exists).
@@ -874,7 +899,10 @@ must implement both — the registry refuses the registration otherwise (an inte
 `check:port-shape`'s refusal of optional port methods does not apply: this is a contribution
 descriptor, not a port).
 
-Contributors: `catalog` (product, category), `cms` (cms_page), `blog` (blog_post, blog_category),
+Contributors: `catalog` (product; category through spec 214's
+`categoryStorefrontPaths` / `listCategoryStorefrontPaths` / `classifyCategoryPaths`, every channel
+where they answer, always `public`, `live` for every current key), `cms` (cms_page), `blog`
+(blog_post, blog_category),
 each from a contribution-only boot hook, `contributes-to` edge (catalog's existing shape for
 `adminSearchProviderRegistry`). The registry enumerates only sources whose module is effectively
 present; with `cms` off, CMS-page targets resolve to nothing (rule shown as "target unavailable",
@@ -925,17 +953,23 @@ B2B channel. Every other rule is resolved lazily, by path, in the not-found bran
 4. **Cost and abuse**:
    - it runs only on would-be 404s, only for signed-in visitors;
    - the storefront keeps a 60 s, per-process negative cache keyed by
-     `(channel, normalised path + query, sha256(session cookie))`; a positive answer is never
-     cached across visitors (not cached at all);
+     `(channel, normalised path + query, visitorKey)` — `visitorKey` the session hash for a signed-in
+     visitor, the constant `anonymous` for everyone else, so a negative answer is never shared
+     between a signed-in visitor and anyone else (ruling R3, 2026-12-17); a positive answer is never
+     cached;
    - the backend's limiter (60 per minute, burst 10, Redis-backed — the OQ-6 numbers) is keyed on
-     the **visitor**: the client IP, taken only from a trusted proxy hop
-     (`packages/platform/src/http/trusted-proxy.ts`; the storefront forwards `x-forwarded-for` as
-     `storefront/lib/api/forms.ts:109` does, and the deployment lists the storefront in
-     `TRUSTED_PROXY_*`), else the session. It is never the storefront server's own address, so one
-     shop is never one bucket (review item B2). An anonymous call answers `none` before the limiter;
-     a junk session cookie is a session of its own and drains only its own bucket;
-   - every answer is held to a 50 ms floor, so "your target is hidden" and "no rule" do not differ
-     by timing in the common case (residual risk in plan.md § Risks).
+     the **visitor**, on **IP and session together** (re-review S1): every call spends from its
+     session bucket, and also from its client-IP bucket when the IP was taken from a trusted proxy
+     hop (`packages/platform/src/http/trusted-proxy.ts`; the storefront forwards `x-forwarded-for`
+     as `storefront/lib/api/forms.ts:109` does, the deployment lists the storefront in
+     `TRUSTED_PROXY_*`, and a proxy in front of the storefront sets the header); both must have room.
+     It is never the storefront server's own address, so one shop is never one bucket (review item
+     B2). Forged forwarded addresses still spend the session's bucket. An anonymous call answers
+     `none` before the limiter; a junk session cookie is a session of its own and drains only its
+     own bucket;
+   - every answer is held to a floor sized from the measured p99 of the owners' `visibleAddress`
+     (at least 50 ms), so "your target is hidden" and "no rule" do not differ by timing (residual
+     risk in plan.md § Risks).
 5. **Statuses** (R-13): a route component answers 308 for a permanent rule and 307 for a temporary
    one, and a lazy 410 is the plain 404. Lazy answers reach only signed-in visitors, so search
    engines never see the difference.
@@ -945,13 +979,16 @@ B2B channel. Every other rule is resolved lazily, by path, in the not-found bran
    hide a live page), which the validator warns about (`LAZY_RULE_OVER_LIVE_PAGE`) and
    the compiler flags (`lazy_only_when_not_found`); and a public rule lower in the old single order
    now wins over a lazy rule that would have outranked it, for every visitor alike.
-7. **Sitemaps** (R-11): the backend sitemap excludes lazy sources too (through booleans from
-   `urlRedirectMapPort.redirectSources`); the storefront sitemap needs no exclusion set, because it
-   lists only live public pages, where a lazy rule never fires. The one case where the two differ — a
-   live public page that is also a lazy rule's source — is an open question for the owner
-   (`[NEEDS CLARIFICATION]`), with the recommendation to **list** it in both: it answers `200` to
-   every visitor, and dropping it from the backend sitemap de-indexes a page that works.
-8. **Tester**: simulate evaluates both tiers and reports a lazy hit as `restricted` (R-9); a live
+7. **Sitemaps** (R-11; ruling R2, 2026-12-17): both sitemaps omit the sources of public rules and
+   consider no lazy rule. Neither needs the hidden sources: a sitemap lists only live public pages,
+   where a lazy rule never fires, and a live public page that is also a lazy rule's source is
+   **listed in both** — it answers `200` to every visitor. The `LAZY_RULE_OVER_LIVE_PAGE` warning
+   stays.
+8. **Closed channels give up four things** (re-review S3; `contracts/storefront-map.md` §7.1a):
+   an "always" rule over a live page never applies; a 410 answers 404; 301/302 answer 308/307; a
+   rule on a file path never applies (the files branch calls no route helper). FR-022a and the
+   module page say so.
+9. **Tester**: simulate evaluates both tiers and reports a lazy hit as `restricted` (R-9); a live
    run, anonymous by design, reports such rows `restricted_not_checked`. **Hit counts**: a lazy
    redirect is counted by the backend when it answers.
 
@@ -979,43 +1016,80 @@ visitor-dependent decision moves to the one moment it is needed — a page that 
   committed, so a redirect there is a client-side hop.
 - *Negative cache keyed by channel and path alone*: one buyer's `none` (target hidden from them)
   would hide another buyer's redirect for up to 60 s; the session hash in the key prevents it.
+- *Limiter keyed on IP **or** session* (this design before re-review S1): with no proxy setting
+  `X-Forwarded-For`, a buyer forging the header would get a fresh bucket per forged address.
 - *Encrypting targets in the public map*: the key would have to be in the storefront, so it would be
   obfuscation, not protection.
 
-## R-21 — Trailing slashes and Next's own redirects (review item B4)
+## R-21 — Trailing slashes and Next's own redirects (review item B4; ruling R1)
 
 **Decision**: set `skipTrailingSlashRedirect: true` in `storefront/next.config.js` and reproduce
 Next's trailing-slash redirect in the middleware (`contracts/storefront-map.md` §4.0):
-- first step of the middleware, for every request, module present or not: a request with a
-  trailing slash is matched against the map first (normalisation ignores the slash) and a hit
-  redirects in **one** hop; otherwise the middleware answers Next's own `308` to the path without
-  the slash, with Next's `Refresh` header and body;
+- for every request, module present or not, a path ending in `/` (other than `/`) is parsed and
+  matched **without** its slash: the locale parse runs on it and the rule step matches it with its
+  language, so `/x/` with a raw rule on `/x` **and** `/en/c/x/` with a language rule on `/c/x` each
+  redirect in **one** hop (re-review S2). Only when no rule answers does the middleware send Next's
+  own `308` to the path without the slash, with Next's `Refresh` header and body — immediately
+  after the rule step, still before the outage gate, the closed-store check and the language
+  redirect;
 - `trailingSlashRedirect` is a pure function in the matcher module, its vectors taken from Next's
-  behaviour on the pre-change storefront; SC-007's identity list carries trailing-slash variants,
-  `/cms/…` variants (the `next.config.js` `redirects()` entry still runs before the middleware, so
-  an entry reproducing the slash removal for that family precedes it) and `/`;
-- an end-to-end test against `next start` proves `/x/` with a rule on `/x` answers one hop, and
-  without a rule answers exactly what the pre-change storefront answered.
+  behaviour on the pre-change storefront; SC-007's identity list carries trailing-slash variants
+  (raw and language-prefixed), `/cms/…` variants (the `next.config.js` `redirects()` entry still
+  runs before the middleware, so an entry reproducing the slash removal for that family precedes
+  it) and `/`;
+- an end-to-end test against `next start` proves `/x/` and `/en/c/x/` with rules answer one hop,
+  and without a rule answer exactly what the pre-change storefront answered.
 
 **Rationale**: `next@15.5.29` adds the internal redirect `/:path+/` → `/:path+` (308) for
 `trailingSlash: false` in `dist/lib/load-custom-routes.js` and answers it in routing, before the
 middleware, so a rule on `/x` reached as `/x/` cost two hops. The option exists precisely to let
-middleware decide.
+middleware decide. A trailing slash is inside the one-hop promise (ruling R1), so the reproduction
+must wait for the language-aware rule step rather than run before the locale parse.
 
-**Open question — repeated slashes and backslashes** (`[NEEDS CLARIFICATION]`, for the owner, not
-decided here). Next answers `//` and `\` in a path with its own `308` (`normalizeRepeatedSlashes`,
-`dist/server/base-server.js` and `dist/server/lib/router-utils/resolve-routes.js`) before the
-middleware, and no configuration turns that off. A repeated-slash or backslash variant of a rule's
-source therefore takes two hops — Next's, then the rule's — so the promise "every variant in one
-hop" (FR-010, SC-004) cannot hold for those two variant kinds inside Next. Options:
-- **(A) Narrow the promise** — one hop for case, trailing-slash, encoding and query variants;
-  repeated-slash and backslash variants take Next's normalising hop first, both hops permanent.
-  No code beyond this feature. **Recommended**: such variants are malformed links rather than
-  addresses an old platform published, both hops are permanent so search engines consolidate to the
-  final page, and the alternatives below cost far more than the hop.
-- **(B) A custom Node server** in front of Next that collapses slashes in `req.url` before Next
-  sees it, plus the middleware reproducing Next's 308 for paths without a rule. One hop for every
-  variant, at the price of leaving Next's standalone server for a custom one in every deployment
-  (and every client instance scaffolded from this tree).
-- **(C) Normalise at the reverse proxy or CDN** — deployment-specific, outside the platform, and
-  invisible to the tester's simulate mode.
+**Repeated slashes and backslashes — ruled (R1, 2026-12-17): option A.** Next answers `//` and `\`
+in a path with its own `308` (`normalizeRepeatedSlashes`, `dist/server/base-server.js` and
+`dist/server/lib/router-utils/resolve-routes.js`) before the middleware, and no configuration turns
+that off. The one-hop promise (FR-010, SC-004) therefore covers **case, trailing-slash, encoding and
+query variants**; a repeated-slash or backslash variant takes Next's normalising hop and then the
+rule's, both permanent.
+
+**Optional hardening — option C** (documented on the module page and in quickstart §8): a
+deployment that wants one hop for repeated slashes too collapses them at its reverse proxy or CDN
+before the request reaches the storefront. With nginx in front of the standalone server:
+
+```nginx
+location / {
+    # A request whose path holds "//" is forwarded with nginx's normalised URI, in which
+    # merge_slashes (on by default) has collapsed the repeated slashes. Every other request
+    # is forwarded exactly as the client sent it. "rewrite … break" inside "if" is one of
+    # the uses nginx documents as safe.
+    if ($request_uri ~ "^[^?]*//") {
+        rewrite ^ $uri break;
+    }
+    proxy_pass http://storefront_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+Caveats, stated with the example: the storefront then serves a page at the collapsed address
+instead of Next's `308` (its canonical link still names the one-slash address); backslashes are not
+rewritten by this example — a CDN normalisation rule is needed for those; verify the result with the
+tester's live mode before relying on it.
+
+**Rejected**:
+- **(B) A custom Node server** in front of Next that collapses slashes in `req.url`: a change to how
+  every deployment and every client instance scaffolded from this tree runs the storefront, for
+  malformed links rather than addresses an old platform published.
+
+**Two hops this feature accepts** (spec 214 composition,
+`specs/214-category-url-keys/contracts/ports-and-events.md` §6):
+1. **Recompile window**: between a category key write and the recompile it triggers (seconds,
+   through `category.url_keys.updated.v1`), a public rule's precomputed target may still be the
+   previous effective path, which 214's route redirects once more. Bounded by the recompile.
+2. **A trailing slash on an address a route redirects by itself** — `/c/<current but non-effective
+   key>/` under 214, or a product's non-effective key today: the middleware's reproduced `308`, then
+   the route's own `308`. Checked against re-review S2: S2 is about **rules**, which the middleware
+   matches; these keys are not rules and the middleware does not know them, so the promise does not
+   cover them. Making them one hop would need the middleware to know catalogue keys — the cost R-2
+   avoids.

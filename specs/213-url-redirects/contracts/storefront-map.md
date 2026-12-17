@@ -174,10 +174,15 @@ redirect by a rule:
   header on a 308, body = the destination; applied to every path but `/`.
 - `trailingSlashRedirect(pathname, search)` in the matcher module is that rule as a pure function;
   its vectors are taken from Next's behaviour on the pre-change storefront.
-- **Order**: first in the middleware, before the locale parse, the outage gate and the closed-store
-  check — where Next's redirect used to be. A request with a trailing slash is first matched against
-  the map (normalisation ignores the slash, research R-5): a rule hit redirects in one hop; otherwise
-  the reproduced `308` is answered.
+- **Order** (re-review S2): a request whose path ends in `/` (other than `/`) is carried through the
+  middleware with the slash removed for **parsing and matching only**: the locale parse runs on it,
+  and the rule step of §4.1 matches it with its language — so `/en/c/x/` with a language rule on
+  `/c/x` redirects in **one** hop, as `/x/` with a raw rule on `/x` does. Only when no rule answers
+  does the middleware send the reproduced `308` (to the path as received, minus the slash), and it
+  sends it **immediately after the rule step** — still before the outage gate, the closed-store
+  check and the language redirect, which is where Next's redirect used to sit relative to them. The
+  files branch does the same with its raw match. No response other than a rule's can come before
+  this point: the facts read joined by the map read never rejects (`createChannelCache`).
 - **Unconditional**: it runs whether or not the module is present and whether or not the channel has
   a map — the configuration change is static, so SC-007's identity holds only if the reproduction
   always runs.
@@ -189,9 +194,16 @@ redirect by a rule:
   nothing addresses them with a trailing slash.
 - **Repeated slashes and backslashes** are not affected by this setting: Next 15.5 answers them with
   its own `308` (`normalizeRepeatedSlashes`, `base-server.js` and `router-utils/resolve-routes.js`)
-  before the middleware, with no option to turn it off. `[NEEDS CLARIFICATION]` — such a variant of a
-  rule's source therefore takes two hops (Next's, then the rule's); the choice is research R-21's
-  open question.
+  before the middleware, with no option to turn it off. **Ruled (R1, 2026-12-17)**: the one-hop
+  promise covers case, trailing-slash, encoding and query variants; a repeated-slash or backslash
+  variant takes Next's normalising hop first and then the rule's. A deployment that wants one hop for
+  those too collapses them at its reverse proxy or CDN — an optional hardening step, with an nginx
+  example in research R-21 and on the module page.
+- **Not a rule, not this module's promise**: a trailing slash on an address the storefront's own
+  routes answer with a redirect — a product's or (spec 214) a category's non-effective key,
+  `/c/<key>/` — gets the reproduced `308` and then the route's own redirect, two hops, exactly as a
+  product's non-effective key does today. The middleware does not know those keys; the promise is
+  about redirect rules.
 
 ### 4.1 Rules
 
@@ -234,7 +246,9 @@ never set them:
   counts against the channel's 2 000 new paths only; any other caller is a **direct** caller, limited
   to 200 new paths per client IP per channel per window, and direct callers together to 500 per
   channel per window. Over a quota the paths are counted as dropped. Ordinary per-IP rate limit on
-  top, like other public writes.
+  top, like other public writes. **Without the storefront in `TRUSTED_PROXY_*`**, the backend cannot
+  tell the storefront's flush from a direct caller, so it gets the direct quotas (200 new paths per
+  window); the module page says so beside the resolve prerequisite (re-review nit).
 - **Storefront side**: `storefront/lib/redirects/telemetry.ts`, one aggregator per runtime.
   The middleware's hit counts flush through `event.waitUntil` (`NextFetchEvent`); the not-found
   reporter, called by `app/not-found.tsx` only when `x-endora-not-found-log` is present, flushes
@@ -269,9 +283,13 @@ The helper:
    (on an open channel), and on a closed channel the middleware's closed-store gate has already sent
    an anonymous visitor to sign-in with the old URL as the return address. The backend enforces the
    same rule independently (§7.3).
-2. **Negative cache**: a per-process LRU (≤ 5 000 entries, 60 s) keyed by
-   `(channelId, normalised path + query, sha256(session cookie))`. A hit ⇒ plain 404, no call.
-   Positive answers are **never** cached.
+2. **Negative cache** (ruling R3, 2026-12-17): a per-process LRU (≤ 5 000 entries, 60 s) keyed by
+   `(channelId, normalised path + query, visitorKey)`, where `visitorKey` is `sha256(session
+   cookie)` for a signed-in visitor and the constant `anonymous` for everyone else — so anonymous
+   visitors share one key per channel and path, and a negative answer is **never** shared between a
+   signed-in visitor and anyone else (another signed-in visitor or an anonymous one). The anonymous
+   key's answer is `none` by construction (point 1), so it needs no call to fill it. A hit ⇒ plain
+   404, no call. Positive answers are **never** cached.
 3. Otherwise one call, 1.5 s timeout, forwarding the session cookie and the visitor's
    `x-forwarded-for` as received (the `storefront/lib/api/forms.ts` precedent). `none`, an error or a
    timeout ⇒ plain 404 (errors and timeouts are not cached).
@@ -280,6 +298,18 @@ The helper:
    acceptable because a lazy answer is never given to an anonymous crawler (research R-20 §5).
    The routes keep no `loading.tsx` boundary, so the status is a real HTTP status, not a client-side
    hop; a test asserts it per route.
+
+### 7.1a What a closed channel gives up (re-review S3)
+
+On a channel closed to anonymous visitors every rule is in the lazy set, so it is answered only by
+the helper above, for a signed-in visitor, on a would-be 404. Consequently, on a closed channel:
+- an "always" rule over a live page never applies — the page is served;
+- a 410 rule answers the ordinary 404;
+- a 301 rule answers 308, and a 302 rule answers 307;
+- a rule on a **file** path (an image, a download) never applies — the middleware's files branch
+  calls no route helper.
+
+FR-022a states these, the module page says so, and T056a tests them.
 
 ### 7.2 Request and answer
 
@@ -292,9 +322,11 @@ The helper:
   **single** answer for: no lazy rule matches; the target is hidden from this visitor; the target is
   missing; the caller is anonymous; the caller is over the rate limit. No other status code, no
   error code, no field that differs.
-- **Response time floor**: every answer is sent no earlier than 50 ms after the request was
+- **Response time floor**: every answer is sent no earlier than a floor after the request was
   received, so "a rule matched but its target is hidden from you" is not distinguishable by timing
-  from "no rule" for the common case. The floor is recorded in plan.md § Risks with its residual.
+  from "no rule". The floor is **sized from the measured p99 of the owners' `visibleAddress`**
+  (bench T040b; at least 50 ms), recorded with the measurement, and re-measured when a source
+  changes (re-review nit). The residual is in plan.md § Risks.
 - Module off ⇒ `503` (the helper treats it as `none`).
 
 ### 7.3 What the backend computes
@@ -314,15 +346,24 @@ The helper:
 
 - One limiter for the whole route, 60 requests per minute with a burst of 10, Redis-backed so it
   holds across API processes.
-- **Keyed on the visitor, never on the storefront server**:
-  - the client IP, **only** when the platform's trusted-proxy resolution
-    (`packages/platform/src/http/trusted-proxy.ts`) took it from a forwarded hop — that is, the
-    request's socket peer is a configured trusted proxy (`TRUSTED_PROXY_ADDRESSES` /
-    `TRUSTED_PROXY_HOPS` lists the storefront server) and `request.ip` differs from the peer;
-  - otherwise the session (`sha256` of the session id).
-- **Deployment prerequisite**: the storefront server must be listed in `TRUSTED_PROXY_*`; without
-  it the limiter falls back to per-session keys (still per visitor). The module page and the
-  upgrade note say so.
+- **Keyed on the visitor, never on the storefront server — on IP *and* session** (re-review S1). A
+  call proceeds only if **every** applicable bucket has room:
+  - **always** the session bucket (`sha256` of the session id) — every call that reaches the limiter
+    has one, because anonymous calls are answered before it (§7.3 step 1);
+  - **and**, when present, the client-IP bucket: the client IP **only** when the platform's
+    trusted-proxy resolution (`packages/platform/src/http/trusted-proxy.ts`) took it from a forwarded
+    hop — the request's socket peer is a configured trusted proxy (`TRUSTED_PROXY_ADDRESSES` /
+    `TRUSTED_PROXY_HOPS` lists the storefront server) and `request.ip` differs from the peer.
+
+  A signed-in buyer who forges `X-Forwarded-For` values therefore still spends one session bucket;
+  a buyer rotating sessions from one real address still spends one IP bucket.
+- **Deployment prerequisites**, stated on the module page and in the upgrade note:
+  1. the storefront server is listed in `TRUSTED_PROXY_*`; without it only the session bucket
+     applies (still per visitor) — and the storefront's own telemetry flush counts as a **direct**
+     caller (§5), limited to 200 new paths per window;
+  2. a reverse proxy in front of the storefront **sets** `X-Forwarded-For` (overwrites or appends the
+     client's address), because the storefront forwards the header as received; without one, the
+     IP bucket is keyed on whatever the client sent, and the session bucket is what limits.
 - Because the call happens only on would-be 404s, only for signed-in visitors, and behind a 60 s
   negative cache, an ordinary buyer does not approach the limit.
 

@@ -13,9 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain — two remain, both raised by the review of PR #2676
-  (FR-010 repeated slashes, FR-038 live pages that are also hidden sources); each carries a
-  recommendation
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -36,5 +34,6 @@
 - The spec names HTTP statuses (301/302/307/308/410/404) and URL shapes because they are the
   user-visible behaviour of a redirect feature, not implementation choices.
 - Six questions (OQ-1 – OQ-6) were ruled on 2026-12-17 (spec.md § *Rulings*); OQ-6 was amended
-  the same day after review item B1. Two `[NEEDS CLARIFICATION]` markers were added by the review
-  revision and wait for the owner (research R-21, R-20 §7).
+  the same day after review item B1. The two `[NEEDS CLARIFICATION]` markers the review revision
+  added (FR-010 repeated slashes, FR-038 live pages that are also hidden sources) were settled by
+  rulings R1 and R2 of 2026-12-17.

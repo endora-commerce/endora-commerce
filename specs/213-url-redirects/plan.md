@@ -3,7 +3,8 @@
 **Branch**: `feat/213-url-redirects` | **Date**: 2026-12-17 | **Spec**: [spec.md](./spec.md)
 **Input**: `specs/213-url-redirects/spec.md`; issue #2666 (owner approval to build, 2026-12-17).
 **Measured against**: `origin/master` `d7693f88`. Every file cited was read at that commit.
-**Rulings** dated 2026-12-17 (spec.md § *Rulings*): OQ-1 – OQ-5 as recommended, with additions
+**Rulings** dated 2026-12-17, made on the owner's behalf; owner informed, no override (spec.md
+§ *Rulings*): OQ-1 – OQ-5 as recommended, with additions
 (independent switches stated in both module pages; regex-looking sources refused per row; "no rules
 ⇒ exactly as before"; least-recently-hit eviction resistant to floods; tester allow-list, every hop
 re-checked, per-run and per-second limits). Follow-ups the same day: the two-tier eviction is
@@ -12,9 +13,13 @@ crawler-file preview's guards. OQ-6 — the public per-channel map — is accept
 explicit (60 per minute, burst 10), and amended after review item B1: the public map holds only
 rules whose target anonymous visitors may see; every other rule is resolved by address in the
 not-found branch with the visitor's session (research R-20).
-**Review**: this revision answers the review of PR #2676 (blocking B1–B4, should-fix 1–17, nits).
-Two questions it raised are open for the owner, each with a recommendation: repeated-slash variants
-(research R-21) and live pages that are also hidden sources (research R-11, R-20 §7).
+R1 – R4 settled what the review revision raised: repeated-slash variants stay two hops, with proxy
+collapsing as optional hardening (R1, research R-21); a live page that is also a hidden rule's
+source is listed in both sitemaps (R2, research R-11); the negative cache is keyed per visitor, one
+shared anonymous key, never shared with a signed-in visitor (R3); the rulings' label (R4).
+**Review**: this revision answers the review of PR #2676 (blocking B1–B4, should-fix 1–17, nits) and
+its re-review (S1–S6, nits), and folds in the edits spec 214 needs
+(`specs/214-category-url-keys/contracts/ports-and-events.md` §7, at `1eb71b0101`).
 
 ## Summary
 
@@ -35,7 +40,8 @@ resolved to its current address so rules never chain.
   address, with the visitor's session, only when a signed-in visitor's request would otherwise
   answer 404 (R-20). A closed channel's public map is empty.
 - **Trailing slashes** are answered by the middleware rather than by Next, so a rule on `/x` reached
-  as `/x/` costs one hop; Next's own 308 is reproduced for every other path (R-21).
+  as `/x/` — or a language rule reached as `/en/c/x/` — costs one hop; Next's own 308 is reproduced
+  for every other path (R-21).
 - **Product and blog former keys stay** in `catalog` and `blog` with their reservation semantics
   and `seo` gate; `url_redirects` lists and exports them read-only (R-3).
 - **Category and CMS page address changes** are **observed** by `url_redirects`: it records the last
@@ -102,9 +108,9 @@ Complexity Tracking.*
 | III TDD (NN) | Pass | Each phase opens with failing tests; every FR maps to a test in tasks.md. The matcher gets a shared vector file run by contracts, storefront and backend tests, so the three consumers cannot drift; precedence is encoded there once. |
 | IV YAGNI / deps | Pass | No dependency. No regex engine (OQ-2), no referrer capture, no sampling knob, no push channel to the storefront, no new event bus or outbox (R-8 uses one table and one BullMQ job), no platform surface added for a 20-line helper (R-9), no custom Node server (R-21 recommends against one). |
 | V / VI / VIII | Pass | Module id `url_redirects`; tables plural snake_case; permission codes `url_redirects:*`; Command actions `url_redirect.*`; English artefacts; `check:naming`. |
-| VII SEO / performance | Pass, one open question | One-hop permanent redirects for case, trailing-slash, encoding and query variants (R-5, R-21); repeated-slash variants are R-21's open question; 410 with `noindex`; redirected addresses removed from both sitemaps (R-11); storefront latency budget SC-001 measured by a bench before merge. The middleware gains no backend round trip; the lazy call happens only on a signed-in visitor's would-be 404. |
+| VII SEO / performance | Pass | One-hop permanent redirects for case, trailing-slash (raw and language-prefixed), encoding and query variants (R-5, R-21); repeated-slash variants take Next's own hop first (ruling R1), with proxy collapsing documented as optional hardening; 410 with `noindex`; redirected addresses removed from both sitemaps (R-11); storefront latency budget SC-001 measured by a bench before merge. The middleware gains no backend round trip; the lazy call happens only on a signed-in visitor's would-be 404. |
 | IX UI reuse | Pass | Rule list on the admin-kit data table and saved views; forms with kit fields; entity target picker through the existing admin pickers / admin global search; no new primitive. Designer review of the rule form (warnings while typing) and the tester report. |
-| X Queues | Pass | `url_redirects.compile` (de-duplicated per channel), `url_redirects.reconcile` (per type and channel, plus the 15-minute pass), `url_redirects.test_run`, `url_redirects.maintenance` (telemetry persistence every 5 min, daily purge) are BullMQ workers through `ctx.worker`; producers only enqueue. |
+| X Queues | Pass | `url_redirects.compile` (de-duplicated per channel), `url_redirects.reconcile` (one de-duplicated job per entity type draining a Redis set of pending ids, plus the 15-minute pass; one Command per page of moves), `url_redirects.test_run`, `url_redirects.maintenance` (telemetry persistence every 5 min, daily purge) are BullMQ workers through `ctx.worker`; producers only enqueue. |
 | XI Tenancy (NN) | Pass | All tables platform-global (`@GlobalEntity`), classified; rules are channel configuration matched before any session exists (R-14). Workers under `enterSystemScope(reason)`. The lazy endpoint (R-20) runs in the visitor's ordinary storefront context, so audience rules apply through the owners' own reachability checks. No "no-organization" path is introduced — no tenant-scoped data is touched. |
 | XII Channel scoping (NN) | Pass | Every rule carries its channel (or all); the map and lazy endpoints resolve the request channel and fail closed (empty map, `none`); entity availability is decided by owners through the membership accessor. Cross-channel tests (T033, T037, T037a): a rule of channel A is never in B's map nor answered by B's lazy endpoint; unresolved channel ⇒ empty. |
 | XIII Command Bus (NN) | Pass, one stated exception | Every rule, import, undo, automatic record/purge, dismissal, live test run and its cancel is a Command (R-15); a simulate run is a read. Exception: hit counters, not-found aggregates and known-address observations are telemetry or derived state written without a Command — recorded in the audit-coverage ledger with the reason. The hit counters use a raw `update` that leaves `version` alone. |
@@ -128,13 +134,13 @@ latency target is protected by SC-001's bench, which gates the storefront phase.
 | R-5 | Normalisation | One function: decode/re-encode, collapse slashes, drop trailing slash, case-insensitive by default with captures keeping the visitor's spelling; query ignore (tracking kept) / pass / match (subset). |
 | R-6 | Open redirect | Path targets cannot become `//` or `/\`; absolute targets `https` only, host = a channel storefront host or the allow-list; storefront re-validates every `Location`. |
 | R-7 | Off-state | As never installed; the storefront drops its map only on `503 MODULE_DISABLED` and keeps it through outages; existing product/blog redirects unchanged (they follow `seo`). |
-| R-8 | Automatic redirects | Observed through the address-source registry against a known-address table; reconciled on the owners' change events and every 15 min; "only when not found" 308 entity rules; A→B→A safe; moved path targets flagged; nothing purged while an owner is off; no owner emission, no owner dependency; open to landing pages. Command hooks rejected (they need `dependencies` on every owner; outbox data is ids only). |
+| R-8 | Automatic redirects | Observed through the address-source registry against a known-address table; reconciled on the owners' change events (ids accumulated in a Redis set, never dropped) and every 15 min; one Command per reconcile page; at the rule cap, an `automatic_overflow` warning and a retry; "only when not found" 308 entity rules; A→B→A safe; moved path targets flagged; nothing purged while an owner is off; no owner emission, no owner dependency; open to landing pages. Command hooks rejected (they need `dependencies` on every owner; outbox data is ids only). |
 | R-9 | Tester | Simulate (both tiers; a read — no Command, nothing persisted, `:read`) and live (worker, Command, `:write`). Live may call the channel's own configured storefront origin automatically (the crawler-file preview's rule: setting/env rung only, origin only, no private-address refusal; the address is `settings:write`-only) and hosts on the `settings:write` allow-list through the platform `outboundFetch` guard; every hop re-checked; no cookies/credentials except the tester's basic auth to the starting origin; 10 s / 64 KiB per request (the capped read is the tester's own copy); ≤ 10 hops; per run ≤ 10 000 addresses / 50 000 requests, one live run per admin and two per instance; ≤ 5 req/s per host. Shared pure helpers `storefrontOriginOf` / `pickStorefrontAddress({ setting, env })` extracted from `seo` (values in, import-purity tested). |
 | R-10 | 404 log | Storefront aggregation → Redis → Postgres every 5 min; path, hits, first/last seen only; exclusions on the logical path (reserved segments, `@`, secret-looking segments); ≤ 20 000 per channel with least-recently-hit eviction (single-hit first); ≤ 2 000 new paths per window, direct callers ≤ 200 per IP and ≤ 500 together; log switch as a middleware-stamped header; flush via `waitUntil` / `after()`; 90-day retention; promote to rule. |
-| R-11 | Sitemaps | Backend sitemap omits every source, public and lazy, through booleans from `urlRedirectMapPort.redirectSources`; storefront sitemap filters through the public map and needs no hidden set because it lists only live public pages; `seo` marks stale on rule and map changes. One open question (a live page that is also a lazy source). |
+| R-11 | Sitemaps | Both sitemaps omit the sources of **public** rules only — the backend through booleans from `urlRedirectMapPort.redirectSources`, the storefront through the public map; a live page that is also a lazy rule's source is listed in both (ruling R2), so no sitemap shows where a hidden rule sits; `seo` marks stale on rule and map changes. |
 | R-12 – R-19 | Chains/loops (same-platform targets checked on their host's channel; moved path targets served in one hop), statuses (`/gone` behind an internal header), tenancy, Command Bus, CSV (`readCsvCell` round trip; caller visibility), admin surfaces, matcher location, address sources | See research.md. |
-| R-20 | Hidden targets, closed channels (OQ-6 as amended after B1) | Public map holds only rules with anonymously visible outcomes; the rest form a backend-only lazy set; on a signed-in visitor's would-be 404 the route asks `POST …/resolve` **by path** with the session; one `none` for every negative; limiter 60/min burst 10 keyed on the trusted-proxy client IP, else the session; 60 s per-session negative cache; 50 ms answer floor. Closed channel ⇒ empty public map. |
-| R-21 | Trailing slash vs Next | `skipTrailingSlashRedirect: true`; the middleware reproduces Next's 308 for paths without a rule. Repeated slashes and backslashes: open question (Next normalises them before the middleware with no switch); recommendation: narrow the promise. |
+| R-20 | Hidden targets, closed channels (OQ-6 as amended after B1) | Public map holds only rules with anonymously visible outcomes; the rest form a backend-only lazy set; on a signed-in visitor's would-be 404 the route asks `POST …/resolve` **by path** with the session; one `none` for every negative; limiter 60/min burst 10 on IP **and** session (both buckets must have room); 60 s negative cache keyed per visitor (one anonymous key; never shared with a signed-in visitor, ruling R3); answer floor sized from the measured `visibleAddress` p99. Closed channel ⇒ empty public map, with four stated limits. |
+| R-21 | Trailing slash vs Next | `skipTrailingSlashRedirect: true`; a trailing-slash path is parsed and matched without its slash, language included, and Next's 308 is reproduced only after the rule step. Repeated slashes and backslashes: two hops (ruling R1); nginx collapsing documented as optional hardening. Two accepted two-hop cases with spec 214 (recompile window; trailing slash on a route-redirected key). |
 
 ## Project Structure
 
@@ -179,7 +185,7 @@ packages/modules/url_redirects/       # new package @endora-commerce/mod-url-red
 ├── i18n/{en,pl}.json
 └── docs/url-redirects.md             # + docs/i18n/pl/…/modules/url-redirects.md
 
-packages/modules/catalog/             # product + category (tracking) address sources; manifest edge
+packages/modules/catalog/             # product + category (tracking) address sources over spec 214's category-storefront-paths.ts; manifest edge
 packages/modules/cms/                 # cms_page tracking address source (descendants via includeDependents); manifest edge; docs
 packages/modules/blog/                # blog_post + blog_category address sources; manifest edge
 packages/modules/seo/                 # sitemap filter via urlRedirectMapPort.redirectSources; stale marking; helper extraction; manifest edge; docs
@@ -250,10 +256,13 @@ Phases 1–5 are the MVP (Stories 1, 3, 8); 6–7 complete Story 2; 8–10 are S
   `Refresh` header or body would break SC-007 for every trailing-slash address of the shop. Held by
   the identity test and the end-to-end test against `next start`; a Next upgrade re-runs both (the
   test names the Next version its vectors were taken from).
-- **Lazy timing side channel** (R-20): the 50 ms floor hides the entity read in the common case;
-  an owner read slower than the floor still differs measurably, and only to a signed-in caller
-  inside the rate limit. Residual accepted; the floor is a setting-free constant revisited if the
-  owners' read p95 exceeds it.
+- **Lazy timing side channel** (R-20): the floor is sized from the measured p99 of the owners'
+  `visibleAddress` (bench T040b, at least 50 ms), so only the slowest 1 % of reads can differ, and
+  only to a signed-in caller inside the rate limit. Residual accepted; the bench re-runs when a
+  source changes.
+- **Telemetry and resolve without `TRUSTED_PROXY_*`**: the storefront's flush is treated as a direct
+  caller (200 new paths per window) and the resolve limiter applies per session only. Documented as
+  a deployment prerequisite beside the `X-Forwarded-For` one.
 - **Synchronous import of 100 000 rows** (R-16): measured in Phase 7; fallback is a worker behind
   the same port.
 - **Reconcile cost** (R-8): measured by the reconcile bench; at 90 000 tracked addresses a pass must
@@ -294,8 +303,7 @@ phase with its tests. Before Phase 4 merges, the SC-001 bench result goes into t
 description. Read `specs/conventions/module-composition.md`, `module-activation.md`,
 `module-migrations.md`, `module-admin-surfaces.md`, `audit-state.md`, `module-i18n.md` and
 `module-documentation.md` before the phases that touch them. tasks.md keeps `(ruling OQ-n)` beside
-each task that implements one, so an override finds its tasks. Two open questions do not block any
-task: R-21's repeated-slash variants (the tasks build what every option needs — the trailing-slash
-reproduction and the matcher's slash collapsing; option B would add a custom-server task, and the
-documentation tasks T109/T112 state the behaviour once it is ruled) and R-20 §7's live-page sitemap case (the tasks implement the ruling as written, with the
-`LAZY_RULE_OVER_LIVE_PAGE` warning; the recommendation would remove one filter branch in `seo`).
+each task that implements one, so an override finds its tasks. No open question remains. The
+category source follows spec 214's catalog-internal functions; whichever of 214's PR-1 and this
+feature's PR-2 lands first creates `category-storefront-paths.ts` with 214's signatures, and the
+other imports it.
