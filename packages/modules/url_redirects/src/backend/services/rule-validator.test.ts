@@ -271,8 +271,55 @@ describe('RuleValidator — language and limits (213 T016)', () => {
     // An all-channels rule counts against every channel.
     const all = await validator({ counts: { [CHANNEL_B]: { rules: 100_000, patterns: 0 } } }).validate(rule({ salesChannelId: null }));
     expect(codes(all.refusals)).toEqual(['URL_REDIRECT_LIMIT_REACHED']);
-    // An update does not add a rule.
-    expect((await validator({ counts: { [CHANNEL_A]: { rules: 100_000, patterns: 0 } } }).validate(rule(), { id: 'own' })).refusals).toEqual([]);
+    // An update that keeps its scope and match type does not add a rule.
+    expect(
+      (
+        await validator({ counts: { [CHANNEL_A]: { rules: 100_000, patterns: 0 } } }).validate(rule(), {
+          id: 'own',
+          existing: { salesChannelId: CHANNEL_A, matchType: 'exact' },
+        })
+      ).refusals,
+    ).toEqual([]);
+  });
+
+  it('checks the limits again when an update changes the match type or the scope (review item 5)', async () => {
+    // exact → pattern on a channel at its pattern limit.
+    const toPattern = await validator({ counts: { [CHANNEL_A]: { rules: 10, patterns: 1_000 } } }).validate(
+      rule({ matchType: 'pattern', source: '/old/*', target: { kind: 'path', path: '/new/$1' } }),
+      { id: 'own', existing: { salesChannelId: CHANNEL_A, matchType: 'exact' } },
+    );
+    expect(toPattern.refusals).toEqual([{ code: 'URL_REDIRECT_LIMIT_REACHED', details: { limit: 'patterns', max: 1_000 } }]);
+    // prefix → pattern already counts as a pattern.
+    const stillPattern = await validator({ counts: { [CHANNEL_A]: { rules: 10, patterns: 1_000 } } }).validate(
+      rule({ matchType: 'pattern', source: '/old/*', target: { kind: 'path', path: '/new/$1' } }),
+      { id: 'own', existing: { salesChannelId: CHANNEL_A, matchType: 'prefix' } },
+    );
+    expect(stillPattern.refusals).toEqual([]);
+    // channel A → all channels, while channel B is full.
+    const toAll = await validator({ counts: { [CHANNEL_B]: { rules: 100_000, patterns: 0 } } }).validate(rule({ salesChannelId: null }), {
+      id: 'own',
+      existing: { salesChannelId: CHANNEL_A, matchType: 'exact' },
+    });
+    expect(codes(toAll.refusals)).toEqual(['URL_REDIRECT_LIMIT_REACHED']);
+  });
+});
+
+describe('RuleValidator — stored lengths and the stored target (review items 2 and 3)', () => {
+  it('refuses a source whose normalised form outgrows its column', async () => {
+    const long = await validator().validate(rule({ source: `/${'\u017C'.repeat(700)}` }));
+    expect(long.refusals).toEqual([{ code: 'URL_REDIRECT_SOURCE_INVALID', details: { reason: 'too_long' } }]);
+    expect(long.normalized).toBeNull();
+  });
+
+  it('refuses a query condition whose normalised key outgrows its column', async () => {
+    const long = await validator().validate(rule({ source: `/a?x=${'\u017C'.repeat(300)}`, queryHandling: 'match' }));
+    expect(long.refusals).toEqual([{ code: 'URL_REDIRECT_SOURCE_INVALID', details: { reason: 'too_long' } }]);
+  });
+
+  it('stores the target path as validated: trimmed', async () => {
+    const result = await validator().validate(rule({ target: { kind: 'path', path: '  /new-page ' } }));
+    expect(result.refusals).toEqual([]);
+    expect(result.normalized?.targetPath).toBe('/new-page');
   });
 });
 
