@@ -57,12 +57,13 @@ export class TaxService {
 
   /**
    * Runs `tax.upsert` (issue #2474): the write and its one audit entry commit
-   * together. A rule this write created is then bound to the system-default
-   * sales channel when it belongs to none, as before.
+   * together. A rule this write creates is bound to the system-default sales
+   * channel inside the same transaction (issue #2542), so a create whose bind
+   * fails leaves nothing behind.
    */
   async upsertByCode(input: TaxUpsertInput): Promise<Tax> {
     const stored = await this.emFactory().findOne(Tax, { code: input.code });
-    const { tax, created } = await this.commandBus.run(
+    const { tax } = await this.commandBus.run(
       makeUpsertTaxCommand(
         {
           validateCountry: (country, existing) =>
@@ -70,14 +71,12 @@ export class TaxService {
               country,
               existing ? dispatchValidatorMode(existing.country, country) : 'create-or-change',
             ),
+          salesChannelMembership: this.salesChannelMembership,
         },
         input,
         stored?.id ?? randomUUID(),
       ),
     );
-    if (created && this.salesChannelMembership) {
-      await this.salesChannelMembership.bindToDefaultIfEmpty('tax', tax.id);
-    }
     return tax;
   }
 
