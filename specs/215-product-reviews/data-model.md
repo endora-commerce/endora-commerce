@@ -239,7 +239,7 @@ the storefront tag `product_reviews:all` (`settings.value_changed`, research R-1
 | `internalNote` | ≤ 1 000 |
 | redact | `reason` ∈ `personal_data`, `offensive`, `other` (+ `internalNote`); at least one of `title`, `body`, `displayName`; no `rating` key (`.strict()`) |
 | consent grant | `source` ∈ `checkout`, `account`; `orderId` uuid only with `checkout`; `textHash` 64 lowercase hex, required |
-| withdrawal `token` | 43 characters, base64url (the register's route, `contracts/communication-consents.md` §3) |
+| withdrawal `token` | a `cursorSeal` token, base64url, bounded length (the register's route, `contracts/communication-consents.md` §3) |
 | `reply` | 1–2 000 after trim |
 | report `reason` | closed set (§2) |
 | bulk `ids` | 1–200 uuids, distinct |

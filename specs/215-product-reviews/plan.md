@@ -139,7 +139,7 @@ thousands; moderation tens to hundreds per day; imports up to tens of thousands 
 | `@endora-commerce/mod-orders` | `listPurchasesOfProductForCustomer` implementation (paid or deferred only, ruling S2) + tests; `order.payment_status_changed.v1` emitted after `order.payment_status_transition` commits (additive, review S3) + test | B |
 | `@endora-commerce/mod-returns` | `return.refund.settled.v1` payload gains `orderId` (additive) + test | B |
 | `@endora-commerce/mod-import-export` | `product-reviews.adapter.ts` (`refusedToNarrowedProductScopes: true`), service wiring, manifest non-binding edge, bundle label | D |
-| `@endora-commerce/mod-customer-accounts` | the communication-consent register: entity `CustomerCommunicationConsent` and its migration, the `secret` setting `customer_accounts.consent_link_key` written by a boot-time insert-if-absent through `settingsAdminService` (a newly declared `settings` dependency — non-deactivatable, no cycle) with a ≥ 32-byte validator, `communicationConsentPurposeRegistry`, `communicationConsentPort`, Commands `communication_consent.grant` / `.withdraw`, three routes, deletion in its anonymisation Command, error codes, bundles, docs (EN + PL) — `contracts/communication-consents.md` | R |
+| `@endora-commerce/mod-customer-accounts` | the communication-consent register: entity `CustomerCommunicationConsent` and its migration, withdrawal-link tokens sealed with the platform's `cursorSeal` (no stored key, no new dependency), `communicationConsentPurposeRegistry`, `communicationConsentPort`, Commands `communication_consent.grant` / `.withdraw`, three routes, deletion in its anonymisation Command, error codes, bundles, docs (EN + PL) — `contracts/communication-consents.md` | R |
 | `admin` | `src/lib/admin-actions/icon-map.ts` (icons) | B |
 | `storefront` | `lib/api/product-reviews.ts`, `components/reviews/*`, `lib/seo/product-reviews-json-ld.ts`, PDP page, listing pages, `ProductCard`, account pages and layout entry, the register's withdrawal page `app/consent/withdraw/` and account consent list `app/(account)/communication-consents/` (PR R, not presence-conditioned), the presence-gated `ReviewRequestConsentField` mounted in `app/(commerce)/checkout/page.tsx` and its post-placement consent call (research R-29, OQ-8), `lib/i18n/messages/reviews.ts` | C, E |
 | `backend` | generated registries; `backend/test/{contract,integration}/product_reviews/`; `test/helpers/package-entities.ts`; error-code routing ledgers | A… |
@@ -160,7 +160,7 @@ Never edited by hand.
 | B | `mod-product-reviews`, `contracts`, `mod-orders` (new port method and new event), `mod-returns` |
 | C | `mod-product-reviews`, `contracts` (if schemas change); storefront is an application (no changeset) |
 | D | `mod-product-reviews`, `contracts`, `mod-import-export` |
-| R | `mod-customer-accounts` minor (the register; its own changeset and upgrade note: one new table, three new routes, one generated secret setting), `contracts` minor (`communication-consents.ts`) |
+| R | `mod-customer-accounts` minor (the register; its own changeset and upgrade note: one new table, three new routes; rotating the session key also voids consent-withdrawal links), `contracts` minor (`communication-consents.ts`) |
 | E | `mod-product-reviews`, `contracts` |
 
 Each written for the consumer (`release-intent.md`). PR A's changeset carries the upgrade-note text:

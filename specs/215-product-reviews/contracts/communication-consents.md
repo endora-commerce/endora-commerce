@@ -107,16 +107,13 @@ export interface CommunicationConsentPort {
   activeAmong(customerAccountIds: readonly string[], purposeCode: string): Promise<Set<string>>;
   /**
    * The withdrawal token of the account's **active** consent for the purpose, or null when none is
-   * active. Derived, not stored (re-review N-d1, N-d2): `base64url(consentId (16 bytes) ‖
-   * HMAC-SHA256(key, 'communication-consent-withdrawal:' + consentId)[0..16])` — 43 characters. Every
-   * e-mail about one consent carries the same token, nothing accumulates, and a token withdraws only
-   * the consent it was issued for: once that consent is withdrawn, an old (or forwarded) link no
-   * longer touches a later re-grant, which has a new id.
+   * active. Derived, not stored (re-review N-d1, N-d2, K1): `cursorSeal.seal(
+   * 'customer_accounts.consent-withdrawal.v1', consentId)` — the platform's purpose-bound seal
+   * (`packages/platform/src/composition/cursor-seal.ts`; AES-256-GCM, key derived with HKDF from the
+   * session key, deterministic). Every e-mail about one consent carries the same token, nothing
+   * accumulates, and a token withdraws only the consent it was issued for: once that consent is
+   * withdrawn, an old (or forwarded) link no longer touches a later re-grant, which has a new id.
    */
-  //
-  // Fails closed (re-review K1): while the link key is unset or invalid it throws
-  // `COMMUNICATION_CONSENT_LINK_UNAVAILABLE` (503) — never generates a key, never signs with a
-  // provisional one. A sender treats that as transient: the e-mail is not sent this pass.
   withdrawalToken(customerAccountId: string, purposeCode: string): Promise<{ token: string } | null>;
 }
 ```
@@ -130,14 +127,13 @@ resolving this port adds no new edge and no cycle; `customer_accounts` learns no
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/me/communication-consents` | signed-in customer | `{ consents: Array<{ purposeCode, label: string \| null, grantedAt, source, text }>, offered: boolean }` — the caller's **active** consents, the stored text as granted; `label` from the purpose's message only while its contributor is present, else `null` (F1); `offered` is true when at least one registered purpose's contributor is present |
 | `DELETE` | `/api/v1/me/communication-consents/:purposeCode` | signed-in customer | `204`; withdraws with source `account`; nothing active → `204`, nothing written |
-| `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (43 chars, base64url). The MAC is verified **first**, with `crypto.timingSafeEqual`, before any database read. A token whose MAC verifies → `204`, whatever the row's state: withdrawn now, already withdrawn, the row gone, or the account anonymised — the last three write nothing. A token whose MAC fails (mangled, forged, or signed with a key since rotated), a malformed body, or a link key that is unset → `422 COMMUNICATION_CONSENT_LINK_INVALID`, so the page never shows a false confirmation and points the customer to `/account/communication-consents` (re-review K2). A failed MAC reveals nothing usable: the id inside a token is an opaque UUID and the MAC is 128-bit with a domain tag. |
+| `POST` | `/api/v1/communication-consents/withdraw` | anonymous | body `{ token }` (a `cursorSeal` token, base64url, bounded length). The seal is opened **first**, before any database read. A token that opens → `204`, whatever the row's state: withdrawn now, already withdrawn, the row gone, or the account anonymised — the last three write nothing. A token that does not open (mangled, forged, another purpose's, or sealed under a session key since rotated) or a malformed body → `422 COMMUNICATION_CONSENT_LINK_INVALID`, so the page never shows a false confirmation and points the customer to `/account/communication-consents` (re-review K2). A refusal reveals nothing usable: the token is authenticated encryption under a purpose-bound derived key. |
 
 Granting has no route of the register's own: a purpose's module grants through the port from its own
 route, where it checks what only it can check (for reviews: the channel offers requests, the `orderId`
 is the caller's). Error codes `COMMUNICATION_CONSENT_TEXT_CHANGED` and
-`COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE`, `COMMUNICATION_CONSENT_LINK_INVALID` and
-`COMMUNICATION_CONSENT_LINK_UNAVAILABLE` are `customer_accounts`' (manifest `errorCodes`, both
-bundles).
+`COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` and `COMMUNICATION_CONSENT_LINK_INVALID` are
+`customer_accounts`' (manifest `errorCodes`, both bundles).
 
 ## 4. Storage (`customer_accounts`' own migration, scaffolded with `migration:new -- --module customer_accounts`)
 
@@ -164,37 +160,36 @@ Partial unique index `(customer_account_id, purpose_code) where withdrawn_at is 
 `(purpose_code, customer_account_id) where withdrawn_at is null` for `activeAmong`. Never updated except
 the withdrawal columns; a renewed consent is a new row.
 
-**No token table** (re-review N-d1, N-d2). Withdrawal tokens are derived from the consent id with an
-HMAC key held in a `customer_accounts` setting of the **`secret`** value type,
-`customer_accounts.consent_link_key` (platform scope; the `secret` type stores it AES-256-GCM, reads
-return `null` + `isSet`, and its audit records `[redacted]`). A token stays valid while its consent
-exists; rotating the key invalidates every link already sent. Verification recomputes the MAC and
-compares with `crypto.timingSafeEqual` before any lookup.
+**No token table and no stored key** (re-review N-d1, N-d2, K1). The token is sealed with the
+platform's `cursorSeal`, the purpose-bound seal the composition root already provides to modules
+(`createCursorSeal`, `packages/platform/src/composition/cursor-seal.ts`). Its key is derived with HKDF
+from the session key, which a production instance refuses to start without and which every process of
+one instance (`start`, `worker`) reads from the same environment, so all processes seal and open with
+the same key from their first instruction. The purpose `customer_accounts.consent-withdrawal.v1` is
+the GCM additional data, so a token sealed for another purpose opens for none here, and the seal is
+deterministic, so one consent always yields one token. This is the precedent `returns` follows for its
+guest links (`returns.guest-verify.v1`, `returns.guest-tracking.v1`, `specs/181-guest-complaints/`
+research R-5).
 
-**How the key is written (re-review K1).**
+Why this and not a stored key: the stored-key design of the previous revision relied on
+`settingsAdminService.setValueForAllChannels(…, expectedVersion: null, …)` being an insert-if-absent,
+but on master `assertVersion` returns early when `expectedVersion` is null
+(`packages/modules/settings/src/backend/commands/settings.commands.ts`, `assertVersion`), so two
+concurrent boots would be last-write-wins and one process could sign with a key that was overwritten.
+Deriving from the session key removes the stored key, the race, the boot ensure, the `settings`
+dependency and the key validator altogether. Rejected: a session advisory lock around the ensure —
+correct, but it keeps a second secret to provision, rotate and order after the settings reconcile,
+for no gain over a derivation the platform already offers.
 
-- **When:** a **boot-time ensure** in `customer_accounts` — a working `ctx.onBoot` hook (no presence
-  probe; the module is non-deactivatable) — never on first use and never inside the anonymous route.
-  Not the install hook: its context is `{ em, redis, log, module }` and cannot reach the settings
-  service (module-composition item 9), and an instance upgraded with the module already installed
-  would never run it.
-- **The write:** `settingsAdminService.setValueForAllChannels('customer_accounts.consent_link_key',
-  <32 random bytes, base64url>, null, <system actor context>)` — `expectedVersion: null` makes it an
-  insert-if-absent: of two concurrent boots (the `start` and `worker` processes) exactly one write
-  succeeds and the other gets the 409 the port answers on a version mismatch, which the ensure treats as
-  "already set" and re-reads. No process ever signs with a key it generated but did not store.
-- **The edge:** `customer_accounts` declares `settings` in `dependencies` (it resolves
-  `settingsAdminService`; `settings` is non-deactivatable, and `settings` does not depend on
-  `customer_accounts`, so there is no cycle).
-- **Validation:** a `settingWriteValidatorRegistry` validator, registered from a contribution boot hook,
-  refuses a value that does not decode to at least 32 bytes — so an operator's rotation cannot store a
-  weak key.
-- **Fail closed:** while the key is unset or unreadable, `withdrawalToken` throws
-  `COMMUNICATION_CONSENT_LINK_UNAVAILABLE` (no e-mail is sent that pass) and the token route answers
-  `422 COMMUNICATION_CONSENT_LINK_INVALID`. Withdrawal through the account list is unaffected.
-- **Rotation:** only an administrator holding the settings permission for `customer_accounts`' settings
-  can replace the key, through the Settings screen; every withdrawal link already sent stops working
-  and answers *link invalid* with the pointer to the account list. The documentation says so.
+**Verification and failure.** `cursorSeal.open(purpose, token)` authenticates the GCM tag (constant
+time in `node:crypto`) **before** any database read; a token that does not open — mangled, forged,
+sealed for another purpose, or sealed under a session key since rotated — answers
+`422 COMMUNICATION_CONSENT_LINK_INVALID` (K2). There is no "key unset" state to fail closed on.
+
+**Rotation.** Rotating the instance's session key (an operator action on the deployment's environment)
+voids every withdrawal link already sent — as it voids `returns`' guest links and in-flight cursors —
+and signs everyone out. A voided link answers *link invalid* with the pointer to the account list,
+which still withdraws. The documentation says so.
 
 ## 5. Commands and audit
 
@@ -218,11 +213,16 @@ precedent). Otherwise rows are kept as the proof of consent and of its withdrawa
 - **The e-mail link is a route handler, not a page** (re-review K3). The root layout mounts Google
   Analytics / GTM (`storefront/app/layout.tsx`), and gtag's `page_location` is the full URL, so a token
   in the URL of a rendered page would leave for a third party once the shopper accepted analytics.
-  Therefore the link is `/consent/withdraw/link?token=…`, served by
+  Therefore the link is `/consent/withdraw/link?token=…` — built by the sender with the channel's
+  storefront base URL and the e-mail language's URL prefix, exactly as the same e-mail's product
+  links are built (e.g. `/pl/consent/withdraw/link?token=…`; the storefront's own `localizePath`
+  rule) — served by
   `storefront/app/consent/withdraw/link/route.ts` (`GET`): a route handler renders no layout and so no
   tag. It checks only the token's shape, stores it in a cookie `consent_withdraw_token` (`HttpOnly`,
-  `Secure`, `SameSite=Strict`, `Path=/consent/withdraw`, `Max-Age=900`) and answers `303` to the clean
-  `/consent/withdraw`, with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. The query
+  `Secure`, `SameSite=Strict`, **`Path=/`** — a path-scoped cookie would not be sent to a
+  language-prefixed `/pl/consent/withdraw` — `Max-Age=900`) and answers `303` to the clean withdrawal
+  page **built with `localizePath`** (`storefront/lib/i18n/locale-path.ts`) for the request's URL
+  language state, so a prefixed channel lands on its own prefixed page (re-review K3), with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. The query
   parameter `token` is masked in the platform's request log (`LOG_MASKED_PARAMETERS`,
   `packages/platform/src/http/log-redaction.ts`) and is checked to be masked in the storefront's own
   request logging (re-review N-d3).

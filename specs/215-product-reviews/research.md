@@ -583,7 +583,7 @@ withdrawal link to the **register's** `/consent/withdraw/link?token=…` (a rout
 token into a cookie and 303s to the clean `/consent/withdraw`, so no token reaches analytics), the
 token issued
 for the customer's active consent by `communicationConsentPort.withdrawalToken` (derived from the
-consent id with an HMAC key, bound to that consent, nothing stored); the page shows one confirm button that posts the token to the register's
+consent id with the platform's purpose-bound `cursorSeal`, bound to that consent, nothing stored); the page shows one confirm button that posts the token to the register's
 `POST /api/v1/communication-consents/withdraw` (a button rather than a withdrawal on page load, so a
 mail scanner that follows links does not withdraw). Both belong to `customer_accounts` and so work
 while this module is off (owner ruling S4, R-31). The account area has this module's toggle
@@ -1092,12 +1092,14 @@ as the anchor anyway — Principle I asks for ownership by domain, and the domai
 - **Senders ask the register.** Reviews' scheduler and sweep call `activeAmong(...)` (batch) and
   `withdrawalToken(...)` per e-mail — the same token for every e-mail about one consent, bound to that
   consent's id (re-review N-d1, N-d2). The request row holds no token any more.
-- **The link key** (re-review K1–K3): written once by a boot-time ensure through
-  `settingsAdminService.setValueForAllChannels(…, expectedVersion: null, …)` — an insert-if-absent, so
-  concurrent boots cannot produce two keys — with `settings` declared as a dependency, a ≥ 32-byte
-  validator, and fail-closed behaviour while unset; a failed MAC answers
-  `422 COMMUNICATION_CONSENT_LINK_INVALID` instead of a false confirmation; the token never appears in
-  the URL of a rendered page. Contract §3, §4, §7.
+- **The link token** (re-review K1–K3, and the correction at `0b4ef53d62`): sealed with the
+  platform's `cursorSeal` (HKDF from the session key; purpose `customer_accounts.consent-withdrawal.v1`),
+  the `returns` guest-link precedent — no stored key, so no boot ensure, no race between concurrent
+  boots and no `settings` dependency. The stored-key design was dropped because `expectedVersion:
+  null` skips the version check on master (`settings.commands.ts`, `assertVersion`), which made it
+  last-write-wins. A token that does not open answers `422 COMMUNICATION_CONSENT_LINK_INVALID`; the
+  token never appears in the URL of a rendered page; the cookie carrying it is `Path=/` and the redirect
+  and e-mail link carry the channel's language prefix. Contract §3, §4, §7.
 - **Never read an absent contributor** (re-review F1). The registration is a contribution the host must
   filter at every read, or it is the fail-open "captured cross-module registration" of
   module-composition item 4a: `state` and `grant` refuse `COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE`

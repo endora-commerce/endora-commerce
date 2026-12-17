@@ -78,8 +78,8 @@ customer and a product available on the default channel.
 2. Signed in, open *Account → Communication consents*: an empty list (no module registers a purpose
    yet); `POST /api/v1/communication-consents/withdraw` with a random token answers
    `422 COMMUNICATION_CONSENT_LINK_INVALID` and writes nothing.
-3. After the first boot, the Settings screen shows `customer_accounts.consent_link_key` as set
-   (value hidden); restarting does not change it.
+3. On a channel with a URL language prefix, follow a withdrawal link: it lands on the prefixed
+   `/pl/consent/withdraw` and the button withdraws.
 
 ## After PR E — review requests with consent
 
