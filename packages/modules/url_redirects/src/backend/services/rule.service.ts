@@ -160,7 +160,12 @@ export class RuleService {
   /** The form's live check: every refusal and warning a save would meet; writes nothing. */
   async validate(body: UrlRedirectValidateBody): Promise<UrlRedirectValidateResponse> {
     const input = ruleInput(body);
-    const validation = await this.deps.validator.validate(input, { id: body.id ?? null, confirmShadowing: body.confirmShadowing === true });
+    const stored = body.id === undefined ? null : await this.deps.emFactory().findOne(UrlRedirectRule, { id: body.id });
+    const validation = await this.deps.validator.validate(input, {
+      id: body.id ?? null,
+      confirmShadowing: body.confirmShadowing === true,
+      existing: stored === null ? null : { salesChannelId: stored.salesChannelId ?? null, matchType: stored.matchType },
+    });
     const refusals = [...validation.refusals];
     const warnings = [...validation.warnings];
     if (validation.normalized !== null && refusals.length === 0) {
@@ -200,7 +205,7 @@ export class RuleService {
     if (existing.version !== body.expectedVersion) {
       throw refusalError({ code: 'URL_REDIRECT_VERSION_CONFLICT', details: { ruleId: id, version: existing.version } });
     }
-    const prepared = await this.prepare(body, id, id);
+    const prepared = await this.prepare(body, id, id, { salesChannelId: existing.salesChannelId ?? null, matchType: existing.matchType });
     const result = await this.deps.commandBus.run(
       makeUpdateRuleCommand({ id, rule: prepared.rule, expectedVersion: body.expectedVersion, rewrites: prepared.rewrites }),
     );
@@ -273,8 +278,9 @@ export class RuleService {
     body: UrlRedirectCreateBody | UrlRedirectUpdateBody,
     id: string | null,
     ownId: string,
+    existing: { salesChannelId: string | null; matchType: 'exact' | 'prefix' | 'pattern' } | null = null,
   ): Promise<{ rule: NormalizedRule; rewrites: RuleRewrite[] }> {
-    const validation = await this.deps.validator.validate(ruleInput(body), { id, confirmShadowing: body.confirmShadowing === true });
+    const validation = await this.deps.validator.validate(ruleInput(body), { id, confirmShadowing: body.confirmShadowing === true, existing });
     throwFirstRefusal(validation.refusals);
     let rule = validation.normalized as NormalizedRule;
     const graph = await this.graph(rule, ownId);

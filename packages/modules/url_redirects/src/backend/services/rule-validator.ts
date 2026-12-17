@@ -3,6 +3,7 @@ import {
   ENTITY_ADDRESSED_SEGMENTS,
   URL_REDIRECT_PATTERNS_PER_CHANNEL,
   URL_REDIRECT_RULES_PER_CHANNEL,
+  URL_REDIRECT_TARGET_MAX,
   addressClassKey,
   highestCaptureReference,
   httpsTargetHost,
@@ -82,6 +83,8 @@ export interface RuleValidationOptions {
   readonly id?: string | null;
   /** The operator confirmed an "always" rule over a live address (FR-016). */
   readonly confirmShadowing?: boolean;
+  /** The stored scope and match type of the rule being edited: where it already counts against a limit. */
+  readonly existing?: { readonly salesChannelId: string | null; readonly matchType: 'exact' | 'prefix' | 'pattern' } | null;
 }
 
 const RESERVED_SEGMENTS = 'cms.reserved_slug_segments';
@@ -184,18 +187,23 @@ export class RuleValidator {
       }
     }
 
-    // --- The limits (a new rule only) ------------------------------------------------------
-    if ((options.id ?? null) === null) {
+    // --- The limits: what this save adds on each channel it applies to ------------------------
+    // A rule already stored counts where it already applies; an update adds to a channel only what
+    // its new scope or match type brings there (review item 5).
+    const existing = (options.id ?? null) === null ? null : (options.existing ?? null);
+    if ((options.id ?? null) === null || existing !== null) {
       const counts = await this.deps.store.countInForce(scoped.map((c) => c.id));
       const countsPattern = input.matchType !== 'exact';
       let limit: UrlRedirectIssue | null = null;
       for (const channel of scoped) {
         const count = counts.get(channel.id) ?? { rules: 0, patterns: 0 };
-        if (count.rules >= URL_REDIRECT_RULES_PER_CHANNEL) {
+        const countedHere = existing !== null && (existing.salesChannelId === null || existing.salesChannelId === channel.id);
+        if (!countedHere && count.rules >= URL_REDIRECT_RULES_PER_CHANNEL) {
           limit = issue('URL_REDIRECT_LIMIT_REACHED', { limit: 'rules', max: URL_REDIRECT_RULES_PER_CHANNEL });
           break;
         }
-        if (countsPattern && count.patterns >= URL_REDIRECT_PATTERNS_PER_CHANNEL) {
+        const patternHere = countedHere && existing.matchType !== 'exact';
+        if (countsPattern && !patternHere && count.patterns >= URL_REDIRECT_PATTERNS_PER_CHANNEL) {
           limit = issue('URL_REDIRECT_LIMIT_REACHED', { limit: 'patterns', max: URL_REDIRECT_PATTERNS_PER_CHANNEL });
           break;
         }
@@ -224,7 +232,7 @@ export class RuleValidator {
             applies: input.applies,
             statusCode: input.statusCode,
             targetKind: input.target.kind,
-            targetPath: input.target.kind === 'path' ? input.target.path : null,
+            targetPath: input.target.kind === 'path' ? input.target.path.trim() : null,
             targetUrl: target.url,
             targetEntityType: input.target.kind === 'entity' ? input.target.entityType : null,
             targetEntityId: input.target.kind === 'entity' ? input.target.entityId : null,
@@ -314,6 +322,12 @@ export class RuleValidator {
       const normalized = normalizeAbsoluteTarget(target.url.trim());
       if (normalized === null) {
         refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'not_a_url' }));
+        out.ok = false;
+        return out;
+      }
+      // IDNA folding can lengthen the host past the stored column (review item 2).
+      if (normalized.url.length > URL_REDIRECT_TARGET_MAX) {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'too_long' }));
         out.ok = false;
         return out;
       }

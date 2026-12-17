@@ -119,6 +119,8 @@ export type RedirectDecision =
 
 /** The longest source a rule may have, as typed (FR-013). */
 export const MAX_SOURCE_LENGTH = 2048;
+/** The longest canonical query key a rule stores (`url_redirect_rules.source_query_key`). */
+export const MAX_SOURCE_QUERY_KEY_LENGTH = 512;
 /** The most wildcards one pattern may hold (FR-009). */
 export const MAX_PATTERN_WILDCARDS = 8;
 
@@ -479,7 +481,10 @@ export function normalizeSource(
     query = parseQuery(queryPart).pairs.sort(comparePairs);
     if (query.length === 0) return invalid('match_without_query');
   }
-  return { ok: true, source: { path, segments, query, queryKey: canonicalQueryKey(query), captureCount } };
+  const queryKey = canonicalQueryKey(query);
+  // Normalising percent-encodes, so the stored forms can outgrow the raw source (review item 2).
+  if (path.length > MAX_SOURCE_LENGTH || queryKey.length > MAX_SOURCE_QUERY_KEY_LENGTH) return invalid('too_long');
+  return { ok: true, source: { path, segments, query, queryKey, captureCount } };
 
   function patternInvalid(reason: string) {
     return { ok: false as const, problem: { code: 'URL_REDIRECT_PATTERN_INVALID' as const, reason } };
