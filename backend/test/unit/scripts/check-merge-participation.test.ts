@@ -272,5 +272,19 @@ describe('the real tree', () => {
       /\[merge-participation\] read: files=\d+ sites=\d+ sources=manifest-index:(\d+)\/\1/,
     );
     expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
+    // Issue #2136 — the pairs the advisory first reported on core are each
+    // settled by their module, as a declaration or an annotation, so none of
+    // them is advised again. A new pair stays an advisory and does not fail this.
+    for (const settled of [
+      'admin_notifications AdminNotification.subjectId',
+      'core CommandOutboxEntry.objectId',
+      'customer_notifications CustomerNotification.subjectId',
+      'email EmailDelivery.documentId',
+      'organizations OrganizationJoinRequest.decidedById',
+      'related_payers RelatedPayerLink.revokedById',
+      'related_payers RelatedPayerRequest.decidedById',
+    ]) {
+      expect(result.stdout, `${settled} is still advised`).not.toContain(`[advisory] ${settled} `);
+    }
   }, 300_000);
 });
