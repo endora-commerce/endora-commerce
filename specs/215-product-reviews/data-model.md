@@ -12,7 +12,11 @@ Migrations, in dependency order (all in this module, one per merge request that 
 | Migration slug | PR | Creates |
 | --- | --- | --- |
 | `init` | A | `product_reviews`, `product_review_reports`, `product_review_rating_summaries`, `product_review_author_writes` |
-| `requests` | E | `product_review_requests`, `product_review_request_consents` |
+| `requests` | E | `product_review_requests` |
+
+The review-request consents are **not** this module's (owner ruling S4): they live in
+`customer_accounts`' communication-consent register, created by that module's own migration in PR R
+(`contracts/communication-consents.md` §4, research R-31).
 
 (PR D adds no table: the import's idempotency index on `product_reviews` is created by `init`.)
 
@@ -179,7 +183,6 @@ audited separately (it is part of the write's own Command); no organisation colu
 | `skip_reason` | varchar(32) | yes | `check (skip_reason in ('no_consent','order_cancelled','late','nothing_to_review','disabled','no_recipient'))`; set iff `status in ('skipped','cancelled')` |
 | `due_at` | timestamptz | no | |
 | `sent_at` | timestamptz | yes | |
-| `withdrawal_token_hash` | char(64) | no | SHA-256 hex of a random 32-byte token carried by the e-mail's withdrawal link; **unique**. |
 | `created_at`, `updated_at` | timestamptz | no | |
 
 Index `(status, due_at) where status = 'scheduled'`. Rows `sent`, `skipped` or `cancelled` are deleted
@@ -188,32 +191,15 @@ consent rows are not. The sweep claims rows with
 `select … for update skip locked` (Principle X). Audit: ids, `status`, `skipReason`, counts. Merge:
 `organizationId` → `re_point`. Erasure deletes the account's rows.
 
-## 5. `product_review_request_consents` — `ProductReviewRequestConsent` (`@CustomerScoped()`) — PR E
+## 5. Review-request consents — in `customer_accounts`' register (PR R)
 
-The model of `newsletter_subscriber_consents` (`specs/196-newsletter-consents/` data-model §3), owned
-here (research R-28).
-
-| Column | Type | Null | Rule |
-| --- | --- | --- | --- |
-| `id` | uuid | no | PK |
-| `customer_account_id` | uuid | no | The person who consented. |
-| `granted_at` | timestamptz | no | |
-| `source` | varchar(16) | no | `check (source in ('checkout','account'))` |
-| `sales_channel_id` | uuid | no | The request channel the consent was given on. |
-| `order_id` | uuid | yes | The order being placed, for `checkout`; by value. `check (order_id is null or source = 'checkout')` |
-| `language` | varchar(16) | no | The language the text was shown in. |
-| `text` | text | no | The consent text exactly as shown — the module's bundle copy in `language`, **override-resolved** (spec 206), ≤ 1 000 (research R-28). |
-| `text_hash` | char(64) | no | SHA-256 hex of `text`; equal to the `textHash` the client displayed and sent, else no row is written (review S5). |
-| `withdrawn_at` | timestamptz | yes | |
-| `withdrawal_source` | varchar(16) | yes | `check (withdrawal_source in ('email_link','account'))`; `check ((withdrawn_at is null) = (withdrawal_source is null))` |
-| `created_at` | timestamptz | no | |
-
-Partial unique index `(customer_account_id) where withdrawn_at is null` — at most one active consent;
-a grant while one is active writes nothing. Index `(customer_account_id, granted_at desc)`. Never
-updated except the two withdrawal columns. Audit: ids, `source`, `withdrawalSource`, `language`,
-`textHash` — never `text`. Kept while the account exists (they are the proof; research R-30). The
-withdrawal columns are also written by the one ungated route while the module is off (ruling S4). Erasure deletes the account's rows (as `newsletter` does with a
-subscriber's consents). No organisation column, so no merge participation.
+Owner ruling S4 moved them out of this module: the rows are `customer_communication_consents` (and the
+e-mail withdrawal tokens `customer_communication_consent_tokens`) of `customer_accounts`, purpose
+`product_reviews.review_requests`, with exactly the columns, constraints, audit rules and erasure this
+section used to define — text as shown (override-resolved), `text_hash`, language, channel, source,
+provenance (`order`, for checkout grants), withdrawal time and source, one active row per account and
+purpose. See `contracts/communication-consents.md` §4–§6. This module reads and writes them only
+through `communicationConsentPort`; the request row carries no token.
 
 ## 6. Settings (`defineModuleSettingsManifest`, group `product_reviews`)
 
@@ -253,7 +239,7 @@ the storefront tag `product_reviews:all` (`settings.value_changed`, research R-1
 | `internalNote` | ≤ 1 000 |
 | redact | `reason` ∈ `personal_data`, `offensive`, `other` (+ `internalNote`); at least one of `title`, `body`, `displayName`; no `rating` key (`.strict()`) |
 | consent grant | `source` ∈ `checkout`, `account`; `orderId` uuid only with `checkout`; `textHash` 64 lowercase hex, required |
-| withdrawal `token` | 43 characters, base64url |
+| withdrawal `token` | 43 characters, base64url (the register's route, `contracts/communication-consents.md` §3) |
 | `reply` | 1–2 000 after trim |
 | report `reason` | closed set (§2) |
 | bulk `ids` | 1–200 uuids, distinct |

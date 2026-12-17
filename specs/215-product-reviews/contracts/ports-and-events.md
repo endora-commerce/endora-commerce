@@ -205,8 +205,7 @@ or exported', reason: … }]`.
 | `product_review.merge_reassign` | `organization` (objectId = survivor) | system | — |
 | `product_review_request.schedule` | `product_review_request` | system | — |
 | `product_review_request.send` / `.skip` | `product_review_request` | system | — |
-| `product_review_request.consent_grant` | `product_review_request_consent` | customer | — |
-| `product_review_request.consent_withdraw` | `product_review_request_consent` | customer (account) / system (e-mail token) | — |
+| *(consent grant / withdrawal)* | — | — | Not this module's Commands since the owner's S4 ruling: `communication_consent.grant` / `.withdraw` of `customer_accounts`, run by `communicationConsentPort` (`contracts/communication-consents.md` §5) |
 
 `erasureActions: ['product_review.erase_personal_data']` in the manifest; the Command carries the
 kernel's grant from `ctx.erasureGrant(…)`.

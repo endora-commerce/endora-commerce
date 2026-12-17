@@ -11,10 +11,11 @@ Rules: `specs/conventions/module-admin-surfaces.md`, `module-activation.md`, `mo
   `adminNotificationRecordPort`, `returns` / `returnRefundReadPort` and `product_visibility_rules` /
   `adminProductVisibilityPort` (all `degrades-without`; the last narrows every admin read and write
   to the products a restricted administrator may see, admin-api.md, review S8).
-- **Presence-gate exception (ruling S4):** none in the manifest — there is no manifest field for it.
-  The module's single exception, the anonymous consent-withdrawal route, is declared in
-  `src/backend/index.ts` through `ctx.ungatedRoutes('<reason>', …)` with its reason in source
-  (research R-29a).
+- **No presence-gate exception** (owner ruling S4): every route is gated. The module contributes its
+  consent purpose `product_reviews.review_requests` to `customer_accounts`'
+  `communicationConsentPurposeRegistry` from a contribution `ctx.onBoot` hook without a presence probe
+  (`contracts/communication-consents.md` §1, research R-31) and resolves `communicationConsentPort`
+  (an edge into `customer_accounts`, already in `dependencies`).
 - Docs: the module page is `docs/product-reviews/index.md` (a module with sub-pages gets a directory
   and an `index.md`, `module-documentation.md` item 1; review N1), sub-page
   `docs/product-reviews/import.md`.
@@ -87,8 +88,9 @@ Key families: `adminRoles.permission.product_reviews:{read,moderate,import}`,
 `actions.openReportedProductReviews.{label,description,keywords}`, `nav.*`, `tabs.reviews.label`,
 `settingLabels.<code>.{name,description}` for every setting, `status.*`, `rejectionReason.*`,
 `reportReason.*`, `redactionReason.*`, `verification.*`, `source.*`, `list.*`, `detail.*`, `bulk.*`,
-`reply.*`, `redact.*`, `confirmDelete.*`, `requestConsent.text` (the consent text the backend stores
-and serves, research R-28),
+`reply.*`, `redact.*`, `confirmDelete.*`, `requestConsent.text` (the consent text, which this module's
+`resolveText` hands to the register to store and serve, research R-28, R-31),
+`consentPurpose.reviewRequests.label` (the label the register's account consent list shows),
 `notifications.pending.{title,body}` (body carries `{oldestPendingAge}`, review S12), `errors.<CODE>`
 for every declared code, `import.rejectedInSourceNote` is **not** a bundle key (the system note is a
 stored English constant, research R-13). Text budget:

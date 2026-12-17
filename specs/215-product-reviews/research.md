@@ -7,7 +7,8 @@ OQ-7 and OQ-8, ruled in revision 3 on the owner's behalf (owner informed, no ove
 that rests on a ruling names it. New in revision 2: R-5a, R-27, R-28, R-29; rewritten: R-5, R-14,
 R-15. Revision 3: the rule/statement single source (R-27), the fail-safe consent call (R-29, #2681),
 the redaction audit entry's contents (R-15). Revision 4 answers the PR #2677 review: rulings S2 (paid
-or deferred orders only) and S4 (withdrawal outside the gate, R-29a) and fixes B1, S1, S3, S5–S16 and
+or deferred orders only) and S4 — since superseded by the **owner's S4 ruling**: consent lives in a
+core communication-consent register in `customer_accounts` (R-31; R-29a withdrawn) — and fixes B1, S1, S3, S5–S16 and
 N1–N11; new R-30 (retention, review nits); the review item each change answers is named inline as
 *(review Xn)*.
 
@@ -66,6 +67,7 @@ Ports read (`lazyPort`, contract types only — composition item 3): `catalogPro
 (`findById`, `findBySkus`, `findVariantsBySkus`), `catalogProductAvailabilityPort`
 (`filterAvailable`, `effectiveTexts` — `packages/contracts/src/product-scopes.ts`),
 `customerAccountReadPort` (display-name default, preferred language, anonymised flag),
+`communicationConsentPort` and the `communicationConsentPurposeRegistry` contribution (R-31; PR E),
 `orderReadPort` (verified purchase — R-5; the order and its lines for review requests),
 `templateEmailPort` (requests), `adminNotificationRecordPort`, `salesChannelResolutionPort` (channel
 codes on import; a kernel registration). Ports published: `productReviewImportPort` (R-13).
@@ -91,7 +93,7 @@ refuse its flip for as long as reviews are on, for a degrade this module can sta
 | `ProductReview` | `@CustomerScoped()` **with** an `organizationId` property | The `FormEntry` precedent (`packages/modules/forms/src/backend/entities/form-entry.entity.ts`): `customer_account_id` and `organization_id` are null together or set together (CHECK), stamped by the server from the session's customer and the organisation `customerAccountReadPort` resolves — never from the body. |
 | `ProductReviewReport` | `@CustomerScoped()` with `organizationId` | Attribution always set (a report needs a signed-in shopper). |
 | `ProductReviewRequest` | `@CustomerScoped()` with `organizationId` | Always attributed (the order's placing customer). |
-| `ProductReviewRequestConsent` | `@CustomerScoped()` | Keyed by `customer_account_id`; no organisation column — consent is the person's, not the organisation's, and is never read by a scoped admin (R-28). |
+| *(consents)* | — | Not this module's since the owner's S4 ruling: `customer_communication_consents` in `customer_accounts`, `@CustomerScoped()`, no organisation column (R-31). |
 | `ProductReviewRatingSummary` | `@GlobalEntity()` | Derived counts per product × channel × language; no personal data, no tenant anchor. |
 
 Reads by path:
@@ -569,7 +571,7 @@ a withdrawal link; off by default; the documentation cites the Polish Electronic
 to}`, `packages/modules/orders/src/backend/services/order-service.ts` line ~221, read defensively like
 `crm`'s `readOrderStatusChange`) creates — when `to` equals `product_reviews.request_trigger_status`,
 requests are on for that channel **and the order's placing customer holds an active consent**
-(R-28) — one `product_review_requests` row per order (unique `order_id`), `due_at = now + delay`. A
+(R-28, R-31: asked of the register's `communicationConsentPort`) — one `product_review_requests` row per order (unique `order_id`), `due_at = now + delay`. A
 **BullMQ Job Scheduler** `product-reviews-requests` (every 15 minutes, data-less, stable scheduler id)
 runs a bounded sweep (≤ 200 due rows, oldest first): each row in its own transaction — check presence,
 settings, **an active consent granted before now** (else `skipped/no_consent`), order not cancelled,
@@ -577,11 +579,12 @@ settings, **an active consent granted before now** (else `skipped/no_consent`), 
 and not yet reviewed by the customer, send through `templateEmailPort.trySend`
 (`code: 'product_reviews.review_request'`, the customer's preferred language, the order's channel,
 `messageId` = the request id for idempotency), mark `sent` / `skipped`. Every e-mail carries a
-withdrawal link to the storefront page `/reviews/consent/withdraw?token=…` (random 32-byte token
-stored hashed on the request row); the page shows one confirm button that posts the token to
-`POST /api/v1/product-reviews/requests/withdraw-consent` (a button rather than a withdrawal on page
-load, so a mail scanner that follows links does not withdraw). That route and page work while the
-module is off (ruling S4, R-29a). The account area has the toggle
+withdrawal link to the **register's** storefront page `/consent/withdraw?token=…`, the token issued
+for that e-mail by `communicationConsentPort.issueWithdrawalToken` (random 32 bytes, stored hashed by
+the register); the page shows one confirm button that posts the token to the register's
+`POST /api/v1/communication-consents/withdraw` (a button rather than a withdrawal on page load, so a
+mail scanner that follows links does not withdraw). Both belong to `customer_accounts` and so work
+while this module is off (owner ruling S4, R-31). The account area has this module's toggle
 (`GET` / `POST` / `DELETE /api/v1/me/product-reviews/request-consent`, as in
 `contracts/storefront-api.md`) *(review N4)*. Consent capture at checkout: R-29.
 
@@ -621,7 +624,8 @@ kernel erasure grant (manifest
 `specs/189-command-middleware/` D-296.13). It nulls `customer_account_id`, `organization_id`,
 `display_name` and `verified_order_id` on the account's reviews (rendered *Anonymous customer*; the
 verification marker is kept and no longer re-evaluated), deletes their reports, review requests and
-review-request consent records and author-write rows (R-24), under a transaction advisory lock keyed by the account; audit
+author-write rows (R-24) — the review-request consent rows are the register's and are deleted by
+`customer_accounts`' own anonymisation (R-31) — under a transaction advisory lock keyed by the account; audit
 `{ reviews, reports, requests, consents }` counts only. The daily `product-reviews-maintenance` run
 reconciles accounts anonymised while the module was off (`customerAccountReadPort.findByIds` →
 `anonymizedAt`), paginated. Consent records are deleted rather than kept as proof, as
@@ -684,10 +688,9 @@ off). Gating is structural: routes via `ctx.routes`, the two schedulers via `ctx
 subscriptions (`customer_account.anonymized.v1`, `order.status_changed.v1`, `order.cancelled.v1`,
 `order.payment_status_changed.v1`, `payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`,
 `return.refund.settled.v1`, `settings.value_changed`, own events for revalidation) via
-`ctx.subscribe`, the import port via `ctx.di.providePort`. **One declared exception** (ruling S4,
-R-29a): the anonymous consent-withdrawal route is registered through `ctx.ungatedRoutes(reason, …)`
-and keeps answering while the module is off; the storefront withdrawal page is not presence-gated.
-Nothing else is exempt. The storefront checkout's consent checkbox and the account
+`ctx.subscribe`, the import port via `ctx.di.providePort`. **No exception**: every route of this module is presence-gated (owner ruling S4). Withdrawal while
+the module is off is served by the communication-consent register in the non-deactivatable
+`customer_accounts` (R-31), which is not part of this module. The storefront checkout's consent checkbox and the account
 consent toggle render only while the module is present (R-29); with the module off the checkout
 submits no consent and nothing calls the consent route. Recorded consents are kept while off and
 apply again when it is switched on; requests are not scheduled while off (the subscriber does not
@@ -824,9 +827,11 @@ documentation (EN + PL):
 | **B — Write and moderate** | `orderReadPort` addition, `returns` event `orderId`, verification and re-verification, submission and author API, moderation API (reason rules, redaction), summaries, admin screens, record tabs, palette, notifications, revalidation | US1 (API), US2, US9 (backend) |
 | **C — Storefront** | PDP section, verification statement and markers, form, account pages, listing stars, JSON-LD, abuse reporting (API + UI) | US1 (UI), US3, US5, US9 |
 | **D — Import/export** | `productReviewImportPort` (`verified_at_source`), `import_export` adapter, Magento mapping docs | US4 |
-| **E — Review requests** | Consent table and Commands, request rows, subscriber, sweep, template, withdrawal page, account toggle, checkout checkbox | US6 |
+| **R — Communication-consent register** (`customer_accounts`) | Register tables, purpose registry, port, Commands, withdrawal and consent-list routes, storefront withdrawal page and account consent list, `customer_accounts` docs (EN + PL) and changeset (R-31) | US6 (consent storage and withdrawal) |
+| **E — Review requests** | Purpose registration, consent routes over the register's port, request rows, subscriber, sweep, template with the register's withdrawal link, account toggle, checkout checkbox | US6 |
 
-A and B are prerequisites of the rest; C, D and E are independent of each other. Since the module is
+A and B are prerequisites of C, D and E; R is independent of A–D and must merge before E; C, D and
+E are independent of each other. Since the module is
 off by default, merging A or B alone exposes nothing to a shopper.
 
 **Release prerequisite** *(review S15)*: `@endora-commerce/mod-product-reviews` is a new publishable
@@ -913,7 +918,13 @@ live in another module that can be off, and would not follow the channel's polic
 (d) folding imported reviews into "unverified" with no marker — the consumer could not tell a
 migrated review from one written here, which is exactly the information the Directive requires.
 
-## R-28 — Consent storage: an own table on the newsletter model, not newsletter's table (OQ-3)
+## R-28 — Consent storage: on the newsletter model, not newsletter's table (OQ-3)
+
+**Superseded in part by the owner's S4 ruling (R-31).** The *where* below — a table of this module's
+own — is replaced: the rows live in the communication-consent register of `customer_accounts`. The
+*model* (text exactly as shown, its hash, language, time, source, withdrawal time and source, a new
+row per renewal), the S5 hash decision and the reasons for not reusing the newsletter's table all
+stand and are what the register implements.
 
 **Decision.** A table of this module's own, `product_review_request_consents`
 (`ProductReviewRequestConsent`, `@CustomerScoped()`), modelled on `newsletter_subscriber_consents`
@@ -930,12 +941,13 @@ text at grant time" is not proof of what was shown. Therefore: the consent read 
 **override-resolved** text for the language and its `textHash` (SHA-256 of the exact UTF-8 text, hex);
 every client that renders the checkbox or the account toggle sends back the `textHash` it displayed;
 the grant resolves the text again, and on a hash mismatch refuses with `409
-PRODUCT_REVIEW_CONSENT_TEXT_CHANGED`, stores nothing and logs the refusal (ids and code only, as
+COMMUNICATION_CONSENT_TEXT_CHANGED`, stores nothing and logs the refusal (ids and code only, as
 FR-066's failure log) — the account toggle then offers consent with the new text. On a match the row
 stores that resolved text and its hash. The text a client sends is never stored. Rejected: excluding
 the key from overrides — an operator legitimately needs to word a consent to their shop's purpose and
-legal advice, and the hash makes the override safe. Commands `product_review_request.consent_grant` /
-`.consent_withdraw`, names-only audit (`source`, `language`, `textHash`, ids).
+legal advice, and the hash makes the override safe. Since the owner's S4 ruling the Commands are the
+register's, `communication_consent.grant` / `.withdraw`, names-only audit (`purposeCode`, `source`,
+`language`, `textHash`, ids) — R-31.
 
 **Rationale for not reusing newsletter's table.** (1) It is keyed by `newsletter_subscribers`, an
 e-mail list entry with its own lifecycle (double opt-in, suppression, unsubscribe), not by a customer
@@ -1004,57 +1016,13 @@ targets, and the section moves into the slot unchanged; (d) asking for consent
 only in the account area — the ruling requires the checkout checkbox, and checkout is where a buyer
 decides.
 
-## R-29a — Consent withdrawal while the module is off (ruling S4, revision 4)
+## R-29a — Consent withdrawal while the module is off — withdrawn
 
-**Ruling.** S4 option A, made on the owner's behalf; owner informed, no override: the anonymous
-consent-withdrawal route and its storefront page stay outside the presence gate, so a withdrawal works
-whether the module is on or off (GDPR art. 7(3): withdrawing must be as easy as giving, at any time).
-Nothing else is exempt.
-
-**Looked for.** How the platform declares a presence-gate exception. `specs/conventions/module-activation.md`
-item 4 has the module's **activation control** declared in the manifest (`activation.settingCode`) —
-that exempts a *setting*, served by the kernel's `/platform/modules` screen, not a route; there is no
-manifest field that exempts a route. The kernel's only route-level exemption seam is
-`ctx.ungatedRoutes(reason, register)` (D-36b, `packages/platform/src/kernel/module-context.ts`,
-JSDoc near line 729, implementation near line 1499): routes registered through it skip the presence
-gate, and a non-empty `reason` is mandatory, so every exemption is declared in source with its
-justification. Its JSDoc scopes it to platform-reporting surfaces; no module uses it today.
-
-**Decision.** Register exactly one route through it:
-
-```ts
-ctx.ungatedRoutes(
-  'GDPR art. 7(3): a review-request consent must stay withdrawable while the module is off (ruling S4)',
-  (app) => registerConsentWithdrawalRoute(app, deps),
-);
-```
-
-`POST /api/v1/product-reviews/requests/withdraw-consent` — it touches only
-`product_review_request_consents` and `product_review_requests` (the token row), and those tables
-exist while the module is off (off is non-destructive). It runs the same `consent_withdraw` Command;
-no worker, subscriber or other route is ungated. The storefront page `/reviews/consent/withdraw` does
-not call `modules.isPresent('product_reviews')`; it renders the confirm button and posts the token.
-The signed-in account toggle stays gated (a signed-in customer reaches withdrawal through the e-mail
-link while off, and the toggle returns with the module). A hard uninstall drops the tables; no consent
-then remains to withdraw, and the route is gone with the module.
-
-**Consequence for the platform documents.** This widens D-36b's stated scope from platform-reporting
-surfaces to a second, narrow criterion (ruling S4a): a surface the law requires to remain usable,
-which carries only a write that reduces processing, with nothing else of the module visible. The kernel code needs no
-change; the JSDoc of `ungatedRoutes` and module-activation.md's item on what an off module still
-answers get one sentence each stating that criterion verbatim (task T102a), so the next module with
-the same legal need uses the same seam, the seam is not read as reporting-only, and it does not become
-a general escape hatch.
-
-**Test.** An off-state test (T104a): module off → every other route of the module answers `503`, the
-withdrawal route withdraws a granted consent (`200`, row's `withdrawn_at` set, audit entry written),
-and the storefront page renders while `isPresent` is false.
-
-**Rejected.** (a) Keeping the route gated and withdrawing on re-activation — a consent the person
-tried to withdraw would be active again (the review finding); (b) moving withdrawal to a
-non-deactivatable module — a new module or a foreign one owning this module's consent rows
-(Principle I); (c) a new manifest field for route exemptions — a second mechanism for what
-`ungatedRoutes` already declares with a reason (Principle IV).
+Revision 4 put an anonymous withdrawal route of this module outside its presence gate through
+`ctx.ungatedRoutes` (on-behalf rulings S4 and S4a) and planned a widening of D-36b's documentation.
+The re-review found that this conflicts with Constitution XVII (NN), and the **owner's S4 ruling**
+supersedes it: nothing of this module is ungated, D-36b is not widened, and withdrawal while the
+module is off is the communication-consent register's (R-31).
 
 ## R-30 — Retention, and the remaining review nits (revision 4)
 
@@ -1074,3 +1042,76 @@ drops the tables. The module documentation says both.
 **Decision (review N11).** The submission form shows, beside the display-name field, *"Shown publicly
 as: …"* with the name that will be printed, or the *Anonymous customer* label when the field is
 empty (FR-011).
+
+## R-31 — The communication-consent register (owner ruling S4)
+
+**Ruling (owner, 2026-12-17).** Review-request consent is stored and withdrawn in a small, generic
+communication-consent register in a non-deactivatable core module, not in `product_reviews`. The
+reviews module declares its purpose by registration and uses the register's port only; the withdrawal
+link and page belong to the core module; while reviews is off its consents stay valid and unused; the
+register is designed for later purposes; the newsletter consents are not migrated (#2690).
+
+**Decision — the owner: `customer_accounts`.** Checked against the tree:
+
+- *Non-deactivatable*: `packages/modules/customer_accounts/src/manifest.ts` declares
+  `activation: { nonDeactivatable: true, reason: 'The identity a buyer signs in as; …' }`.
+- *Dependency direction*: `customer_accounts` depends on `audit_logs`, `auth`, `organizations` only;
+  `product_reviews` already depends on it (it resolves `customerAccountReadPort`, R-2). The register's
+  port therefore adds no edge and no cycle, and the purpose registration is a contribution into a
+  registry `customer_accounts` owns — it never names `product_reviews`.
+- *Fit*: a consent is a fact about the customer account (it is deleted with the account's
+  anonymisation, which `customer_accounts` already runs in `customer-account-anonymize.command.ts`),
+  and the module already holds the account's communication preference that exists today, the
+  preferred language (`CustomerAccountPreferencePort`). The FK to `customer_accounts(id)` stays inside
+  the module.
+- *Routes*: the module serves no storefront route today (`organizations` serves login); the register
+  adds three (`contracts/communication-consents.md` §3). Being non-deactivatable, they are never 503.
+
+Rejected owners: `transactional_emails` (non-deactivatable, but it owns templates and sending, not the
+customer; its FK to the account would cross a module and it does not depend on `customer_accounts`);
+`customer_notifications` and `newsletter` (both deactivatable — the problem the ruling solves);
+`customers` (deactivatable); a new core module (a module for two tables and a port, with the account
+as the anchor anyway — Principle I asks for ownership by domain, and the domain is the account's).
+
+**Decision — the shape.** `contracts/communication-consents.md`:
+
+- **Purposes by registration.** `communicationConsentPurposeRegistry.register({ code, contributorModuleId,
+  resolveText, labelMessage })` from a contribution `ctx.onBoot` hook without a presence probe
+  (module-composition item 4a; the `settingWriteValidatorRegistry` shape). The code is
+  `<moduleId>.<snake>` and must carry the contributor's prefix, so no list is kept by hand anywhere.
+  `resolveText` is the contributor's, so the text stays its own bundle copy, override-resolved (S5).
+- **Grant through the port, from the purpose's own route.** Reviews' `POST
+  /api/v1/me/product-reviews/request-consent` keeps what only reviews can check — requests on for the
+  channel, the `orderId` is the caller's (`orderReadPort.findByIdForCustomer`) — and then calls
+  `communicationConsentPort.grant(…)`, which checks the hash, refuses an absent contributor, and writes
+  the row in its own Command. The register needs no `orders` dependency.
+- **Withdraw anywhere, always.** The token route, the account consent list and the port's `withdraw`
+  work for any stored purpose, registered or not, contributor present or not.
+- **Senders ask the register.** Reviews' scheduler and sweep call `activeAmong(...)` (batch) and
+  `issueWithdrawalToken(...)` per e-mail. The request row holds no token any more.
+- **Off.** While reviews is off its sweep does not run, so nothing is sent; consents are untouched and
+  apply again on re-activation. The register's routes and pages never depend on reviews' presence, so
+  this module's gate has no exception and Constitution XVII is untouched.
+- **Later purposes.** Any module that sends a consent-based e-mail registers a purpose and gets the
+  same storage, proof, withdrawal link and account listing; the source enum grows additively.
+- **Not migrated.** `newsletter_subscriber_consents` stays where it is: keyed by an e-mail-list
+  subscriber, not an account, with its own double opt-in lifecycle (R-28). Its move is #2690.
+
+**Decision — where it lives in the documents.** Inside this feature, as its own task group and pull
+request **PR R**, a `customer_accounts` PR merged before PR E — not a separate spec. Rationale: it has
+exactly one consumer today, its requirements are this feature's FR-062 – FR-066, and its acceptance is
+this feature's off-state test; a separate spec would duplicate those requirements and split their
+traceability. It is still a separate pull request because it changes a different, non-deactivatable
+package with its own changeset (`@endora-commerce/mod-customer-accounts` minor) and its own
+documentation (EN + PL, the module's docs page). Rejected: folding it into PR E (one PR touching a
+core module and an optional one, harder to review and to revert); a separate spec (above).
+
+**Test (the off-state test of the ruling).** With `product_reviews` off and a granted review-request
+consent: `POST /api/v1/communication-consents/withdraw` with the e-mail's token withdraws it (`204`,
+`withdrawn_at` set, one `communication_consent.withdraw` audit entry), the account consent list shows
+and withdraws it, and every `product_reviews` route answers `503 MODULE_DISABLED` — none exempt.
+After switching reviews on, a consent not withdrawn meanwhile is active again and the sweep sends on it.
+
+**Rejected designs.** (a) The ungated route of revision 4 — conflicts with XVII (NN); (b) suspending
+pre-deactivation consents until re-confirmed — compliant, but costs every consenting customer a
+re-confirmation for an operator's switch, and is unnecessary once withdrawal never goes away.

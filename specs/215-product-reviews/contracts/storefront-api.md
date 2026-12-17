@@ -2,9 +2,9 @@
 
 Zod schemas live in `packages/contracts/src/product-reviews.ts` (Principle II) and are exported from
 the package barrel before any route uses them. Every route is registered through `ctx.routes`
-(Principle XVII: 503 `MODULE_DISABLED` while the module is off) — **except one**: the anonymous
-consent-withdrawal route of §2, registered through `ctx.ungatedRoutes(reason, …)` so a consent stays
-withdrawable while the module is off (ruling S4, research R-29a). Every route resolves the request
+(Principle XVII: 503 `MODULE_DISABLED` while the module is off), with **no exception** (owner ruling
+S4): withdrawing a review-request consent while the module is off is served by the communication-consent
+register of `customer_accounts` (`contracts/communication-consents.md` §3), which is not this module. Every route resolves the request
 channel with `getResolvedChannel(request)` and the content language with
 `requestScopeLanguage(channel, accept-language)`; none takes a channel, language, customer or
 organisation from the body or query. JSON field names camelCase, paths kebab-case (Principle VI).
@@ -162,7 +162,11 @@ Body `{ reason: 'spam' | 'offensive' | 'off_topic' | 'personal_data' | 'other' }
 already reported by this shopper — idempotent, nothing written the second time). `404` unless the
 review is approved and visible on the request channel. `422 PRODUCT_REVIEW_OWN_REVIEW` for the author.
 
-### Review-request consent (PR E)
+### Review-request consent (PR E) — over the register's port
+
+These routes are this module's (presence-gated); each delegates storage to
+`communicationConsentPort` with purpose `product_reviews.review_requests` (research R-31). Withdrawal by
+e-mail link and the account consent list are the register's own routes.
 
 - `GET /api/v1/me/product-reviews/request-consent` →
 
@@ -174,7 +178,9 @@ review is approved and visible on the request channel. `422 PRODUCT_REVIEW_OWN_R
     source: z.enum(['checkout', 'account']).nullable(),
     text: z.string(),                // the consent text in the request language, override-resolved
                                      // (spec 206) — exactly what the client renders
-    textHash: z.string().regex(/^[0-9a-f]{64}$/), // SHA-256 of `text` (UTF-8), research R-28
+    textHash: z.string().regex(/^[0-9a-f]{64}$/), // SHA-256 of `text` (UTF-8), research R-28;
+                                     // `active`, `grantedAt`, `source`, `text`, `textHash` are the
+                                     // register's `state(...)`
   }).strict();
   ```
 
@@ -182,26 +188,27 @@ review is approved and visible on the request channel. `422 PRODUCT_REVIEW_OWN_R
   toggle when `offered || active` (a customer can always withdraw).
 - `POST /api/v1/me/product-reviews/request-consent` body `{ source: 'checkout' | 'account', orderId?:
   uuid, textHash: string }` (strict; `orderId` only with `checkout`, and it must be an order the caller
-  may read — `orderReadPort.findByIdForCustomer` — else `404 ORDER_NOT_FOUND`) → the state. Resolves
-  the text for the request language again; when its hash differs from `textHash` it answers
-  `409 PRODUCT_REVIEW_CONSENT_TEXT_CHANGED`, stores nothing and logs the refusal (ids and code only);
-  otherwise it stores that resolved text and its hash (never a text from the body; review S5). A grant while one is active writes
-  nothing and answers the state. `422 PRODUCT_REVIEW_REQUESTS_NOT_OFFERED` when requests are off on
+  may read — `orderReadPort.findByIdForCustomer` — else `404 ORDER_NOT_FOUND`) → the state. Then calls
+  `communicationConsentPort.grant({ …, provenance: orderId ? { kind: 'order', id: orderId } : undefined })`,
+  which re-resolves the text; when its hash differs from `textHash` the register refuses
+  `409 COMMUNICATION_CONSENT_TEXT_CHANGED` (raised, not declared here), nothing is stored and this
+  route logs the refusal (ids and code only); otherwise the register stores that resolved text and its
+  hash (never a text from the body; review S5). A grant while one is active writes nothing and answers
+  the state. `422 PRODUCT_REVIEW_REQUESTS_NOT_OFFERED` when requests are off on
   the channel.
-- `DELETE /api/v1/me/product-reviews/request-consent` → the state (`withdrawal_source = 'account'`);
-  nothing to withdraw → the state, nothing written.
-- `POST /api/v1/product-reviews/requests/withdraw-consent` (anonymous) body `{ token: string (43
-  chars, base64url) }` → `204` whether or not the token matched (no oracle); a matching token withdraws
-  the active consent of the request's customer (`withdrawal_source = 'email_link'`). **Not
-  presence-gated** (ruling S4): it answers the same way while the module is off, and it is the only
-  route of the module that does.
+- `DELETE /api/v1/me/product-reviews/request-consent` → `communicationConsentPort.withdraw(…, 'account')`
+  → the state; nothing to withdraw → the state, nothing written.
+- **No anonymous withdrawal route here.** The e-mail's link points at the register's page
+  `/consent/withdraw?token=…`, which posts to `POST /api/v1/communication-consents/withdraw`
+  (`customer_accounts`; works whether this module is on or off).
 
 ## 3. Error codes (declared in `packages/contracts/src/errors.ts`, the manifest `errorCodes`, and `errors.<CODE>` in both bundles, each in the PR adding its first raise site)
 
 `PRODUCT_REVIEW_NOT_FOUND`, `PRODUCT_REVIEW_ALREADY_EXISTS`, `PRODUCT_REVIEW_PURCHASE_REQUIRED`,
 `PRODUCT_REVIEW_RATE_LIMITED`, `PRODUCT_REVIEWS_NOT_OFFERED`, `PRODUCT_REVIEW_OWN_REVIEW`,
 `PRODUCT_REVIEW_INVALID_TRANSITION`, `PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED`,
-`PRODUCT_REVIEW_REQUESTS_NOT_OFFERED`, `PRODUCT_REVIEW_CONSENT_TEXT_CHANGED`,
-`PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY` (admin import, contracts/import-csv.md). `ORDER_NOT_FOUND` is `orders`' and is raised, not declared. `PRODUCT_NOT_FOUND`, `VERSION_CONFLICT` and
+`PRODUCT_REVIEW_REQUESTS_NOT_OFFERED`, `PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY` (admin import,
+contracts/import-csv.md). `ORDER_NOT_FOUND` is `orders`' and `COMMUNICATION_CONSENT_TEXT_CHANGED` /
+`COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` are `customer_accounts`'; they are raised, not declared. `PRODUCT_NOT_FOUND`, `VERSION_CONFLICT` and
 `VALIDATION_FAILED` are existing codes of `catalog` and the platform and are raised, not declared
 (D-95.2).

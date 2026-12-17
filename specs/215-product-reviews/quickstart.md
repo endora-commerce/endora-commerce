@@ -71,17 +71,26 @@ customer and a product available on the default channel.
    import again: `skippedDuplicates` equals the row count, no new reviews. A row without `source` or
    `external_id` is refused.
 
+## After PR R — the communication-consent register
+
+1. `check-entity-tenant-classification --list | grep -i communication` lists
+   `CustomerCommunicationConsent` and `CustomerCommunicationConsentToken` customer-scoped.
+2. Signed in, open *Account → Communication consents*: an empty list (no module registers a purpose
+   yet); `POST /api/v1/communication-consents/withdraw` with a random token answers `204` and writes
+   nothing.
+
 ## After PR E — review requests with consent
 
 1. Settings: `requests_enabled` on for the channel, `request_delay_days` 0.
 2. As a customer without consent, complete an order: nothing is scheduled.
 3. Checkout again: an **unticked** *review requests* checkbox appears; tick it and place the order. The
-   database holds one `product_review_request_consents` row with source `checkout`, the order id, the
-   language and the text shown. Account → *My reviews* shows the toggle on.
+   database holds one `customer_communication_consents` row (purpose `product_reviews.review_requests`)
+   with source `checkout`, provenance the order id, the language, the text shown and its hash. Account → *My reviews* shows the toggle on.
 4. Move that order to *completed*; within 15 minutes (or trigger the scheduler in dev) the dev mail
    catcher shows one e-mail listing the order's products with review links and a withdrawal link.
-5. Follow the withdrawal link and confirm: the consent row has `withdrawn_at` and `email_link`; a new
+5. Follow the withdrawal link (the register's `/consent/withdraw` page) and confirm: the consent row has `withdrawn_at` and `email_link`; a new
    completed order produces no e-mail, and checkout shows the unticked box again.
-6. Switch the module off: checkout and the account page show neither the box nor the toggle; every
-   reviews route answers 503 — except the withdrawal link of an earlier e-mail, which still opens its
-   page and withdraws (ruling S4).
+6. Grant the consent again, then switch the module off: checkout and the account page show neither
+   the box nor the toggle; every reviews route answers 503, with no exception. The withdrawal link of
+   an earlier e-mail and *Account → Communication consents* still work, because they are
+   `customer_accounts`' (owner ruling S4). Switch it on without withdrawing: the consent applies again.

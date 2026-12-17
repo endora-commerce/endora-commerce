@@ -6,14 +6,17 @@ by the owner on 2026-12-17). Revision 2 (2026-12-17): OQ-1 … OQ-6 ruled (OQ-2 
 the Omnibus transparency requirement added (US9, FR-090 – FR-095). Revision 3: OQ-7 and OQ-8 ruled on
 the owner's behalf (owner informed, no override); no question is open. Revision 4 answers the PR
 #2677 review: S2 (only paid or deferred-payment orders verify, re-verification in both directions)
-and S4 (consent withdrawal outside the presence gate) ruled as option A on the owner's behalf (owner
-informed, no override); B1, S1, S3, S5–S16 and N1–N11 fixed within the existing rulings.
+ruled on the owner's behalf; B1, S1, S3, S5–S16 and N1–N11 fixed. **S4 is an owner ruling**
+(2026-12-17), superseding an earlier on-behalf S4/S4a: review-request consent is stored and withdrawn
+in a generic communication-consent register of the non-deactivatable `customer_accounts`, delivered
+as PR R inside this feature (research R-31, `contracts/communication-consents.md`).
 
 ## Summary
 
 A new detachable module `product_reviews` (`packages/modules/product_reviews/`,
 `@endora-commerce/mod-product-reviews`) owns reviews, abuse reports, per-product × channel × language
-rating summaries, review requests and review-request consents. Signed-in customers write one review
+rating summaries and review requests; review-request consents live in `customer_accounts`'
+communication-consent register (PR R), under a purpose this module registers. Signed-in customers write one review
 per product. A verified-purchase badge is computed at writing from a new `orderReadPort` read (orders
 the author may read, paid or on deferred payment terms, not cancelled, not refunded as a whole) minus
 the returned quantities `returns` already publishes, stored with the verifying order, and re-evaluated
@@ -36,10 +39,11 @@ account toggle; the stored text is the override-resolved one the client displaye
 are scheduled from `order.status_changed.v1` into database rows swept by a BullMQ job
 scheduler, and carry a withdrawal link. Customer anonymisation detaches the author and keeps the
 review. The module is off by default and, when off, absent on all four surfaces, the checkout
-checkbox included — with one declared exception: the anonymous consent-withdrawal route and page,
-registered through `ctx.ungatedRoutes(reason, …)`, keep working (ruling S4, research R-29a).
+checkbox included, with no exception; the withdrawal link, its page and the account consent list are
+the register's and work whether reviews is on or off (owner ruling S4).
 
-Delivery: five pull requests **A → B → (C ∥ D ∥ E)** (research R-26).
+Delivery: six pull requests **A → B → (C ∥ D ∥ E)**, plus **R** (the register, `customer_accounts`)
+independent of A–D and merged before E (research R-26, R-31).
 
 ## Technical Context
 
@@ -47,8 +51,10 @@ Delivery: five pull requests **A → B → (C ∥ D ∥ E)** (research R-26).
 **Primary Dependencies**: existing stack only — no new runtime, dev or workspace dependency. One new
 workspace **module package** (`@endora-commerce/mod-product-reviews`, rendered by `manifests:generate`),
 which is a module of the platform, not a library dependency.
-**Storage**: PostgreSQL — six `product_reviews`-owned tables (reviews, reports, summaries, author
-writes, requests, consents) in two module migrations (`init`, `requests`); no Redis cache; storefront
+**Storage**: PostgreSQL — five `product_reviews`-owned tables (reviews, reports, summaries, author
+writes, requests) in two module migrations (`init`, `requests`), and two `customer_accounts`-owned
+tables (`customer_communication_consents`, `customer_communication_consent_tokens`) in one migration of
+that module (PR R); no Redis cache; storefront
 Next Data Cache tags `product_reviews:product:<id>`, `product_reviews:summaries` and
 `product_reviews:all`; BullMQ (existing Redis) for two job schedulers
 **Testing**: Vitest — co-located package tests (`packages/modules/product_reviews/src/**/*.test.ts(x)`),
@@ -75,20 +81,20 @@ thousands; moderation tens to hundreds per day; imports up to tens of thousands 
 | I | Modular architecture (NN) | PASS | A new module owns every table, entity, Command, route, migration, bundle, doc page and test. Cross-module access only through ports (`catalogProductReadPort`, `catalogProductAvailabilityPort`, `customerAccountReadPort`, `orderReadPort`, `returnRefundReadPort`, `templateEmailPort`, `adminNotificationRecordPort`, `salesChannelResolutionPort`) and events (`order.status_changed.v1`, `order.cancelled.v1`, `order.payment_status_changed.v1`, `payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`, `return.refund.settled.v1`, `customer_account.anonymized.v1`, `settings.value_changed`); `adminProductVisibilityPort` as a `degrades-without` edge. The returns condition of verified purchase is composed in this module from two owners' published reads (research R-5) — neither `orders` nor `returns` learns about reviews. Consent is this module's own table, not `newsletter`'s (R-28). No cross-module FK; ids held by value. Foreign-module changes are limited and listed below: `orders` (one port method, one additive event), `returns` (one additive event field), `import_export` (one adapter + one non-binding edge), `contracts` (schemas, cache tags, icons, the returns event type), `storefront`. `catalog` is not changed. Removable: the merge declarations, the import adapter and the storefront surfaces all key on presence. |
 | II | API-first | PASS | Every shape is in `contracts/*.md` and lands in `packages/contracts/src/product-reviews.ts` (and `orders.ts`, `storefront-cache-tags.ts`, `errors.ts`) before a route or consumer uses it; all additive. |
 | III | TDD (NN) | PASS | `tasks.md` puts a failing test before every implementation task; FR → test traceability table at its end. |
-| IV | YAGNI & minimal dependencies | PASS | No new dependency. Deferred with reasons: photos, guests, votes, Q&A, rating search, feeds, webhooks, undo, Redis cache (research R-11, R-16, R-17, R-19). Reply as columns, rate limit as a count over a small own write log, consent text as bundle copy proved by hash (no operator-managed consent definitions), no generic checkout slot (R-29), no new manifest field for the one gate exception (R-29a). The verification statement is a setting because the operator is legally answerable for it (R-27), with built-in defaults. |
+| IV | YAGNI & minimal dependencies | PASS | No new dependency. Deferred with reasons: photos, guests, votes, Q&A, rating search, feeds, webhooks, undo, Redis cache (research R-11, R-16, R-17, R-19). Reply as columns, rate limit as a count over a small own write log, consent text as bundle copy proved by hash (no operator-managed consent definitions), no generic checkout slot (R-29); the consent register is two tables and a port in an existing core module rather than a new module (R-31). The verification statement is a setting because the operator is legally answerable for it (R-27), with built-in defaults. |
 | V | TypeScript everywhere | PASS | Zod at every boundary (HTTP, CSV row, event payload read defensively, queue jobs data-less). |
-| VI | Naming (NN) | PASS | Module `product_reviews`; tables `product_reviews`, `product_review_reports`, `product_review_rating_summaries`, `product_review_author_writes`, `product_review_requests`, `product_review_request_consents`; FK `product_review_id`; paths `/api/v1/product-reviews`, `/api/v1/admin/product-reviews`, `/api/v1/me/product-reviews`; migrations scaffolded (`Migration…ProductReviews…`); Commands `product_review.*`. |
+| VI | Naming (NN) | PASS | Module `product_reviews`; tables `product_reviews`, `product_review_reports`, `product_review_rating_summaries`, `product_review_author_writes`, `product_review_requests`; in `customer_accounts`, `customer_communication_consents`, `customer_communication_consent_tokens`, Commands `communication_consent.*`; FK `product_review_id`; paths `/api/v1/product-reviews`, `/api/v1/admin/product-reviews`, `/api/v1/me/product-reviews`; migrations scaffolded (`Migration…ProductReviews…`); Commands `product_review.*`. |
 | VII | SEO, performance & discoverability | PASS | Summary, first page and form server-rendered; further pages as server-rendered links with the product canonical; `aggregateRating`/`review` merged into the existing `Product` JSON-LD only when shown (anonymous reviews counted but not listed); no rating on `Organization`; section below the fold with reserved inline-summary height (CLS). |
 | VIII | English-only (NN) | PASS | Comments, docs and specs in English; Polish only in bundles, storefront catalogue values, e-mail template defaults and the docs' Polish translation. |
 | IX | UI reuse | PASS | Admin: `admin-kit` list page, data table with selection, drawer, confirm dialog, `defineEnumLabels`, record-tab zones. Storefront: existing `ProductCard`, `JsonLd`, server-action form pattern, `url-typed-values`. **New primitive (UX justification)**: `RatingStars` (read-only fractional stars with one accessible label) in `storefront/components/reviews/` and, if `admin-kit` has none, a module-local admin variant — no existing primitive renders a fractional rating, and composing five icons per call site would duplicate the accessible-label logic at every site. |
 | X | Scalable queue consumers | PASS | Two BullMQ job schedulers (`product-reviews-maintenance` daily; `product-reviews-requests` every 15 min), data-less, stable scheduler ids, attached through `ctx.worker` (separable entrypoint); rows claimed with `for update skip locked`; handlers idempotent (request row status, summary recompute, erasure under advisory lock). The `order.status_changed.v1` subscriber only inserts a row (producer). Co-location: both are low-volume and run in the existing worker-capable process — stated here per the posture clause. |
-| XI | Multi-tenant isolation (NN) | PASS | Classification per research R-3 (`@CustomerScoped` with `organizationId` for reviews, reports, requests; `@CustomerScoped` consents and author writes (the person's, no organisation); `@GlobalEntity` summaries). The import/export adapter runs in the caller's tenant context (export) and refuses organisation-scoped administrators for import (review S9). Attribution stamped server-side, equivalence enforced by CHECK. Public read through one named `withSystemScope` reason with an id-free projection. Workers via `enterSystemScope`. No submission path without a customer and organisation; authorless rows only from system Commands (import, erasure). Cross-tenant tests: scoped admin, customer own list, out-of-reach 404 indistinguishable. Organisation merge participation declared. |
+| XI | Multi-tenant isolation (NN) | PASS | Classification per research R-3 (`@CustomerScoped` with `organizationId` for reviews, reports, requests; `@CustomerScoped` author writes and — in `customer_accounts` — consents and tokens (the person's, no organisation); `@GlobalEntity` summaries). The import/export adapter runs in the caller's tenant context (export) and refuses organisation-scoped administrators for import (review S9). Attribution stamped server-side, equivalence enforced by CHECK. Public read through one named `withSystemScope` reason with an id-free projection. Workers via `enterSystemScope`. No submission path without a customer and organisation; authorless rows only from system Commands (import, erasure). Cross-tenant tests: scoped admin, customer own list, out-of-reach 404 indistinguishable. Organisation merge participation declared. |
 | XII | Sales-channel scoping (NN) | PASS | Every storefront read resolves the request channel and fails closed on none; pool = `{request channel}` or the `shared` set, never "all"; product availability asked of `catalogProductAvailabilityPort.filterAvailable` with the request audience. No `sales_channel_*` bridge is involved (a review's channel is a creation fact, not a curated membership — R-7). Cross-channel tests in PR B and C. |
-| XIII | Command Bus auditing (NN) | PASS | Every write a Command (contracts/ports-and-events.md §3), including redaction, re-verification and consent grant/withdrawal; audit state names/codes/counts only, `PRODUCT_REVIEW_AUDIT_KEYS`, sentinel tests per Command; the redaction entry holds neither the original nor the new text and no value store keeps the original (research R-15, `audit-state.md` list 2 and §3); events emitted by the Command; erasure carries the kernel grant. No hand-written audit call. |
+| XIII | Command Bus auditing (NN) | PASS | Every write a Command (contracts/ports-and-events.md §3), including redaction and re-verification; consent grant/withdrawal are the register's Commands (`communication_consent.*`, same rules); audit state names/codes/counts only, `PRODUCT_REVIEW_AUDIT_KEYS`, sentinel tests per Command; the redaction entry holds neither the original nor the new text and no value store keeps the original (research R-15, `audit-state.md` list 2 and §3); events emitted by the Command; erasure carries the kernel grant. No hand-written audit call. |
 | XIV | Entity-agnostic extensibility | PASS (n/a) | No field added to another module's entity; reviews are not a custom-field host in v1. |
 | XV | Untouched core & overlay | PASS | Delivered in core; an overlay can react to the three events or replace the storefront rendering; additive contract changes only. |
 | XVI | Command palette | PASS | Two actions (`open-product-reviews`, `open-reported-product-reviews`), permission-gated, labels and Polish keywords in the module bundles, routes live; palette-coverage test covers both static routes. |
-| XVII | Operator-toggleable (NN) | PASS | Activation `product_reviews.enabled`, default off (ruled); routes/workers/subscribers/port through `ctx.*`; storefront and admin resolve presence from the server, the checkout consent checkbox and account toggle included; import entity filtered by owners; `returns` absent degrades verification without failing (R-5); non-destructive off; off-state tests in every PR and a consolidated one (FR-080). **One declared exception** (ruling S4): the anonymous consent-withdrawal route through `ctx.ungatedRoutes(reason, …)` — the kernel's existing exemption seam, with the reason in source — and its storefront page; proven by an off-state test in which that route withdraws while every other route answers 503 (T104a). The seam's JSDoc and `module-activation.md` gain a sentence naming this second admissible reason (T102a, research R-29a). |
+| XVII | Operator-toggleable (NN) | PASS | Activation `product_reviews.enabled`, default off (ruled); routes/workers/subscribers/port through `ctx.*`; storefront and admin resolve presence from the server, the checkout consent checkbox and account toggle included; import entity filtered by owners; `returns` absent degrades verification without failing (R-5); non-destructive off; off-state tests in every PR and a consolidated one (FR-080). **No exception to the gate** (owner ruling S4): withdrawal while reviews is off is the communication-consent register's, in the non-deactivatable `customer_accounts`; proven by an off-state test in which reviews is off, withdrawal through the register's route works and every reviews route answers 503 (T104a). Nothing in the platform or in `module-activation.md` changes. |
 
 **Gate result: PASS. No violation; Complexity Tracking is empty.**
 
@@ -99,7 +105,7 @@ thousands; moderation tens to hundreds per day; imports up to tens of thousands 
 | Concern | Where | PR |
 | --- | --- | --- |
 | Manifest | `src/manifest.ts` — research R-2, contracts/admin-surfaces.md §1, data-model §6 | A (B, C, E add settings, permissions, actions, codes) |
-| Entities | `src/backend/entities/{product-review,product-review-report,product-review-rating-summary,product-review-request,product-review-request-consent}.entity.ts` | A (requests, consents: E) |
+| Entities | `src/backend/entities/{product-review,product-review-report,product-review-rating-summary,product-review-author-write,product-review-request}.entity.ts` | A (requests: E) |
 | Migrations | `src/migrations/<stamp>_product_reviews_init.ts`, `<stamp>_product_reviews_requests.ts` (scaffolded) | A, E |
 | Composition | `src/backend/index.ts` — one delimited section per area (own services, routes, subscribers, workers, ports, merge, erasure, revalidation), the `forms` layout | A… |
 | Audit state | `src/backend/commands/product-review-audit-state.ts` (`PRODUCT_REVIEW_AUDIT_KEYS`) | A |
@@ -111,7 +117,7 @@ thousands; moderation tens to hundreds per day; imports up to tens of thousands 
 | Author service | `src/backend/services/author-review.service.ts` (eligibility, rate limit) | B |
 | Verification | `src/backend/services/purchase-verification.service.ts` (R-5 composition of `orderReadPort` + `returnRefundReadPort`), `src/backend/commands/review-reverify.command.ts`, the six re-verification subscribers (revoke and grant, contracts/ports-and-events.md §1c) | B |
 | Redaction | `src/backend/commands/review-redaction.command.ts` | B |
-| Consent | `src/backend/entities/product-review-request-consent.entity.ts`, `src/backend/commands/review-request-consent.command.ts`, consent routes (the anonymous withdrawal route registered through `ctx.ungatedRoutes`, R-29a) | E |
+| Consent | the purpose registration (contribution `ctx.onBoot`), `src/backend/routes.customer.ts` consent routes over `communicationConsentPort`; no entity, no Command, no anonymous route of its own (R-31) | E |
 | Admin service | `src/backend/services/admin-review.service.ts` | B |
 | Routes | `src/backend/routes.public.ts`, `routes.customer.ts`, `routes.admin.ts` | B (reports: C; requests: E) |
 | Notifications | `src/backend/services/pending-notifier.ts` | B |
@@ -133,10 +139,9 @@ thousands; moderation tens to hundreds per day; imports up to tens of thousands 
 | `@endora-commerce/mod-orders` | `listPurchasesOfProductForCustomer` implementation (paid or deferred only, ruling S2) + tests; `order.payment_status_changed.v1` emitted after `order.payment_status_transition` commits (additive, review S3) + test | B |
 | `@endora-commerce/mod-returns` | `return.refund.settled.v1` payload gains `orderId` (additive) + test | B |
 | `@endora-commerce/mod-import-export` | `product-reviews.adapter.ts` (`refusedToNarrowedProductScopes: true`), service wiring, manifest non-binding edge, bundle label | D |
-| `@endora-commerce/platform` | documentation only: the `ungatedRoutes` JSDoc states the second admissible reason with ruling S4a's criterion (a surface the law requires to remain usable, carrying only a write that reduces processing, nothing else of the module visible) — no behaviour change, so no changeset beyond a `patch` for the published JSDoc if `release-intent.md` asks for one | E |
-| `specs/conventions/module-activation.md` | one sentence beside the activation-control item naming `ctx.ungatedRoutes` as the route-level exception seam and its two admissible reasons, the second stated with ruling S4a's criterion | E |
+| `@endora-commerce/mod-customer-accounts` | the communication-consent register: entities `CustomerCommunicationConsent`, `CustomerCommunicationConsentToken` and their migration, `communicationConsentPurposeRegistry`, `communicationConsentPort`, Commands `communication_consent.grant` / `.withdraw`, three routes, deletion in its anonymisation Command, error codes, bundles, docs (EN + PL) — `contracts/communication-consents.md` | R |
 | `admin` | `src/lib/admin-actions/icon-map.ts` (icons) | B |
-| `storefront` | `lib/api/product-reviews.ts`, `components/reviews/*`, `lib/seo/product-reviews-json-ld.ts`, PDP page, listing pages, `ProductCard`, account pages and layout entry, consent withdrawal page, the presence-gated `ReviewRequestConsentField` mounted in `app/(commerce)/checkout/page.tsx` and its post-placement consent call (research R-29, OQ-8), `lib/i18n/messages/reviews.ts` | C, E |
+| `storefront` | `lib/api/product-reviews.ts`, `components/reviews/*`, `lib/seo/product-reviews-json-ld.ts`, PDP page, listing pages, `ProductCard`, account pages and layout entry, the register's withdrawal page `app/consent/withdraw/` and account consent list `app/(account)/communication-consents/` (PR R, not presence-conditioned), the presence-gated `ReviewRequestConsentField` mounted in `app/(commerce)/checkout/page.tsx` and its post-placement consent call (research R-29, OQ-8), `lib/i18n/messages/reviews.ts` | C, E |
 | `backend` | generated registries; `backend/test/{contract,integration}/product_reviews/`; `test/helpers/package-entities.ts`; error-code routing ledgers | A… |
 
 ### Generated artefacts (every PR that changes their inputs)
@@ -155,7 +160,8 @@ Never edited by hand.
 | B | `mod-product-reviews`, `contracts`, `mod-orders` (new port method and new event), `mod-returns` |
 | C | `mod-product-reviews`, `contracts` (if schemas change); storefront is an application (no changeset) |
 | D | `mod-product-reviews`, `contracts`, `mod-import-export` |
-| E | `mod-product-reviews`, `contracts`, `platform` (JSDoc only, if `release-intent.md` requires one) |
+| R | `mod-customer-accounts` minor (the register; its own changeset and upgrade note: two new tables, three new routes), `contracts` minor (`communication-consents.ts`) |
+| E | `mod-product-reviews`, `contracts` |
 
 Each written for the consumer (`release-intent.md`). PR A's changeset carries the upgrade-note text:
 the module is new, installed off, and appears on the platform modules screen; instances that compose
@@ -178,7 +184,7 @@ Task T031a; research R-26.
 specs/215-product-reviews/
 ├── spec.md
 ├── plan.md                    # this file
-├── research.md                # R-1 … R-30 (R-5a, R-29a)
+├── research.md                # R-1 … R-31 (R-5a; R-29a withdrawn)
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/
@@ -187,6 +193,7 @@ specs/215-product-reviews/
 │   ├── ports-and-events.md
 │   ├── admin-surfaces.md
 │   ├── storefront-rendering.md
+│   ├── communication-consents.md
 │   └── import-csv.md
 ├── checklists/requirements.md
 └── tasks.md
@@ -206,9 +213,12 @@ packages/modules/product_reviews/
 packages/contracts/src/product-reviews.ts (+ errors.ts, orders.ts, storefront-cache-tags.ts, admin-actions.ts)
 packages/modules/orders/src/backend/… (one read; one event emitted by `OrderService.transitionPaymentStatus` after `commandBus.run`)
 packages/modules/returns/src/backend/services/return-settlement-service.ts (one payload field)
+packages/modules/customer_accounts/{src/backend/…, src/migrations/, i18n/, docs/} (the register, PR R)
+packages/contracts/src/communication-consents.ts (PR R)
 packages/modules/import_export/src/backend/services/adapters/product-reviews.adapter.ts
 storefront/{lib/api/product-reviews.ts, lib/seo/product-reviews-json-ld.ts, components/reviews/,
-            app/(catalog)/p/[slug]/page.tsx, app/(account)/reviews/, app/reviews/consent/withdraw/,
+            app/(catalog)/p/[slug]/page.tsx, app/(account)/reviews/, app/consent/withdraw/ (PR R),
+            app/(account)/communication-consents/ (PR R),
             app/(commerce)/checkout/page.tsx (one presence-gated section + one call)}
 backend/test/{contract,integration}/product_reviews/
 ```
@@ -219,10 +229,10 @@ co-located (`specs/106-module-owned-tests/`), harness-dependent tests under `bac
 ## Post-design Constitution re-check
 
 Re-read after data-model and contracts (revision 2 included): no table without an owner, no FK across
-modules, no module reading another's tables (verification composes two published reads; consent is
-own), no route without a permission or a customer guard, no audit state with a list-2 field (the
+modules, no module reading another's tables (verification composes two published reads; consent goes
+through the register's port), no route without a permission or a customer guard, no audit state with a list-2 field (the
 redaction entry included), no storefront surface without a presence condition (the checkout checkbox
-included — the withdrawal route and page excepted, by ruling S4, through the kernel's declared seam),
+included, with no exception — the withdrawal page and consent list are `customer_accounts`', owner ruling S4),
 no new dependency. Revision 4 re-check: the new `orders` event is additive and emitted after commit;
 the grant subscribers read orders only through `orderReadPort`; the effective statement policy reads
 only this module's summary rows; the write log is this module's table. The one storefront change
@@ -238,13 +248,14 @@ Empty — no principle is violated and no new dependency is introduced.
 
 Start with `tasks.md` PR A. Read the routed documents named in the tasks' standing rules before each
 kind of task. Every question is ruled and no task carries an `[OQ-n]` tag. Do not start PR C, D or E before PR B
-is merged. Things easy to get wrong: never resolve `returnRefundReadPort` without asking presence
+is merged, nor PR E before PR R. Things easy to get wrong: never resolve `returnRefundReadPort` without asking presence
 first and never catch its refusal; re-verification never touches the moderation status; the redaction
 Command must not write the old text anywhere, including a log line; the checkout consent call runs
 after the placement, and its failure is logged and swallowed; the default verification statement is
 composed from `PRODUCT_REVIEW_VERIFICATION_RULE`, the moderation mode and
 `PRODUCT_REVIEW_REJECTION_REASONS`, never written as free prose, and chosen by the backend's
 `statementPolicy`, never by the request channel's own policy; only `paid` and `deferred` orders verify,
-and the grant direction is as real as the revoke direction; the withdrawal route is the module's only
-`ctx.ungatedRoutes` registration — nothing else may join it; the consent grant compares the
-displayed text's hash and stores nothing on a mismatch.
+and the grant direction is as real as the revoke direction; nothing of `product_reviews` is ungated —
+withdrawal while it is off is the register's; the register never names `product_reviews` (purposes
+arrive by registration); the consent grant compares the displayed text's hash and stores nothing on a
+mismatch.

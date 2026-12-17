@@ -10,10 +10,11 @@ Reference storefront (`storefront/`), Next.js App Router, Server Components (Pri
 - `storefront/app/(account)/reviews/layout.tsx` calls `requireModulePresent('product_reviews')`
   (not-found while off), and the account navigation entry in `storefront/app/(account)/layout.tsx`
   is conditioned on the same presence.
-- **The one exception (ruling S4, research R-29a):** `storefront/app/reviews/consent/withdraw/page.tsx`
-  (PR E) is **not** presence-gated — it renders its confirm button and posts the token whether the
-  module is on or off, because the backend withdrawal route is registered through
-  `ctx.ungatedRoutes(…)`. It fetches nothing else of the module. No other surface is exempt.
+- **No exception** (owner ruling S4). The e-mail withdrawal page `storefront/app/consent/withdraw/page.tsx`
+  and the account consent list `storefront/app/(account)/communication-consents/` are **not** this
+  module's surfaces: they belong to `customer_accounts`' communication-consent register (PR R,
+  `contracts/communication-consents.md` §7), which cannot be switched off, so they render whether this
+  module is on or off.
 - The checkout's `ReviewRequestConsentField` and the account page's consent toggle (PR E) render only
   under the same presence, and the checkout server action posts a consent only when the field was
   rendered and ticked (§7).
@@ -113,7 +114,7 @@ export function withProductReviewsJsonLd(
 - PR E adds the *Review requests* consent toggle on the same page: unticked unless a consent is
   active; switching on posts `{ source: 'account', textHash }` (the hash of the text shown, research
   R-28), switching off sends `DELETE`; the consent text from the state read is shown beside it; shown
-  while `offered || active`. On `409 PRODUCT_REVIEW_CONSENT_TEXT_CHANGED` the page re-reads the state
+  while `offered || active`. On `409 COMMUNICATION_CONSENT_TEXT_CHANGED` the page re-reads the state
   and shows the new text with a message asking to confirm again.
 
 ## 6. Messages
@@ -208,7 +209,7 @@ description and the behaviour cannot drift apart unnoticed (tasks T035c, T068a).
 - The checkout server action, **after** `placeOrder` succeeds and only when the box was ticked, calls
   `POST /api/v1/me/product-reviews/request-consent` with `{ source: 'checkout', orderId, textHash }` —
   `textHash` from the state read that rendered the label, carried in a hidden field (research R-28); a
-  failure, a `409 PRODUCT_REVIEW_CONSENT_TEXT_CHANGED` included, is
+  failure, a `409 COMMUNICATION_CONSENT_TEXT_CHANGED` included, is
   logged (ids and the error code only, never the consent text) and swallowed — the confirmation is
   shown either way, no consent row exists, no review request will be sent, and the account toggle
   still offers consent (FR-066).
