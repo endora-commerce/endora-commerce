@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   URL_REDIRECTS_RULES_CHANGED_EVENT,
@@ -103,8 +104,31 @@ export interface BulkRuleWriteResult extends RuleWriteResult {
 /** A flattening rewrite of an upstream rule (research R-12 step 4), applied in the same Command. */
 export interface RuleRewrite {
   readonly ruleId: string;
+  /** The upstream rule's version when the graph check read it: a rule moved since is refused (review item 6). */
+  readonly expectedVersion: number;
   readonly target: FlattenedTarget;
   readonly statusCode: 301 | 302 | 307 | 308 | 410;
+}
+
+/**
+ * Runs first on the Command's own transaction (review nit: concurrent saves): the service takes
+ * the rules' advisory lock there and re-runs the graph check against what is committed, so two
+ * saves that each pass alone cannot together close a loop.
+ */
+export type RuleWriteGuard = (em: EntityManager) => Promise<void>;
+
+const NATURAL_KEY_CONSTRAINT = 'url_redirect_rules_natural_key_hash_unique';
+
+/** Flushes, answering a concurrent duplicate natural key as the module's own refusal. */
+async function flushRules(em: EntityManager): Promise<void> {
+  try {
+    await em.flush();
+  } catch (err) {
+    if (err instanceof UniqueConstraintViolationException && String(err.message).includes(NATURAL_KEY_CONSTRAINT)) {
+      throw refusalError({ code: 'URL_REDIRECT_SOURCE_TAKEN', details: { ruleId: null } });
+    }
+    throw err;
+  }
 }
 
 function changedEvent(salesChannelIds: string[] | null): CommandEvent<UrlRedirectRulesChangedEvent> {
@@ -165,10 +189,25 @@ function bump(row: UrlRedirectRule): void {
   row.updatedAt = new Date();
 }
 
-function revertRecord(id: string, before: Record<string, unknown> | null, after: UrlRedirectRule | null): RevertRecord {
+/**
+ * The undo state of one rule. Besides the audit projection, `before` keeps what a re-created rule
+ * must not lose (review nit): its creation time — which decides precedence between equal rules —
+ * and its telemetry.
+ */
+function revertRecord(id: string, before: Record<string, unknown> | null, after: UrlRedirectRule | null, row?: UrlRedirectRule): RevertRecord {
+  const kept =
+    before === null || row === undefined
+      ? {}
+      : {
+          kept: {
+            createdAt: row.createdAt.toISOString(),
+            hitCount: String(row.hitCount ?? '0'),
+            lastHitAt: row.lastHitAt == null ? null : row.lastHitAt.toISOString(),
+          },
+        };
   return {
     recordId: id,
-    before: { version: before === null ? null : before['version'], row: before },
+    before: { version: before === null ? null : before['version'], row: before, ...kept },
     after: { version: after === null ? null : after.version },
   };
 }
@@ -183,6 +222,9 @@ async function applyRewrites(
   const states: Array<{ salesChannelId: string | null }> = [];
   for (const rewrite of rewrites) {
     const row = await findRule(em, rewrite.ruleId);
+    if (row.version !== rewrite.expectedVersion) {
+      throw refusalError({ code: 'URL_REDIRECT_VERSION_CONFLICT', details: { ruleId: row.id, version: row.version } });
+    }
     const before = ruleAuditState(row);
     row.statusCode = rewrite.statusCode;
     row.targetKind = rewrite.target.kind;
@@ -190,10 +232,10 @@ async function applyRewrites(
     row.targetUrl = rewrite.target.kind === 'url' ? rewrite.target.url : null;
     row.targetEntityType = rewrite.target.kind === 'entity' ? rewrite.target.entityType : null;
     row.targetEntityId = rewrite.target.kind === 'entity' ? rewrite.target.entityId : null;
-    if (rewrite.target.kind !== 'path') row.keepRemainder = false;
+    row.keepRemainder = rewrite.target.kind === 'path' && rewrite.target.keepRemainder === true;
     bump(row);
     audit.push({ ruleId: row.id, before, after: ruleAuditState(row) });
-    revert.push(revertRecord(row.id, before, row));
+    revert.push(revertRecord(row.id, before, row, row));
     states.push({ salesChannelId: row.salesChannelId });
   }
   return { audit, revert, states };
@@ -204,6 +246,7 @@ export interface CreateRuleInput {
   readonly rule: NormalizedRule;
   readonly origin: 'manual' | 'not_found_log';
   readonly rewrites?: readonly RuleRewrite[];
+  readonly guard?: RuleWriteGuard;
 }
 
 export function makeCreateRuleCommand(input: CreateRuleInput): Command<RuleWriteResult> {
@@ -213,6 +256,7 @@ export function makeCreateRuleCommand(input: CreateRuleInput): Command<RuleWrite
     objectType: 'url_redirect',
     objectId: id,
     run: async ({ em }) => {
+      await input.guard?.(em);
       await assertKeyFree(em, input.rule.naturalKeyHash, id);
       const now = new Date();
       const row = em.create(UrlRedirectRule, {
@@ -231,7 +275,7 @@ export function makeCreateRuleCommand(input: CreateRuleInput): Command<RuleWrite
       assign(row, input.rule);
       em.persist(row);
       const rewrites = await applyRewrites(em, input.rewrites ?? []);
-      await em.flush();
+      await flushRules(em);
       const after = ruleAuditState(row);
       return {
         result: {
@@ -252,6 +296,7 @@ export interface UpdateRuleInput {
   readonly rule: NormalizedRule;
   readonly expectedVersion: number;
   readonly rewrites?: readonly RuleRewrite[];
+  readonly guard?: RuleWriteGuard;
 }
 
 export function makeUpdateRuleCommand(input: UpdateRuleInput): Command<RuleWriteResult> {
@@ -260,6 +305,7 @@ export function makeUpdateRuleCommand(input: UpdateRuleInput): Command<RuleWrite
     objectType: 'url_redirect',
     objectId: input.id,
     run: async ({ em }) => {
+      await input.guard?.(em);
       const row = await findRule(em, input.id);
       if (row.version !== input.expectedVersion) {
         throw refusalError({ code: 'URL_REDIRECT_VERSION_CONFLICT', details: { ruleId: row.id, version: row.version } });
@@ -270,12 +316,12 @@ export function makeUpdateRuleCommand(input: UpdateRuleInput): Command<RuleWrite
       assign(row, input.rule);
       bump(row);
       const rewrites = await applyRewrites(em, input.rewrites ?? []);
-      await em.flush();
+      await flushRules(em);
       const after = ruleAuditState(row);
       return {
         result: {
           rule: row,
-          revert: [revertRecord(row.id, before, row), ...rewrites.revert],
+          revert: [revertRecord(row.id, before, row, row), ...rewrites.revert],
           salesChannelIds: channelsOf([beforeChannel, row, ...rewrites.states]),
         },
         before,
@@ -297,7 +343,7 @@ export function makeDeleteRuleCommand(input: { readonly id: string }): Command<R
       em.remove(row);
       await em.flush();
       return {
-        result: { rule: null, revert: [revertRecord(row.id, before, null)], salesChannelIds: channelsOf([row]) },
+        result: { rule: null, revert: [revertRecord(row.id, before, null, row)], salesChannelIds: channelsOf([row]) },
         before,
         after: null,
       };
@@ -309,6 +355,8 @@ export function makeDeleteRuleCommand(input: { readonly id: string }): Command<R
 export interface BulkUpdateRulesInput {
   readonly ids: readonly string[];
   readonly action: 'enable' | 'disable' | 'delete';
+  /** Re-checks the rules being enabled under the lock (review item 1). */
+  readonly guard?: RuleWriteGuard;
 }
 
 /**
@@ -322,6 +370,7 @@ export function makeBulkUpdateRulesCommand(input: BulkUpdateRulesInput): Command
     objectType: 'url_redirect',
     objectId: randomUUID(),
     run: async ({ em }) => {
+      await input.guard?.(em);
       const rows = await em.find(UrlRedirectRule, { id: { $in: [...input.ids] } });
       const touched = input.action === 'delete' ? rows : rows.filter((row) => row.enabled !== (input.action === 'enable'));
       if (touched.length === 0) {
@@ -332,11 +381,11 @@ export function makeBulkUpdateRulesCommand(input: BulkUpdateRulesInput): Command
       for (const [i, row] of touched.entries()) {
         if (input.action === 'delete') {
           em.remove(row);
-          revert.push(revertRecord(row.id, before[i] ?? null, null));
+          revert.push(revertRecord(row.id, before[i] ?? null, null, row));
         } else {
           row.enabled = input.action === 'enable';
           bump(row);
-          revert.push(revertRecord(row.id, before[i] ?? null, row));
+          revert.push(revertRecord(row.id, before[i] ?? null, row, row));
         }
       }
       await em.flush();
@@ -363,10 +412,16 @@ function restorableEqual(current: Record<string, unknown>, before: Record<string
 export const ruleRevertHandlers: RevertHandlers = {
   async readCurrent(em, rec) {
     const row = await em.findOne(UrlRedirectRule, { id: rec.recordId });
-    return row === null ? { version: null } : ruleAuditState(row);
+    if (row !== null) return ruleAuditState(row);
+    // Re-creating a rule whose natural key another rule has taken since would answer two rules
+    // for one address: that record is a conflict, never a write (review nit).
+    const before = rec.before['row'] as Record<string, unknown> | null;
+    const hash = before === null ? null : (before['naturalKeyHash'] as string);
+    const holder = hash === null ? null : await em.findOne(UrlRedirectRule, { naturalKeyHash: hash });
+    return holder === null ? { version: null } : { version: null, naturalKeyHeldBy: holder.id };
   },
   equals(current, expected) {
-    return (current['version'] ?? null) === (expected['version'] ?? null);
+    return (current['version'] ?? null) === (expected['version'] ?? null) && current['naturalKeyHeldBy'] === undefined;
   },
   matchesBefore(current, rec) {
     const before = rec.before['row'] as Record<string, unknown> | null;
@@ -394,6 +449,12 @@ export const ruleRevertHandlers: RevertHandlers = {
     });
     for (const key of RESTORABLE) (target as unknown as Record<string, unknown>)[key] = before[key] ?? null;
     if (row === null) {
+      const kept = rec.before['kept'] as { createdAt: string; hitCount: string; lastHitAt: string | null } | undefined;
+      const now = new Date();
+      target.createdAt = kept === undefined ? now : new Date(kept.createdAt);
+      target.updatedAt = now;
+      target.hitCount = kept?.hitCount ?? '0';
+      target.lastHitAt = kept?.lastHitAt == null ? null : new Date(kept.lastHitAt);
       target.version = (before['version'] as number) + 1;
       em.persist(target);
     } else {

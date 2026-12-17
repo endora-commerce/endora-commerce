@@ -27,9 +27,11 @@ import {
   makeDeleteRuleCommand,
   makeUpdateRuleCommand,
   type RuleRewrite,
+  type RuleWriteGuard,
 } from '../commands/rule.commands.js';
+import { UrlRedirectNotFoundPath } from '../entities/url-redirect-not-found-path.entity.js';
 import type { UrlAddressSourceRegistry } from './address-source-registry.js';
-import { checkRuleGraph, type GraphChannel, type GraphRule } from './graph-check.js';
+import { checkRuleGraph, type GraphChannel, type GraphReport, type GraphRule, type GraphRuleStore } from './graph-check.js';
 import { refusalError, throwFirstRefusal } from './issues.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel } from './rule-validator.js';
 
@@ -74,8 +76,47 @@ function graphRule(row: UrlRedirectRule): GraphRule {
     targetEntityType: row.targetEntityType ?? null,
     targetEntityId: row.targetEntityId ?? null,
     enabled: row.enabled,
+    version: row.version,
     createdAt: row.createdAt,
   };
+}
+
+/** A normalised rule as the graph check reads it, under the id it is saved with. */
+function draftOf(rule: NormalizedRule, id: string, createdAt: Date, version?: number): GraphRule {
+  return {
+    id,
+    salesChannelId: rule.salesChannelId,
+    languageCode: rule.languageCode,
+    matchType: rule.matchType,
+    sourcePath: rule.sourcePath,
+    sourceQuery: rule.sourceQuery,
+    queryHandling: rule.queryHandling,
+    keepRemainder: rule.keepRemainder,
+    statusCode: rule.statusCode,
+    targetKind: rule.targetKind,
+    targetPath: rule.targetPath,
+    targetUrl: rule.targetUrl,
+    targetEntityType: rule.targetEntityType,
+    targetEntityId: rule.targetEntityId,
+    enabled: rule.enabled,
+    ...(version === undefined ? {} : { version }),
+    createdAt,
+  };
+}
+
+/** The transaction-scoped lock every rule write takes before its re-check (review nit). */
+const RULES_LOCK_KEY = 'url_redirects:rules';
+
+/** Loops, and chains unless they are flattened; a former-key chain is never flattened. */
+function graphRefusals(report: GraphReport, flatten: boolean, ownId: string | null): UrlRedirectIssue[] {
+  const name = (id: string) => (id === ownId ? null : id);
+  const out: UrlRedirectIssue[] = [];
+  for (const loop of report.loops) out.push({ code: 'URL_REDIRECT_LOOP', details: { ruleIds: loop.map(name) } });
+  for (const chain of report.chains) {
+    if (chain.formerKey) out.push({ code: 'URL_REDIRECT_CHAIN', details: { formerKey: true, chain: [name(chain.ruleId)] } });
+    else if (!flatten) out.push({ code: 'URL_REDIRECT_CHAIN', details: { chain: [chain.ruleId, ...chain.via].map(name) } });
+  }
+  return out;
 }
 
 const LIKE_ESCAPE = /[\\%_]/g;
@@ -169,9 +210,10 @@ export class RuleService {
     const refusals = [...validation.refusals];
     const warnings = [...validation.warnings];
     if (validation.normalized !== null && refusals.length === 0) {
-      const graph = await this.graph(validation.normalized, body.id ?? randomUUID());
-      refusals.push(...graph.refusals(body.flattenChains === true));
-      warnings.push(...graph.warnings);
+      const ownId = body.id ?? randomUUID();
+      const report = await this.graph([draftOf(validation.normalized, ownId, stored?.createdAt ?? new Date())], this.deps.emFactory());
+      refusals.push(...graphRefusals(report, body.flattenChains === true, ownId));
+      warnings.push(...this.graphWarnings(report, ownId));
     }
     return {
       refusals,
@@ -187,12 +229,14 @@ export class RuleService {
   async create(body: UrlRedirectCreateBody, viewer: AdminViewerContext): Promise<UrlRedirectRuleResponse> {
     const id = randomUUID();
     const prepared = await this.prepare(body, null, id);
+    if (body.notFoundEntryId !== undefined) await this.assertNotFoundEntry(body.notFoundEntryId, prepared.rule.salesChannelId);
     const result = await this.deps.commandBus.run(
       makeCreateRuleCommand({
         id,
         rule: prepared.rule,
         origin: body.notFoundEntryId === undefined ? 'manual' : 'not_found_log',
         rewrites: prepared.rewrites,
+        guard: prepared.guard,
       }),
     );
     const [rule] = await this.respond([result.rule as UrlRedirectRule], viewer);
@@ -207,7 +251,7 @@ export class RuleService {
     }
     const prepared = await this.prepare(body, id, id, { salesChannelId: existing.salesChannelId ?? null, matchType: existing.matchType });
     const result = await this.deps.commandBus.run(
-      makeUpdateRuleCommand({ id, rule: prepared.rule, expectedVersion: body.expectedVersion, rewrites: prepared.rewrites }),
+      makeUpdateRuleCommand({ id, rule: prepared.rule, expectedVersion: body.expectedVersion, rewrites: prepared.rewrites, guard: prepared.guard }),
     );
     const [rule] = await this.respond([result.rule as UrlRedirectRule], viewer);
     return rule as UrlRedirectRuleResponse;
@@ -217,8 +261,29 @@ export class RuleService {
     await this.deps.commandBus.run(makeDeleteRuleCommand({ id }));
   }
 
+  /**
+   * Enabling puts rules back into the graph, so they meet the graph check a save meets (review
+   * item 1) — before the Command, and again under the lock inside it. The per-channel limits count
+   * every stored rule, enabled or not, so enabling adds nothing to them.
+   */
   async bulk(body: UrlRedirectBulkBody): Promise<{ affected: number }> {
-    const result = await this.deps.commandBus.run(makeBulkUpdateRulesCommand({ ids: body.ids, action: body.action }));
+    const check = async (em: EntityManager): Promise<void> => {
+      const rows = await em.find(UrlRedirectRule, { id: { $in: [...body.ids] }, enabled: false });
+      if (rows.length === 0) return;
+      const report = await this.graph(rows.map((row) => ({ ...graphRule(row), enabled: true })), em);
+      throwFirstRefusal(graphRefusals(report, false, null));
+    };
+    if (body.action === 'enable') await check(this.deps.emFactory());
+    const guard: RuleWriteGuard | undefined =
+      body.action === 'enable'
+        ? async (em) => {
+            await lockRules(em);
+            await check(em);
+          }
+        : undefined;
+    const result = await this.deps.commandBus.run(
+      makeBulkUpdateRulesCommand({ ids: body.ids, action: body.action, ...(guard === undefined ? {} : { guard }) }),
+    );
     return { affected: result.affected };
   }
 
@@ -273,23 +338,30 @@ export class RuleService {
     };
   }
 
-  /** Validates, graph-checks and flattens a save; throws its first refusal. */
+  /**
+   * Validates, graph-checks and flattens a save; throws its first refusal. The guard re-runs the
+   * check under the rules' lock, on the Command's transaction, with the flattened rule and its
+   * rewrites applied: anything a concurrent save committed meanwhile is then refused, not merged.
+   */
   private async prepare(
     body: UrlRedirectCreateBody | UrlRedirectUpdateBody,
     id: string | null,
     ownId: string,
     existing: { salesChannelId: string | null; matchType: 'exact' | 'prefix' | 'pattern' } | null = null,
-  ): Promise<{ rule: NormalizedRule; rewrites: RuleRewrite[] }> {
+  ): Promise<{ rule: NormalizedRule; rewrites: RuleRewrite[]; guard: RuleWriteGuard }> {
     const validation = await this.deps.validator.validate(ruleInput(body), { id, confirmShadowing: body.confirmShadowing === true, existing });
     throwFirstRefusal(validation.refusals);
     let rule = validation.normalized as NormalizedRule;
-    const graph = await this.graph(rule, ownId);
+    const em = this.deps.emFactory();
+    const stored = id === null ? null : await em.findOne(UrlRedirectRule, { id });
+    const createdAt = stored?.createdAt ?? new Date();
+    const report = await this.graph([draftOf(rule, ownId, createdAt, stored?.version)], em);
     const flatten = body.flattenChains === true;
-    throwFirstRefusal(graph.refusals(flatten));
+    throwFirstRefusal(graphRefusals(report, flatten, ownId));
     const rewrites: RuleRewrite[] = [];
-    for (const chain of graph.chains) {
+    for (const chain of report.chains) {
       if (chain.flattened === null) continue;
-      if (chain.ruleId === graph.ownId) {
+      if (chain.ruleId === ownId) {
         const target = chain.flattened.target;
         rule = {
           ...rule,
@@ -299,49 +371,58 @@ export class RuleService {
           targetUrl: target.kind === 'url' ? target.url : null,
           targetEntityType: target.kind === 'entity' ? target.entityType : null,
           targetEntityId: target.kind === 'entity' ? target.entityId : null,
-          keepRemainder: target.kind === 'path' ? rule.keepRemainder : false,
+          keepRemainder: target.kind === 'path' && target.keepRemainder === true,
         };
       } else if (!rewrites.some((r) => r.ruleId === chain.ruleId)) {
-        rewrites.push({ ruleId: chain.ruleId, target: chain.flattened.target, statusCode: chain.flattened.statusCode });
+        rewrites.push({ ruleId: chain.ruleId, expectedVersion: chain.version ?? 0, target: chain.flattened.target, statusCode: chain.flattened.statusCode });
       }
     }
-    return { rule, rewrites };
+    const final = rule;
+    const guard: RuleWriteGuard = async (tx) => {
+      await lockRules(tx);
+      const drafts: GraphRule[] = [draftOf(final, ownId, createdAt, stored?.version)];
+      for (const rewrite of rewrites) {
+        const row = await tx.findOne(UrlRedirectRule, { id: rewrite.ruleId });
+        if (row === null) continue;
+        const target = rewrite.target;
+        drafts.push({
+          ...graphRule(row),
+          statusCode: rewrite.statusCode,
+          targetKind: target.kind,
+          targetPath: target.kind === 'path' ? target.path : null,
+          targetUrl: target.kind === 'url' ? target.url : null,
+          targetEntityType: target.kind === 'entity' ? target.entityType : null,
+          targetEntityId: target.kind === 'entity' ? target.entityId : null,
+          keepRemainder: target.kind === 'path' && target.keepRemainder === true,
+        });
+      }
+      throwFirstRefusal(graphRefusals(await this.graph(drafts, tx), false, ownId));
+    };
+    return { rule, rewrites, guard };
   }
 
-  /** The graph check of research R-12 over the stored rules with this one applied. */
-  private async graph(rule: NormalizedRule, ownId: string) {
-    const em = this.deps.emFactory();
-    const stored = await em.find(UrlRedirectRule, { enabled: true });
-    const draft: GraphRule[] = stored.filter((row) => row.id !== ownId).map(graphRule);
-    draft.push({
-      id: ownId,
-      salesChannelId: rule.salesChannelId,
-      languageCode: rule.languageCode,
-      matchType: rule.matchType,
-      sourcePath: rule.sourcePath,
-      sourceQuery: rule.sourceQuery,
-      queryHandling: rule.queryHandling,
-      keepRemainder: rule.keepRemainder,
-      statusCode: rule.statusCode,
-      targetKind: rule.targetKind,
-      targetPath: rule.targetPath,
-      targetUrl: rule.targetUrl,
-      targetEntityType: rule.targetEntityType,
-      targetEntityId: rule.targetEntityId,
-      enabled: rule.enabled,
-      createdAt: stored.find((row) => row.id === ownId)?.createdAt ?? new Date(),
-    });
-    const channels = (await this.deps.channels()).filter((c) => c.active);
+  /**
+   * The graph check of research R-12 for `drafts`, reading the stored rules through `em` per
+   * channel walked. Every channel is in it, active or not: a loop on an inactive channel would go
+   * live the moment the channel is switched on (review nit).
+   */
+  private async graph(drafts: readonly GraphRule[], em: EntityManager): Promise<GraphReport> {
+    const channels = await this.deps.channels();
     const { hosts, channelByHost } = await this.deps.validator.allowedHosts(channels);
     const graphChannels: GraphChannel[] = channels.map((c) => ({
       id: c.id,
       defaultLanguage: c.defaultLanguage,
       hosts: [...channelByHost.entries()].filter(([, channelId]) => channelId === c.id).map(([host]) => host),
     }));
+    const store: GraphRuleStore = {
+      inForce: async (channelId) =>
+        (await em.find(UrlRedirectRule, { enabled: true, $or: [{ salesChannelId: channelId }, { salesChannelId: null }] })).map(graphRule),
+      absoluteTargets: async () => (await em.find(UrlRedirectRule, { enabled: true, targetKind: 'url' })).map(graphRule),
+    };
     const sources = this.deps.registry.list();
-    const report = await checkRuleGraph({
-      rules: draft,
-      changedIds: new Set([ownId]),
+    return checkRuleGraph({
+      changed: drafts,
+      store,
       channels: graphChannels,
       allowedHosts: hosts,
       classify: async (channelId, items) => {
@@ -353,23 +434,18 @@ export class RuleService {
         return out;
       },
     });
-    return {
-      ownId,
-      chains: report.chains,
-      warnings: report.warnings.map((w): UrlRedirectIssue => ({ code: w.code, details: { ruleId: w.ruleId === ownId ? null : w.ruleId } })),
-      refusals(flatten: boolean): UrlRedirectIssue[] {
-        const out: UrlRedirectIssue[] = [];
-        for (const loop of report.loops) out.push({ code: 'URL_REDIRECT_LOOP', details: { ruleIds: loop.map((r) => (r === ownId ? null : r)) } });
-        for (const chain of report.chains) {
-          if (chain.formerKey) {
-            out.push({ code: 'URL_REDIRECT_CHAIN', details: { formerKey: true, chain: [chain.ruleId === ownId ? null : chain.ruleId] } });
-          } else if (!flatten) {
-            out.push({ code: 'URL_REDIRECT_CHAIN', details: { chain: [chain.ruleId, ...chain.via].map((r) => (r === ownId ? null : r)) } });
-          }
-        }
-        return out;
-      },
-    };
+  }
+
+  private graphWarnings(report: GraphReport, ownId: string): UrlRedirectIssue[] {
+    return report.warnings.map((w): UrlRedirectIssue => ({ code: w.code, details: { ruleId: w.ruleId === ownId ? null : w.ruleId } }));
+  }
+
+  /** A rule made from the not-found log names an entry that exists, on a channel the rule covers (review nit). */
+  private async assertNotFoundEntry(entryId: string, salesChannelId: string | null): Promise<void> {
+    const entry = await this.deps.emFactory().findOne(UrlRedirectNotFoundPath, { id: entryId });
+    if (entry === null || (salesChannelId !== null && entry.salesChannelId !== salesChannelId)) {
+      throw refusalError({ code: 'VALIDATION_FAILED', details: { field: 'notFoundEntryId', notFoundEntryId: entryId } });
+    }
   }
 
   private async isLive(channel: RuleValidatorChannel, rawPath: string): Promise<boolean> {
@@ -476,4 +552,9 @@ export function toResponse(row: UrlRedirectRule, targetLabel?: string): UrlRedir
     health: row.enabled ? 'not_compiled' : 'disabled',
     ...(targetLabel === undefined ? {} : { targetLabel }),
   };
+}
+
+/** Serialises rule writes for their re-check: a transaction-scoped advisory lock. */
+async function lockRules(em: EntityManager): Promise<void> {
+  await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [RULES_LOCK_KEY]);
 }

@@ -192,7 +192,7 @@ describe('url_redirect.create (213 T018)', () => {
           id: RULE_1,
           rule: normalized(),
           origin: 'manual',
-          rewrites: [{ ruleId: RULE_2, target: { kind: 'path', path: '/new-page' }, statusCode: 301 }],
+          rewrites: [{ ruleId: RULE_2, expectedVersion: 1, target: { kind: 'path', path: '/new-page' }, statusCode: 301 }],
         }),
       ),
     );

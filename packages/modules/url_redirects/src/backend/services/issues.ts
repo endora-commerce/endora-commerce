@@ -19,6 +19,7 @@ const REFUSAL_STATUS: Readonly<Record<string, number>> = {
   URL_REDIRECT_LANGUAGE_NOT_SERVED: 422,
   URL_REDIRECT_VERSION_CONFLICT: 409,
   UNKNOWN_SALES_CHANNEL: 422,
+  VALIDATION_FAILED: 422,
 };
 
 /** The English sentence of each refusal; the admin translates the code (`errors.*`). */
@@ -40,6 +41,7 @@ const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   URL_REDIRECT_LANGUAGE_NOT_SERVED: 'The sales channel does not offer this language.',
   URL_REDIRECT_VERSION_CONFLICT: 'This redirect was changed by someone else. Reload and try again.',
   UNKNOWN_SALES_CHANNEL: 'The sales channel does not exist.',
+  VALIDATION_FAILED: 'The request is not valid.',
 };
 
 /** The HTTP status of a refusal code. */
