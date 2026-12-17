@@ -715,3 +715,20 @@ T050's (block C).
   otherwise (`history-projection.test.ts`, seen failing first).
 - **Fixed:** on the create screen a carried separator heading sat beside the line's quantity and price inputs; the
   heading has a fixed height and the line's other cells start below it.
+- **Browser check, ran on a local instance with the demo data** (backend, admin and storefront dev servers,
+  Chromium, EN and PL, 1280 px, 320 px and 640 px for 200 % zoom): the create screen with a base, the quote screens
+  of A and B, A's history, the list, the More menu, the share confirmation and its share, and the customer's pages
+  of the Superseded A, of B and the list. No horizontal scroll on the admin screens. Two defects fixed (above).
+  Seen and **not** changed, both predating this feature: the create screen's line table is very narrow at 320 px,
+  and the storefront quote page is 380 px wide at 320 px because of the existing reject-reason row.
+- **T051 is not ticked.** Typecheck, lint, `check:naming`, `check:language`, `composer:generate` and
+  `manifests:generate` pass with no diff, but each user story's *Independent Test* was not walked through by hand
+  end to end in both languages on a fresh instance, and User Story 5 was not run with CRM off in the browser.
+
+### Block C — final verification (2026-12-17)
+
+`pnpm -r run typecheck` exit 0; lint of admin, storefront, backend, contracts, quote_requests, projects and orders
+0 errors; `check:error-translations`, `check:port-dependencies` 0 violations; `check:docs-translations`,
+`check:module-docs` 0 findings; `scripts/check-naming.sh`, `scripts/check-language.sh` pass; `manifests:generate` and
+`composer:generate` leave no diff. Every phase's Verification line was run (phase 9: 7 files 99 tests; phase 10:
+9 files 190 tests; phase 11: 7 files 88 tests; phase 12: 4 PG files 53 tests).
