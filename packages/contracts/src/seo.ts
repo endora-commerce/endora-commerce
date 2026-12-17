@@ -87,6 +87,75 @@ export const upsertSeoMetaOverrideRequestSchema = z.object({
 });
 export type UpsertSeoMetaOverrideRequest = z.infer<typeof upsertSeoMetaOverrideRequestSchema>;
 
+/**
+ * Issue #2688 — the entities whose page head the storefront takes from `seo`'s overrides through
+ * `GET /api/v1/storefront/seo/meta/:entityType/:entityId`. A product is not one of them: its
+ * metadata reaches the product page inside `catalog`'s product read (`seoProductMetaPort`).
+ */
+export const storefrontSeoMetaEntityTypeSchema = z.enum(['category', 'cms_page']);
+export type StorefrontSeoMetaEntityType = z.infer<typeof storefrontSeoMetaEntityTypeSchema>;
+
+/**
+ * The query of the storefront read. `language` is the language the page is served in — a CMS page
+ * names the one the backend served it in; without it the request's `Accept-Language` is matched
+ * against the sales channel's languages, as every other storefront read does.
+ */
+export const storefrontSeoMetaQuerySchema = z.object({
+  language: z.string().min(2).max(10).optional(),
+});
+export type StorefrontSeoMetaQuery = z.infer<typeof storefrontSeoMetaQuerySchema>;
+
+/**
+ * The overrides in force for one category or CMS page at one language, field by field — the
+ * values the admin meta editor shows as *resolved* where a field's source is not `derived`. A
+ * `null` field has no override there (none was set, or it was set empty): the page keeps the value
+ * it derives itself, exactly as with `seo` switched off.
+ */
+export const storefrontSeoMetaSchema = z.object({
+  entityType: storefrontSeoMetaEntityTypeSchema,
+  entityId: uuidSchema,
+  /** The language the overrides were resolved at, as the request named or matched it. */
+  language: z.string(),
+  title: z.string().nullable(),
+  description: z.string().nullable(),
+  ogTitle: z.string().nullable(),
+  ogDescription: z.string().nullable(),
+  /** An http(s) URL or a site-relative path ({@link ogImageUrlSchema}). */
+  ogImageUrl: z.string().nullable(),
+});
+export type StorefrontSeoMeta = z.infer<typeof storefrontSeoMetaSchema>;
+
+export const storefrontSeoMetaResponseSchema = z.object({ data: storefrontSeoMetaSchema });
+export type StorefrontSeoMetaResponse = z.infer<typeof storefrontSeoMetaResponseSchema>;
+
+/**
+ * Issue #2688 — the signal that a category's or CMS page's SEO overrides changed. `seo` emits it
+ * after a committed `seo_meta_override.upsert` / `.delete` of such a row, and answers it itself by
+ * dropping the storefront's cached reads of each target
+ * (`SEO_META_STOREFRONT_CACHE_TAGS.entity`). Any other write of those rows — a bulk import, its
+ * undo — announces through the same event, at most {@link SEO_META_CHANGED_MAX_TARGETS} targets
+ * per event. Internal to the process (the in-process EventBus), not a webhook.
+ */
+export const SEO_META_CHANGED_EVENT = 'seo.meta_override.changed';
+
+/** The most targets one {@link SEO_META_CHANGED_EVENT} carries. */
+export const SEO_META_CHANGED_MAX_TARGETS = 1000;
+
+export const seoMetaChangedTargetSchema = z.object({
+  entityType: storefrontSeoMetaEntityTypeSchema,
+  entityId: uuidSchema,
+});
+export type SeoMetaChangedTarget = z.infer<typeof seoMetaChangedTargetSchema>;
+
+export const seoMetaChangedEventSchema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    targets: z.array(seoMetaChangedTargetSchema).min(1).max(SEO_META_CHANGED_MAX_TARGETS),
+  })
+  .strict();
+export type SeoMetaChangedEvent = z.infer<typeof seoMetaChangedEventSchema>;
+
 export const sitemapStatusSchema = z.object({
   generatedAt: isoDateTimeSchema.nullable(),
   byteSize: z.number().int().nonnegative().nullable(),

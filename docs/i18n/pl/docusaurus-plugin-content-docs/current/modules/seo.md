@@ -15,6 +15,7 @@ dowiadują się o całym sklepie danego kanału sprzedaży.
 | `GET /api/v1/catalog/sitemap.xml` | roboty wyszukiwarek | Mapa witryny XML z pamięci podręcznej; gdy jest nieaktualna, jest generowana od razu w trakcie żądania |
 | `GET /api/v1/storefront/seo/robots-policy` | sklep | Domyślna polityka robots kanału sprzedaży, którego dotyczy żądanie, w postaci `{ index, follow }` |
 | `GET /api/v1/storefront/seo/crawler-files` | sklep | To, z czego powstają pliki `robots.txt` i `llms.txt` kanału sprzedaży, którego dotyczy żądanie: jego własne instrukcje i dodatkowa treść wraz z polityką, nazwą sklepu i informacją, czy sklep jest otwarty dla anonimowych odwiedzających. Odpowiada także w sklepie dla nich zamkniętym |
+| `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | sklep | Nadpisania kategorii lub strony CMS obowiązujące w danym języku (`?language=`, a bez niego nagłówek `Accept-Language` żądania dopasowany do języków kanału sprzedaży), pole po polu; `null` tam, gdzie nadpisania nie ma. Dla nieaktywnej kategorii, strony CMS, która nie jest opublikowana i aktywna, oraz dla produktu odpowiedź to `404` |
 | `GET /api/v1/admin/seo/crawler-files/preview` | administrator (`settings:read`) | Podgląd pliku `robots.txt` albo `llms.txt` kanału sprzedaży — domyślnego kanału systemowego, gdy żaden nie został wskazany: część generowana przez jego sklep, pobrana z tego sklepu, obok zapisanego tekstu |
 | `GET /api/v1/admin/seo/sitemap` | administrator (`catalog:write`) | Jeden wiersz na kanał sprzedaży: adres sklepu, czas ostatniego wygenerowania, rozmiar, liczba adresów URL |
 | `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | administrator (`catalog:write`) | Wymuszenie ponownego wygenerowania dla tego kanału |
@@ -604,6 +605,16 @@ podsumowanie). Nadpisanie nigdy nie obowiązuje w innym języku.
 **W panelu.** Edytor meta tagów na ekranie SEO wczytuje język kategorii lub strony od razu po jego
 wybraniu (**Załaduj** odczytuje go ponownie). Opuszczenie języka z niezapisanymi zmianami wymaga
 potwierdzenia, a **Użyj dziedziczonego** pyta przed usunięciem pokazanego nadpisania.
+
+**Sklep je wyświetla.** Strona kategorii i strona CMS biorą tytuł, opis oraz tytuł, opis i obraz
+Open Graph z tych nadpisań w języku, w którym strona jest wyświetlana, pole po polu; pole bez
+nadpisania zachowuje własną wartość strony — nazwę kategorii jako tytuł, własny meta tytuł, opis i
+obraz udostępniania strony CMS. Strona CMS wybrana jako strona główna ma swoje nadpisania pod
+adresem `/`. Zapisanie lub usunięcie nadpisania usuwa z pamięci podręcznej sklepu kopię nadpisań
+tej kategorii lub strony, więc zmiana jest widoczna przy następnym żądaniu, gdy odświeżanie sklepu
+jest skonfigurowane (`STOREFRONT_BASE_URL`, `REVALIDATE_SECRET`), a w przeciwnym razie w ciągu pięciu
+minut. Gdy moduł `seo` jest wyłączony, obie strony pokazują własne metadane, a po ponownym włączeniu
+modułu wszystkie nadpisania wracają.
 
 **Każda zmiana trafia do dziennika zdarzeń.** Zapis nadpisania to jeden wpis
 `seo_meta_override.upsert`, usunięcie — jeden wpis `seo_meta_override.delete`, każdy z pełnym

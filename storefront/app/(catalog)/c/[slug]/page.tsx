@@ -13,6 +13,8 @@ import { Hook } from '../../../../components/Hook';
 import { JsonLd } from '../../../../lib/seo/JsonLd';
 import { absoluteUrl } from '../../../../lib/seo/site-url';
 import { canonicalPath } from '../../../../lib/seo/route-seo';
+import { withSeoMetaOverrides } from '../../../../lib/seo/seo-meta-overrides';
+import { getSeoMetaOverrides } from '../../../../lib/api/seo-meta';
 import { seo } from './seo';
 import {
   getCategoryPageContent,
@@ -45,20 +47,31 @@ interface PageProps {
  * A category that does not resolve is `noindex` rather than canonical —
  * `page.tsx` answers it with `notFound()`, and a canonical on a 404 would be a
  * statement about a page nobody may fetch.
+ *
+ * Issue #2688 — the title, description and sharing card take the operator's
+ * SEO overrides for this category in the request language, where `seo` holds
+ * them; every other field, and the whole head while `seo` is off, is the
+ * category's own.
  */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const { ctx, locale } = await getServerContext();
+  const { ctx, locale, modules } = await getServerContext();
   const node = findCategory(await getCategoryTree(ctx), slug);
   if (!node) {
     return { title: tForLocale(locale)('commerce.listing.categoryNotFound'), robots: { index: false, follow: false } };
   }
   // Feature 167 — canonical under the language prefix, hreflang alternates, x-default.
-  const alternates = await localizedAlternates(canonicalPath(seo.route, { slug: node.slug }));
-  return {
-    title: node.name,
-    alternates: { ...alternates, canonical: alternates.canonical },
-  };
+  const [alternates, overrides] = await Promise.all([
+    localizedAlternates(canonicalPath(seo.route, { slug: node.slug })),
+    getSeoMetaOverrides({ entityType: 'category', entityId: node.id }, ctx, modules),
+  ]);
+  return withSeoMetaOverrides(
+    {
+      title: node.name,
+      alternates: { ...alternates, canonical: alternates.canonical },
+    },
+    overrides,
+  );
 }
 
 /**

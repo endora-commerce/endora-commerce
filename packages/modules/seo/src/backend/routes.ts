@@ -8,6 +8,9 @@ import {
   seoMetaScopeQuerySchema,
   upsertSeoMetaOverrideRequestSchema,
   isUuidShape,
+  requestScopeLanguage,
+  storefrontSeoMetaEntityTypeSchema,
+  storefrontSeoMetaQuerySchema,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { MetaTagResolverService } from './services/meta-tag-resolver.service.js';
@@ -147,6 +150,40 @@ export async function registerSeoRoutes(
       throw error;
     }
   });
+
+  // -- Public: a category's or CMS page's SEO overrides ----------------------
+  //
+  // Issue #2688. The storefront builds a category's or CMS page's head from
+  // its own data and lays these over it, field by field: a non-null field is
+  // the override in force at the language — the value the admin meta editor
+  // shows as resolved there — and `null` keeps the page's own. The language is
+  // the one the page is served in: `?language=` when the storefront names it
+  // (a CMS page, whose served language the backend chose), else the request's
+  // `Accept-Language` matched against the channel's languages, as `catalog`
+  // picks a category's name. Overrides of these two are not channel-scoped.
+  //
+  // The storefront caches the answer under `SEO_META_STOREFRONT_CACHE_TAGS`,
+  // which `seo` drops when the overrides change (`SEO_META_CHANGED_EVENT`).
+  // No presence check: while `seo` is off the registration seam answers `503`
+  // `MODULE_DISABLED`, and the storefront renders the page as it derives it.
+  // The sales channel's access rule applies as to the page itself.
+  app.get<{ Params: { entityType: string; entityId: string } }>(
+    '/api/v1/storefront/seo/meta/:entityType/:entityId',
+    async (request) => {
+      const entityType = storefrontSeoMetaEntityTypeSchema.safeParse(request.params.entityType);
+      if (!entityType.success) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'SEO target not found.');
+      assertEntityId(request.params.entityId);
+      const query = storefrontSeoMetaQuerySchema.parse(request.query ?? {});
+      const languageCode =
+        query.language ?? requestScopeLanguage(getResolvedChannel(request), request.headers['accept-language']);
+      const data = await metaResolver.storefrontOverrides({
+        entityType: entityType.data,
+        entityId: request.params.entityId,
+        languageCode,
+      });
+      return { data };
+    },
+  );
 
   // -- Admin: the preview of a sales channel's crawler file ------------------
   //

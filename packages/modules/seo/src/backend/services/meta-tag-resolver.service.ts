@@ -15,6 +15,8 @@ import type {
   SeoProductMetaPort,
   SeoProductMetaSource,
   SeoProductMetaValues,
+  StorefrontSeoMeta,
+  StorefrontSeoMetaEntityType,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -240,6 +242,45 @@ export class MetaTagResolverService implements SeoProductMetaPort {
         locale,
       },
       sources: walked.sources,
+    };
+  }
+
+  /**
+   * Issue #2688 — the overrides in force for a category or CMS page at `languageCode`, for the
+   * storefront's page head: each field from the same walk {@link resolveWithSources} makes, or
+   * `null` where its source is `derived` or `set_empty` — the page then keeps the value it derives
+   * itself. So every non-`null` field is the admin editor's resolved value at that language.
+   *
+   * Only a page a shopper can open is described: a category that is live and active, a CMS page
+   * that is published and active; anything else is `404`, as is a product (its metadata reaches
+   * its page inside `catalog`'s product read).
+   */
+  async storefrontOverrides(input: {
+    entityType: StorefrontSeoMetaEntityType;
+    entityId: string;
+    languageCode: string;
+  }): Promise<StorefrontSeoMeta> {
+    const { entityType, entityId, languageCode } = input;
+    const source = await this.loadRuleSource(entityType, entityId);
+    if (source.cmsPage && (source.cmsPage.status !== 'published' || !source.cmsPage.active)) {
+      throw new HttpError(404, ERROR_CODES.NOT_FOUND, `CMS page ${entityId} not found.`);
+    }
+    const rows = await this.emFactory().find(SeoMetaOverride, { entityType, entityId, salesChannelId: null });
+    const none = { title: '', description: '', ogTitle: '', ogDescription: '', ogImageUrl: null };
+    const walked = walkSeoScopes(rows, null, languageCode, none);
+    const own = (field: SeoProductMetaField): string | null => {
+      const from = walked.sources[field];
+      return from === 'derived' || from === 'set_empty' ? null : walked[field];
+    };
+    return {
+      entityType,
+      entityId,
+      language: languageCode,
+      title: own('title'),
+      description: own('description'),
+      ogTitle: own('ogTitle'),
+      ogDescription: own('ogDescription'),
+      ogImageUrl: own('ogImageUrl'),
     };
   }
 

@@ -1,0 +1,37 @@
+import type { Metadata } from 'next';
+import type { StorefrontSeoMeta } from '@endora-commerce/contracts';
+
+/**
+ * Issue #2688 — lays `seo`'s overrides over the head a category or CMS page derives itself, field
+ * by field: the title and description, and the Open Graph title, description and image. A field
+ * without an override keeps the page's own value, so with no override — or with `seo` off, where
+ * `overrides` is `null` — the head is exactly the page's.
+ *
+ * Only those five fields move. The rest of the sharing card (`og:url`, `og:locale`, its
+ * alternates) stays the page's, and a page that declares a Twitter card shows on it what its Open
+ * Graph card shows, as `cmsSocialMetadata` builds the two from one source.
+ */
+export function withSeoMetaOverrides(metadata: Metadata, overrides: StorefrontSeoMeta | null): Metadata {
+  if (overrides === null) return metadata;
+  const { title, description, ogTitle, ogDescription, ogImageUrl } = overrides;
+  const out: Metadata = { ...metadata };
+  if (title !== null) out.title = title;
+  if (description !== null) out.description = description;
+  if (ogTitle !== null || ogDescription !== null || ogImageUrl !== null) {
+    out.openGraph = {
+      ...metadata.openGraph,
+      ...(ogTitle !== null ? { title: ogTitle } : {}),
+      ...(ogDescription !== null ? { description: ogDescription } : {}),
+      ...(ogImageUrl !== null ? { images: [{ url: ogImageUrl }] } : {}),
+    };
+    if (metadata.twitter) {
+      out.twitter = {
+        ...metadata.twitter,
+        ...(ogTitle !== null ? { title: ogTitle } : {}),
+        ...(ogDescription !== null ? { description: ogDescription } : {}),
+        ...(ogImageUrl !== null ? { card: 'summary_large_image', images: [ogImageUrl] } : {}),
+      } as Metadata['twitter'];
+    }
+  }
+  return out;
+}
