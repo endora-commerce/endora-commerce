@@ -11,9 +11,9 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { Command } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { CatalogAdminService} from './catalog-admin.service.js';
-import { type AdminAuditContext } from './catalog-admin.service.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
 import type { AdminProductReadScope } from './admin-product-visibility.js';
@@ -27,7 +27,8 @@ import type { ScopeWriteOptions } from './product-scopes.service.js';
  *
  *  - Per-product atomicity (each product writes inside its own transaction).
  *  - No batch abort: a single failure does NOT roll back other products.
- *  - One summary `audit_logs` row per bulk operation; each product's write
+ *  - One summary audit entry per bulk operation, the `product.bulk_update` Command run
+ *    after every product's write (issue #2474); each product's write
  *    is the `product.bulk_update.item` Command
  *    (`CatalogAdminService.updateProductForBulkEdit`: the single-product
  *    `product.update` write under an action no module hook can attach to,
@@ -166,7 +167,11 @@ export class CatalogBulkUpdateService {
     private readonly emFactory: () => EntityManager,
     private readonly catalogAdmin: CatalogAdminService,
     private readonly salesChannelMembership?: SalesChannelMembershipPort,
-    private readonly auditLog?: AuditPort,
+    /**
+     * Unused since issue #2474: the run's summary is a Command on the bus, which records its
+     * entry. Kept so the composition roots' signature does not move.
+     */
+    _auditLog?: AuditPort,
     /** Feature 163 (FR-050) — absent, a `scopedStatus` edit fails per product. */
     private readonly scopes?: BulkScopedStatusWriter,
   ) {}
@@ -197,7 +202,6 @@ export class CatalogBulkUpdateService {
   async bulkUpdate(
     scope: AdminProductReadScope,
     req: BulkUpdateProductsRequest,
-    auditCtx?: AdminAuditContext,
     opts?: BulkUpdateOptions,
   ): Promise<BulkUpdateResult> {
     // Issue #241 — fail closed: without the Command Bus every product write below
@@ -273,7 +277,10 @@ export class CatalogBulkUpdateService {
       total: results.length,
     };
 
-    await this.recordSummaryAudit(bulkOperationId, req, results, summary, auditCtx);
+    // Issue #2474 — the run's summary is its own Command, after every product's write has
+    // committed on its own transaction (no batch abort): the bus records it for the operator
+    // the run acts for, inline or queued.
+    await this.catalogAdmin.runBulkEditSummary(bulkEditSummaryCommand(bulkOperationId, req, results, summary));
 
     return { bulkOperationId, summary, results };
   }
@@ -859,24 +866,28 @@ export class CatalogBulkUpdateService {
     }
     return changed;
   }
+}
 
-  private async recordSummaryAudit(
-    bulkOperationId: string,
-    req: BulkUpdateProductsRequest,
-    results: BulkUpdateOutcome[],
-    summary: BulkUpdateResult['summary'],
-    auditCtx?: AdminAuditContext,
-  ): Promise<void> {
-    if (!this.auditLog || !auditCtx) return;
-    await this.auditLog.record({
-      actorAdminUserId: auditCtx.actorAdminUserId,
-      ...(auditCtx.impersonatedCustomerAccountId !== undefined
-        ? { impersonatedCustomerAccountId: auditCtx.impersonatedCustomerAccountId }
-        : {}),
-      action: 'product.bulk_update',
-      objectType: 'bulk_operation',
-      objectId: bulkOperationId,
-      stateAfter: {
+/**
+ * Issue #2474 — a bulk edit's summary entry: `product.bulk_update` about the run, what it was
+ * asked to do and how each product came out. It writes nothing but the entry; the per-product
+ * Commands each recorded their own. Catalog records are platform-global, so the entry may name
+ * them (`specs/conventions/audit-state.md` §5). Never hookable (FR-113).
+ */
+function bulkEditSummaryCommand(
+  bulkOperationId: string,
+  req: BulkUpdateProductsRequest,
+  results: BulkUpdateOutcome[],
+  summary: BulkUpdateResult['summary'],
+): Command<void> {
+  return {
+    action: 'product.bulk_update',
+    objectType: 'bulk_operation',
+    objectId: bulkOperationId,
+    run: async () => ({
+      result: undefined,
+      before: null,
+      after: {
         selectionIds: req.productIds,
         touchedFields: Object.entries(req.fields)
           .filter(([, v]) => v !== undefined)
@@ -886,9 +897,6 @@ export class CatalogBulkUpdateService {
         resultsSummary: summary,
         perProductOutcomes: results,
       },
-      ...(auditCtx.ipAddress !== undefined ? { ipAddress: auditCtx.ipAddress } : {}),
-      ...(auditCtx.userAgent !== undefined ? { userAgent: auditCtx.userAgent } : {}),
-      ...(auditCtx.requestId !== undefined ? { requestId: auditCtx.requestId } : {}),
-    });
-  }
+    }),
+  };
 }

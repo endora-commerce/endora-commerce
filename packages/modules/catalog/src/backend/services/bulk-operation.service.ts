@@ -480,7 +480,8 @@ export class BulkOperationService {
 
     try {
       // Feature 163 (S-W2) — every per-product Command (Archive / Restore, a scope
-      // write) runs acting for the admin who queued the operation, so its audit row
+      // write), and the run's summary (issue #2474), runs acting for the admin who
+      // queued the operation, so its audit row
       // names them as the inline path's does; the id is the one the route recorded
       // server-side at `create()`. A run with no known requester never gets here: the
       // re-check below fails it (S-L3).
@@ -491,7 +492,6 @@ export class BulkOperationService {
       const result = await withSystemScopeActingFor(op.requestedByAdminUserId, `catalog bulk operation ${id} for its requester`, () => this.bulkUpdateService.bulkUpdate(
         scope,
         req,
-        { actorAdminUserId: op.requestedByAdminUserId },
         {
           skipBatchLimit: true,
           onProgress: async (p) => {

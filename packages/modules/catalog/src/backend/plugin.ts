@@ -757,7 +757,6 @@ export function catalogModule(options: CatalogModuleOptions) {
       ...(options.resolveAdminAuditContext
         ? { resolveAdminAuditContext: options.resolveAdminAuditContext }
         : {}),
-      ...(options.auditLogService ? { auditLogService: options.auditLogService } : {}),
       ...(options.schemaExtensionReads ? { schemaExtensionReads: options.schemaExtensionReads, emFactory: options.emFactory } : {}),
       productEditorPreferencesService: editorPreferencesService,
       productListViewService: listViewService,

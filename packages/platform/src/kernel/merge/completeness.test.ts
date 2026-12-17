@@ -61,7 +61,25 @@ describe('the runtime completeness twin', () => {
 
   it('declares the kernel’s own references as kept', () => {
     expect(KERNEL_MERGE_PARTICIPATIONS.every((p) => p.moduleId === 'core')).toBe(true);
-    expect(KERNEL_MERGE_PARTICIPATIONS.flatMap((p) => p.references.map((r) => r.disposition))).toEqual(['kept', 'kept']);
+    expect(KERNEL_MERGE_PARTICIPATIONS.flatMap((p) => p.references.map((r) => r.disposition))).toEqual([
+      'kept',
+      'kept',
+      'kept',
+      'kept',
+      'kept',
+    ]);
+  });
+
+  it('declares the outbox and audit-log object columns for both merge hosts (#2136)', () => {
+    const polymorphic = KERNEL_MERGE_PARTICIPATIONS.flatMap((p) =>
+      p.references.flatMap((r) => (r.polymorphic ? [`${p.host}:${r.entity}.${r.property}:${r.polymorphic.value}`] : [])),
+    );
+    expect(polymorphic.sort()).toEqual([
+      'organization:AuditLogEntry.objectId:organization',
+      'organization:CommandOutboxEntry.objectId:organization',
+      'project:AuditLogEntry.objectId:project',
+      'project:CommandOutboxEntry.objectId:project',
+    ]);
   });
 
   it('names every present module holding an undeclared reference, and leaves out modules that are off', () => {
