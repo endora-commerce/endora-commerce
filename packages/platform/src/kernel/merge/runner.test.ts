@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type {
   MergeHostImplementation,
   MergeParticipant,
+  MergePreviewInput,
   MergeStepInput,
   ModuleManifest,
   RecordMergeState,
@@ -311,6 +312,28 @@ describe('runRecordMerge', () => {
     await runRecordMerge(MERGE, h.deps);
     expect((await h.store.load(MERGE))!.merge.state).toBe('completed');
     expect(rows.left).toBe(0);
+  });
+
+  it('asks the finalize re-count for totals: its preview input never carries a viewer (issue #2071)', async () => {
+    const log: string[] = [];
+    const inputs: MergePreviewInput[] = [];
+    const participant = counterParticipant(log, 'catalog', { left: 2 });
+    const h = harness({
+      catalog: {
+        phase: 'configuration',
+        participant: {
+          ...participant,
+          preview: async (input) => {
+            inputs.push(input);
+            return participant.preview(input);
+          },
+        },
+      },
+    });
+    await runRecordMerge(MERGE, h.deps);
+    expect((await h.store.load(MERGE))!.merge.state).toBe('completed');
+    expect(inputs.length).toBeGreaterThan(0);
+    for (const input of inputs) expect('viewer' in input).toBe(false);
   });
 
   it('runs a trailing step after finalize, and the merge is already completed while it runs', async () => {

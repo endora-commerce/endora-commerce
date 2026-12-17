@@ -46,13 +46,13 @@ function harness(getReturnContext: OrderReturnContextPort['getReturnContext']) {
   const deps = {
     emFactory: () => em as unknown as EntityManager,
     events: { emit: vi.fn() },
-    transitions: { apply: vi.fn() },
+    transitions: { prepare: vi.fn() },
     graphService: { loadGraph: vi.fn(async () => ({ canTransition: () => true })) },
     paymentRefund: { refund: vi.fn() },
     correctiveInvoice: { validateCorrection: vi.fn(), createCorrection: vi.fn() },
     creditTopup: { creditFromReturn: vi.fn() },
     orderContext: { getReturnContext: vi.fn(getReturnContext) },
-    auditLog: { recordWithin: vi.fn() },
+    commandBus: { run: vi.fn() },
   };
   const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
   const nothingHappened = () => {
@@ -60,8 +60,8 @@ function harness(getReturnContext: OrderReturnContextPort['getReturnContext']) {
     expect(deps.creditTopup.creditFromReturn).not.toHaveBeenCalled();
     expect(deps.correctiveInvoice.validateCorrection).not.toHaveBeenCalled();
     expect(deps.correctiveInvoice.createCorrection).not.toHaveBeenCalled();
-    expect(deps.transitions.apply).not.toHaveBeenCalled();
-    expect(deps.auditLog.recordWithin).not.toHaveBeenCalled();
+    expect(deps.transitions.prepare).not.toHaveBeenCalled();
+    expect(deps.commandBus.run).not.toHaveBeenCalled();
     expect(em.flush).not.toHaveBeenCalled();
     expect(em.persist).not.toHaveBeenCalled();
   };

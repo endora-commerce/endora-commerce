@@ -9,7 +9,6 @@ import { AssetsLibraryService } from './services/assets-library.service.js';
 import { FoldersService } from './services/folders.service.js';
 import { AssetReferenceRegistry } from './services/reference-registry.js';
 import { HmacSigner } from './services/hmac.js';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { AdminUserReadPort, PermissionReadPort } from '@endora-commerce/contracts';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
@@ -55,13 +54,12 @@ export interface AssetsLibraryModuleOptions {
    * modules already use for their callback origins.
    */
   publicApiBaseUrl: string;
-  /** Feature 054 — audits asset/folder writes co-transactionally when provided. */
-  auditLog?: AuditPort;
   /**
-   * Runs the Commands of feature 156 (`asset.replace`). Optional: a
-   * composition without it serves everything except a replace.
+   * Runs every asset and folder write as a Command, which records the write's
+   * one audit entry (issue #2474; feature 156's replace and permalink).
+   * Required: without it nothing could be written.
    */
-  commandBus?: CommandBus;
+  commandBus: Pick<CommandBus, 'run'>;
   /** Where a failed replace compensation is reported. */
   logError?: (message: string, context: Record<string, unknown>) => void;
   /** Names who replaced an asset's previous version; `replacedBy: null` without it. */
@@ -127,14 +125,13 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
     visibility,
     loadUploadPolicy: () => settings.uploadPolicy(),
     loadRetentionDays,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
-    ...(options.commandBus ? { commandBus: options.commandBus } : {}),
+    commandBus: options.commandBus,
     ...(options.logError ? { logError: options.logError } : {}),
     ...(options.adminUserReadPort ? { adminUsers: options.adminUserReadPort } : {}),
     ...(options.announceAssetsChanged ? { announceAssetsChanged: options.announceAssetsChanged } : {}),
   });
   const folders = new FoldersService(
-    options.emFactory, referenceRegistry, visibility, options.auditLog, loadRetentionDays,
+    options.emFactory, referenceRegistry, visibility, options.commandBus, loadRetentionDays,
   );
 
   const requireAdmin = options.requireAdmin;

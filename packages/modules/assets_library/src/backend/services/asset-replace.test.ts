@@ -442,7 +442,8 @@ describe('replaceAssetFile — a source that fails (issue #1423)', () => {
     };
     h.deps.adapters = { getForBackend: async () => adapter } as unknown as AssetReplaceDeps['adapters'];
     const pipeline = new UploadPipeline({
-      emFactory: () => ({}) as unknown as EntityManager,
+      // Only `stage` is used: the replace inserts no row.
+      commandBus: { run: async () => { throw new Error('stage only: no insert expected'); } },
       adapters: {} as unknown as AdapterRegistry,
       loadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
     });
