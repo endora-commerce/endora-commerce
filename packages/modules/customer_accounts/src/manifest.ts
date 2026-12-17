@@ -232,9 +232,9 @@ export const manifest = defineModuleManifest({
     'customer_account.register_standalone',
     'customer_account.register_social',
   ],
-  // `specs/193-admin-form-extensions/` field-rules.md §2 (issue #2030) — the
-  // registrations, rule-check-only writers of the account profile's field set.
-  ruleCheckActions: ['customer_account.register_standalone', 'customer_account.register_social'],
+  // No `ruleCheckActions` since D-300.96 (issue #2023): the two registrations
+  // write the account through their child `customer_account.create`, a
+  // hookable writer of the field set, and are no writers themselves.
   // `specs/193-admin-form-extensions/` WP-E3 (FR-001, FR-080) — the account
   // profile's field set, whose writers the backend registers with
   // `ctx.fieldSets`. The form over it is `customers`', which renders the
