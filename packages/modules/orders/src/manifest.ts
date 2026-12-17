@@ -787,6 +787,24 @@ export const manifest = defineModuleManifest({
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
+  /**
+   * Both codes are core `PERMISSION_CATALOGUE` rows, which carry their labels
+   * and name this module as their owner. Re-declaring them adds no owner and no
+   * label — it adds what only this module can state (D-175): the shared pickers
+   * its screens embed list through other modules' codes (issue #177). The
+   * orders list filters by organization (`customers:read`); creating an order —
+   * here and in `quick_order`'s order-on-behalf screen, which this code gates
+   * too — picks a customer, an organization and products (`customers:read`,
+   * `catalog:read`). Advisory: nothing refuses a role without them.
+   */
+  permissions: [
+    { code: 'orders:read', label: 'View orders', requires: ['customers:read'] },
+    {
+      code: 'orders:write',
+      label: 'Edit orders / change status',
+      requires: ['customers:read', 'catalog:read'],
+    },
+  ],
   // Feature 047 — transactional emails owned by this module. Default subject +
   // content are registered at runtime via the EmailDefaultsRegistry.
   transactionalEmails: [

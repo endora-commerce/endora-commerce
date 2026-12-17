@@ -242,7 +242,13 @@ export const manifest = defineModuleManifest({
     },
   ],
   permissions: [
-    { code: 'invoices:read', label: 'View invoices and download invoice PDFs' },
+    // Issue #177 (advisory, D-175) — the list filters by organization with the
+    // shared organization picker, which lists through `customers:read`.
+    {
+      code: 'invoices:read',
+      label: 'View invoices and download invoice PDFs',
+      requires: ['customers:read'],
+    },
     { code: 'invoices:write', label: 'Issue/correct invoices and configure invoicing' },
   ],
   /**
