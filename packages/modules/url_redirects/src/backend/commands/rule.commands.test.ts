@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import { URL_REDIRECTS_RULES_CHANGED_EVENT } from '@endora-commerce/contracts';
 import { applyUndo, CommandBus } from '@endora-commerce/platform/commands';
@@ -76,7 +77,7 @@ function stored(id: string, overrides: Partial<NormalizedRule> = {}, version = 1
   });
 }
 
-function harness(rows: UrlRedirectRule[] = []) {
+function harness(rows: UrlRedirectRule[] = [], options: { readonly flushError?: Error } = {}) {
   const audits: Array<Record<string, unknown>> = [];
   const events: Array<{ name: string; payload: Record<string, unknown> }> = [];
   const pendingCreates: UrlRedirectRule[] = [];
@@ -108,6 +109,7 @@ function harness(rows: UrlRedirectRule[] = []) {
       return em;
     },
     async flush() {
+      if (options.flushError !== undefined) throw options.flushError;
       for (const created of pendingCreates.splice(0)) rows.push(created);
       for (const removed of pendingRemoves.splice(0)) {
         const at = rows.indexOf(removed);
@@ -329,5 +331,98 @@ describe('url_redirect.bulk_update (213 T018)', () => {
     await h.em.flush();
     expect(undo.reverted.sort()).toEqual([RULE_1, RULE_2].sort());
     expect(h.rows).toHaveLength(2);
+  });
+});
+
+describe('review fixes on the rule Commands (#2706)', () => {
+  it('refuses a flattening rewrite whose upstream rule moved since it was read (item 6)', async () => {
+    const h = harness([stored(RULE_2, { sourcePath: '/older', sourceDisplay: '/older', targetPath: '/old-page' }, 3)]);
+    await expect(
+      asSystem(() =>
+        h.bus.run(
+          makeCreateRuleCommand({
+            id: RULE_1,
+            rule: normalized(),
+            origin: 'manual',
+            rewrites: [{ ruleId: RULE_2, expectedVersion: 2, target: { kind: 'path', path: '/new-page' }, statusCode: 301 }],
+          }),
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'URL_REDIRECT_VERSION_CONFLICT', details: { ruleId: RULE_2, version: 3 } });
+    expect(h.rows.find((r) => r.id === RULE_2)).toMatchObject({ targetPath: '/old-page', version: 3 });
+    expect(h.audits).toHaveLength(0);
+  });
+
+  it('writes the flattened keep-the-rest flag onto the upstream rule (item 4)', async () => {
+    const h = harness([stored(RULE_2, { matchType: 'prefix', sourcePath: '/older', sourceDisplay: '/older', targetPath: '/old-page', keepRemainder: false })]);
+    await asSystem(() =>
+      h.bus.run(
+        makeCreateRuleCommand({
+          id: RULE_1,
+          rule: normalized(),
+          origin: 'manual',
+          rewrites: [{ ruleId: RULE_2, expectedVersion: 1, target: { kind: 'path', path: '/new-page', keepRemainder: true }, statusCode: 301 }],
+        }),
+      ),
+    );
+    expect(h.rows.find((r) => r.id === RULE_2)).toMatchObject({ targetPath: '/new-page', keepRemainder: true });
+  });
+
+  it('runs the guard on the Command\'s own transaction before writing, and a refusal there writes nothing (lock and re-check)', async () => {
+    const h = harness([stored(RULE_2, { sourcePath: '/b', sourceDisplay: '/b' })]);
+    const seen: unknown[] = [];
+    const refusal = Object.assign(new Error('loop'), { statusCode: 409, code: 'URL_REDIRECT_LOOP' });
+    const guard = async (em: EntityManager) => {
+      seen.push(em);
+      throw refusal;
+    };
+    await expect(asSystem(() => h.bus.run(makeCreateRuleCommand({ id: RULE_1, rule: normalized(), origin: 'manual', guard })))).rejects.toBe(refusal);
+    await expect(
+      asSystem(() => h.bus.run(makeUpdateRuleCommand({ id: RULE_2, rule: normalized({ sourcePath: '/b2' }), expectedVersion: 1, guard }))),
+    ).rejects.toBe(refusal);
+    await expect(asSystem(() => h.bus.run(makeBulkUpdateRulesCommand({ ids: [RULE_2], action: 'disable', guard })))).rejects.toBe(refusal);
+    expect(seen).toEqual([h.em, h.em, h.em]);
+    expect(h.rows).toHaveLength(1);
+    expect(h.rows[0]).toMatchObject({ sourcePath: '/b', enabled: true, version: 1 });
+    expect(h.audits).toHaveLength(0);
+  });
+
+  it('answers a concurrent duplicate natural key as URL_REDIRECT_SOURCE_TAKEN, not a version conflict (nit)', async () => {
+    const duplicate = new UniqueConstraintViolationException(
+      Object.assign(new Error('duplicate key value violates unique constraint "url_redirect_rules_natural_key_hash_unique"'), {
+        constraint: 'url_redirect_rules_natural_key_hash_unique',
+      }),
+    );
+    const h = harness([], { flushError: duplicate });
+    await expect(
+      asSystem(() => h.bus.run(makeCreateRuleCommand({ id: RULE_1, rule: normalized(), origin: 'manual' }))),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'URL_REDIRECT_SOURCE_TAKEN' });
+  });
+
+  it('restores a deleted rule with its creation time and hit count (nit)', async () => {
+    const row = stored(RULE_1);
+    row.createdAt = new Date('2025-01-02T03:04:05Z');
+    row.hitCount = '42';
+    row.lastHitAt = new Date('2026-11-30T00:00:00Z');
+    const h = harness([row]);
+    const result = await asSystem(() => h.bus.run(makeDeleteRuleCommand({ id: RULE_1 })));
+    await applyUndo(h.em, result.revert, ruleRevertHandlers);
+    await h.em.flush();
+    expect(h.rows[0]).toMatchObject({
+      id: RULE_1,
+      createdAt: new Date('2025-01-02T03:04:05Z'),
+      hitCount: '42',
+      lastHitAt: new Date('2026-11-30T00:00:00Z'),
+    });
+  });
+
+  it('refuses to restore a deleted rule whose natural key another rule has taken since (nit)', async () => {
+    const h = harness([stored(RULE_1)]);
+    const result = await asSystem(() => h.bus.run(makeDeleteRuleCommand({ id: RULE_1 })));
+    h.rows.push(stored(RULE_3));
+    const undo = await applyUndo(h.em, result.revert, ruleRevertHandlers);
+    await h.em.flush();
+    expect(undo.conflicts).toEqual([{ recordId: RULE_1, reason: 'changed_since_operation' }]);
+    expect(h.rows.map((r) => r.id)).toEqual([RULE_3]);
   });
 });

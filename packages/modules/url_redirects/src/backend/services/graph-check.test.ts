@@ -71,7 +71,7 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
     const upstream = await run(rules, ['new']);
     expect(upstream.loops).toEqual([]);
     expect(upstream.chains).toEqual([
-      { ruleId: 'new', version: 1, via: ['old'], channelId: A, formerKey: false, flattened: { target: { kind: 'path', path: '/c' }, statusCode: 301 } },
+      { ruleId: 'new', version: 1, via: ['old'], channelId: A, formerKey: false, flattened: { target: { kind: 'path', path: '/c', keepRemainder: false }, statusCode: 301 } },
     ]);
     const downstream = await run(rules, ['old']);
     expect(downstream.chains.map((c) => [c.ruleId, c.via])).toEqual([['new', ['old']]]);
@@ -90,7 +90,7 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
     const gone = await run([rule('new', '/a', '/b'), rule('old', '/b', null)], ['new']);
     expect(gone.chains[0]?.flattened).toEqual({ target: { kind: 'none' }, statusCode: 410 });
     const pattern = await run([rule('new', '/x', '/shop/drill'), rule('pat', '/shop/*', '/p/$1', { matchType: 'pattern' })], ['new']);
-    expect(pattern.chains[0]?.flattened).toEqual({ target: { kind: 'path', path: '/p/drill' }, statusCode: 301 });
+    expect(pattern.chains[0]?.flattened).toEqual({ target: { kind: 'path', path: '/p/drill', keepRemainder: false }, statusCode: 301 });
   });
 
   it('treats a target that is a product former key as a chain through its owner', async () => {
