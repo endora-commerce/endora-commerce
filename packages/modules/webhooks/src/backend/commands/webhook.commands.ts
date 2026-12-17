@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command } from '@endora-commerce/platform/commands';
 import { Webhook } from '../entities/webhook.entity.js';
+import { recordedWebhookUrl } from './recorded-url.js';
 
 /**
  * The webhook subscription Commands (issue #2474, Constitution XIII).
@@ -18,6 +19,10 @@ import { Webhook } from '../entities/webhook.entity.js';
  * (`specs/conventions/audit-state.md` §5): the name, the target URL, the status
  * and the bound organization's id. The signing secret is never recorded: it is
  * minted inside `webhook.create` and no state below names it.
+ *
+ * The target URL is recorded through {@link recordedWebhookUrl} — scheme,
+ * host, port and path, without the query string or fragment (issue #2564) —
+ * by every state below that names it. Only `webhook.create` does today.
  */
 export const WEBHOOK_CREATE_ACTION = 'webhook.create';
 export const WEBHOOK_UPDATE_ACTION = 'webhook.update';
@@ -81,7 +86,7 @@ export function makeCreateWebhookCommand(values: WebhookCreateValues, rowId: str
       return {
         result: row,
         before: null,
-        after: { name: row.name, url: row.url, organizationId: row.organizationId ?? null },
+        after: { name: row.name, url: recordedWebhookUrl(row.url), organizationId: row.organizationId ?? null },
       };
     },
   };

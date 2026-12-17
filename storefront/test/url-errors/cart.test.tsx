@@ -15,6 +15,8 @@ import { actionsOf, form, redirectOf } from './actions';
 let locale = 'en-US';
 let failure: Error | null = null;
 let couponResult: unknown = null;
+/** Issue #2615 — the cart a failed one-click buy usually lands on has no lines. */
+let emptyCart = false;
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'session',
@@ -34,7 +36,7 @@ const refuse = async (): Promise<never> => {
 };
 vi.mock('../../lib/api/cart', () => ({
   CART_UNAVAILABLE: 'cart-unavailable',
-  getCart: async () => ({ cart: basket() }),
+  getCart: async () => ({ cart: emptyCart ? { ...basket(), items: [], itemCount: 0 } : basket() }),
   getCartUpsells: async () => [],
   touchCart: async () => undefined,
   removeCartItem: refuse,
@@ -131,6 +133,7 @@ beforeEach(() => {
   revalidated.length = 0;
   updated = [];
   couponResult = null;
+  emptyCart = false;
 });
 
 describe('a crafted ?error= never reaches the cart page', () => {
@@ -188,6 +191,34 @@ describe('each known code reads in English and Polish', () => {
     const out = await text({ errorItem: 'l1', error: 'PRODUCT_BELOW_MINIMUM_QUANTITY', min: '10 pcs, call 555' });
     expect(out).not.toContain('call 555');
     expect(out).toContain('Below the minimum order quantity');
+  });
+});
+
+// Issue #2615 — one-click buy does not use the cart, so a refused one redirects to
+// `/cart?error=…` with the buyer's cart usually empty. The empty cart says why too.
+describe('an empty cart shows the ?error= it was sent with', () => {
+  it('names the refusal above the empty cart, in English and Polish', async () => {
+    emptyCart = true;
+    const en = await text({ error: 'STOCK_UNAVAILABLE' });
+    expect(en).toContain('A product is not available in the quantity ordered.');
+    expect(en).toContain('Your cart is empty');
+    locale = 'pl-PL';
+    expect(await text({ error: 'STOCK_UNAVAILABLE' })).toContain(
+      'Produkt nie jest dostępny w zamówionej ilości.',
+    );
+  });
+
+  it('reads a crafted code as the generic failure, never the text', async () => {
+    emptyCart = true;
+    const out = await text({ error: 'QA 2615: dowolny tekst' });
+    expect(out).not.toContain('dowolny tekst');
+    expect(out).toContain('Something went wrong with your cart. Please try again.');
+  });
+
+  it('shows no alert without an error', async () => {
+    emptyCart = true;
+    const html = renderToString(<>{(await tree()) as React.ReactNode}</>);
+    expect(html).not.toContain('role="alert"');
   });
 });
 

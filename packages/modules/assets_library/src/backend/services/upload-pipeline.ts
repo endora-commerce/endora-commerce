@@ -5,28 +5,28 @@
 //   2. Allocate a UUID, ask the active adapter for a sharded locator.
 //   3. Sniff the actual MIME from the first bytes via `file-type/stream`.
 //   4. Stream into adapter.put(); throw on any failure (no Asset row yet).
-//   5. Insert the Asset row in one transaction. On insert failure, call
-//      adapter.delete() to compensate (the orphan-sweep worker is the
-//      backstop for this rare path).
+//   5. Insert the Asset row as Command `asset.upload` (issue #2474), whose
+//      transaction holds the row and its one audit entry and never the
+//      bytes. On insert failure, call adapter.delete() to compensate (the
+//      orphan-sweep worker is the backstop for this rare path).
 //
 // Atomicity contract per FR-010: if the function throws, neither a row nor
 // a file survives. The compensating delete in step 5 closes the only
 // race-y window (post-put, pre-commit).
 
-import type { EntityManager } from '@mikro-orm/postgresql';
 import { fileTypeFromBuffer } from 'file-type';
 import { randomUUID } from 'node:crypto';
 import { pipeline, Readable, Transform } from 'node:stream';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 
-import { Asset } from '../entities/asset.entity.js';
+import type { Asset } from '../entities/asset.entity.js';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { AdapterRegistry } from './storage/adapter-registry.js';
 import type { AssetVisibility, StorageAdapter } from './storage/storage-adapter.js';
 import { isActiveDocument, isSvg, SVG_MIME } from './content-policy.js';
 import { cloudContentDisposition } from './asset-urls.js';
+import { makeUploadAssetCommand } from '../commands/asset.commands.js';
 
 
 /** The sentence a storage failure answers with: generic, whatever the adapter said. */
@@ -69,12 +69,11 @@ export interface UploadInput {
 }
 
 export interface UploadPipelineDeps {
-  emFactory: () => EntityManager;
   adapters: AdapterRegistry;
   /** Loader called once per upload; lets routes pre-resolve from settings. */
   loadPolicy: () => Promise<UploadPolicy>;
-  /** Feature 054 — audits the asset insert co-transactionally when provided. */
-  auditLog?: AuditPort;
+  /** Runs the insert as Command `asset.upload`, which records its one audit entry (issue #2474). */
+  commandBus: Pick<CommandBus, 'run'>;
 }
 
 const KIND_BY_MIME_PREFIX: Array<[string, Asset['kind']]> = [
@@ -373,33 +372,24 @@ export class UploadPipeline {
     });
 
     // — DB insert (compensating-delete on failure) —
-    const em = this.deps.emFactory();
+    // The file is already stored: the Command's transaction holds only the row
+    // and its audit entry. A file write that failed threw above, before any row.
     try {
-      const asset = em.create(Asset, {
-        id: assetId,
-        kind: mimeToKind(sniffedMime),
-        filename: input.filename,
-        mimeType: sniffedMime,
-        sizeBytes: String(staged.sizeBytes),
-        storageUrl: publicForm.url,
-        storageLocator: locator,
-        storageBackend: adapter.code,
-        visibility: input.visibility,
-        ...(input.folderId ? { folderId: input.folderId } : {}),
-        ...(input.label ? { label: input.label } : {}),
-      });
-      em.persist(asset);
-      if (this.deps.auditLog) {
-        recordAuditFromContext(this.deps.auditLog, em, {
-          action: 'asset.upload',
-          objectType: 'asset',
-          objectId: asset.id,
-          stateBefore: null,
-          stateAfter: { filename: asset.filename, kind: asset.kind, visibility: asset.visibility },
-        });
-      }
-      await em.flush();
-      return asset;
+      return await this.deps.commandBus.run(
+        makeUploadAssetCommand({
+          id: assetId,
+          kind: mimeToKind(sniffedMime),
+          filename: input.filename,
+          mimeType: sniffedMime,
+          sizeBytes: String(staged.sizeBytes),
+          storageUrl: publicForm.url,
+          storageLocator: locator,
+          storageBackend: adapter.code,
+          visibility: input.visibility,
+          folderId: input.folderId,
+          label: input.label,
+        }),
+      );
     } catch (insertErr) {
       // Compensating delete on storage. Best-effort; failure here is logged
       // and surfaced via `pendingCleanup` on the next worker tick.

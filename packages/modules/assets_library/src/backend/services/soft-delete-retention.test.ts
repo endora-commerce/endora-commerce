@@ -56,6 +56,8 @@ function fixture(options: SettingRow = {}) {
   };
   const { handle } = assetsLibraryModule({
     emFactory: () => em,
+    // Every write is a Command (issue #2474): its body runs over the stubbed manager.
+    commandBus: { run: async (command) => (await command.run({ em } as never)).result },
     settings,
     publicApiBaseUrl: 'https://api.example.test',
     requireAdmin: () => async () => undefined,

@@ -19,7 +19,6 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { PlatformLogger, SettingsReadPort } from '@endora-commerce/platform/kernel';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { RETURNS_SETTING_CODES, RETURNS_DEFAULT_TIME_ZONE } from '../manifest.js';
 import { isKnownTimeZone } from './services/time-zone-validator.js';
 import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
@@ -85,14 +84,17 @@ export interface ReturnsModuleOptions {
    * delivery and the surcharge (issue #876).
    */
   organizationDetails: Pick<OrganizationDetailsPort, 'findById'>;
-  /** The Command Bus the consent writes run through (issue #905, Principle XIII). */
+  /**
+   * The Command Bus every write runs through (Principle XIII): the consent writes
+   * (issue #905), and since issue #2474 the workflow configuration, a status
+   * transition, a return delivery method's choice, a return shipment and a
+   * settlement — each records its one audit-log entry through it.
+   */
   commandBus: Pick<CommandBus, 'run'>;
   /** Settlement ports (US5). Money refunds, corrective invoices, credit top-up. */
   paymentRefund: PaymentRefundPort;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
-  /** Audit-log writer (FR-041); status changes + settlement are recorded. */
-  auditLog: AuditPort;
   /** Best-effort customer notifications on authorize/reject. */
   notifier?: ReturnNotifier;
   /**
@@ -148,7 +150,7 @@ export function returnsModule(
   // Self-healing default seed (no-op when the migration already seeded).
   await new ReturnsSeeder(emFactory).ensureDefaults();
 
-  const graphService = new ReturnStatusGraphService(emFactory, options.auditLog);
+  const graphService = new ReturnStatusGraphService(emFactory, options.commandBus);
 
   const rmaGenerator = createRmaNumberGenerator({
     resolvePrefix: (sc) =>
@@ -160,7 +162,7 @@ export function returnsModule(
   // Entering `authorized` or `rejected` has its dedicated effects on every path
   // (`specs/180-off-platform-complaints/` research R-7.3): the transition owns the
   // RMA number, the authorizer and the dedicated e-mail.
-  const transitions = new ReturnTransitionService(emFactory, eventBus, graphService, options.auditLog, {
+  const transitions = new ReturnTransitionService(emFactory, eventBus, graphService, options.commandBus, {
     rmaGenerator,
     ...(options.notifier ? { notifier: options.notifier } : {}),
     ...(options.enqueueNotification ? { enqueueNotification: options.enqueueNotification } : {}),
@@ -261,22 +263,21 @@ export function returnsModule(
     ...(options.guest && guestAccess ? { guest: { access: guestAccess, links: options.guest.links } } : {}),
     // 181 (admin-api.md A2) — the detail's *erasure due* date, clamped as the sweep reads it.
     guestRetentionDays: createGuestRetentionReader(settingsService),
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
   });
 
   const deliveryMethodService = new ReturnDeliveryMethodService({
     emFactory,
     graphService,
     resolveDefaultCostBearer,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
+    commandBus: options.commandBus,
   });
 
   const shipmentService = new ReturnShipmentService({
     emFactory,
     transitions,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
+    commandBus: options.commandBus,
   });
-  const reasonService = new ReturnReasonService(emFactory, options.auditLog);
+  const reasonService = new ReturnReasonService(emFactory, options.commandBus);
   const listService = new ReturnListService({ emFactory, graphService, transitions, adminUsers: options.adminUsers });
   const listViewService = new ReturnListViewService(emFactory, options.log);
   const exportService = new ReturnExportService(listService);
@@ -301,7 +302,7 @@ export function returnsModule(
     orderContext,
     isPersonalOrganization,
     resolveTimeZone,
-    ...(options.auditLog ? { auditLog: options.auditLog } : {}),
+    commandBus: options.commandBus,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
 

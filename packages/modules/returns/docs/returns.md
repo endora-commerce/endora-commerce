@@ -807,6 +807,13 @@ link. Erasing a guest's data (`return_case.guest_data.erase`) records whether it
 retention period or a request, the number of files and the names of the fields erased.
 No entry holds a guest's e-mail address, name, phone, address, comment or link.
 
+Each entry is written by the Command Bus together with the write it records, so a write
+that is refused or fails records nothing. An administrator's entry names the administrator
+and carries the request's IP address and user agent. A customer's own write — filing a case,
+cancelling it, choosing a return delivery method — names the customer and carries neither.
+A settlement records two entries: the case's `return.status_changed` into `resolved`, and
+`return.settled`.
+
 ## Cross-module interfaces
 
 The module reads/affects other domains only through documented ports, never
