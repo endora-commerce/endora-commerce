@@ -13,7 +13,7 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 | `GET /rules/:id` | `url_redirects:read` | — | includes `health`, `resolvedTarget` per language (from the last compile) |
 | `POST /rules` | `url_redirects:write` | `url_redirect.create` | body `urlRedirectRuleInputSchema`; optional `confirmShadowing: true`, `flattenChains: true`, `notFoundEntryId`; `statusCode` omitted ⇒ `301` (FR-004) |
 | `PATCH /rules/:id` | `url_redirects:write` | `url_redirect.update` | `expectedVersion` required; same options |
-| `DELETE /rules/:id` | `url_redirects:write` | `url_redirect.delete` | reversible |
+| `DELETE /rules/:id` | `url_redirects:write` | `url_redirect.delete` | not operator-undoable (amended 2026-12-17, research R-15); bulk delete gets an operator undo per owner ruling OD-1, specified in a separate amendment |
 | `POST /rules/bulk` | `url_redirects:write` | `url_redirect.bulk_update` | `{ ids: uuid[≤1000], action: 'enable' \| 'disable' \| 'delete' }` |
 | `POST /rules/validate` | `url_redirects:read` | — | the form's live check: body as `POST /rules` (+ `id` when editing); answers `{ refusals: Issue[], warnings: Issue[], normalizedSource, resolvedTarget }`; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | — | `{ channelId, url }` → which rule (if any) matches, the redirect it gives, product/blog former-key matches, and whether the address is live |

@@ -260,6 +260,18 @@ on save and to requests at match time:
 The rule keeps `source_display` (as typed/imported) beside `source_path` (normalised); uniqueness is
 on the normalised form.
 
+**Owner ruling OD-2 (2026-12-17) — case is kept, and folded where the channel ignores it.**
+`source_path` is stored normalised by steps 1–4 with its **case preserved**; the natural key and its
+unique constraint are on that form (no `lower()`). `source_path_folded` beside it is step 5 applied,
+and is what a case-insensitive channel matches. Because `url_redirects.case_sensitive` is a
+per-channel setting, a rule's source cannot be folded once at save for every channel it applies to:
+an all-channels rule may meet a sensitive and an insensitive channel at once. On a channel that
+ignores case, two rules whose sources differ only in case would both match one request, so a save or
+a bulk enable that would create such a pair there is refused with `URL_REDIRECT_SOURCE_CASE_VARIANT`
+(`422`); and turning `url_redirects.case_sensitive` off on a channel while such pairs exist is
+refused by a setting-write validator with `URL_REDIRECT_CASE_VARIANTS_EXIST` (`422`), which lists
+them. The rule validator and the graph check read the setting per channel (ruling Q4).
+
 **Rationale**: the issue's "every variant of an old address reaches its target in one hop" — for
 case, trailing slash, encoding and query variants (ruling R1); repeated-slash variants take Next's
 own hop first (R-21).
@@ -728,6 +740,24 @@ Pattern targets with captures are checked by substituting each capture with a se
 a substituted target that matches a rule is a chain warning (not a refusal — the concrete values
 are unknown); the tester finds the real ones.
 
+**Amendment (ruling Q2, 2026-12-17).** The sentinel-substituted target is walked like any other. If
+the walk returns to the start rule, the rule is refused as a loop, because it loops for every value
+no more specific rule intercepts. Any other sentinel hit stays the `PATTERN_TARGET_MAY_CHAIN`
+warning.
+
+**Amendment (ruling Q1, 2026-12-17) — languages.** Step 2's "and language" means the storefront's
+own parse (`parseLocalePath`, minus the `lang` cookie and Accept-Language), applied to every hop on
+the channel the hop lands on: a file (`isDocumentPath`) or a language-neutral path is matched on its
+raw path only; a prefixed language's prefix (any case) gives that language and the rest; the
+unprefixed default's prefix is dropped and the rest re-parsed; a split alias, or an unprefixed
+address while the default language is prefixed, fans out over its variants or over every channel
+language; an unprefixed address under an unprefixed default is the default language. A language
+rule's first location is its target under its language's prefix (FR-003); every later location is
+the matcher's as it stands. Each branch keeps its own visited set, bounded by the same hop limit; a
+loop on any branch refuses the rule, and branches that disagree are a chain with no single target,
+refused even when flattening is chosen. `check-url` uses the same parse, taking the storefront's own
+fallback where it would choose.
+
 ## R-13 — Statuses
 
 **Decision**: 301 (default manual/import), 302, 307, 308 (automatic), 410. Permanent answers carry
@@ -777,6 +807,14 @@ Commands (actions are audit strings): `url_redirect.create`, `url_redirect.updat
 `url_redirect.test_run.create` (live runs only), `url_redirect.test_run.cancel`. Create/update/delete
 are reversible (per-record pre-state). Each committed rule Command emits
 `url_redirects.rules.changed.v1 { salesChannelIds: string[] | null }`.
+
+**Amendment (ruling Q3, 2026-12-17).** There is no operations table in PR-1, so nothing stores a
+revert record for an operator to undo: single-rule create/update/delete are not operator-undoable;
+bulk delete gets an operator undo per owner ruling OD-1 (2026-12-17), specified in a separate
+amendment. The rule Commands are therefore not marked `reversible` (the `payment_methods` precedent,
+`payment-method.commands.ts`). They keep returning their per-record `RevertRecord`s and the module
+keeps exporting `ruleRevertHandlers`: imports stay revertible through `url_redirect_imports.pre_state`
+(R-16, PR-6), which reuses those handlers.
 
 A **simulate** run is not a Command: it reads and persists nothing (R-9).
 
@@ -1103,17 +1141,21 @@ Decisions taken while implementing, where the plan left a choice open:
   `URL_REDIRECT_RULE_NOT_FOUND`.
 - **Natural key.** `natural_key_hash` is the SHA-256 of channel (`*` for all channels), language,
   match type, normalised source and query key, joined with a newline rather than a NUL byte, so the
-  database check constraint can compute the same value with `chr(10)`. `source_path` is stored in
-  its case-folded normalised form while `url_redirects.case_sensitive` is off.
+  database check constraint can compute the same value with `chr(10)`. `source_path` is stored
+  normalised with its case preserved, and the natural key is on that form; `source_path_folded`
+  carries the case-folded form a case-insensitive channel matches (owner ruling OD-2, R-5 —
+  corrected 2026-12-17: an earlier version of this note said the source was stored case-folded).
 - **Placeholders until the compiler (PR-2).** A rule's `tier` is `none` and its `health` is
-  `not_compiled` (or `disabled`); the list cursor is an opaque offset; the graph check loads every
-  enabled rule of the affected channels on each save and compares case-insensitively.
+  `not_compiled` (or `disabled`); the list cursor is an opaque offset. The graph check walks only the
+  changed rules and the rules feeding their sources, loading rules per channel walked, and reads
+  `url_redirects.case_sensitive` per channel (ruling Q4).
 - **Entity labels.** `UrlAddressSource` has no "name" method, so `targetLabel` is the entity's
   current storefront address, given only when `visibleToAdmin` admits the id.
 - **`check-url`** reports `formerKey: null` — `classifyPaths` returns a classification, not an
   entity id. The product/blog `origin` filter lists nothing until those sources exist.
 - **Undo.** The rule Commands return `RevertRecord`s and the module exports `ruleRevertHandlers`;
-  no undo route is added in PR-1.
+  no undo route is added in PR-1, and the Commands are not marked `reversible` (R-15 amendment,
+  ruling Q3).
 - **Shape refusals** carrying a module code (regex source, pattern, target) answer `422` with that
   code rather than the generic `400 VALIDATION_FAILED`. An unknown sales channel answers
   `422 UNKNOWN_SALES_CHANNEL`.

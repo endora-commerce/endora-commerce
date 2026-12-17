@@ -20,10 +20,14 @@ import type { FlattenedTarget } from '../services/graph-check.js';
  * `url_redirects.rules.changed.v1` with the channels it touched (`null` once an all-channels rule
  * is among them); the bus dispatches it after commit and drops it on rollback.
  *
- * **Reversible**: every result carries the per-record {@link RevertRecord}s that
- * {@link ruleRevertHandlers} restore through the platform's `applyUndo` — create undone deletes the
- * rule, update and delete undone restore its values; a rule whose `version` moved since is refused
- * as a conflict, never overwritten.
+ * **None of them is `reversible`** (ruling Q3, research R-15). That flag marks the commands wired
+ * into feature 054's stored-revert undo, and PR-1 adds no such surface: single-rule
+ * create/update/delete are not operator-undoable; bulk delete gets an operator undo per owner
+ * ruling OD-1 (2026-12-17), specified in a separate amendment. The results still carry the
+ * per-record {@link RevertRecord}s, and {@link ruleRevertHandlers} restore them through the
+ * platform's `applyUndo` — create undone deletes the rule, update and delete undone restore its
+ * values; a rule whose `version` moved since is refused as a conflict, never overwritten — because
+ * an import's undo (PR-6) reuses them over `url_redirect_imports.pre_state`.
  *
  * Validation, the graph check and the shadowing confirmation are the service's, before the
  * Command; the Command re-checks only what a concurrent writer can change under it — the natural
