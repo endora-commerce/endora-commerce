@@ -22,11 +22,12 @@ language-scoped category/CMS rows) and #2688 (the storefront does not render cat
 overrides) are fixed in their own standalone PRs first. Releases are lockstep — `version:packages`
 consumes every pending changeset — so the gate is a **merge** gate, not a changeset sentence.
 **Amendment to OQ-1** (2026-12-17, on the owner's behalf; owner informed): the gate holds PR-3 and
-PR-4 (the category/CMS sheet) only. PR-3's first task (T051) runs the full check, including the
-regression test, and stays the precondition of its review; PR-4 follows PR-3. PR-1 and PR-2 (the
-products file) may merge and ship on their own, with one guard: their changesets and docs fragments
-are worded products-only, so a release carrying them without the fixes promises no category or CMS
-page SEO import — checked by T036 and T050.
+PR-4b (the category/CMS sheet backend and its admin UI) only. PR-3's first task (T051) runs the full
+check, including the regression test, and stays the precondition of its review; PR-4b follows PR-3.
+PR-1, PR-2 and PR-4a (the products file and its admin UI) may merge and ship on their own, with one
+guard: their changesets and docs fragments are worded products-only, so a release carrying them
+without the fixes promises no category or CMS page SEO import — checked by T036, T050 and the PR-4a
+verification.
 
 **Branching**: each PR below branches from `origin/master` (after the PR it depends on has merged)
 and targets `master`. No integration branch: each PR is shippable on its own and off-safe.
@@ -48,8 +49,9 @@ and targets `master`. No integration branch: each PR is shippable on its own and
 | **PR-1** product SEO import + opt-in | 1, 2, 3 | contracts, centre report schema, UTF-8 refusal, profile flag (migration, Commands, API), products grammar, `catalog` import path + hook scopes, adapter opt-in / ignore / off-state, warnings, OQ-4 widening, search skip of seo-only events, docs EN + PL | — |
 | **PR-2** product SEO export + round trip | 4 | `seoMetaOverrideReadPort.listProductOverrides`, `catalog` export with `columns`, 500-column refusal, BOM, round-trip tests, docs EN + PL | PR-1 |
 | **PR-3** SEO sheet backend | 5 | release-gate check, `cms` `listBySlugs`, `seo` ports, import service, import + revert Commands, `seo_meta_imports` + `seo_meta_import_items`, the change announcement, routes, `seo_meta` adapter, service mapping, docs EN + PL | PR-1 **and the fixes of #2687 and #2688 on `master`** |
-| **PR-4** admin surfaces | 6 | profile checkbox, export column choice, products report warnings, sheet import UI, Recent imports + undo, palette keywords, designer review, docs EN + PL | PR-1, PR-2, PR-3 (so the gate holds too) |
-| **PR-5** benches, Magento mapping, upgrade note | 7, 8 | perf benches, Magento 2 mapping pages EN + PL, upgrade-note section | PR-1 – PR-4 |
+| **PR-4a** products admin UI (ungated) | 6a | profile *Allow SEO metadata columns* checkbox, products report warnings, products export column choice and the `422` sentence, docs EN + PL (products-only), designer review | PR-2 |
+| **PR-4b** sheet admin UI (gated) | 6b | sheet import UI, Recent imports + undo, palette keywords, docs EN + PL, designer review | PR-3, PR-4a |
+| **PR-5** benches, Magento mapping, upgrade note | 7, 8 | perf benches, Magento 2 mapping pages EN + PL, upgrade-note section | PR-1 – PR-4b |
 
 Every PR: its own changeset under `.changeset/` (`minor` for an added capability in 0.x, `patch`
 for a fix) naming every package it edits; its own docs fragment in English **and** Polish (the PL
@@ -68,16 +70,16 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
 
 ## Phase 2: Foundational — contracts, the centre report, the profile flag (PR-1)
 
-- [ ] T003 [P] Failing `CON/seo.test.ts` additions: `SEO_TITLE_DISPLAY_LENGTH = 60`, `SEO_DESCRIPTION_DISPLAY_LENGTH = 160`, `SEO_META_SHEET_ROWS_MAX`, `SEO_META_IMPORT_UNDO_DEPTH`; and `CON/import-export.test.ts`: `importProfileSchema.allowSeoColumns` required boolean, `createImportProfileRequestSchema` defaults it to `false`, the update schema accepts it alone.
+- [ ] T003 [P] Failing `CON/seo.test.ts` additions: `SEO_TITLE_DISPLAY_LENGTH = 60`, `SEO_DESCRIPTION_DISPLAY_LENGTH = 160` (the sheet's constants arrive in PR-3, T054); and `CON/import-export.test.ts`: `importProfileSchema.allowSeoColumns` required boolean, `createImportProfileRequestSchema` defaults it to `false`, the update schema accepts it alone.
 - [ ] T004 Implement the constants in `CON/seo.ts` and the profile schema members in `CON/import-export.ts`; make `SEO/src/backend/services/meta-tag-resolver.service.ts` import the two display lengths instead of its local `TITLE_MAX` / `DESCRIPTION_MAX`. T003 green.
-- [ ] T005 [P] Failing `CON/import-export.test.ts` additions for `importExportImportReportSchema` (`contracts/ports.md` §5): today's `ImportReport` fields; `outcomes?`, `importId?: string | null`; the warning union `unmapped_locale`, `seo_columns_ignored { columns, cells, profileSetting: 'allowSeoColumns' }`, `seo_display_length { column, limit, rows, firstRows ≤ 20 }`, `language_not_offered`, `key_differs { rowNumber }`; and a type fixture that `BulkImportReport['warnings']` is unchanged (no SEO kind).
-- [ ] T006 Implement `importExportImportReportSchema` in `CON/import-export.ts`; retype `ImportReport` (`IE/src/backend/services/import-export-service.ts`) from it and `AdapterImportReport` (`IE/src/backend/services/adapter.ts`) as `Omit<BulkImportReport, 'warnings'> & { warnings?, outcomes?, importId?, truncated? }`. T005 green.
+- [ ] T005 [P] Failing `CON/import-export.test.ts` additions for `importExportImportReportSchema` (`contracts/ports.md` §5), products members only: today's `ImportReport` fields; the warning union `unmapped_locale`, `seo_columns_ignored { columns, cells, profileSetting: 'allowSeoColumns' }`, `seo_display_length { column, limit, rows, firstRows ≤ 20 }`; no sheet-only member (`outcomes`, `importId`, `language_not_offered`, `key_differs` arrive in PR-3, T074); and a type fixture that `BulkImportReport['warnings']` is unchanged (no SEO kind).
+- [ ] T006 Implement `importExportImportReportSchema` in `CON/import-export.ts`; retype `ImportReport` (`IE/src/backend/services/import-export-service.ts`) from it and `AdapterImportReport` (`IE/src/backend/services/adapter.ts`) as `Omit<BulkImportReport, 'warnings'> & { warnings?, truncated? }`. T005 green.
 - [ ] T007 [P] Failing `CON/product-scoped-values.test.ts` case: `scopedValueChangesSchema.seo.ogImageUrl` accepts `/media/x.jpg`, refuses `//evil.example/x`, `/\evil`, `javascript:…` and `https://user:pw@host/x`.
 - [ ] T008 Switch it from `httpUrlSchema` to `ogImageUrlSchema` in `CON/product-scoped-values.ts` (keep `httpUrlSchema` exported for its other users). T007 green.
 - [ ] T009 [P] Failing `CON/catalog.test.ts` type fixture (`satisfies`): `CatalogBulkImportPort.importProducts` accepts `{ dryRun, writeSeo }` and still returns `BulkImportReport`; `exportScopedValues` accepts `{ columns }`; `ScopedValuesExport.globalColumns` optional.
 - [ ] T010 Implement in `CON/catalog.ts` with the doc-block sentence of `contracts/ports.md` §4. T009 green.
-- [ ] T011 [P] Failing `IE/src/backend/routes.test.ts` additions (FR-027, FR-045): an import body with an invalid UTF-8 sequence, and one containing U+FFFD, answer `400 VALIDATION_FAILED` with `details[{ path: 'body' }]` naming the first affected row, for `products` and for a non-products entity; a UTF-8 body with a BOM imports as before.
-- [ ] T012 Implement in `IE/src/backend/routes.ts` (`importCsv`): `new TextDecoder('utf-8', { fatal: true })` instead of `toString('utf8')`, then a U+FFFD scan. T011 green.
+- [ ] T011 [P] Failing `IE/src/backend/routes.test.ts` additions (FR-027, FR-045), over HTTP (`app.inject` with a raw `Buffer` payload, `content-type: text/csv`) through the module's real parser registration: a body of cp1250-encoded Polish text (`0xB3` for `ł`), and one containing U+FFFD, answer `400 VALIDATION_FAILED` with `details[{ path: 'body' }]` naming the first affected row, for `products` and for a non-products entity; a UTF-8 body with a BOM imports as before.
+- [ ] T012 Implement: in `IE/src/backend/index.ts` register the `text/csv` parser with `parseAs: 'buffer'` (today `'string'`, which decodes lossily before the route); since `hasContentTypeParser` also reports an inherited parser, remove an inherited `text/csv` parser in this encapsulated context before adding the buffer one instead of skipping; in `IE/src/backend/routes.ts` (`importCsv`) decode with `new TextDecoder('utf-8', { fatal: true })`, then scan for U+FFFD. `_i18n`'s own CSV parser is in its own context and unchanged. T011 green.
 - [ ] T013 [US3] Failing `BT/integration/import_export/import-profile-allow-seo-migration.test.ts`: after the migration every existing profile reads `allow_seo_columns = false`; `down()` drops the column.
 - [ ] T014 [US3] Implement the migration from T001 (`alter table import_profiles add column allow_seo_columns boolean not null default false`); add `allowSeoColumns` to `IE/src/backend/entities/import-profile.entity.ts` (`OptionalProps`). T013 green.
 - [ ] T015 [US3] Failing additions to `IE/src/backend/routes.test.ts` and `BT/contract/import_export/import-profiles.contract.test.ts`: create/patch accept `allowSeoColumns`, GET answers it, default `false`; `import_profile.update` toggling it writes one audit entry whose before/after carry `allowSeoColumns` and nothing else changed (FR-012).
@@ -120,15 +122,15 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
 ## Phase 4: Product SEO export and round trip — US2 (PR-2)
 
 - [ ] T037 [P] Add `.changeset/2673-seo-metadata-products-export.md` (`@endora-commerce/contracts`, `@endora-commerce/mod-seo`, `@endora-commerce/mod-catalog`, `@endora-commerce/mod-import-export`: minor) — the products export's SEO columns, `columns` option, column limit and BOM; worded **products-only**, as T002.
-- [ ] T038 [P] [US2] Failing `CON/seo.test.ts` type fixture for `SeoMetaOverrideReadPort` (both methods, `Container name:` marker) and `SeoProductOverrideRow`.
+- [ ] T038 [P] [US2] Failing `CON/seo.test.ts` type fixture for `SeoMetaOverrideReadPort` with `listProductOverrides` only (`Container name:` marker; `exportSheetRows` arrives in PR-3, T058) and `SeoProductOverrideRow`.
 - [ ] T039 [US2] Implement the interface in `CON/seo.ts` (`contracts/ports.md` §1). T038 green.
 - [ ] T040 [US2] Failing `SEO/src/backend/services/seo-meta-override-read.test.ts`: `listProductOverrides` pages by cursor in (productId, channelId, languageCode) order, own values as `{ own }` / `{ own: { empty: true } }`, never category rows; registered with `providePort` and gated (owner off ⇒ `ModuleDisabledError`).
-- [ ] T041 [US2] Implement `SEO/src/backend/services/seo-meta-override-read.ts` (`listProductOverrides` now; `exportSheetRows` throws until T058) and `ctx.di.providePort('seoMetaOverrideReadPort', …)` in `SEO/src/backend/index.ts`. T040 green.
+- [ ] T041 [US2] Implement `SEO/src/backend/services/seo-meta-override-read.ts` (`listProductOverrides`) and `ctx.di.providePort('seoMetaOverrideReadPort', …)` in `SEO/src/backend/index.ts`. T040 green.
 - [ ] T042 [US2] Failing `BT/integration/catalog/products-export-seo.test.ts`: `exportScopedValues` with `seo` present returns `globalColumns` for Global SEO values and scoped SEO columns in rank order; orphans (channel left, language dropped) excluded (FR-016); `columns: 'catalog'` returns no SEO column, `columns: 'seo'` only SEO columns; with `seo` absent no SEO column and the read port is not resolved.
 - [ ] T043 [US2] Implement in `CAT/src/backend/services/catalog-bulk-import.service.ts` (presence probe, `lazyPort` read in pages, the existing orphan filter, `RANK` extended with the five SEO fields after the catalog fields, the `columns` option); declare `seoMetaOverrideReadPort` `degrades-without` in `CAT/src/manifest.ts`. T042 green.
-- [ ] T044 [US2] Failing `IE/src/backend/services/adapters/products.adapter.test.ts` additions (FR-015, FR-018): `exportTable` writes Global SEO columns after the fixed header, then scoped ones; `NULL` for `''`; **an empty cell in a Global SEO column** where the product holds no Global value, `INHERIT` in a scoped column; formula guard on a value starting with `=` / `-`; `columns=seo` writes `sku` + SEO columns; a table over 500 columns throws `IMPORT_EXPORT_TOO_MANY_COLUMNS` with `{ columns, limit: 500 }`; the file starts with a UTF-8 BOM.
-- [ ] T045 [US2] Implement in `products.adapter.ts`, `IE/src/backend/routes.ts` (`columns` query, BOM via `exportByteOrderMark`) and `IE/src/manifest.ts` (`IMPORT_EXPORT_TOO_MANY_COLUMNS`, `422`, sentences in `IE/i18n/{en,pl}.json`). T044 green.
-- [ ] T046 [US2] Round-trip test `BT/integration/import_export/products-seo-round-trip.test.ts` (SC-002 shape at fixture scale): products with and without a Global SEO value, export → import unchanged through an opted-in profile and through a non-opted profile ⇒ `imported: 0`, no audit entry, no `product.updated.v1`; a fixture with 6 channels × 4 languages answers `422` on `all` and round-trips on `catalog` + `seo` separately.
+- [ ] T044 [US2] Failing `IE/src/backend/services/adapters/products.adapter.test.ts` additions (FR-015, FR-018): `exportTable` writes Global SEO columns after the fixed header, then scoped ones; `NULL` for `''`; **an empty cell in a Global SEO column** where the product holds no Global value, `INHERIT` in a scoped column; formula guard on a value starting with `=` / `-`; `columns=seo` writes `sku` + SEO columns; `all` throws `IMPORT_EXPORT_TOO_MANY_COLUMNS { columns, limit: 500 }` only when the catalog columns are ≤ 500 and the SEO columns take the total past 500; `seo` throws above 500; **`catalog` never throws**, and `all` with more than 500 catalog columns does not throw either (today's behaviour); the file starts with a UTF-8 BOM. **Update the existing consumers of the products export's header and bytes in the same task** (they run only nightly, D-198, so a PR would not see them red): `backend/test/contract/import_export/products.test.ts` (first header cell `'id'`, every later column containing `@` — strip the BOM, allow Global `seo:*` columns), `backend/test/integration/catalog/bulk-import-scoped-status.test.ts` (splits the raw body), and every other hit of `grep -rlnE "export/[a-z_]+\.csv|products\.csv" backend/test` — today also `contract/catalog/product-content-exclusions.contract.test.ts`, `integration/import_export/{products-csv-roundtrip,entity-permissions}.test.ts`, `integration/product_visibility_rules/{other-admin-reads,off-state.other-admin-reads,sc-009-surfaces}.test.ts` — reviewed and adapted where they read the first header cell or the raw bytes; run them targeted with `TEST_DATABASE_URL`.
+- [ ] T045 [US2] Implement in `products.adapter.ts`, `IE/src/backend/routes.ts` (`columns` query for `products` only — other entities ignore it, as the route ignores every query today; BOM via `exportByteOrderMark`) and `IE/src/manifest.ts` (`IMPORT_EXPORT_TOO_MANY_COLUMNS`, `422`, sentences in `IE/i18n/{en,pl}.json`). T044 green, and the updated consumer tests of T044 green.
+- [ ] T046 [US2] Round-trip test `BT/integration/import_export/products-seo-round-trip.test.ts` (SC-002 shape at fixture scale): products with and without a Global SEO value, export → import unchanged through an opted-in profile and through a non-opted profile ⇒ `imported: 0`, no audit entry, no `product.updated.v1`; a fixture whose SEO columns take `all` past 500 answers `422` on `all` and round-trips on `catalog` + `seo` separately; a fixture with more than 500 catalog columns answers `200` on `columns=catalog` and on `all` (no new refusal).
 - [ ] T047 [P] [US6] Off-state test `BT/integration/import_export/products-seo-off-state.test.ts`: `seo` off ⇒ export without SEO columns, `columns=seo` `400`; import with SEO header through a non-opted profile `200` with `seo_columns_ignored`, through an opted-in profile `400`; back on ⇒ export unchanged from before (SC-006).
 - [ ] T048 [P] Contract test addition to `BT/contract/import_export/products-import-seo.contract.test.ts`: a narrowed administrator is answered `403` on `GET …/export/products.csv` (FR-046).
 - [ ] T049 [P] Docs (English and Polish together): `IE/docs/import_export.md` § *Export* — SEO columns, the Global empty cell, `columns`, the 500-column refusal, BOM, slicing a file over 10 MiB — and `PLD/modules/import_export.md`; `check:docs-translations`. Worded **products-only** (no sheet, no category or CMS page SEO import; ruling OQ-1 as amended).
@@ -136,7 +138,7 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
 
 ## Phase 5: SEO sheet backend — US4, US5, US6 (PR-3, release-gated)
 
-- [ ] T051 **Precondition of PR-3 — release-gate check** (ruling OQ-1 as amended: the gate holds PR-3 and PR-4 only; plan.md § *Release gate*). Open PR-3 as draft and keep it draft until all pass; record the results in the PR body:
+- [ ] T051 **Precondition of PR-3 — release-gate check** (ruling OQ-1 as amended: the gate holds PR-3 and PR-4b only; plan.md § *Release gate*). Open PR-3 as draft and keep it draft until all pass; record the results in the PR body:
   (a) `gh issue view 2687 --json state,closedByPullRequestsReferences` and the same for 2688 — both
   `CLOSED` by merged PRs; (b) each fixing merge commit is an ancestor of PR-3's base
   (`git merge-base --is-ancestor <sha> origin/master`); (c) a regression test added to
@@ -150,14 +152,14 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
 
 **Contracts and the `cms` port**
 
-- [ ] T054 [P] [US4] Failing `CON/seo.test.ts` additions: `seoMetaSheetRowSchema` (entity type enum, uuid id, language 2–10 characters as `seoMetaScopeQuerySchema.locale`, ops `set`/`inherit` only), `seoMetaImportReportSchema` (`outcomes`, `importId: string | null` required, 0-based `index` / `firstIndexes`, warnings union with `key_differs { index }`), `seoMetaImportListResponseSchema`, `seoMetaImportRevertResponseSchema`, `SeoMetaOverrideCommandPort` fixture.
+- [ ] T054 [P] [US4] Failing `CON/seo.test.ts` additions: `SEO_META_SHEET_ROWS_MAX = 50_000`, `SEO_META_IMPORT_UNDO_DEPTH = 20`, `SEO_META_SHEET_COLUMNS`; `seoMetaSheetRowSchema` (entity type enum, uuid id, language 2–10 characters as `seoMetaScopeQuerySchema.locale`, ops `set`/`inherit` only), `seoMetaImportReportSchema` (`outcomes`, `importId: string | null` required, 0-based `index` / `firstIndexes`, warnings union with `key_differs { index }`), `seoMetaImportListResponseSchema`, `seoMetaImportRevertResponseSchema`, `SeoMetaOverrideCommandPort` fixture.
 - [ ] T055 [US4] Implement in `CON/seo.ts`; add `SEO_META_IMPORT_NOT_REVERTIBLE` to `CON/errors.ts`. T054 green.
 - [ ] T056 [P] [US4] Failing `CMS/src/backend/…` read-port test: `listBySlugs(['about-us'])` returns every existing page with that slug (two pages in different parents ⇒ two records), none for an unknown slug, no deleted page; the `CmsPageReadPort` type fixture in `CON/cms.test.ts` includes the method.
 - [ ] T057 [US4] Implement `listBySlugs` on `CmsPageReadPort` in `CON/cms.ts` and in `cms`'s read-port implementation. T056 green.
 
 **Read side**
 
-- [ ] T058 [US4] Failing `SEO/src/backend/services/seo-meta-override-read.test.ts` additions for `exportSheetRows`: one row per category/CMS override with `id`, `key` (category Global key, CMS **slug**), language, values; **inactive categories included**, deleted categories and deleted pages omitted; ordered by type, key, language; paged; `pl-PL` and `pl-pl` overrides of one page export as two rows.
+- [ ] T058 [US4] Failing `SEO/src/backend/services/seo-meta-override-read.test.ts` additions for `exportSheetRows` (added to `SeoMetaOverrideReadPort` in `CON/seo.ts` now — an additive method — with its type fixture): one row per category/CMS override with `id`, `key` (category Global key, CMS **slug**), language, values; **inactive categories included**, deleted categories and deleted pages omitted; ordered by type, key, language; paged; `pl-PL` and `pl-pl` overrides of one page export as two rows.
 - [ ] T059 [US4] Implement `exportSheetRows` in `seo-meta-override-read.ts`. T058 green.
 
 **Import service and Commands**
@@ -182,50 +184,59 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
 
 - [ ] T072 [US4] Failing `IE/src/backend/services/adapters/seo-meta.adapter.test.ts`: header rules (unknown column, missing `entity_type`/`language`, duplicate ⇒ file error), > 50 000 rows ⇒ `400` **before** the port is called (spy), cell decoding with the products encoding (`NULL` ⇒ `not_emptyable` before the port, empty dropped, guard removed), `exportTable` writes `SEO_META_SHEET_COLUMNS` with the guard and a BOM; `name: 'seo_meta'`, `owners: ['seo']`, both permissions `catalog:write`, `refusedToNarrowedProductScopes: false`.
 - [ ] T073 [US4] Implement `IE/src/backend/services/adapters/seo-meta.adapter.ts`; add `seoMetaOverrideReadPort` and `seoMetaOverrideCommandPort` to `ImportExportPorts` (`IE/src/backend/services/adapter.ts`) and `IE/src/backend/index.ts` (`lazyPort`); register the adapter in `import-export-service.ts`; declare both edges `degrades-without` in `IE/src/manifest.ts` (`contracts/ports.md` §9); add the static `POST /api/v1/admin/import/seo_meta` route (10 MiB, `dryRun` query) in `IE/src/backend/routes.ts`. T072 green.
-- [ ] T074 [US4] Failing `IE/src/backend/services/import-export-service.test.ts` additions: for `seo_meta`, `outcomes` and `importId` (including `null`) reach `ImportReport`; every 0-based position — errors, field errors, `key_differs.index`, `seo_display_length.firstIndexes` — becomes `rowNumber` / `firstRows` = index + 2; the response validates against `importExportImportReportSchema`.
-- [ ] T075 [US4] Implement the mapping in `import-export-service.ts` (it copies a fixed set of fields today). T074 green.
+- [ ] T074 [US4] Failing additions to `CON/import-export.test.ts` — `importExportImportReportSchema` gains the sheet-only optional members `outcomes?`, `importId?: string | null`, warnings `language_not_offered`, `key_differs { rowNumber }` — and to `IE/src/backend/services/import-export-service.test.ts`: for `seo_meta`, `outcomes` and `importId` (including `null`) reach `ImportReport`; every 0-based position — errors, field errors, `key_differs.index`, `seo_display_length.firstIndexes` — becomes `rowNumber` / `firstRows` = index + 2; the response validates against the schema.
+- [ ] T075 [US4] Implement the schema members in `CON/import-export.ts`, add `outcomes?` and `importId?` to `AdapterImportReport`, and the mapping in `import-export-service.ts` (it copies a fixed set of fields today). T074 green.
 - [ ] T076 [US4] Contract test `BT/contract/import_export/seo-meta-sheet.contract.test.ts`: entity listed for a `catalog:write` holder only; export → edit → dry run → apply → export (US4 scenarios at fixture scale); an imported category override is the admin's **resolved** value (`GET /api/v1/admin/seo/meta/category/:id`, `sources.title = 'set'`); a CMS row keyed by slug; an inactive category accepted; round trip writes nothing; a **narrowed administrator** is answered `200` (FR-046).
 - [ ] T077 [P] [US6] Off-state test `BT/integration/import_export/seo-meta-off-state.test.ts`: `seo` off ⇒ entity absent from the list, `404` on export and import, `503 MODULE_DISABLED` on `meta-imports` routes; overrides, import records and items unchanged; back on ⇒ undo of an earlier import still works (SC-006).
-- [ ] T078 [P] i18n: `IE/i18n/{en,pl}.json` — entity label *SEO metadata* / *Metadane SEO*, the sheet's row and cell codes (incl. `ambiguous_language`); `SEO/i18n/{en,pl}.json` — Recent imports strings used by PR-4 may land here or in PR-4.
-- [ ] T079 [P] Docs (English and Polish together): `IE/docs/import_export.md` § *Supported entities* + a new § *The SEO metadata sheet* (columns, identity by id or key/slug, NFC, language rules, cells, report, export, limits, UTF-8); `SEO/docs/seo.md` § *Bulk import and export* and § *Undoing an import* (depth 20, conflicts, what `none` means); the same in `PLD/modules/import_export.md` and `PLD/modules/seo.md` with their pins; no limitation sentence (the gate of T051 holds; T101 covers a waiver).
+- [ ] T078 [P] i18n: `IE/i18n/{en,pl}.json` — entity label *SEO metadata* / *Metadane SEO*, the sheet's row and cell codes (incl. `ambiguous_language`); `SEO/i18n/{en,pl}.json` — Recent imports strings used by PR-4b may land here or in PR-4b.
+- [ ] T079 [P] Docs (English and Polish together): `IE/docs/import_export.md` § *Supported entities* + a new § *The SEO metadata sheet* (columns, identity by id or key/slug — the own slug, not a translation —, NFC, language rules, cells, report, export, limits, UTF-8; inactive categories are accepted, and their overrides cannot be seen or edited in the SEO editor until the category is activated — use the sheet's export, the sheet or undo meanwhile); `SEO/docs/seo.md` § *Bulk import and export* and § *Undoing an import* (depth 20, conflicts, what `none` means); the same in `PLD/modules/import_export.md` and `PLD/modules/seo.md` with their pins; no limitation sentence (the gate of T051 holds; T107 covers a waiver).
 - [ ] T080 Generators + `pnpm install --lockfile-only`; PR-3 verification as T036, plus `check:port-shape`, `check:entry-presence`, `check-entity-tenant-classification`, and `pnpm --filter '!backend' run test` for `mod-cms`.
 
-## Phase 6: Admin surfaces — US1, US2, US3, US4, US5 (PR-4, after PR-3)
+## Phase 6a: Products admin UI — US1, US2, US3 (PR-4a, after PR-2, ungated)
 
-- [ ] T081 [P] Add `.changeset/2673-seo-metadata-admin.md` (`@endora-commerce/mod-import-export`, `@endora-commerce/mod-seo`: minor).
+- [ ] T081 [P] Add `.changeset/2673-seo-metadata-products-admin.md` (`@endora-commerce/mod-import-export`: minor) — worded **products-only**.
 - [ ] T082 [US3] Failing `IE/src/admin/components/ImportProfileDialog.test.tsx`: the **Allow SEO metadata columns** checkbox with its help text, sent as `allowSeoColumns`; hidden while `seo` is not present and the stored value kept on save; the profiles list shows an "SEO" badge on opted-in profiles (`ImportProfilesSection.tsx`).
 - [ ] T083 [US3] Implement. T082 green.
 - [ ] T084 [US1] Failing `IE/src/admin/components/ProductsImport.test.tsx` additions: `seo_columns_ignored` and `seo_display_length` rendered with column names, counts and first rows; an unknown warning kind rendered generically.
 - [ ] T085 [US1] Implement in `ProductsImport.tsx`. T084 green.
-- [ ] T086 [US2] Failing `IE/src/admin/pages/ImportExportPage.test.tsx` additions: the products export offers *All columns* / *Catalog only* / *SEO only* (only *Catalog only* while `seo` is off); the `422` sentence offers the other two; `seo_meta` import runs the dry run first, shows counts by outcome, refused rows and cells, warnings, then **Apply**; after apply a link to `/seo#recent-imports`.
-- [ ] T087 [US4] Implement in `ImportExportPage.tsx`. T086 green.
-- [ ] T088 [US5] Failing `SEO/src/admin/components/RecentImports.test.tsx`: admin-kit table (time, file, counts, status), **Undo import** with a confirmation stating the counts, conflicts listed after undo, `409` sentence, the button kept for an import whose undo restored nothing, empty / loading / error / read-only states, axe clean.
-- [ ] T089 [US5] Implement `SEO/src/admin/components/RecentImports.tsx` and mount it on `SEO/src/admin/pages/SeoPage.tsx` with the `recent-imports` anchor. T088 green.
-- [ ] T090 [P] Failing assertion in the existing palette keyword test of each module (FR-051): `open-seo` and `open-import-export-center` manifest `keywords` include the English words of `contracts/admin-api.md` §3; the `pl.json` bundles under their `keywordsKey` hold the Polish words, `en.json` the matching entries.
-- [ ] T091 [P] Implement in `SEO/src/manifest.ts`, `IE/src/manifest.ts` and `SEO/i18n/{en,pl}.json`, `IE/i18n/{en,pl}.json`. T090 green; `registered-bundles-shape.test.ts` green.
-- [ ] T092 [P] Docs (English and Polish together): the admin steps (profile checkbox, export choice, Recent imports) in `IE/docs/import_export.md`, `SEO/docs/seo.md` and their `PLD/modules/` copies; `check:docs-translations`.
-- [ ] T093 [P] Ask `endora-commerce-designer` for a UX audit of the checkbox, the export choice, the report warnings and Recent imports against `.claude/skills/ux-laws/SKILL.md`; fold its findings in before merge.
-- [ ] T094 PR-4 verification: `pnpm --filter admin run typecheck`, `lint`, the admin tests of `mod-import-export` and `mod-seo`, `pnpm run check:language`, the i18n ledger check (no hard-coded literal), `check:docs-translations`, `pnpm --filter admin run build`.
+- [ ] T086 [US2] Failing `IE/src/admin/pages/ImportExportPage.test.tsx` additions: the products export offers *All columns* / *Catalog only* / *SEO only* (only *Catalog only* while `seo` is off) and sends `columns`; on `422 IMPORT_EXPORT_TOO_MANY_COLUMNS` the sentence offers the two partial exports as buttons.
+- [ ] T087 [US2] Implement in `ImportExportPage.tsx` (today's export link sends no `columns`). T086 green.
+- [ ] T088 [P] Docs (English and Polish together): the products admin steps (profile checkbox, export choice, report warnings) in `IE/docs/import_export.md` and `PLD/modules/import_export.md`; `check:docs-translations`. Worded **products-only**.
+- [ ] T089 [P] Ask `endora-commerce-designer` for a UX audit of the checkbox, the export choice and the report warnings against `.claude/skills/ux-laws/SKILL.md`; fold its findings in before merge.
+- [ ] T090 PR-4a verification: `pnpm --filter admin run typecheck`, `lint`, the admin tests of `mod-import-export`, `pnpm run check:language`, the i18n ledger check (no hard-coded literal), `check:docs-translations`, `pnpm --filter admin run build`; the products-only wording check of T036 over the changeset and docs diff.
+
+## Phase 6b: Sheet admin UI — US4, US5 (PR-4b, after PR-3, release-gated)
+
+- [ ] T091 [P] Add `.changeset/2673-seo-metadata-sheet-admin.md` (`@endora-commerce/mod-import-export`, `@endora-commerce/mod-seo`: minor).
+- [ ] T092 [US4] Failing `IE/src/admin/pages/ImportExportPage.test.tsx` additions: `seo_meta` import runs the dry run first, shows counts by outcome, refused rows and cells, warnings, then **Apply**; after apply a link to `/seo#recent-imports`.
+- [ ] T093 [US4] Implement in `ImportExportPage.tsx`. T092 green.
+- [ ] T094 [US5] Failing `SEO/src/admin/components/RecentImports.test.tsx`: admin-kit table (time, file, counts, status), **Undo import** with a confirmation stating the counts, conflicts listed after undo, `409` sentence, the button kept for an import whose undo restored nothing, empty / loading / error / read-only states, axe clean.
+- [ ] T095 [US5] Implement `SEO/src/admin/components/RecentImports.tsx` and mount it on `SEO/src/admin/pages/SeoPage.tsx` with the `recent-imports` anchor. T094 green.
+- [ ] T096 [P] Failing assertion in the existing palette keyword test of each module (FR-051): `open-seo` and `open-import-export-center` manifest `keywords` include the English words of `contracts/admin-api.md` §3; the `pl.json` bundles under their `keywordsKey` hold the Polish words, `en.json` the matching entries.
+- [ ] T097 [P] Implement in `SEO/src/manifest.ts`, `IE/src/manifest.ts` and `SEO/i18n/{en,pl}.json`, `IE/i18n/{en,pl}.json`. T096 green; `registered-bundles-shape.test.ts` green.
+- [ ] T098 [P] Docs (English and Polish together): the sheet admin steps (sheet import, Recent imports, undo) in `IE/docs/import_export.md`, `SEO/docs/seo.md` and their `PLD/modules/` copies; `check:docs-translations`.
+- [ ] T099 [P] Ask `endora-commerce-designer` for a UX audit of the sheet import and Recent imports against `.claude/skills/ux-laws/SKILL.md`; fold its findings in before merge.
+- [ ] T100 PR-4b verification: `pnpm --filter admin run typecheck`, `lint`, the admin tests of `mod-import-export` and `mod-seo`, `pnpm run check:language`, the i18n ledger check, `check:docs-translations`, `pnpm --filter admin run build`.
 
 ## Phase 7: Performance (PR-5)
 
-- [ ] T095 [P] [US4] Bench `BT/perf/seo/seo-meta-sheet.bench.ts`: 50 000 rows (categories and CMS pages, two languages) — dry run and apply each ≤ 60 s (SC-003); undo of the same import ≤ 60 s; record the size of `seo_meta_import_items` after 20 such imports and the peak heap of the apply and the undo (data-model.md §3); record the numbers in the PR. Above the bound ⇒ stop and raise the BullMQ fallback of research R-10 with the architect before continuing.
-- [ ] T096 [P] [US1] Bench `BT/perf/import_export/products-seo-import.bench.ts`: one file of 10 000 products × 2 languages × title + description within 10 MiB, dry run and apply ≤ 5 min each (SC-001); export of 50 000 products with `columns=seo` within the existing export's memory envelope.
+- [ ] T101 [P] [US4] Bench `BT/perf/seo/seo-meta-sheet.bench.ts`: 50 000 rows (categories and CMS pages, two languages) — dry run and apply each ≤ 60 s (SC-003); undo of the same import ≤ 60 s; record the size of `seo_meta_import_items` after 20 such imports and the peak heap of the apply and the undo (data-model.md §3); record the numbers in the PR. Above the bound ⇒ stop and raise the BullMQ fallback of research R-10 with the architect before continuing.
+- [ ] T102 [P] [US1] Bench `BT/perf/import_export/products-seo-import.bench.ts`: one file of 10 000 products × 2 languages × title + description within 10 MiB, dry run and apply ≤ 5 min each (SC-001); export of 50 000 products with `columns=seo` within the existing export's memory envelope.
 
 ## Phase 8: Documentation and upgrade note (PR-5)
 
-- [ ] T097 [US1] Complete `IE/docs/import_export.md` and `PLD/modules/import_export.md` together: the Magento 2 mapping of `contracts/products-csv-seo.md` §7 and `contracts/seo-meta-sheet.md` §9 (a query per store view in the 215 style; categories by `id` or by the `store_id = 0` `url_key`, never a store-view `url_key`; NFC); advise exporting the products file before an SEO migration import (FR-033); slicing a file over 10 MiB.
-- [ ] T098 Upgrade note: add a section to the upgrade page of the release then open under `docs/docs/upgrading-an-instance/` and its Polish copy under `PLD/upgrading-an-instance/`: **Operators** — products files can carry SEO; existing import profiles do **not** write SEO until *Allow SEO metadata columns* is ticked; the products export now carries SEO columns wherever a product holds its own value (spreadsheets that expect a fixed column set may need adjusting; `columns=catalog` gives the old file) and starts with a BOM; an import that is not UTF-8 is now refused; the new SEO metadata sheet and undo. **Only if #2687 / #2688 ship in this same release** (check the release's changesets): category and CMS page overrides — imported or entered in the admin — now take effect; if they shipped in an earlier release, omit the sentence. **API clients** — `allowSeoColumns` on profiles, the centre report schema and its warning kinds, `?columns=`, `IMPORT_EXPORT_TOO_MANY_COLUMNS`, `POST /api/v1/admin/import/seo_meta`, `meta-imports` routes, `SEO_META_IMPORT_NOT_REVERTIBLE`; the product editor accepts a site-relative `ogImageUrl`. **Module authors** — `seoMetaOverrideReadPort`, `seoMetaOverrideCommandPort`, `CmsPageReadPort.listBySlugs`, `importProducts({ writeSeo })`, `exportScopedValues({ columns })`, `ScopedValuesExport.globalColumns`; `search` skips SEO-only `product.updated.v1`. No manual step: the migrations run with the release.
-- [ ] T099 [P] Add `.changeset/2673-seo-metadata-docs.md` (`@endora-commerce/mod-import-export`, `@endora-commerce/mod-seo`: patch).
-- [ ] T100 PR-5 verification: `pnpm --filter docs run build`; `pnpm --filter backend run check:module-docs`; `check:docs-translations`; `pnpm run check:naming && pnpm run check:language`; `pnpm --filter backend exec vitest run --config vitest.unit.config.ts test/unit/docs`.
+- [ ] T103 [US1] Complete `IE/docs/import_export.md` and `PLD/modules/import_export.md` together: the Magento 2 mapping of `contracts/products-csv-seo.md` §7 and `contracts/seo-meta-sheet.md` §9 (a query per store view in the 215 style; categories by `id` or by the `store_id = 0` `url_key`, never a store-view `url_key`; NFC); advise exporting the products file before an SEO migration import (FR-033); slicing a file over 10 MiB.
+- [ ] T104 Upgrade note: add a section to the upgrade page of the release then open under `docs/docs/upgrading-an-instance/` and its Polish copy under `PLD/upgrading-an-instance/`: **Operators** — products files can carry SEO; existing import profiles do **not** write SEO until *Allow SEO metadata columns* is ticked; the products export now carries SEO columns wherever a product holds its own value (spreadsheets that expect a fixed column set may need adjusting; `columns=catalog` gives the old file) and starts with a BOM; an import that is not UTF-8 is now refused; the new SEO metadata sheet and undo. **Only if #2687 / #2688 ship in this same release** (check the release's changesets): category and CMS page overrides — imported or entered in the admin — now take effect; if they shipped in an earlier release, omit the sentence. **API clients** — `allowSeoColumns` on profiles, the centre report schema and its warning kinds, `?columns=`, `IMPORT_EXPORT_TOO_MANY_COLUMNS`, `POST /api/v1/admin/import/seo_meta`, `meta-imports` routes, `SEO_META_IMPORT_NOT_REVERTIBLE`; the product editor accepts a site-relative `ogImageUrl`. **Module authors** — `seoMetaOverrideReadPort`, `seoMetaOverrideCommandPort`, `CmsPageReadPort.listBySlugs`, `importProducts({ writeSeo })`, `exportScopedValues({ columns })`, `ScopedValuesExport.globalColumns`; `search` skips SEO-only `product.updated.v1`. No manual step: the migrations run with the release.
+- [ ] T105 [P] Add `.changeset/2673-seo-metadata-docs.md` (`@endora-commerce/mod-import-export`, `@endora-commerce/mod-seo`: patch).
+- [ ] T106 PR-5 verification: `pnpm --filter docs run build`; `pnpm --filter backend run check:module-docs`; `check:docs-translations`; `pnpm run check:naming && pnpm run check:language`; `pnpm --filter backend exec vitest run --config vitest.unit.config.ts test/unit/docs`.
 
 ## Conditional
 
-- [ ] T101 **Only if the owner waives the gate of T051 for a slip of #2687 or #2688**: write the FR-053
+- [ ] T107 **Only if the owner waives the gate of T051 for a slip of #2687 or #2688**: write the FR-053
   limitation (category and CMS page overrides, imported or entered in the admin, are stored but not
   yet applied, naming the open issue) into `SEO/docs/seo.md`, `IE/docs/import_export.md`, their
   Polish copies under `PLD/modules/` (in the PR that would otherwise ship without it — PR-3), and the
-  upgrade note of T098; remove it again in the PR that ships the slipped fix. Skip this task
+  upgrade note of T104; remove it again in the PR that ships the slipped fix. Skip this task
   otherwise.
 
 ## Dependencies & execution order
@@ -234,16 +245,16 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
   products-only in wording. PR-3 depends on PR-1 and on the fixes of #2687 and #2688, and runs the
   full gate check first (T051; draft until it passes). PR-2 and PR-3
   touch `CON/seo.ts`, `SEO/src/backend/index.ts` and `seo-meta-override-read.ts` in common — merge
-  PR-2 first, or rebase PR-3 on it. PR-4 needs PR-1, PR-2 and PR-3, so it inherits the gate. PR-5
+  PR-2 first, or rebase PR-3 on it. PR-4a (products admin UI) needs PR-2 only and is ungated. PR-4b (sheet admin UI) needs PR-3 and PR-4a, so it inherits the gate. PR-5
   last.
 - Within a phase: contracts → failing test → implementation → generators → verification.
-- MVP: PR-1 + PR-2 (US1, US2, US3, and US6 for products).
+- MVP: PR-1 + PR-2 + PR-4a (US1, US2, US3, and US6 for products, with their admin UI).
 
 ## Parallel examples
 
 - PR-1: T003, T005, T007, T009, T011 in parallel; T018 beside T020 and T024; T032 – T035 in parallel after T031.
 - PR-3: T054 ‖ T056; then T058 ‖ T060; T077, T078, T079 in parallel after T076.
-- PR-4: T082 – T089 are separate components and can be split across people.
+- PR-4a: T082 – T087 are separate components; PR-4b: T092 – T097 likewise.
 
 ## Requirement coverage
 
@@ -261,17 +272,17 @@ adds; and — when it adds a migration, entity, port, error code or manifest edg
 | FR-020 – FR-026 | T054 – T063, T072 – T076 |
 | FR-027 | T011, T012, T072 |
 | FR-028 | T072, T076 |
-| FR-030 – FR-032 | T062, T066, T067, T070, T088 |
-| FR-033 | T097 |
+| FR-030 – FR-032 | T062, T066, T067, T070, T094 |
+| FR-033 | T103 |
 | FR-040 – FR-042 | T028, T047, T077, T082 |
 | FR-045 | T011, T012, T044 |
 | FR-046 | T032, T048, T076 |
 | FR-047 | T024, T025, T064, T065 |
-| FR-050 | T034, T068, T078, T091, T035, T049, T079, T092 |
-| FR-051 | T090, T091 |
-| FR-052 | T035, T049, T079, T092, T097, T098 |
-| FR-053 (release gate) | T051, T101 (conditional) |
-| SC-001, SC-003 | T095, T096 |
+| FR-050 | T034, T068, T078, T097, T035, T049, T079, T088 |
+| FR-051 | T096, T097 |
+| FR-052 | T035, T049, T079, T088, T103, T104 |
+| FR-053 (release gate) | T051, T107 (conditional) |
+| SC-001, SC-003 | T101, T102 |
 | SC-002 | T046, T076 |
 | SC-004 | T026, T033 |
 | SC-005 | T066 |
@@ -283,9 +294,9 @@ Rulings dated 2026-12-17, made on the owner's behalf; owner informed, no overrid
 
 | Ruling | Tasks it shaped |
 | --- | --- |
-| OQ-1 (as amended) — bugs #2687, #2688 fixed first; the category/CMS sheet release-gated, the products file not | T002, T037, T036, T050 (products-only wording), T051 (full gate, front of PR-3; PR-4 follows), T076, T079, T101, T098 |
+| OQ-1 (as amended) — bugs #2687, #2688 fixed first; the category/CMS sheet release-gated, the products file not | T002, T037, T036, T050 (products-only wording), T051 (full gate, front of PR-3; PR-4b follows), T090 (PR-4a products-only wording), T076, T079, T107, T104 |
 | OQ-2 — ignore SEO columns with one warning naming them and the profile setting | T026, T028, T029, T034, T084 |
 | OQ-3 — no robots/canonical (feature issue #2689) | T018 (the refused headers) |
-| OQ-4 — widen the product `ogImageUrl` to `ogImageUrlSchema` | T007, T008, T098 |
-| OQ-5 — whole-import undo for the sheet (last 20), none for products | T062, T066, T067, T097 |
+| OQ-4 — widen the product `ogImageUrl` to `ogImageUrlSchema` | T007, T008, T104 |
+| OQ-5 — whole-import undo for the sheet (last 20), none for products | T062, T066, T067, T103 |
 | OQ-6 — `catalog:write` for the sheet, no new permission code | T072, T076 |

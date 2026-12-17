@@ -7,9 +7,9 @@
 | `GET /api/v1/admin/import-export/entities` | any centre code | lists `seo_meta` while `seo` is present and the caller holds `catalog:write` |
 | `GET /api/v1/admin/export/seo_meta.csv` | `catalog:write` | new entity (the parametric route; slug matches `FILENAME_RE`); UTF-8 with a byte order mark |
 | `POST /api/v1/admin/import/seo_meta?dryRun=true\|false` | `catalog:write` | new **static** route, `text/csv`, body ≤ 10 MiB (the products route's limit); answers `importExportImportReportSchema` mapped as `contracts/seo-meta-sheet.md` §6 |
-| `POST /api/v1/admin/import/:entity` (all, products included) | unchanged | a body that is not valid UTF-8 or contains U+FFFD ⇒ `400 VALIDATION_FAILED`, `details[{ path: 'body', issue }]` naming the first row |
+| `POST /api/v1/admin/import/:entity` (all, products included) | unchanged | a body that is not valid UTF-8 or contains U+FFFD ⇒ `400 VALIDATION_FAILED`, `details[{ path: 'body', issue }]` naming the first row; the module's `text/csv` parser moves from `parseAs: 'string'` to `'buffer'` so the bytes reach the fatal decoder |
 | `POST /api/v1/admin/import/products?profileId=&dryRun=` | `catalog:write` | report may carry `seo_columns_ignored` / `seo_display_length` warnings; `400` when the profile allows SEO columns, `seo` is off and the header names them; `403` for a narrowed administrator, as today |
-| `GET /api/v1/admin/export/products.csv?columns=all\|catalog\|seo` | `catalog:read` | `columns` new (default `all`); SEO columns while `seo` is present; `422 IMPORT_EXPORT_TOO_MANY_COLUMNS { columns, limit: 500 }` above 500 columns; UTF-8 with a byte order mark; `403` for a narrowed administrator, as today |
+| `GET /api/v1/admin/export/products.csv?columns=all\|catalog\|seo` | `catalog:read` | `columns` new (default `all`); SEO columns while `seo` is present; `422 IMPORT_EXPORT_TOO_MANY_COLUMNS { columns, limit: 500 }` only when SEO columns take `all` past 500 (or `seo` is above 500) — `catalog` never; other entities ignore `columns`; UTF-8 with a byte order mark; `403` for a narrowed administrator, as today |
 | `POST`/`PATCH /api/v1/admin/import-export/profiles[/:id]` | `catalog:write` | body accepts `allowSeoColumns: boolean`; `import_profile.create` / `.update` audit it |
 | `GET /api/v1/admin/import-export/profiles[/:id]` | `catalog:write` | answers `allowSeoColumns` |
 

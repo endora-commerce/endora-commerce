@@ -15,9 +15,11 @@ resolution, validation against stored data and the write are `seo`'s (`seoMetaOv
 
 - UTF-8, with or without a byte order mark. A body that is not valid UTF-8, or that contains
   U+FFFD (what a lossy re-encoding leaves), is refused as a whole: `400 VALIDATION_FAILED`,
-  `details: [{ path: 'body', issue: 'not UTF-8 from row <n>' }]`. The check is the centre's
-  (`importCsv` in `routes.ts` decodes with a fatal decoder instead of `toString('utf8')`), for every
-  entity's import.
+  `details: [{ path: 'body', issue: 'not UTF-8 from row <n>' }]`. The check is the centre's, for
+  every entity's import: `import_export` registers its `text/csv` parser with `parseAs: 'buffer'`
+  (today `'string'`, which makes Fastify decode lossily before the route sees a byte —
+  `packages/modules/import_export/src/backend/index.ts`), and `importCsv` decodes the buffer with a
+  fatal `TextDecoder`, then scans for U+FFFD (a file re-saved lossily before upload).
 - Body ≤ 10 MiB (`413`, Fastify's body limit); ≤ 50 000 data rows, else `400 VALIDATION_FAILED` —
   checked by the adapter before the port is called (the port refuses the same with the same status
   as a defence).
@@ -30,7 +32,7 @@ resolution, validation against stored data and the write are `seo`'s (`seoMetaOv
 | --- | --- | --- | --- |
 | `entity_type` | required | yes | `category` \| `cms_page`; `product` ⇒ row refused `product_in_products_file`; else `invalid_entity_type` |
 | `id` | optional | always | uuid, looked up **within the row's `entity_type`**; when present the row is matched by it (214 ruling OQ-3); unknown ⇒ `not_found` |
-| `key` | required without `id` | yes | category: Global URL key, compared after spec 214's normalisation (NFC, lower case); CMS page: slug (`CmsPageRecord.slug`, never the deprecated `path`). No match ⇒ `not_found`; several ⇒ `ambiguous_key`; with `id` and naming another page ⇒ warning `key_differs`, the `id` wins |
+| `key` | required without `id` | yes | category: Global URL key, compared after spec 214's normalisation (NFC, lower case); CMS page: its own slug (`CmsPageRecord.slug`, never the deprecated `path`; a per-language slug translation does not match — the export writes the own slug). No match ⇒ `not_found`; several ⇒ `ambiguous_key`; with `id` and naming another page ⇒ warning `key_differs`, the `id` wins |
 | `language` | required | yes | what the SEO editor accepts: 2–10 characters (`seoMetaScopeQuerySchema.locale`); else `invalid_language`; not offered by any channel ⇒ warning `language_not_offered` |
 | `title`, `ogTitle` | optional | yes | ≤ 160 |
 | `description`, `ogDescription` | optional | yes | ≤ 400 |
@@ -39,7 +41,9 @@ resolution, validation against stored data and the write are `seo`'s (`seoMetaOv
 Pages: every category that is not deleted, active or inactive — a migration sets SEO before a
 category goes live. This is deliberately wider than the SEO editor's `PUT`, which refuses an inactive
 category (`MetaTagResolverService.loadRuleSource`, feature 068); an inactive category's override has
-no effect until the category is active. Every existing CMS page.
+no effect until the category is active. Its `GET` goes through the same check, so such an override
+cannot be seen or edited in the SEO editor until activation; the sheet's export shows it, the sheet
+changes or removes it, and undo reverts it (research R-7). Every existing CMS page.
 
 ## 3. Cells of the value columns
 

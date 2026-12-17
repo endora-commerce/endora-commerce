@@ -102,11 +102,16 @@ subscriber already ignores `seo` (`marksSitemapStale`). Other subscribers are un
   language column, an empty cell in a Global column** (Global has nothing to inherit from, and the
   import refuses `INHERIT` there).
 - `catalog` = today's file (no SEO column). `seo` = `sku` plus the SEO columns only.
-- When the chosen file would have more than 500 columns, the export is refused:
-  `422 IMPORT_EXPORT_TOO_MANY_COLUMNS`, `details: { columns, limit: 500 }`, with a sentence offering
-  the partial exports. No file is produced that its own import would refuse for its columns.
+- Width: `all` is refused `422 IMPORT_EXPORT_TOO_MANY_COLUMNS`, `details: { columns, limit: 500 }`,
+  with a sentence offering the partial exports, **only when the SEO columns take it past 500** —
+  i.e. the same file without SEO columns has ≤ 500. `seo` is refused the same way above 500.
+  `catalog` is never refused for its width: it is today's export, unchanged, and an instance whose
+  catalog columns alone exceed 500 keeps getting it (and `all`, which then carries SEO as well) as
+  today — 216 does not introduce a refusal where there was none.
 - Own values at a channel the product left or a language the channel dropped are not exported.
 - With `seo` absent: no SEO column; `columns=seo` answers `400` (not an option of this deployment).
+- `columns` belongs to the products export only. Other entities' exports ignore it, as the export
+  route ignores every query parameter today.
 - The file begins with a UTF-8 byte order mark (`parseCsv` already strips one on import), so a
   spreadsheet opens it as UTF-8.
 

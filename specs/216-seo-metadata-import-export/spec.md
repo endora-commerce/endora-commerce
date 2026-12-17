@@ -228,14 +228,19 @@ open the import/export centre and the import profile dialog.
   column: the row is refused, as for other fields.
 - A deleted category or CMS page: its row is refused as not found and its overrides are not
   exported. An inactive category is a page like any other here — a migration often sets SEO before a
-  category goes live — although the SEO editor refuses it today (feature 068).
+  category goes live — although the SEO editor refuses it today (feature 068). Consequence: an
+  override imported for an inactive category cannot be seen or edited in the admin's SEO editor
+  (its `GET` refuses the category too) until the category is activated; meanwhile it is visible in
+  the sheet's export, changed or removed through the sheet, and reversible by undo.
 - A file of more than 50 000 rows or 10 MiB: refused as a whole (`400 VALIDATION_FAILED` for rows,
   `413` for the body), before anything is written.
 - A file that is not UTF-8 (a spreadsheet re-saved in a Windows code page): refused as a whole,
   naming the first row with an undecodable character; nothing is written.
 - A products export whose SEO columns would take it over the import's 500-column limit: the full
   export is refused with a sentence offering the two partial exports (catalog columns only, or `sku`
-  plus SEO columns only), each of which re-imports.
+  plus SEO columns only). The catalog-only export is never refused — it is today's file, and an
+  instance whose catalog columns alone exceed 500 keeps getting it as today; so is a full export
+  that already exceeded 500 columns without SEO.
 - A narrowed administrator (product visibility, spec 202): the products file, SEO columns included,
   is refused as today; the SEO sheet carries no product and is allowed.
 - An SEO sheet row naming a category key that more than one live category holds (possible before
@@ -301,9 +306,11 @@ open the import/export centre and the import profile dialog.
 - **FR-016**: Own values at a channel the product has left or a language the channel no longer
   offers MUST NOT be exported.
 - **FR-017**: Importing an exported products file unchanged MUST write nothing (US2).
-- **FR-018**: A products export whose columns would exceed the import's 500-column limit MUST be
-  refused with a sentence naming the count and offering a catalog-only export and an SEO-only export
-  (`sku` plus SEO columns); each partial export MUST re-import unchanged.
+- **FR-018**: A products export MUST be refused for its width only when its SEO columns take it
+  past the import's 500-column limit — that is, when the same file without SEO columns would have
+  500 columns or fewer — with a sentence naming the count and offering a catalog-only export and an SEO-only export (`sku` plus
+  SEO columns). The catalog-only export MUST behave exactly as today's export and MUST NOT be
+  refused for its width. An SEO-only export wider than 500 columns MUST be refused the same way.
 
 **SEO sheet**
 
@@ -312,7 +319,8 @@ open the import/export centre and the import profile dialog.
   `key`, `language`, `title`, `description`, `ogTitle`, `ogDescription`, `ogImageUrl`.
 - **FR-021**: The export MUST always write `id`; `key` MUST be the category's Global URL key or the
   CMS page's slug; the overrides of every category that is not deleted and every existing CMS page
-  MUST be exported.
+  MUST be exported. An override of an inactive category MUST be exported and importable even though
+  the SEO editor cannot show it until the category is active (Edge Cases).
 - **FR-022**: An import row MUST be matched by `id` when present (the `id` wins over a differing
   `key`, which adds a row warning), otherwise by `entity_type` and `key` (a category key compared
   after the URL-key normalisation of spec 214: NFC, lower case); an `id` is looked up within the
@@ -455,7 +463,8 @@ rejected alternatives.
   them (plan.md § *Release gate*, task T051). The documentation limitation (FR-053) applies only if
   they slip.
 - **Amendment to OQ-1, dated 2026-12-17, made on the owner's behalf; owner informed.** The gate is
-  narrowed to the category and CMS page sheet (PR-3, PR-4). The products file half (PR-1, PR-2) —
+  narrowed to the category and CMS page sheet (PR-3 and its admin UI, PR-4b). The products file half
+  (PR-1, PR-2, and its admin UI, PR-4a — split out after review of PR #2685) —
   product SEO renders on the storefront today — may merge and ship on its own. One guard stays: a
   release that carries PR-1/PR-2 but not the fixes of #2687 and #2688 MUST NOT promise category or
   CMS page SEO import in its release notes or changesets; PR-1/PR-2 changesets and docs fragments

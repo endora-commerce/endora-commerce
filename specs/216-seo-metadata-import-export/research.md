@@ -45,8 +45,8 @@ is saved, audited and silently ignored.
 (storefront rendering), each fixed in a small standalone PR **before** 216's implementation ships —
 bugs come before features. 216 does not fix them. Releases are lockstep, so the gate is a merge
 gate. As amended on 2026-12-17 (on the owner's behalf), it holds the category/CMS sheet only:
-PR-3 opens with the full gate check as its first task and PR-4 follows it, while PR-1 and PR-2
-(products, which render today) ship on their own, worded products-only (plan.md § *Release gate*). The documentation limitation (spec FR-053) is written only if the gate
+PR-3 opens with the full gate check as its first task and PR-4b (the sheet's admin UI) follows it,
+while PR-1, PR-2 and PR-4a (products and their admin UI, which render today) ship on their own, worded products-only (plan.md § *Release gate*). The documentation limitation (spec FR-053) is written only if the gate
 is waived for a slip.
 **Alternatives rejected**: *fix both inside 216* — they are defects of shipped behaviour that hit
 admin-entered overrides now and should not wait for a feature; *ship 216 first and document the
@@ -135,9 +135,12 @@ ranked fields and attributes.
   unimportable. `NULL` stays the spelling of a stored `''`.
 - **Width**: SEO adds 5 × (1 + C + C × L) columns at C channels and L languages — 105 at 5 × 3.
   The products import refuses more than 500 columns. The export therefore takes
-  `?columns=all|catalog|seo` (default `all`; `seo` = `sku` + SEO columns) and refuses a file over
-  500 columns with `422 IMPORT_EXPORT_TOO_MANY_COLUMNS { columns, limit }` and a sentence offering
-  the partial exports, rather than writing a file its own import refuses.
+  `?columns=all|catalog|seo` (default `all`; `seo` = `sku` + SEO columns) and refuses with
+  `422 IMPORT_EXPORT_TOO_MANY_COLUMNS { columns, limit }` and a sentence offering the partial
+  exports **only where SEO columns take a file past 500** (and `seo` above 500). `catalog` — today's
+  file — is never refused, and an instance already past 500 catalog columns keeps its exports as
+  today: refusing it would be a breaking change 216 has no reason to make (review of PR #2685, N1).
+  Other entities ignore `columns`, as the export route ignores every query parameter today.
 
 **Rationale**: the products file's scoped columns have one producer, which owns the orphan rule
 that keeps a re-import a no-op (FR-114 of 174). A new optional member and an optional argument keep
@@ -189,12 +192,21 @@ existing slug is snake_case).
 - **CMS key**: the page's **slug** — `CmsPageRecord.path` is `@deprecated Use slug`, and spec 213
   keys a CMS page by slug (`specs/213-url-redirects/contracts/csv-format.md`, column `target`). A
   slug is not unique across parents, and `findByPath` is a `findOne` that could never report an
-  ambiguity, so `cms` gains `CmsPageReadPort.listBySlugs(slugs)` returning every page per slug
+  ambiguity, so `cms` gains `CmsPageReadPort.listBySlugs(slugs)` returning every page per own slug
   (additive method, `mod-cms` changeset); two ⇒ `ambiguous_key`, and the operator uses `id`.
+  Per-language slug translations are not matched: the export writes the own slug, and a key that
+  could name a page through any language's slug would multiply ambiguities for no gain.
 - **Pages covered**: every non-deleted category, active or not, and every existing CMS page. A
   migration sets SEO before a category goes live. This is wider than the SEO editor's `PUT`, which
   refuses an inactive category (`MetaTagResolverService.loadRuleSource` answers 404 — feature 068);
   an inactive category's override simply has no effect until the category is active.
+  **Decision and consequence** (review of PR #2685, N4): the editor's `GET` goes through the same
+  `loadRuleSource`, so an override imported for an inactive category cannot be seen or edited in
+  the admin's SEO editor until the category is activated. Accepted: the sheet's export shows it, the
+  sheet changes or removes it, undo reverts it, and the documentation says so. *Rejected*: refusing
+  inactive categories (blocks pre-launch migration); widening the editor's `GET`/`PUT` to inactive
+  categories here (a change of feature 068's behaviour, out of scope — it can follow as its own
+  issue).
 - **Cells**: the products file's cell encoding (`decodeCsvScopedCell` / `encodeCsvScopedCell`):
   empty = no change, `INHERIT` = clear, `NULL` refused (`not_emptyable` — the editor's `PUT`
   requires `min(1)` or `null`), formula guard both ways. Unknown header ⇒ whole file refused.
@@ -279,9 +291,14 @@ the goal state.
   Sheet on a static route `POST /api/v1/admin/import/seo_meta` (10 MiB; the parametric route keeps
   the server default).
 - **Encoding**: the centre decodes every import body with a fatal UTF-8 decoder and refuses a body
-  containing U+FFFD (what a lossy re-encoding leaves), `400` naming the first row — today
-  `toString('utf8')` silently replaces invalid bytes, so a cp1250 re-save of Polish text imports as
-  mojibake. The products and `seo_meta` exports start with a UTF-8 BOM (`parseCsv` strips it), so
+  containing U+FFFD (what a lossy re-encoding leaves), `400` naming the first row. Today the bytes
+  never reach the route: `import_export` registers its `text/csv` parser with `parseAs: 'string'`
+  (`src/backend/index.ts`), so Fastify has already decoded them lossily. The parser moves to
+  `parseAs: 'buffer'` (it is registered in the module's encapsulated `ctx.routes` context, so no
+  other module's CSV route is affected; `hasContentTypeParser` also sees an inherited parser, so the
+  registration removes an inherited `text/csv` parser in this context before adding its own rather
+  than silently keeping a string one). `importCsv` already accepts a `Buffer`. Without the switch a
+  cp1250 re-save of Polish text imports as mojibake, and only the U+FFFD scan would catch it. The products and `seo_meta` exports start with a UTF-8 BOM (`parseCsv` strips it), so
   Excel opens and re-saves them as UTF-8.
 - **Performance**: keys resolve in bulk (one category list, one `listBySlugs` per batch, `findByIds`
   for ids). Writes are batched inside the one Command. Targets: sheet dry run and apply of 50 000

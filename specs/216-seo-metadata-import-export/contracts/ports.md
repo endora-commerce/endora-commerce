@@ -6,6 +6,12 @@ that a published port already answers is widened — in particular `BulkImportRe
 `catalogBulkImportPort.importProducts`) is untouched; the new warning kinds are `import_export`'s
 own (§5).
 
+**What ships when** (review of PR #2685, G2): the products PRs (PR-1, PR-2) publish only what the
+products file uses. Everything that exists only for the category/CMS sheet — `exportSheetRows`
+(§1), `seoMetaOverrideCommandPort` (§2), the sheet-only members of the centre report (§5), the
+sheet constants (§8) and `listBySlugs` (§6) — ships in PR-3, behind the release gate. Adding a
+method or an optional member then is additive.
+
 ## 1. `seoMetaOverrideReadPort` (new, owner `seo`) — `packages/contracts/src/seo.ts`
 
 ```ts
@@ -24,6 +30,7 @@ export interface SeoMetaOverrideReadPort {
    */
   listProductOverrides(cursor: string | null, limit: number): Promise<{ rows: SeoProductOverrideRow[]; next: string | null }>;
   /**
+   * Added in PR-3 (the sheet), not in PR-2.
    * The SEO sheet's export rows (`contracts/seo-meta-sheet.md` §8): overrides of non-deleted
    * categories (active or not) and existing CMS pages, with `key` resolved (category Global key,
    * CMS slug), ordered by entity type, key, language.
@@ -109,7 +116,9 @@ the rest applies."*
 
 ## 5. The centre's import report (owner `import_export`) — `packages/contracts/src/import-export.ts`
 
-New response schema `importExportImportReportSchema`, describing what
+New response schema `importExportImportReportSchema` (PR-1 ships today's fields plus
+`seo_columns_ignored` and `seo_display_length`; PR-3 adds the sheet-only members `outcomes?`,
+`importId?`, `language_not_offered`, `key_differs` — additive optional members), describing what
 `POST /api/v1/admin/import/:entity` answers for every entity — today's `ImportReport`
 (`import-export-service.ts`), now written down as a Zod schema, plus:
 
@@ -130,8 +139,10 @@ adapter may add warnings that no owner port answers. The service's mapping
 
 ```ts
 /**
- * Spec 216 — every existing page whose slug is one of these (exact match after NFC; a slug may
- * be held by more than one page in different parents, hence a list). For the SEO metadata
+ * Spec 216 — every existing page whose own slug is one of these (exact match after NFC; a slug
+ * may be held by more than one page in different parents, hence a list). Per-language slug
+ * translations (`CmsPageRecord.translations`) are not matched: the sheet's export writes the own
+ * slug, and one key must name one address. For the SEO metadata
  * sheet's `key` lookup; the deprecated `findByPath` is not used.
  */
 listBySlugs(slugs: readonly string[]): Promise<CmsPageRecord[]>;
@@ -151,8 +162,8 @@ Command already emits `product.updated.v1`, which the storefront's product cache
 
 ## 8. Constants (`packages/contracts/src/seo.ts`)
 
-`SEO_TITLE_DISPLAY_LENGTH = 60`, `SEO_DESCRIPTION_DISPLAY_LENGTH = 160` (the resolver's `TITLE_MAX`
-/ `DESCRIPTION_MAX` import them), `SEO_META_SHEET_ROWS_MAX = 50_000`,
+PR-1: `SEO_TITLE_DISPLAY_LENGTH = 60`, `SEO_DESCRIPTION_DISPLAY_LENGTH = 160` (the resolver's
+`TITLE_MAX` / `DESCRIPTION_MAX` import them). PR-3: `SEO_META_SHEET_ROWS_MAX = 50_000`,
 `SEO_META_IMPORT_UNDO_DEPTH = 20`, `SEO_META_SHEET_COLUMNS` (the header of the sheet's §2).
 
 ## 9. Manifest edges
