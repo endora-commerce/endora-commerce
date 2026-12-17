@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import { ERROR_CODES } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
+import {
+  CATEGORY_URL_KEY_LOCK_PREFIX,
+  categoryKeyList,
+  categoryKeySource,
+  effectiveCategoryKeyAt,
+  planCategoryUrlKeyWrites,
+  type CategoryKeyChannel,
+} from './category-url-key.service.js';
+
+/**
+ * Feature 214 (T011, the unit half; research R-3, R-7; data-model §3, §4) — the pure planning of
+ * the one category key writer: the effective key rule, normalisation and the grammar, scope
+ * refusals, inherit, orphans and the sorted before / after lists. The invariants that need another
+ * category (I-1 – I-3) are held under the locks and proved against the database in
+ * `backend/test/integration/catalog/category-url-key-writer.test.ts`.
+ */
+
+const C1 = '00000000-0000-4000-8000-0000000000c1';
+const C2 = '00000000-0000-4000-8000-0000000000c2';
+const GONE = '00000000-0000-4000-8000-0000000000c9';
+
+const web: CategoryKeyChannel = { id: C1, code: 'web', languages: ['pl-PL', 'en-US'], defaultLanguage: 'pl-PL', prefixDefaultLanguage: true };
+const b2b: CategoryKeyChannel = { id: C2, code: 'b2b', languages: ['en-US'], defaultLanguage: 'en-US', prefixDefaultLanguage: false };
+const channels = new Map([web, b2b].map((channel) => [channel.id, channel]));
+
+function refusal(fn: () => unknown): HttpError {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof HttpError) return error;
+    throw error;
+  }
+  throw new Error('expected a refusal');
+}
+
+describe('effectiveCategoryKeyAt — C×L → C → Global (FR-002)', () => {
+  const rows = [
+    { salesChannelId: C1, languageCode: 'en-US', key: 'drills' },
+    { salesChannelId: C1, languageCode: null, key: 'wiertarki-web' },
+  ];
+
+  it('answers the Channel × language key first, then the Channel key, then the Global key', () => {
+    expect(effectiveCategoryKeyAt(rows, 'wiertarki', C1, 'en-US')).toBe('drills');
+    expect(effectiveCategoryKeyAt(rows, 'wiertarki', C1, 'pl-PL')).toBe('wiertarki-web');
+    expect(effectiveCategoryKeyAt(rows, 'wiertarki', C2, 'en-US')).toBe('wiertarki');
+  });
+
+  it('matches the language case-insensitively and names the source', () => {
+    expect(effectiveCategoryKeyAt(rows, 'wiertarki', C1, 'EN-us')).toBe('drills');
+    expect(categoryKeySource(rows, C1, 'en-US')).toBe('channel_language');
+    expect(categoryKeySource(rows, C1, 'pl-PL')).toBe('channel');
+    expect(categoryKeySource(rows, C2, 'en-US')).toBe('global');
+  });
+});
+
+describe('planCategoryUrlKeyWrites — normalisation, scopes and inherit', () => {
+  const empty = { slug: 'wiertarki', rows: [] };
+
+  it('normalises to NFC and lower case before the grammar', () => {
+    const plan = planCategoryUrlKeyWrites(empty, [{ channelId: C1, languageCode: 'en-US', key: 'Power-Drills' }], channels);
+    expect(plan.rows).toEqual([{ salesChannelId: C1, languageCode: 'en-US', key: 'power-drills' }]);
+    expect(plan.writes[0]).toEqual({ channelId: C1, languageCode: 'en-US', key: 'power-drills' });
+  });
+
+  it('refuses a key outside the grammar 422 VALIDATION_FAILED, at any scope', () => {
+    for (const key of ['power_drills', 'drills.html', 'łódź', '-x', 'x'.repeat(161)]) {
+      const error = refusal(() => planCategoryUrlKeyWrites(empty, [{ channelId: C1, languageCode: null, key }], channels));
+      expect(error.statusCode, key).toBe(422);
+      expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    }
+    expect(refusal(() => planCategoryUrlKeyWrites(empty, [{ channelId: null, languageCode: null, key: 'a b' }], channels)).code).toBe(
+      ERROR_CODES.VALIDATION_FAILED,
+    );
+  });
+
+  it('writes the Global key; it cannot inherit', () => {
+    expect(planCategoryUrlKeyWrites(empty, [{ channelId: null, languageCode: null, key: 'Tools' }], channels).slug).toBe('tools');
+    const error = refusal(() => planCategoryUrlKeyWrites(empty, [{ channelId: null, languageCode: null, key: null }], channels));
+    expect([error.statusCode, error.code]).toEqual([422, ERROR_CODES.VALIDATION_FAILED]);
+  });
+
+  it('refuses an unknown channel and a language the channel does not offer with SCOPE_INVALID', () => {
+    const unknown = refusal(() => planCategoryUrlKeyWrites(empty, [{ channelId: GONE, languageCode: null, key: 'x' }], channels));
+    expect([unknown.statusCode, unknown.code, unknown.details]).toEqual([
+      422,
+      ERROR_CODES.SCOPE_INVALID,
+      { channelId: GONE, reason: 'unknown_channel' },
+    ]);
+    const language = refusal(() => planCategoryUrlKeyWrites(empty, [{ channelId: C2, languageCode: 'pl-PL', key: 'x' }], channels));
+    expect([language.statusCode, language.code, language.details]).toEqual([
+      422,
+      ERROR_CODES.SCOPE_INVALID,
+      { channelId: C2, languageCode: 'pl-PL', reason: 'language_not_offered' },
+    ]);
+  });
+
+  it('accepts every sales channel — there is no membership check (ruling OQ-2)', () => {
+    const plan = planCategoryUrlKeyWrites(
+      empty,
+      [
+        { channelId: C1, languageCode: null, key: 'a' },
+        { channelId: C2, languageCode: null, key: 'b' },
+      ],
+      channels,
+    );
+    expect(plan.rows).toHaveLength(2);
+  });
+
+  it('stores the language in the channel\'s spelling', () => {
+    const plan = planCategoryUrlKeyWrites(empty, [{ channelId: C1, languageCode: 'en-us', key: 'drills' }], channels);
+    expect(plan.rows[0]!.languageCode).toBe('en-US');
+  });
+
+  it('accepts one text at several scopes of the same category', () => {
+    const plan = planCategoryUrlKeyWrites(
+      empty,
+      [
+        { channelId: C1, languageCode: null, key: 'drills' },
+        { channelId: C1, languageCode: 'en-US', key: 'drills' },
+        { channelId: null, languageCode: null, key: 'drills' },
+      ],
+      channels,
+    );
+    expect(plan.slug).toBe('drills');
+    expect(plan.rows.map((row) => row.key)).toEqual(['drills', 'drills']);
+  });
+
+  it('inherit removes the own key, and removes an orphan of a language the channel dropped', () => {
+    const before = {
+      slug: 'wiertarki',
+      rows: [
+        { salesChannelId: C1, languageCode: 'en-US', key: 'drills' },
+        // The channel no longer offers de-DE: the row still reserves its key, and may be removed.
+        { salesChannelId: C1, languageCode: 'de-DE', key: 'bohrer' },
+      ],
+    };
+    const plan = planCategoryUrlKeyWrites(
+      before,
+      [
+        { channelId: C1, languageCode: 'en-US', key: null },
+        { channelId: C1, languageCode: 'de-DE', key: null },
+      ],
+      channels,
+    );
+    expect(plan.rows).toEqual([]);
+    // Inheriting where nothing is set changes nothing.
+    expect(planCategoryUrlKeyWrites(empty, [{ channelId: C1, languageCode: null, key: null }], channels).rows).toEqual([]);
+  });
+
+  it('refuses one scope named twice in a request', () => {
+    const error = refusal(() =>
+      planCategoryUrlKeyWrites(
+        empty,
+        [
+          { channelId: C1, languageCode: 'en-US', key: 'a' },
+          { channelId: C1, languageCode: 'EN-US', key: 'b' },
+        ],
+        channels,
+      ),
+    );
+    expect([error.statusCode, error.code]).toEqual([422, ERROR_CODES.VALIDATION_FAILED]);
+  });
+
+  it('replaces a key at a scope it already has', () => {
+    const plan = planCategoryUrlKeyWrites(
+      { slug: 'x', rows: [{ salesChannelId: C1, languageCode: null, key: 'old' }] },
+      [{ channelId: C1, languageCode: null, key: 'new' }],
+      channels,
+    );
+    expect(plan.rows).toEqual([{ salesChannelId: C1, languageCode: null, key: 'new' }]);
+  });
+});
+
+describe('categoryKeyList — the audit lists, sorted by channel then language', () => {
+  it('sorts the Channel key before its languages, channel ids ascending', () => {
+    expect(
+      categoryKeyList([
+        { salesChannelId: C2, languageCode: null, key: 'c' },
+        { salesChannelId: C1, languageCode: 'pl-PL', key: 'b' },
+        { salesChannelId: C1, languageCode: null, key: 'a' },
+        { salesChannelId: C1, languageCode: 'en-US', key: 'd' },
+      ]),
+    ).toEqual([
+      { channelId: C1, languageCode: null, key: 'a' },
+      { channelId: C1, languageCode: 'en-US', key: 'd' },
+      { channelId: C1, languageCode: 'pl-PL', key: 'b' },
+      { channelId: C2, languageCode: null, key: 'c' },
+    ]);
+  });
+});
+
+describe('the advisory lock key space', () => {
+  it('is the category writer\'s own, apart from the product keys\'', () => {
+    expect(CATEGORY_URL_KEY_LOCK_PREFIX).toBe('catalog.category-url-key:');
+  });
+});
