@@ -1640,7 +1640,7 @@ export function RfqCreatePage(): ReactNode {
           here when the base is open, its default preselected from the draft; a closed base is said. */}
       {draftReady !== null ? (
         <Card className="mb-4">
-          <CardContent className="pt-6">
+          <CardContent>
             {baseChoice !== null ? (
               <BaseQuoteChoice
                 baseNumber={draftReady.baseQuote.businessId}
