@@ -59,8 +59,13 @@ const SIDEBAR_LABEL = QR_EN['detail.sidebar.label']!;
 
 const RFQ_ID = '00000000-0000-4000-8000-0000000000a9';
 
-function FirstProbe({ quoteRequestId }: { quoteRequestId: string }): ReactNode {
-  return <EditorSection title="First probe">{`first for ${quoteRequestId}`}</EditorSection>;
+function FirstProbe({ quoteRequestId, baseQuoteRequestId }: { quoteRequestId: string; baseQuoteRequestId?: string }): ReactNode {
+  return (
+    <EditorSection title="First probe">
+      {`first for ${quoteRequestId}`}
+      {baseQuoteRequestId !== undefined ? ` based on ${baseQuoteRequestId}` : null}
+    </EditorSection>
+  );
 }
 function SecondProbe({ quoteRequestId }: { quoteRequestId: string }): ReactNode {
   return <EditorSection title="Second probe">{`second for ${quoteRequestId}`}</EditorSection>;
@@ -115,13 +120,14 @@ async function renderDetail(options: {
   readonly registry: typeof REGISTRY | [];
   readonly permissions: readonly string[];
   readonly present: readonly string[];
+  readonly rfq?: Record<string, unknown>;
 }): Promise<HTMLElement> {
   cleanup();
   getSpy.mockImplementation((url: string) => {
     if (url === '/api/v1/admin/custom-fields/definitions?entityType=quote_request') {
       return Promise.resolve({ data: [] });
     }
-    if (url.startsWith('/api/v1/admin/quote-requests/')) return Promise.resolve({ data: RFQ });
+    if (url.startsWith('/api/v1/admin/quote-requests/')) return Promise.resolve({ data: options.rfq ?? RFQ });
     return Promise.resolve({ data: [] });
   });
   const { container } = renderWithI18n(
@@ -198,12 +204,23 @@ describe('RfqDetail — the quote_request.detail.sidebar zone', () => {
     expect(markup(shown)).not.toBe(baseline);
   });
 
+  // `specs/213-quote-base-document/` (research R-10) — the base's id reaches the zone only when the
+  // reader may read the base; a base out of reach is never named to a contributor.
+  it.each([
+    ['a readable base: its id', { baseQuote: { id: '00000000-0000-4000-8000-0000000000a0', businessId: 'QR-1', status: 'Pending' } }, ' based on 00000000-0000-4000-8000-0000000000a0'],
+    ['a base out of reach: no id', { baseQuote: null, baseQuoteOutOfReach: true }, ''],
+  ])('hands the zone %s', async (_name, chain, suffix) => {
+    await renderDetail({ registry: REGISTRY, permissions: ['rfqs:handle', 'probe:read'], present: ['quote_requests', 'blog'], rfq: { ...RFQ, ...chain } });
+    const aside = await screen.findByRole('complementary', { name: SIDEBAR_LABEL });
+    expect((await within(aside).findByRole('region', { name: 'First probe' })).textContent).toBe(`First probefirst for ${RFQ_ID}${suffix}`);
+  });
+
   it('leaves the host naming no contributor, and ships the label in English and Polish', () => {
     const source = readFileSync(
       resolve(process.cwd(), '../packages/modules/quote_requests/src/admin/pages/RfqDetail.tsx'),
       'utf8',
     );
-    expect(source).toContain('<AdminZone name="quote_request.detail.sidebar" props={{ quoteRequestId: id }} chrome="section" />');
+    expect(source).toMatch(/<AdminZone\s+name="quote_request\.detail\.sidebar"/);
     expect(source).not.toMatch(/mod-crm|mod-projects|mod-tasks|crm:|opportunit/i);
     expect(QR_EN['detail.sidebar.label']).toBeTruthy();
     expect(QR_PL['detail.sidebar.label']).toBeTruthy();

@@ -18,6 +18,7 @@ import {
   Share2,
   Split,
   XCircle,
+  CopyPlus,
 } from 'lucide-react';
 import type { AdminPrepareCustomerBasketResponse, QuoteRequest } from '@endora-commerce/contracts';
 import {
@@ -50,6 +51,7 @@ import {
   useUnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
 import {
+  ERROR_CODES,
   arrangeLineGroups,
   LINE_QUANTITY_MAX,
   QUOTE_VALIDITY_DAYS_MAX,
@@ -101,7 +103,8 @@ import { quoteTotals } from '../quote-totals.js';
 import { rfqStatusLabels } from '../lib/labels.js';
 import { activeRfqTab } from '../lib/rfq-detail-tabs.js';
 import { QuoteRequestPdfDialog, type QuoteRequestPdfMode } from '../components/QuoteRequestPdfDialog.js';
-import { shareConfirmMessage, shareCustomerName } from '../share-confirm.js';
+import { baseQuoteShareSentence, shareConfirmMessage, shareCustomerName } from '../share-confirm.js';
+import { BaseQuotePanel, type BaseQuoteChainFields } from '../components/BaseQuotePanel.js';
 
 /**
  * Admin Quote Request detail (feature 008 / T043). Restructured to mirror the
@@ -273,12 +276,19 @@ interface AdminRfqDetail {
   currency?: QuoteRequest['currency'];
   /** `specs/199-quote-request-parties/` — payer, branch and contact; absent on older replies. */
   parties?: QuoteRequest['parties'];
+  /** `specs/213-quote-base-document/` (admin-api §5) — the quote's base-document chain. */
+  baseQuote?: BaseQuoteChainFields['baseQuote'];
+  baseQuoteOutOfReach?: boolean;
+  baseQuoteOnShare?: BaseQuoteChainFields['baseQuoteOnShare'];
+  derivedQuotes?: BaseQuoteChainFields['derivedQuotes'];
+  derivedQuotesOutOfReach?: boolean;
   createdAt: string;
   updatedAt: string;
   version: number;
 }
 
-const TERMINAL: RfqStatus[] = ['Approved', 'Completed', 'Canceled', 'Expired'];
+// `specs/213-quote-base-document/` (FR-057) — a Superseded quote is final: no transition is offered.
+const TERMINAL: RfqStatus[] = ['Approved', 'Completed', 'Canceled', 'Expired', 'Superseded'];
 
 /**
  * The statuses on which the operator's validity deadline still decides
@@ -313,6 +323,12 @@ export function RfqDetail(): ReactNode {
   const location = useLocation();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  /** Bumped to move the focus to the page alert once it shows (`specs/213-quote-base-document/`). */
+  const [focusAlert, setFocusAlert] = useState(0);
+  const pageAlertRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (focusAlert > 0) pageAlertRef.current?.focus();
+  }, [focusAlert]);
   /**
    * `specs/192-quote-request-draft-share/` — the last refused share, in the
    * `error` place above the tabs: its sentence and, for unpriced lines, which
@@ -561,14 +577,25 @@ export function RfqDetail(): ReactNode {
     }
   };
   const shareAsked = async (rfq: AdminRfqDetail): Promise<void> => {
+    // `specs/213-quote-base-document/` (FR-053, FR-055) — what the share does to the base, said in
+    // the question; nothing about a base out of reach.
+    const baseSentence = baseQuoteShareSentence(tPdf, (status) => rfqStatusLabels.label(t, status as RfqStatus), {
+      baseQuote: rfq.baseQuote,
+      choice: rfq.baseQuoteOnShare,
+    });
     const ok = await confirm({
       title: tPdf('share.confirm.title', { id: rfq.businessId ?? rfq.id.slice(0, 8) }),
-      message: shareConfirmMessage(tPdf, (key, count, params) => tPlural('quote_requests', key, count, params), {
-        customer: shareCustomerName(tPdf, rfq.customer),
-        days: rfq.shareValidityDays ?? null,
-        now: new Date(),
-        language,
-      }),
+      message: [
+        shareConfirmMessage(tPdf, (key, count, params) => tPlural('quote_requests', key, count, params), {
+          customer: shareCustomerName(tPdf, rfq.customer),
+          days: rfq.shareValidityDays ?? null,
+          now: new Date(),
+          language,
+        }),
+        baseSentence,
+      ]
+        .filter((sentence): sentence is string => sentence !== null)
+        .join(' '),
       confirmLabel: tPdf('share.action'),
     });
     if (!ok) return;
@@ -579,7 +606,8 @@ export function RfqDetail(): ReactNode {
     try {
       await apiClient.post(
         `/api/v1/admin/quote-requests/${rfq.id}/share`,
-        {},
+        // The base's status as the question showed it (FR-055); none for a base out of reach.
+        rfq.baseQuote ? { confirmedBaseQuoteStatus: rfq.baseQuote.status } : {},
         { headers: { 'If-Match': `"${rfq.version}"` } },
       );
       actionStatus.show(tPdf('share.success'));
@@ -593,6 +621,14 @@ export function RfqDetail(): ReactNode {
         setError(tPdf('share.error'));
         return;
       }
+      if (refusal.code === ERROR_CODES.RFQ_BASE_QUOTE_ACCEPTED) {
+        // Nothing was shared: read the quote again and ask again, now with the base accepted.
+        const fresh = await apiClient.get<{ data: AdminRfqDetail }>(`/api/v1/admin/quote-requests/${rfq.id}`);
+        await refresh();
+        setBusy(false);
+        await shareAsked(fresh.data);
+        return;
+      }
       if (shareRefusalNeedsReread(refusal)) {
         // The screen catches up with the server before it says anything.
         if (shareRefusalIsAlreadyShared(refusal)) setHistoryNonce((n) => n + 1);
@@ -604,10 +640,19 @@ export function RfqDetail(): ReactNode {
         actionStatus.show(refusal.message, 'info');
       } else {
         setShareRefusal(refusal);
+        // `specs/213-quote-base-document/` (ui.md §2) — after a conflict the focus goes to the message.
+        if (refusal.code === ERROR_CODES.VERSION_CONFLICT) setFocusAlert((n) => n + 1);
       }
     } finally {
       setBusy(false);
     }
+  };
+
+  /** `specs/213-quote-base-document/` — a refused choice save, said in the page alert with the focus. */
+  const choiceRefused = async (message: string, reread: boolean): Promise<void> => {
+    if (reread) await refresh();
+    setError(message);
+    setFocusAlert((n) => n + 1);
   };
 
   const copyId = useCallback(async (): Promise<void> => {
@@ -772,6 +817,18 @@ export function RfqDetail(): ReactNode {
   const draftBlockedTitle = draftOpen ? t('rfq.detail.modify.unsaved.blocked') : undefined;
   const headerActions = (
     <DetailHeaderActions primary={primaryAction} moreDisabled={busy} status={actionStatus.props}>
+      {/* `specs/213-quote-base-document/` (FR-001; ui.md §1) — first in More, in every status, so More
+          is never empty and never starts with a separator. An open Modify draft does not hold it back:
+          leaving asks Save / Discard / Stay. */}
+      <RowActionMenuItem
+        onSelect={(): void => {
+          void navigate(`/quote-requests/new?baseQuoteId=${rfq.id}`);
+        }}
+      >
+        <CopyPlus aria-hidden="true" />
+        {tPdf('base.action')}
+      </RowActionMenuItem>
+      {pdfPresent ? <RowActionMenuSeparator /> : null}
       {pdfPresent ? (
         <RowActionMenuItem onSelect={(): void => setPdfMode('download')} disabled={draftOpen} title={draftBlockedTitle}>
           <FileDown aria-hidden="true" />
@@ -784,7 +841,7 @@ export function RfqDetail(): ReactNode {
           {tPdf('pdf.send')}
         </RowActionMenuItem>
       ) : null}
-      {!isTerminal && pdfPresent ? <RowActionMenuSeparator /> : null}
+      {!isTerminal ? <RowActionMenuSeparator /> : null}
       {!isTerminal ? (
         <RowActionMenuItem
           destructive
@@ -898,7 +955,7 @@ export function RfqDetail(): ReactNode {
       ) : null}
 
       {pageNotice === 'error' ? (
-        <Alert variant="destructive" className="mb-4">
+        <Alert ref={pageAlertRef} tabIndex={-1} variant="destructive" className="mb-4">
           <AlertDescription>
             {shareRefusal !== null && error === null ? (
               <ShareRefusalText
@@ -987,7 +1044,12 @@ export function RfqDetail(): ReactNode {
             <aside aria-label={tPdf('detail.sidebar.label')} className="mb-4 min-w-0 lg:col-start-2 lg:row-start-1">
               <Card>
                 <CardContent className="space-y-(--section-gap)">
-                  <AdminZone name="quote_request.detail.sidebar" props={{ quoteRequestId: id }} chrome="section" />
+                  <AdminZone
+                  name="quote_request.detail.sidebar"
+                  // `specs/213-quote-base-document/` (R-10) — the base's id, only when the reader may read it.
+                  props={{ quoteRequestId: id, ...(rfq.baseQuote ? { baseQuoteRequestId: rfq.baseQuote.id } : {}) }}
+                  chrome="section"
+                />
                 </CardContent>
               </Card>
             </aside>
@@ -1103,6 +1165,20 @@ export function RfqDetail(): ReactNode {
                     </Section>
                   </div>
                 )}
+
+                {/* `specs/213-quote-base-document/` (FR-011, FR-012) — the quote's base and derived
+                    quotes, under the parties; absent when there is nothing to show. */}
+                <BaseQuotePanel
+                  quote={rfq}
+                  statusBadge={(status): ReactNode => (
+                    <Badge variant={STATUS_VARIANT[status as RfqStatus] ?? 'secondary'} className="text-xs font-medium">
+                      {rfqStatusLabels.label(t, status as RfqStatus)}
+                    </Badge>
+                  )}
+                  onSaved={refresh}
+                  onRefused={choiceRefused}
+                  disabled={busy}
+                />
 
                 {/* Issue #2628 — a quote a sales rep created carries a note written to the
                     customer, not one from them: the title follows who created the request. */}

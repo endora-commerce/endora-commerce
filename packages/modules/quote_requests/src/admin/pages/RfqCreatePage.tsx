@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { EyeOff, Trash2 } from 'lucide-react';
 import {
   ApiError,
@@ -54,6 +54,7 @@ import { createValidity } from '../validity.js';
 import { SHARE_FAILED_CODE, shareRefusalOf, type ShareRefusal } from '../share-refusal.js';
 import { baseQuoteShareSentence, shareConfirmMessage, shareCustomerName } from '../share-confirm.js';
 import { BaseQuoteChoice } from '../components/BaseQuoteChoice.js';
+import { LINK_MARK, LinkedSentence } from '../components/linked-sentence.js';
 import { rfqStatusLabels } from '../lib/labels.js';
 import type { RfqDetailArrival } from './rfq-page-notice.js';
 import { contactChoosable } from '../parties.js';
@@ -1148,19 +1149,8 @@ export function RfqCreatePage(): ReactNode {
         <div className="mb-4 space-y-3">
           <Alert live="polite">
             <AlertDescription>
-              {/* The number is a real link to the base quote (ui.md §3); the rest of the sentence around it. */}
-              {tGroups('base.create.banner', { id: '\u0000' })
-                .split('\u0000')
-                .flatMap((part, index) =>
-                  index === 0
-                    ? [part]
-                    : [
-                        <Link key="base" to={`/quote-requests/${draftReady.baseQuote.id}`} className="font-medium underline underline-offset-2">
-                          {draftReady.baseQuote.businessId}
-                        </Link>,
-                        part,
-                      ],
-                )}
+              {/* The number is a real link to the base quote (ui.md §3). */}
+              <LinkedSentence sentence={tGroups('base.create.banner', { id: LINK_MARK })} quote={draftReady.baseQuote} />
             </AlertDescription>
           </Alert>
           {draftReady.leftOutLines.length > 0 ? (

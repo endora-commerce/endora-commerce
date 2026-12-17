@@ -185,39 +185,42 @@ describe('RfqDetail — the primary of each status (SALES-12)', () => {
     },
   );
 
+  // `specs/213-quote-base-document/` (ui.md §1) — More: *New quote based on this one*, separator, the
+  // PDFs, separator, Cancel (only when not terminal).
   it.each(['Pending', 'Created from admin'])(
-    '%s: the PDFs, then Cancel last and set apart, in "More"',
+    '%s: the new-quote action, the PDFs, then Cancel last and set apart, in "More"',
     async (status) => {
       const user = userEvent.setup();
       renderDetail(status);
       await header();
       const menu = await menuEntries(user);
-      expect(names(menu)).toEqual([quote('pdf.export'), quote('pdf.send'), core('rfq.detail.cancelRfq')]);
+      expect(names(menu)).toEqual([quote('base.action'), quote('pdf.export'), quote('pdf.send'), core('rfq.detail.cancelRfq')]);
       const separators = within(menu).getAllByRole('separator');
-      expect(separators).toHaveLength(1);
+      expect(separators).toHaveLength(2);
       const cancel = within(menu).getByRole('menuitem', { name: core('rfq.detail.cancelRfq') });
-      // The separator sits right before Cancel.
-      expect(cancel.previousElementSibling).toBe(separators[0]);
+      // The second separator sits right before Cancel.
+      expect(cancel.previousElementSibling).toBe(separators[1]);
       expect(cancel.className).toContain('text-destructive');
     },
   );
 
   // Approved is closed to Cancel on this screen, as it was before #1497.
-  it.each(['Approved', 'Completed', 'Canceled', 'Expired'])('%s: only the PDFs, no Cancel', async (status) => {
+  it.each(['Approved', 'Completed', 'Canceled', 'Expired'])('%s: the new-quote action and the PDFs, no Cancel', async (status) => {
     const user = userEvent.setup();
     renderDetail(status);
     await header();
     const menu = await menuEntries(user);
-    expect(names(menu)).toEqual([quote('pdf.export'), quote('pdf.send')]);
-    expect(within(menu).queryByRole('separator')).toBeNull();
+    expect(names(menu)).toEqual([quote('base.action'), quote('pdf.export'), quote('pdf.send')]);
+    expect(within(menu).getAllByRole('separator')).toHaveLength(1);
   });
 
-  it('a closed request with the PDFs off has no header actions at all', async () => {
+  it('a closed request with the PDFs off still offers the new-quote action, alone in More', async () => {
+    const user = userEvent.setup();
     renderDetail('Completed', ['quote_requests']);
-    const group = await header();
-    expect(within(group).queryAllByRole('button')).toEqual([]);
-    // Only the region an action's result is said in (#1499), empty.
-    expect(within(group).getByRole('status').textContent).toBe('');
+    await header();
+    const menu = await menuEntries(user);
+    expect(names(menu)).toEqual([quote('base.action')]);
+    expect(within(menu).queryByRole('separator')).toBeNull();
   });
 
   it('Cancel opens its dialog from the menu and returns focus to "More"', async () => {

@@ -13,6 +13,7 @@ import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, type BadgeProps } from '@endora-commerce/admin-kit/ui';
 import { resolveCustomFieldLabel } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { LINK_MARK, LinkedSentence } from '../components/linked-sentence.js';
 import { adminNumberLocale, rfqNumberFormat } from '../number-format.js';
 import { validityDeadlineDays } from '../validity.js';
 import { historyPartyLabels } from '../lib/labels.js';
@@ -335,7 +336,13 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
       {entry.note !== null ? (
         <p className="mt-1 whitespace-pre-wrap break-words">{t('note', { text: entry.note })}</p>
       ) : null}
-      {entry.relatedQuoteRequestId !== null ? (
+      {entry.relatedQuote !== undefined ? (
+        // `specs/213-quote-base-document/` (FR-013, FR-058) — the other quote by its number, as a
+        // link; `null` (out of the reader's reach) says the sentence without number or link.
+        <p className="mt-1 text-muted-foreground">
+          <RelatedQuoteLine kind={entry.kind} related={entry.relatedQuote} t={t} />
+        </p>
+      ) : entry.relatedQuoteRequestId !== null ? (
         <p className="mt-1 text-muted-foreground">
           {t('relatedRequest', { id: entry.relatedQuoteRequestId.slice(0, 8) })}
         </p>
@@ -451,4 +458,23 @@ export function RfqHistory({ quoteRequestId }: { quoteRequestId: string }): Reac
       ) : null}
     </div>
   );
+}
+
+/** The sentence about the other quote of the chain an entry names (`relatedQuote`). */
+function RelatedQuoteLine(props: {
+  kind: QuoteRequestHistoryEntry['kind'];
+  related: { id: string; businessId: string } | null;
+  t: (key: string, params?: Record<string, string | number>) => string;
+}): ReactNode {
+  const { kind, related, t } = props;
+  if (related === null) return kind === 'superseded' ? t('supersededNoLink') : t('relatedOutOfReach');
+  const key =
+    kind === 'derived_quote_created'
+      ? 'derivedQuoteCreated'
+      : kind === 'superseded'
+        ? 'superseded'
+        : kind === 'resubmitted'
+          ? 'relatedRequest'
+          : 'createdBasedOn';
+  return <LinkedSentence sentence={t(key, { id: LINK_MARK })} quote={related} />;
 }

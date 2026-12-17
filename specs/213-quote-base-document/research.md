@@ -660,3 +660,22 @@ T050's (block C).
   `storefront/test/components/status-notices.css.test.tsx` reproduces it; it is not committed red.
 - A refused action redirected with `?error=RFQ_SUPERSEDED` onto a now Superseded quote shows the existing alert and the
   new note with the same sentence; both kept (the alert says the action failed, the note states the quote).
+
+### Phase 10 (T041–T044)
+
+- **One more key beyond ui.md §6**: `base.panel.title` (*Related quotes* / *Powiązane oferty*), the heading that
+  names the panel as a region.
+- **`base.create.projectNotLinked` moved** to the `projects` bundle as `panel.baseNotLinked` (same EN/PL text): the
+  sentence is drawn by `projects`' panel, which reads its own bundle; reading `quote_requests`' bundle from there would
+  tie one module's UI to another's catalogue.
+- **The share confirmation's sentence and its tests** live in `RfqDetail.base-quote.test.tsx` (one table: closes,
+  stays open, already closed) rather than being repeated in `RfqDetail.share.test.tsx`, which runs unchanged.
+- **History**: `relatedQuote` present renders its sentence with the number as a link (`LinkedSentence`), `null` the
+  sentence without number; a reply without the key keeps the old `relatedRequest` id prefix. Entry titles of
+  `derived_quote_created` and `superseded` were block A's.
+- **Sidebar zone**: `baseQuoteRequestId` is passed only from `baseQuote` (readable); a base out of reach is never named
+  to a contributor (`RfqDetail.sidebar-zone.test.tsx`). The exact-string assertion on the zone's JSX there became a
+  pattern, since the props grew.
+- **Header menu**: the existing order tests in `RfqDetail.header-actions.test.tsx` were updated to ui.md §1's order
+  (new-quote action, separator, PDFs, separator, Cancel); "a closed request with the PDFs off has no header actions"
+  no longer holds by design — More always holds the new-quote action.

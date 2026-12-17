@@ -1,0 +1,145 @@
+import { useId, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { ERROR_CODES, OPEN_QUOTE_REQUEST_STATUSES, type BaseQuoteOnShare, type RelatedQuote } from '@endora-commerce/contracts';
+import { BaseQuoteChoice } from './BaseQuoteChoice.js';
+import { rfqStatusLabels } from '../lib/labels.js';
+
+/** The chain fields of the admin quote reply (contracts/admin-api.md §5). */
+export interface BaseQuoteChainFields {
+  readonly id: string;
+  readonly version: number;
+  readonly status: string;
+  readonly sharedWithCustomer?: boolean | undefined;
+  readonly baseQuote?: RelatedQuote | null | undefined;
+  readonly baseQuoteOutOfReach?: boolean | undefined;
+  readonly baseQuoteOnShare?: BaseQuoteOnShare | null | undefined;
+  readonly derivedQuotes?: readonly RelatedQuote[] | undefined;
+  readonly derivedQuotesOutOfReach?: boolean | undefined;
+}
+
+/** The refusals after which the stored quote has moved on: the screen reads it again first. */
+const REREAD_ON = new Set<string>([
+  ERROR_CODES.VERSION_CONFLICT,
+  ERROR_CODES.RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE,
+  ERROR_CODES.RFQ_ALREADY_SHARED,
+  ERROR_CODES.RFQ_NOT_QUOTED,
+]);
+
+/** Whether the quote has anything in its chain to show. */
+export function hasBaseQuoteChain(quote: BaseQuoteChainFields): boolean {
+  return (
+    (quote.baseQuote ?? null) !== null ||
+    quote.baseQuoteOutOfReach === true ||
+    (quote.derivedQuotes?.length ?? 0) > 0 ||
+    quote.derivedQuotesOutOfReach === true
+  );
+}
+
+/**
+ * `specs/213-quote-base-document/` (FR-011, FR-012, FR-014, FR-053; contracts/ui.md §1, §2) — the
+ * quote's place in its base-document chain, in Overview under the parties: the quote it is based on
+ * and the quotes based on it, each its number as a real link and its status as text. A related
+ * quote the reader may not open is one sentence, never a number or a count. On an unshared draft the
+ * choice of what its share does to the base saves on change (`If-Match`); after the share it is text.
+ *
+ * Refusals are the screen's to say (`onRefused`, in the page alert, with the focus moved there);
+ * one after which the stored quote has moved on is said once the screen has read it again.
+ */
+export function BaseQuotePanel(props: {
+  readonly quote: BaseQuoteChainFields;
+  readonly statusBadge: (status: string) => ReactNode;
+  readonly onSaved: () => Promise<void>;
+  readonly onRefused: (message: string, reread: boolean) => Promise<void>;
+  readonly disabled?: boolean;
+}): ReactNode {
+  const t = useTranslation('quote_requests');
+  const core = useTranslation('core');
+  const headingId = useId();
+  const { quote } = props;
+  const [saving, setSaving] = useState<BaseQuoteOnShare | null>(null);
+  const [saved, setSaved] = useState(false);
+  if (!hasBaseQuoteChain(quote)) return null;
+
+  const base = quote.baseQuote ?? null;
+  const derived = quote.derivedQuotes ?? [];
+  const choice = quote.baseQuoteOnShare ?? null;
+  const editable = base !== null && choice !== null && quote.sharedWithCustomer === false && quote.status === 'Created from admin';
+
+  const save = async (next: BaseQuoteOnShare): Promise<void> => {
+    if (saving !== null || next === choice) return;
+    setSaving(next);
+    setSaved(false);
+    try {
+      await apiClient.put(`/api/v1/admin/quote-requests/${quote.id}/base-quote-choice`, { onShare: next }, {
+        headers: { 'If-Match': `"${quote.version}"` },
+      });
+      await props.onSaved();
+      setSaved(true);
+    } catch (error) {
+      const envelope = error instanceof ApiError ? error.envelope.error : null;
+      await props.onRefused(envelope?.message ?? core('rfq.detail.error.load'), envelope !== null && REREAD_ON.has(envelope.code));
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const relatedLink = (related: RelatedQuote): ReactNode => (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <Link
+        to={`/quote-requests/${related.id}`}
+        className="inline-flex min-h-11 items-center font-medium underline underline-offset-2 sm:min-h-0"
+      >
+        {related.businessId}
+      </Link>
+      {props.statusBadge(related.status)}
+    </span>
+  );
+
+  return (
+    <section aria-labelledby={headingId} className="space-y-3 text-sm">
+      <h3 id={headingId} className="text-sm font-semibold">
+        {t('base.panel.title')}
+      </h3>
+      {base !== null || quote.baseQuoteOutOfReach === true ? (
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="text-muted-foreground">{t('base.panel.basedOn')}</span>
+          {base !== null ? relatedLink(base) : <span>{t('base.panel.outOfReach')}</span>}
+        </div>
+      ) : null}
+      {derived.length > 0 || quote.derivedQuotesOutOfReach === true ? (
+        <div className="space-y-1">
+          <p className="text-muted-foreground">{t('base.panel.derived')}</p>
+          {derived.length > 0 ? (
+            <ul className="space-y-1">
+              {derived.map((related) => (
+                <li key={related.id}>{relatedLink(related)}</li>
+              ))}
+            </ul>
+          ) : null}
+          {quote.derivedQuotesOutOfReach === true ? <p>{t('base.panel.outOfReach')}</p> : null}
+        </div>
+      ) : null}
+      {editable ? (
+        <BaseQuoteChoice
+          baseNumber={base.businessId}
+          value={saving ?? choice}
+          onChange={(next): void => void save(next)}
+          busy={saving !== null}
+          disabled={props.disabled ?? false}
+        />
+      ) : base !== null && choice !== null ? (
+        <p>{t(choice === 'close' ? 'base.choice.close' : 'base.choice.keep', { id: base.businessId })}</p>
+      ) : base !== null && quote.baseQuoteOutOfReach !== true && choice === null && !(OPEN_QUOTE_REQUEST_STATUSES as readonly string[]).includes(base.status) ? (
+        <p>{t('base.choice.closed', { id: base.businessId, status: rfqStatusLabels.label(core, base.status as never) })}</p>
+      ) : null}
+      {/* Mounted before it has text, so the result is announced (WCAG 4.1.3). */}
+      {editable ? (
+        <p role="status" className="text-xs text-muted-foreground empty:hidden">
+          {saved ? t('base.choice.saved') : null}
+        </p>
+      ) : null}
+    </section>
+  );
+}

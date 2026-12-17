@@ -349,7 +349,7 @@ The tasks say what to build and prove, not how it reads.
 
 ## Phase 10 — The quote screen and the list
 
-- [ ] T041 [A] Failing tests `AT/quote_requests/RfqDetail.base-quote.test.tsx`: the action is the **first item of
+- [x] T041 [A] Failing tests `AT/quote_requests/RfqDetail.base-quote.test.tsx`: the action is the **first item of
   More** in every status, an unshared draft and *Superseded* included, with `document_templates` present and absent;
   base and derived links with numbers and statuses; the out-of-reach sentence without a number, a count or a choice,
   and the share confirmation then naming no outcome; the choice editable on a draft only. The share confirmation
@@ -358,15 +358,15 @@ The tasks say what to build and prove, not how it reads.
   the share, it reads again, shows the stored choice and moves focus to the message. *Superseded* offers no
   transition. An axe check of the panel, the choice and the open menu; menu, choice and confirmation work by
   keyboard, and focus returns to the trigger. (FR-001, FR-011, FR-012, FR-014, FR-053 – FR-055)
-- [ ] T042 [A] Implement `BaseQuotePanel.tsx` and the menu action in `RfqDetail.tsx`, by ui.md §1: first in More, in
+- [x] T042 [A] Implement `BaseQuotePanel.tsx` and the menu action in `RfqDetail.tsx`, by ui.md §1: first in More, in
   every status, outside the `pdfPresent` and `isTerminal` conditions, with separators that never lead or double.
   *Superseded* joins `TERMINAL`, `STATUS_VARIANT` and the label map, and not `VALIDITY_MATTERS_ON`. (FR-001, FR-011,
   FR-012, FR-014, FR-050)
-- [ ] T043 [A] Share confirmation in `share-confirm.ts`, used by *Share* and by *Create and share*: one function
+- [x] T043 [A] Share confirmation in `share-confirm.ts`, used by *Share* and by *Create and share*: one function
   gives the sentence for closes, stays open, already closed, or none when A is out of reach. Choice editor with its
   conflict handling, and history entries with full numbers as links in `RfqHistory.tsx`. Text from ui.md §6. Extend
   `RfqDetail.history.test.tsx` and `RfqDetail.share.test.tsx`. (FR-013, FR-045, FR-053, FR-058)
-- [ ] T044 [A] `RfqList.tsx`: the status in the badge, the filter and saved views.
+- [x] T044 [A] `RfqList.tsx`: the status in the badge, the filter and saved views.
   `QuoteRequestProjectPanel.tsx`: with the new zone prop, B's missing Project is said when the reader may see
   A's, and nothing is said otherwise. Tests in `rfq-status-labels.test.tsx` and
   `AT/projects/QuoteRequestProjectPanel.base-quote.test.tsx`. (FR-004, FR-050)

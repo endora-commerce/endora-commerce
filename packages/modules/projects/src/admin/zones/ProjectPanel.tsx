@@ -28,14 +28,25 @@ import { calendarDateLabel } from '../lib/labels.js';
 export interface ProjectPanelProps {
   kind: ProjectPanelRecordKind;
   recordId: string;
+  /**
+   * `specs/213-quote-base-document/` (research R-10) — a quote's base quote, of the same kind. When
+   * the record is in no Project and the base is in one the reader may see, the panel names that
+   * Project and says the link was not copied; otherwise it stays silent, as for no Project.
+   */
+  baseRecordId?: string;
 }
 
-type State = { phase: 'loading' } | { phase: 'none' } | { phase: 'failed' } | { phase: 'ready'; project: ProjectSummary };
+type State =
+  | { phase: 'loading' }
+  | { phase: 'none' }
+  | { phase: 'failed' }
+  | { phase: 'ready'; project: ProjectSummary }
+  | { phase: 'baseOnly'; project: ProjectSummary };
 
 /** The answers that mean "no Project to show", not "something went wrong". */
 const NO_PROJECT = new Set([403, 404, 503]);
 
-export function ProjectPanel({ kind, recordId }: ProjectPanelProps): ReactNode {
+export function ProjectPanel({ kind, recordId, baseRecordId }: ProjectPanelProps): ReactNode {
   const t = useTranslation('projects');
   const { language } = useAppLanguage();
   const [state, setState] = useState<State>({ phase: 'loading' });
@@ -48,16 +59,44 @@ export function ProjectPanel({ kind, recordId }: ProjectPanelProps): ReactNode {
       .then((project) => {
         if (alive) setState({ phase: 'ready', project });
       })
-      .catch((failure: unknown) => {
+      .catch(async (failure: unknown) => {
         if (!alive) return;
-        setState(failure instanceof ApiError && NO_PROJECT.has(failure.status) ? { phase: 'none' } : { phase: 'failed' });
+        if (!(failure instanceof ApiError && NO_PROJECT.has(failure.status))) {
+          setState({ phase: 'failed' });
+          return;
+        }
+        if (baseRecordId === undefined) {
+          setState({ phase: 'none' });
+          return;
+        }
+        // The base's Project, read as the reader: an answer of "none" for them stays silent.
+        try {
+          const project = await projectsApi.projectOfRecord(kind, baseRecordId);
+          if (alive) setState({ phase: 'baseOnly', project });
+        } catch {
+          if (alive) setState({ phase: 'none' });
+        }
       });
     return (): void => {
       alive = false;
     };
-  }, [kind, recordId]);
+  }, [kind, recordId, baseRecordId]);
 
   if (state.phase === 'loading' || state.phase === 'none') return null;
+
+  if (state.phase === 'baseOnly') {
+    return (
+      <EditorSection title={t('panel.title')} className="mt-4" contentClassName="space-y-2 text-sm">
+        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <Link to={`/projects/${state.project.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+            {state.project.number}
+          </Link>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{state.project.title}</span>
+        </p>
+        <p className="text-muted-foreground">{t('panel.baseNotLinked')}</p>
+      </EditorSection>
+    );
+  }
 
   return (
     <EditorSection
