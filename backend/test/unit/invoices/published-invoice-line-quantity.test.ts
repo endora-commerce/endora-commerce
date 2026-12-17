@@ -7,9 +7,10 @@ import { contractSource } from '../../helpers/published-port-source.js';
  * published contract. Since #1364 an invoice and a proforma carry a complaint
  * refunded before them as a price reduction: a line stored with quantity 0 and
  * a negative value at the goods' rate, as corrections have since #885. The
- * line's kind and order item are not published, so the rule is stated in
- * published terms only — quantity 0 and a non-zero `netValue` — on any
- * document, and the value is read from `netValue` / `grossValue`.
+ * rule is stated in terms every published line carries — quantity 0 and a
+ * non-zero `netValue` — on any document, and the value is read from
+ * `netValue` / `grossValue`. Since #2663 the line also publishes its
+ * `orderItemId` and `lineKind`, which name the goods line a reduction reduces.
  *
  * A JSDoc ships in the published `.d.ts` and nowhere else a consumer looks, so
  * the sentence is read straight out of `packages/contracts/src`.
@@ -78,6 +79,25 @@ describe('the published invoice line quantity rule (#1364)', () => {
 
   it('no longer limits the rule to a correction', () => {
     expect(doc).not.toMatch(/^On a correction, a goods line/);
+  });
+});
+
+describe('the published line identity (#2663)', () => {
+  const orderItemDoc = propertyDocBlock('invoices.ts', 'invoiceLineSchema', 'orderItemId');
+  const lineKindDoc = propertyDocBlock('invoices.ts', 'invoiceLineSchema', 'lineKind');
+
+  it('says a price reduction names, through orderItemId, the goods line it reduces', () => {
+    expect(orderItemDoc).toMatch(/`price_reduction` line names, through `orderItemId`, the goods line it reduces/);
+    expect(orderItemDoc).toContain('#2663');
+  });
+
+  it('says when orderItemId is null', () => {
+    expect(orderItemDoc).toMatch(/`null`/);
+  });
+
+  it('says what a null or absent lineKind means', () => {
+    expect(lineKindDoc).toMatch(/`null`/);
+    expect(lineKindDoc).toMatch(/issued before/);
   });
 });
 
