@@ -87,13 +87,13 @@ describe('planCategoryUrlKeyWrites — normalisation, scopes and inherit', () =>
     expect([unknown.statusCode, unknown.code, unknown.details]).toEqual([
       422,
       ERROR_CODES.SCOPE_INVALID,
-      { channelId: GONE, reason: 'unknown_channel' },
+      { code: 'category', channelId: GONE, reason: 'unknown_channel' },
     ]);
     const language = refusal(() => planCategoryUrlKeyWrites(empty, [{ channelId: C2, languageCode: 'pl-PL', key: 'x' }], channels));
     expect([language.statusCode, language.code, language.details]).toEqual([
       422,
       ERROR_CODES.SCOPE_INVALID,
-      { channelId: C2, languageCode: 'pl-PL', reason: 'language_not_offered' },
+      { code: 'category', channelId: C2, languageCode: 'pl-PL', reason: 'language_not_offered' },
     ]);
   });
 

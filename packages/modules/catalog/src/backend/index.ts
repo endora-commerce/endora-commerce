@@ -135,7 +135,7 @@ import {
   startTableMaintenanceWorker,
   type TableMaintenanceProducer,
 } from './services/table-maintenance-queue.js';
-import { CategoryAdminService } from './services/category-admin.service.js';
+import { CategoryAdminService, type CategoryEventBus } from './services/category-admin.service.js';
 import { CatalogCategoryCommandService } from './services/catalog-category-command-port.js';
 import { AttributeSetService } from './services/attribute-set.service.js';
 import { GalleryService } from './services/gallery.service.js';
@@ -1295,14 +1295,17 @@ export function registerModule(ctx: ModuleContext): void {
     'categoryAdminService',
     ctx
       .asFunction(
-        ({ emFactory, commandBus }: CatalogCradle) =>
+        ({ emFactory, commandBus, eventBus }: CatalogCradle) =>
           new CategoryAdminService(
             emFactory,
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
             commandBus,
             lazyPort<CatalogCradle['customFieldValueService']>(ctx, 'customFieldValueService'),
-            // No event bus: the Command Bus dispatches the category's event.
-            undefined,
+            // The Command Bus dispatches each Command's own event; the bus is here for a
+            // Command's second one (feature 214: `category.url_keys.updated.v1` beside
+            // `category.updated.v1` or `category.created.v1`), emitted inside the Command's
+            // scope so it too dispatches on commit and is dropped on rollback.
+            eventBus as unknown as CategoryEventBus,
             // Feature 166 (FR-006) — a main image the caller may not see is not linked.
             lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
           ),

@@ -6,6 +6,7 @@ import {
   categoryPath,
   categoryUrlKeySchema,
   normaliseCategoryUrlKey,
+  isUuidShape,
   pickOperatorText,
   sameLanguage,
   toScopeChannel,
@@ -176,7 +177,7 @@ export function planCategoryUrlKeyWrites(
     const channelId = write.channelId;
     const channel = channels.get(channelId);
     if (!channel) {
-      throw new HttpError(422, ERROR_CODES.SCOPE_INVALID, 'There is no such sales channel.', { channelId, reason: 'unknown_channel' });
+      throw new HttpError(422, ERROR_CODES.SCOPE_INVALID, 'There is no such sales channel.', { code: 'category', channelId, reason: 'unknown_channel' });
     }
     const key = write.key === null ? null : normalisedKey(write.key);
     const offered = write.languageCode === null ? null : channel.languages.find((code) => sameLanguage(code, write.languageCode));
@@ -191,6 +192,7 @@ export function planCategoryUrlKeyWrites(
     }
     if (write.languageCode !== null && offered === undefined) {
       throw new HttpError(422, ERROR_CODES.SCOPE_INVALID, 'The sales channel does not offer this language.', {
+        code: 'category',
         channelId,
         languageCode: write.languageCode,
         reason: 'language_not_offered',
@@ -213,6 +215,13 @@ function keyViolation(err: unknown): 'slug' | 'row' | null {
 
 const keyRowsOf = (rows: readonly CategoryUrlKey[]): KeyRowLike[] =>
   rows.map((row) => ({ salesChannelId: row.salesChannelId, languageCode: row.languageCode ?? null, key: row.key }));
+
+/** The live category a key write or read targets: `404 NOT_FOUND` (the category routes' code) otherwise. */
+async function liveCategory(em: EntityManager, categoryId: string): Promise<Category> {
+  const category = isUuidShape(categoryId) ? await em.findOne(Category, { id: categoryId }, { refresh: true }) : null;
+  if (!category || category.deletedAt) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Category not found.');
+  return category;
+}
 
 interface Conflict {
   /** The write's position; `-1` for a new category's Global key. */
@@ -239,8 +248,7 @@ export class CategoryUrlKeyService {
     options: CategoryUrlKeyCheckOptions,
   ): Promise<CategoryUrlKeyEffects> {
     // command-coverage-ignore: runs only on the caller's Command `em` (create, update, url_keys.set).
-    const category = await em.findOne(Category, { id: categoryId }, { refresh: true });
-    if (!category || category.deletedAt) throw new HttpError(404, ERROR_CODES.CATEGORY_NOT_FOUND, 'Category not found.');
+    const category = await liveCategory(em, categoryId);
     const ownRows = await em.find(CategoryUrlKey, { categoryId }, { refresh: true });
     const channels = await this.#channels(em);
     const before = { slug: category.slug, rows: keyRowsOf(ownRows) };
@@ -289,7 +297,7 @@ export class CategoryUrlKeyService {
       em.persist(em.create(CategoryUrlKey, { id: randomUUID(), categoryId, salesChannelId: next.salesChannelId, languageCode: next.languageCode, key: next.key }));
     }
     if (final.slug !== category.slug) category.slug = final.slug;
-    await this.#flush(em);
+    await this.#flush(em, final.slug);
 
     const beforeState = { slug: before.slug, urlKeys: categoryKeyList(before.rows) };
     const afterState = { slug: final.slug, urlKeys: categoryKeyList(final.rows) };
@@ -323,7 +331,7 @@ export class CategoryUrlKeyService {
     // Integration mode: the Global key is free; the scoped keys go through the ordinary write.
     const category = em.create(Category, { ...init, slug: plan.slug } as Category);
     em.persist(category);
-    await this.#flush(em);
+    await this.#flush(em, plan.slug);
     if (writes.length === 0) {
       return { category, effects: { after: { slug: plan.slug, urlKeys: [] }, outcomes: [] } };
     }
@@ -345,8 +353,7 @@ export class CategoryUrlKeyService {
 
   /** `GET /api/v1/admin/catalog/categories/:id/url-keys` — the admin read (admin-api §1). */
   async read(em: EntityManager, categoryId: string): Promise<CategoryUrlKeysResponse['data']> {
-    const category = await em.findOne(Category, { id: categoryId }, { refresh: true });
-    if (!category || category.deletedAt) throw new HttpError(404, ERROR_CODES.CATEGORY_NOT_FOUND, 'Category not found.');
+    const category = await liveCategory(em, categoryId);
     const rows = keyRowsOf(await em.find(CategoryUrlKey, { categoryId }, { refresh: true }));
     const channels = [...(await this.#channels(em)).values()];
     const byId = new Map(channels.map((channel) => [channel.id, channel]));
@@ -422,7 +429,7 @@ export class CategoryUrlKeyService {
         {
           id: channel.id,
           code: channel.code,
-          languages: toScopeChannel(channel).languages,
+          languages: [...toScopeChannel(channel).languages],
           defaultLanguage: channel.defaultLanguage,
           prefixDefaultLanguage: channel.prefixDefaultLanguage,
         },
@@ -487,12 +494,13 @@ export class CategoryUrlKeyService {
     throw new HttpError(409, ERROR_CODES.CATEGORY_URL_KEY_TAKEN, 'This URL key is used by another category on this sales channel.', body);
   }
 
-  async #flush(em: EntityManager): Promise<void> {
+  /** Flushes; a residual constraint violation (a race the locks did not see) is a taken key, holder unknown. */
+  async #flush(em: EntityManager, slug: string): Promise<void> {
     try {
       await em.flush();
     } catch (err) {
       const kind = keyViolation(err);
-      if (kind === 'slug') throw new HttpError(409, ERROR_CODES.CATEGORY_SLUG_TAKEN, 'This URL key is used by another category.', { slug: '', conflicts: [] });
+      if (kind === 'slug') throw new HttpError(409, ERROR_CODES.CATEGORY_SLUG_TAKEN, 'This URL key is used by another category.', { slug, conflicts: [] });
       if (kind === 'row') throw new HttpError(409, ERROR_CODES.CATEGORY_URL_KEY_TAKEN, 'This URL key is used by another category on this sales channel.', { conflicts: [] });
       throw err;
     }

@@ -6,10 +6,14 @@ import {
   type CategoryCreatedEvent,
   type CategoryDeletedEvent,
   type CategoryInventoryThresholdPatch,
+  type CategoryUrlKeysResponse,
+  type CategoryUrlKeysUpdatedEvent,
+  type CategoryUrlKeyWrite,
   type CreateCategoryRequest,
   type CustomFieldMerge,
   type CustomFieldValuePort,
   type UpdateCategoryInput,
+  type UpdateCategoryRequest,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -23,9 +27,14 @@ import {
   makeDeleteCategoryCommand,
   makeSetCategoryContentCommand,
   makeSetCategoryInventoryThresholdsCommand,
+  makeSetCategoryUrlKeysCommand,
   makeUpdateCategoryCommand,
   type CategoryCustomFieldPatchMerge,
+  type CategoryEventEmitter,
+  type CategoryKeyWriteOptions,
+  type SetCategoryUrlKeysResult,
 } from '../commands/category.commands.js';
+import { CategoryUrlKeyService } from './category-url-key.service.js';
 import type { LinkableAssetReader } from './linkable-asset.js';
 
 /**
@@ -60,6 +69,13 @@ export interface CategoryEvents extends Record<string, EventBase> {
    * storefront's category cache and should not re-index a branch.
    */
   'category.content.updated.v1': EventBase & { categoryId: string };
+  /**
+   * Feature 214 — a key write changed one of the category's URL keys (its Global key, or a Channel
+   * or Channel × language key). A Global key change also announces `category.updated.v1`; a change
+   * of the scoped keys alone announces only this one, which re-indexes no product. Payload:
+   * `categoryUrlKeysUpdatedEventSchema`.
+   */
+  'category.url_keys.updated.v1': EventBase & CategoryUrlKeysUpdatedEvent;
 }
 
 export type CategoryEventBus = EventBus<CategoryEvents>;
@@ -88,6 +104,12 @@ export type CategoryEventBus = EventBus<CategoryEvents>;
  */
 export type { UpdateCategoryInput };
 
+/**
+ * Feature 214 — {@link UpdateCategoryInput} with the admin request's key fields: `channelUrlKeys`
+ * (the Channel and Channel × language keys) and `confirmRedirectShadows` (ruling OQ-4a).
+ */
+export type UpdateCategoryWrite = UpdateCategoryInput & Pick<UpdateCategoryRequest, 'channelUrlKeys' | 'confirmRedirectShadows'>;
+
 export class CategoryAdminService {
   constructor(
     private readonly emFactory: () => EntityManager,
@@ -115,6 +137,18 @@ export class CategoryAdminService {
      */
     private readonly assets?: LinkableAssetReader,
   ) {}
+
+  /** Feature 214 — the one category URL-key writer (stateless). */
+  readonly #urlKeys = new CategoryUrlKeyService();
+
+  /**
+   * Feature 214 — a Command's second event (`category.url_keys.updated.v1` beside
+   * `category.updated.v1` or `category.created.v1`). Emitted inside the Command's `run`, so the
+   * Command Bus's scope buffers it to the commit and drops it on rollback.
+   */
+  readonly #emit: CategoryEventEmitter = (event) => {
+    this.events?.emit(event.eventName as keyof CategoryEvents & string, event.payload as CategoryEvents[keyof CategoryEvents & string]);
+  };
 
   #requireAssets(): LinkableAssetReader {
     if (!this.assets) {
@@ -183,11 +217,17 @@ export class CategoryAdminService {
    * Feature 005 / FR-011 — the Command binds the category to Default inside its
    * own transaction (issue #1970).
    */
-  async create(input: CreateCategoryRequest, caller?: CallerOptions): Promise<Category> {
+  async create(input: CreateCategoryRequest, caller?: CallerOptions, options?: CategoryKeyWriteOptions): Promise<Category> {
     return this.#run(
       makeCreateCategoryCommand(
-        { mergeCustomFields: this.#mergeCustomFields, salesChannelMembership: this.salesChannelMembership },
+        {
+          mergeCustomFields: this.#mergeCustomFields,
+          salesChannelMembership: this.salesChannelMembership,
+          urlKeys: this.#urlKeys,
+          emit: this.#emit,
+        },
         input,
+        options,
       ),
       caller,
     );
@@ -198,11 +238,11 @@ export class CategoryAdminService {
    * `move`). `customFieldValues` is a patch validated with the administrator's
    * rules.
    */
-  async update(id: string, input: UpdateCategoryInput, caller?: CallerOptions): Promise<Category> {
+  async update(id: string, input: UpdateCategoryWrite, caller?: CallerOptions, options?: CategoryKeyWriteOptions): Promise<Category> {
     const { customFieldValues, ...patch } = input;
     return this.#run(
       makeUpdateCategoryCommand(
-        { linkableAssets: () => this.#requireAssets() },
+        { linkableAssets: () => this.#requireAssets(), urlKeys: this.#urlKeys, emit: this.#emit },
         {
           categoryId: id,
           patch,
@@ -210,9 +250,23 @@ export class CategoryAdminService {
             ? { customFields: (current: Record<string, unknown>) => this.#mergeCustomFields(current, customFieldValues) }
             : {}),
         },
+        options,
       ),
       caller,
     );
+  }
+
+  /**
+   * Feature 214 — `category.url_keys.set` (`catalogCategoryCommandPort.setUrlKeys`): the keys at the
+   * scopes named, in the writer's integration mode; one outcome per write.
+   */
+  async setUrlKeys(id: string, writes: readonly CategoryUrlKeyWrite[], caller?: CallerOptions): Promise<SetCategoryUrlKeysResult> {
+    return this.#run(makeSetCategoryUrlKeysCommand({ urlKeys: this.#urlKeys, emit: this.#emit }, { categoryId: id, writes }), caller);
+  }
+
+  /** Feature 214 — `GET …/categories/:id/url-keys` (`contracts/admin-api.md` §2). */
+  async readUrlKeys(id: string): Promise<CategoryUrlKeysResponse['data']> {
+    return this.#urlKeys.read(this.emFactory(), id);
   }
 
   /**
@@ -222,14 +276,17 @@ export class CategoryAdminService {
    */
   async setCustomFieldValues(id: string, merge: CustomFieldMerge, caller?: CallerOptions): Promise<Category> {
     return this.#run(
-      makeUpdateCategoryCommand({ linkableAssets: () => this.#requireAssets() }, { categoryId: id, patch: {}, customFields: merge }),
+      makeUpdateCategoryCommand(
+        { linkableAssets: () => this.#requireAssets(), urlKeys: this.#urlKeys, emit: this.#emit },
+        { categoryId: id, patch: {}, customFields: merge },
+      ),
       caller,
     );
   }
 
   /** `category.delete` (`DELETE …/categories/:id`, `catalogCategoryCommandPort.delete`). */
   async softDelete(id: string, caller?: CallerOptions): Promise<void> {
-    await this.#run(makeDeleteCategoryCommand({ categoryId: id }), caller);
+    await this.#run(makeDeleteCategoryCommand({ categoryId: id }, { urlKeys: this.#urlKeys }), caller);
   }
 
   /**
