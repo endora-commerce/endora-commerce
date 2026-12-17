@@ -327,7 +327,8 @@ re-created one is reported as a conflict and left as it is.
    longer served, channel limit reached), **When** the deletion is undone, **Then** that rule is
    listed as a conflict with the reason and not restored; the rest are restored.
 5. **Given** an undo that left conflicts, **When** the operator removes their cause and chooses
-   **Undo** again, **Then** only the rules still missing are retried; an undo that restored
+   **Undo** again, **Then** only the rules this deletion has never restored are retried — a rule
+   restored by an earlier undo and deleted again since stays deleted; an undo that restored
    everything cannot be repeated.
 6. **Given** a bulk enable or disable, or the delete of a single rule, **Then** no undo is offered:
    the opposite bulk action reverses an enable or disable, and a single delete is confirmed first.
@@ -600,13 +601,21 @@ re-created one is reported as a conflict and left as it is.
   it ran (Story 9, research R-22):
   - the undo restores each deleted rule with its id, values, hit count and last hit, unless the rule
     can no longer come back safely, which is then a **conflict** with its reason and is not
-    restored: a rule with the same natural key exists (naming it); a rule with the same id exists
+    restored: a rule with the same natural key exists, or on a channel that ignores case a rule
+    whose source differs only in case (Owner ruling OD-2), naming it; a rule with the same id exists
     and differs; restoring it would form a loop or a chain with the rules in force (FR-014,
     FR-015); or saving it today would be refused (FR-013, FR-019 – FR-020, a missing entity target,
-    a language not served, the channel limit). Every other rule is restored — the undo is partial,
-    never all-or-nothing over the set, and never changes a rule that is not one of the deleted ones;
-  - an undo with conflicts MAY be repeated and retries only the rules still missing; an undo that
-    restored every rule MUST NOT be repeatable;
+    a language not served, the channel limit — reached in the order the deleted rules were
+    created). Every other rule is restored — the undo is partial, never all-or-nothing over the set,
+    and never changes a rule that is not one of the deleted ones;
+  - a restored rule keeps its creation time, so among rules of equal specificity that match the same
+    address it ranks by age as it did before the delete (FR-007);
+  - an undo with conflicts MAY be repeated and retries only the rules that deletion has never
+    restored, so a rule restored and deleted again is not brought back; the deletion counts as
+    undone only once every rule of it has been restored, and an undo that restored every rule MUST
+    NOT be repeatable;
+  - a rule created at the same moment as the undo on a deleted rule's source MUST end either as a
+    conflict of the undo or refused itself, never as a failed undo;
   - the undo is one audited Command (FR-040) and puts the restored rules in force within the bound
     of SC-002;
   - with the module off, no undo is possible and nothing is deleted; the 180 days run on;
@@ -758,3 +767,15 @@ Rulings made by the owner. Unlike § *Rulings* above, these are the owner's own.
   window, conflict handling and limits were designed in the amendment that records this ruling
   (research R-22); single-rule create, update and delete are not operator-undoable, and imports keep
   their own undo (FR-031).
+- **OD-2 — Case in rule sources: stored as written, compared by the channel's setting (owner ruling,
+  2026-12-17), option A.**
+  - A rule's source is stored normalised with its **case preserved**; the natural key and its
+    unique constraint are on that form.
+  - On a channel where addresses ignore case (`url_redirects.case_sensitive` off), a rule whose
+    source differs from an existing rule's only in case is refused as a duplicate, on save and on
+    import.
+  - Turning `url_redirects.case_sensitive` off on a channel is refused while case-variant duplicates
+    exist on it, and the refusal lists them.
+  - The validator and the graph check read the setting per channel; honouring it at match time is
+    PR-2's. PR-1 (#2706) implements the storage side and records the detail in research R-5. The
+    undo of a bulk delete applies the same duplicate checks (FR-044).

@@ -193,12 +193,13 @@ entity-classification ledger.
 | `id` | uuid PK | no | also the bulk delete's audit `objectId`, and the undo's |
 | `kind` | varchar(16) | no | `bulk_delete`; a `check` allows only that value, so a second kind is a deliberate migration |
 | `rule_count` | integer | no | rules the delete removed (1 – 1 000) |
-| `revert_state` | jsonb | no | `RevertRecord[]` (`@endora-commerce/platform/commands`), one per deleted rule: PR-1's `before: { version, row }` plus `before.telemetry: { hitCount, lastHitAt, createdAt }`, `after: { version: null }`. Never copied into an audit entry (audit-state.md §4) |
+| `revert_state` | jsonb | no | never returned by any route; `RevertRecord[]` (`@endora-commerce/platform/commands`), one per deleted rule: PR-1's `before: { version, row }` plus `before.telemetry: { hitCount, lastHitAt, createdAt }`, `after: { version: null }`. Never copied into an audit entry (audit-state.md §4) |
 | `requested_by_admin_user_id` | uuid | yes | who deleted; `null` for a system actor. For "deleted by" in the list; the audit entry is authoritative |
-| `undo_status` | varchar(20) | no | `none` (default) \| `reverted` \| `partially_reverted` — the platform's `UndoStatus` |
+| `restored_rule_ids` | uuid[] | no | default `'{}'`; every rule id this operation has restored, in any call. A retry considers only records whose id is not in it, so a rule restored and deleted again is never brought back (research R-22 §3 step 2) |
+| `undo_status` | varchar(20) | no | `none` (default) \| `reverted` \| `partially_reverted` — computed over the **whole operation** from `restored_rule_ids` against `rule_count`, never from one call's `applyUndo` result (R-22 §3) |
 | `undone_at` | timestamptz | yes | last undo that restored at least one rule |
 | `undo_operation_id` | uuid | yes | links that undo's audited action, as the precedents do |
-| `last_conflicts` | jsonb | yes | the last undo's conflicts `[{ ruleId, sourceDisplay, reason, details }]`, shown on the *Bulk deletions* page; `null` before any undo and after a full one |
+| `last_conflicts` | jsonb | yes | the last undo's conflicts — the union of the module's checks and `applyUndo`'s — `[{ ruleId, sourceDisplay, reason, details }]`, shown on the *Bulk deletions* page; `null` before any undo and after a full one |
 | `expires_at` | timestamptz | no | `created_at` + 180 days |
 | `created_at` | timestamptz | no | |
 
@@ -207,12 +208,18 @@ names are deleted when the row is written, and `requested_by_admin_user_id` is a
 admin users, held by id as `url_redirect_test_runs` holds its creator.
 
 **Retention**: the daily `url_redirects.maintenance` job deletes rows with `expires_at < now()` by a
-raw statement — retention, not an operator decision, so not a Command (audit-coverage ledger entry
+raw statement in batches of at most 500 rows (`delete … where id in (select id … where expires_at <
+now() order by expires_at limit 500)`), repeated until a batch deletes fewer than 500 — retention, not an operator decision, so not a Command (audit-coverage ledger entry
 with that reason, beside the test-run expiry). Not run while the module is off (the worker is
 gated); nothing is deleted while off, and the window is not paused.
 
 **Concurrency**: the undo loads the row with `PESSIMISTIC_WRITE`; two undos of one operation run one
-after the other, and the second finds `reverted` (`409`) or retries only what is still missing.
+after the other, and the second finds `reverted` (`409`) or retries only records never restored.
+Against rule writers, the undo and every path that writes a natural key take
+`pg_advisory_xact_lock` per folded natural key in ascending lock-key order (research R-22 §3 step 1),
+so a concurrent create is either seen as `source_taken` or refused itself — the undo never meets
+`23505`. A restored rule's `natural_key_hash` is recomputed, never copied from `revert_state`
+(owner ruling OD-2).
 
 ## 6. Redis keys (derived, not authoritative)
 

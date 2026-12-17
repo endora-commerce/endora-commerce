@@ -59,7 +59,7 @@ The import itself runs through the import/export centre (`contracts/csv-format.m
 
 | Method & path | Permission | Command |
 | --- | --- | --- |
-| `GET /operations` | `url_redirects:read` | — newest first, cursor pagination, 50 per page (max 200); rows with `expires_at` in the past are not listed |
+| `GET /operations` | `url_redirects:read` | — newest first, cursor pagination, 50 per page (max 200); rows with `expires_at` in the past are not listed; `revert_state` is never returned |
 | `POST /operations/:id/undo` | `url_redirects:write` | `url_redirect.operation.undo` |
 
 **The bulk delete answers its operation.** `POST /rules/bulk` with `action: 'delete'` answers
@@ -107,16 +107,22 @@ type UrlRedirectUndoConflict = {
 }
 ```
 
-Rules of the undo (research R-22 §3): per rule, never overwriting; the graph and validity checks
-run once over the rules in force plus the candidates; a `partially_reverted` operation may be undone
-again and retries only the rules still missing. The undo never flattens a chain and never confirms
+Rules of the undo (research R-22 §3): per rule, never overwriting; candidates are the records never
+restored by this operation (a rule restored and deleted again is not brought back), taken in the
+order `created_at`, `id`; natural keys are recomputed and checked as a save checks them on the rule's
+channels (exact, or folded on a case-insensitive channel — owner ruling OD-2) against the rules in
+force and the candidates accepted before; the graph check runs once; the limit admits candidates in
+that order; `undoStatus` is computed over the whole operation (`reverted` only when every deleted
+rule has been restored by some call). A `partially_reverted` operation may be undone again. The undo never flattens a chain and never confirms
 shadowing (shadowing is not a refusal). Restricted administrators: the conflict list names a rule by
 its source only; no target label is returned.
 
 **Audit** (one entry, platform-global values allowed, `specs/conventions/audit-state.md` §5):
 `action: 'url_redirect.operation.undo'`, `objectType: 'url_redirect_operation'`, `objectId` the
 operation id; `stateBefore: { operationId, undoStatus }` (the status before this call);
-`stateAfter: { operationId, undoOperationId, undoStatus, restored: [ruleAuditState…], conflicts }`.
+`stateAfter: { operationId, undoOperationId, undoStatus, restoredRuleIds: uuid[], restoredCount,
+conflictCount, conflicts: [{ ruleId, reason }] }` — ids and counts, not up to 1 000 full rule states
+(the operation row holds them, and the bulk delete's entry recorded them).
 Nothing is restored from the audit log (§4).
 
 **Events**: when at least one rule was restored, `url_redirects.rules.changed.v1

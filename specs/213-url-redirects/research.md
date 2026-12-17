@@ -867,7 +867,8 @@ counted in the Imports screen; a deletion is neither.
 ### 2. Window and retention — 180 days, the same as an import's undo
 
 **Decision**: an operation is undoable for 180 days; the daily `url_redirects.maintenance` job then
-**deletes the row** (`expires_at < now()`). The route treats an expired row still waiting for the job
+**deletes the row** (`expires_at < now()`, in batches of at most 500 rows per statement, repeated
+until a batch comes back short). The route treats an expired row still waiting for the job
 as gone.
 
 **Rationale**: one retention number for both undo kinds in the module (an import's `pre_state` is
@@ -886,57 +887,116 @@ not run while off (it is gated), and expired rows go at its first run after.
 
 ### 3. Conflicts — per rule, never overwrite, never touch another rule
 
-**Decision**: `applyUndo` with `ruleRevertHandlers`, plus the checks it cannot see, each per rule;
-a rule that fails any is a conflict and is not restored, the others are restored (partial), and the
-operation records `undo_status` `reverted` | `partially_reverted` | `none`:
+**Decision**: the undo does not hand the operation's records to `applyUndo` as they are. It runs
+these steps, in this order, inside the undo Command's transaction (review of #2712, S1–S5):
 
-| Reason | When |
+1. **Lock.** The operation row under `PESSIMISTIC_WRITE`. Then one transaction-scoped advisory lock
+   per candidate's **folded natural key** — the natural key with the normalised source case-folded,
+   whatever the channel's setting, so case variants share a lock — taken with `pg_advisory_xact_lock` in ascending
+   order of the lock key, so two writers never deadlock. Every other path that writes a rule's
+   natural key — `url_redirect.create`, `.update`, `.import`, `.automatic.record` — takes the same
+   locks through one helper (`lockNaturalKeys(em, keys)`) before its own duplicate check. The lock
+   key is the first 8 bytes, as a signed bigint, of `sha256('url_redirects:nk' ‖ '\n' ‖ folded key)`;
+   a collision only serialises two unrelated writes.
+2. **Candidates.** Only the operation's records whose rule id is **not** in `restored_rule_ids` —
+   the ids this operation has already restored, in this or an earlier call (data-model §5b). A rule
+   restored once and deleted again is never brought back by a retry of the first operation: PR-1's
+   `readCurrent` reads a missing rule as `{ version: null }`, equal to the delete's `after`, so
+   without this filter `applyUndo` would restore it again (S1). Candidates are taken in one
+   deterministic order — `created_at` of the deleted rule, then `id` — and every later step that
+   accepts candidates one at a time uses it.
+3. **Natural key.** For each candidate the natural key and `natural_key_hash` are **recomputed** with
+   the current `naturalKeyHash` from the stored columns, never compared or written from the stored
+   hash: under owner ruling OD-2 the key is over the case-preserved normalised source, so a hash
+   stored before OD-2 would be stale and fail the table's `check` (S4). The duplicate check is the
+   rule validator's own, read **per channel** from `url_redirects.case_sensitive`: on a
+   case-sensitive channel an equal key is a duplicate; on a case-insensitive one a **folded**
+   (case-variant) key is too (OD-2). It runs against the rules in force **and the candidates already
+   accepted** in the step 2 order, so two case-variant candidates on a case-insensitive channel
+   restore the first and refuse the second. An all-channels rule is checked on every channel, as the
+   save path checks it.
+4. **Validity.** The rule validator's other refusals as a save would answer them today (FR-013,
+   FR-019 – FR-020, entity target `missing`, language not served), **except the limit**.
+5. **Graph.** The R-12 graph check **once**, over the rules in force plus every candidate still
+   accepted; every candidate in a loop or a chain is refused, with no choice between them.
+6. **Limit** (S5). Per channel: count the rules in force (all-channels rules counted on every
+   channel, as for a save), then accept the remaining candidates in the step 2 order while the
+   channel stays within 100 000 rules and 1 000 `prefix` + `pattern` rules; the rest are refused
+   with `URL_REDIRECT_LIMIT_REACHED`.
+7. **Restore.** `applyUndo` with `ruleRevertHandlers` over the accepted candidates, writing the
+   recomputed hash. Its own `changed_since_operation` (a rule with the candidate's id exists and
+   differs) and `missing` results join the conflicts; `missing` cannot arise with PR-1's handlers
+   (a missing rule reads as `{ version: null }`) and is reported as `changed_since_operation` if it
+   ever does. A rule with the candidate's id that equals its `before` counts as restored
+   (`matchesBefore`).
+
+| Reason | When (step) |
 | --- | --- |
-| `source_taken` | a rule with another id holds the deleted rule's natural key (`natural_key_hash`) — `details.ruleId` |
-| `changed_since_operation` | a rule with the deleted rule's **id** exists and differs from its `before` (it can only come from an earlier partial undo, then edited) — an identical one counts as restored (`matchesBefore`) |
-| `loop` | the R-12 graph check over the rules in force plus the candidates finds the rule in a cycle — `details.ruleIds` |
-| `chain` | the rule's target is another rule's source, or another rule's target is its source — `details.chain` |
-| `no_longer_valid` | the rule validator (FR-013, FR-019 – FR-020, entity target `missing`, language not served, per-channel limits) refuses it today — `details.code` is the error code a save would answer |
+| `source_taken` | another rule — in force, or a candidate accepted earlier in the order — holds the candidate's natural key, or its folded key on a case-insensitive channel (3) — `details.ruleId` |
+| `no_longer_valid` | a save would refuse it today (4), or the channel's limit is reached in the stated order (6) — `details.code` |
+| `loop` | in a cycle with the rules in force and the accepted candidates (5) — `details.ruleIds` |
+| `chain` | its target is another rule's source, or another rule's target is its source (5) — `details.chain` |
+| `changed_since_operation` | a rule with its id exists and differs from its `before` (7) |
 
-`source_taken` needs its own check because PR-1's `ruleRevertHandlers.readCurrent` finds a rule by
-id: a deleted rule reads as `{ version: null }`, equal to the `after` the delete recorded, so
-`applyUndo` would call `restore` and the insert would fail on `unique (natural_key_hash)` and roll
-back the whole undo. The pre-check is the `custom_fields` precedent's `slotTakenByAnother`.
+**Status over the whole operation** (S2): after the call, `restored_rule_ids` = the earlier ones ∪
+the ids restored now; `undo_status` is `reverted` when that set holds every record of the operation,
+`none` when it is empty, `partially_reverted` otherwise — never `applyUndo`'s status, which sees only
+the records passed to it. `last_conflicts` is the union of steps 3–7's conflicts of this call. A
+`partially_reverted` operation may be undone again; a `reverted` one answers
+`409 URL_REDIRECT_OPERATION_ALREADY_UNDONE`.
 
-The graph and validity checks run **once over the whole candidate set** (the rules in force plus
-every candidate that passed the key check): every candidate in a loop or a chain is refused, with no
-arbitrary choice between them. A rule refused only because another candidate was refused is restored
-by a retry — a `partially_reverted` operation may be undone again and retries only the rules still
-missing; a `reverted` one answers `409 URL_REDIRECT_OPERATION_ALREADY_UNDONE`. A restore never
-flattens and never confirms anything: flattening rewrites another rule, which an undo must not do.
-Shadowing a live page is not a refusal (the rule was confirmed when it was first saved); the rule
-list shows its health as for any rule.
+**Concurrency** (S3): with the advisory locks of step 1, a create on a deleted rule's key either
+commits before the undo's lock — and the candidate is `source_taken` — or waits for the undo to
+commit and is then refused `URL_REDIRECT_SOURCE_TAKEN` by its own check. So the undo never reaches
+`url_redirect_rules_natural_key_hash_unique` with a duplicate and is never rolled back as a `500` by
+a `23505`. The locks are needed on the save paths in any case: under OD-2 a folded duplicate on a
+case-insensitive channel is refused by the service, not by the unique index, so two concurrent
+creates of `/A` and `/a` would otherwise both pass.
+
+A restore never flattens and never confirms anything: flattening rewrites another rule, which an
+undo must not do. Shadowing a live page is not a refusal (the rule was confirmed when it was first
+saved); the rule list shows its health as for any rule.
 
 **Rationale**: the newer rule is a later operator decision and wins, as an import's undo leaves rules
 changed since (FR-031). A restore is judged as a save is judged today — the `custom_fields`
-precedent's `no-longer-valid` — so an undo cannot put into force a loop, a chain or an off-site
-target that the save path would refuse (SC-004 promises one hop; FR-019 – FR-021 guard redirects).
+precedent's `no-longer-valid` — so an undo cannot put into force a loop, a chain, a folded duplicate
+or an off-site target that the save path would refuse (SC-004 promises one hop; FR-019 – FR-021
+guard redirects). The order `created_at`, `id` is the one the rules had before the delete and is
+stable across retries.
 
 **Alternatives rejected**: *refuse the whole undo on any conflict* — one re-created rule would block
 999 rules from coming back, which is the opposite of what OD-1 asks for. *Overwrite the newer rule*
 — silently discards a later decision. *Restore loops and let the compiler drop them* (R-12 step 3) —
 the compiler's drop is a race guard, not a path an operator action may take on purpose. *Iterate to a
 fixed point inside one undo* — the order of refusals would decide which rule of a pair comes back;
-a single pass plus an operator retry is deterministic.
+a single pass plus an operator retry is deterministic. *Catch `23505`, roll back and re-run once* —
+it covers only the exact key the unique index sees, not OD-2's folded duplicates, and a second race
+on the re-run would still answer `500`. *A per-record "restored" flag inside `revert_state`* — the
+same information as `restored_rule_ids`, but it rewrites a megabyte-sized document on every call.
 
 ### 4. What a restored rule looks like
 
-**Decision**: the rule comes back with its own **id**, every column of `ruleAuditState`, its
-`hit_count`, `last_hit_at` and `created_at` as they were at the delete, `version` one above the
-deleted version, `updated_at` now. `import_id` is restored only while that import row still exists,
-otherwise `null`. The not-found log's `resolved_rule_id`, cleared by the delete, is not re-linked.
+**Decision**: the rule comes back with its own **id**, every column of `ruleAuditState` but
+`natural_key_hash` (recomputed, §3 step 3), its `hit_count`, `last_hit_at` and `created_at` as they
+were at the delete, `version` one above the deleted version, `updated_at` now. `import_id` is
+restored only while that import row still exists, otherwise `null`. The not-found log's
+`resolved_rule_id`, cleared by the delete, is not re-linked.
+
+**Precedence consequence**: keeping `created_at` keeps the rule's place in the age step of the one
+total order (`contracts/storefront-map.md` §3.1, step 5). A restored rule therefore wins over a rule
+of equal specificity created while it was deleted that matches the same request (two patterns, for
+example) — as it did before the delete. Stated in FR-044 and covered by a matcher vector (T115).
 
 **Rationale**: the undo should look like the delete never happened: an id keeps links in the audit
-log and the hit-count sort keeps its meaning (a zeroed rule would look unused in a cleanup). The
-counters and `created_at` are not in PR-1's `ruleAuditState`, so the bulk delete stores them beside
-it in the operation row only (`before.telemetry`), never in the audit entry. The bumped `version`
-makes an import's later revert see the rule as changed since (a conflict), as for any edit.
-`resolved_rule_id` is a derived marker, not a rule value.
+log, the hit-count sort keeps its meaning (a zeroed rule would look unused in a cleanup) and the
+precedence among overlapping rules is what it was. The counters and `created_at` are not in PR-1's
+`ruleAuditState`, so the bulk delete stores them beside it in the operation row only
+(`before.telemetry`), never in the audit entry. The bumped `version` makes an import's later revert
+see the rule as changed since (a conflict), as for any edit. `resolved_rule_id` is a derived marker,
+not a rule value.
+
+**Alternatives rejected**: *a new `created_at`* — the restored rule would silently lose to rules it
+used to win against, which is a change the operator did not make.
 
 ### 5. Scope — bulk delete only (YAGNI)
 
@@ -959,11 +1019,12 @@ opposite bulk action.
 - **Command** `url_redirect.operation.undo` (objectType `url_redirect_operation`, objectId the
   operation's id), loading the row under `PESSIMISTIC_WRITE` so two undos cannot both restore. Not
   reversible itself (the precedents' choice: undoing an undo is a new bulk delete). One audit entry
-  with the restored rules' full states and the conflicts (platform-global, audit-state.md §5); an
+  with the restored rule **ids**, the counts and the conflicts — not up to 1 000 full rule states;
+  the operation row already holds them, and the bulk delete's own entry recorded them in full. An
   attempt that restores nothing is still recorded, as the `custom_fields` precedent records it.
 - **Route** `POST /api/v1/admin/url-redirects/operations/:id/undo`, the shape of
   `custom_fields`' `/forms/operations/:operationId/undo` and `catalog`'s
-  `/bulk-operations/:id/undo`; `GET /operations` lists them.
+  `/bulk-operations/:id/undo`; `GET /operations` lists them, never with `revert_state`.
 - **Permission**: `url_redirects:write` for the undo, `url_redirects:read` for the list — no new code.
   Whoever may delete the rules may restore them; a separate code would be a role-editor choice with
   no case behind it (`specs/conventions/module-admin-surfaces.md` § *Admin permissions*). Any holder
