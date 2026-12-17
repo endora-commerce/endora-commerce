@@ -215,6 +215,26 @@ describe('customer_account.create — one Command (176 T002)', () => {
     expect(h.em.rows[0]!['passwordHash']).toBe(`hashed:${INPUT.password}`);
   });
 
+  // Issue #2023 — the federated sign-in's account is written by this Command as
+  // `customer_account.register_social`'s child: no password was ever chosen
+  // for it, so none is on record (issue #222). Every other caller's account
+  // has the password its holder or an operator typed.
+  it('records a password as set unless the preparation says none was chosen', async () => {
+    const h = harness();
+    const typed = await prepareCustomerAccountCreate(INPUT, DEPS);
+    const unchosen = await prepareCustomerAccountCreate(
+      { ...INPUT, email: 'unchosen@example.test' },
+      DEPS,
+      { passwordChosen: false },
+    );
+
+    await asSystem(() => h.commandBus.run(typed.command({ organizationId: ORG, organizationRoleId: ROLE })));
+    await asSystem(() => h.commandBus.run(unchosen.command({ organizationId: ORG, organizationRoleId: ROLE })));
+
+    expect(h.em.rows[0]!['passwordSetAt']).toBeInstanceOf(Date);
+    expect(h.em.rows[1]!['passwordSetAt']).toBeNull();
+  });
+
   it('refuses a registered e-mail from its pre-check: 409, no row, no entry', async () => {
     const h = harness();
     h.em.rows.push({ id: randomUUID(), email: S.email });
