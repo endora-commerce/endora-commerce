@@ -1,0 +1,333 @@
+---
+description: "Task list for feature 218 — filter landing pages"
+---
+
+# Tasks: Filter landing pages — indexable filter combinations per sales channel and language
+
+**Input**: `specs/218-filter-landing-pages/` — `plan.md`, `spec.md`, `research.md` (R-1 – R-19),
+`data-model.md`, `contracts/` (`admin-api.md`, `storefront-api.md`, `sources-and-events.md`,
+`csv-format.md`), `quickstart.md`.
+**Measured against**: `origin/master` `84b4071b9e`.
+
+**Tests**: required — Constitution III (TDD, NN). In every phase a test task comes **before** the
+implementation task it proves and must be seen **failing** first. Each PR ends with its own
+verification task (typecheck, lint, targeted tests, `pnpm --filter '!backend' run test` for touched
+packages).
+
+**Owner questions**: OQ-1 – OQ-10 (spec.md). The design follows each recommendation; a task that
+implements one carries `[OQ-n]`, and the index at the end lists them, so an override finds every task
+it touches.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: parallelisable (different files, no dependency on an unfinished task)
+- **[USn]**: user story of spec.md (US1 landing page served, US2 link consolidation, US3 other states
+  out of the index, US4 sitemap, US5 admin, US6 automatic redirects, US7 file, US8 off-state)
+- Paths: `CON/` = `packages/contracts/src/`, `FLP/` = `packages/modules/filter_landing_pages/`,
+  `CAT/` = `packages/modules/catalog/`, `CMS/` = `packages/modules/cms/`,
+  `IE/` = `packages/modules/import_export/`, `SF/` = `storefront/`, `BT/` = `backend/test/`
+
+## Shipping: phases → pull requests
+
+| PR | Phases | Ships | Depends on | Target |
+| --- | --- | --- | --- | --- |
+| **PR-1** contracts + module core | 1, 2 | contracts, catalog port method, module, migrations, writer, Commands, admin API, off-state (API) | — | integration |
+| **PR-2** storefront API | 3 | index, storefront endpoints, change event, category subscribers, revalidation | PR-1 | integration |
+| **PR-3** admin UI | 4 | list, editor, content zone (+ `cms`), palette, nav, i18n | PR-1 (PR-2) | integration |
+| **PR-4** reference storefront | 5 | landing route, redirect, robots, links, route table, benches | PR-2; spec 214 merged | integration |
+| **PR-8** docs (core) | 6 | module page EN + PL, upgrade note EN + PL | PR-1 – PR-4 | integration |
+| **PR-5** sitemap source | 7 | `landing` source, constant append | core merged; spec 217 PR-1 + PR-2 | master |
+| **PR-6** automatic redirects | 8 | address source, redirect-shadow warning | core merged; spec 213 PR-2 + PR-7, issue #2682 | master |
+| **PR-7** import/export | 9 | ports, adapter, dry run | core merged | master |
+
+- [ ] T000 Create `integration/218-filter-landing-pages` from `origin/master`; PR-1 – PR-4 and PR-8
+  target it; it is rebased on `master` between PRs; the backend suite (`backend-suite.yml`,
+  `workflow_dispatch`) runs on it before the single merge request into `master` (D-198).
+
+---
+
+## Phase 1: Setup (PR-1)
+
+- [ ] T001 Create the module package `FLP/` (`package.json` as `@endora-commerce/mod-filter-landing-pages`
+  with `endora.id: 'filter_landing_pages'`, `tsconfig.json`, `README.md`, `src/manifest.ts` stub,
+  `src/backend/index.ts` stub, `i18n/{en,pl}.json` empty flat maps, `docs/filter-landing-pages.md`
+  stub); follow `specs/conventions/building-packages.md` `[OQ-7]`.
+- [ ] T002 [P] Changeset `.changeset/2668-filter-landing-pages.md` (`@endora-commerce/mod-filter-landing-pages`
+  and `@endora-commerce/contracts`: minor; `@endora-commerce/mod-catalog`: minor) per
+  `specs/conventions/release-intent.md`.
+
+## Phase 2: Foundational (PR-1) — blocks every story
+
+- [ ] T003 [P] Failing `CON/filter-landing-pages.test.ts` over `CON/filter-landing-pages.vectors.ts`:
+  `canonicalLandingFilters`, `landingFilterSignature`, `parseLandingFilters` (round trip, escaping of
+  `% ; | =`, order and duplicate insensitivity, malformed input), `requestLandingSignature` (price bound
+  ⇒ null, > 8 values ⇒ null, empty ⇒ null), `activeFilterCount` (values + 1 for a price bound) `[OQ-2]` `[OQ-4]`.
+- [ ] T004 Implement the pure helpers in `CON/filter-landing-pages.ts` (Zod-free section, exported on a
+  Zod-free subpath too); T003 green.
+- [ ] T005 [P] Failing schema tests in `CON/filter-landing-pages.test.ts`: create/update requests (1–8
+  values, ≤ 4 attributes, code grammar, title/description/heading lengths), admin page, storefront
+  index and resolution unions, `filterLandingPagesChangedEventSchema`; `CON/storefront-cache-tags.test.ts`
+  for `FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS`.
+- [ ] T006 Implement the schemas, event, `FilterLandingPageReadPort` / `FilterLandingPageCommandPort`
+  interfaces, CSV row and report types, error code list, cache tags, and the admin zone
+  `filter_landing_page.content.editor` + `FilterLandingPageContentEditorZoneProps` in
+  `CON/admin-contributions.ts`; export from `CON/index.ts`; T005 green.
+- [ ] T007 [P] Failing `CAT/src/backend/services/category-storefront-paths.test.ts` (or the read-port
+  test beside it): `reachableStorefrontPaths` answers effective paths per channel language for reachable
+  categories only, omits inactive / under-inactive-parent / deleted ids, and with `memberOnly` omits
+  non-members (spec 217 ruling OQ-6).
+- [ ] T008 Add `reachableStorefrontPaths` to `CatalogCategoryReadPort` (`CON/catalog.ts`) and implement it
+  in `CAT/` over `categoryStorefrontPaths` (create `category-storefront-paths.ts` with 214's signatures if
+  neither spec 214 nor spec 213 has landed it yet) and the sanctioned membership accessor; T007 green.
+- [ ] T009 Manifest `FLP/src/manifest.ts` `[OQ-7]`: id, description sentence (what switching off withdraws),
+  `dependencies: ['auth', 'catalog', 'settings']`, permissions with advisory `requires`, settings
+  `filter_landing_pages.enabled` and `filter_landing_pages.noindex_filtered_listings` `[OQ-2]`,
+  `activation` default `true` `[OQ-10]`, `errorCodes`, `i18n`, `docs`; permission and setting labels
+  in `FLP/i18n/{en,pl}.json`; co-located `manifest.test.ts`.
+- [ ] T010 Scaffold the module's migration with `pnpm --filter backend run migration:new` and write the
+  two tables of `data-model.md` §1–§2 (indexes, checks, cascade) `[OQ-1]`; entities
+  `filter-landing-page.entity.ts`, `filter-landing-page-language.entity.ts` (`@GlobalEntity()`); the
+  tenancy classification entry the platform requires for a new entity.
+- [ ] T011 [P] Failing `FLP/src/backend/services/landing-page-writer.test.ts`: slug normalisation and
+  grammar, uniqueness per (channel, category, language) `[OQ-1]`, code uniqueness, duplicate filter set
+  (409 naming the holder), attribute filterable + value-based + option exists `[OQ-4]`, language offered
+  by the channel, category exists, 20 000 limit, Page Builder size limit, channel and category immutable
+  on update, `languages` as the complete set.
+- [ ] T012 Implement `landing-page-writer.ts` and `landing-page-validity.ts` (attribute checks through
+  `catalogAttributeReadPort`); T011 green.
+- [ ] T013 [P] Failing `FLP/src/backend/commands/filter-landing-page.commands.test.ts`: create / update /
+  delete are one Command each with before/after values, Page Builder documents recorded as
+  `{ bytes, sha256 }` (`specs/conventions/audit-state.md`), `changedFields` naming them;
+  `expectedVersion` conflict.
+- [ ] T014 Implement the Commands (`FLP/src/backend/commands/filter-landing-page.commands.ts`); T013 green.
+- [ ] T015 [P] [US5] Failing `BT/contract/filter_landing_pages/admin-api.test.ts`: every route of
+  `contracts/admin-api.md` §2 with its gate (`401`/`403` before validation), list filters and states,
+  `409`/`422` codes with holder details, `428 …_REDIRECT_CONFIRMATION_REQUIRED` shape (no rules while
+  URL redirects is absent), `validate` (paths per language, refusals, `matchingProducts` through
+  `catalogProductFilterPort.countSellable` over the subtree ∩ channel membership),
+  `filterable-attributes` (value-based types only, labels in the requested language).
+- [ ] T016 Implement `FLP/src/backend/routes.admin.ts` and the composition in `FLP/src/backend/index.ts`
+  (`ctx.routes`, `ctx.di`, `lazyPort` for catalog ports); T015 green.
+- [ ] T017 [P] [US8] Failing `BT/contract/filter_landing_pages/off-state.test.ts` (API half): module off ⇒
+  every admin and storefront route answers `503 MODULE_DISABLED`; settings not editable; back on ⇒
+  data intact.
+- [ ] T018 Make T017 green (registration through `defineModuleRoutes`, nothing per handler).
+- [ ] T019 Regenerate (`composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`) and
+  commit; run `permission-inventory.test.ts`, `registered-bundles-shape.test.ts`, `check:naming`,
+  `check:language`, `check:port-dependencies`, `check:module-boundary`; PR-1 verification.
+
+## Phase 3: Storefront API (PR-2) — US1, US2, US3 backend
+
+- [ ] T020 [P] [US1] Failing `FLP/src/backend/services/landing-page-index.test.ts`: per-channel index
+  (category → servable pages with paths per language on effective keys via `reachableStorefrontPaths`),
+  servable rules of `data-model.md` §3, drop on `b2b:filter_landing_pages:changed`, 60 s TTL fallback.
+- [ ] T021 [P] [US1] [US2] [US3] Failing `BT/contract/filter_landing_pages/storefront-api.test.ts`:
+  `…/categories/:categoryId` (order, only servable in L, empty for unknown category, `listingPolicy`
+  per channel setting `[OQ-2]`), `…/resolve` steps 1–4 of `contracts/storefront-api.md` §3 (case ⇒
+  permanent, other-language slug ⇒ temporary, 404 cases) `[OQ-1]`, `channel` mismatch ⇒ 400,
+  **channel isolation**: a page of channel A is never answered on B; unresolved channel ⇒ 404.
+- [ ] T022 Implement `landing-page-addresses.ts` and `landing-page-index.ts`; T020 green.
+- [ ] T023 Implement `FLP/src/backend/routes.storefront.ts`; T021 green.
+- [ ] T024 [P] [US6] Failing `FLP/src/backend/subscribers.test.ts`: `category.updated.v1`,
+  `category.url_keys.updated.v1`, `category.deleted.v1` ⇒ `filter_landing_pages.changed.v1` with the
+  category's landing ids (`cause: 'category'`), nothing for a category without pages; every Command ⇒
+  the event after commit (`cause: 'write'`); both ⇒ pub/sub publish and storefront revalidation of
+  `all` + `category(id)`.
+- [ ] T025 Implement the subscribers (`ctx.subscribe` in `backend/index.ts`, under `enterSystemScope`),
+  the event emission and `filterLandingPagesRevalidator` (`StorefrontRevalidator`); T024 green.
+- [ ] T026 [P] Add `filter_landing_pages.changed.v1` to the internal list of
+  `CON/webhook-offered-events.test.ts`.
+- [ ] T027 PR-2 verification (incl. `check:subscribe-seam`, `check:entry-presence`).
+
+## Phase 4: Admin UI (PR-3) — US5
+
+- [ ] T030 [P] [US5] Failing admin tests `FLP/src/admin/pages/FilterLandingPagesList.test.tsx`: columns,
+  filters (channel, category, state, language missing), state badges and reasons, read-only for
+  `:read`, empty state.
+- [ ] T031 [P] [US5] Failing `FLP/src/admin/pages/FilterLandingPageEditor.test.tsx`: create flow
+  (channel, category picker, attribute/value picker, language tabs), live `validate` (addresses,
+  matching products, refusals under the field naming the holder), slug-change notice (redirect while URL
+  redirects is on, else "not found"), `428` confirmation dialog naming the rules, delete confirmation
+  offering a new redirect rule when URL redirects is present, unsaved-changes prompt, the content zone
+  mounted per language and slot, the sentence shown when no contributor fills the zone.
+- [ ] T032 Implement `FilterLandingPagesList.tsx` (admin-kit data table, saved views); T030 green.
+- [ ] T033 Implement `FilterLandingPageEditor.tsx` (kit fields, `ContentLanguageTabs`, `AdminZone`
+  `filter_landing_page.content.editor`, saves once per `specs/conventions/module-admin-surfaces.md`
+  § Zone-panel editors) `[OQ-6]`; T031 green.
+- [ ] T034 [P] Failing then green: `CMS/src/admin/zones/FilterLandingPageContentEditor.tsx` +
+  contribution in `CMS/src/admin/index.ts` (same canvas as `CategoryContentEditor`, `READ_PERMISSION`);
+  `check:admin-zones` clean (rendered by this module, filled by `cms`).
+- [ ] T035 `FLP/src/admin/index.ts`: routes, nav entry (catalogue group), breadcrumbs; manifest actions
+  `open-filter-landing-pages` and `new-filter-landing-page` with keywords and Polish `keywordsKey`; run
+  `palette-coverage.test.ts`, `check:action-route-permissions`, `registered-bundles-shape.test.ts`.
+- [ ] T036 [P] Every admin string in `FLP/i18n/{en,pl}.json` (flat), per
+  `specs/conventions/module-i18n.md`; `i18n:hardcoded` clean.
+- [ ] T037 [P] [US8] Failing then green: admin off-state test — no nav entry, no palette action, no
+  settings group, routes absent while off; restored when on.
+- [ ] T038 Designer review of list and editor (`endora-commerce-designer`, `.claude/skills/ux-laws/SKILL.md`);
+  fold findings.
+- [ ] T039 PR-3 verification incl. `pnpm --filter admin run test` and the `cms` package tests.
+
+## Phase 5: Reference storefront (PR-4) — US1, US2, US3, US8
+
+- [ ] T040 [P] Failing `SF/test/lib/filter-landing-pages.test.ts`: presence absent ⇒ no call and empty
+  answer; `503 MODULE_DISABLED` and network failure ⇒ empty answer; fetch tags and `revalidate: 300`.
+- [ ] T041 [P] [US1] Failing `SF/test/app/landing-route.test.ts`: research R-2 order; 214 redirect +
+  landing ⇒ one permanent redirect to the canonical; resolve redirect ⇒ one hop; inactive / invalid /
+  unreachable / missing language ⇒ 404; metadata (title, description, canonical, alternates,
+  `x-default`, OG, robots "index, follow"); cursor ⇒ canonical first page `[OQ-3]`; heading, intro above,
+  footer below; JSON-LD `BreadcrumbList` + `ItemList`; channel isolation through the API mock `[OQ-1]`.
+- [ ] T042 [P] [US2] [US3] Failing `SF/test/app/category-route-landing.test.ts`: matching state ⇒
+  `308` to the landing path with non-filter parameters in order `[OQ-5]`; order/duplicate-insensitive;
+  no redirect with a price bound, an extra value, another attribute, or no version in L; redirect not
+  storable beyond one hour; robots `noindex, follow` at ≥ 2 values (price bound counts) only while the
+  policy says so `[OQ-2]`; canonical unchanged; chip and clear links resolve through `landingHref`;
+  "popular selections" rendered in position order, absent when empty.
+- [ ] T043 Extract `SF/components/CategoryListing.tsx` from `SF/app/(catalog)/c/[slug]/page.tsx` with no
+  behaviour change (existing storefront tests green before any new code).
+- [ ] T044 Implement `SF/lib/api/filter-landing-pages.ts`; T040 green.
+- [ ] T045 Implement `SF/app/(catalog)/c/[slug]/[landing]/page.tsx` and `seo.ts`; T041 green.
+- [ ] T046 Implement the category route changes, `FilterPanel` (`landingHref`, `formAction`),
+  `SF/components/LandingPageLinks.tsx`, `commerce.listing.popularSelections` in
+  `SF/lib/i18n/messages/commerce.ts` (EN + PL); T042 green.
+- [ ] T047 [P] Add `'/c/[slug]/[landing]'` to `SITEMAP_DYNAMIC_ROUTES` (`SF/lib/seo/sitemap-routes.ts`
+  after spec 217, `SF/app/sitemap.ts` before) and keep `check:storefront-indexability` and its test
+  green.
+- [ ] T048 [P] [US8] SC-004 equivalence test `SF/test/app/landing-off-state.test.ts`: 100 addresses
+  (landing, matching query states, plain states) — module off ⇒ identical status, `Location` and
+  robots to a tree without the module; module on with no landing page and the setting at `never` ⇒
+  identical too `[OQ-9]`.
+- [ ] T049 SC-003 bench `BT/perf/filter_landing_pages/category-render.bench.ts` (500 pages on one
+  category, p95 with vs without ≤ 20 ms); must pass before PR-4 merges.
+- [ ] T050 PR-4 verification incl. `pnpm --filter storefront run test` and `pnpm --filter storefront run build`.
+
+## Phase 6: Documentation, core (PR-8)
+
+- [ ] T051 [P] `FLP/docs/filter-landing-pages.md` (English): what a landing page is, address rules
+  `[OQ-1]`, filters and the no-price rule `[OQ-4]`, redirect of the query form `[OQ-5]`, indexing of
+  other states and the setting `[OQ-2]`, pagination `[OQ-3]`, content `[OQ-6]`, sitemap (after spec
+  217), automatic redirects (with URL redirects), the file `[OQ-8]` and the Magento mapping, off-state
+  and retiring landing pages through URL redirects `[OQ-9]`, the custom-storefront contract; no link to
+  a sibling module page or the site tree (`specs/conventions/module-documentation.md`).
+- [ ] T052 [P] Polish page under `docs/i18n/pl/…` (cache entry + materialised file);
+  `check:docs-translations`.
+- [ ] T053 Upgrade note in the open release's `docs/docs/upgrading-an-instance/<version>.md` + Polish:
+  **Operators** (new module, on by default `[OQ-10]`; filtered listings with two or more filter values now
+  `noindex, follow` unless the setting is `never` `[OQ-2]`); **Storefronts** (the two endpoints, the
+  landing route, the category redirect, cache tags; an unchanged custom storefront serves no landing
+  pages and keeps today's behaviour); **Module authors** (`reachableStorefrontPaths`, the event, the zone).
+- [ ] T054 `check:module-docs`, `build:docs`; changesets completed; PR-8 verification.
+
+## Phase 7: Sitemap source (PR-5) — US4
+
+- [ ] T060 [P] [US4] Failing `FLP/src/backend/services/sitemap-source.test.ts`: `list` keyset over
+  active, valid pages; entries only for servable languages whose category
+  `reachableStorefrontPaths(…, { memberOnly: true })` answers; alternates and `xDefaultPath` equal to the
+  resolve endpoint's `paths` for the same page; `lastModified = contentChangedAt`; `dirtyFrom` for our
+  event and for category membership; the source registers (a registry stub refuses a malformed one).
+- [ ] T061 Append `'filter_landing_pages.changed.v1'` to `SITEMAP_SOURCE_CHANGE_EVENTS` in
+  `CON/seo-sitemap.ts` and extend 217's `CON/seo-sitemap.test.ts` expectation; if `seo` subscribes by
+  name rather than by iterating the constant, add the one `ctx.subscribe` line to
+  `packages/modules/seo/src/backend/index.ts` (cross-spec finding 1 in plan.md).
+- [ ] T062 Implement `sitemap-source.ts`, the contribution-only boot hook, and the `contributes-to` edge
+  in the manifest; T060 green.
+- [ ] T063 [P] [US4] [US8] Failing then green `BT/integration/filter_landing_pages/sitemap.test.ts`: the
+  channel index names `sitemap-landing-1.xml`; a redirect rule served to everyone removes an address
+  (217's central filter); module off ⇒ no landing file from the next request, others unchanged; no
+  active page ⇒ no file.
+- [ ] T064 Docs fragment (EN + PL), changeset (`mod-filter-landing-pages`, `contracts`: minor); PR-5
+  verification.
+
+## Phase 8: Automatic redirects (PR-6) — US6, US5
+
+- [ ] T070 [P] [US6] Failing `FLP/src/backend/services/address-source.test.ts`: every member of research
+  R-9's table (`compileAddresses` public + paths, `classifyPaths` live, `resolveKeys` by
+  `<channel>/<code>` and id, `missing`, empty `formerAddresses`, `addressesOf`, `listAddresses` paging).
+- [ ] T071 Implement `address-source.ts`, its contribution-only boot hook and the `contributes-to` edge;
+  T070 green. If spec 213 has adopted `entityIdsFrom` (cross-spec finding 3), implement it over
+  `landingPageIds`.
+- [ ] T072 [P] [US5] Failing tests: `validate` returns `LANDING_ADDRESS_SHADOWS_REDIRECT` from
+  `urlRedirectRuleReadPort.rulesAtSources`; create/update without the accepted rule ids ⇒ `428`; with
+  them ⇒ saved; URL redirects absent ⇒ no warning and no `428`.
+- [ ] T073 Implement the warning (`lazyPort` after `effectiveState.isPresent('url_redirects')`) and the
+  `degrades-without` edge; `check:port-dependencies`, `check:port-catches`; T072 green.
+- [ ] T074 [US6] `BT/integration/filter_landing_pages/redirects.test.ts` with `url_redirects` on: slug change
+  ⇒ one permanent redirect to the new address; category key change ⇒ every landing page's former address
+  redirects in one hop; `a → b → c`; URL redirects off during a change ⇒ no rule later (SC-005).
+- [ ] T075 Docs fragment, changeset; PR-6 verification.
+
+## Phase 9: Import and export (PR-7) — US7
+
+- [ ] T080 [P] [US7] Failing `FLP/src/backend/services/landing-page-import.test.ts`: `exportRows` (one row
+  per page × language, keyset) `[OQ-8]`; `importRows` dry run reports every reason and warning of
+  `contracts/csv-format.md` §3; grouping and shared-column agreement; no delete by omission; one
+  `filter_landing_page.import` Command per applied call; unchanged file ⇒ all `unchanged`.
+- [ ] T081 Implement the read and command ports (`ctx.di.providePort`, presence-gated); T080 green. If
+  PR-6 has merged, emit `shadows_redirect` warnings through `rulesAtSources`.
+- [ ] T082 [P] [US7] Failing `IE/src/backend/adapters/filter-landing-pages.test.ts`: header, gate per
+  direction, `readCsvCell` round trip of `=`, `+`, `-`, `@` cells, 50 000-row cap, entity withdrawn while
+  `filter_landing_pages` is off.
+- [ ] T083 Implement the adapter and the `degrades-without` edges in `IE/src/manifest.ts`; T082 green.
+- [ ] T084 SC-006 bench `BT/perf/filter_landing_pages/import-dry-run.bench.ts` (10 000 rows < 60 s,
+  zero missed planted defects).
+- [ ] T085 Docs fragment (file format, Magento mapping), changesets (`mod-import-export`: minor); PR-7
+  verification.
+
+## Phase 10: Close
+
+- [ ] T090 Open the integration merge request into `master` after PR-8; run `backend-suite.yml` on the
+  integration branch first and attach the run.
+- [ ] T091 Update this file's FR → test map with the final test paths.
+
+## Dependencies & execution order
+
+- PR-1 → PR-2 → PR-4 (and spec 214 merged before PR-4); PR-3 after PR-1 (paths in the editor need PR-2);
+  PR-8 after PR-4; then the integration MR.
+- PR-5 after the core and spec 217 PR-1 + PR-2; PR-6 after the core and spec 213 PR-2 + PR-7 + issue
+  #2682; PR-7 after the core. PR-5, PR-6, PR-7 are independent of each other.
+- Inside a phase, `[P]` test tasks can be written in parallel; each implementation task waits for its
+  test task.
+
+## Parallel examples
+
+- PR-1: T003, T005, T007, T011, T013, T015, T017 (tests in different files) together; then T004, T006,
+  T008 in parallel; T012 → T014 → T016.
+- PR-4: T040, T041, T042, T047 together, after T043.
+
+## Implementation strategy
+
+MVP = PR-1 + PR-2 + PR-3 + PR-4 (+ PR-8 docs): operators create landing pages and the storefront serves,
+links, redirects and indexes them correctly (US1, US2, US3, US5, US8). Sitemap (US4), automatic redirects
+(US6) and the file (US7) follow as their external dependencies land.
+
+## FR → test map
+
+| FR | Tests |
+| --- | --- |
+| FR-001 – FR-005 | T011, T013, T015 |
+| FR-010 – FR-013 | T020, T021, T041 |
+| FR-014 – FR-016 | T042 |
+| FR-017 | T021, T042 |
+| FR-020 – FR-022 | T060, T063 |
+| FR-030 – FR-031 | T070, T072, T074 |
+| FR-040 – FR-042, FR-044 | T009, T013, T015, T030, T031, T035, T037 |
+| FR-043 | T080, T082 |
+| FR-050 | T017, T037, T048, T063 |
+| FR-051 | T021, T041 |
+| FR-060 | T051 – T054 |
+| SC-003, SC-004, SC-006 | T049, T048, T084 |
+
+## Owner-question index
+
+| OQ | Tasks |
+| --- | --- |
+| OQ-1 address shape | T010, T011, T021, T041, T051 |
+| OQ-2 `noindex` at 2+ filters | T003, T009, T021, T042, T051, T053 |
+| OQ-3 pagination canonical | T041, T051 |
+| OQ-4 attributes only, no price | T003, T011, T051 |
+| OQ-5 query form redirects | T042, T051 |
+| OQ-6 content model | T033, T051 |
+| OQ-7 new module | T001, T009 (the whole module layout) |
+| OQ-8 file format | T080, T051 |
+| OQ-9 off-state destination | T048, T051 |
+| OQ-10 on by default | T009, T053 |

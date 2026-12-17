@@ -293,6 +293,6 @@ never a copy — `.agents/skills/ux-laws/SKILL.md` is one. Update it in place.
 See "Repo map" above.
 
 ## Recent Changes
+- 218-filter-landing-pages
 - 216-seo-metadata-import-export
 - 213-url-redirects
-- 209-quote-led-crm
