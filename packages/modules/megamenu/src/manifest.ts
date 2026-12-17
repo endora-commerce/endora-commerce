@@ -144,7 +144,13 @@ export const manifest = defineModuleManifest({
   docs: { dir: 'docs' },
   permissions: [
     { code: 'megamenu.read', label: 'View megamenu configuration' },
-    { code: 'megamenu.write', label: 'Edit megamenu configuration' },
+    {
+      code: 'megamenu.write',
+      label: 'Edit megamenu configuration',
+      // Issue #177 (advisory, D-175) — an item's category and its image or
+      // video are chosen with the shared category and asset pickers.
+      requires: ['catalog:read', 'assets.read'],
+    },
   ],
   actions: [
     {

@@ -355,7 +355,7 @@ price and the runner-ups.
 
 | Permission | Grants |
 | --- | --- |
-| `price_lists:read` | the book list, every book's settings and prices, base prices, the price explainer, *Pricing settings* |
+| `price_lists:read` | the book list, every book's settings and prices, base prices, the price explainer, *Pricing settings*. The price explainer picks the buyer and the product with the customer and product pickers, so a role that reads books also needs `customers:read` and `catalog:read` (the role editor on `/admin-roles` says so). |
 | `price_lists:write` | creating, changing, activating, scheduling, duplicating, importing into and deleting books; base prices; display modes; the list-price switch. Adding product lines also uses the catalogue's product browser, so a role that edits books also needs `catalog:read` (the role editor on `/admin-roles` says so). |
 
 **Sales representatives** — administrators whose role limits them to the organizations they reach:

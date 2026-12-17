@@ -42,7 +42,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
 | `newsletter:read` | View newsletter | — |
-| `newsletter:write` | Manage newsletter subscribers, campaigns, automations, and provider | — |
+| `newsletter:write` | Manage newsletter subscribers, campaigns, automations, and provider | `assets.read` |
 
 ## Paleta poleceń
 

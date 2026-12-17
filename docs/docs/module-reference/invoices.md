@@ -47,7 +47,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `invoices:read` | View invoices and download invoice PDFs | — |
+| `invoices:read` | View invoices and download invoice PDFs | `customers:read` |
 | `invoices:write` | Issue/correct invoices and configure invoicing | — |
 
 ## Command palette

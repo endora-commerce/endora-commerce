@@ -47,7 +47,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
-| `invoices:read` | View invoices and download invoice PDFs | — |
+| `invoices:read` | View invoices and download invoice PDFs | `customers:read` |
 | `invoices:write` | Issue/correct invoices and configure invoicing | — |
 
 ## Paleta poleceń
