@@ -422,6 +422,53 @@ describe('composeModules — the form registry (193 T025)', () => {
     expect(compose([twoWriters, slotModule({ erp: 'acme:erp' })], forms).formRegistry.isSealed).toBe(true);
   });
 
+  describe('a slot projection in a composition that mounts no form registry (#2203)', () => {
+    const slotModule = (withProjection: boolean): ModuleEntry => ({
+      id: 'acme',
+      version: '1.0.0',
+      overlay: true,
+      registerModule: (ctx) =>
+        ctx.commandHooks(
+          fieldSlotHook({
+            id: 'acme-erp',
+            on: [UPDATE],
+            schema: z.object({ erp: z.string().optional() }),
+            write: () => Promise.resolve([]),
+            ...(withProjection
+              ? { projects: { fieldSet: SET, mismatchCode: 'ACME_MISMATCH', entries: [{ key: 'code', from: 'erp', project: (value: string | null) => value ?? undefined, current: () => Promise.resolve(null) }] } }
+              : {}),
+          }),
+        ),
+    });
+    // `owner` registers a field set, which refuses without a form registry on its own;
+    // the hook seal reads `widget.update` from the declarations, so a bare owner suffices.
+    const bareOwner: ModuleEntry = { id: 'widgets', version: '1.0.0', registerModule: () => undefined };
+    const composeWithoutForms = (slot: ModuleEntry) => {
+      const forms = declarations();
+      return composeModules([bareOwner, slot], {
+        container: createRootContainer(),
+        eventBus: new EventBus(),
+        log: quiet,
+        commandHookRegistry: new CommandHookRegistry(),
+        commandHooks: { hookableActions: forms.hookableActions, moduleDependencies: forms.moduleDependencies },
+      });
+    };
+
+    it('refuses the composition, naming the module and the hook, rather than never applying the projection', () => {
+      expect(() => composeWithoutForms(slotModule(true))).toThrow(
+        expect.objectContaining({
+          name: 'SlotProjectionWithoutFormRegistryError',
+          message: expect.stringMatching(/'acme'[\s\S]*'acme-erp'[\s\S]*mounts no form registry/),
+          projections: [{ moduleId: 'acme', hookId: 'acme-erp' }],
+        }),
+      );
+    });
+
+    it('still composes a slot hook that declares no projection', () => {
+      expect(() => composeWithoutForms(slotModule(false))).not.toThrow();
+    });
+  });
+
   it('a context built after composition refuses a registration', () => {
     const { composed } = compose([owner], declarations());
     expect(() => composed.contextFor('widgets').fieldFormats([{ id: 'widgets.code', validate: () => true }])).toThrow(/sealed/);
