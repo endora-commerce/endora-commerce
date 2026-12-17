@@ -52,6 +52,13 @@ reaches its target in one hop:
 - letters are compared without case unless `url_redirects.case_sensitive` is on;
 - `.` and `..` segments are refused in a source.
 
+A source is stored with its case as typed, so `/Old-Page` and `/old-page` are two rules. On a channel
+that compares letters without case, both would answer the same request, so the second is refused
+with `URL_REDIRECT_SOURCE_CASE_VARIANT` — when it is saved or enabled. For the same reason
+`url_redirects.case_sensitive` cannot be switched off on a channel while such pairs apply there: the
+setting is refused with `URL_REDIRECT_CASE_VARIANTS_EXIST`, which lists them; remove or merge one
+rule of each pair first.
+
 Under query handling `ignore` the request's query is dropped except the tracking parameters
 (`utm_*`, `gclid`, `fbclid`, `msclkid`), which are carried to the target; under `pass` every
 parameter is carried, and a parameter the target names itself wins.
@@ -84,6 +91,14 @@ A save is refused when the new rule would send a visitor through a second redire
 and the upstream rule is pointed at the final target in the same save; the status stays when every
 hop is permanent and becomes `302` otherwise. A target that is a product's or blog post's old
 address is a chain through that entity's own redirect: point the rule at the entity instead.
+
+The check follows each step in the language the storefront would show it in: `/en/old` is matched
+both as that address and, in English, as `/old`. A rule whose target starts with a language prefix
+or none can lead to different rules in different languages; when the languages disagree, the chain
+cannot be flattened to one target and is refused even with `flattenChains`. A pattern rule whose
+target leads back to itself — `/shop/*` → `/shop/$1` — is a loop; any other rule that its target
+may reach is the warning `PATTERN_TARGET_MAY_CHAIN`, because the real addresses are only known
+when visited.
 
 An `always` rule whose source is a live page would hide that page, and is refused with
 `URL_REDIRECT_SHADOWS_LIVE_PAGE` until the save confirms it with `confirmShadowing`. An
@@ -128,6 +143,8 @@ An entity target carries `targetLabel` only when the administrator may see that 
 | `URL_REDIRECT_SOURCE_INVALID` | 422 | Empty, `/`, not a path, too long, `.` or `..` segments, invalid encoding |
 | `URL_REDIRECT_SOURCE_PROTECTED` | 422 | A technical address or a reserved storefront area (`details.segment`) |
 | `URL_REDIRECT_SOURCE_TAKEN` | 409 | Another rule has the same channel, language, match type and source (`details.ruleId`) |
+| `URL_REDIRECT_SOURCE_CASE_VARIANT` | 422 | Another rule's source differs only in case, on a channel that ignores case |
+| `URL_REDIRECT_CASE_VARIANTS_EXIST` | 422 | `url_redirects.case_sensitive` cannot be switched off: rules differing only in case apply there |
 | `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED` | 422 | The source looks like a regular expression (`details.token`) |
 | `URL_REDIRECT_PATTERN_INVALID` | 422 | A wildcard where it is not allowed, more than eight, or no leading literal segment |
 | `URL_REDIRECT_TARGET_INVALID` | 422 | A malformed path or address, a `$n` the pattern does not produce, or a target on a `410` |

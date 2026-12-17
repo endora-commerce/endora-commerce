@@ -54,6 +54,14 @@ dociera do celu jednym przekierowaniem:
   `url_redirects.case_sensitive`;
 - segmenty `.` i `..` w źródle są odrzucane.
 
+Źródło jest zapisywane z wielkością liter, w jakiej je wpisano, więc `/Old-Page` i `/old-page` to
+dwie reguły. W kanale, który porównuje litery bez rozróżniania wielkości, obie odpowiadałyby na to
+samo żądanie, dlatego druga jest odrzucana z kodem `URL_REDIRECT_SOURCE_CASE_VARIANT` — przy
+zapisie lub włączeniu. Z tego samego powodu `url_redirects.case_sensitive` nie można wyłączyć w
+kanale, w którym obowiązują takie pary: ustawienie jest odrzucane z kodem
+`URL_REDIRECT_CASE_VARIANTS_EXIST`, który je wymienia; najpierw usuń lub scal jedną regułę z każdej
+pary.
+
 Przy obsłudze parametrów `ignore` zapytanie z żądania jest pomijane, z wyjątkiem parametrów
 śledzących (`utm_*`, `gclid`, `fbclid`, `msclkid`), które trafiają do celu; przy `pass`
 przenoszony jest każdy parametr, a parametr nazwany w samym celu ma pierwszeństwo.
@@ -87,6 +95,14 @@ Zapis jest odrzucany, gdy nowa reguła przeprowadziłaby odwiedzającego przez d
 ostateczny cel; status zostaje, gdy każdy krok jest trwały, a w przeciwnym razie zmienia się na
 `302`. Cel, który jest starym adresem produktu lub wpisu na blogu, to łańcuch przez własne
 przekierowanie tej encji: skieruj regułę na encję.
+
+Sprawdzenie śledzi każdy krok w języku, w którym sklep by go pokazał: `/en/old` jest dopasowywany
+zarówno jako ten adres, jak i, po angielsku, jako `/old`. Reguła, której cel zaczyna się od
+prefiksu języka albo go nie ma, może prowadzić do różnych reguł w różnych językach; gdy języki się
+różnią, łańcucha nie da się spłaszczyć do jednego celu i jest odrzucany nawet z `flattenChains`.
+Reguła ze wzorcem, której cel prowadzi z powrotem do niej samej — `/shop/*` → `/shop/$1` — to pętla;
+każda inna reguła, do której może prowadzić jej cel, daje ostrzeżenie `PATTERN_TARGET_MAY_CHAIN`,
+bo rzeczywiste adresy są znane dopiero przy odwiedzinach.
 
 Reguła `always`, której źródłem jest działająca strona, ukryłaby tę stronę, więc jest odrzucana z
 kodem `URL_REDIRECT_SHADOWS_LIVE_PAGE`, dopóki zapis nie potwierdzi jej przez `confirmShadowing`.
@@ -131,6 +147,8 @@ Cel będący encją ma `targetLabel` tylko wtedy, gdy administrator może widzie
 | `URL_REDIRECT_SOURCE_INVALID` | 422 | Puste, `/`, nie jest ścieżką, za długie, segmenty `.` lub `..`, nieprawidłowe kodowanie |
 | `URL_REDIRECT_SOURCE_PROTECTED` | 422 | Adres techniczny albo zastrzeżony obszar sklepu (`details.segment`) |
 | `URL_REDIRECT_SOURCE_TAKEN` | 409 | Inna reguła ma ten sam kanał, język, typ dopasowania i źródło (`details.ruleId`) |
+| `URL_REDIRECT_SOURCE_CASE_VARIANT` | 422 | Źródło innej reguły różni się tylko wielkością liter, w kanale, który jej nie rozróżnia |
+| `URL_REDIRECT_CASE_VARIANTS_EXIST` | 422 | Nie można wyłączyć `url_redirects.case_sensitive`: obowiązują tam reguły różniące się tylko wielkością liter |
 | `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED` | 422 | Źródło wygląda jak wyrażenie regularne (`details.token`) |
 | `URL_REDIRECT_PATTERN_INVALID` | 422 | Symbol wieloznaczny w niedozwolonym miejscu, więcej niż osiem albo brak początkowego dosłownego segmentu |
 | `URL_REDIRECT_TARGET_INVALID` | 422 | Błędna ścieżka lub adres, `$n`, którego wzorzec nie dostarcza, albo cel przy `410` |
