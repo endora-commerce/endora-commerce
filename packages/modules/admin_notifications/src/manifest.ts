@@ -58,4 +58,37 @@ export const manifest = defineModuleManifest({
       label: 'View notifications sent to all admins',
     },
   ],
+  // `specs/192-organization-merge/` (issue #2136) — a notification about a
+  // merged-away Organization or Project is history: it stays on the archived
+  // loser, which leads to the survivor (FR-051, FR-063), and the link it opens is
+  // its producer's `linkPath`, not this module's to rewrite. A participation of
+  // `kept` alone writes nothing: no phase, no step, no participant.
+  merge: {
+    participates: [
+      {
+        host: 'organization',
+        key: 'notification-subjects',
+        references: [
+          {
+            entity: 'AdminNotification',
+            property: 'subjectId',
+            polymorphic: { discriminator: 'subjectType', value: 'organization' },
+            disposition: 'kept',
+          },
+        ],
+      },
+      {
+        host: 'project',
+        key: 'notification-subjects',
+        references: [
+          {
+            entity: 'AdminNotification',
+            property: 'subjectId',
+            polymorphic: { discriminator: 'subjectType', value: 'project' },
+            disposition: 'kept',
+          },
+        ],
+      },
+    ],
+  },
 });
