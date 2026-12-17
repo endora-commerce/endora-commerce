@@ -31,6 +31,7 @@ ruling**; it changed how the design carries them (index below).
 | S12 scaffolded storefronts | R-19 |
 | S13 contract tiers | R-20 |
 | S14 verification | `tasks.md` T031, T042, T049, T060, T066, T072 |
+| Owner rulings OQ-9 – OQ-12, OQ-7 restated | R-21 |
 | N1 – N14 | N1 R-6; N2 R-2, R-6; N3 spec SC-007; N4 R-6 step 5; N5 R-7; N6 R-4; N7 R-3; N8 R-3, plan XI; N9 R-6 / §2a / R-18 numbering; N10 `contracts/admin-api.md` §2; N11 spec; N12 T057a; N13 T002; N14 R-15 |
 
 ## What exists (read before deciding)
@@ -668,9 +669,11 @@ permission (out of scope; would change what existing roles see).
   `renderSitemapIndex` from `@endora-commerce/contracts`, adding `sitemap-pages.xml` first; `ready` ⇒
   `200`; **`none` ⇒ `404`** (review S1); `pending` ⇒ `503` `Retry-After: 120`; `MODULE_DISABLED` ⇒
   `404`; backend unreachable ⇒ `503` `Retry-After: 300`.
-- **Origin check** (review S2): before answering the index or any file, the route compares the
-  manifest's `origin` host with the host the request was served on (`request.nextUrl.host`, which Next
-  derives from the `Host` / forwarded host the deployment's proxy sets). A mismatch answers `503`
+- **Origin check** (review S2; owner ruling OQ-11 — the mechanism is R-21): every storefront sitemap
+  route asks the backend's manifest first and sends the host the request was served on
+  (`request.nextUrl.host`, which Next derives from the `Host` / forwarded host the deployment's proxy
+  sets) in the header `x-sitemap-request-host`. **The backend compares and records**; the manifest
+  answers `hostCheck: 'mismatch'` when the hosts differ, and the storefront then answers `503`
   `Retry-After: 300` and logs `sitemapOriginMismatch` with both values — the files would list another
   host's URLs. The check never changes what is stamped (R-10).
 - `storefront/next.config.js` `rewrites().beforeFiles`: `/:file(sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\\.xml)`
@@ -793,3 +796,66 @@ fragments per PR translated in PR-6 (first draft — review S11: the convention 
 
 **Alternatives rejected**: leaving the tiers implicit (the review's finding: a required member added
 to `SitemapSource` later would break every contributor's compile).
+
+## R-21 — The owner's rulings on the review's consequences: visibility in the admin
+
+Owner rulings OQ-9 – OQ-12 and the restated OQ-7 (`spec.md` § *Owner rulings*, 2026-12-17). OQ-9
+(R-5, R-11) and OQ-10 (R-4) need nothing beyond what those sections already say. OQ-11 and OQ-12 were
+accepted **on condition of visibility**, decided here.
+
+**Decision — how the storefront's host mismatch reaches the admin (OQ-11, FR-065)**: the backend
+detects it **on the manifest request the storefront already makes**.
+- Every storefront sitemap route (`/sitemap.xml`, `sitemap-pages.xml`, every file) first calls
+  `GET /api/v1/storefront/seo/sitemap` and sends `x-sitemap-request-host: <request.nextUrl.host>` — the
+  host the crawler's request was served on. The storefront does not compare anything itself.
+- `seo` compares that host (lower-cased, default port removed) with the host of the channel's
+  resolved origin. Equal ⇒ `hostCheck: 'ok'`; different ⇒ `hostCheck: 'mismatch'`, and the storefront
+  answers `503`; header absent (a custom storefront that does not send it, an older storefront) ⇒
+  `hostCheck: 'unchecked'`, and nothing is recorded.
+- On a mismatch `seo` records, on the channel's `sitemap_channel_state` row, `host_mismatch_seen` (the
+  host, validated as a hostname and truncated to 253 characters — anything else is recorded as
+  `invalid`), `host_mismatch_at`; on a match, `host_match_at`. Writes are throttled to one per channel
+  per state per 60 s per process, so a crawler storm costs one `UPDATE` a minute. It logs the named
+  event `seo.sitemap.host_mismatch` at **warn** with the channel code, the configured host and the host
+  seen, throttled the same way.
+- The admin shows "Host header does not match" while `host_mismatch_at` is within the last 24 hours and
+  later than `host_match_at`, or while both are within 24 hours (some requests match, some do not —
+  the state is shown with both times). It clears by itself 24 hours after the last mismatch.
+- **Trust**: the header is set by the storefront server on a server-to-server call; a client that can
+  make the storefront see a forged `Host` can at most make the admin show a mismatch with that
+  (validated) host — it changes no answer to anyone else, and the record names the time so an operator
+  can tell noise from a misconfigured proxy.
+- **Principles**: XI — the state row is `@GlobalEntity()` and public per-channel data, as the rest of
+  the sitemap; the manifest route runs with `salesChannelAccess: 'open'` and no organisation. XII — the
+  channel is the request's resolved channel (`x-sales-channel` / host map), never a value from the new
+  header, which is only compared. I — the storefront calls only `seo`'s published route; no module
+  boundary moves, no new port.
+
+**Alternatives rejected**:
+- *The storefront reports a mismatch with a separate `POST` to the backend*: a new unauthenticated
+  write route open to anyone, and a second call that can fail independently of the answer it
+  describes.
+- *The backend reads `X-Forwarded-Host` of the storefront's own call*: that is the backend's host as
+  the storefront addressed it, not the crawler's; the storefront would have to forward the crawler's
+  host anyway, which is this decision with a header name that proxies rewrite.
+- *Log only in the storefront* (the first draft): nobody reads the storefront's log for weeks — the
+  reason for the owner's condition.
+
+**Decision — "Storefront URL not set" (OQ-11, FR-064)**: no new mechanism — `origin_source = fallback`
+is already the gate (R-6 step 2). The admin row shows `advertised: 'origin_unconfigured'` with the fix;
+`seo` logs `seo.sitemap.origin_unconfigured` at **warn**, once per channel per hour per process, when a
+build, a refresh or a manifest request meets it.
+
+**Decision — a failed rebuild is visible (OQ-12, FR-066)**: `sitemap_channel_state` records
+`last_failure_code` (`source_missing` | `interrupted` | `render_error` | `error`) and, for
+`source_missing`, `last_failure_type` and `last_failure_module`. The admin row shows the code, the type
+and module for `source_missing`, and the age of the served sitemap (`servedGeneratedAt`, and its age in
+seconds computed by the backend so the card needs no clock rules). `seo` logs `seo.sitemap.build_failed`
+at **error** with the same fields; `interrupted` is logged at error by the holder that recovers it. A
+failure is cleared by the next successful build or refresh.
+
+**Admin copy** (`contracts/admin-api.md` §6): every state has a title and a one-line fix in
+`SEO/i18n/en.json` and `pl.json`; the card's error state names the fix (UX laws,
+`.claude/skills/ux-laws/SKILL.md`), and `endora-commerce-designer` reviews the card's states before the
+admin PR merges (task T063a).
+

@@ -21,6 +21,29 @@ state: sitemapAdminStateSchema,          // z.enum(['not_built', 'queued', 'buil
 advertised: sitemapAdvertisedSchema,     // z.enum(['yes', 'closed', 'noindex', 'origin_unconfigured'])
 lastFailedAt: z.string().datetime().nullable(),
 lastError: z.string().nullable(),
+/**
+ * Why the last build or refresh failed (owner ruling OQ-12); `null` when the last one succeeded.
+ * @extensible unknown values: show as a failure with the code as text.
+ */
+failureCode: sitemapFailureCodeSchema.nullable(),  // z.enum(['source_missing', 'interrupted', 'render_error', 'error'])
+/** With `source_missing`: the content type that has no source and the module that should contribute it. */
+missingSource: z.object({ type: z.string(), contributorModuleId: z.string() }).nullable(),
+/** Completion time of the served sitemap, and its age in seconds at the time of the answer. */
+servedGeneratedAt: z.string().datetime().nullable(),
+servedAgeSeconds: z.number().int().nonnegative().nullable(),
+/** Host seen on storefront sitemap requests vs the configured one (owner ruling OQ-11, R-21). */
+hostCheck: z.object({
+  /**
+   * `ok`: requests seen on the configured host only (or none in 24 h); `mismatch`: a request on another
+   * host in the last 24 h.
+   * @extensible unknown values: show as a warning with the code as text.
+   */
+  state: sitemapHostCheckStateSchema,     // z.enum(['ok', 'mismatch'])
+  configuredHost: z.string().nullable(),
+  seenHost: z.string().nullable(),
+  lastMismatchAt: z.string().datetime().nullable(),
+  lastMatchAt: z.string().datetime().nullable(),
+}),
 fileCount: z.number().int(),
 indexUrl: z.string().url(),
 /** Other active channel codes resolving to the same storefront host (FR-062). */
@@ -67,10 +90,29 @@ the filename is `sitemap-<channelCode>.xml` or `<channelCode>-<name>`. `Cache-Co
   URLs, size, actions (rebuild, preview index, download index).
 - Row expands (`Collapsible`) into a file table: file name, type label, URLs, size, last modified,
   preview, download.
-- `Alert` (warning) on a row with `sharedHostWith` non-empty; `Alert` (info) when `advertised` is not
-  `yes` explaining why no sitemap is advertised — for `origin_unconfigured`, naming the fix (set the
-  channel's storefront URL setting, or `STOREFRONT_BASE_URL`); `failed` shows `lastError`
-  (`interrupted` for a killed build; the type and module for a missing source).
+- `Alert` (warning) on a row with `sharedHostWith` non-empty; `Alert` (info) when `advertised` is
+  `closed` or `noindex`, explaining why no sitemap is advertised.
+- **Problem states, each with a title and its fix** (owner rulings OQ-11, OQ-12; `research.md` R-21) —
+  shown as an `Alert` (error) on the row and as the row's badge, never only in a tooltip:
+
+  | State (when) | Title | Fix / body |
+  | --- | --- | --- |
+  | `advertised: 'origin_unconfigured'` | "Storefront URL not set" | "Set the sales channel's storefront URL setting (`sales_channels.storefront_url`), or `STOREFRONT_BASE_URL` for the deployment. Until then this channel has no sitemap and robots.txt names none." |
+  | `hostCheck.state: 'mismatch'` | "Host header does not match" | "Crawlers reached the sitemap on {seenHost}, but this channel's storefront URL is {configuredHost}; they were told to retry later. The proxy in front of the storefront must forward the original Host header. Last seen {lastMismatchAt}." |
+  | `failureCode: 'source_missing'` | "Sitemap rebuild failed" | "The {missingSource.type} content of module {missingSource.contributorModuleId} did not register a sitemap source. The sitemap built {servedAge} ago is still served. Check the module's boot log, then rebuild." |
+  | `failureCode: 'interrupted'` | "Sitemap rebuild was interrupted" | "The worker stopped during the rebuild; it is retried automatically. The sitemap built {servedAge} ago is still served." |
+  | `failureCode: 'render_error'` / `'error'` | "Sitemap rebuild failed" | "{lastError}. The sitemap built {servedAge} ago is still served. Rebuild, or check the server log for `seo.sitemap.build_failed`." |
+  | unknown code (D-302) | the code as text | "See the server log." |
+
+  `servedAge` is formatted from `servedAgeSeconds` with the screen's relative-time formatter; with no
+  served sitemap the sentence reads "No sitemap is served yet."
+- **i18n keys** (each in `SEO/i18n/en.json` **and** `pl.json`, the Polish written by the implementer and
+  asserted present by T063): `seo.sitemap.problem.originUnconfigured.title`, `….body`;
+  `seo.sitemap.problem.hostMismatch.title`, `….body`; `seo.sitemap.problem.sourceMissing.title`,
+  `….body`; `seo.sitemap.problem.interrupted.title`, `….body`; `seo.sitemap.problem.buildFailed.title`,
+  `….body`; `seo.sitemap.problem.unknown.body`; `seo.sitemap.servedAge`, `seo.sitemap.notServedYet`;
+  `seo.sitemap.state.{notBuilt,queued,building,built,failed}`;
+  `seo.sitemap.advertised.{yes,closed,noindex,originUnconfigured}`.
 - Polls `GET …/status` every 5 s while a row is `queued` or `building`; stops on unmount.
 - States: loading skeleton, empty (no active channel), error with retry, per-row busy.
 - Every string under `seo.sitemap.*` in `packages/modules/seo/i18n/{en,pl}.json`; type labels through

@@ -7,7 +7,9 @@ recorded 2026-12-17** (§ *Owner rulings*), made on the owner's behalf: the owne
 changes to be made now, while adoption is low. The same rulings added the declared-registry and
 central-filter requirements (FR-028, FR-081, FR-082) and the off-state warnings (FR-073, FR-074).
 **Revised 2026-12-17 after the architecture review of PR #2696** (B1, B2, S1 – S14, N1 – N14): no
-ruling reopened; the changes are listed in § *Applied after the architecture review*.
+ruling reopened; the changes are listed in § *Applied after the architecture review*. **Owner rulings
+OQ-9 – OQ-12 and the restated OQ-7, 2026-12-17**, settle the review's consequences (§ *Owner rulings*)
+and add admin visibility of an unadvertised or failing sitemap (FR-064 – FR-066).
 **Input**: GitHub issue #2667 ("Sitemap index per channel, split by type, without the 5 000-product
 cap"). Related: #2666 → `specs/213-url-redirects/` (redirect sources never in a sitemap),
 `specs/214-category-url-keys/` (category addresses per channel × language), #2680 (category
@@ -219,6 +221,19 @@ the second product file; ask for a rebuild and watch the state change.
    rows show a warning that only one of them can be advertised on that host.
 5. **Given** the operator's interface language is Polish, **Then** every label, state and message of
    the section is in Polish.
+6. **Given** a channel whose storefront address is configured neither per channel nor for the
+   deployment, **When** the operator opens the section, **Then** the channel's row says "Storefront URL
+   not set" and names the fix — set the channel's storefront address setting or the deployment's
+   storefront address — and the server log carries a named warning for the channel *(ruling OQ-11)*.
+7. **Given** crawlers have been fetching a channel's sitemap on a host other than the configured one
+   (so they were told "temporarily unavailable"), **When** the operator opens the section, **Then** the
+   channel's row says "Host header does not match", shows the host that was seen, the configured host
+   and when it was last seen, and names the fix — the proxy in front of the storefront must forward
+   the original `Host` — and the server log carries a named warning *(ruling OQ-11)*.
+8. **Given** a rebuild failed because a switched-on module's content type has no source, **When** the
+   operator opens the section, **Then** the channel's row shows the failure, names the missing content
+   type and the module that should contribute it, and shows how old the sitemap still being served is;
+   the server log carries the failure at error level *(ruling OQ-12)*.
 
 ---
 
@@ -473,6 +488,21 @@ answering "not found" loses the merchant's Search Console history.
 - **FR-063**: The section MUST be gated by the permission that gates it today, reachable through the
   existing "Open SEO" command-palette action (with "sitemap index" among its keywords), and fully
   translated in English and Polish.
+- **FR-064**: For a channel that advertises no sitemap because no storefront address is configured
+  (FR-029), the screen MUST show the state "Storefront URL not set" with its fix (set the channel's
+  storefront address setting, or the deployment-wide storefront address), and the server MUST log a
+  named warning event for the channel *(ruling OQ-11)*.
+- **FR-065**: When the sitemap has been requested on a host other than the channel's configured one
+  (FR-029), the platform MUST record it — the host seen, when it was last seen, and when a matching
+  request was last seen — and the screen MUST show the state "Host header does not match" with the
+  configured host, the host seen, the time and the fix (the proxy in front of the storefront must
+  forward the original `Host`); the server MUST log a named warning event. The state clears once
+  requests on the configured host are seen again and none on another host for 24 hours. Recording it
+  MUST never change what any request is answered *(ruling OQ-11)*.
+- **FR-066**: A failed rebuild MUST be shown per channel with its reason code; when the reason is a
+  missing source (FR-048), the screen MUST name the content type and the contributing module, and it
+  MUST show the age of the sitemap still being served. The failure MUST be logged at error level as a
+  named event *(ruling OQ-12)*.
 
 **Off-state**
 
@@ -615,17 +645,42 @@ ruling keep their `[OQ-n]` tag in `tasks.md` for traceability; none is blocked.
   that does not open, and it stays right whichever way #2680 aligns the storefront. *Alternative
   considered*: every category the storefront serves, as `specs/214-category-url-keys/` OQ-2 lets the
   storefront do today — would list categories the operator removed from the channel.
-- **OQ-7 — A channel whose default robots forbids indexing?** **Ruling: an empty index and no
-  `Sitemap:` line**, like a closed channel (FR-025, FR-050). *Alternative considered*: list as normal
-  and let the page directive decide — a sitemap of pages that each say "do not index" is contradictory.
-  *How it is carried (review of PR #2696, S1; the ruling is unchanged)*: the ruling's outcome is that
-  **no sitemap is advertised** — no file listed, no `Sitemap:` line. An index naming no file is
-  invalid under the sitemaps.org schema (`siteindex.xsd` requires at least one `<sitemap>`), so the
-  outcome is answered as "not found" at both sitemap addresses, which is also what a closed channel
-  and an unconfigured storefront address answer.
+- **OQ-7 — A channel whose default robots forbids indexing?** **Ruling: no sitemap is advertised —
+  both sitemap addresses answer `404` and `robots.txt` carries no `Sitemap:` line**, like a closed
+  channel (FR-025, FR-050). Restated by the owner on 2026-12-17: an index naming no file is invalid
+  under the sitemaps.org schema (`siteindex.xsd` requires at least one `<sitemap>`), so "not found" is
+  how the absence is answered. *Alternatives considered*: list as normal and let the page directive
+  decide — a sitemap of pages that each say "do not index" is contradictory; an empty index (this
+  ruling's first wording) — schema-invalid.
 - **OQ-8 — Which blog pages?** **Ruling: the blog index, the blog categories and the published
   posts**; **no** tag pages and **no** `?page=N` listing pages (FR-023). Today only the latest posts are
   listed. *Alternative considered*: include tag pages.
+
+### Owner rulings on the review's consequences (2026-12-17)
+
+Ruled on the owner's behalf on 2026-12-17, on the questions the architecture review of PR #2696 left
+for the owner (`research.md` R-21 records how each is carried).
+
+- **OQ-9 — `seo`'s edge on `cms`?** **Ruling: `degrades-without`** on `cmsPageReadPort`; switching CMS
+  off keeps SEO and the sitemap on, without the content-page type (FR-075). *Alternative considered*:
+  keep the binding edge and extend the off-state warning to the CMS module.
+- **OQ-10 — Freshness bound of a channel-wide change?** **Ruling: 2 minutes plus one pass over the
+  channel** (FR-042; ≤ 10 minutes at 500 000 products in 3 languages). *Alternative considered*: a
+  flat 2 minutes, which a full pass at that size cannot meet.
+- **OQ-11 — No configured storefront address, or a host mismatch?** **Ruling: no sitemap and no
+  `Sitemap:` line without a configured address; "temporarily unavailable" on a host mismatch —
+  accepted on condition that both states are visible.** The admin screen shows each per channel with
+  its reason and fix ("Storefront URL not set" → set the channel's storefront address setting or
+  `STOREFRONT_BASE_URL`; "Host header does not match" → the proxy must forward `Host`), and the server
+  log names the state. A "temporarily unavailable" answer to crawlers that nobody sees in the admin
+  would go unnoticed for weeks, so the storefront's mismatch MUST reach the admin (FR-029, FR-064,
+  FR-065). *Alternative considered*: advertise the fallback address as today.
+- **OQ-12 — Rebuild when a switched-on module's type has no source?** **Ruling: the rebuild fails and
+  the last complete sitemap stays served — accepted on condition that the failure is visible**: the
+  admin screen shows it per channel, naming the missing type and contributing module and the age of
+  the served sitemap, and the failure is logged at error level (FR-048, FR-066). *Alternative
+  considered*: drop the type and publish without it.
+- **OQ-7 restated** — see OQ-7 above: no sitemap advertised is carried as `404` plus no `Sitemap:` line.
 
 **Added with the rulings** (same date, same authority):
 
@@ -647,7 +702,7 @@ No ruling was reopened. Within the rulings, the review changed:
 - **Unknown is not missing** (B2): a rebuild keeps the files of a switched-off module's type and fails
   when a switched-on module's type has no source (FR-048; US7-3, US7-7).
 - **No empty index** (S1): "no sitemap advertised" is answered "not found" at both addresses (FR-025,
-  FR-053, SC-008; OQ-7 note).
+  FR-053, SC-008; OQ-7 as restated).
 - **No unconfigured or foreign host** (S2): FR-029, US6-5, US6-6.
 - **The storefront's pages are filtered too** (S3): FR-002, FR-028.
 - **Stated freshness bounds** (S4): FR-041, FR-042, US2-3, US3-7, US3-8.

@@ -51,6 +51,9 @@
   advertised") is now answered "not found", because an empty index is schema-invalid — recorded as a
   note under the ruling, not a change to it. Each new or rewritten requirement traces to a test task
   in `tasks.md` § *Traceability* and § *Review index*.
+- Re-validated after the owner rulings OQ-9 – OQ-12 and the restated OQ-7 (2026-12-17): added FR-064
+  – FR-066 and US5 scenarios 6 – 8 (admin visibility of an unconfigured address, a host mismatch and a
+  failed rebuild), each traced to tasks; OQ-7's ruling text now reads "404 plus no `Sitemap:` line".
 - The spec still names no implementation: the freshness bounds cite the catalogue's 5-minute window
   check as a measured fact of the platform, and the events that carry each channel-wide change are in
   `research.md` R-4, not in the spec.

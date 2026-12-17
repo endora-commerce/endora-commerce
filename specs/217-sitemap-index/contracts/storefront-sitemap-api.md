@@ -28,6 +28,12 @@ export const sitemapManifestReasonSchema = z.enum(['closed', 'noindex', 'origin_
 export const sitemapManifestSchema = z.object({
   state: sitemapManifestStateSchema,
   reason: sitemapManifestReasonSchema.optional(),       // only with `none`
+  /**
+   * The request host the storefront sent in `x-sitemap-request-host`, compared with `origin`'s host
+   * (owner ruling OQ-11, `research.md` R-21): `mismatch` ⇒ the storefront answers 503.
+   * @extensible unknown values: treat as "mismatch".
+   */
+  hostCheck: z.enum(['ok', 'mismatch', 'unchecked']),
   /** Absolute origin the URLs are stamped with, no trailing slash. */
   origin: z.string().url(),
   /** `<origin>/sitemap.xml`. */
@@ -104,10 +110,13 @@ an unconfigured origin. Absent from an older backend.
 | `/sitemap-pages.xml` | rewrite → `storefront/app/seo-sitemaps/[file]/route.ts` | stream of §2a with `SITEMAP_STATIC_ROUTES` as `path`s (S3), forwarding `ETag`/`If-None-Match`/`304` and `Cache-Control`; same `404`/`503` and origin rules (it asks §1 for `origin` and state). |
 | `/sitemap-<type>-<n>.xml` | rewrite → same route | stream of §2, forwarding `ETag`/`If-None-Match`/`304`, `Last-Modified`, `Cache-Control`; §2 `404` ⇒ `404`; same origin rule. |
 
-**Origin check** (review S2): the manifest's `origin` host must equal the host the request was served
-on (`request.nextUrl.host` — the `Host` / forwarded host the deployment's proxy sets); otherwise every
-route above answers `503` and logs both values. It is a check, never a source of stamped URLs
-(`research.md` R-10, R-15).
+**Origin check** (review S2; owner ruling OQ-11): every route above calls §1 first with the request
+header `x-sitemap-request-host: <request.nextUrl.host>` (the `Host` / forwarded host the deployment's
+proxy sets). The **backend** compares it with `origin`'s host, records a mismatch on the channel's
+state for the admin and logs `seo.sitemap.host_mismatch` (warn), and answers `hostCheck`; on
+`mismatch` the route answers `503` `Retry-After: 300` and logs `sitemapOriginMismatch`. The header is
+only compared — the channel is still the request's resolved channel. It is a check, never a source of
+stamped URLs (`research.md` R-10, R-15, R-21). A storefront that sends no header gets `unchecked`.
 
 **Compression** (N14): the storefront asks the backend for `identity` and lets Next compress towards
 the client; it never forwards a backend `Content-Encoding`.

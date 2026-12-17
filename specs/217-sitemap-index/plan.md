@@ -6,7 +6,9 @@
 behalf; breaking changes accepted now, while adoption is low), with the declared-registry (FR-081) and
 central-filter (FR-028) requirements and the off-state warnings (FR-073, FR-074).
 **Revised**: 2026-12-17, after the architecture review of PR #2696 (B1, B2, S1 – S14, N1 – N14). No
-ruling reopened; `research.md` opens with an index of where each finding is answered.
+ruling reopened; `research.md` opens with an index of where each finding is answered. **Owner rulings
+OQ-9 – OQ-12 and the restated OQ-7** (2026-12-17) accept the review's consequences, OQ-11 and OQ-12 on
+condition of admin visibility (`research.md` R-21; FR-064 – FR-066).
 
 ## Summary
 
@@ -31,7 +33,7 @@ entity's real `lastmod` (a stated data source per type; never "now"), the page h
 alternates and, for products, the main image as an absolute public URL. Switching `seo` off withdraws
 the sitemap, and its module description and documentation say so in English and Polish; switching
 `cms` off no longer switches `seo` off. The six PRs land on an integration branch and reach `master`
-together. Details: `research.md` R-1 – R-20.
+together. Details: `research.md` R-1 – R-21.
 
 ## Technical Context
 
@@ -170,6 +172,7 @@ Owners contribute sources (Principle I).
 | R-18 | 213 T060/T062 (storefront filter in `app/sitemap.ts`) are carried by the central filter if landed, dropped if not; 213's files not edited here. |
 | R-19 | Integration branch `integration/217-sitemap-index`; PR order; EN + PL docs in every PR; adoption list for scaffolded storefronts. |
 | R-20 | Contract tiers: contributor-supplied types gain only optional members; read enums `@extensible`; `check:port-shape`, `check:release-intent`. |
+| R-21 | Owner rulings OQ-9 – OQ-12: the backend detects a host mismatch on the manifest request (`x-sitemap-request-host`), records it on the channel's state and logs it; unconfigured origin and failed rebuilds are shown per channel with their fix and the served age, and logged as named events; designer review of the card's states. |
 
 ## Consistency with sibling features
 
@@ -214,7 +217,7 @@ S9).
 | PR-2 | dirty marks with claim set, part re-render, contributor change reports, channel-wide triggers, 500k bench | PR-1 |
 | PR-3 | `blog` source and `blog.content_changed.v1` | PR-1 |
 | PR-4 | storefront: routes, rewrite, origin check, pages via the backend, robots/llms, removal of `app/sitemap.ts`, indexability check, OQ-3 description | PR-1 **and PR-3** |
-| PR-5 | admin card, i18n, palette keywords | PR-1 |
+| PR-5 | admin card incl. the problem states with their fixes (OQ-11, OQ-12), designer review, i18n, palette keywords | PR-1 |
 | PR-6 | docs completed EN + PL, upgrade note with adoption section, final verification, the merge request to `master` | all |
 
 Every PR that edits a module's `docs/` carries the Polish page and its translation-cache pin in the
