@@ -138,16 +138,43 @@ describe('planWiring / applyWiringPlan', () => {
     expect(read(root, 'admin/tsconfig.json')).toContain('../apps/*/modules/*/admin/**/*');
   });
 
-  it("reports an edited admin/vite.config.ts and leaves it, while main.tsx still moves", () => {
+  // #1958: `main.tsx` imports an alias only the new `vite.config.ts` provides, so the
+  // admin wiring files move together or not at all.
+  it.each(['admin/vite.config.ts', 'admin/src/main.tsx', 'admin/tsconfig.json'])(
+    'leaves every admin wiring file as it is while %s is edited, and reports each one',
+    (editedPath) => {
+      const root = instance0112();
+      const admin = ['admin/src/main.tsx', 'admin/vite.config.ts', 'admin/tsconfig.json'];
+      const edited = `${read(root, editedPath)}${editedPath.endsWith('.json') ? '\n' : '// mine\n'}`;
+      writeFileSync(join(root, editedPath), edited, 'utf8');
+      const before = Object.fromEntries(admin.map((path) => [path, read(root, path)]));
+
+      const plan = planWiring(root);
+      expect(plan.changes.map((change) => change.what)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^admin\//)]));
+      expect(plan.edited.filter((entry) => entry.what.startsWith('admin/')).map((entry) => entry.what).sort()).toEqual(
+        [...admin].sort(),
+      );
+      const heldBack = plan.edited.filter((entry) => entry.what.startsWith('admin/') && entry.what !== editedPath);
+      for (const entry of heldBack) expect(entry.remedy).toContain(editedPath);
+
+      applyWiringPlan(plan);
+      for (const path of admin) expect(read(root, path), path).toBe(before[path]);
+      // The backend wiring still moves.
+      expect(read(root, 'backend/src/index.ts')).toBe(currentWiring({ name: NAME, scope: SCOPE }).files['backend/src/index.ts']);
+    },
+  );
+
+  it('holds back only the admin wiring files it would have rewritten, not one already current', () => {
     const root = instance0112();
-    const edited = `${read(root, 'admin/vite.config.ts')}// mine\n`;
-    writeFileSync(join(root, 'admin/vite.config.ts'), edited, 'utf8');
+    const current = currentWiring({ name: NAME, scope: SCOPE });
+    writeFileSync(join(root, 'admin/tsconfig.json'), current.files['admin/tsconfig.json']!, 'utf8');
+    writeFileSync(join(root, 'admin/vite.config.ts'), `${read(root, 'admin/vite.config.ts')}// mine\n`, 'utf8');
 
     const plan = planWiring(root);
-    expect(plan.edited.map((entry) => entry.what)).toEqual(['admin/vite.config.ts']);
-    applyWiringPlan(plan);
-    expect(read(root, 'admin/vite.config.ts')).toBe(edited);
-    expect(read(root, 'admin/src/main.tsx')).toContain('DEPLOYMENT_ADMIN_CONTRIBUTIONS');
+    expect(plan.edited.map((entry) => entry.what).filter((what) => what.startsWith('admin/')).sort()).toEqual([
+      'admin/src/main.tsx',
+      'admin/vite.config.ts',
+    ]);
   });
 
   it('writes no admin file into an instance scaffolded without an admin member', () => {
