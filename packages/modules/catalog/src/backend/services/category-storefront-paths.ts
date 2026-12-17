@@ -1,0 +1,148 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { categoryLogicalPath, sameLanguage, toScopeChannel } from '@endora-commerce/contracts';
+import { effectiveKeyAt, type KeyRowLike } from './url-key.service.js';
+
+/**
+ * Feature 214 (T015; `contracts/ports-and-events.md` §4) — the category address functions, the
+ * seam shared with spec 213's category `UrlAddressSource`: the effective logical path per channel
+ * language of every **reachable** category (live, active, every ancestor the same — the tree's
+ * rule), and which (language, logical path) pairs are a live category address (resolve steps 1–2).
+ * Every sales channel is considered; there is no membership filter (ruling OQ-2).
+ */
+
+export interface CategoryPathsChannel {
+  id: string;
+  languages: readonly string[];
+  defaultLanguage: string;
+}
+
+/** The keys that are a live address of a category at (C, L): its effective key, its Channel key, its Global key. */
+export function liveCategoryKeysAt(rows: readonly KeyRowLike[], slug: string, channelId: string, languageCode: string): Set<string> {
+  const keys = new Set<string>([slug, effectiveKeyAt(rows, slug, channelId, languageCode)]);
+  const channelKey = rows.find((row) => row.salesChannelId === channelId && row.languageCode === null);
+  if (channelKey) keys.add(channelKey.key);
+  return keys;
+}
+
+/** The key of a `/c/<encoded key>` logical path, or `null` for any other path. */
+export function categoryKeyOfLogicalPath(path: string): string | null {
+  const match = /^\/c\/([^/]+)$/.exec(path);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]!);
+  } catch {
+    return null;
+  }
+}
+
+interface ReachableRow {
+  id: string;
+  slug: string;
+}
+
+/**
+ * The reachable categories: walked down from the active live roots through active live children,
+ * so an inactive or deleted ancestor (or a missing parent) hides the subtree.
+ */
+const REACHABLE = `with recursive "reach" as (
+    select c."id", c."slug" from "categories" c
+     where c."parent_category_id" is null and c."deleted_at" is null and c."is_active"
+    union all
+    select c."id", c."slug" from "categories" c join "reach" r on c."parent_category_id" = r."id"
+     where c."deleted_at" is null and c."is_active"
+  )`;
+
+async function keyRows(em: EntityManager, channelId: string, categoryIds: readonly string[]): Promise<Map<string, KeyRowLike[]>> {
+  const out = new Map<string, KeyRowLike[]>();
+  if (categoryIds.length === 0) return out;
+  const rows = await em.execute<Array<{ category_id: string; language_code: string | null; key: string }>>(
+    `select "category_id"::text as "category_id", "language_code", "key" from "category_url_keys"
+      where "sales_channel_id" = ? and "category_id" = any(array[?]::uuid[])`,
+    [channelId, [...categoryIds]],
+  );
+  for (const row of rows) {
+    const list = out.get(row.category_id) ?? [];
+    list.push({ salesChannelId: channelId, languageCode: row.language_code, key: row.key });
+    out.set(row.category_id, list);
+  }
+  return out;
+}
+
+function pathsOf(rows: readonly KeyRowLike[], slug: string, channel: CategoryPathsChannel): Map<string, string> {
+  const languages = toScopeChannel(channel).languages;
+  return new Map(languages.map((languageCode) => [languageCode, categoryLogicalPath(effectiveKeyAt(rows, slug, channel.id, languageCode))]));
+}
+
+/** Effective logical path per channel language of every **reachable** category among the ids. */
+export async function categoryStorefrontPaths(
+  em: EntityManager,
+  categoryIds: readonly string[],
+  channel: CategoryPathsChannel,
+): Promise<Map<string, Map<string, string>>> {
+  const out = new Map<string, Map<string, string>>();
+  const ids = [...new Set(categoryIds)];
+  if (ids.length === 0) return out;
+  const reachable = await em.execute<ReachableRow[]>(
+    `${REACHABLE} select "id"::text as "id", "slug" from "reach" where "id" = any(array[?]::uuid[])`,
+    [ids],
+  );
+  const rows = await keyRows(em, channel.id, reachable.map((row) => row.id));
+  for (const category of reachable) out.set(category.id, pathsOf(rows.get(category.id) ?? [], category.slug, channel));
+  return out;
+}
+
+/** Every reachable category's effective paths on the channel, paged by category id (for `listAddresses`). */
+export async function listCategoryStorefrontPaths(
+  em: EntityManager,
+  channel: CategoryPathsChannel,
+  cursor: string | null,
+  limit: number,
+): Promise<{ items: Array<{ categoryId: string; paths: Map<string, string> }>; next: string | null }> {
+  const page = await em.execute<ReachableRow[]>(
+    `${REACHABLE} select "id"::text as "id", "slug" from "reach"
+      where (?::uuid is null or "id" > ?::uuid) order by "id" asc limit ?`,
+    [cursor, cursor, limit + 1],
+  );
+  const items = page.slice(0, limit);
+  const rows = await keyRows(em, channel.id, items.map((row) => row.id));
+  return {
+    items: items.map((category) => ({ categoryId: category.id, paths: pathsOf(rows.get(category.id) ?? [], category.slug, channel) })),
+    next: page.length > limit ? items[items.length - 1]!.id : null,
+  };
+}
+
+/**
+ * Which (language, logical path) pairs are a **live** category address on the channel: the key is,
+ * for a reachable category, its effective key at L or another of its current keys at L (its Channel
+ * key, its Global key) — exactly resolve steps 1–2. A key that is only another language's effective
+ * key (resolve step 3, a 307) is **not** live. Answers the indexes of the live items.
+ */
+export async function classifyCategoryPaths(
+  em: EntityManager,
+  channel: { id: string; languages: readonly string[] },
+  items: readonly { languageCode: string; logicalPath: string }[],
+): Promise<Set<number>> {
+  const live = new Set<number>();
+  const keys = [...new Set(items.map((item) => categoryKeyOfLogicalPath(item.logicalPath)).filter((key): key is string => key !== null))];
+  if (keys.length === 0) return live;
+  // The reachable holders of any of the keys: by their Global key or by a key row on the channel.
+  const holders = await em.execute<ReachableRow[]>(
+    `${REACHABLE} select r."id"::text as "id", r."slug" from "reach" r
+      where r."slug" = any(array[?]::text[])
+         or exists (select 1 from "category_url_keys" k
+                     where k."category_id" = r."id" and k."sales_channel_id" = ? and k."key" = any(array[?]::text[]))`,
+    [keys, channel.id, keys],
+  );
+  const rows = await keyRows(em, channel.id, holders.map((row) => row.id));
+  items.forEach((item, index) => {
+    const key = categoryKeyOfLogicalPath(item.logicalPath);
+    if (key === null || !channel.languages.some((code) => sameLanguage(code, item.languageCode))) return;
+    for (const holder of holders) {
+      if (liveCategoryKeysAt(rows.get(holder.id) ?? [], holder.slug, channel.id, item.languageCode).has(key)) {
+        live.add(index);
+        return;
+      }
+    }
+  });
+  return live;
+}
