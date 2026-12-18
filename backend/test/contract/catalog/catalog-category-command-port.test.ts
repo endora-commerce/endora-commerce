@@ -338,7 +338,10 @@ describe('catalogCategoryCommandPort — the admin routes’ Commands (#1826)', 
       const [last] = (await entries(id)).slice(-1);
       expect(last!.action).toBe('category.update');
       expect(last!.actorAdminUserId).toBe(TEST_ADMIN_ID);
-      expect(last!.stateAfter).toMatchObject({ source: 'erp.categories', sortOrder: 9 });
+      // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+      expect(last!.callerSource).toBe('erp.categories');
+      expect(last!.stateAfter).toMatchObject({ sortOrder: 9 });
+      expect(last!.stateAfter).not.toHaveProperty('source');
     });
 
     it('refuses a malformed source 422 VALIDATION_FAILED before anything is written', async () => {

@@ -21,7 +21,7 @@ import { PROJECTS_WRITE_PERMISSION, type ProjectAccess } from './project-access.
  */
 export const PROJECT_ORIGIN_TYPE = 'projects_project';
 
-/** The `source` the link Command records in its audit entry's `stateAfter` (FR-009). */
+/** The `source` the link Command records as its audit entry's `callerSource` (FR-009, issue #2672). */
 export const QUOTE_REQUEST_ORIGIN_SOURCE = 'quote_request_origin';
 
 /**

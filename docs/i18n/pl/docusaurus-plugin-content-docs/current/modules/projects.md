@@ -571,10 +571,10 @@ tego, ile razy ogłoszono jego utworzenie. Gdy moduł Projekty jest wyłączony,
 
 **Co jest zapisywane.** Powiązanie tworzy ta sama akcja co podpięcie ręczne:
 jeden wpis `projects.project.link_add` w dzienniku audytu z administratorem,
-który utworzył zapytanie, jako wykonawcą i `source: "quote_request_origin"` w
-stanie po zmianie, zdarzenie podpięcia dokumentu oraz jeden wpis w historii
-projektu, *podpięte przez* tego administratora. Od podpięcia ręcznego odróżnia
-je tylko `source` we wpisie audytu.
+który utworzył zapytanie, jako wykonawcą i `callerSource: "quote_request_origin"`,
+zdarzenie podpięcia dokumentu oraz jeden wpis w historii projektu, *podpięte
+przez* tego administratora. Od podpięcia ręcznego odróżnia je tylko
+`callerSource` wpisu audytu.
 
 **Gdy powiązanie nie powstaje**, dziennik operatora ma jedno ostrzeżenie,
 `projects: a quote request named a project as its origin and was not linked to it`,
@@ -1409,7 +1409,7 @@ który musi widzieć każdą zmianę wartości, rejestruje się raz.
 **Opcje**, ostatni argument każdej metody:
 
 - `source` — kod nazywający twoją integrację (`^[a-z][a-z0-9_.-]{0,63}$`),
-  zapisywany w każdym wpisie audytu obok aktora. Każda inna wartość kończy się
+  zapisywany w polu `callerSource` każdego wpisu audytu, obok aktora. Każda inna wartość kończy się
   odmową `422` `VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane.
 - `expectedVersion` — odczytany token: `version` rekordu w `update`,
   `setCustomFieldValues`, `moveToStage`, `close` i `reopen`, a

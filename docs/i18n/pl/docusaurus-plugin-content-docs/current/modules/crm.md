@@ -2681,7 +2681,7 @@ osobną transakcją.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod pisany małymi literami, nazywający integrację (`erp`,
-  `crm.connector`, najwyżej 64 znaki), zapisywany jako `source` we wpisie
+  `crm.connector`, najwyżej 64 znaki), zapisywany w polu `callerSource` wpisu
   audytu obok aktora. Każda inna wartość kończy się odmową
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane.
   Historia zmian szansy go nie pokazuje; dziennik audytu tak.

@@ -235,13 +235,15 @@ describe('projects — a quote request created from a project (207 US1)', () => 
         objectType: 'project',
         objectId: single.id,
         actorAdminUserId: TEST_ADMIN_ID,
+        // Issue #2672 — the origin's code is the entry's own `callerSource`, not a key of the state.
+        callerSource: 'quote_request_origin',
         stateAfter: {
           recordKind: 'quote_request',
           recordId: rfq.id,
           organizationId: TEST_ORGANIZATION_ID,
-          source: 'quote_request_origin',
         },
       });
+      expect(audit[0]!.stateAfter).not.toHaveProperty('source');
       expect(audit[0]!.stateBefore ?? null).toBeNull();
 
       expect(events).toEqual([

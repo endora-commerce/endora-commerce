@@ -1434,7 +1434,7 @@ export type ProjectCloseInput =
  * is the exception: its `merge` runs on the values read under the lock, so
  * absent it checks nothing. `link`, `unlink`, `addComment` and `delete` ignore
  * it. `source` is
- * recorded on each audit entry beside the actor; a code outside
+ * recorded as each audit entry's `callerSource`, beside the actor; a code outside
  * `aggregateCommandSourceSchema` is refused `422 VALIDATION_FAILED` before
  * anything is read or written. `extensions` reaches the command hooks of the
  * Commands a method runs — on `setOrganizations` the per-Organization

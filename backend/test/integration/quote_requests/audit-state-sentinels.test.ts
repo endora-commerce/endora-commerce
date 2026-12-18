@@ -82,7 +82,7 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const CUSTOMER = { b2b_session: 'stub-customer-session' };
 const QR = '/api/v1/admin/quote-requests';
 
-type Entry = Pick<AuditLogEntry, 'action' | 'objectType' | 'objectId' | 'stateBefore' | 'stateAfter'>;
+type Entry = Pick<AuditLogEntry, 'action' | 'objectType' | 'objectId' | 'stateBefore' | 'stateAfter' | 'callerSource'>;
 
 const topLevelKeys = (entries: readonly Entry[]): string[] =>
   [...new Set(entries.flatMap((e) => [...Object.keys(e.stateBefore ?? {}), ...Object.keys(e.stateAfter ?? {})]))].sort();
@@ -310,7 +310,8 @@ describe('quote_requests — the audit log carries names, never values (D-288, #
     const created = only(entries, 'quote_request.create_on_behalf').stateAfter!;
     expect(created).toMatchObject({ status: 'Created from admin', itemCount: 1, sharedWithCustomer: false, changedFields: ['shareValidityDays'] });
     expect(created).not.toHaveProperty('shareValidityDays');
-    expect(only(entries, 'quote_request.custom_fields.update').stateAfter).toEqual({ changedCustomFields: ['qr_risk'], source: 'erp' });
+    expect(only(entries, 'quote_request.custom_fields.update').stateAfter).toEqual({ changedCustomFields: ['qr_risk'] });
+    expect(only(entries, 'quote_request.custom_fields.update').callerSource).toBe('erp');
     expect(only(entries, 'quote_request.set_document_template').stateAfter).toEqual({ documentTemplateId: templateId });
     expect(only(entries, 'quote_request.assign').stateAfter).toEqual({ assignedAdminUserId: TEST_ADMIN_ID });
     expect(only(entries, 'quote_request.change_parties').stateAfter).toMatchObject({ changedFields: ['customerAccountId'] });
@@ -319,10 +320,14 @@ describe('quote_requests — the audit log carries names, never values (D-288, #
     expect(shared.stateAfter).toMatchObject({ sharedWithCustomer: true });
     expect(typeof (shared.stateAfter as { expiresAt?: unknown }).expiresAt).toBe('string');
     expect(only(entries, 'quote_request.cancel').stateAfter).toEqual({ status: 'Canceled', hasReason: true });
-    // Every recorded `source` is a code (`aggregateCommandSourceSchema`), never free text.
+    // Every recorded caller code is a code (`aggregateCommandSourceSchema`), never free text, and it
+    // is the entry's own column: no state carries a `source` (issue #2672).
     for (const entry of entries) {
-      const source = (entry.stateAfter as { source?: unknown } | null)?.source;
-      if (source !== undefined) expect(aggregateCommandSourceSchema.safeParse(source).success, String(source)).toBe(true);
+      const source = entry.callerSource;
+      if (source !== null && source !== undefined) {
+        expect(aggregateCommandSourceSchema.safeParse(source).success, String(source)).toBe(true);
+      }
+      expect(entry.stateAfter ?? {}, entry.action).not.toHaveProperty('source');
     }
 
     await ok(h.app.inject({ method: 'PUT', url: `${QR}/${quote.id}/document-template`, cookies: ADMIN, payload: { documentTemplateId: null } }));

@@ -79,7 +79,9 @@ describe('taskCommandPort — from a worker (#1829)', () => {
     expect(announced).toEqual([expect.objectContaining({ taskId: id, assigneeIds: [colleague.adminUserId] })]);
     const publish = (await entries(id)).at(-1)!;
     expect(publish).toMatchObject({ action: 'tasks.task.publish', actorAdminUserId: TEST_ADMIN_ID });
-    expect(publish.stateAfter).toMatchObject({ source: 'drafts.scheduler' });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(publish.callerSource).toBe('drafts.scheduler');
+    expect(publish.stateAfter ?? {}).not.toHaveProperty('source');
   });
 
   it('moves and edits a Task as the system actor, with the integration’s source', async () => {
@@ -95,6 +97,9 @@ describe('taskCommandPort — from a worker (#1829)', () => {
       ['tasks.task.status_change', null],
       ['tasks.task.update', null],
     ]);
-    for (const entry of written) expect(entry.stateAfter).toMatchObject({ source: 'nightly.sync' });
+    for (const entry of written) {
+      expect(entry.callerSource, entry.action).toBe('nightly.sync');
+      expect(entry.stateAfter ?? {}, entry.action).not.toHaveProperty('source');
+    }
   });
 });
