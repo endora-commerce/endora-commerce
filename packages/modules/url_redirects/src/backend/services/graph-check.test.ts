@@ -252,6 +252,23 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
       expect((await on(prefixed, chosen, ['raw'])).loops).toEqual([]);
     });
 
+    it('bounds the language branches one walk takes, and refuses a walk that reaches the bound (review N5, T135)', async () => {
+      // Three languages, the default prefixed: an unprefixed address fans out over all three. At each
+      // of ten hops each language has its own rule sending to the next unprefixed address — 3^10 branches.
+      const c = channel(A, 'a.example', ['en', 'de', 'fr'], 'en', true);
+      const rules = [rule('start', '/s', '/h0')];
+      for (let i = 0; i < 10; i++) {
+        for (const languageCode of ['en', 'de', 'fr']) {
+          rules.push(rule(`${languageCode}${i}`, `/h${i}`, `https://a.example/h${i + 1}`, { languageCode }));
+        }
+      }
+      const began = performance.now();
+      const report = await on(c, rules, ['start']);
+      expect(performance.now() - began).toBeLessThan(500);
+      expect(report.loops.length).toBeGreaterThan(0);
+      expect(report.loops[0]?.[0]).toBe('start');
+    });
+
     it('fans a split alias out over its variants', async () => {
       const c = channel(A, 'a.example', ['de', 'en-US', 'en-GB'], 'de', false);
       const rules = [rule('raw', '/en-gb/old', '/en/c/x'), rule('gb', '/c/x', '/old', { languageCode: 'en-GB' })];
