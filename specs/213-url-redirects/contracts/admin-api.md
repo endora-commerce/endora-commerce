@@ -68,6 +68,29 @@ Reading the maps compiles a channel whose serving copy is missing, as the map ro
 column filter; any other value is computed over the rows the other filters leave, in the requested
 order, and the cursor pages through what is left.
 
+**Read-only former keys** (PR-5a, T155; research R-3). `origin=product` and `origin=blog` list the
+former keys their owners keep, read through the address-source registry's `formerAddresses` of the
+sources `catalog` (`product`) and `blog` contribute — never their tables — and nothing else; no other
+origin value lists them. The response's `origin` is `urlRedirectListedOriginSchema` — the stored
+origins (`URL_REDIRECT_ORIGINS`, unchanged) plus `product` and `blog`, marked `@extensible` — and each
+row is shaped as a rule:
+
+| Field | Value |
+| --- | --- |
+| `id` | a stable UUID derived from the entity type, channel, language and path — no rule's: `GET`, `PATCH` and `DELETE /rules/:id` answer `404 URL_REDIRECT_RULE_NOT_FOUND` |
+| `salesChannelId`, `languageCode` | the former key's |
+| `matchType`, `queryHandling`, `applies`, `statusCode` | `exact`, `ignore`, `if_not_found`, `308` — how the owner answers a former key: only when it is not a live key, with a permanent redirect |
+| `source`, `sourceDisplay` | the logical path (`/p/<key>`, `/<blog prefix>/<key>`) |
+| `target` | `{ kind: 'entity', entityType, entityId }` of the entity that keeps it |
+| `enabled` | `true`; `note`, `importId`, `lastHitAt` `null`; `hitCount` `0`; `version` `1` |
+| `tier`, `health` | `none` (no compile of this module holds it) and `kept_by_owner` (a value added to `URL_REDIRECT_HEALTH` for these rows only, marked `@extensible`) |
+| `createdAt`, `updatedAt` | when the owner recorded the former key (`FormerAddress.createdAt`) |
+
+The other filters apply to these rows as to rules (`channelId=all` lists none: every former key
+belongs to a channel); the `sort` is not applied — the rows come in the owners' order, source by
+source. The cursor carries the source and that source's own cursor. Entity rows carry
+`resolvedTarget` as rule rows do.
+
 ## 2. Imports (undo)
 
 | Method & path | Permission | Command |

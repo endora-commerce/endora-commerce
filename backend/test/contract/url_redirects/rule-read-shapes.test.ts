@@ -15,6 +15,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * (`contracts/admin-api.md` §1):
  * - T154: each rule's `tier` and `health` from its channel's last compile, and the `health` filter
  *   for every value.
+ * - T155: `origin=product|blog` lists the former keys their owners keep, read-only, through the
+ *   address-source registry's `formerAddresses`.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -24,12 +26,16 @@ const LANGUAGE = 'en-US';
 const ENTITY_TYPE = 'ur5a_page';
 const RESTRICTED = randomUUID();
 const MISSING_LATER = randomUUID();
+const BLOG_TYPE = 'ur5a_blog_entry';
+const BLOG_ENTITY = randomUUID();
 
 describe('url_redirects rule read shapes (213 PR-5a)', () => {
   let h: BackendServerHandle;
   const tag = randomUUID().slice(0, 8);
   const channelX = randomUUID();
   const live = new Set<string>();
+  const productId = randomUUID();
+  const formerKeyId = randomUUID();
   const gone = new Set<string>();
   const queue = { add: async () => ({}), close: async () => undefined };
   const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
@@ -66,13 +72,50 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
       missing: async (ids) => new Set(ids.filter((id) => gone.has(id))),
       formerAddresses: async () => ({ items: [], next: null }),
     };
-    h.container.resolve<{ register(s: UrlAddressSource, m: string): void }>('urlAddressSourceRegistry').register(source, 'catalog');
+    const registry = h.container.resolve<{ register(s: UrlAddressSource, m: string): void }>('urlAddressSourceRegistry');
+    registry.register(source, 'catalog');
+    // Former keys a blog keeps, as `blog` would contribute them: three, paged two at a time.
+    const blogKeys = [1, 2, 3].map((n) => ({
+      entityType: BLOG_TYPE,
+      entityId: BLOG_ENTITY,
+      salesChannelId: channelX,
+      languageCode: LANGUAGE,
+      logicalPath: `/blog/old-${n}-${tag}`,
+      createdAt: `2026-12-0${n}T10:00:00.000Z`,
+    }));
+    registry.register(
+      {
+        ...source,
+        entityType: BLOG_TYPE,
+        formerAddresses: async (channelId, cursor) => {
+          const from = cursor === null ? 0 : Number(cursor);
+          const items = blogKeys.filter((k) => channelId === null || k.salesChannelId === channelId).slice(from, from + 2);
+          return { items, next: from + 2 < blogKeys.length ? String(from + 2) : null };
+        },
+      },
+      'blog',
+    );
+    // A product with one former key on the channel, kept by catalog in `product_url_redirects`.
+    await sql(
+      `insert into products (id, sku, slug, type, status, name, description, created_at, updated_at)
+       values (?, ?, ?, 'simple', 'active', 'PR-5a product', null, now(), now())`,
+      [productId, `UR5A-${tag}`.toUpperCase(), `now-key-${tag}`],
+    );
+    await sql(`insert into sales_channel_products (sales_channel_id, product_id) values (?, ?)`, [channelX, productId]);
+    await sql(
+      `insert into product_url_redirects (id, product_id, sales_channel_id, language_code, key, created_at)
+       values (?, ?, ?, ?, ?, '2026-12-01T09:00:00Z')`,
+      [formerKeyId, productId, channelX, LANGUAGE, `old-key-${tag}`],
+    );
   });
 
   afterAll(async () => {
     if (h) {
       await sql(`delete from url_redirect_rules where source_display like ?`, [`%${tag}%`]);
       await sql(`delete from url_redirect_channel_states where sales_channel_id = ?`, [channelX]);
+      await sql(`delete from product_url_redirects where product_id = ?`, [productId]);
+      await sql(`delete from sales_channel_products where product_id = ?`, [productId]);
+      await sql(`delete from products where id = ?`, [productId]);
       await sql(`delete from sales_channels where id = ?`, [channelX]);
       await teardownBackendServer(h);
     }
@@ -180,6 +223,69 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
       expect((await list(`channelId=${channelX}&q=-${tag}&health=not_compiled`)).map((r) => r.id)).toEqual([ids['stale']]);
       await compile(channelX);
       expect((await list(`channelId=${channelX}&q=stale-${tag}`))[0]).toMatchObject({ tier: 'public', health: 'in_force' });
+    });
+  });
+
+  describe('former keys kept by products and blog, read-only (T155)', () => {
+    const readOnly = {
+      matchType: 'exact',
+      queryHandling: 'ignore',
+      applies: 'if_not_found',
+      statusCode: 308,
+      enabled: true,
+      note: null,
+      tier: 'none',
+      health: 'kept_by_owner',
+      importId: null,
+      hitCount: 0,
+      lastHitAt: null,
+      version: 1,
+    };
+
+    it('lists a product former key on its channel as a read-only row', async () => {
+      const rows = await list(`origin=product&channelId=${channelX}&q=old-key-${tag}`);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        ...readOnly,
+        origin: 'product',
+        salesChannelId: channelX,
+        languageCode: LANGUAGE,
+        source: `/p/old-key-${tag}`,
+        sourceDisplay: `/p/old-key-${tag}`,
+        target: { kind: 'entity', entityType: 'product', entityId: productId },
+        createdAt: '2026-12-01T09:00:00.000Z',
+        updatedAt: '2026-12-01T09:00:00.000Z',
+      });
+      // A stable id, which is no rule's: the row cannot be read, changed or deleted as one.
+      const again = await list(`origin=product&channelId=${channelX}&q=old-key-${tag}`);
+      expect(again[0]?.id).toBe(rows[0]?.id);
+      const single = await h.app.inject({ method: 'GET', url: `${BASE}/rules/${rows[0]?.id}`, cookies: ADMIN });
+      expect(single.statusCode).toBe(404);
+      expect(await list(`origin=product&channelId=${channelX}&q=no-such-${tag}`)).toEqual([]);
+    });
+
+    it('lists the former keys blog keeps, paged across the source pages, and nothing of products', async () => {
+      const first = await h.app.inject({ method: 'GET', url: `${BASE}/rules?origin=blog&channelId=${channelX}&q=${tag}&limit=2`, cookies: ADMIN });
+      expect(first.statusCode, first.body).toBe(200);
+      const page1 = urlRedirectListResponseSchema.parse(first.json());
+      expect(page1.data.map((r) => r.source)).toEqual([`/blog/old-1-${tag}`, `/blog/old-2-${tag}`]);
+      expect(page1.data.every((r) => r.origin === 'blog' && r.target.kind === 'entity')).toBe(true);
+      expect(page1.nextCursor).not.toBeNull();
+      const page2 = await list(`origin=blog&channelId=${channelX}&q=${tag}&limit=2&cursor=${encodeURIComponent(page1.nextCursor as string)}`);
+      expect(page2.map((r) => r.source)).toEqual([`/blog/old-3-${tag}`]);
+      expect(page2[0]).toMatchObject({ ...readOnly, origin: 'blog', createdAt: '2026-12-03T10:00:00.000Z' });
+    });
+
+    it('applies the other filters to the read-only rows', async () => {
+      expect(await list(`origin=blog&channelId=all&q=${tag}`)).toEqual([]);
+      expect(await list(`origin=blog&channelId=${channelX}&q=${tag}&matchType=prefix`)).toEqual([]);
+      expect(await list(`origin=blog&channelId=${channelX}&q=${tag}&enabled=false`)).toEqual([]);
+      expect(await list(`origin=blog&channelId=${channelX}&q=${tag}&health=in_force`)).toEqual([]);
+      expect(await list(`origin=blog&channelId=${channelX}&q=${tag}&languageCode=de`)).toEqual([]);
+      expect(await list(`origin=blog&channelId=${channelX}&q=old-2-${tag}`)).toHaveLength(1);
+      expect(await list(`origin=blog&channelId=${channelX}&q=${tag}&health=kept_by_owner&targetEntityId=${BLOG_ENTITY}`)).toHaveLength(3);
+      // A stored rule is never kept by an owner.
+      expect(await list(`channelId=${channelX}&q=-${tag}&health=kept_by_owner`)).toEqual([]);
     });
   });
 });
