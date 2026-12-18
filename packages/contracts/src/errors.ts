@@ -1700,6 +1700,46 @@ export const ERROR_CODES = {
    */
   PRODUCT_NOT_IN_VISIBILITY_CATEGORY: 'PRODUCT_NOT_IN_VISIBILITY_CATEGORY',
 
+  // URL redirects (`specs/213-url-redirects/contracts/admin-api.md` §5) — declared by the
+  // `url_redirects` module's manifest, with a sentence in its `i18n/{en,pl}.json` `errors.*`.
+  /**
+   * 404 — no redirect rule with this id (a malformed id answers the same). Not
+   * `URL_REDIRECT_NOT_FOUND`, which `catalog` owns for a product's former key (feature 163).
+   */
+  URL_REDIRECT_RULE_NOT_FOUND: 'URL_REDIRECT_RULE_NOT_FOUND',
+  /** 422 — the source is empty, `/`, not a path, too long, holds `.`/`..` segments or invalid encoding. */
+  URL_REDIRECT_SOURCE_INVALID: 'URL_REDIRECT_SOURCE_INVALID',
+  /** 422 — the source is a technical address or a reserved storefront area (`details.segment`). */
+  URL_REDIRECT_SOURCE_PROTECTED: 'URL_REDIRECT_SOURCE_PROTECTED',
+  /** 409 — another rule has the same channel, language, match type and normalised source (`details.ruleId`). */
+  URL_REDIRECT_SOURCE_TAKEN: 'URL_REDIRECT_SOURCE_TAKEN',
+  /** 422 — the source looks like a regular expression (`details.token`); patterns use `*` and `**` (ruling OQ-2). */
+  URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED: 'URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED',
+  /** 422 — a wildcard in the wrong place, more than eight wildcards, or no literal segment before the first one. */
+  URL_REDIRECT_PATTERN_INVALID: 'URL_REDIRECT_PATTERN_INVALID',
+  /** 422 — a malformed target path or address, `$n` beyond the captures, or no target for a non-410 rule. */
+  URL_REDIRECT_TARGET_INVALID: 'URL_REDIRECT_TARGET_INVALID',
+  /** 422 — a protocol-relative, backslash or non-https target, or a host that is not allowed (`details.host`). */
+  URL_REDIRECT_TARGET_OFFSITE: 'URL_REDIRECT_TARGET_OFFSITE',
+  /** 422 — the entity type is not registered, or the entity does not exist. */
+  URL_REDIRECT_TARGET_ENTITY_NOT_FOUND: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND',
+  /** 409 — the rule would form a loop (`details.ruleIds` in cycle order). */
+  URL_REDIRECT_LOOP: 'URL_REDIRECT_LOOP',
+  /** 409 — the rule would form a chain (`details.chain`); resend with `flattenChains: true`. */
+  URL_REDIRECT_CHAIN: 'URL_REDIRECT_CHAIN',
+  /** 409 — an "always" rule over a live address, unconfirmed; resend with `confirmShadowing: true`. */
+  URL_REDIRECT_SHADOWS_LIVE_PAGE: 'URL_REDIRECT_SHADOWS_LIVE_PAGE',
+  /** 422 — the channel holds the most rules it may (`details.limit`: `rules` or `patterns`). */
+  URL_REDIRECT_LIMIT_REACHED: 'URL_REDIRECT_LIMIT_REACHED',
+  /** 422 — the rule names a language its channel does not offer. */
+  URL_REDIRECT_LANGUAGE_NOT_SERVED: 'URL_REDIRECT_LANGUAGE_NOT_SERVED',
+  /** 409 — the rule changed since the caller read it (`expectedVersion`). */
+  URL_REDIRECT_VERSION_CONFLICT: 'URL_REDIRECT_VERSION_CONFLICT',
+  /** 422 — on a case-insensitive channel the rule covers, an enabled rule of the same scope differs from it only in case (owner ruling OD-2). */
+  URL_REDIRECT_SOURCE_CASE_VARIANT: 'URL_REDIRECT_SOURCE_CASE_VARIANT',
+  /** 422 — case sensitivity cannot be turned off on a channel whose rules differ only in case (`details.groups`; owner ruling OD-2). */
+  URL_REDIRECT_CASE_VARIANTS_EXIST: 'URL_REDIRECT_CASE_VARIANTS_EXIST',
+
   // Forms (`specs/170-forms-module/`, research R-25) — the spellings of
   // `FORMS_ERROR_CODES`. Each is declared by the `forms` module's manifest and
   // joins this block in the change that adds its first raise site.

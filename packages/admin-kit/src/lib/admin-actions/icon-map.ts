@@ -40,6 +40,7 @@ import {
   PlusCircle,
   PlusSquare,
   Puzzle,
+  Signpost,
   Receipt,
   Rss,
   Scale,
@@ -175,6 +176,9 @@ const ICON_MAP: Record<KnownIconName, LucideIcon> = {
   // `specs/193-admin-form-extensions/` (issue #2113) — `_lifecycle`'s *Form
   // extensions* entry and action, distinct from *Form layout*'s `ClipboardList`.
   Puzzle,
+  // `specs/213-url-redirects/` (research R-17) — `url_redirects`' palette actions
+  // and sidebar entry.
+  Signpost,
 };
 
 export function resolveIcon(name: string): LucideIcon {

@@ -1,0 +1,193 @@
+---
+title: Przekierowania URL
+description: Reguły przekierowań ze starych adresów sklepu na ich nowe strony, dla kanału sprzedaży i języka.
+---
+
+# Przekierowania URL (`url_redirects`)
+
+Reguły przekierowań ze starych adresów sklepu na ich nowe strony: migracja z innej platformy
+sklepowej, sekcja o zmienionej nazwie, wycofana strona kampanii. Reguła należy do jednego kanału
+sprzedaży albo do wszystkich, a opcjonalnie do jednego języka. Ta strona rośnie razem z funkcją;
+opisuje to, co moduł dostarcza dziś.
+
+## Reguły {#rules}
+
+Reguła ma **źródło** (stary adres), **cel** (dokąd trafia odwiedzający) i **status**.
+
+| Pole | Wartości |
+| --- | --- |
+| Kanał sprzedaży | jeden kanał albo wszystkie kanały |
+| Język | brak (adres dokładnie taki, jaki wysyła przeglądarka) albo jeden z języków kanału (adres w obrębie tego języka, bez jego prefiksu) |
+| Typ dopasowania | `exact`, `prefix` albo `pattern` |
+| Obsługa parametrów zapytania | `ignore` (domyślnie), `pass` albo `match` |
+| Kiedy działa | `always` albo `if_not_found` (tylko gdy stary adres nie jest działającą stroną) |
+| Status | `301` (domyślnie), `302`, `307`, `308` albo `410` |
+| Cel | ścieżka w sklepie, adres `https://` na dozwolonym hoście, encja katalogu lub treści, albo brak celu dla `410` |
+
+### Typy dopasowania {#match-types}
+
+- **Exact** — tylko ten adres. Przy obsłudze parametrów `match` źródło może zawierać parametry
+  zapytania (`/list?category=7`), a reguła działa tylko wtedy, gdy żądanie ma każdy z nich; inne
+  parametry są pomijane.
+- **Prefix** — adres i wszystko pod nim (`/old-blog` pasuje do `/old-blog/2019/post`). Przy
+  włączonej opcji *zachowaj resztę* część po prefiksie jest dołączana do ścieżki celu.
+- **Pattern** — dosłowne segmenty, `*` dla dokładnie jednego segmentu albo jednej części segmentu
+  (`/shop/*.html`, `/p-*`) oraz końcowe `**` dla jednego lub więcej segmentów. Wzorzec ma najwyżej
+  osiem symboli wieloznacznych i zaczyna się od dosłownego segmentu, więc `/*` i `/**` są
+  odrzucane. Cel może użyć tego, co dopasowały symbole wieloznaczne, jako `$1` do `$9`, po kolei.
+
+**Wyrażenia regularne nie są obsługiwane.** Źródło, które wygląda jak wyrażenie regularne —
+początkowe `^`, końcowe `$`, `.*`, `\d`, grupa w rodzaju `(a|b)`, klasa w rodzaju `[a-z]`,
+kwantyfikator w rodzaju `{2}` — jest odrzucane z kodem `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`,
+który wskazuje ten fragment. Zamiast tego zapisz wzorzec za pomocą `*` i `**`. Dosłowny znak z tego
+zestawu w prawdziwym adresie zapisuje się w kodowaniu procentowym: `/price%24` dla adresu
+kończącego się na `$`, `/a%28b%29` dla `/a(b)`.
+
+### Jak porównywane są adresy {#how-addresses-are-compared}
+
+Źródła i żądania są porównywane w jednej, znormalizowanej postaci, więc każdy zapis starego adresu
+dociera do celu jednym przekierowaniem:
+
+- kodowanie procentowe jest kanoniczne (`/żółw` i `/%C5%BC%C3%B3%C5%82w` to jeden adres);
+- powtórzone ukośniki są scalane, a jeden końcowy ukośnik jest usuwany;
+- litery są porównywane bez rozróżniania wielkości, chyba że włączone jest
+  `url_redirects.case_sensitive`;
+- segmenty `.` i `..` w źródle są odrzucane.
+
+Źródło jest zapisywane z wielkością liter, w jakiej je wpisano, więc `/Old-Page` i `/old-page` to
+dwie reguły. W kanale, który porównuje litery bez rozróżniania wielkości, obie odpowiadałyby na to
+samo żądanie, dlatego druga jest odrzucana z kodem `URL_REDIRECT_SOURCE_CASE_VARIANT` — przy
+zapisie lub włączeniu. Z tego samego powodu `url_redirects.case_sensitive` nie można wyłączyć w
+kanale, w którym obowiązują takie pary: ustawienie jest odrzucane z kodem
+`URL_REDIRECT_CASE_VARIANTS_EXIST`, który je wymienia; najpierw usuń lub scal jedną regułę z każdej
+pary.
+
+Przy obsłudze parametrów `ignore` zapytanie z żądania jest pomijane, z wyjątkiem parametrów
+śledzących (`utm_*`, `gclid`, `fbclid`, `msclkid`), które trafiają do celu; przy `pass`
+przenoszony jest każdy parametr, a parametr nazwany w samym celu ma pierwszeństwo.
+
+### Adresy, których reguła nie może użyć {#addresses-a-rule-may-not-use}
+
+Źródło nie może być technicznym adresem sklepu ani niczym pod nim: `/api`, `/_next`,
+`/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`, `/auth/federated`,
+`/service-unavailable` i `/gone`. Odrzucane są też pierwsze segmenty wymienione w
+`cms.reserved_slug_segments` (na przykład `cart`, `checkout`), z wyjątkiem segmentów produktów i
+kategorii `p` i `c` oraz prefiksów adresów bloga, bo ich stare adresy to właśnie to, co migracja
+przekierowuje.
+
+### Cele {#targets}
+
+- **Ścieżka** zaczyna się od `/`, po którym następuje znak inny niż `/` lub `\`.
+- **Adres bezwzględny** musi używać `https://`, portu 443, nie może zawierać danych użytkownika ani
+  adresu IP, a jego host musi być hostem sklepu jednego z kanałów sprzedaży
+  (`sales_channels.storefront_url`) albo być wymieniony w `url_redirects.allowed_external_hosts`.
+  Nazwy hostów są porównywane w zapisie ASCII (IDNA), więc łudząco podobny zapis nigdy nie pasuje
+  do dozwolonego hosta.
+- Cel będący **encją** wskazuje stronę przez typ i identyfikator encji, a przekierowanie podąża za
+  encją pod jej bieżący adres. Moduł, do którego należy encja, rejestruje, jak znaleźć jej adresy;
+  typ encji, którego nie rejestruje żaden obecny moduł, jest odrzucany.
+
+### Łańcuchy, pętle i działające strony {#chains-loops-and-live-pages}
+
+Zapis jest odrzucany, gdy nowa reguła przeprowadziłaby odwiedzającego przez drugie przekierowanie
+(`URL_REDIRECT_CHAIN`) albo w kółko (`URL_REDIRECT_LOOP`). Wyślij łańcuch ponownie z
+`flattenChains`, a reguła wcześniejsza w łańcuchu zostanie w tym samym zapisie skierowana na
+ostateczny cel; status zostaje, gdy każdy krok jest trwały, a w przeciwnym razie zmienia się na
+`302`. Cel, który jest starym adresem produktu lub wpisu na blogu, to łańcuch przez własne
+przekierowanie tej encji: skieruj regułę na encję.
+
+Sprawdzenie śledzi każdy krok w języku, w którym sklep by go pokazał: `/en/old` jest dopasowywany
+zarówno jako ten adres, jak i, po angielsku, jako `/old`. Reguła, której cel zaczyna się od
+prefiksu języka albo go nie ma, może prowadzić do różnych reguł w różnych językach; gdy języki się
+różnią, łańcucha nie da się spłaszczyć do jednego celu i jest odrzucany nawet z `flattenChains`.
+Reguła ze wzorcem, której cel prowadzi z powrotem do niej samej — `/shop/*` → `/shop/$1` — to pętla;
+każda inna reguła, do której może prowadzić jej cel, daje ostrzeżenie `PATTERN_TARGET_MAY_CHAIN`,
+bo rzeczywiste adresy są znane dopiero przy odwiedzinach.
+
+Reguła `always`, której źródłem jest działająca strona, ukryłaby tę stronę, więc jest odrzucana z
+kodem `URL_REDIRECT_SHADOWS_LIVE_PAGE`, dopóki zapis nie potwierdzi jej przez `confirmShadowing`.
+Reguła `if_not_found` nad działającą stroną zostaje zapisana z ostrzeżeniem
+`SHADOWED_BY_LIVE_PAGE`: zacznie działać dopiero, gdy strony zabraknie.
+
+### Limity {#limits}
+
+Kanał sprzedaży mieści najwyżej 100 000 reguł, z czego najwyżej 1 000 to reguły typu prefix lub
+pattern. Reguła dla wszystkich kanałów liczy się do limitu każdego kanału.
+
+## Przekierowania produktów i bloga są osobne {#product-and-blog-redirects-are-separate}
+
+Przekierowania, które produkt lub wpis na blogu zachowuje ze swoich dawnych adresów, należą do
+modułów `catalog` i `blog` i podlegają przełącznikowi modułu `seo`. Wyłączenie `seo` nie
+zatrzymuje reguł tego modułu, a wyłączenie tego modułu nie zatrzymuje przekierowań produktów i
+bloga: oba przełączniki są niezależne.
+
+## API administracyjne {#admin-api}
+
+Ścieżka bazowa `/api/v1/admin/url-redirects`. Każdy zapis to jedna audytowana zmiana z pełnymi
+wartościami reguły przed i po.
+
+| Metoda i ścieżka | Uprawnienie | Przeznaczenie |
+| --- | --- | --- |
+| `GET /rules` | `url_redirects:read` | Lista reguł. Filtry: `channelId` (identyfikator kanału zwraca reguły tego kanału i reguły dla wszystkich kanałów; `all` zwraca tylko reguły dla wszystkich kanałów), `languageCode`, `matchType`, `origin`, `statusCode`, `enabled`, `q`, `targetEntityType`, `targetEntityId`; sortowanie według `source`, `hits`, `lastHitAt` albo `createdAt`; 50 na stronę, najwyżej 200, z `cursor` |
+| `GET /rules/:id` | `url_redirects:read` | Jedna reguła |
+| `POST /rules` | `url_redirects:write` | Utworzenie reguły; `statusCode` domyślnie `301`; opcjonalnie `confirmShadowing` i `flattenChains` |
+| `PATCH /rules/:id` | `url_redirects:write` | Zmiana reguły; `expectedVersion` jest wymagane |
+| `DELETE /rules/:id` | `url_redirects:write` | Usunięcie reguły |
+| `POST /rules/bulk` | `url_redirects:write` | Włączenie, wyłączenie albo usunięcie do 1 000 reguł według identyfikatorów |
+| `POST /rules/validate` | `url_redirects:read` | Każda odmowa i każde ostrzeżenie, które napotkałby zapis, oraz znormalizowane źródło; niczego nie zapisuje |
+| `POST /rules/check-url` | `url_redirects:read` | Która reguła odpowiada na adres w kanale, co robi i czy adres jest działającą stroną |
+
+Cel będący encją ma `targetLabel` tylko wtedy, gdy administrator może widzieć tę encję.
+
+### Błędy {#errors}
+
+| Kod | Status | Kiedy |
+| --- | --- | --- |
+| `URL_REDIRECT_RULE_NOT_FOUND` | 404 | Żadna reguła nie ma tego identyfikatora |
+| `URL_REDIRECT_SOURCE_INVALID` | 422 | Puste, `/`, nie jest ścieżką, za długie, segmenty `.` lub `..`, nieprawidłowe kodowanie |
+| `URL_REDIRECT_SOURCE_PROTECTED` | 422 | Adres techniczny albo zastrzeżony obszar sklepu (`details.segment`) |
+| `URL_REDIRECT_SOURCE_TAKEN` | 409 | Inna reguła ma ten sam kanał, język, typ dopasowania i źródło (`details.ruleId`) |
+| `URL_REDIRECT_SOURCE_CASE_VARIANT` | 422 | Źródło innej reguły różni się tylko wielkością liter, w kanale, który jej nie rozróżnia |
+| `URL_REDIRECT_CASE_VARIANTS_EXIST` | 422 | Nie można wyłączyć `url_redirects.case_sensitive`: obowiązują tam reguły różniące się tylko wielkością liter |
+| `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED` | 422 | Źródło wygląda jak wyrażenie regularne (`details.token`) |
+| `URL_REDIRECT_PATTERN_INVALID` | 422 | Symbol wieloznaczny w niedozwolonym miejscu, więcej niż osiem albo brak początkowego dosłownego segmentu |
+| `URL_REDIRECT_TARGET_INVALID` | 422 | Błędna ścieżka lub adres, `$n`, którego wzorzec nie dostarcza, albo cel przy `410` |
+| `URL_REDIRECT_TARGET_OFFSITE` | 422 | Adres względny względem protokołu, ukośnik wsteczny, inny protokół niż `https` albo niedozwolony host (`details.host`) |
+| `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND` | 422 | Żaden moduł nie rejestruje tego typu encji albo encja nie istnieje |
+| `URL_REDIRECT_LOOP` | 409 | Reguła zamknęłaby pętlę (`details.ruleIds`) |
+| `URL_REDIRECT_CHAIN` | 409 | Reguła utworzyłaby łańcuch (`details.chain`); wyślij ponownie z `flattenChains` |
+| `URL_REDIRECT_SHADOWS_LIVE_PAGE` | 409 | Reguła `always` nad działającą stroną; wyślij ponownie z `confirmShadowing` |
+| `URL_REDIRECT_LIMIT_REACHED` | 422 | Osiągnięto limit kanału (`details.limit`: `rules` albo `patterns`) |
+| `URL_REDIRECT_LANGUAGE_NOT_SERVED` | 422 | Kanał nie oferuje tego języka |
+| `URL_REDIRECT_VERSION_CONFLICT` | 409 | Ktoś zmienił regułę, odkąd została odczytana |
+
+## Uprawnienia i ekrany administracyjne {#permissions-and-admin-screens}
+
+| Uprawnienie | Pozwala |
+| --- | --- |
+| `url_redirects:read` | Przeglądać przekierowania, dziennik nieznalezionych adresów i uruchomienia testera |
+| `url_redirects:write` | Tworzyć, importować i usuwać przekierowania; uruchamiać tester na sklepie |
+
+Pozycja **Przekierowania URL** znajduje się na pasku bocznym obok SEO. Paleta poleceń (⌘K / CTRL+K)
+oferuje *Przekierowania URL*, *Nowe przekierowanie URL*, *Nieznalezione adresy* i *Tester
+przekierowań*.
+
+## Ustawienia {#settings}
+
+| Ustawienie | Domyślnie | Znaczenie |
+| --- | --- | --- |
+| `url_redirects.enabled` | włączone | Przełącznik modułu |
+| `url_redirects.case_sensitive` | wyłączone | Porównywanie liter z rozróżnieniem wielkości |
+| `url_redirects.automatic_enabled` | włączone | Pozostawianie przekierowania, gdy kategoria lub strona CMS dostaje nowy adres |
+| `url_redirects.allowed_external_hosts` | puste | Hosty spoza platformy, które może wskazywać cel, po jednym w wierszu; tylko dokładne nazwy hostów, bez symboli wieloznacznych i adresów IP |
+| `url_redirects.not_found_log_enabled` | włączone | Zapisywanie adresów, których nie znaleziono |
+| `url_redirects.not_found_retention_days` | 90 | Jak długo przechowywany jest nieznaleziony adres, od 7 do 365 dni |
+| `url_redirects.tester_allowed_hosts` | puste | Hosty inne niż własny sklep kanału, które może wywoływać tester; tylko dokładne nazwy hostów |
+| `url_redirects.tester_basic_auth` | puste | `user:password`, które tester wysyła do chronionego sklepu |
+
+## Wyłączenie modułu {#switching-the-module-off}
+
+Gdy Przekierowania URL są wyłączone, ich API odpowiada `503 MODULE_DISABLED`, pozycja na pasku
+bocznym, akcje palety i ustawienia znikają z panelu administracyjnego, a żadna reguła
+przekierowania nie działa. Nic nie jest usuwane: reguły znów działają po ponownym włączeniu
+modułu.

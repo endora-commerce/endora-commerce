@@ -88,4 +88,5 @@ platformy, a nie tego, co akurat zostało opisane.
 | [Zadania](./tasks.md) | Zadania dla administratorów — wiele osób przypisanych, terminy, priorytety, etykiety, przebieg określony przez operatora, lista i tablica, komentarze, podzadania, powiązania, przypomnienia i dzienne podsumowanie — które inne moduły mogą przejmować przez kontekst zadania | @endora-commerce/mod-tasks |
 | [Podatki](./taxes.md) | Wyznaczanie stawek podatkowych według kraju, typu produktu i statusu VAT | @endora-commerce/mod-taxes |
 | [Maile transakcyjne](./transactional-emails.md) | E-maile transakcyjne edytowane w panelu administracyjnym — temat, treść i wygląd, globalnie i dla poszczególnych kanałów sprzedaży | @endora-commerce/mod-transactional-emails |
+| [Przekierowania URL](./url-redirects.md) | Reguły przekierowań ze starych adresów sklepu na ich nowe strony, dla kanału sprzedaży i języka. | @endora-commerce/mod-url-redirects |
 | [Webhooki](./webhooks.md) | Subskrypcje zdarzeń wychodzących podpisywanych HMAC | @endora-commerce/mod-webhooks |

@@ -24,6 +24,7 @@ Migration plan (by ownership and dependency, not by number):
 | `language_code` | varchar(16) | yes | `null` = raw browser path (FR-003); set = logical path in that language |
 | `match_type` | varchar(8) | no | `exact` \| `prefix` \| `pattern` |
 | `source_path` | varchar(2048) | no | normalised (research R-5); for `pattern`, normalised literal parts with `*`/`**` |
+| `source_path_folded` | varchar(2048) | no | `source_path` case-folded (research R-5 step 5): what a channel with `url_redirects.case_sensitive` off matches. The natural key stays on `source_path`, case preserved (owner ruling OD-2, 2026-12-17) |
 | `source_query` | jsonb | yes | `match` query handling only: `[["key","value"], …]` sorted by key, normalised |
 | `source_query_key` | varchar(512) | no | canonical string of `source_query` (`''` when none) — part of the natural key |
 | `source_display` | varchar(2048) | no | as typed or imported, for display and export |
@@ -58,7 +59,8 @@ Migration plan (by ownership and dependency, not by number):
   `source_query` non-null ⇔ `query_handling = 'match'` ⇔ `match_type = 'exact'`;
   `origin = 'automatic'` ⇒ `target_kind = 'entity'` and `language_code is not null`.
 - Indexes: `(sales_channel_id)`, `(target_entity_type, target_entity_id)` (deletion, entity
-  change → recompile), `(import_id)`, `(origin)`, `(last_hit_at)`.
+  change → recompile), `(import_id)`, `(origin)`, `(last_hit_at)`, `(match_type, source_path_folded)`
+  (case-variant lookups, OD-2).
 
 **Hit counters are telemetry, written outside the entity** (research R-15): the maintenance worker
 runs one raw statement per batch —

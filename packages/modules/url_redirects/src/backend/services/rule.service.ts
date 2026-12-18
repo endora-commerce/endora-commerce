@@ -1,0 +1,625 @@
+import { randomUUID } from 'node:crypto';
+import type { EntityManager, FilterQuery } from '@mikro-orm/postgresql';
+import {
+  addressClassKey,
+  buildRedirectMap,
+  channelUrlLanguageAliases,
+  channelUrlLanguages,
+  joinSegments,
+  matchRedirect,
+  normalizeRequestPath,
+  type AdminViewerContext,
+  type UrlRedirectBulkBody,
+  type UrlRedirectCheckUrlBody,
+  type UrlRedirectCheckUrlResponse,
+  type UrlRedirectCreateBody,
+  type UrlRedirectIssue,
+  type UrlRedirectListQuery,
+  type UrlRedirectRule as UrlRedirectRuleResponse,
+  type UrlRedirectRuleInput,
+  type UrlRedirectUpdateBody,
+  type UrlRedirectValidateBody,
+  type UrlRedirectValidateResponse,
+} from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
+import {
+  makeBulkUpdateRulesCommand,
+  makeCreateRuleCommand,
+  makeDeleteRuleCommand,
+  makeUpdateRuleCommand,
+  type RuleRewrite,
+  type RuleWriteGuard,
+} from '../commands/rule.commands.js';
+import { UrlRedirectNotFoundPath } from '../entities/url-redirect-not-found-path.entity.js';
+import type { UrlAddressSourceRegistry } from './address-source-registry.js';
+import { lockNaturalKeys } from './natural-key.js';
+import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
+import { checkRuleGraph, type GraphChannel, type GraphReport, type GraphRule, type GraphRuleStore } from './graph-check.js';
+import { refusalError, throwFirstRefusal } from './issues.js';
+import type { NormalizedRule, RuleValidator, RuleValidatorChannel } from './rule-validator.js';
+
+export interface RuleServiceDeps {
+  readonly emFactory: () => EntityManager;
+  readonly commandBus: CommandBus;
+  readonly validator: RuleValidator;
+  readonly registry: Pick<UrlAddressSourceRegistry, 'lookup' | 'list'>;
+  readonly channels: () => Promise<readonly RuleValidatorChannel[]>;
+}
+
+/** The rule fields a create, update or validate body carries. */
+function ruleInput(body: UrlRedirectCreateBody | UrlRedirectUpdateBody | UrlRedirectValidateBody): UrlRedirectRuleInput {
+  return {
+    salesChannelId: body.salesChannelId,
+    languageCode: body.languageCode,
+    matchType: body.matchType,
+    source: body.source,
+    queryHandling: body.queryHandling,
+    applies: body.applies,
+    statusCode: body.statusCode,
+    target: body.target,
+    enabled: body.enabled,
+    note: body.note ?? null,
+  };
+}
+
+function graphRule(row: UrlRedirectRule): GraphRule {
+  return {
+    id: row.id,
+    salesChannelId: row.salesChannelId ?? null,
+    languageCode: row.languageCode ?? null,
+    matchType: row.matchType,
+    sourcePath: row.sourcePath,
+    sourcePathFolded: row.sourcePathFolded,
+    sourceQuery: row.sourceQuery ?? null,
+    queryHandling: row.queryHandling,
+    keepRemainder: row.keepRemainder,
+    statusCode: row.statusCode,
+    targetKind: row.targetKind,
+    targetPath: row.targetPath ?? null,
+    targetUrl: row.targetUrl ?? null,
+    targetEntityType: row.targetEntityType ?? null,
+    targetEntityId: row.targetEntityId ?? null,
+    enabled: row.enabled,
+    version: row.version,
+    createdAt: row.createdAt,
+  };
+}
+
+/** A normalised rule as the graph check reads it, under the id it is saved with. */
+function draftOf(rule: NormalizedRule, id: string, createdAt: Date, version?: number): GraphRule {
+  return {
+    id,
+    salesChannelId: rule.salesChannelId,
+    languageCode: rule.languageCode,
+    matchType: rule.matchType,
+    sourcePath: rule.sourcePath,
+    sourcePathFolded: rule.sourcePathFolded,
+    sourceQuery: rule.sourceQuery,
+    queryHandling: rule.queryHandling,
+    keepRemainder: rule.keepRemainder,
+    statusCode: rule.statusCode,
+    targetKind: rule.targetKind,
+    targetPath: rule.targetPath,
+    targetUrl: rule.targetUrl,
+    targetEntityType: rule.targetEntityType,
+    targetEntityId: rule.targetEntityId,
+    enabled: rule.enabled,
+    ...(version === undefined ? {} : { version }),
+    createdAt,
+  };
+}
+
+/** A channel's URL languages and split aliases (`url-shape.md` §2), for the language parse of ruling Q1. */
+function languagesOf(channel: { languages: readonly string[]; defaultLanguage: string; prefixDefaultLanguage: boolean }): HopChannelLanguages {
+  const facts = { languages: channel.languages, defaultLanguage: channel.defaultLanguage, prefixDefaultLanguage: channel.prefixDefaultLanguage };
+  return { urlLanguages: channelUrlLanguages(facts), aliases: channelUrlLanguageAliases(facts) };
+}
+
+/** The transaction-scoped lock every rule write takes before its re-check (review nit). */
+const RULES_LOCK_KEY = 'url_redirects:rules';
+
+/** Loops, and chains unless they are flattened; a former-key chain, or one with no flattened target, never is. */
+function graphRefusals(report: GraphReport, flatten: boolean, ownId: string | null): UrlRedirectIssue[] {
+  const name = (id: string) => (id === ownId ? null : id);
+  const out: UrlRedirectIssue[] = [];
+  for (const loop of report.loops) out.push({ code: 'URL_REDIRECT_LOOP', details: { ruleIds: loop.map(name) } });
+  for (const chain of report.chains) {
+    if (chain.formerKey) out.push({ code: 'URL_REDIRECT_CHAIN', details: { formerKey: true, chain: [name(chain.ruleId)] } });
+    // A chain whose language branches disagree has no one target to flatten to (ruling Q1).
+    else if (!flatten || chain.flattened === null) out.push({ code: 'URL_REDIRECT_CHAIN', details: { chain: [chain.ruleId, ...chain.via].map(name) } });
+  }
+  return out;
+}
+
+const LIKE_ESCAPE = /[\\%_]/g;
+
+/** The list cursor: opaque to the caller, an offset into the ordered result here. */
+function encodeCursor(offset: number): string {
+  return Buffer.from(JSON.stringify({ o: offset }), 'utf8').toString('base64url');
+}
+
+function decodeCursor(cursor: string | undefined): number {
+  if (cursor === undefined) return 0;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as { o?: unknown };
+    return typeof parsed.o === 'number' && Number.isInteger(parsed.o) && parsed.o >= 0 ? parsed.o : 0;
+  } catch {
+    return 0;
+  }
+}
+
+const SORT_COLUMN: Record<UrlRedirectListQuery['sort'], keyof UrlRedirectRule> = {
+  source: 'sourcePath',
+  hits: 'hitCount',
+  lastHitAt: 'lastHitAt',
+  createdAt: 'createdAt',
+};
+
+/**
+ * The rule operations behind the admin API (`specs/213-url-redirects/contracts/admin-api.md` §1):
+ * reads, the live check, and the saves — each save validated, graph-checked (research R-12) and
+ * then written by exactly one Command (research R-15).
+ *
+ * `tier` and `health` come from the last compile, which arrives with the compiler (PR-2); until a
+ * channel has compiled, an enabled rule answers `not_compiled` and tier `none`.
+ */
+export class RuleService {
+  constructor(private readonly deps: RuleServiceDeps) {}
+
+  async list(query: UrlRedirectListQuery, viewer: AdminViewerContext): Promise<{ data: UrlRedirectRuleResponse[]; nextCursor: string | null }> {
+    // Product and blog former keys are listed by their owners' sources; none is registered yet.
+    if (query.origin === 'product' || query.origin === 'blog') return { data: [], nextCursor: null };
+    const where: Record<string, unknown> = {};
+    const and: Array<FilterQuery<UrlRedirectRule>> = [];
+    if (query.channelId === 'all') where['salesChannelId'] = null;
+    // Principle XII: a channel's rules are its own and the all-channels rules, never another channel's.
+    else if (query.channelId !== undefined) and.push({ $or: [{ salesChannelId: query.channelId }, { salesChannelId: null }] });
+    if (query.languageCode !== undefined) where['languageCode'] = query.languageCode;
+    if (query.matchType !== undefined) where['matchType'] = query.matchType;
+    if (query.origin !== undefined) where['origin'] = query.origin;
+    if (query.statusCode !== undefined) where['statusCode'] = query.statusCode;
+    if (query.enabled !== undefined) where['enabled'] = query.enabled;
+    if (query.health !== undefined) {
+      if (query.health === 'disabled') where['enabled'] = false;
+      else if (query.health === 'not_compiled') where['enabled'] = true;
+      else return { data: [], nextCursor: null };
+    }
+    if (query.targetEntityType !== undefined) where['targetEntityType'] = query.targetEntityType;
+    if (query.targetEntityId !== undefined) where['targetEntityId'] = query.targetEntityId;
+    if (query.q !== undefined) {
+      const like = `%${query.q.replace(LIKE_ESCAPE, (c) => `\\${c}`)}%`;
+      and.push({ $or: [{ sourceDisplay: { $ilike: like } }, { targetPath: { $ilike: like } }, { targetUrl: { $ilike: like } }] });
+    }
+    if (and.length > 0) where['$and'] = and;
+    const offset = decodeCursor(query.cursor);
+    const em = this.deps.emFactory();
+    const rows = await em.find(UrlRedirectRule, where as FilterQuery<UrlRedirectRule>, {
+      orderBy: { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' },
+      limit: query.limit + 1,
+      offset,
+    });
+    const page = rows.slice(0, query.limit);
+    const data = await this.respond(page, viewer);
+    return { data, nextCursor: rows.length > query.limit ? encodeCursor(offset + query.limit) : null };
+  }
+
+  async get(id: string, viewer: AdminViewerContext): Promise<UrlRedirectRuleResponse> {
+    const row = await this.deps.emFactory().findOne(UrlRedirectRule, { id });
+    if (row === null) throw refusalError({ code: 'URL_REDIRECT_RULE_NOT_FOUND', details: { ruleId: id } });
+    const [rule] = await this.respond([row], viewer);
+    return { ...(rule as UrlRedirectRuleResponse), resolvedTarget: resolvedTarget(row) };
+  }
+
+  /** The form's live check: every refusal and warning a save would meet; writes nothing. */
+  async validate(body: UrlRedirectValidateBody): Promise<UrlRedirectValidateResponse> {
+    const input = ruleInput(body);
+    const stored = body.id === undefined ? null : await this.deps.emFactory().findOne(UrlRedirectRule, { id: body.id });
+    const validation = await this.deps.validator.validate(input, {
+      id: body.id ?? null,
+      confirmShadowing: body.confirmShadowing === true,
+      existing: stored === null ? null : { salesChannelId: stored.salesChannelId ?? null, matchType: stored.matchType },
+    });
+    const refusals = [...validation.refusals];
+    const warnings = [...validation.warnings];
+    if (validation.normalized !== null && refusals.length === 0) {
+      const ownId = body.id ?? randomUUID();
+      const report = await this.graph([draftOf(validation.normalized, ownId, stored?.createdAt ?? new Date())], this.deps.emFactory());
+      refusals.push(...graphRefusals(report, body.flattenChains === true, ownId));
+      warnings.push(...this.graphWarnings(report, ownId));
+    }
+    return {
+      refusals,
+      warnings,
+      normalizedSource: validation.normalized?.sourcePath ?? null,
+      resolvedTarget:
+        validation.normalized === null
+          ? []
+          : [{ languageCode: validation.normalized.languageCode, location: validation.normalized.targetPath ?? validation.normalized.targetUrl }],
+    };
+  }
+
+  async create(body: UrlRedirectCreateBody, viewer: AdminViewerContext): Promise<UrlRedirectRuleResponse> {
+    const id = randomUUID();
+    const prepared = await this.prepare(body, null, id);
+    if (body.notFoundEntryId !== undefined) await this.assertNotFoundEntry(body.notFoundEntryId, prepared.rule.salesChannelId);
+    const result = await this.deps.commandBus.run(
+      makeCreateRuleCommand({
+        id,
+        rule: prepared.rule,
+        origin: body.notFoundEntryId === undefined ? 'manual' : 'not_found_log',
+        rewrites: prepared.rewrites,
+        guard: prepared.guard,
+      }),
+    );
+    const [rule] = await this.respond([result.rule as UrlRedirectRule], viewer);
+    return rule as UrlRedirectRuleResponse;
+  }
+
+  async update(id: string, body: UrlRedirectUpdateBody, viewer: AdminViewerContext): Promise<UrlRedirectRuleResponse> {
+    const existing = await this.deps.emFactory().findOne(UrlRedirectRule, { id });
+    if (existing === null) throw refusalError({ code: 'URL_REDIRECT_RULE_NOT_FOUND', details: { ruleId: id } });
+    if (existing.version !== body.expectedVersion) {
+      throw refusalError({ code: 'URL_REDIRECT_VERSION_CONFLICT', details: { ruleId: id, version: existing.version } });
+    }
+    const prepared = await this.prepare(body, id, id, { salesChannelId: existing.salesChannelId ?? null, matchType: existing.matchType });
+    const result = await this.deps.commandBus.run(
+      makeUpdateRuleCommand({ id, rule: prepared.rule, expectedVersion: body.expectedVersion, rewrites: prepared.rewrites, guard: prepared.guard }),
+    );
+    const [rule] = await this.respond([result.rule as UrlRedirectRule], viewer);
+    return rule as UrlRedirectRuleResponse;
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.deps.commandBus.run(makeDeleteRuleCommand({ id }));
+  }
+
+  /**
+   * Enabling puts rules back into the graph, so they meet the graph check a save meets (review
+   * item 1) — before the Command, and again under the lock inside it. The per-channel limits count
+   * every stored rule, enabled or not, so enabling adds nothing to them.
+   */
+  async bulk(body: UrlRedirectBulkBody): Promise<{ affected: number }> {
+    const check = async (em: EntityManager, locked = false): Promise<void> => {
+      const rows = await em.find(UrlRedirectRule, { id: { $in: [...body.ids] }, enabled: false });
+      if (rows.length === 0) return;
+      // Inside the write transaction: the folded natural keys first, then the rules' lock (R-22 §3 step 1).
+      if (locked) {
+        await lockNaturalKeys(em, rows.map(foldedKeyOf));
+        await lockRules(em);
+      }
+      // Case variants, among the stored rules and among the rules enabled together (owner ruling OD-2).
+      const keys = rows.map((row) => ({
+        id: row.id,
+        salesChannelId: row.salesChannelId ?? null,
+        languageCode: row.languageCode ?? null,
+        matchType: row.matchType,
+        sourcePath: row.sourcePath,
+        sourcePathFolded: row.sourcePathFolded,
+        sourceQueryKey: row.sourceQueryKey,
+      }));
+      for (const key of keys) {
+        const variant = await this.deps.validator.caseVariantIssue(key, key.id, undefined, keys, locked ? em : undefined);
+        if (variant !== null) throw refusalError(variant);
+      }
+      const report = await this.graph(rows.map((row) => ({ ...graphRule(row), enabled: true })), em);
+      throwFirstRefusal(graphRefusals(report, false, null));
+    };
+    if (body.action === 'enable') await check(this.deps.emFactory());
+    const guard: RuleWriteGuard | undefined =
+      body.action === 'enable'
+        ? async (em) => {
+            await check(em, true);
+          }
+        : undefined;
+    const result = await this.deps.commandBus.run(
+      makeBulkUpdateRulesCommand({ ids: body.ids, action: body.action, ...(guard === undefined ? {} : { guard }) }),
+    );
+    return { affected: result.affected };
+  }
+
+  /** Which rule answers an address on a channel, what it does, and whether the address is live. */
+  async checkUrl(body: UrlRedirectCheckUrlBody, viewer: AdminViewerContext): Promise<UrlRedirectCheckUrlResponse> {
+    const channels = await this.deps.channels();
+    const channel = channels.find((c) => c.id === body.channelId);
+    if (channel === undefined) throw refusalError({ code: 'UNKNOWN_SALES_CHANNEL', details: { salesChannelId: body.channelId } });
+    const { path, search } = splitUrl(body.url);
+    const em = this.deps.emFactory();
+    const rows = await em.find(UrlRedirectRule, { enabled: true, $or: [{ salesChannelId: channel.id }, { salesChannelId: null }] });
+    const { hosts } = await this.deps.validator.allowedHosts(channels);
+    const caseSensitive = (await this.deps.validator.caseSensitivity([channel.id])).get(channel.id) === true;
+    const map = buildRedirectMap(
+      { channelId: channel.id, revision: 0, caseSensitive, notFoundLog: false, allowedHosts: hosts, languages: [...channel.languages] },
+      rows.map((row) => ({
+        id: row.id,
+        scope: row.salesChannelId == null ? ('all' as const) : ('channel' as const),
+        matchType: row.matchType,
+        sourcePath: caseSensitive ? row.sourcePath : row.sourcePathFolded,
+        sourceQuery: row.sourceQuery ?? [],
+        languageCode: row.languageCode ?? null,
+        status: row.statusCode,
+        queryHandling: row.queryHandling,
+        keepRemainder: row.keepRemainder,
+        createdAt: row.createdAt.toISOString(),
+        target:
+          row.targetKind === 'path'
+            ? { kind: 'path' as const, path: row.targetPath ?? '/' }
+            : row.targetKind === 'url'
+              ? { kind: 'url' as const, url: row.targetUrl ?? '' }
+              : row.targetKind === 'entity'
+                ? { kind: 'entity' as const, entityType: row.targetEntityType ?? '', entityId: row.targetEntityId ?? '' }
+                : { kind: 'none' as const },
+      })),
+    );
+    // Parsed as the graph check parses a hop (ruling Q1); where the storefront would choose by cookie
+    // or Accept-Language, its own fallback is the answer.
+    const language = hopLanguages(path, languagesOf(channel))[0] ?? null;
+    const decision = matchRedirect(map, { rawPath: path, search, language });
+    const matched = decision === null ? null : (rows.find((row) => row.id === decision.ruleId) ?? null);
+    const live = await this.isLive(channel, language, caseSensitive);
+    return {
+      rule: matched === null ? null : ((await this.respond([matched], viewer))[0] ?? null),
+      decision:
+        decision === null
+          ? null
+          : decision.kind === 'gone'
+            ? { kind: 'gone' }
+            : decision.kind === 'entity'
+              ? { kind: 'entity', status: decision.status, entityType: decision.entityType, entityId: decision.entityId }
+              : { kind: 'redirect', status: decision.status, location: decision.location },
+      formerKey: null,
+      live,
+    };
+  }
+
+  /**
+   * Validates, graph-checks and flattens a save; throws its first refusal. The guard re-runs the
+   * check under the rules' lock, on the Command's transaction, with the flattened rule and its
+   * rewrites applied: anything a concurrent save committed meanwhile is then refused, not merged.
+   */
+  private async prepare(
+    body: UrlRedirectCreateBody | UrlRedirectUpdateBody,
+    id: string | null,
+    ownId: string,
+    existing: { salesChannelId: string | null; matchType: 'exact' | 'prefix' | 'pattern' } | null = null,
+  ): Promise<{ rule: NormalizedRule; rewrites: RuleRewrite[]; guard: RuleWriteGuard }> {
+    const validation = await this.deps.validator.validate(ruleInput(body), { id, confirmShadowing: body.confirmShadowing === true, existing });
+    throwFirstRefusal(validation.refusals);
+    let rule = validation.normalized as NormalizedRule;
+    const em = this.deps.emFactory();
+    const stored = id === null ? null : await em.findOne(UrlRedirectRule, { id });
+    const createdAt = stored?.createdAt ?? new Date();
+    const report = await this.graph([draftOf(rule, ownId, createdAt, stored?.version)], em);
+    const flatten = body.flattenChains === true;
+    throwFirstRefusal(graphRefusals(report, flatten, ownId));
+    const rewrites: RuleRewrite[] = [];
+    for (const chain of report.chains) {
+      if (chain.flattened === null) continue;
+      if (chain.ruleId === ownId) {
+        const target = chain.flattened.target;
+        rule = {
+          ...rule,
+          statusCode: chain.flattened.statusCode,
+          targetKind: target.kind,
+          targetPath: target.kind === 'path' ? target.path : null,
+          targetUrl: target.kind === 'url' ? target.url : null,
+          targetEntityType: target.kind === 'entity' ? target.entityType : null,
+          targetEntityId: target.kind === 'entity' ? target.entityId : null,
+          keepRemainder: target.kind === 'path' && target.keepRemainder === true,
+        };
+      } else if (!rewrites.some((r) => r.ruleId === chain.ruleId)) {
+        rewrites.push({ ruleId: chain.ruleId, expectedVersion: chain.version ?? 0, target: chain.flattened.target, statusCode: chain.flattened.statusCode });
+      }
+    }
+    const final = rule;
+    const guard: RuleWriteGuard = async (tx) => {
+      // Every natural key this write touches — its own, the one an update leaves, the flattened
+      // rules' — locked folded, before the duplicate re-check (research R-22 §3 step 1).
+      const rewritten = rewrites.length === 0 ? [] : await tx.find(UrlRedirectRule, { id: { $in: rewrites.map((r) => r.ruleId) } });
+      await lockNaturalKeys(tx, [foldedKeyOf(final), ...(stored === null ? [] : [foldedKeyOf(stored)]), ...rewritten.map(foldedKeyOf)]);
+      await lockRules(tx);
+      if (final.enabled) {
+        const variant = await this.deps.validator.caseVariantIssue(foldedKeyOf(final), id, undefined, [], tx);
+        if (variant !== null) throw refusalError(variant);
+      }
+      const drafts: GraphRule[] = [draftOf(final, ownId, createdAt, stored?.version)];
+      for (const rewrite of rewrites) {
+        const row = rewritten.find((r) => r.id === rewrite.ruleId) ?? null;
+        if (row === null) continue;
+        const target = rewrite.target;
+        drafts.push({
+          ...graphRule(row),
+          statusCode: rewrite.statusCode,
+          targetKind: target.kind,
+          targetPath: target.kind === 'path' ? target.path : null,
+          targetUrl: target.kind === 'url' ? target.url : null,
+          targetEntityType: target.kind === 'entity' ? target.entityType : null,
+          targetEntityId: target.kind === 'entity' ? target.entityId : null,
+          keepRemainder: target.kind === 'path' && target.keepRemainder === true,
+        });
+      }
+      throwFirstRefusal(graphRefusals(await this.graph(drafts, tx), false, ownId));
+    };
+    return { rule, rewrites, guard };
+  }
+
+  /**
+   * The graph check of research R-12 for `drafts`, reading the stored rules through `em` per
+   * channel walked. Every channel is in it, active or not: a loop on an inactive channel would go
+   * live the moment the channel is switched on (review nit).
+   */
+  private async graph(drafts: readonly GraphRule[], em: EntityManager): Promise<GraphReport> {
+    const channels = await this.deps.channels();
+    const { hosts, channelByHost } = await this.deps.validator.allowedHosts(channels);
+    const sensitivity = await this.deps.validator.caseSensitivity(channels.map((c) => c.id));
+    const graphChannels: GraphChannel[] = channels.map((c) => ({
+      id: c.id,
+      defaultLanguage: c.defaultLanguage,
+      hosts: [...channelByHost.entries()].filter(([, channelId]) => channelId === c.id).map(([host]) => host),
+      caseSensitive: sensitivity.get(c.id) === true,
+      ...languagesOf(c),
+    }));
+    const store: GraphRuleStore = {
+      inForce: async (channelId) =>
+        (await em.find(UrlRedirectRule, { enabled: true, $or: [{ salesChannelId: channelId }, { salesChannelId: null }] })).map(graphRule),
+      absoluteTargets: async () => (await em.find(UrlRedirectRule, { enabled: true, targetKind: 'url' })).map(graphRule),
+    };
+    const sources = this.deps.registry.list();
+    return checkRuleGraph({
+      changed: drafts,
+      store,
+      channels: graphChannels,
+      allowedHosts: hosts,
+      classify: async (channelId, items) => {
+        const out = new Map<string, 'live' | 'former'>();
+        for (const entry of sources) {
+          const classes = await entry.source.classifyPaths(channelId, items);
+          for (const [key, cls] of classes) if (out.get(key) !== 'live') out.set(key, cls);
+        }
+        return out;
+      },
+    });
+  }
+
+  private graphWarnings(report: GraphReport, ownId: string): UrlRedirectIssue[] {
+    return report.warnings.map((w): UrlRedirectIssue => ({ code: w.code, details: { ruleId: w.ruleId === ownId ? null : w.ruleId } }));
+  }
+
+  /** A rule made from the not-found log names an entry that exists, on a channel the rule covers (review nit). */
+  private async assertNotFoundEntry(entryId: string, salesChannelId: string | null): Promise<void> {
+    const entry = await this.deps.emFactory().findOne(UrlRedirectNotFoundPath, { id: entryId });
+    if (entry === null || (salesChannelId !== null && entry.salesChannelId !== salesChannelId)) {
+      throw refusalError({ code: 'VALIDATION_FAILED', details: { field: 'notFoundEntryId', notFoundEntryId: entryId } });
+    }
+  }
+
+  /** Whether the address, in the language it parses to, is a live page; a file or neutral path never is. */
+  private async isLive(channel: RuleValidatorChannel, language: HopLanguage | null, caseSensitive: boolean): Promise<boolean> {
+    if (language === null) return false;
+    const normalized = normalizeRequestPath(language.logicalPath, { caseSensitive });
+    if (normalized === null) return false;
+    const logicalPath = joinSegments(normalized.folded);
+    const key = addressClassKey(language.code, logicalPath);
+    for (const entry of this.deps.registry.list()) {
+      const classes = await entry.source.classifyPaths(channel.id, [{ languageCode: language.code, logicalPath }]);
+      if (classes.get(key) === 'live') return true;
+    }
+    return false;
+  }
+
+  /**
+   * Response rows. `targetLabel` is present only when the caller may see the entity — asked of the
+   * entity's own source through `visibleToAdmin` — and carries the entity's storefront address in
+   * the channel's default language until owners contribute a display name.
+   */
+  private async respond(rows: readonly UrlRedirectRule[], viewer: AdminViewerContext): Promise<UrlRedirectRuleResponse[]> {
+    const visible = new Map<string, ReadonlySet<string>>();
+    const byType = new Map<string, string[]>();
+    for (const row of rows) {
+      if (row.targetKind !== 'entity' || row.targetEntityType === null || row.targetEntityId === null) continue;
+      const ids = byType.get(row.targetEntityType) ?? [];
+      ids.push(row.targetEntityId);
+      byType.set(row.targetEntityType, ids);
+    }
+    for (const [entityType, ids] of byType) {
+      const entry = this.deps.registry.lookup(entityType);
+      visible.set(entityType, entry === null ? new Set() : await entry.source.visibleToAdmin(ids, viewer));
+    }
+    const channels = byType.size === 0 ? [] : await this.deps.channels();
+    const out: UrlRedirectRuleResponse[] = [];
+    for (const row of rows) {
+      let targetLabel: string | undefined;
+      if (row.targetKind === 'entity' && row.targetEntityType !== null && row.targetEntityId !== null) {
+        if (visible.get(row.targetEntityType)?.has(row.targetEntityId) === true) {
+          targetLabel = await this.labelFor(row, channels);
+        }
+      }
+      out.push(toResponse(row, targetLabel));
+    }
+    return out;
+  }
+
+  private async labelFor(row: UrlRedirectRule, channels: readonly RuleValidatorChannel[]): Promise<string> {
+    const entry = this.deps.registry.lookup(row.targetEntityType as string);
+    const channel = channels.find((c) => c.id === row.salesChannelId) ?? channels.find((c) => c.active);
+    if (entry === null || channel === undefined) return row.targetEntityId as string;
+    const addresses = await entry.source.compileAddresses(channel.id, [row.targetEntityId as string]);
+    const found = addresses.get(row.targetEntityId as string);
+    return found?.paths.get(row.languageCode ?? channel.defaultLanguage) ?? [...(found?.paths.values() ?? [])][0] ?? (row.targetEntityId as string);
+  }
+}
+
+function splitUrl(url: string): { path: string; search: string } {
+  let rest = url.trim();
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i.exec(rest);
+  if (scheme !== null) rest = rest.slice(scheme[0].length) || '/';
+  const hash = rest.indexOf('#');
+  if (hash >= 0) rest = rest.slice(0, hash);
+  const q = rest.indexOf('?');
+  const path = q < 0 ? rest : rest.slice(0, q);
+  return { path: path.startsWith('/') ? path : `/${path}`, search: q < 0 ? '' : rest.slice(q) };
+}
+
+function resolvedTarget(row: UrlRedirectRule): Array<{ languageCode: string | null; location: string | null }> {
+  return [{ languageCode: row.languageCode ?? null, location: row.targetPath ?? row.targetUrl ?? null }];
+}
+
+/** A stored rule as the admin API answers it (`urlRedirectRuleSchema`). */
+export function toResponse(row: UrlRedirectRule, targetLabel?: string): UrlRedirectRuleResponse {
+  const target: UrlRedirectRuleResponse['target'] =
+    row.targetKind === 'path'
+      ? { kind: 'path', path: row.targetPath ?? '/', ...(row.keepRemainder ? { keepRemainder: true } : {}) }
+      : row.targetKind === 'url'
+        ? { kind: 'url', url: row.targetUrl ?? '' }
+        : row.targetKind === 'entity'
+          ? { kind: 'entity', entityType: row.targetEntityType ?? '', entityId: row.targetEntityId ?? '' }
+          : { kind: 'none' };
+  return {
+    id: row.id,
+    salesChannelId: row.salesChannelId ?? null,
+    languageCode: row.languageCode ?? null,
+    matchType: row.matchType,
+    source: row.sourcePath + ((row.sourceQueryKey ?? '') === '' ? '' : `?${row.sourceQueryKey}`),
+    sourceDisplay: row.sourceDisplay,
+    queryHandling: row.queryHandling,
+    applies: row.applies,
+    statusCode: row.statusCode,
+    target,
+    enabled: row.enabled,
+    note: row.note ?? null,
+    origin: row.origin,
+    tier: 'none',
+    importId: row.importId ?? null,
+    hitCount: Number(row.hitCount),
+    lastHitAt: row.lastHitAt == null ? null : row.lastHitAt.toISOString(),
+    version: row.version,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    health: row.enabled ? 'not_compiled' : 'disabled',
+    ...(targetLabel === undefined ? {} : { targetLabel }),
+  };
+}
+
+/** A rule's folded natural key, and the key the case-variant check reads. */
+function foldedKeyOf(rule: {
+  salesChannelId?: string | null;
+  languageCode?: string | null;
+  matchType: string;
+  sourcePath: string;
+  sourcePathFolded: string;
+  sourceQueryKey: string;
+}): { salesChannelId: string | null; languageCode: string | null; matchType: 'exact' | 'prefix' | 'pattern'; sourcePath: string; sourcePathFolded: string; sourceQueryKey: string } {
+  return {
+    salesChannelId: rule.salesChannelId ?? null,
+    languageCode: rule.languageCode ?? null,
+    matchType: rule.matchType as 'exact' | 'prefix' | 'pattern',
+    sourcePath: rule.sourcePath,
+    sourcePathFolded: rule.sourcePathFolded,
+    sourceQueryKey: rule.sourceQueryKey,
+  };
+}
+
+/** Serialises rule writes for their re-check: a transaction-scoped advisory lock. */
+async function lockRules(em: EntityManager): Promise<void> {
+  await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [RULES_LOCK_KEY]);
+}

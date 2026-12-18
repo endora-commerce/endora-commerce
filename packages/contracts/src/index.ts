@@ -397,3 +397,8 @@ export * from './csv-cell.js';
 // `import_export` and `_i18n`'s translations CSV).
 export * from './csv-codec.js';
 export * from './like-pattern.js';
+// Feature 213 — URL redirects: the admin API, CSV row, map and resolve schemas, ports, events and
+// the address-source contribution (specs/213-url-redirects/), and the pure matcher the storefront
+// middleware also imports by its own subpath, `@endora-commerce/contracts/url-redirect-matcher`.
+export * from './url-redirects.js';
+export * from './url-redirect-matcher.js';

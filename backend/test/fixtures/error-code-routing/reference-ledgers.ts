@@ -2817,6 +2817,130 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'reverted — refused 409 by `custom_fields.form_layout.undo`, which records nothing, as the bulk ' +
       'edit\'s BULK_OPERATION_ALREADY_REVERTED does.',
   },
+  URL_REDIRECT_RULE_NOT_FOUND: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: no ' +
+      'redirect rule with this id (a malformed id answers the same).',
+  },
+  URL_REDIRECT_SOURCE_INVALID: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'source is empty, `/`, not a path, too long, holds `.`/`..` segments or invalid encoding.',
+  },
+  URL_REDIRECT_SOURCE_PROTECTED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'source is a technical address or a reserved storefront area (`details.segment`).',
+  },
+  URL_REDIRECT_SOURCE_TAKEN: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: ' +
+      'another rule has the same channel, language, match type and normalised source ' +
+      '(`details.ruleId`).',
+  },
+  URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'source looks like a regular expression (`details.token`); patterns use `*` and `**` ' +
+      '(ruling OQ-2).',
+  },
+  URL_REDIRECT_PATTERN_INVALID: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: a ' +
+      'wildcard in the wrong place, more than eight wildcards, or no literal segment before the ' +
+      'first one.',
+  },
+  URL_REDIRECT_TARGET_INVALID: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: a ' +
+      'malformed target path or address, `$n` beyond the captures, or no target for a non-410 ' +
+      'rule.',
+  },
+  URL_REDIRECT_TARGET_OFFSITE: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: a ' +
+      'protocol-relative, backslash or non-https target, or a host that is not allowed ' +
+      '(`details.host`).',
+  },
+  URL_REDIRECT_TARGET_ENTITY_NOT_FOUND: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'entity type is not registered, or the entity does not exist.',
+  },
+  URL_REDIRECT_LOOP: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'rule would form a loop (`details.ruleIds` in cycle order).',
+  },
+  URL_REDIRECT_CHAIN: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'rule would form a chain (`details.chain`); resend with `flattenChains: true`.',
+  },
+  URL_REDIRECT_SHADOWS_LIVE_PAGE: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: an ' +
+      '"always" rule over a live address, unconfirmed; resend with `confirmShadowing: true`.',
+  },
+  URL_REDIRECT_LIMIT_REACHED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'channel holds the most rules it may (`details.limit`: `rules` or `patterns`).',
+  },
+  URL_REDIRECT_LANGUAGE_NOT_SERVED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'rule names a language its channel does not offer.',
+  },
+  URL_REDIRECT_VERSION_CONFLICT: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §5), which did not exist when the prefix chain was deleted: the ' +
+      'rule changed since the caller read it (`expectedVersion`).',
+  },
+  URL_REDIRECT_SOURCE_CASE_VARIANT: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, owner ruling OD-2), ' +
+      'which did not exist when the prefix chain was deleted: on a case-insensitive channel the ' +
+      'rule covers, an enabled rule of the same scope differs from it only in case.',
+  },
+  URL_REDIRECT_CASE_VARIANTS_EXIST: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, owner ruling OD-2), ' +
+      'which did not exist when the prefix chain was deleted: case sensitivity cannot be turned ' +
+      'off on a channel whose rules differ only in case.',
+  },
   FORM_NOT_FOUND: {
     to: 'forms',
     reason:

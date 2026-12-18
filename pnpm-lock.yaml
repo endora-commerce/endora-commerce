@@ -249,6 +249,9 @@ importers:
       '@endora-commerce/mod-transactional-emails':
         specifier: workspace:*
         version: link:../packages/modules/transactional_emails
+      '@endora-commerce/mod-url-redirects':
+        specifier: workspace:*
+        version: link:../packages/modules/url_redirects
       '@endora-commerce/mod-webhooks':
         specifier: workspace:*
         version: link:../packages/modules/webhooks
@@ -595,6 +598,9 @@ importers:
       '@endora-commerce/mod-transactional-emails':
         specifier: workspace:*
         version: link:../packages/modules/transactional_emails
+      '@endora-commerce/mod-url-redirects':
+        specifier: workspace:*
+        version: link:../packages/modules/url_redirects
       '@endora-commerce/mod-webhooks':
         specifier: workspace:*
         version: link:../packages/modules/webhooks
@@ -4782,6 +4788,51 @@ importers:
       react-router-dom:
         specifier: ^7.18.7
         version: 7.18.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(happy-dom@21.0.4)(jsdom@31.0.1(@noble/hashes@2.4.0))(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  packages/modules/url_redirects:
+    devDependencies:
+      '@endora-commerce/admin-kit':
+        specifier: workspace:*
+        version: link:../../admin-kit
+      '@endora-commerce/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@endora-commerce/platform':
+        specifier: workspace:*
+        version: link:../../platform
+      '@mikro-orm/core':
+        specifier: ^7.2.13
+        version: 7.2.13(dataloader@2.2.3)
+      '@mikro-orm/decorators':
+        specifier: ^7.2.13
+        version: 7.2.13(@mikro-orm/core@7.2.13(dataloader@2.2.3))(reflect-metadata@0.2.2)
+      '@mikro-orm/migrations':
+        specifier: ^7.2.13
+        version: 7.2.13(@mikro-orm/core@7.2.13(dataloader@2.2.3))
+      '@mikro-orm/postgresql':
+        specifier: ^7.2.13
+        version: 7.2.13(@mikro-orm/core@7.2.13(dataloader@2.2.3))
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+      '@types/react':
+        specifier: ^19.3.3
+        version: 19.3.3
+      fastify:
+        specifier: ^5.12.8
+        version: 5.12.8
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

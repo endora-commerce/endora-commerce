@@ -1,0 +1,542 @@
+import { domainToASCII } from 'node:url';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import {
+  ENTITY_ADDRESSED_SEGMENTS,
+  URL_REDIRECT_PATTERNS_PER_CHANNEL,
+  URL_REDIRECT_RULES_PER_CHANNEL,
+  URL_REDIRECT_TARGET_MAX,
+  addressClassKey,
+  highestCaptureReference,
+  httpsTargetHost,
+  normalizeSource,
+  percentDecode,
+  type AddressClass,
+  type QueryPair,
+  type UrlRedirectIssue,
+  type UrlRedirectRuleInput,
+} from '@endora-commerce/contracts';
+import type { SettingsReadResult } from '@endora-commerce/platform/kernel';
+import type { UrlAddressSourceRegistry } from './address-source-registry.js';
+import { parseHostList, URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
+import { naturalKeyHash } from './natural-key.js';
+
+/** What the validator knows of a sales channel (the kernel's cached channel, narrowed). */
+export interface RuleValidatorChannel {
+  readonly id: string;
+  readonly active: boolean;
+  readonly anonymousAccess: boolean;
+  readonly defaultLanguage: string;
+  readonly prefixDefaultLanguage: boolean;
+  readonly languages: readonly string[];
+}
+
+/** The rule store reads the validator needs. */
+export interface RuleValidatorStore {
+  /** The id of the rule holding this natural key, or `null`. */
+  findIdByNaturalKeyHash(hash: string): Promise<string | null>;
+  /** Per channel: rules in force there (its own and every all-channels rule), and how many are prefix or pattern. */
+  countInForce(channelIds: readonly string[]): Promise<ReadonlyMap<string, { readonly rules: number; readonly patterns: number }>>;
+  /**
+   * Enabled rules of the same scope (channel, or all channels), language, match type and query
+   * key whose case-folded source equals `sourcePathFolded` and whose stored source differs from
+   * `sourcePath` — the rules a case-insensitive channel could not tell apart from this one.
+   */
+  findCaseVariants(
+    key: CaseVariantKey,
+    excludeId: string | null,
+    em?: EntityManager,
+  ): Promise<ReadonlyArray<{ readonly id: string; readonly sourcePath: string }>>;
+}
+
+export interface CaseVariantKey {
+  readonly salesChannelId: string | null;
+  readonly languageCode: string | null;
+  readonly matchType: 'exact' | 'prefix' | 'pattern';
+  readonly sourcePath: string;
+  readonly sourcePathFolded: string;
+  readonly sourceQueryKey: string;
+}
+
+export interface RuleValidatorDeps {
+  readonly channels: () => Promise<readonly RuleValidatorChannel[]>;
+  /** `settingsReadPort` — the host's contribution, resolved per call. */
+  readonly settings: {
+    getMany(codes: string[], salesChannelId: string | null): Promise<Map<string, SettingsReadResult<unknown>>>;
+  };
+  readonly registry: Pick<UrlAddressSourceRegistry, 'lookup' | 'list'>;
+  readonly store: RuleValidatorStore;
+}
+
+/** A rule in the shape it is stored (`url_redirect_rules`), ready for a Command to write. */
+export interface NormalizedRule {
+  readonly salesChannelId: string | null;
+  readonly languageCode: string | null;
+  readonly matchType: 'exact' | 'prefix' | 'pattern';
+  /** Normalised with its case kept — the natural key (owner ruling OD-2). */
+  readonly sourcePath: string;
+  /** The same source case-folded: what a case-insensitive channel matches. */
+  readonly sourcePathFolded: string;
+  readonly sourceQuery: QueryPair[] | null;
+  readonly sourceQueryKey: string;
+  readonly sourceDisplay: string;
+  readonly queryHandling: 'ignore' | 'pass' | 'match';
+  readonly applies: 'always' | 'if_not_found';
+  readonly statusCode: 301 | 302 | 307 | 308 | 410;
+  readonly targetKind: 'path' | 'url' | 'entity' | 'none';
+  readonly targetPath: string | null;
+  readonly targetUrl: string | null;
+  readonly targetEntityType: string | null;
+  readonly targetEntityId: string | null;
+  readonly keepRemainder: boolean;
+  readonly enabled: boolean;
+  readonly note: string | null;
+  readonly naturalKeyHash: string;
+}
+
+export interface RuleValidation {
+  readonly refusals: UrlRedirectIssue[];
+  readonly warnings: UrlRedirectIssue[];
+  /** Present when both the source and the target are well-formed, whatever else was refused. */
+  readonly normalized: NormalizedRule | null;
+}
+
+export interface RuleValidationOptions {
+  /** The rule being edited: its own natural key is not "taken", and it adds nothing to a limit. */
+  readonly id?: string | null;
+  /** The operator confirmed an "always" rule over a live address (FR-016). */
+  readonly confirmShadowing?: boolean;
+  /** The stored scope and match type of the rule being edited: where it already counts against a limit. */
+  readonly existing?: { readonly salesChannelId: string | null; readonly matchType: 'exact' | 'prefix' | 'pattern' } | null;
+}
+
+const RESERVED_SEGMENTS = 'cms.reserved_slug_segments';
+const BLOG_PREFIX = 'blog.url_prefix';
+const BLOG_PREFIX_BY_LANGUAGE = 'blog.url_prefix_by_language';
+const STOREFRONT_URL = 'sales_channels.storefront_url';
+const CASE_SENSITIVE = 'url_redirects.case_sensitive';
+
+function issue(code: string, details?: Record<string, unknown>): UrlRedirectIssue {
+  return details === undefined ? { code } : { code, details };
+}
+
+function readValue(results: Map<string, SettingsReadResult<unknown>>, code: string): unknown {
+  const result = results.get(code);
+  return result !== undefined && result.ok ? result.value : undefined;
+}
+
+/** The host of an `https://` storefront URL setting, IDNA ASCII, or `null`. */
+export function storefrontHost(url: unknown): string | null {
+  if (typeof url !== 'string' || url.trim() === '') return null;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.hostname === '' ? null : domainToASCII(parsed.hostname.toLowerCase()) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every rule a save, a validate call or an import row passes through before a Command writes it
+ * (`specs/213-url-redirects/data-model.md` §1 *Validation*; `contracts/admin-api.md` §5): the
+ * source (FR-013, research R-4, R-5, the regex-looking refusal of ruling OQ-2), the target
+ * (FR-019, FR-020, research R-6), the language, the per-channel limits, the natural key, and the
+ * live-address checks with their warnings. The graph check (loops and chains, research R-12) is
+ * its own service.
+ *
+ * Reads the deployment's reserved storefront segments (`cms.reserved_slug_segments`), the blog's
+ * URL prefixes and every channel's storefront URL through `settingsReadPort` — with `cms` or
+ * `blog` absent their values read as stored or not at all, and only the fixed `PROTECTED_PATHS`
+ * apply. Entity targets and live addresses go through the address-source registry, which answers
+ * only for present owners.
+ */
+export class RuleValidator {
+  constructor(private readonly deps: RuleValidatorDeps) {}
+
+  async validate(input: UrlRedirectRuleInput, options: RuleValidationOptions = {}): Promise<RuleValidation> {
+    const refusals: UrlRedirectIssue[] = [];
+    const warnings: UrlRedirectIssue[] = [];
+    const channels = await this.deps.channels();
+    const scoped = input.salesChannelId === null ? channels.filter((c) => c.active) : channels.filter((c) => c.id === input.salesChannelId);
+    if (input.salesChannelId !== null && scoped.length === 0) {
+      return { refusals: [issue('UNKNOWN_SALES_CHANNEL', { salesChannelId: input.salesChannelId })], warnings, normalized: null };
+    }
+
+    // --- The source -------------------------------------------------------------------------
+    // Stored with its case (owner ruling OD-2); the folded form is what an insensitive channel matches.
+    const source = normalizeSource(input.source, {
+      matchType: input.matchType,
+      queryHandling: input.queryHandling,
+      caseSensitive: true,
+    });
+    const folded = source.ok
+      ? normalizeSource(input.source, { matchType: input.matchType, queryHandling: input.queryHandling, caseSensitive: false })
+      : source;
+    let sourcePath: string | null = null;
+    let sourcePathFolded: string | null = null;
+    let sourceSegments: readonly string[] = [];
+    let sourceQuery: QueryPair[] | null = null;
+    let sourceQueryKey = '';
+    let captureCount = 0;
+    if (!folded.ok) {
+      const { code, ...details } = folded.problem;
+      refusals.push(issue(code, details));
+    } else if (source.ok) {
+      sourcePath = source.source.path;
+      sourcePathFolded = folded.source.path;
+      sourceSegments = source.source.segments;
+      sourceQuery = input.queryHandling === 'match' ? source.source.query.map(([k, v]) => [k, v] as const) : null;
+      sourceQueryKey = source.source.queryKey;
+      captureCount = source.source.captureCount;
+      const reserved = await this.reservedSegments();
+      const first = percentDecode(sourceSegments[0] ?? '')?.toLowerCase() ?? '';
+      if (reserved.has(first)) refusals.push(issue('URL_REDIRECT_SOURCE_PROTECTED', { segment: first }));
+    }
+
+    // --- The language -----------------------------------------------------------------------
+    if (input.languageCode !== null && !scoped.some((c) => c.languages.includes(input.languageCode as string))) {
+      refusals.push(issue('URL_REDIRECT_LANGUAGE_NOT_SERVED', { languageCode: input.languageCode }));
+    }
+
+    // --- The target -------------------------------------------------------------------------
+    const target = await this.validateTarget(input, captureCount, channels, refusals);
+
+    // --- The natural key --------------------------------------------------------------------
+    let hash: string | null = null;
+    if (sourcePath !== null) {
+      hash = naturalKeyHash({
+        salesChannelId: input.salesChannelId,
+        languageCode: input.languageCode,
+        matchType: input.matchType,
+        sourcePath,
+        sourceQueryKey,
+      });
+      const holder = await this.deps.store.findIdByNaturalKeyHash(hash);
+      if (holder !== null && holder !== (options.id ?? null)) {
+        refusals.push(issue('URL_REDIRECT_SOURCE_TAKEN', { ruleId: holder }));
+      }
+    }
+
+    // --- Case variants, on each case-insensitive channel the rule covers (owner ruling OD-2) ---
+    if (sourcePath !== null && sourcePathFolded !== null && input.enabled) {
+      const variant = await this.caseVariantIssue(
+        {
+          salesChannelId: input.salesChannelId,
+          languageCode: input.languageCode,
+          matchType: input.matchType,
+          sourcePath,
+          sourcePathFolded,
+          sourceQueryKey,
+        },
+        options.id ?? null,
+        channels,
+      );
+      if (variant !== null) refusals.push(variant);
+    }
+
+    // --- The limits: what this save adds on each channel it applies to ------------------------
+    // A rule already stored counts where it already applies; an update adds to a channel only what
+    // its new scope or match type brings there (review item 5).
+    const existing = (options.id ?? null) === null ? null : (options.existing ?? null);
+    if ((options.id ?? null) === null || existing !== null) {
+      const counts = await this.deps.store.countInForce(scoped.map((c) => c.id));
+      const countsPattern = input.matchType !== 'exact';
+      let limit: UrlRedirectIssue | null = null;
+      for (const channel of scoped) {
+        const count = counts.get(channel.id) ?? { rules: 0, patterns: 0 };
+        const countedHere = existing !== null && (existing.salesChannelId === null || existing.salesChannelId === channel.id);
+        if (!countedHere && count.rules >= URL_REDIRECT_RULES_PER_CHANNEL) {
+          limit = issue('URL_REDIRECT_LIMIT_REACHED', { limit: 'rules', max: URL_REDIRECT_RULES_PER_CHANNEL });
+          break;
+        }
+        const patternHere = countedHere && existing.matchType !== 'exact';
+        if (countsPattern && !patternHere && count.patterns >= URL_REDIRECT_PATTERNS_PER_CHANNEL) {
+          limit = issue('URL_REDIRECT_LIMIT_REACHED', { limit: 'patterns', max: URL_REDIRECT_PATTERNS_PER_CHANNEL });
+          break;
+        }
+      }
+      if (limit !== null) refusals.push(limit);
+    }
+
+    // --- Live addresses and their warnings --------------------------------------------------
+    if (sourcePath !== null && input.matchType === 'exact' && refusals.length === 0) {
+      const sensitivity = await this.caseSensitivity(scoped.map((c) => c.id));
+      const pathOn = (channelId: string) => (sensitivity.get(channelId) === true ? (sourcePath as string) : (sourcePathFolded as string));
+      await this.checkLiveAddress(input, pathOn, scoped, target, refusals, warnings, options.confirmShadowing === true);
+    } else if (target.unavailableOn.length > 0 && refusals.length === 0) {
+      warnings.push(issue('TARGET_UNAVAILABLE'));
+    }
+
+    const normalized: NormalizedRule | null =
+      sourcePath !== null && sourcePathFolded !== null && hash !== null && target.ok
+        ? {
+            salesChannelId: input.salesChannelId,
+            languageCode: input.languageCode,
+            matchType: input.matchType,
+            sourcePath,
+            sourcePathFolded,
+            sourceQuery,
+            sourceQueryKey,
+            sourceDisplay: input.source.trim(),
+            queryHandling: input.queryHandling,
+            applies: input.applies,
+            statusCode: input.statusCode,
+            targetKind: input.target.kind,
+            targetPath: input.target.kind === 'path' ? input.target.path.trim() : null,
+            targetUrl: target.url,
+            targetEntityType: input.target.kind === 'entity' ? input.target.entityType : null,
+            targetEntityId: input.target.kind === 'entity' ? input.target.entityId : null,
+            keepRemainder: input.target.kind === 'path' && input.target.keepRemainder === true,
+            enabled: input.enabled,
+            note: input.note ?? null,
+            naturalKeyHash: hash,
+          }
+        : null;
+    return { refusals, warnings, normalized };
+  }
+
+  /**
+   * Every host an absolute target may name: each channel's storefront host (moving traffic between
+   * the platform's own channels) and `url_redirects.allowed_external_hosts` (research R-6). Also
+   * answers which channel each storefront host belongs to, for the graph check.
+   */
+  async allowedHosts(channels?: readonly RuleValidatorChannel[]): Promise<{ hosts: string[]; channelByHost: Map<string, string> }> {
+    const list = channels ?? (await this.deps.channels());
+    const channelByHost = new Map<string, string>();
+    for (const channel of list) {
+      const values = await this.deps.settings.getMany([STOREFRONT_URL], channel.id);
+      const host = storefrontHost(readValue(values, STOREFRONT_URL));
+      if (host !== null && !channelByHost.has(host)) channelByHost.set(host, channel.id);
+    }
+    const global = await this.deps.settings.getMany([URL_REDIRECT_SETTING_CODES.ALLOWED_EXTERNAL_HOSTS], null);
+    const raw = readValue(global, URL_REDIRECT_SETTING_CODES.ALLOWED_EXTERNAL_HOSTS);
+    const external = typeof raw === 'string' ? parseHostList(raw) : { ok: true as const, hosts: [] };
+    const hosts = [...channelByHost.keys(), ...(external.ok ? external.hosts : [])];
+    return { hosts: [...new Set(hosts)], channelByHost };
+  }
+
+  /**
+   * The refusal of a rule that an enabled rule of the same scope matches on a case-insensitive
+   * channel the rule covers (owner ruling OD-2): stored variants, and `alongside` — rules enabled
+   * in the same write. `null` when every covered channel tells them apart.
+   */
+  async caseVariantIssue(
+    key: CaseVariantKey,
+    excludeId: string | null,
+    channels?: readonly RuleValidatorChannel[],
+    alongside: ReadonlyArray<CaseVariantKey & { readonly id: string }> = [],
+    /** The write transaction, for the re-check under the natural-key locks; else a fresh read. */
+    em?: EntityManager,
+  ): Promise<UrlRedirectIssue | null> {
+    const stored = await this.deps.store.findCaseVariants(key, excludeId, em);
+    const together = alongside.filter(
+      (other) =>
+        other.id !== excludeId &&
+        other.salesChannelId === key.salesChannelId &&
+        other.languageCode === key.languageCode &&
+        other.matchType === key.matchType &&
+        other.sourceQueryKey === key.sourceQueryKey &&
+        other.sourcePathFolded === key.sourcePathFolded &&
+        other.sourcePath !== key.sourcePath,
+    );
+    const first = stored[0] ?? together[0];
+    if (first === undefined) return null;
+    const all = channels ?? (await this.deps.channels());
+    const covered = key.salesChannelId === null ? all : all.filter((c) => c.id === key.salesChannelId);
+    const sensitivity = await this.caseSensitivity(covered.map((c) => c.id));
+    const insensitive = covered.filter((c) => sensitivity.get(c.id) !== true).map((c) => c.id);
+    if (insensitive.length === 0) return null;
+    return issue('URL_REDIRECT_SOURCE_CASE_VARIANT', { ruleId: first.id, sourcePath: first.sourcePath, salesChannelIds: insensitive });
+  }
+
+  /** Each channel's `url_redirects.case_sensitive` (default off), read through the settings port. */
+  async caseSensitivity(channelIds: readonly string[]): Promise<Map<string, boolean>> {
+    const out = new Map<string, boolean>();
+    for (const channelId of channelIds) {
+      const values = await this.deps.settings.getMany([CASE_SENSITIVE], channelId);
+      out.set(channelId, readValue(values, CASE_SENSITIVE) === true);
+    }
+    return out;
+  }
+
+  /** `cms.reserved_slug_segments` minus the entity-addressed segments and the blog prefixes. */
+  private async reservedSegments(): Promise<Set<string>> {
+    const values = await this.deps.settings.getMany([RESERVED_SEGMENTS, BLOG_PREFIX, BLOG_PREFIX_BY_LANGUAGE], null);
+    const reserved = readValue(values, RESERVED_SEGMENTS);
+    const out = new Set<string>(
+      Array.isArray(reserved) ? reserved.filter((s): s is string => typeof s === 'string').map((s) => s.trim().toLowerCase()) : [],
+    );
+    for (const segment of ENTITY_ADDRESSED_SEGMENTS) out.delete(segment);
+    const prefix = readValue(values, BLOG_PREFIX);
+    if (typeof prefix === 'string') out.delete(prefix.trim().toLowerCase());
+    const byLanguage = readValue(values, BLOG_PREFIX_BY_LANGUAGE);
+    if (byLanguage !== null && typeof byLanguage === 'object') {
+      for (const value of Object.values(byLanguage as Record<string, unknown>)) {
+        if (typeof value === 'string') out.delete(value.trim().toLowerCase());
+      }
+    }
+    out.delete('');
+    return out;
+  }
+
+  private async validateTarget(
+    input: UrlRedirectRuleInput,
+    captureCount: number,
+    channels: readonly RuleValidatorChannel[],
+    refusals: UrlRedirectIssue[],
+  ): Promise<{ ok: boolean; url: string | null; restrictedOn: string[]; unavailableOn: string[] }> {
+    const out = { ok: true, url: null as string | null, restrictedOn: [] as string[], unavailableOn: [] as string[] };
+    const target = input.target;
+    if (target.kind === 'none') return out;
+    if (target.kind === 'path') {
+      const path = target.path.trim();
+      if (path.startsWith('//') || path.startsWith('/\\') || path.includes('\\')) {
+        refusals.push(issue('URL_REDIRECT_TARGET_OFFSITE', { reason: 'protocol_relative' }));
+        out.ok = false;
+        return out;
+      }
+      if (!path.startsWith('/') || httpsTargetHost(path, []) !== null) {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'not_a_path' }));
+        out.ok = false;
+        return out;
+      }
+      const highest = highestCaptureReference(path);
+      if (highest > captureCount) {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'capture', capture: highest, captures: captureCount }));
+        out.ok = false;
+        return out;
+      }
+      if (highest > 0 && path[1] === '$') {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'leading_capture' }));
+        out.ok = false;
+      }
+      return out;
+    }
+    if (target.kind === 'url') {
+      const normalized = normalizeAbsoluteTarget(target.url.trim());
+      if (normalized === null) {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'not_a_url' }));
+        out.ok = false;
+        return out;
+      }
+      // IDNA folding can lengthen the host past the stored column (review item 2).
+      if (normalized.url.length > URL_REDIRECT_TARGET_MAX) {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'too_long' }));
+        out.ok = false;
+        return out;
+      }
+      if (highestCaptureReference(normalized.url) > captureCount) {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'capture' }));
+        out.ok = false;
+        return out;
+      }
+      const { hosts } = await this.allowedHosts(channels);
+      if (httpsTargetHost(normalized.url, hosts) === false) {
+        refusals.push(issue('URL_REDIRECT_TARGET_OFFSITE', { host: normalized.host }));
+        out.ok = false;
+        return out;
+      }
+      out.url = normalized.url;
+      return out;
+    }
+    // An entity: its type must have a present source, and the source must not report it missing.
+    const entry = this.deps.registry.lookup(target.entityType);
+    if (entry === null) {
+      refusals.push(issue('URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', { entityType: target.entityType }));
+      out.ok = false;
+      return out;
+    }
+    const missing = await entry.source.missing([target.entityId]);
+    if (missing.has(target.entityId)) {
+      refusals.push(issue('URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', { entityType: target.entityType, entityId: target.entityId }));
+      out.ok = false;
+      return out;
+    }
+    const scoped = input.salesChannelId === null ? channels.filter((c) => c.active) : channels.filter((c) => c.id === input.salesChannelId);
+    for (const channel of scoped) {
+      const addresses = await entry.source.compileAddresses(channel.id, [target.entityId]);
+      const found = addresses.get(target.entityId);
+      if (found === undefined) out.unavailableOn.push(channel.id);
+      else if (found.visibility === 'restricted') out.restrictedOn.push(channel.id);
+    }
+    return out;
+  }
+
+  /**
+   * An exact rule over a live address (FR-016, research R-20 §6): an "always" rule in the public
+   * tier hides the page — refused unless confirmed; an "if not found" rule is inactive while the
+   * page lives; a rule the compile puts in the lazy set (a restricted entity target, or any rule
+   * on a closed channel) cannot hide it. A former key an owner keeps is overridden by the rule.
+   */
+  private async checkLiveAddress(
+    input: UrlRedirectRuleInput,
+    pathOn: (channelId: string) => string,
+    scoped: readonly RuleValidatorChannel[],
+    target: { restrictedOn: string[]; unavailableOn: string[] },
+    refusals: UrlRedirectIssue[],
+    warnings: UrlRedirectIssue[],
+    confirmed: boolean,
+  ): Promise<void> {
+    const sources = this.deps.registry.list();
+    let live: RuleValidatorChannel | null = null;
+    let liveLazy = false;
+    let former = false;
+    for (const channel of scoped) {
+      // A raw-path rule is classified as the default language's address only where that language
+      // carries no prefix; a prefixed raw path is the compile's to classify.
+      const languageCode = input.languageCode ?? (channel.prefixDefaultLanguage ? null : channel.defaultLanguage);
+      if (languageCode === null) continue;
+      const sourcePath = pathOn(channel.id);
+      const key = addressClassKey(languageCode, sourcePath);
+      let cls: AddressClass | undefined;
+      for (const entry of sources) {
+        const classes = await entry.source.classifyPaths(channel.id, [{ languageCode, logicalPath: sourcePath }]);
+        const found = classes.get(key);
+        if (found === 'live') {
+          cls = 'live';
+          break;
+        }
+        if (found === 'former') cls = 'former';
+      }
+      if (cls === 'live' && live === null) {
+        live = channel;
+        liveLazy = !channel.anonymousAccess || target.restrictedOn.includes(channel.id) || target.unavailableOn.includes(channel.id);
+      }
+      if (cls === 'former') former = true;
+    }
+    if (live !== null) {
+      if (liveLazy) warnings.push(issue('LAZY_RULE_OVER_LIVE_PAGE', { salesChannelId: live.id }));
+      else if (input.applies === 'if_not_found') warnings.push(issue('SHADOWED_BY_LIVE_PAGE', { salesChannelId: live.id }));
+      else if (!confirmed) refusals.push(issue('URL_REDIRECT_SHADOWS_LIVE_PAGE', { salesChannelId: live.id }));
+    } else if (target.unavailableOn.length > 0) {
+      warnings.push(issue('TARGET_UNAVAILABLE'));
+    }
+    if (former) warnings.push(issue('OVERRIDES_ENTITY_REDIRECT'));
+  }
+}
+
+/**
+ * An absolute target with its host folded to IDNA ASCII (research R-6), so a homograph spelling
+ * can never equal an allowed host; `null` when it is not a URL at all. The scheme, user-info and
+ * port are left for {@link httpsTargetHost} to judge.
+ */
+export function normalizeAbsoluteTarget(url: string): { url: string; host: string } | null {
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url);
+  if (scheme === null) return null;
+  const rest = url.slice(scheme[0].length);
+  let end = rest.length;
+  for (const stop of ['/', '?', '#']) {
+    const at = rest.indexOf(stop);
+    if (at >= 0 && at < end) end = at;
+  }
+  const authority = rest.slice(0, end);
+  if (authority === '' || /\s/.test(authority)) return null;
+  const at = authority.lastIndexOf('@');
+  const userInfo = at >= 0 ? authority.slice(0, at + 1) : '';
+  const hostPort = authority.slice(at + 1);
+  const colon = hostPort.startsWith('[') ? hostPort.indexOf(']:') + 1 : hostPort.lastIndexOf(':');
+  const host = colon > 0 ? hostPort.slice(0, colon) : hostPort;
+  const port = colon > 0 ? hostPort.slice(colon) : '';
+  const ascii = host.startsWith('[') ? host.toLowerCase() : domainToASCII(host.toLowerCase());
+  if (ascii === '') return { url, host };
+  return { url: `${scheme[0].toLowerCase()}${userInfo}${ascii}${port}${rest.slice(end)}`, host: ascii };
+}

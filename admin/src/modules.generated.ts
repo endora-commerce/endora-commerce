@@ -86,7 +86,8 @@ import { contributions as contributions49 } from '@endora-commerce/mod-settings/
 import { contributions as contributions50 } from '@endora-commerce/mod-tasks/admin';
 import { contributions as contributions51 } from '@endora-commerce/mod-taxes/admin';
 import { contributions as contributions52 } from '@endora-commerce/mod-transactional-emails/admin';
-import { contributions as contributions53 } from '@endora-commerce/mod-webhooks/admin';
+import { contributions as contributions53 } from '@endora-commerce/mod-url-redirects/admin';
+import { contributions as contributions54 } from '@endora-commerce/mod-webhooks/admin';
 
 /** One module's contribution set, keyed by the module id that shipped it. */
 export interface AdminRegistryEntry {
@@ -148,5 +149,6 @@ export const MODULE_ADMIN_CONTRIBUTIONS: readonly AdminRegistryEntry[] = [
   { moduleId: 'tasks', contributions: contributions50 },
   { moduleId: 'taxes', contributions: contributions51 },
   { moduleId: 'transactional_emails', contributions: contributions52 },
-  { moduleId: 'webhooks', contributions: contributions53 },
+  { moduleId: 'url_redirects', contributions: contributions53 },
+  { moduleId: 'webhooks', contributions: contributions54 },
 ];

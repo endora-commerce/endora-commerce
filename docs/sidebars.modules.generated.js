@@ -590,6 +590,14 @@ const modules = [
   },
   {
     type: 'category',
+    label: 'URL redirects', key: 'url_redirects',
+    link: { type: 'doc', id: 'modules/url-redirects' },
+    items: [
+      'module-reference/url-redirects',
+    ],
+  },
+  {
+    type: 'category',
     label: 'Webhooks', key: 'webhooks',
     link: { type: 'doc', id: 'modules/webhooks' },
     items: [

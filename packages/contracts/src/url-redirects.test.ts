@@ -1,0 +1,207 @@
+import { describe, expect, it } from 'vitest';
+import {
+  URL_REDIRECT_ERROR_CODES,
+  URL_REDIRECTS_MAP_COMPILED_EVENT,
+  URL_REDIRECTS_RULES_CHANGED_EVENT,
+  compiledRedirectMapSchema,
+  lazyRedirectSetSchema,
+  parseUrlAddressSource,
+  urlRedirectCsvRowSchema,
+  urlRedirectEntityTypeSchema,
+  urlRedirectMapCompiledEventSchema,
+  urlRedirectResolveAnswerSchema,
+  urlRedirectResolveRequestSchema,
+  urlRedirectRuleInputSchema,
+  urlRedirectRulesChangedEventSchema,
+  type UrlAddressSource,
+} from './url-redirects.js';
+import { matcherVectors } from './url-redirect-matcher.vectors.js';
+
+const MATCHER_VECTORS = matcherVectors();
+
+/** `specs/213-url-redirects/` T009 — the schemas of `contracts/admin-api.md`, `storefront-map.md`, `events-and-ports.md`. */
+
+const CHANNEL = '00000000-0000-4000-8000-0000000000c1';
+const ENTITY = '00000000-0000-4000-8000-0000000000e1';
+
+function input(overrides: Record<string, unknown> = {}) {
+  return {
+    salesChannelId: CHANNEL,
+    languageCode: null,
+    matchType: 'exact',
+    source: '/old',
+    queryHandling: 'ignore',
+    applies: 'always',
+    target: { kind: 'path', path: '/new' },
+    enabled: true,
+    ...overrides,
+  };
+}
+
+describe('urlRedirectRuleInputSchema', () => {
+  it('accepts a rule and defaults the status to 301 (FR-004)', () => {
+    const parsed = urlRedirectRuleInputSchema.parse(input());
+    expect(parsed.statusCode).toBe(301);
+    expect(parsed.note ?? null).toBeNull();
+  });
+
+  it('accepts every target kind and an all-channels rule', () => {
+    expect(urlRedirectRuleInputSchema.safeParse(input({ salesChannelId: null })).success).toBe(true);
+    expect(urlRedirectRuleInputSchema.safeParse(input({ target: { kind: 'url', url: 'https://shop.example/x' } })).success).toBe(true);
+    expect(
+      urlRedirectRuleInputSchema.safeParse(input({ target: { kind: 'entity', entityType: 'landing_page', entityId: ENTITY } })).success,
+    ).toBe(true);
+    expect(urlRedirectRuleInputSchema.safeParse(input({ statusCode: 410, target: { kind: 'none' } })).success).toBe(true);
+  });
+
+  it('refuses what is wrong by its shape alone (admin-api.md §5)', () => {
+    const refused = [
+      input({ source: '' }),
+      input({ source: `/${'a'.repeat(2048)}` }),
+      input({ statusCode: 410 }),
+      input({ statusCode: 301, target: { kind: 'none' } }),
+      input({ statusCode: 303 }),
+      input({ matchType: 'regex' }),
+      input({ target: { kind: 'path', path: '/new', keepRemainder: true } }),
+      input({ queryHandling: 'match', matchType: 'prefix' }),
+      input({ note: 'x'.repeat(501) }),
+      input({ salesChannelId: 'not-a-uuid' }),
+      input({ target: { kind: 'entity', entityType: 'Product', entityId: ENTITY } }),
+    ];
+    for (const body of refused) expect(urlRedirectRuleInputSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
+  });
+
+  it('accepts keepRemainder on a prefix rule', () => {
+    const parsed = urlRedirectRuleInputSchema.safeParse(
+      input({ matchType: 'prefix', target: { kind: 'path', path: '/blog', keepRemainder: true } }),
+    );
+    expect(parsed.success).toBe(true);
+  });
+});
+
+describe('urlRedirectEntityTypeSchema — an open, validated string, never an enum', () => {
+  it.each(['product', 'category', 'cms_page', 'blog_post', 'blog_category', 'landing_page', 'x1'])('accepts %s', (type) => {
+    expect(urlRedirectEntityTypeSchema.safeParse(type).success).toBe(true);
+  });
+  it.each(['', 'a', 'Product', '1abc', 'with-dash', 'a'.repeat(33)])('refuses %s', (type) => {
+    expect(urlRedirectEntityTypeSchema.safeParse(type).success).toBe(false);
+  });
+});
+
+describe('urlRedirectCsvRowSchema (contracts/csv-format.md)', () => {
+  it('fills the defaults', () => {
+    expect(urlRedirectCsvRowSchema.parse({ source: '/old', target_type: 'path', target: '/new' })).toMatchObject({
+      action: 'upsert',
+      channel: '',
+      language: '',
+      match: 'exact',
+      query: 'ignore',
+      applies: 'always',
+      status: '301',
+      keep_remainder: 'false',
+      enabled: 'true',
+      note: '',
+    });
+  });
+  it('requires a target unless the status is 410', () => {
+    expect(urlRedirectCsvRowSchema.safeParse({ source: '/old' }).success).toBe(false);
+    expect(urlRedirectCsvRowSchema.safeParse({ source: '/old', status: '410' }).success).toBe(true);
+  });
+  it('refuses an unknown column', () => {
+    expect(urlRedirectCsvRowSchema.safeParse({ source: '/old', status: '410', colour: 'blue' }).success).toBe(false);
+  });
+});
+
+describe('compiledRedirectMapSchema (ruling OQ-6 as amended)', () => {
+  it('parses every public vector map', () => {
+    for (const vector of MATCHER_VECTORS) {
+      expect(compiledRedirectMapSchema.safeParse(vector.map).success, vector.name).toBe(true);
+    }
+  });
+  it('refuses a map carrying entityTargets — the lazy set never reaches the public payload', () => {
+    const lazy = MATCHER_VECTORS.find((v) => v.lazy?.entityTargets !== undefined)?.lazy;
+    expect(lazy).toBeDefined();
+    expect(compiledRedirectMapSchema.safeParse(lazy).success).toBe(false);
+    expect(lazyRedirectSetSchema.safeParse(lazy).success).toBe(true);
+  });
+  it('refuses an unknown format version', () => {
+    expect(compiledRedirectMapSchema.safeParse({ ...MATCHER_VECTORS[0]!.map, formatVersion: 2 }).success).toBe(false);
+  });
+});
+
+describe('the lazy resolve endpoint (storefront-map.md §7.2)', () => {
+  it('bounds the request', () => {
+    expect(urlRedirectResolveRequestSchema.safeParse({ path: '/a', search: '', language: null }).success).toBe(true);
+    expect(
+      urlRedirectResolveRequestSchema.safeParse({ path: '/a', search: '?x', language: { code: 'en', logicalPath: '/a', prefix: '/en' } }).success,
+    ).toBe(true);
+    expect(urlRedirectResolveRequestSchema.safeParse({ path: `/${'a'.repeat(2048)}`, search: '', language: null }).success).toBe(false);
+    expect(urlRedirectResolveRequestSchema.safeParse({ path: '/a', search: `?${'a'.repeat(1024)}`, language: null }).success).toBe(false);
+    expect(
+      urlRedirectResolveRequestSchema.safeParse({ path: '/a', search: '', language: { code: 'en', logicalPath: `/${'a'.repeat(4096)}`, prefix: '' } })
+        .success,
+    ).toBe(false);
+  });
+  it('answers redirect, gone or none — nothing else', () => {
+    expect(urlRedirectResolveAnswerSchema.safeParse({ kind: 'redirect', status: 308, location: '/x' }).success).toBe(true);
+    expect(urlRedirectResolveAnswerSchema.safeParse({ kind: 'gone' }).success).toBe(true);
+    expect(urlRedirectResolveAnswerSchema.safeParse({ kind: 'none' }).success).toBe(true);
+    expect(urlRedirectResolveAnswerSchema.safeParse({ kind: 'none', reason: 'hidden' }).success).toBe(false);
+    expect(urlRedirectResolveAnswerSchema.safeParse({ kind: 'entity' }).success).toBe(false);
+  });
+});
+
+describe('events (events-and-ports.md §1)', () => {
+  const envelope = { eventId: '6f1e2a34-0000-4000-8000-000000000001', occurredAt: '2026-12-17T10:00:00.000Z' };
+  it('names the two events', () => {
+    expect(URL_REDIRECTS_RULES_CHANGED_EVENT).toBe('url_redirects.rules.changed.v1');
+    expect(URL_REDIRECTS_MAP_COMPILED_EVENT).toBe('url_redirects.map.compiled.v1');
+  });
+  it('rules.changed carries channel ids or null', () => {
+    expect(urlRedirectRulesChangedEventSchema.safeParse({ ...envelope, salesChannelIds: [CHANNEL] }).success).toBe(true);
+    expect(urlRedirectRulesChangedEventSchema.safeParse({ ...envelope, salesChannelIds: null }).success).toBe(true);
+    expect(urlRedirectRulesChangedEventSchema.safeParse({ ...envelope }).success).toBe(false);
+  });
+  it('map.compiled carries the channel and no revision', () => {
+    expect(urlRedirectMapCompiledEventSchema.safeParse({ ...envelope, salesChannelId: CHANNEL }).success).toBe(true);
+    expect(urlRedirectMapCompiledEventSchema.safeParse({ ...envelope, salesChannelId: CHANNEL, revision: 3 }).success).toBe(false);
+  });
+});
+
+describe('UrlAddressSource (research R-19)', () => {
+  const base: UrlAddressSource = {
+    entityType: 'cms_page',
+    changeEvents: ['cms.page.updated.v1'],
+    tracksMoves: false,
+    compileAddresses: async () => new Map(),
+    visibleAddress: async () => null,
+    classifyPaths: async () => new Map(),
+    resolveKeys: async () => new Map(),
+    visibleToAdmin: async () => new Set(),
+    missing: async () => new Set(),
+    formerAddresses: async () => ({ items: [], next: null }),
+  };
+  it('accepts a source that does not track moves', () => {
+    expect(parseUrlAddressSource(base)).toBe(base);
+  });
+  it('refuses a source tracking moves without both tracking methods', () => {
+    expect(() => parseUrlAddressSource({ ...base, tracksMoves: true })).toThrow(/addressesOf/);
+    expect(() => parseUrlAddressSource({ ...base, tracksMoves: true, addressesOf: async () => [] })).toThrow(/listAddresses/);
+    const tracking = { ...base, tracksMoves: true, addressesOf: async () => [], listAddresses: async () => ({ items: [], next: null }) };
+    expect(parseUrlAddressSource(tracking)).toBe(tracking);
+  });
+  it('refuses an entity type that is not a lower-case identifier', () => {
+    expect(() => parseUrlAddressSource({ ...base, entityType: 'CmsPage' })).toThrow();
+  });
+});
+
+describe('error codes', () => {
+  // The tester and import codes join with the phases that raise them: `check:error-translations`
+  // refuses a declared code nothing raises.
+  it('lists the rule codes of admin-api.md §5', () => {
+    expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED');
+    expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_RULE_NOT_FOUND');
+    expect(URL_REDIRECT_ERROR_CODES).not.toContain('URL_REDIRECT_TEST_HOST_NOT_ALLOWED');
+    expect(URL_REDIRECT_ERROR_CODES).toHaveLength(17);
+  });
+});

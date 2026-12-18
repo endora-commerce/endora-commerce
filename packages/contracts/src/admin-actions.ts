@@ -203,6 +203,9 @@ export const KnownIconNameSchema = z.enum([
   // form read as one; the puzzle piece names what this one lists — what modules
   // plug into each form — and no other entry draws it.
   'Puzzle',
+  // `specs/213-url-redirects/` (research R-17) — `url_redirects`' palette actions and sidebar
+  // entry. A redirect sends a visitor on to another address; no glyph on the list said that.
+  'Signpost',
 ]);
 export type KnownIconName = z.infer<typeof KnownIconNameSchema>;
 
