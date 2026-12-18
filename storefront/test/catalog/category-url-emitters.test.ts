@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * Feature 214 (T033; FR-011; research R-6; review N5) — no storefront or page-builder component
- * composes a category URL of its own. A category address is the tree node's `path`, the resolve's
- * `paths`, or `categoryLogicalPath` / `categoryPath` from `@endora-commerce/contracts` — the only
+ * composes a category URL of its own. A category address is the resolve's `paths`, or
+ * `categoryLogicalPath` (of a read's `urlKey`) / `categoryPath` from `@endora-commerce/contracts` — the only
  * composers, which encode the key and which the backend uses for the same address.
  *
  * Forbidden: a template literal or a string concatenation that builds `/c/<expression>`, and a
@@ -95,7 +95,7 @@ describe('category URL emitters (feature 214, T033)', () => {
     expect(probe('href: `/c/${c.slug}`,')).toBe(true);
     expect(probe("href={'/c/' + node.slug}")).toBe(true);
     expect(probe('<a href="/c/fasteners">')).toBe(true);
-    expect(probe('href: node.path,')).toBe(false);
+    expect(probe('href: categoryLogicalPath(node.urlKey),')).toBe(false);
     expect(probe("route: '/c/[slug]',")).toBe(false);
   });
 });
