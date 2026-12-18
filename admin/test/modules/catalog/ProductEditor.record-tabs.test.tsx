@@ -239,6 +239,7 @@ describe('ProductEditor — the product.editor.tabs zone (spec 197 WP-3)', () =>
     expect(seo).toBeGreaterThan(-1);
     // The run sits after the host's last tab, lighter first.
     expect(names.slice(seo + 1)).toEqual(['Warranty', 'Logistics 3']);
+    expect(counter).toHaveBeenCalledTimes(1);
     expect(counter).toHaveBeenCalledWith(
       {
         productId: PRODUCT_ID,
