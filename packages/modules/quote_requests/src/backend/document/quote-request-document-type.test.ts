@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import {
   documentTemplateContentSchema,
   itemsTablePropsSchema,
@@ -110,5 +111,57 @@ describe('208 — the built-in layout’s detail row', () => {
     }
     const lines = type.collections!.find((collection) => collection.key === 'lines')!;
     expect(lines.dividers?.(sampleQuoteRequestData('en-US'))).toHaveLength(1);
+  });
+});
+
+/**
+ * Issue #2582 — a document in any enabled language prints the quote's own
+ * labels and its status from this module's bundle, Translations-screen wording
+ * included; English fills a word nobody translated.
+ */
+describe('the Quote request document in any enabled language (issue #2582)', () => {
+  const GERMAN: Readonly<Record<string, string>> = {
+    'documentBlocks.header.title': 'Angebot',
+    'documentBlocks.header.number': 'Angebotsnummer:',
+    'documentTexts.status.approved': 'Genehmigt',
+    'documentTexts.sample.groupFasteners': 'Befestigungselemente',
+  };
+  const translate = vi.fn(async (key: string, language: string) =>
+    language === 'de' && GERMAN[key] ? GERMAN[key] : `quote_requests.${key}`,
+  );
+  const german = createQuoteRequestDocumentType({ attributes: async () => [], translate });
+  let unregister: () => void;
+  beforeEach(() => {
+    translate.mockClear();
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+  });
+  afterEach(() => unregister());
+
+  it('a de-DE render prints the German header and status', async () => {
+    const data = sampleQuoteRequestData('en-US');
+    const prepared = await german.prepareRender!(data, { placedBlocks: null, preview: false, language: 'de-DE' });
+    const header = german.blocks().find((block) => block.name === 'quote_requests.QuoteHeader')!;
+    const node = header.render({
+      props: {},
+      data,
+      prepared,
+      language: 'de-DE',
+      context: context('de-DE'),
+      interpolate: (text) => text,
+    }) as { stack: { text: string }[] };
+    expect(node.stack[0]!.text).toBe('Angebot');
+    expect(node.stack[1]!.text).toBe('Angebotsnummer: QR-000153');
+    expect(german.resolveVariables!(data, context('de-DE'), prepared)['status']).toBe('Genehmigt');
+  });
+
+  it('reads the wording at the quote’s own channel, whoever triggers the render', async () => {
+    const data = sampleQuoteRequestData('en-US');
+    await german.prepareRender!(data, { placedBlocks: null, preview: false, language: 'de-DE' });
+    expect(translate).toHaveBeenCalledWith('documentBlocks.header.title', 'de', undefined, { channel: data.channel!.id });
+  });
+
+  it('the editor’s sample names its groups in the edited language', async () => {
+    const sample = await german.sampleData('de-DE');
+    expect(sample.groups[0]!.name).toBe('Befestigungselemente');
   });
 });
