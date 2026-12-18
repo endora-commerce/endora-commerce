@@ -101,19 +101,23 @@ export async function listContentLanguages(): Promise<string[]> {
   return res.data.languages.map((language) => language.code);
 }
 
-/** Sales channels for the scope choice; empty when the caller may not list them. */
-export async function listSalesChannels(): Promise<{ id: string; name: string }[]> {
+/** A sales channel as the scope choice lists it: the stored name, every language of it. */
+export interface SalesChannelChoice {
+  readonly id: string;
+  readonly code: string;
+  readonly name: Readonly<Record<string, string>> | string;
+}
+
+/**
+ * Sales channels for the scope choice; empty when the caller may not list them. The name is
+ * kept per language: the screen names it in the admin's language (issue #2602).
+ */
+export async function listSalesChannels(): Promise<SalesChannelChoice[]> {
   try {
     const res = await apiClient.get<{ data: { id: string; code: string; name: Record<string, string> | string }[] }>(
       '/api/v1/admin/sales-channels?limit=200',
     );
-    return res.data.map((channel) => ({
-      id: channel.id,
-      name:
-        typeof channel.name === 'string'
-          ? channel.name
-          : (channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code),
-    }));
+    return res.data.map((channel) => ({ id: channel.id, code: channel.code, name: channel.name }));
   } catch {
     return [];
   }

@@ -4,6 +4,7 @@ import {
   ApiError,
   INERT_SAVE_SESSION,
   apiClient,
+  useAdminName,
   useSaveParticipant,
   type ParticipantIssues,
   type SaveParticipantHandlers,
@@ -109,6 +110,13 @@ interface Option {
   label: string;
 }
 
+/** A payment or delivery method as read: its stored per-language name, named when drawn. */
+interface MethodRow {
+  id: string;
+  code: string;
+  name: Record<string, string> | undefined;
+}
+
 interface AddressOption extends Option {
   kind: 'delivery' | 'billing';
 }
@@ -150,11 +158,6 @@ function upsertOf(scope: PreferenceScope, scopeId: string, draft: PreferenceDraf
   };
 }
 
-function pickLabel(name: Record<string, string> | undefined, fallback: string): string {
-  if (!name) return fallback;
-  return name['en'] ?? name['pl'] ?? Object.values(name)[0] ?? fallback;
-}
-
 function addressLabel(a: AdminAddressRow): string {
   return `${a.recipientName} — ${a.street}, ${a.postalCode} ${a.city}`;
 }
@@ -163,9 +166,19 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
   const { scope, scopeId, saveSession } = props;
   const t = useTranslation('core');
   const own = useTranslation('quick_order');
+  // Issue #2602 — a method's name in the admin's language.
+  const adminName = useAdminName();
 
-  const [paymentMethods, setPaymentMethods] = useState<Option[]>([]);
-  const [deliveryMethods, setDeliveryMethods] = useState<Option[]>([]);
+  const [paymentRows, setPaymentRows] = useState<MethodRow[]>([]);
+  const [deliveryRows, setDeliveryRows] = useState<MethodRow[]>([]);
+  const paymentMethods = useMemo<Option[]>(
+    () => paymentRows.map((m) => ({ id: m.id, label: adminName(m.name, m.code) })),
+    [paymentRows, adminName],
+  );
+  const deliveryMethods = useMemo<Option[]>(
+    () => deliveryRows.map((m) => ({ id: m.id, label: adminName(m.name, m.code) })),
+    [deliveryRows, adminName],
+  );
   const [addresses, setAddresses] = useState<AddressOption[]>([]);
 
   // The stored values; `null` while the read is in flight or after it failed, so a panel that
@@ -208,8 +221,8 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
         readPreference(scope, scopeId),
       ]);
 
-      setPaymentMethods((pms.data ?? []).map((m) => ({ id: m.id, label: pickLabel(m.name, m.code) })));
-      setDeliveryMethods((dms.data ?? []).map((m) => ({ id: m.id, label: pickLabel(m.name, m.code) })));
+      setPaymentRows(pms.data ?? []);
+      setDeliveryRows(dms.data ?? []);
       setAddresses(
         (addrRows ?? []).map((a) => ({ id: a.id, kind: a.kind, label: addressLabel(a) })),
       );
