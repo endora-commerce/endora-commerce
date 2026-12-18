@@ -95,6 +95,8 @@ edytowanym języku. Gdy moduł Szablony dokumentów jest wyłączony, PDF zachow
 Tytuł i podpis trybu pochodzą z tłumaczeń modułu Porównania w języku eksportu, z uwzględnieniem
 zmian operatora i angielskiego jako języka zapasowego; każdy wiersz atrybutu nazywany jest
 w języku PDF, a gdy go brak — po angielsku.
+Kolumny usuniętych produktów w PDF o stałym układzie podlegają tym samym regułom tłumaczenia;
+strona porównania i PDF z szablonu zachowują dotychczasowe brzmienie.
 
 ### 7. Zakończ
 

@@ -21,9 +21,10 @@ function translator(options: { missingPolish?: boolean } = {}): I18nService {
   const englishOverride = new Map([['comparisons', new Map([
     ['pdf.title', message('English fallback from the resolver')],
     ['pdf.mode.differences', message('English differences override')],
+    ['pdf.removedProduct', message('English removed-product fallback')],
   ])]]);
   const channels = new Map([
-    [CHANNEL_A, new Map([['pdf.title', message('Tytuł kanału A')], ['pdf.mode.common', message('Tryb kanału A')]])],
+    [CHANNEL_A, new Map([['pdf.title', message('Tytuł kanału A')], ['pdf.mode.common', message('Tryb kanału A')], ['pdf.removedProduct', message('Usunięty w kanale A')]])],
     [CHANNEL_B, new Map([['pdf.title', message('Tytuł kanału B')]])],
   ]);
   return new I18nService({
@@ -111,5 +112,23 @@ describe('fixed comparison PDF through the translation port', () => {
     expect(english).toEqual({
       metadata: 'English fallback from the resolver', heading: 'English fallback from the resolver', caption: 'Mode: All attributes',
     });
+  });
+});
+
+describe('fixed comparison PDF removed-product translation through the real resolver', () => {
+  it('uses the channel override for marked columns and falls back through English when Polish is absent', async () => {
+    const product = { id: '00000000-0000-4000-8000-000000000099', name: '(removed product)', sku: '', slug: '', type: 'simple' as const,
+      primaryAssetUrl: null, primaryAssetId: null, price: null, available: false, minOrderQuantity: null,
+      addedAt: '2026-05-01T12:00:00.000Z' };
+    const renderName = async (instance: I18nService, channelId?: string) => {
+      const def = await new ComparisonPdfRenderer(instance).buildDocumentDefinition(
+        { ...view, products: [product] }, new AssetByteFetcher(), 'pl-PL', channelId, [0],
+      );
+      const table = (def.content as Array<{ table?: { body: Array<Array<{ stack?: Array<{ text?: string }> }>> } }>).find((c) => c.table)!.table!;
+      return table.body[0]![1]!.stack![0]!.text;
+    };
+    expect(await renderName(translator(), CHANNEL_A)).toBe('Usunięty w kanale A');
+    expect(await renderName(translator())).toBe('Usunięty produkt');
+    expect(await renderName(translator({ missingPolish: true }))).toBe('English removed-product fallback');
   });
 });

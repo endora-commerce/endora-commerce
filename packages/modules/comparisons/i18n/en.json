@@ -50,6 +50,7 @@
   "actions.openComparisons.description": "Compare-feature audit",
   "documentTypes.comparison.label": "Product comparison",
   "pdf.title": "Product comparison",
+  "pdf.removedProduct": "(removed product)",
   "pdf.mode.all": "Mode: All attributes",
   "pdf.mode.common": "Mode: Common attributes only",
   "pdf.mode.differences": "Mode: Differences only",

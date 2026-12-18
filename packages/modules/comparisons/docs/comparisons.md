@@ -113,6 +113,8 @@ edited. While Document templates is switched off, the PDF keeps a fixed
 layout. Its title and mode caption use the comparisons translations for
 the export language, including operator overrides with English fallback;
 each attribute row is named in the PDF's language, else in English.
+Removed-product columns use the same translation rules in the fixed PDF;
+the comparison page and template-backed PDFs keep their existing wording.
 
 ### 7. Tidy up
 

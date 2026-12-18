@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   AdminI18nTranslatePort,
   ComparisonOwnerView,
@@ -297,5 +297,27 @@ describe('ComparisonPdfRenderer — fixed-layout title and mode caption', () => 
     expect(title).toBe('Product comparison');
     expect(heading).toBe(title);
     expect(caption).toBe('Mode: Common attributes only');
+  });
+});
+
+describe('ComparisonPdfRenderer — explicitly marked placeholder columns', () => {
+  it('translates multiple marked columns only, including when a real product has the placeholder name', async () => {
+    const names = ['(removed product)', '(removed product)', 'Historical product', '(removed product)'];
+    const view = fixtureView({ products: names.map((name, index) => productSummary(`p${index}`, name, null, null)) });
+    const translate = vi.fn(i18n.translate);
+    const def = await new ComparisonPdfRenderer({ translate }).buildDocumentDefinition(
+      view, new StubAssetFetcher(), 'pl-PL', 'channel-a', [1, 3],
+    );
+    const table = (def.content as Array<{ table?: { body: Array<Array<{ stack?: Array<{ text?: string }> }>> } }>).find((c) => c.table)!.table!;
+    expect(table.body[0]!.slice(1).map((cell) => cell.stack?.find((part) => part.text !== undefined)?.text)).toEqual([
+      '(removed product)', 'Usunięty produkt', 'Historical product', 'Usunięty produkt',
+    ]);
+    expect(translate.mock.calls.filter((call) => call[1] === 'pdf.removedProduct')).toHaveLength(1);
+  });
+
+  it('does not request placeholder text when there are no marked columns', async () => {
+    const translate = vi.fn(i18n.translate);
+    await new ComparisonPdfRenderer({ translate }).buildDocumentDefinition(fixtureView(), new StubAssetFetcher(), 'pl-PL', undefined, []);
+    expect(translate.mock.calls.map((call) => call[1])).not.toContain('pdf.removedProduct');
   });
 });

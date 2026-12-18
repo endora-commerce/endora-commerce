@@ -594,6 +594,8 @@ export class ComparisonService {
      * `'recipient'`, the answer that discloses nothing.
      */
     reader: ComparisonReader = 'recipient',
+    /** Fixed export only: report the final column index without adding fields to the wire view. */
+    onPlaceholder?: (index: number) => void,
   ): Promise<ComparisonOwnerView> {
     const em = this.emFactory();
 
@@ -754,9 +756,10 @@ export class ComparisonService {
             this.availability.effectiveOrderRules(shownProductIds, viewerSalesChannelId),
           ])
         : [new Map<string, Map<string, string>>(), new Map<string, { minOrderQuantity: number | null; returnable: boolean }>()];
-    const productSummaries = visibleRows.map((row) => {
+    const productSummaries = visibleRows.map((row, index) => {
       const p = productById.get(row.productId);
       if (!p) {
+        onPlaceholder?.(index);
         return {
           // Final security review S-L1a — a reader other than the owner learns
           // nothing from this column, its product's id included: an opaque key,
