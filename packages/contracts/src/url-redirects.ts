@@ -600,9 +600,24 @@ export interface SitemapCandidate {
   readonly rawPath: string;
 }
 
-// The interfaces of `urlRedirectMapPort`, `urlRedirectRuleReadPort` and
-// `urlRedirectRuleCommandPort` are published with the registrations that provide them (tasks T039
-// and T079): `check:port-shape` refuses a documented container name nothing registers.
+/**
+ * Container name: `urlRedirectMapPort`. Owner: `url_redirects`.
+ *
+ * The compiled **public** map of a channel, read by `seo` for its sitemaps (research R-11). The
+ * lazy set is never answered (ruling R2, 2026-12-17): a sitemap lists live public pages only, and
+ * a lazy rule never fires on one. Module off ⇒ `MODULE_DISABLED`; a caller resolves it only after
+ * `effectiveState.isPresent('url_redirects')`, never in a `catch`.
+ */
+export interface UrlRedirectMapPort {
+  /** The channel's public map, as the storefront receives it, or an empty map. */
+  compiledFor(salesChannelId: string): Promise<CompiledRedirectMap>;
+  /** Per candidate, whether a public rule in force on the channel would redirect it. Never a rule, a target or a tier. */
+  redirectSources(salesChannelId: string, items: readonly SitemapCandidate[]): Promise<boolean[]>;
+}
+
+// The interfaces of `urlRedirectRuleReadPort` and `urlRedirectRuleCommandPort` are published with
+// the registrations that provide them (task T079): `check:port-shape` refuses a documented
+// container name nothing registers.
 
 /** Re-exported for the map's consumers. */
 export type { CompiledRedirectMap, QueryPair };

@@ -112,6 +112,8 @@ describe('RedirectMapStore (213 T034)', () => {
     const store = new RedirectMapStore(redis);
     await store.write(A, maps(A, 1));
     await store.write(B, maps(B, 1));
+    await store.read('public', A);
+    await store.read('public', B);
     entries.set(publicMapKey(A), JSON.stringify(maps(A, 5).publicMap));
     entries.set(publicMapKey(B), JSON.stringify(maps(B, 5).publicMap));
     store.handleMessage(JSON.stringify({ channelId: A, revision: 5 }));
