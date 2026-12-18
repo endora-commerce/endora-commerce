@@ -1,0 +1,87 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ReactElement } from 'react';
+import { cleanup, render, waitFor } from '@testing-library/react';
+import type { EmailRenderEmbeds } from '@endora-commerce/email-components';
+
+/**
+ * Issue #2602 — the transactional e-mail editor hands the shared pane the
+ * trees of its embedded blocks in the language being edited
+ * (`previewLanguage`), so the HTML preview expands an English e-mail's footer
+ * block from its English tree rather than from the Polish one. English, then
+ * any tree, stand in for a language the block was not written in.
+ */
+
+let lastEmbedTrees: EmailRenderEmbeds | null = null;
+
+vi.mock('@endora-commerce/page-builder-admin/email', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/page-builder-admin/email')>(
+    '@endora-commerce/page-builder-admin/email',
+  );
+  function Probe({ embedTrees }: { embedTrees?: EmailRenderEmbeds }): ReactElement {
+    lastEmbedTrees = embedTrees ?? null;
+    return <output data-testid="pane" />;
+  }
+  return { ...actual, EmailEditorPane: Probe, previewNode: (): null => null };
+});
+
+const PL = { root: { props: { marker: 'pl' } }, content: [] };
+const EN = { root: { props: { marker: 'en' } }, content: [] };
+const DE = { root: { props: { marker: 'de' } }, content: [] };
+
+vi.mock('../../../../packages/modules/transactional_emails/src/admin/api/transactional-emails-client', () => ({
+  transactionalEmailsClient: {
+    listBlocks: vi.fn(async () => ({
+      items: [
+        { id: 'b1', code: 'footer', name: 'Footer' },
+        { id: 'b2', code: 'polish_only', name: 'Polish only' },
+      ],
+    })),
+    getBlock: vi.fn(async (id: string) =>
+      id === 'b1'
+        ? { id, code: 'footer', content: { 'pl-PL': PL, 'en-US': EN, 'de-DE': DE } }
+        : { id, code: 'polish_only', content: { 'pl-PL': PL } },
+    ),
+  },
+}));
+
+const { EmailEditorPane } = await import(
+  '../../../../packages/modules/transactional_emails/src/admin/components/EmailEditorPane'
+);
+
+afterEach(() => {
+  cleanup();
+  lastEmbedTrees = null;
+});
+
+function markerOf(tree: unknown): unknown {
+  return (tree as { root: { props: { marker: string } } } | undefined)?.root.props.marker;
+}
+
+async function embeddedIn(previewLanguage: string): Promise<{ footer: unknown; polishOnly: unknown }> {
+  render(
+    <EmailEditorPane
+      data={{ root: { props: {} }, content: [] }}
+      onChange={() => undefined}
+      editorKey="te2602"
+      previewLanguage={previewLanguage}
+    />,
+  );
+  await waitFor(() => expect(lastEmbedTrees?.blocks['footer']).toBeDefined());
+  return {
+    footer: markerOf(lastEmbedTrees!.blocks['footer']),
+    polishOnly: markerOf(lastEmbedTrees!.blocks['polish_only']),
+  };
+}
+
+describe('the transactional e-mail editor embeds blocks in the edited language (#2602)', () => {
+  it.each([
+    ['en-US', 'en'],
+    ['de-DE', 'de'],
+    ['pl-PL', 'pl'],
+    ['fr-FR', 'en'],
+  ])('a %s e-mail embeds the %s tree', async (previewLanguage, expected) => {
+    const embedded = await embeddedIn(previewLanguage);
+    expect(embedded.footer).toBe(expected);
+    expect(embedded.polishOnly).toBe('pl');
+  });
+});

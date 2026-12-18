@@ -3153,5 +3153,6 @@
   "emailComponents.orderTotals.total": "Razem",
   "emailComponents.orderTotals.none": "brak",
   "emailComponents.orderTotals.taxId": "NIP",
-  "emailComponents.previewHint.orderTotals": "Suma częściowa: …\nVAT: …\nRazem: …"
+  "emailComponents.previewHint.orderTotals": "Suma częściowa: …\nVAT: …\nRazem: …",
+  "emailComponents.previewHint.orderSummaryTotals": "Podsumowanie (order.summaryText)"
 }
