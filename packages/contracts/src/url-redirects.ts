@@ -308,6 +308,17 @@ export const urlRedirectListResponseSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
+/** An entity type a rule's entity target may name: one registered in the address-source registry (T157). */
+export const urlRedirectTargetEntityTypeSchema = z.object({ entityType: urlRedirectEntityTypeSchema }).strict();
+export type UrlRedirectTargetEntityType = z.infer<typeof urlRedirectTargetEntityTypeSchema>;
+
+/**
+ * `GET /api/v1/admin/url-redirects/target-entity-types` (`admin-api.md` §1): every type whose
+ * contributing module is present, ordered by `entityType`.
+ */
+export const urlRedirectTargetEntityTypeListResponseSchema = z.object({ data: z.array(urlRedirectTargetEntityTypeSchema) }).strict();
+export type UrlRedirectTargetEntityTypeListResponse = z.infer<typeof urlRedirectTargetEntityTypeListResponseSchema>;
+
 export const urlRedirectCheckUrlBodySchema = z
   .object({
     channelId: uuidSchema,

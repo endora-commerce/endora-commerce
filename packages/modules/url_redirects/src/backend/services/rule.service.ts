@@ -418,6 +418,11 @@ export class RuleService {
     return out;
   }
 
+  /** The entity types a rule's entity target may name: the present sources' (T157), ordered by name. */
+  targetEntityTypes(): { entityType: string }[] {
+    return this.deps.registry.list().map((entry) => ({ entityType: entry.source.entityType }));
+  }
+
   /** The form's live check: every refusal and warning a save would meet; writes nothing. */
   async validate(body: UrlRedirectValidateBody): Promise<UrlRedirectValidateResponse> {
     const input = ruleInput(body);
