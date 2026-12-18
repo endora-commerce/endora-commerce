@@ -79,21 +79,31 @@ function LoopSources({ issue }: { readonly issue: UrlRedirectIssue }): ReactNode
   );
 }
 
-/** One refusal: its sentence and, for a loop, its rules. */
-export function RefusalItem({ issue }: { readonly issue: UrlRedirectIssue }): ReactNode {
+/**
+ * One refusal: its sentence and, for a loop, its rules. `prefixed` reads "Blocks saving:" before
+ * it, visually hidden, where it sits beside warnings that only the icon and colour tell apart.
+ */
+export function RefusalItem({ issue, prefixed = false }: { readonly issue: UrlRedirectIssue; readonly prefixed?: boolean }): ReactNode {
   const t = useTranslation('url_redirects');
   return (
     <div className="flex gap-2 text-sm text-destructive">
       <XCircle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
       <div>
-        <p>{refusalMessage(t, issue)}</p>
+        <p>
+          {prefixed ? <span className="sr-only">{`${t('issue.refusalPrefix')} `}</span> : null}
+          <span>{refusalMessage(t, issue)}</span>
+        </p>
         {issue.code === 'URL_REDIRECT_LOOP' ? <LoopSources issue={issue} /> : null}
       </div>
     </div>
   );
 }
 
-/** The refusals and warnings of a check, refusals first. */
+/**
+ * The refusals and warnings of a check, refusals first. Each says in text, visually hidden,
+ * whether it blocks saving or only warns (designer review M2): the icon and the colour are not
+ * read out.
+ */
 export function IssueList({
   refusals,
   warnings,
@@ -107,13 +117,16 @@ export function IssueList({
     <ul className="space-y-2">
       {refusals.map((issue, index) => (
         <li key={`r${index}`}>
-          <RefusalItem issue={issue} />
+          <RefusalItem issue={issue} prefixed />
         </li>
       ))}
       {warnings.map((issue, index) => (
         <li key={`w${index}`} className="flex gap-2 text-sm text-[var(--warn-soft-fg)]">
           <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-          <p>{warningMessage(t, issue)}</p>
+          <p>
+            <span className="sr-only">{`${t('issue.warningPrefix')} `}</span>
+            <span>{warningMessage(t, issue)}</span>
+          </p>
         </li>
       ))}
     </ul>
