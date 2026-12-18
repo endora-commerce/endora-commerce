@@ -458,7 +458,7 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
         const c = channel(A, 'a.example', ['en', 'de'], 'en', true);
         const rules = [
           rule('C', '/en/b', '/c', { matchType: 'prefix' }),
-          rule('G', '/b/x', '/a/x', { languageCode: 'en' }),
+          rule('G', '/b/x', '/a/x', { languageCode: 'en', salesChannelId: null }),
           rule('P', '/en/a/*', '/en/b/$1', { matchType: 'pattern' }),
         ];
         expect(sorted((await exposing(rules, 'delete', [c])).loops)).toEqual([['G', 'P']]);
