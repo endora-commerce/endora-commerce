@@ -97,7 +97,8 @@ export class ResolveLimiter {
         this.options.log.error({}, 'url_redirects: the resolve limiter store did not answer in time');
         return false;
       }
-      return Number(outcome) === 1;
+      // The script answers the integer 1 or 0; anything else is unreadable and refuses.
+      return outcome === 1;
     } catch (err) {
       this.options.log.error({ err }, 'url_redirects: the resolve limiter store failed');
       return false;
