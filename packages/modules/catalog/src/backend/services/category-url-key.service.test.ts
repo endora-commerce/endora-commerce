@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
   CATEGORY_URL_KEY_LOCK_PREFIX,
+  CATEGORY_URL_KEY_READ_CHUNK,
+  CategoryUrlKeyService,
   categoryKeyList,
   categoryKeySource,
   effectiveCategoryKeyAt,
@@ -195,5 +198,28 @@ describe('categoryKeyList — the audit lists, sorted by channel then language',
 describe('the advisory lock key space', () => {
   it('is the category writer\'s own, apart from the product keys\'', () => {
     expect(CATEGORY_URL_KEY_LOCK_PREFIX).toBe('catalog.category-url-key:');
+  });
+});
+
+describe('effectiveKeysFor — the read port asks in bounded chunks (review of PR #2719, nit)', () => {
+  it('splits every $in into chunks of at most CATEGORY_URL_KEY_READ_CHUNK ids, and answers every category', async () => {
+    const ids = Array.from({ length: CATEGORY_URL_KEY_READ_CHUNK * 2 + 7 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    const sizes: number[] = [];
+    const em = {
+      find: async (entity: { name?: string }, where: Record<string, { $in?: string[] }>) => {
+        if (entity.name === 'SalesChannel') return [{ id: C1, code: 'web', languages: ['pl-PL', 'en-US'], defaultLanguage: 'pl-PL', prefixDefaultLanguage: true }];
+        if (entity.name === 'Category') {
+          sizes.push(where['id']!.$in!.length);
+          return where['id']!.$in!.map((id) => ({ id, slug: `k-${id.slice(-4)}` }));
+        }
+        sizes.push(where['categoryId']!.$in!.length);
+        return [];
+      },
+    } as unknown as EntityManager;
+    const out = await new CategoryUrlKeyService().effectiveKeysFor(em, ids, C1);
+    expect(out.size).toBe(ids.length);
+    expect(out.get(ids[ids.length - 1]!)?.get('en-US')).toBe(`k-${ids[ids.length - 1]!.slice(-4)}`);
+    expect(sizes.length).toBeGreaterThanOrEqual(6);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(CATEGORY_URL_KEY_READ_CHUNK);
   });
 });

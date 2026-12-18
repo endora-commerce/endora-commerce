@@ -46,6 +46,9 @@ import { effectiveKeyAt, lockUrlKeys, type KeyRowLike } from './url-key.service.
 
 export const CATEGORY_URL_KEY_LOCK_PREFIX = 'catalog.category-url-key:';
 
+/** How many category ids one `$in` of a read carries: a caller may pass any number. */
+export const CATEGORY_URL_KEY_READ_CHUNK = 1_000;
+
 /** A sales channel as the writer needs it: its languages (default included) and URL facts. */
 export interface CategoryKeyChannel {
   id: string;
@@ -425,7 +428,8 @@ export class CategoryUrlKeyService {
 
   /**
    * `catalogCategoryReadPort.effectiveUrlKeys` — per live category of `categoryIds`, its effective
-   * key at every language the channel offers. An unknown channel answers an empty map.
+   * key at every language the channel offers. An unknown channel answers an empty map. Reads in
+   * chunks of {@link CATEGORY_URL_KEY_READ_CHUNK} ids, so no `$in` grows with the caller's list.
    */
   async effectiveKeysFor(em: EntityManager, categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>> {
     const out = new Map<string, Map<string, string>>();
@@ -433,11 +437,17 @@ export class CategoryUrlKeyService {
     if (ids.length === 0) return out;
     const channel = (await this.#channels(em)).get(channelId);
     if (!channel) return out;
-    const categories = await em.find(Category, { id: { $in: ids }, deletedAt: null }, { fields: ['id', 'slug'] });
-    const rows = await em.find(CategoryUrlKey, { categoryId: { $in: categories.map((c) => c.id) }, salesChannelId: channelId });
-    for (const category of categories) {
-      const own = keyRowsOf(rows.filter((row) => row.categoryId === category.id));
-      out.set(category.id, new Map(channel.languages.map((languageCode) => [languageCode, effectiveKeyAt(own, category.slug, channelId, languageCode)])));
+    for (let start = 0; start < ids.length; start += CATEGORY_URL_KEY_READ_CHUNK) {
+      const chunk = ids.slice(start, start + CATEGORY_URL_KEY_READ_CHUNK);
+      const categories = await em.find(Category, { id: { $in: chunk }, deletedAt: null }, { fields: ['id', 'slug'] });
+      if (categories.length === 0) continue;
+      const rows = await em.find(CategoryUrlKey, { categoryId: { $in: categories.map((c) => c.id) }, salesChannelId: channelId });
+      const byCategory = new Map<string, CategoryUrlKey[]>();
+      for (const row of rows) byCategory.set(row.categoryId, [...(byCategory.get(row.categoryId) ?? []), row]);
+      for (const category of categories) {
+        const own = keyRowsOf(byCategory.get(category.id) ?? []);
+        out.set(category.id, new Map(channel.languages.map((languageCode) => [languageCode, effectiveKeyAt(own, category.slug, channelId, languageCode)])));
+      }
     }
     return out;
   }
