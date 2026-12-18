@@ -16,7 +16,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * The lazy tier answered for one signed-in visitor: an entity target the visitor's audience may see
  * is a redirect, and every negative — no rule, a hidden or deleted target, a disabled rule, an
  * anonymous or rate-limited caller — is one indistinguishable `none`, never sooner than the floor.
- * The limiter spends the visitor's session bucket always, and the forwarded client address's bucket
+ * The limiter spends the visitor's session bucket always, and the forwarded visitor address's bucket
  * when the peer is a configured trusted proxy (the storefront server).
  */
 
@@ -258,15 +258,15 @@ describe('url_redirects lazy resolve (213 T037a)', () => {
     for (const { elapsed } of timed) expect(elapsed).toBeGreaterThanOrEqual(FLOOR_MS);
   });
 
-  describe('rate limit, keyed on the session and the forwarded client address', () => {
+  describe('rate limit, keyed on the session and the forwarded visitor address', () => {
     const drain = async (call: Omit<ResolveCall, 'path'>, times = 10) => {
       for (let i = 0; i < times; i++) await resolve({ ...call, path: `/drain-${i}-${tag}` });
     };
     const probe = async (call: Omit<ResolveCall, 'path'>) => answerOf((await resolve({ ...call, path: source.hidden })).res).kind;
 
-    it('gives two client addresses forwarded through one storefront server separate buckets', async () => {
+    it('gives two visitor addresses forwarded through one storefront server separate buckets', async () => {
       await drain({ session: BUYERS[0], peer: STOREFRONT_PEER, forwardedFor: '203.0.113.1' });
-      // A fresh session from the same client address finds its address bucket spent.
+      // A fresh session from the same visitor address finds its address bucket spent.
       expect(await probe({ session: BUYERS[2], peer: STOREFRONT_PEER, forwardedFor: '203.0.113.1' })).toBe('none');
       expect(await probe({ session: BUYERS[2], peer: STOREFRONT_PEER, forwardedFor: '203.0.113.2' })).toBe('redirect');
     });

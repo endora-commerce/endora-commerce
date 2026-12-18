@@ -41,8 +41,8 @@ export interface ResolveVisitor {
   readonly organizationId: string | null;
   /** What identifies the session for the limiter (hashed before it reaches Redis). */
   readonly sessionKey: string;
-  /** The client address a trusted proxy forwarded, else `null`. */
-  readonly clientAddress: string | null;
+  /** The visitor address a trusted proxy forwarded, else `null`. */
+  readonly forwardedAddress: string | null;
 }
 
 /** The rule hit counters (data-model.md §6, `url_redirects:hits`). */
@@ -84,7 +84,7 @@ export class RedirectResolveService {
     // §7.3 step 1: nothing is read for an anonymous caller.
     if (visitor === null) return RESOLVE_NONE;
     try {
-      if (!(await this.deps.limiter.take(visitor.sessionKey, visitor.clientAddress))) return RESOLVE_NONE;
+      if (!(await this.deps.limiter.take(visitor.sessionKey, visitor.forwardedAddress))) return RESOLVE_NONE;
       const lazy = await this.deps.compile.lazySet(visitor.salesChannelId);
       const decision = matchRedirect(lazy, { rawPath: request.path, search: request.search, language: request.language });
       if (decision === null) return RESOLVE_NONE;

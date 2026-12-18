@@ -65,7 +65,7 @@ function visitorOf(request: FastifyRequest, salesChannelId: string): ResolveVisi
     sessionKey: cookie ?? `account:${actor.customerAccountId}`,
     // `request.ip` differs from the socket peer only when the platform's trusted-proxy resolution
     // took it from a forwarded hop of a configured proxy (`TRUSTED_PROXY_*`).
-    clientAddress: request.ip !== request.socket.remoteAddress ? request.ip : null,
+    forwardedAddress: request.ip !== request.socket.remoteAddress ? request.ip : null,
   };
 }
 

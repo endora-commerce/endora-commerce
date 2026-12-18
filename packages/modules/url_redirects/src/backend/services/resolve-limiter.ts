@@ -4,7 +4,7 @@ import { DEFAULT_STORE_DEADLINE_MS } from '@endora-commerce/platform/kernel';
 /**
  * `specs/213-url-redirects/` T040a — the lazy resolve's limiter (`contracts/storefront-map.md`
  * §7.4; ruling OQ-6, re-review S1): token buckets in Redis, so every API process of a deployment
- * spends the same budget, keyed on the **visitor** — always the session bucket, and the client
+ * spends the same budget, keyed on the **visitor** — always the session bucket, and the visitor
  * address bucket when the address came from a trusted proxy's forwarded hop. A call proceeds only
  * when every bucket it names has room, and then spends one token from each.
  */
@@ -72,12 +72,12 @@ export class ResolveLimiter {
   constructor(private readonly options: ResolveLimiterOptions) {}
 
   /**
-   * Whether this call may proceed: one token from the session bucket and, when `clientAddress`
+   * Whether this call may proceed: one token from the session bucket and, when `forwardedAddress`
    * is given, from that address's bucket. `false` too when Redis did not answer in time — the
    * caller answers `none`, never an uncounted resolve.
    */
-  async take(sessionKey: string, clientAddress: string | null): Promise<boolean> {
-    const keys = [resolveSessionBucket(sessionKey), ...(clientAddress === null ? [] : [resolveAddressBucket(clientAddress)])];
+  async take(sessionKey: string, forwardedAddress: string | null): Promise<boolean> {
+    const keys = [resolveSessionBucket(sessionKey), ...(forwardedAddress === null ? [] : [resolveAddressBucket(forwardedAddress)])];
     const command = this.options.redis.eval(
       TAKE_SCRIPT,
       keys.length,
