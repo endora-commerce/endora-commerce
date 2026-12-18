@@ -125,7 +125,9 @@ describe('returns uninstallHook — the stored files a hard uninstall leaves beh
         `select count(*)::int as n from "return_case_attachments" where "id" in (${ids.map(() => '?').join(', ')})`,
         [...ids],
       );
-    return rows[0]?.n ?? 0;
+    // count(*) always answers one row; a missing row is a broken query, not zero.
+    expect(rows).toHaveLength(1);
+    return rows[0]!.n;
   }
 
   it('is declared by the returns manifest', () => {
