@@ -74,7 +74,7 @@ describe('document templates — channel scoping (spec 152)', () => {
   beforeAll(async () => {
     h = await setupBackendServer();
     engine = h.container.resolve('documentRenderer') as Engine;
-    sample = (h.container.resolve('documentTypeRegistry') as { get(code: string): { sampleData(language: string): unknown } })
+    sample = await (h.container.resolve('documentTypeRegistry') as { get(code: string): { sampleData(language: string): unknown } })
       .get(DOCUMENT_TYPE)
       .sampleData('en-US');
     await h.em().getConnection().execute(`delete from document_templates where document_type = ?`, [DOCUMENT_TYPE]);

@@ -37,3 +37,5 @@ export type {
   TranslationLanguageEntry,
 } from './types.js';
 export { useTranslation } from './useTranslation.js';
+export { useTranslationIn } from './use-translation-in.js';
+export type { TranslateIn } from './use-translation-in.js';
