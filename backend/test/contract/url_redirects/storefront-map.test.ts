@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { compiledRedirectMapSchema } from '@endora-commerce/contracts';
+import { compiledRedirectMapSchema, urlRedirectChannelStatusListResponseSchema } from '@endora-commerce/contracts';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { setChannelAnonymousAccess } from '../../helpers/sales-channel-access.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -120,7 +120,7 @@ describe('url_redirects storefront map (213 T037)', () => {
     await getMap(open.code);
     const res = await h.app.inject({ method: 'GET', url: `${BASE}/channels`, cookies: ADMIN });
     expect(res.statusCode, res.body).toBe(200);
-    const rows = (res.json() as { data: Array<Record<string, unknown>> }).data;
+    const rows = urlRedirectChannelStatusListResponseSchema.parse(res.json()).data as unknown as Array<Record<string, unknown>>;
     const row = rows.find((r) => r['salesChannelId'] === open.id);
     expect(row).toMatchObject({
       code: open.code,

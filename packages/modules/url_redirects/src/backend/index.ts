@@ -28,6 +28,8 @@ import { UrlRedirectRule } from './entities/url-redirect-rule.entity.js';
 import { UrlRedirectTestResult } from './entities/url-redirect-test-result.entity.js';
 import { UrlRedirectTestRun } from './entities/url-redirect-test-run.entity.js';
 import { registerUrlRedirectAdminRoutes } from './routes.admin.js';
+import { registerUrlRedirectStatusRoutes } from './routes.status.js';
+import { registerUrlRedirectStorefrontRoutes } from './routes.storefront.js';
 import { UrlAddressSourceRegistry, type AddressSourceEntry } from './services/address-source-registry.js';
 import {
   CompileScheduler,
@@ -259,6 +261,12 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
       resolveAdminContext: adminContextResolver,
     });
+    await registerUrlRedirectStatusRoutes(app, {
+      emFactory: ctx.cradle<UrlRedirectsCradle>().emFactory,
+      requireAdmin,
+      channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+    });
+    await registerUrlRedirectStorefrontRoutes(app, { compile: ctx.cradle<UrlRedirectsCradle>().urlRedirectCompileService });
 
     // The compile consumer, where the host says this process consumes queues; `ctx.worker` stops
     // it with the module. One job at a time: two compiles of one channel wait on each other anyway.
