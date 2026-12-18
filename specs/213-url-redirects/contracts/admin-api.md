@@ -17,6 +17,7 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 | `POST /rules/bulk` | `url_redirects:write` | `url_redirect.bulk_update` | `{ ids: uuid[≤1000], action: 'enable' \| 'disable' \| 'delete' }`; `enable` meets a save's graph check, `disable` and `delete` the exposure walk of research R-12 amendment N1 — the whole batch refused, naming the cycle |
 | `POST /rules/validate` | `url_redirects:read` | — | the form's live check: body as `POST /rules` (+ `id` when editing); answers `{ refusals: Issue[], warnings: Issue[], normalizedSource, resolvedTarget }`; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | — | `{ channelId, url }` → which rule (if any) matches, the redirect it gives, product/blog former-key matches, and whether the address is live |
+| `GET /target-entity-types` | `url_redirects:read` | — | the entity types a rule's entity target may name (PR-5a, T157): `urlRedirectTargetEntityTypeListResponseSchema`, `{ data: [{ entityType }] }`, ordered by `entityType` — every type registered in the address-source registry whose contributing module is effectively present, so a type whose owner is switched off is not offered, and one a later module registers (spec 214's categories, landing pages) is, with no change here. The form reads it rather than listing types itself. Off ⇒ `503 MODULE_DISABLED` |
 
 `urlRedirectRuleInputSchema` (summary):
 

@@ -13,6 +13,7 @@ import {
   urlRedirectHealthSchema,
   urlRedirectListQuerySchema,
   urlRedirectRuleSchema,
+  urlRedirectTargetEntityTypeListResponseSchema,
   urlRedirectMapCompiledEventSchema,
   urlRedirectResolveAnswerSchema,
   urlRedirectResolveRequestSchema,
@@ -246,5 +247,14 @@ describe('read-only former keys in the rule list (213 T155, admin-api.md §1)', 
     expect(urlRedirectRuleSchema.safeParse(row('catalog')).success).toBe(false);
     expect(urlRedirectHealthSchema.parse('kept_by_owner')).toBe('kept_by_owner');
     expect(urlRedirectListQuerySchema.parse({ origin: 'blog', health: 'kept_by_owner' })).toMatchObject({ origin: 'blog', health: 'kept_by_owner' });
+  });
+});
+
+describe('the entity target types (213 T157, admin-api.md §1)', () => {
+  it('answers each registered type by its open, validated name', () => {
+    const answer = { data: [{ entityType: 'blog_post' }, { entityType: 'landing_page' }] };
+    expect(urlRedirectTargetEntityTypeListResponseSchema.parse(answer)).toEqual(answer);
+    expect(urlRedirectTargetEntityTypeListResponseSchema.safeParse({ data: [{ entityType: 'Blog Post' }] }).success).toBe(false);
+    expect(urlRedirectTargetEntityTypeListResponseSchema.safeParse({ data: [{ entityType: 'cms_page', extra: 1 }] }).success).toBe(false);
   });
 });

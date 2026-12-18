@@ -4,10 +4,12 @@ import {
   addressClassKey,
   urlRedirectListResponseSchema,
   urlRedirectRuleSchema,
+  urlRedirectTargetEntityTypeListResponseSchema,
   type AddressClass,
   type UrlAddressSource,
   type UrlRedirectRule,
 } from '@endora-commerce/contracts';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
@@ -19,6 +21,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  *   address-source registry's `formerAddresses`.
  * - T156: an entity target is shown by its address (`resolvedTarget`) on list rows, hidden from the
  *   caller or not; `targetLabel` is never an address, and never there for a hidden entity.
+ * - T157: `GET /target-entity-types` lists the entity types a rule's entity target may name.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -338,6 +341,31 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
       expect(row?.resolvedTarget?.[0]?.languageCode).toBe(LANGUAGE);
       const location = row?.resolvedTarget?.[0]?.location ?? null;
       if (location !== null) expect(location).toMatch(new RegExp(`/p/now-key-${tag}$`));
+    });
+  });
+
+  describe('the entity target types (T157)', () => {
+    const types = async () => {
+      const res = await h.app.inject({ method: 'GET', url: `${BASE}/target-entity-types`, cookies: ADMIN });
+      expect(res.statusCode, res.body).toBe(200);
+      return urlRedirectTargetEntityTypeListResponseSchema.parse(res.json()).data.map((t) => t.entityType);
+    };
+
+    it('lists every registered type whose owner is present, ordered by name', async () => {
+      const listed = await types();
+      expect(listed).toEqual(expect.arrayContaining(['blog_category', 'blog_post', 'cms_page', 'product', ENTITY_TYPE, BLOG_TYPE]));
+      expect(listed).toEqual([...listed].sort());
+    });
+
+    it('leaves out the types of an owner switched off', async () => {
+      const off = await withModuleOff('blog', 'deactivated', types);
+      expect(off).not.toContain('blog_post');
+      expect(off).not.toContain(BLOG_TYPE);
+      expect(off).toContain('product');
+    });
+
+    it('asks for url_redirects:read', async () => {
+      expect((await h.app.inject({ method: 'GET', url: `${BASE}/target-entity-types` })).statusCode).toBe(401);
     });
   });
 });
