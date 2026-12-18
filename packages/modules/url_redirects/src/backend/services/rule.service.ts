@@ -298,7 +298,7 @@ export class RuleService {
     await this.assertRemovalSafe(this.deps.emFactory(), [id], 'delete');
     const guard: RuleWriteGuard = async (tx) => {
       await lockRules(tx);
-      await this.assertRemovalSafe(tx, [id], 'delete');
+      await this.assertRemovalSafe(tx, [id], 'delete', true);
     };
     await this.deps.commandBus.run(makeDeleteRuleCommand({ id, guard }));
   }
@@ -308,14 +308,14 @@ export class RuleService {
    * loop it would put in force. Rules removed together leave together, so deleting a cycle's own
    * rules alongside clears it. A removal writes no natural key, so it takes the rules' lock only.
    */
-  private async assertRemovalSafe(em: EntityManager, ids: readonly string[], action: 'disable' | 'delete'): Promise<void> {
+  private async assertRemovalSafe(em: EntityManager, ids: readonly string[], action: 'disable' | 'delete', locked = false): Promise<void> {
     const rows = await em.find(UrlRedirectRule, { id: { $in: [...ids] }, enabled: true });
     if (rows.length === 0) return;
     const previous = rows.map(graphRule);
     const report =
       action === 'delete'
-        ? await this.graph([], em, { previous, removed: previous.map((rule) => rule.id) })
-        : await this.graph(previous.map((rule) => ({ ...rule, enabled: false })), em, { previous });
+        ? await this.graph([], em, { previous, removed: previous.map((rule) => rule.id) }, locked)
+        : await this.graph(previous.map((rule) => ({ ...rule, enabled: false })), em, { previous }, locked);
     throwFirstRefusal(graphRefusals(report, false, null));
   }
 
@@ -347,7 +347,7 @@ export class RuleService {
         const variant = await this.deps.validator.caseVariantIssue(key, key.id, undefined, keys, locked ? em : undefined);
         if (variant !== null) throw refusalError(variant);
       }
-      const report = await this.graph(rows.map((row) => ({ ...graphRule(row), enabled: true })), em);
+      const report = await this.graph(rows.map((row) => ({ ...graphRule(row), enabled: true })), em, undefined, locked);
       throwFirstRefusal(graphRefusals(report, false, null));
     };
     const action = body.action;
@@ -360,7 +360,7 @@ export class RuleService {
           }
         : async (em) => {
             await lockRules(em);
-            await this.assertRemovalSafe(em, body.ids, action);
+            await this.assertRemovalSafe(em, body.ids, action, true);
           };
     const result = await this.deps.commandBus.run(makeBulkUpdateRulesCommand({ ids: body.ids, action, guard }));
     return { affected: result.affected };
@@ -491,20 +491,22 @@ export class RuleService {
       // The previous state as committed now, under the lock: what this update takes away.
       const current = stored === null ? null : await tx.findOne(UrlRedirectRule, { id: stored.id });
       const removalNow: GraphRemoval | undefined = current === null ? undefined : { previous: [graphRule(current)] };
-      throwFirstRefusal(graphRefusals(await this.graph(drafts, tx, removalNow), false, ownId));
+      throwFirstRefusal(graphRefusals(await this.graph(drafts, tx, removalNow, true), false, ownId));
     };
     return { rule, rewrites, guard };
   }
 
   /**
    * The graph check of research R-12 for `drafts`, reading the stored rules through `em` per
-   * channel walked. Every channel is in it, active or not: a loop on an inactive channel would go
+   * channel walked. `locked`: `em` is a write transaction holding `url_redirects:rules`, so each
+   * channel's case sensitivity is read on it too, past the settings cache. Every channel is in it, active or not: a loop on an inactive channel would go
    * live the moment the channel is switched on (review nit).
    */
-  private async graph(drafts: readonly GraphRule[], em: EntityManager, removal?: GraphRemoval): Promise<GraphReport> {
+  private async graph(drafts: readonly GraphRule[], em: EntityManager, removal?: GraphRemoval, locked = false): Promise<GraphReport> {
     const channels = await this.deps.channels();
     const { hosts, channelByHost } = await this.deps.validator.allowedHosts(channels);
-    const sensitivity = await this.deps.validator.caseSensitivity(channels.map((c) => c.id));
+    // Under the rules' lock, on the write transaction past the settings cache (review of #2726, finding 3).
+    const sensitivity = await this.deps.validator.caseSensitivity(channels.map((c) => c.id), locked ? em : undefined);
     const graphChannels: GraphChannel[] = channels.map((c) => ({
       id: c.id,
       defaultLanguage: c.defaultLanguage,

@@ -61,7 +61,8 @@ export interface RuleValidatorDeps {
   readonly channels: () => Promise<readonly RuleValidatorChannel[]>;
   /** `settingsReadPort` — the host's contribution, resolved per call. */
   readonly settings: {
-    getMany(codes: string[], salesChannelId: string | null): Promise<Map<string, SettingsReadResult<unknown>>>;
+    /** `options.em`: read on that transaction, past the settings cache (`SettingsReadOptions`). */
+    getMany(codes: string[], salesChannelId: string | null, options?: { readonly em?: unknown }): Promise<Map<string, SettingsReadResult<unknown>>>;
   };
   readonly registry: Pick<UrlAddressSourceRegistry, 'lookup' | 'list'>;
   readonly store: RuleValidatorStore;
@@ -342,17 +343,27 @@ export class RuleValidator {
     if (first === undefined) return null;
     const all = channels ?? (await this.deps.channels());
     const covered = key.salesChannelId === null ? all : all.filter((c) => c.id === key.salesChannelId);
-    const sensitivity = await this.caseSensitivity(covered.map((c) => c.id));
+    // On the write transaction, past the cache (review of #2726, finding 3): the lock this re-check
+    // waited for may have been a settings write whose cache drop has not happened yet.
+    const sensitivity = await this.caseSensitivity(covered.map((c) => c.id), em);
     const insensitive = covered.filter((c) => sensitivity.get(c.id) !== true).map((c) => c.id);
     if (insensitive.length === 0) return null;
     return issue('URL_REDIRECT_SOURCE_CASE_VARIANT', { ruleId: first.id, sourcePath: first.sourcePath, salesChannelIds: insensitive });
   }
 
-  /** Each channel's `url_redirects.case_sensitive` (default off), read through the settings port. */
-  async caseSensitivity(channelIds: readonly string[]): Promise<Map<string, boolean>> {
+  /**
+   * Each channel's `url_redirects.case_sensitive` (default off), read through the settings port.
+   * Given the write transaction (`em`), read on it past the settings cache: a rule write holding
+   * `url_redirects:rules` then sees the value a settings write committed under that lock, though
+   * `settings` drops its cache only after the commit (review of #2726, finding 3).
+   */
+  async caseSensitivity(channelIds: readonly string[], em?: EntityManager): Promise<Map<string, boolean>> {
     const out = new Map<string, boolean>();
     for (const channelId of channelIds) {
-      const values = await this.deps.settings.getMany([CASE_SENSITIVE], channelId);
+      const values =
+        em === undefined
+          ? await this.deps.settings.getMany([CASE_SENSITIVE], channelId)
+          : await this.deps.settings.getMany([CASE_SENSITIVE], channelId, { em });
       out.set(channelId, readValue(values, CASE_SENSITIVE) === true);
     }
     return out;
