@@ -157,7 +157,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     const directive = robotsDirective(policy);
     // Spec 213 §4.1 — a legacy image or download address, on its raw path only.
     const rule = ruleDecision(request, redirectMap, { rawPath: path, search, language: null });
-    if (rule !== null) return ruleAnswer(request, requestHeaders, rule, channelCode, directive, null);
+    if (rule !== null) return ruleAnswer(request, requestHeaders, rule, channelCode, directive, null, redirectMap);
     if (slash !== null) return trailingSlashAnswer(request, slash);
     forwardRobotsDefault(requestHeaders, directive);
     stampChannel(requestHeaders, channelCode, identity);
@@ -216,7 +216,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     search,
     language: ruleLanguage(parsed, urlLanguages, identity?.urlLanguageAliases ?? []),
   });
-  if (rule !== null) return ruleAnswer(request, requestHeaders, rule, channelCode, directive, parsed);
+  if (rule !== null) return ruleAnswer(request, requestHeaders, rule, channelCode, directive, parsed, redirectMap);
   // §4.0 — no rule answered: what Next answered before, ahead of everything below.
   if (slash !== null) return trailingSlashAnswer(request, slash);
   // §4.2 — the not-found reporter runs only where the map asks for it.
@@ -389,11 +389,33 @@ function ruleLanguage(
   return target === null ? null : { code: target.language, logicalPath: target.logicalPath, prefix: pathPrefix(target.prefix) };
 }
 
+/** Per map read: whether any rule is scoped to a language. */
+const languageRuleMaps = new WeakMap<CompiledRedirectMap, boolean>();
+
+/**
+ * Whether the map holds a language rule. Without one every answer is matched on the
+ * raw path alone, whatever language the visitor would be sent to.
+ */
+function hasLanguageRules(map: CompiledRedirectMap | null): boolean {
+  if (map === null) return false;
+  let known = languageRuleMaps.get(map);
+  if (known === undefined) {
+    known = map.rules.language.some((language) => language !== null);
+    languageRuleMaps.set(map, known);
+  }
+  return known;
+}
+
+/** The request header a public rule redirect varies on: the channel is read from it. */
+const VARY_SALES_CHANNEL = 'X-Sales-Channel';
+
 /**
  * A rule's answer (research R-13): a permanent redirect cached for a bounded hour
- * (an operator can change it), a temporary one never stored by a shared cache, and
- * a `410` as a rewrite to `/gone` behind its internal header, never indexed. Each
- * answer given is counted for the rule.
+ * (an operator can change it) and varying on the channel header, a temporary one
+ * — or any rule matched beside a language redirect chosen by the visitor's
+ * Accept-Language or cookie, on a map that holds a language rule — never stored by
+ * a shared cache, and a `410` as a rewrite to `/gone` behind its internal header,
+ * never indexed. Each answer given is counted for the rule.
  */
 function ruleAnswer(
   request: NextRequest,
@@ -402,12 +424,24 @@ function ruleAnswer(
   channelCode: string | undefined,
   directive: RobotsDirective | null,
   parsed: LocaleParse | null,
+  map: CompiledRedirectMap | null,
 ): NextResponse {
   recordRedirectHit(channelCode, decision.ruleId);
   if (decision.kind === 'redirect') {
     const response = locationResponse(request, decision.location, decision.status);
     const permanent = decision.status === 301 || decision.status === 308;
-    response.headers.set('Cache-Control', permanent ? 'public, max-age=3600' : 'private, no-store');
+    if (parsed?.kind === 'redirect' && parsed.varyOnLanguageInputs && hasLanguageRules(map)) {
+      // Matched beside the target of a language redirect the visitor's Accept-Language or
+      // cookie chose: another visitor's choice can meet another rule, so the answer
+      // depends on the visitor, as that redirect does.
+      noStore(response);
+    } else if (permanent) {
+      // The channel is read from this header; a shared cache keys on it beside the URL.
+      response.headers.set('Cache-Control', 'public, max-age=3600');
+      response.headers.set('Vary', VARY_SALES_CHANNEL);
+    } else {
+      response.headers.set('Cache-Control', 'private, no-store');
+    }
     return withRobots(response, directive);
   }
   requestHeaders.set(GONE_REQUEST_HEADER, '1');

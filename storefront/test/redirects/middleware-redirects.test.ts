@@ -151,6 +151,21 @@ describe('documents', () => {
     },
   );
 
+  it('a raw rule beside a language redirect stays public on a map with no language rule, and is private on one with', async () => {
+    state.map = mapOf([rule('/old-page', { target: { kind: 'path', path: '/new-page' } })]);
+    const raw = await answer('/old-page', { 'accept-language': 'en' });
+    expect(raw.headers['cache-control']).toBe('public, max-age=3600');
+    expect(raw.headers['vary']).toBe('X-Sales-Channel');
+    state.map = mapOf([
+      rule('/old-page', { target: { kind: 'path', path: '/new-page' } }),
+      rule('/other', { languageCode: 'en-US' }),
+    ]);
+    const mixed = await answer('/old-page', { 'accept-language': 'en' });
+    expect(mixed.status).toBe(301);
+    expect(mixed.headers['cache-control']).toBe('private, no-store');
+    expect(mixed.headers['vary']).toBe('Accept-Language, Cookie');
+  });
+
   it('a permanent rule on an address that needs no language choice varies on the sales channel header', async () => {
     state.map = mapOf([rule('/en/old', { target: { kind: 'path', path: '/en/new' } })]);
     const got = await answer('/en/old');
