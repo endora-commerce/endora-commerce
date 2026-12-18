@@ -986,3 +986,15 @@ make, or make differently. Each is local to PR-1 unless it says otherwise.
   form that posts after the write without awaiting the post, so the answer never waits on, or fails
   with, the storefront; the Command Bus dispatches the commit's events before it resolves, so both
   subscribers record into the one scope. Inside an outer batch (an announcement chunk) it joins it.
+- **N-20 — the review's smaller fixes** (review of PR #2719, nits). The migration reads
+  `created_at` as UTC text to the microsecond (a JS `Date` keeps milliseconds), so its sibling order
+  is §5b's; a second `up()` that records an old spelling with a legacy redirect clears the flag of an
+  earlier record of the same spelling (the storefront serves the newer holder there), so
+  up → down → up survives an import re-creating it. `effectiveKeysFor` reads in chunks of 1 000 ids.
+  `listCategoryStorefrontPaths` scans the next candidates by id and walks **up** from them (a
+  missing, deleted or inactive ancestor, or a cycle within 1 000 levels, makes a candidate
+  unreachable), so a page costs the page, not the tree, and a page before the last stays full. The
+  writer-ownership scan also reads `backend/src` (overlays included) and `packages/platform/src`,
+  and in a file importing the `Category` entity flags any `.slug =` and `assign(…slug…)`, besides
+  `nativeUpdate` / `upsert` / `insert` / the query builder anywhere. The announce boot hook is
+  `enqueueCategoryUpgradeAnnounceOnBoot`, tested on its own.
