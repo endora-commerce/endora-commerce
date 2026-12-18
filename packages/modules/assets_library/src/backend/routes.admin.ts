@@ -39,6 +39,7 @@ import type { FoldersService } from './services/folders.service.js';
 import type { AdapterRegistry } from './services/storage/adapter-registry.js';
 import type { AssetVisibility } from './services/asset-visibility.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { multipartFileSizeLimit, type UploadPolicy } from './services/upload-pipeline.js';
 
 export interface AdminRoutesDeps {
   service: AssetsLibraryService;
@@ -48,6 +49,22 @@ export interface AdminRoutesDeps {
   requireAdmin: RequireAdminFactory;
   /** Which assets the caller may see (`specs/166-asset-reference-visibility/`). */
   visibility: Pick<AssetVisibility, 'assertVisible'>;
+  /**
+   * The upload policy as it is now, read on every upload and replace request
+   * for the multipart parser's file size limit (issue #2515).
+   */
+  loadUploadPolicy: () => Promise<Pick<UploadPolicy, 'maxFileSizeMb'>>;
+}
+
+/**
+ * The multipart parser's options for one upload or replace request: its file
+ * size limit follows `assets.max_file_size_mb` as it is now, not as it was
+ * when the backend started (issue #2515).
+ */
+async function multipartOptionsNow(
+  loadUploadPolicy: AdminRoutesDeps['loadUploadPolicy'],
+): Promise<{ limits: { fileSize: number } }> {
+  return { limits: { fileSize: multipartFileSizeLimit(await loadUploadPolicy()) } };
 }
 
 const VISIBLE_ASSET_GUARD = Symbol('requireVisibleAsset');
@@ -129,7 +146,7 @@ export async function registerAssetsLibraryAdminRoutes(
   app: FastifyInstance,
   deps: AdminRoutesDeps,
 ): Promise<void> {
-  const { service, folders, adapters, emFactory, requireAdmin } = deps;
+  const { service, folders, adapters, emFactory, requireAdmin, loadUploadPolicy } = deps;
   const requireVisibleAsset = createRequireVisibleAsset(deps.visibility);
 
   // — POST /assets (multipart upload) -----------------------------------------
@@ -152,8 +169,9 @@ export async function registerAssetsLibraryAdminRoutes(
       let visibility: 'public' | 'private' = 'public';
       let asset: Awaited<ReturnType<typeof service.upload>> | null = null;
 
+      const multipartOptions = await multipartOptionsNow(loadUploadPolicy);
       try {
-        for await (const part of req.parts()) {
+        for await (const part of req.parts(multipartOptions)) {
           if (part.type === 'file') {
             if (asset) {
               // A later file part is ignored (see `isExtraFilePart`); drain it.
@@ -219,7 +237,7 @@ export async function registerAssetsLibraryAdminRoutes(
       }
       let expectedContentVersion: string | undefined;
       let detail: Awaited<ReturnType<typeof service.replaceFromRoute>> | null = null;
-      const parts = req.parts()[Symbol.asyncIterator]();
+      const parts = req.parts(await multipartOptionsNow(loadUploadPolicy))[Symbol.asyncIterator]();
       // The parts after the file, read once its bytes are staged and before the
       // swap commits: a guard field there arrived too late to guard anything and
       // is refused; a second file part ends the request and is ignored.
