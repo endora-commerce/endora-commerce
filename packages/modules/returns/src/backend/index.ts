@@ -25,6 +25,7 @@ import type {
   TransactionalEmailStatePort,
   CorrectiveInvoicePort,
   CreditTopupPort,
+  InvoiceReadPort,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
   EmailMailerPort,
@@ -54,7 +55,8 @@ import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
 import { ReturnEmailNotifier } from './services/return-email-notifier.js';
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
 import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
-import { createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
+import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
+import { createAwaitingFirstInvoiceReader } from './services/order-invoiced.js';
 import {
   createChannelLanguageResolver,
   createCustomerEmailResolver,
@@ -309,6 +311,12 @@ export function registerModule(ctx: ModuleContext): void {
           paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
           correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
           creditTopup: lazyPort<CreditTopupPort>(ctx, 'creditTopupPort'),
+          // Issue #2754 — whether the order still waits for its first VAT invoice,
+          // through `invoices`' published reader; asked only while that owner is present.
+          awaitingFirstInvoice: createAwaitingFirstInvoiceReader({
+            isPresent: () => effectiveState.isPresent('invoices'),
+            invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort'),
+          }),
           notifier,
           // `specs/180-off-platform-complaints/` research R-2: filing, a notifying
           // comment and a transition into a marked status each enqueue a job.
@@ -579,6 +587,11 @@ export function registerModule(ctx: ModuleContext): void {
             emFactory,
             commandBus,
             correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
+            // The day a complaint's reduction was agreed is a calendar day in
+            // the shop's `returns.time_zone`, as the settlement names it.
+            resolveTimeZone: createReturnsTimeZoneResolver(
+              lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort'),
+            ),
           }),
       )
       .singleton(),

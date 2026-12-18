@@ -154,6 +154,18 @@ function invoiceService(returns: ReturnRefundsLookup): InvoiceService {
   );
 }
 
+/**
+ * The issuance in the system scope the request pipeline would establish: the
+ * scope does not cross `app.inject` into the handler, so the one method the
+ * route calls enters it itself.
+ */
+function systemScoped(service: InvoiceService): InvoiceService {
+  const issueWithOutcome = service.issueWithOutcome.bind(service);
+  service.issueWithOutcome = (...args) =>
+    withSystemScope('invoices corrections-after-issue unit test', () => issueWithOutcome(...args));
+  return service;
+}
+
 async function issueThroughRoute(returns: ReturnRefundsLookup) {
   const dispatch = vi.fn(async () => ({ sent: true }));
   const deps: InvoicesAdminDeps = {
@@ -162,7 +174,7 @@ async function issueThroughRoute(returns: ReturnRefundsLookup) {
     }) as unknown as InvoicesAdminDeps['emFactory'],
     orderReadPort: orders,
     requireAdmin: () => async () => undefined,
-    invoiceService: invoiceService(returns),
+    invoiceService: systemScoped(invoiceService(returns)),
     documents: { render: async () => { throw new Error('not rendered in this test'); } },
     emailDispatcher: { dispatch, sendOnIssueEnabled: async () => true } as unknown as InvoiceEmailDispatcher,
     resolveAdminUserId: () => null,
@@ -174,9 +186,7 @@ async function issueThroughRoute(returns: ReturnRefundsLookup) {
   await registerInvoicesAdminRoutes(app, deps);
   await app.ready();
   try {
-    const res = await withSystemScope('invoices corrections-after-issue unit test', () =>
-      app.inject({ method: 'POST', url: `/api/v1/admin/orders/${ORDER.id}/invoices`, payload: { kind: 'invoice' } }),
-    );
+    const res = await app.inject({ method: 'POST', url: `/api/v1/admin/orders/${ORDER.id}/invoices`, payload: { kind: 'invoice' } });
     return { res, dispatch };
   } finally {
     await app.close();

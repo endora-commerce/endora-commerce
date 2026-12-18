@@ -1,5 +1,6 @@
 import { compareDecimals } from '@endora-commerce/contracts';
 import type { CorrectiveInvoiceInput } from '@endora-commerce/contracts';
+import { calendarDay } from '../domain/withdrawal-period.js';
 
 /** The case a correction is asked for. */
 export interface CorrectionInputCase {
@@ -31,7 +32,9 @@ export interface CorrectionInputLine {
  * keeps (issue #885, product-owner ruling of 2026-11-07): it credits no
  * quantity and carries no discount, because the discount stays with the kept
  * goods, and its label names the case and the date the reduction was agreed
- * (`agreedAt`, the day the case was settled, UTC). A return credits the goods
+ * (`agreedAt`, the day the case was settled, as a calendar day in the shop's
+ * `returns.time_zone`: a complaint settled at 00:30 on the 1st in Warsaw was
+ * agreed on the 1st, not on the last day of the month before). A return credits the goods
  * with the order-level discount they carry back, and the charges a consumer's
  * completing withdrawal refunds.
  *
@@ -46,6 +49,8 @@ export function buildCorrectionInput(input: {
   deliveryRefund: string;
   surchargeRefund: string;
   agreedAt: Date;
+  /** The shop's `returns.time_zone` for the case's sales channel. */
+  timeZone: string;
 }): CorrectiveInvoiceInput {
   const priceReduction = input.rc.kind === 'complaint';
   const delivery = compareDecimals(input.deliveryRefund, 0) > 0;
@@ -69,7 +74,7 @@ export function buildCorrectionInput(input: {
     idempotencyKey: input.rc.id,
     // The case and the date a price-reduction line names (issues #885, #2754).
     ...(priceReduction && input.rc.rmaNumber ? { caseReference: input.rc.rmaNumber } : {}),
-    ...(priceReduction ? { reductionAgreedOn: input.agreedAt.toISOString().slice(0, 10) } : {}),
+    ...(priceReduction ? { reductionAgreedOn: isoDay(input.agreedAt, input.timeZone) } : {}),
     // Issue #876 — the charges a consumer's completing withdrawal refunds,
     // credited on the invoice's delivery and surcharge lines.
     ...(delivery || surcharge
@@ -81,4 +86,11 @@ export function buildCorrectionInput(input: {
         }
       : {}),
   };
+}
+
+/** `YYYY-MM-DD` of the calendar day `at` falls on in `timeZone`. */
+function isoDay(at: Date, timeZone: string): string {
+  const d = calendarDay(at, timeZone);
+  const pad = (n: number, width: number) => String(n).padStart(width, '0');
+  return `${pad(d.year, 4)}-${pad(d.month, 2)}-${pad(d.day, 2)}`;
 }

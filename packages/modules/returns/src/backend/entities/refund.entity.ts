@@ -83,7 +83,9 @@ export class Refund {
    * Issue #2754 — `awaiting_invoice`: a complaint settled with money before the
    * order's first VAT invoice, whose correction follows that invoice; it moves
    * to `issued` or `failed` only through `return_case.corrective_invoice.record`.
-   * `not_due` stays final.
+   * `not_due` stays final for a return. A complaint's `not_due`, written by
+   * 0.115.0 for a complaint settled before the invoice, is read as
+   * `awaiting_invoice`.
    */
   @Property({ type: 'string', length: 16 })
   correctiveInvoiceOutcome: 'issued' | 'not_due' | 'not_requested' | 'awaiting_invoice' | 'failed' = 'not_requested';

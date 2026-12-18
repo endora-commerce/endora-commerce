@@ -471,17 +471,21 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   uznaje zatwierdzoną kwotę według stawki VAT pozycji jako obniżkę ceny: ilość 0, bez części rabatu
   zamówienia i bez wpływu na ilość, od której liczony jest późniejszy zwrot tej pozycji. Reklamacja
   rozwiązana wymianą albo naprawą nie powoduje korekty. Pozycja korekty wskazuje sprawę i dzień
-  rozliczenia reklamacji. Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
+  kalendarzowy rozliczenia reklamacji w strefie czasowej sklepu (`returns.time_zone`). Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
   wystawieniem faktury, niezależnie od tego, czy pieniądze zostały już wypłacone, dostaje taką samą
   korektę, wystawianą zaraz po pierwszej fakturze VAT zamówienia, która nalicza towary w pełnej
-  wartości; do tego czasu sprawa pokazuje, że faktura korygująca czeka na fakturę. Faktura proforma
+  wartości; do tego czasu sprawa pokazuje, że faktura korygująca czeka na fakturę. Dla takiej
+  reklamacji korekta jest obowiązkowa: rozliczenie pokazuje *Wystaw fakturę korygującą* jako
+  zaznaczone i wyłączone, z podpowiedzią wyjaśniającą dlaczego. Faktura proforma
   wystawiona wcześniej pokazuje reklamację jako obniżkę ceny pozycji według jej stawki VAT (ilość 0,
   bez rabatu), rozliczoną z tym, co zatrzymał zwrot tej samej pozycji (zob. *Faktury*). Korekta,
-  której nie da się wystawić po fakturze, nie cofa faktury i jest pokazywana w sprawie jako nieudana;
-  operator z uprawnieniem `returns:write` wystawia ją ponownie przyciskiem *Wystaw fakturę
-  korygującą* po usunięciu przyczyny, a jedna sprawa nigdy nie dostaje dwóch korekt. Reklamacja
-  rozliczona przed 0.116.0, której sprawa podaje, że faktura korygująca nie była wymagana, nie jest
-  ponownie rozpatrywana.
+  której nie da się wystawić po fakturze, nie cofa faktury i jest pokazywana w sprawie jako nieudana.
+  Operator z uprawnieniem `returns:write` wystawia oczekującą albo nieudaną korektę przyciskiem
+  *Wystaw fakturę korygującą*; dopóki zamówienie nie ma faktury VAT, sprawa to podaje i korekta dalej
+  czeka, a jedna sprawa nigdy nie dostaje dwóch korekt. Reklamacja rozliczona pieniędzmi przed
+  pierwszą fakturą VAT zamówienia w wersji 0.115.0, której sprawa podaje, że faktura korygująca nie
+  była wymagana, jest traktowana jak oczekująca: korygowana po pierwszej fakturze VAT zamówienia albo
+  ze sprawy, gdy zamówienie już ją ma. Zwrot z taką odpowiedzią jest ostateczny.
 - **Domyślna kwota zwrotu jest przeliczana przy rozliczeniu** — kwota, którą sprawa pokazuje po
   otwarciu, jest wstępna. Rozliczenie przelicza ją, jedno rozliczenie zamówienia naraz, na podstawie
   spraw rozliczonych do tej chwili. Towary z tego, co kupujący zatrzymuje, zdejmuje tylko zwrot
@@ -749,8 +753,8 @@ Sprawa zwrotu to rekord organizacji, a dziennik audytu całej platformy czyta ka
 liczą, a nie zawierają żadnej kwoty ani wolnego tekstu: `return.settled` zapisuje sposób
 rozliczenia, walutę, stan rozliczenia i wynik korekty, a pozycje i opłaty, których dotyczy, przez
 identyfikator albo rodzaj; `return.status_changed` zapisuje status i to, czy podano powód;
-`return_case.corrective_invoice.record` zapisuje wynik, do którego przeszła oczekująca albo nieudana
-korekta reklamacji, zwrot pieniędzy i korektę przez identyfikator oraz to, czy wystawiła ją faktura
+`return_case.corrective_invoice.record` zapisuje wynik, do którego przeszła oczekująca, nieudana albo
+pozostawiona przez 0.115.0 jako `not_due` korekta reklamacji, zwrot pieniędzy i korektę przez identyfikator oraz to, czy wystawiła ją faktura
 zamówienia, czy operator. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
 ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Wybór metody dostawy zwrotu

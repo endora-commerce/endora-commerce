@@ -123,13 +123,20 @@ korygujące*, poniżej): wskazuje fakturę, ma jej datę sprzedaży i obniża to
 Liczy się każda reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie, niezależnie od tego,
 czy pieniądze zostały już wypłacone; reklamacja jeszcze nierozliczona, odrzucona, anulowana albo
 rozwiązana wymianą lub naprawą niczego nie zmienia. Faktura nie odejmuje zwrotu za taką reklamację od
-tego, co zapłacono: rozlicza go korekta. Na przykład z 3 × 10,00 i 1 × 20,00 netto przy 23 % (zapłacono
+tego, co zapłacono: rozlicza go korekta. Przy zamówieniu opłaconym przez bramkę płatności dotyczy to
+zwrotu w każdym stanie, i tylko do kwoty, którą bramka zapisała ponad inne zwroty zamówienia: zwrot,
+którego bramka jeszcze nie zgłosiła, albo wypłacony przez nią później ręcznie, nigdy nie jest
+odejmowany dwa razy ani pokazywany jako nadpłata. Tak samo liczy się reklamacja rozliczona przed
+0.116.0, której sprawa podaje, że faktura korygująca nie była wymagana. Na przykład z 3 × 10,00 i 1 × 20,00 netto przy 23 % (zapłacono
 61,50) reklamacja zwraca 12,30 w pierwszej pozycji: faktura wynosi 61,50, zapłacono 61,50, a korekta
 wystawiona zaraz po niej uznaje 10,00 netto i 2,30 VAT.
 
 Wystawienie faktury odpowiada, co stało się z tymi korektami: `corrections` w odpowiedzi wymienia
 każdą wystawioną (`issued`: jej sprawę, identyfikator i numer faktury) i każdą nieudaną (`failed`: jej
-sprawę i kod błędu odmowy). Korekta, której nie da się wystawić, nie cofa faktury. Zwrot za reklamację
+sprawę i kod błędu odmowy). Korekta, której nie da się wystawić, nie cofa faktury, tak jak żaden
+inny błąd po zapisaniu faktury: wystawienie nadal odpowiada `201` i nadal wysyła e-mail z fakturą, z
+jednym wpisem `failed`, którego sprawa to `null`, gdy błąd nie dotyczy jednej sprawy —
+`MODULE_DISABLED`, gdy w międzyczasie wyłączono `returns`. Zwrot za reklamację
 zapisuje wtedy fakturę korygującą jako nieudaną, a operator z uprawnieniem `returns:write` wystawia ją
 ze sprawy po usunięciu przyczyny (*Wystaw fakturę korygującą*). Dopóki faktury nie ma, sprawa
 informuje, że korekta na nią czeka.

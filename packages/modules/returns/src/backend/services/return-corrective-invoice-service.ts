@@ -16,16 +16,26 @@ import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { returnedLineDiscount } from '../domain/refund-math.js';
+import {
+  makeRecordCorrectiveInvoiceCommand,
+  type CorrectiveInvoiceTrigger,
+  type RecordCorrectiveInvoiceInput,
+} from '../commands/return-case-corrective-invoice-record.command.js';
 import { buildCorrectionInput } from './correction-input.js';
 
-/** The Command that moves a refund's corrective-invoice outcome (issue #2754). */
-export const RETURN_CASE_CORRECTIVE_INVOICE_RECORD_ACTION = 'return_case.corrective_invoice.record';
-
-/** Who asked: the order's first VAT invoice, issued, or an operator on the case. */
-export type CorrectiveInvoiceTrigger = 'invoice_issued' | 'operator';
-
-/** The outcomes a correction still to be issued is waiting in. */
-const PENDING: ReadonlyArray<Refund['correctiveInvoiceOutcome']> = ['awaiting_invoice', 'failed'];
+/**
+ * The outcomes a complaint's correction still to be issued is waiting in.
+ *
+ * `not_due` is the legacy one: 0.115.0 recorded a complaint settled with money
+ * before the order's first VAT invoice as `not_due`, the outcome the corrective
+ * path's `order_not_invoiced` answer gave every case then, and nothing
+ * backfills it. A complaint's `not_due` is read as `awaiting_invoice`: the
+ * refund keeps no reason of its own, but since 0.116.0 no complaint is ever
+ * recorded `not_due` again, and in 0.115.0 `not_due` was written only for
+ * `order_not_invoiced`. So the case's `kind = complaint` is what tells it from a
+ * return, whose `not_due` is final (#435) and is never read here.
+ */
+const PENDING: ReadonlyArray<Refund['correctiveInvoiceOutcome']> = ['awaiting_invoice', 'failed', 'not_due'];
 
 /** How long the operator's action waits for a settlement or an issuance of the same order. */
 const LOCK_TIMEOUT = '15s';
@@ -37,12 +47,14 @@ export interface ReturnCorrectiveInvoiceServiceDeps {
   commandBus: Pick<CommandBus, 'run'>;
   /** `invoices`' corrective path, resolved per call (`refuses-without` in the manifest). */
   correctiveInvoice: CorrectiveInvoicePort;
+  /** `returns.time_zone` for a sales channel: the agreed day is a calendar day in it. */
+  resolveTimeZone: (salesChannelId: string) => Promise<string>;
 }
 
 type Attempt =
   | { outcome: 'issued'; invoiceId: string; number: string }
   | { outcome: 'failed'; code: string; error: unknown }
-  | { outcome: 'awaiting_invoice' };
+  | { outcome: 'waiting'; current: Refund['correctiveInvoiceOutcome'] };
 
 /**
  * The corrections a complaint settled with money waits for (issue #2754).
@@ -55,7 +67,8 @@ type Attempt =
  * refund `awaiting_invoice`; issuing the invoice asks this service, through
  * `returnCaseCommandPort`, to issue what waits. A correction that cannot be made
  * leaves the invoice standing and the refund `failed`, and an operator issues it
- * from the case. Every move of the outcome is one Command,
+ * from the case. A complaint 0.115.0 left on `not_due` for the same reason is
+ * picked up the same way (see {@link PENDING}). Every move of the outcome is one Command,
  * `return_case.corrective_invoice.record`; the correction is keyed by its case,
  * so a retry never issues a second document.
  */
@@ -85,7 +98,18 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
     );
     for (const refund of refunds) {
       const rc = cases.find((c) => c.id === refund.returnCaseId)!;
-      const attempt = await this.#attempt(em, rc, refund, 'invoice_issued', options);
+      let attempt: Attempt;
+      try {
+        attempt = await this.#attempt(em, rc, refund, 'invoice_issued', options);
+      } catch (error) {
+        // A switched-off `invoices` is a presence answer: the caller reports it.
+        rethrowIfModuleDisabled(error);
+        // Anything else — the lines unreadable, the outcome not recorded — is
+        // this case's failure, never the invoice's: it is committed with the
+        // caller's unit of work and stands (review of #2756). Reported here,
+        // and the case goes on waiting for an operator.
+        attempt = { outcome: 'failed', code: codeOf(error), error };
+      }
       if (attempt.outcome === 'issued') {
         out.issued.push({ returnCaseId: rc.id, invoiceId: attempt.invoiceId, number: attempt.number });
       } else if (attempt.outcome === 'failed') {
@@ -96,8 +120,8 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
   }
 
   /**
-   * The operator's *Issue corrective invoice* on a case whose correction waits
-   * or failed: under the order's returns lock, as a settlement and an issuance
+   * The operator's *Issue corrective invoice* on a complaint whose correction
+   * waits, failed, or was left `not_due` by 0.115.0: under the order's returns lock, as a settlement and an issuance
    * hold it. An issued one answers as it is. A refusal is recorded `failed` and
    * then answered, so the operator reads why.
    */
@@ -131,9 +155,10 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
       if (rc.kind !== 'complaint' || !PENDING.includes(refund.correctiveInvoiceOutcome)) throw notPending();
       const attempt = await this.#attempt(fresh, rc, refund, 'operator', {});
       if (attempt.outcome === 'failed') throw attempt.error;
+      // Still no VAT invoice: the outcome stays what it was, and so does the answer.
       return attempt.outcome === 'issued'
         ? { outcome: 'issued', invoiceId: attempt.invoiceId }
-        : { outcome: 'awaiting_invoice', invoiceId: null };
+        : { outcome: attempt.current, invoiceId: null };
     });
   }
 
@@ -160,6 +185,7 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
       surchargeRefund: rc.approvedSurchargeRefund,
       // The day the reduction was agreed: the settlement resolves the case at it.
       agreedAt: rc.resolvedAt ?? refund.createdAt,
+      timeZone: await this.deps.resolveTimeZone(rc.salesChannelId),
     });
     let result: Awaited<ReturnType<CorrectiveInvoicePort['createCorrection']>>;
     try {
@@ -170,55 +196,35 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
       // Narrow on purpose: the invoice this correction follows is already issued
       // and stands (issue #2754). The refusal is recorded on the refund, where an
       // operator issues the correction again, and named to the caller.
-      const code = error instanceof HttpError ? error.code : ERROR_CODES.INTERNAL;
       await this.#record(rc, refund, { outcome: 'failed' }, trigger, options);
-      return { outcome: 'failed', code, error };
+      return { outcome: 'failed', code: codeOf(error), error };
     }
     // Still no VAT invoice to correct: nothing changes, it goes on waiting.
-    if (!result.issued) return { outcome: 'awaiting_invoice' };
+    if (!result.issued) return { outcome: 'waiting', current: refund.correctiveInvoiceOutcome };
     await this.#record(rc, refund, { outcome: 'issued', invoiceId: result.invoiceId }, trigger, options);
     return { outcome: 'issued', invoiceId: result.invoiceId, number: result.number };
   }
 
-  /**
-   * `return_case.corrective_invoice.record` — the refund's outcome, by code,
-   * and the correction by id: names and structure only (#470).
-   */
+  /** `return_case.corrective_invoice.record`, under the caller's source. */
   async #record(
     rc: ReturnCase,
     refund: Refund,
-    next: { outcome: 'issued'; invoiceId: string } | { outcome: 'failed' },
+    next: RecordCorrectiveInvoiceInput['next'],
     trigger: CorrectiveInvoiceTrigger,
     options: AggregateCommandOptions,
   ): Promise<void> {
     await this.deps.commandBus.run<void>(
       withCallerOptions<void>(
-        {
-          action: RETURN_CASE_CORRECTIVE_INVOICE_RECORD_ACTION,
-          objectType: 'return_case',
-          objectId: rc.id,
-          run: async ({ em }) => {
-            const row = await em.findOneOrFail(Refund, { id: refund.id });
-            const before = { refundId: row.id, correctiveInvoice: row.correctiveInvoiceOutcome };
-            row.correctiveInvoiceOutcome = next.outcome;
-            row.correctiveInvoiceId = next.outcome === 'issued' ? next.invoiceId : null;
-            await em.flush();
-            return {
-              result: undefined,
-              before,
-              after: {
-                refundId: row.id,
-                correctiveInvoice: next.outcome,
-                ...(next.outcome === 'issued' ? { correctiveInvoiceId: next.invoiceId } : {}),
-                trigger,
-              },
-            };
-          },
-        },
+        makeRecordCorrectiveInvoiceCommand({ returnCaseId: rc.id, refundId: refund.id, next, trigger }),
         options,
       ),
     );
   }
+}
+
+/** The code a failed correction is reported with: the refusal's own, else `INTERNAL`. */
+function codeOf(error: unknown): string {
+  return error instanceof HttpError ? error.code : ERROR_CODES.INTERNAL;
 }
 
 function notPending(): HttpError {

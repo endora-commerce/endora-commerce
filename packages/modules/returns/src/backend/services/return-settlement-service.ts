@@ -49,6 +49,13 @@ export interface ReturnSettlementServiceDeps {
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
   /**
+   * Whether the order still waits for its first VAT invoice, through
+   * `invoices`' published reader (issue #2754): a complaint settled with money
+   * before it must have its correction, so `createCorrectiveInvoice: false` is
+   * ignored for it. `false` while `invoices` is off.
+   */
+  awaitingFirstInvoice: (orderId: string) => Promise<boolean>;
+  /**
    * `orders`' return context (a hard manifest dependency): the order facts the
    * default refund is recomputed from at settlement (issue #875), and the
    * order's own payment method, which the refund of a consumer withdrawal
@@ -181,6 +188,10 @@ export class ReturnSettlementService {
       defaultResolution: defaultResolution(),
       consentRequiredFor: consentRequiredFor(consentStateOf(rc)),
       defaultRefundPaymentMethodId: order?.paymentMethodId ?? null,
+      // Issue #2754 — on an open case: whether the form may switch the
+      // correction off. Not for a complaint the order's VAT invoice is not
+      // issued for yet: its correction follows that invoice, mandatorily.
+      ...(rc.resolutionType == null ? { correctiveInvoiceRequired: await this.#correctionRequired(rc) } : {}),
       items: items.map((it) => {
         const d = defaults?.get(it.id);
         if (!d) {
@@ -203,6 +214,17 @@ export class ReturnSettlementService {
         };
       }),
     };
+  }
+
+  /**
+   * Issue #2754 — a complaint settled with money before the order's first VAT
+   * invoice is a price reduction granted after delivery: that invoice is issued
+   * at full value and the correction must follow it, so the operator cannot
+   * switch it off. After the invoice, and for a return, the choice is theirs.
+   */
+  async #correctionRequired(rc: ReturnCase): Promise<boolean> {
+    if (rc.kind !== 'complaint' || rc.orderId == null) return false;
+    return this.deps.awaitingFirstInvoice(rc.orderId);
   }
 
   /**
@@ -517,7 +539,10 @@ export class ReturnSettlementService {
     // The correction this settlement will ask for, built once and validated
     // **before** any money moves (issue #417, review of PR #423): a correction
     // that cannot be made must never follow a refund that was.
-    const wantsCorrection = movesMoney && (input.createCorrectiveInvoice ?? true);
+    // A complaint settled before the order's first VAT invoice has its
+    // correction whatever the caller asked (issue #2754): it is mandatory.
+    const wantsCorrection =
+      movesMoney && ((input.createCorrectiveInvoice ?? true) || (await this.#correctionRequired(rc)));
     // The settlement's moment: the case is resolved at it, and a complaint's
     // price reduction is agreed at it (issue #2754), which its correction names.
     const resolvedAt = new Date();
@@ -542,6 +567,7 @@ export class ReturnSettlementService {
       deliveryRefund,
       surchargeRefund,
       agreedAt: resolvedAt,
+      timeZone: await this.deps.resolveTimeZone(rc.salesChannelId),
     });
     if (wantsCorrection) await this.deps.correctiveInvoice.validateCorrection(correctionInput);
 

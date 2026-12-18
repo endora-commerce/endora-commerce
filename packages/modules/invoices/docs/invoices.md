@@ -136,14 +136,21 @@ their VAT rate. It counts every complaint settled with a refund or a credit,
 whether or not the money has been paid out yet; a complaint not settled yet,
 rejected, cancelled, replaced or repaired changes nothing. The invoice does not
 deduct such a complaint's refund from what was paid: the correction accounts for
-it. For example, of 3 × 10.00 and 1 × 20.00 net at 23 % (61.50 paid) a complaint
+it. On a gateway order that holds whatever state the refund is in, and only up to
+what the gateway recorded beyond the order's other refunds: a refund the
+gateway has not reported yet, or one paid out later by hand through it, is never
+deducted twice nor shown as an overpayment. A complaint settled before 0.116.0,
+whose case says no corrective invoice was due, counts the same way. For example, of 3 × 10.00 and 1 × 20.00 net at 23 % (61.50 paid) a complaint
 refunds 12.30 on the first line: the invoice is 61.50, paid 61.50, and the
 correction issued straight after it credits 10.00 net and 2.30 VAT.
 
 Issuing the invoice answers what became of those corrections: `corrections` in
 the response lists each one `issued` (its case, invoice id and number) and each
 one `failed` (its case and the refusal's error code). A correction that cannot be
-issued leaves the invoice issued. The complaint's refund then records the
+issued leaves the invoice issued, and so does any other error after the invoice
+is saved: the issue still answers `201` and still sends the invoice's e-mail,
+with one `failed` entry whose case is `null` when the error belongs to no one
+case — `MODULE_DISABLED` when `returns` was switched off in between. The complaint's refund then records the
 corrective invoice as failed, and an operator with `returns:write` issues it from
 the case once the cause is fixed (*Issue corrective invoice*). Until the invoice
 exists, the case says that its correction is waiting for it.

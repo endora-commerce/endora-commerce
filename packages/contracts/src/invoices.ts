@@ -363,16 +363,20 @@ export const issueInvoiceResponseSchema = z.object({
    * issued, each by its return case. A failed one never invalidates the
    * invoice: it rides alongside the 201, as `email` does, and the operator
    * issues it from the return case. Absent on a proforma, and when `returns`
-   * is off.
+   * is off. A failure that belongs to no one case — the call into `returns`
+   * itself refused, `MODULE_DISABLED` when `returns` was switched off in
+   * between — is one entry with `returnCaseId: null`: the invoice still stands.
    */
   corrections: z
     .object({
       issued: z.array(z.object({ returnCaseId: uuidSchema, invoiceId: uuidSchema, number: z.string() })),
-      failed: z.array(z.object({ returnCaseId: uuidSchema, code: z.string() })),
+      failed: z.array(z.object({ returnCaseId: uuidSchema.nullable(), code: z.string() })),
     })
     .optional(),
 });
 export type IssueInvoiceResponse = z.infer<typeof issueInvoiceResponseSchema>;
+/** The corrections an issued VAT invoice reports (issue #2754). */
+export type IssuedInvoiceCorrections = NonNullable<IssueInvoiceResponse['corrections']>;
 
 // ---------------------------------------------------------------------------
 // --- ports -----------------------------------------------------------------

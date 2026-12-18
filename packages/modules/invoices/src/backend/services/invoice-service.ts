@@ -12,6 +12,7 @@ import {
   supportedLanguageOf,
   type InvoiceDetail,
   type InvoiceKind,
+  type IssuedInvoiceCorrections,
   type OrderPriceReduction,
   type PendingCorrectiveInvoices,
   type OrderReadPort,
@@ -96,8 +97,11 @@ export interface ReturnRefundsLookup {
 /** An issued invoice, and the corrections issued straight after it (issue #2754). */
 export interface IssuedInvoiceOutcome {
   detail: InvoiceDetail;
-  /** Only for a VAT invoice; a proforma is followed by none. */
-  corrections?: PendingCorrectiveInvoices;
+  /**
+   * Only for a VAT invoice; a proforma is followed by none. A failure that
+   * belongs to no one case is reported with `returnCaseId: null`.
+   */
+  corrections?: IssuedInvoiceCorrections;
 }
 
 /**
@@ -190,6 +194,13 @@ export class InvoiceService {
    * VAT invoice is corrected straight after it, still under the order's
    * returns lock, so no settlement reads the order in between. A correction
    * that fails leaves the invoice issued; it is named in `corrections.failed`.
+   *
+   * Nothing after the invoice can fail its issuance (review of #2756): an error
+   * of the call into `returns` as a whole — its reads, the recording of an
+   * outcome, `returns` switched off in between — is reported as one failure
+   * with `returnCaseId: null`, so the route still answers 201 and still sends
+   * the invoice's e-mail. The cases stay waiting, and the operator issues
+   * their corrections from each case.
    */
   async issueWithOutcome(
     orderId: string,
@@ -199,10 +210,23 @@ export class InvoiceService {
     const run = async (): Promise<IssuedInvoiceOutcome> => {
       const detail = await this.#issue(orderId, kind, opts);
       if (kind !== 'invoice' || !this.returnRefunds) return { detail };
-      return { detail, corrections: await this.returnRefunds.issuePendingCorrections(orderId) };
+      return { detail, corrections: await this.#pendingCorrections(this.returnRefunds, orderId) };
     };
     if (this.returnsLock) return this.returnsLock.run(orderId, run);
     return run();
+  }
+
+  /** The corrections after a VAT invoice; whatever the call throws is reported, never rethrown. */
+  async #pendingCorrections(returnRefunds: ReturnRefundsLookup, orderId: string): Promise<IssuedInvoiceCorrections> {
+    try {
+      return await returnRefunds.issuePendingCorrections(orderId);
+    } catch (error) {
+      // Not `rethrowIfModuleDisabled`: the invoice is committed and stands, so
+      // even `returns` switched off in between is an outcome to report
+      // (`MODULE_DISABLED`), never a 503 for a document that was issued.
+      const code = error instanceof HttpError ? error.code : ERROR_CODES.INTERNAL;
+      return { issued: [], failed: [{ returnCaseId: null, code }] };
+    }
   }
 
   async #issue(

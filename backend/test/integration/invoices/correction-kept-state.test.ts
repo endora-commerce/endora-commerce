@@ -301,9 +301,15 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       const correction = await h.em().fork().findOneOrFail(Invoice, { id: correctiveInvoiceId! });
       expect(correction.vatSummary).toEqual([{ taxRate: '0.2300', netTotal: '5.00', vatAmount: '1.15', grossTotal: '6.15' }]);
       const lines = await correctionLines(correction.id);
-      // Issue #2754 — the reason names the date the reduction was agreed: the day the complaint was settled.
+      // Issue #2754 — the reason names the date the reduction was agreed: the calendar day the
+      // complaint was settled in the shop's `returns.time_zone` (the default, Europe/Warsaw).
       const settledCase = await withSystemScope('test: read the case', () => h.em().fork().findOneOrFail(ReturnCase, { id: caseId }));
-      const agreedOn = (settledCase.resolvedAt as Date).toISOString().slice(0, 10);
+      const agreedOn = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Warsaw',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(settledCase.resolvedAt as Date);
       expect(lines.map((l) => [l.name, l.quantity, l.unitNetPrice, l.taxRate, l.netValue, l.grossValue])).toEqual([
         // Named in the invoice's language (owner answer N5).
         [`Obniżka ceny (reklamacja ${rmaNumber}, uzgodniona ${agreedOn}): Bolt`, '0.000', '1.6667', '0.2300', '5.00', '6.15'],

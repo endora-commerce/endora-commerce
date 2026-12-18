@@ -409,8 +409,9 @@ export async function registerReturnsAdminRoutes(
   );
 
   // Issue #2754 — a complaint's correction that waits for the order's first
-  // VAT invoice, or failed after it: issued again through the Command
-  // `return_case.corrective_invoice.record`. An issued one answers as it is.
+  // VAT invoice, failed after it, or was left `not_due` by 0.115.0: issued
+  // through the Command `return_case.corrective_invoice.record`. An issued one
+  // answers as it is; one with no invoice to correct yet answers its outcome.
   app.post<{ Params: { id: string } }>(
     '/api/v1/admin/returns/:id/corrective-invoice',
     { preHandler: requireAdmin('returns:write') },

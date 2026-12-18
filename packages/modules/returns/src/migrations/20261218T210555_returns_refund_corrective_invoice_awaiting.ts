@@ -9,11 +9,14 @@ import { Migration } from '@mikro-orm/migrations';
  * and a correction follows it. Until that invoice exists the refund is
  * `awaiting_invoice`; afterwards it is `issued`, or `failed` when the
  * correction could not be made and an operator issues it from the case.
- * `not_due` stays final: a return settled before the invoice, whose goods drop
- * off it.
+ * `not_due` stays final for a return settled before the invoice, whose goods
+ * drop off it.
  *
- * Nothing is backfilled (owner ruling Q3 = A): a `not_due` row written before
- * this release keeps its answer.
+ * Nothing is backfilled: a `not_due` row written before this release keeps its
+ * answer on the row. A complaint's `not_due` — 0.115.0 wrote it for a
+ * complaint settled before the invoice — is read as waiting at runtime, by
+ * `returnCaseCommandPort` after the order's first VAT invoice and by the
+ * operator's *Issue corrective invoice* on the case.
  */
 export class Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting extends Migration {
   override async up(): Promise<void> {

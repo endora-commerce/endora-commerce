@@ -61,23 +61,31 @@ export interface InvoicePaidPosition {
  *
  * **A VAT invoice a complaint's correction follows** (issue #2754): the
  * complaint's refund is left out of both — of the refunds outside `payments`,
- * and of what `payments` recorded, never below nothing — so the invoice states
- * paid what it charges, and the correction after it states the refund.
+ * and of what `payments` recorded — so the invoice states paid what it
+ * charges, and the correction after it states the refund. Out of what
+ * `payments` recorded, per refund and whatever its settlement state: every
+ * such gateway refund of a complaint is taken back, capped at what `payments`
+ * recorded beyond the order's other gateway refunds — so a webhook that has
+ * reflected another refund and not yet the complaint's shows no overpayment,
+ * and a refund settled `pending_manual` and paid out later is never netted.
  */
 export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPosition {
   const deferred = (refund: OrderReturnRefund): boolean =>
     input.excludeAwaitingCorrection === true && refund.awaitingCorrection === true;
   const counted = input.returnRefunds.filter((refund) => !deferred(refund));
-  // A gateway's money refund of such a complaint, which `payments` counts.
-  const deferredThroughPayments = moneySum(
-    input.returnRefunds
-      .filter(
-        (refund) =>
-          deferred(refund) &&
-          refund.settlementState === 'issued' &&
-          refund.resolutionType !== 'credit' &&
-          input.paymentKind === 'gateway',
-      )
+  // A money refund of a gateway order: the one kind `payments` can reflect.
+  const throughGateway = (refund: OrderReturnRefund): boolean =>
+    refund.resolutionType !== 'credit' && input.paymentKind === 'gateway';
+  // The complaint refunds of such an order, whatever their state: one still
+  // waiting for a person may be paid out through the gateway later, and is
+  // never the invoice's to net out either way (review of #2756).
+  const deferredThroughGateway = moneySum(
+    input.returnRefunds.filter((refund) => deferred(refund) && throughGateway(refund)).map((refund) => refund.amount),
+  );
+  // The order's other gateway refunds that `payments` may already reflect.
+  const otherThroughGateway = moneySum(
+    counted
+      .filter((refund) => throughGateway(refund) && refund.settlementState !== 'failed')
       .map((refund) => refund.amount),
   );
   const outsidePayments = moneySum(
@@ -94,8 +102,13 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
   let refunded: string;
   if (input.payments) {
     received = moneySum([input.payments.captured]);
-    const throughPayments = moneyDifference(input.payments.refunded, deferredThroughPayments);
-    refunded = moneySum([compareDecimals(throughPayments, 0) > 0 ? throughPayments : '0.00', outsidePayments]);
+    // Of what `payments` recorded, the complaint refunds can be at most what
+    // the order's other gateway refunds do not account for: the webhook may
+    // have reflected another refund and not yet theirs, or theirs only later.
+    const attributable = atLeastZero(moneyDifference(input.payments.refunded, otherThroughGateway));
+    const deferredRecorded =
+      compareDecimals(deferredThroughGateway, attributable) < 0 ? deferredThroughGateway : attributable;
+    refunded = moneySum([moneyDifference(input.payments.refunded, deferredRecorded), outsidePayments]);
   } else if (input.paymentStatus === 'paid') {
     received = moneySum([input.orderTotal]);
     refunded = outsidePayments;
@@ -127,4 +140,8 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
       compareDecimals(refunded, received) >= 0 &&
       compareDecimals(refunded, input.orderTotal) >= 0,
   };
+}
+
+function atLeastZero(amount: string): string {
+  return compareDecimals(amount, 0) > 0 ? amount : '0.00';
 }

@@ -343,7 +343,9 @@ export type ReturnCaseAuthorizer = z.infer<typeof returnCaseAuthorizerSchema>;
  * full value and a correction follows it straight away. Until then the refund
  * is `awaiting_invoice`; once that invoice is issued it is `issued`, or
  * `failed` when the correction could not be made — the invoice stands, and an
- * operator issues the correction from the case.
+ * operator issues the correction from the case. A complaint's `not_due` was
+ * written by 0.115.0 for the same complaint and is read as `awaiting_invoice`;
+ * a return's `not_due` is final.
  *
  * `issued` is exactly the case where the settlement holds an invoice id.
  */
@@ -925,6 +927,14 @@ export const settlementPrefillSchema = z.object({
       surcharge: settlementChargeSchema.optional(),
     })
     .optional(),
+  /**
+   * Issue #2754 — `true` on an open complaint whose order has no VAT invoice
+   * yet: settled with money, it is a price reduction granted after delivery,
+   * so its corrective invoice is mandatory and issued straight after that
+   * invoice, and `createCorrectiveInvoice: false` is ignored. `false` on any
+   * other open case with an order; absent on a settled or an off-platform one.
+   */
+  correctiveInvoiceRequired: z.boolean().optional(),
 });
 export type SettlementPrefill = z.infer<typeof settlementPrefillSchema>;
 
@@ -1202,7 +1212,8 @@ export interface OrderReturnRefund {
   settlementState: 'issued' | 'pending_manual' | 'failed';
   /**
    * Issue #2754 — the refund of a complaint settled before the order's first
-   * VAT invoice, whose correction waits for that invoice. The correction
+   * VAT invoice, whose correction waits for that invoice (`awaiting_invoice`,
+   * or the `not_due` 0.115.0 recorded for it). The correction
    * issued after it accounts for this refund, so the invoice does not count it
    * as refunded. Absent: `false`.
    */
@@ -1312,12 +1323,16 @@ export interface ReturnCaseCommandPort {
   /**
    * Issue #2754 — issue the corrections the order's settled complaints still
    * wait for: a complaint settled with money before the order's first VAT
-   * invoice, and one whose correction failed after it. Each goes through
+   * invoice (`awaiting_invoice`, or `not_due` as 0.115.0 recorded it), and one
+   * whose correction failed after it. Each goes through
    * `correctiveInvoicePort.createCorrection`, with the input the settlement
    * builds, and its outcome is recorded on the refund by the Command
    * `return_case.corrective_invoice.record` — `issued`, or `failed` with the
    * refusal's code. A correction is keyed by its case, so a retry never issues
    * a second one. Takes no lock: the caller holds the order's returns lock.
+   * Resolves whatever one case's correction does: any failure of a case — the
+   * refusal, its lines unreadable, its outcome not recorded — is that case's
+   * entry in `failed`; only a `ModuleDisabledError` is thrown.
    */
   issuePendingCorrectiveInvoices(orderId: string, options?: AggregateCommandOptions): Promise<PendingCorrectiveInvoices>;
 }

@@ -520,19 +520,25 @@ still names.
   reduction: quantity 0, no share of the order discount, and no effect on the
   quantity a later return of the line is credited from. A complaint resolved by
   replacement or repair issues no correction. The correction's line names the
-  case and the day the complaint was settled. A complaint settled with a refund
+  case and the calendar day the complaint was settled in the shop's
+  `returns.time_zone`. A complaint settled with a refund
   or a credit before the order was invoiced, whether or not the money has been
   paid out yet, gets the same correction, issued straight after the order's
   first VAT invoice, which charges the goods at full value; until then the case
-  shows its corrective invoice as waiting for the invoice. A proforma issued
+  shows its corrective invoice as waiting for the invoice. For such a complaint
+  the correction is mandatory: the settlement shows *Create corrective invoice*
+  ticked and disabled, with a hint saying why. A proforma issued
   before that shows the complaint as a price reduction of the line at its VAT
   rate (quantity 0, no discount), netted against what a return of the same line
   withheld (see *Invoices*). A correction that cannot be issued after the
-  invoice leaves the invoice issued and shows as failed on the case, where an
-  operator with `returns:write` issues it again with *Issue corrective invoice*
-  once the cause is fixed; a correction is never issued twice for one case.
-  A complaint settled before 0.116.0 whose case says no corrective invoice was
-  due is not revisited.
+  invoice leaves the invoice issued and shows as failed on the case. An
+  operator with `returns:write` issues a waiting or failed correction with
+  *Issue corrective invoice*; while the order has no VAT invoice the case says
+  so and goes on waiting, and a correction is never issued twice for one case.
+  A complaint settled with money before the order's first VAT invoice under
+  0.115.0, whose case says no corrective invoice was due, is treated the same
+  way as a waiting one: corrected after the order's first VAT invoice, or from
+  the case when the order already has it. A return with that answer is final.
 - **The default refund is recomputed at settlement** — the figure a case shows
   when it is opened is provisional. The settlement recomputes it, one
   settlement of an order at a time, from the cases settled by then. Only a
@@ -845,7 +851,7 @@ case's entries name and count, and hold no amount and no free text:
 the correction's outcome, with the lines and charges it concerns by id or kind;
 `return.status_changed` records the status and whether a reason was given;
 `return_case.corrective_invoice.record` records the outcome a complaint's
-waiting or failed correction moved to, with the refund and the correction by id
+waiting, failed or 0.115.0 `not_due` correction moved to, with the refund and the correction by id
 and whether the order's invoice or an operator issued it. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
