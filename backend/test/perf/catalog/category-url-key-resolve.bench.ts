@@ -1,4 +1,4 @@
-// perf-weight: slow — seeds 20 000 categories and 125 000 key rows; written for the fork's ci-pg run.
+// perf-weight: heavy — seeds 20 000 categories and 125 000 key rows and times 1 200 resolves.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
