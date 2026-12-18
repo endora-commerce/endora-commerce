@@ -37,6 +37,8 @@ interface FakeOptions {
   readonly caseSensitive?: readonly string[];
   /** Enabled rules of the same scope, language, match type and query whose folded source is the asked one. */
   readonly variants?: Array<{ id: string; sourcePath: string; salesChannelId: string | null; sourcePathFolded: string }>;
+  /** Every `url_redirects.case_sensitive` read: the channel and the entity manager it named, if any. */
+  readonly caseReads?: Array<{ channelId: string | null; em: unknown }>;
 }
 
 function productSource(classes: Record<string, AddressClass>): UrlAddressSource {
@@ -75,7 +77,8 @@ function validator(options: FakeOptions = {}): RuleValidator {
   const deps: RuleValidatorDeps = {
     channels: async () => CHANNELS,
     settings: {
-      getMany: async (codes, channelId) => {
+      getMany: async (codes, channelId, read?: { em?: unknown }) => {
+        if (codes.includes('url_redirects.case_sensitive')) options.caseReads?.push({ channelId, em: read?.em });
         const values: Record<string, unknown> = {
           'cms.reserved_slug_segments': options.reserved ?? ['cart', 'checkout', 'p', 'c', 'blog', 'account'],
           'blog.url_prefix': options.blogPrefix ?? 'blog',
@@ -402,5 +405,34 @@ describe('RuleValidator — case variants per channel (owner ruling OD-2, ruling
       rule({ salesChannelId: null, source: '/Foo' }),
     );
     expect(sensitive.refusals).toEqual([]);
+  });
+});
+
+describe('RuleValidator — case sensitivity under the rules\' lock (review of #2726, finding 3)', () => {
+  const variantOnA = [{ id: 'lower', sourcePath: '/foo', salesChannelId: CHANNEL_A, sourcePathFolded: '/foo' }];
+  const key = {
+    salesChannelId: CHANNEL_A,
+    languageCode: null,
+    matchType: 'exact' as const,
+    sourcePath: '/Foo',
+    sourcePathFolded: '/foo',
+    sourceQueryKey: '',
+  };
+
+  it('reads `case_sensitive` on the write transaction it is handed, past the cache', async () => {
+    const caseReads: Array<{ channelId: string | null; em: unknown }> = [];
+    const tx = { marker: 'rule write transaction' };
+    const issue = await validator({ variants: variantOnA, caseReads }).caseVariantIssue(key, null, undefined, [], tx as never);
+    expect(issue?.code).toBe('URL_REDIRECT_SOURCE_CASE_VARIANT');
+    expect(caseReads).toEqual([{ channelId: CHANNEL_A, em: tx }]);
+  });
+
+  it('reads through the cache when it is handed none', async () => {
+    const caseReads: Array<{ channelId: string | null; em: unknown }> = [];
+    await validator({ variants: variantOnA, caseReads }).caseVariantIssue(key, null);
+    expect(caseReads).toEqual([{ channelId: CHANNEL_A, em: undefined }]);
+    caseReads.length = 0;
+    await validator({ caseReads }).caseSensitivity([CHANNEL_A, CHANNEL_B], { marker: 'tx' } as never);
+    expect(caseReads.map((read) => read.em)).toEqual([{ marker: 'tx' }, { marker: 'tx' }]);
   });
 });

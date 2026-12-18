@@ -33,10 +33,10 @@ import {
 } from '../commands/rule.commands.js';
 import { UrlRedirectNotFoundPath } from '../entities/url-redirect-not-found-path.entity.js';
 import type { UrlAddressSourceRegistry } from './address-source-registry.js';
-import { lockNaturalKeys } from './natural-key.js';
+import { lockNaturalKeys, lockRules } from './natural-key.js';
 import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
 import { checkRuleGraph, type GraphChannel, type GraphReport, type GraphRule, type GraphRuleStore } from './graph-check.js';
-import { refusalError, throwFirstRefusal } from './issues.js';
+import { loopRefusal, refusalError, throwFirstRefusal } from './issues.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel } from './rule-validator.js';
 
 export interface RuleServiceDeps {
@@ -71,6 +71,7 @@ function graphRule(row: UrlRedirectRule): GraphRule {
     matchType: row.matchType,
     sourcePath: row.sourcePath,
     sourcePathFolded: row.sourcePathFolded,
+    sourceDisplay: row.sourceDisplay,
     sourceQuery: row.sourceQuery ?? null,
     queryHandling: row.queryHandling,
     keepRemainder: row.keepRemainder,
@@ -95,6 +96,7 @@ function draftOf(rule: NormalizedRule, id: string, createdAt: Date, version?: nu
     matchType: rule.matchType,
     sourcePath: rule.sourcePath,
     sourcePathFolded: rule.sourcePathFolded,
+    sourceDisplay: rule.sourceDisplay,
     sourceQuery: rule.sourceQuery,
     queryHandling: rule.queryHandling,
     keepRemainder: rule.keepRemainder,
@@ -116,20 +118,43 @@ function languagesOf(channel: { languages: readonly string[]; defaultLanguage: s
   return { urlLanguages: channelUrlLanguages(facts), aliases: channelUrlLanguageAliases(facts) };
 }
 
-/** The transaction-scoped lock every rule write takes before its re-check (review nit). */
-const RULES_LOCK_KEY = 'url_redirects:rules';
-
 /** Loops, and chains unless they are flattened; a former-key chain, or one with no flattened target, never is. */
 function graphRefusals(report: GraphReport, flatten: boolean, ownId: string | null): UrlRedirectIssue[] {
   const name = (id: string) => (id === ownId ? null : id);
   const out: UrlRedirectIssue[] = [];
-  for (const loop of report.loops) out.push({ code: 'URL_REDIRECT_LOOP', details: { ruleIds: loop.map(name) } });
+  const cycleKey = (loop: readonly string[]) => [...loop].sort().join(',');
+  const preexisting = new Set(report.preexisting.map(cycleKey));
+  for (const loop of report.loops) {
+    // Every rule of the cycle by id and by source as written, with its language, so the operator
+    // knows what to change or delete with it (review N1; review of #2726, nit). A loop already in
+    // force is refused all the same, and says so (review of #2726 delta, D3).
+    const sources = loop.map((id) => report.sources[id] ?? { source: id, languageCode: null });
+    out.push(loopRefusal(loop.map(name), sources, preexisting.has(cycleKey(loop))));
+  }
   for (const chain of report.chains) {
     if (chain.formerKey) out.push({ code: 'URL_REDIRECT_CHAIN', details: { formerKey: true, chain: [name(chain.ruleId)] } });
+    // A keep-the-rest prefix into a non-prefix rule: no flattening removes it (review N2).
+    else if (chain.unflattenable !== undefined) {
+      out.push({
+        code: 'URL_REDIRECT_CHAIN',
+        details: {
+          // `code` picks the envelope's `errors.URL_REDIRECT_CHAIN.keep_remainder` sentence.
+          code: chain.unflattenable,
+          chain: [chain.ruleId, ...chain.via].map(name),
+          unflattenable: chain.unflattenable,
+        },
+      });
+    }
     // A chain whose language branches disagree has no one target to flatten to (ruling Q1).
     else if (!flatten || chain.flattened === null) out.push({ code: 'URL_REDIRECT_CHAIN', details: { chain: [chain.ruleId, ...chain.via].map(name) } });
   }
   return out;
+}
+
+/** What a removal takes away from the graph: the stored rules leaving it, and the ids of those deleted. */
+interface GraphRemoval {
+  readonly previous: readonly GraphRule[];
+  readonly removed?: readonly string[];
 }
 
 const LIKE_ESCAPE = /[\\%_]/g;
@@ -224,7 +249,8 @@ export class RuleService {
     const warnings = [...validation.warnings];
     if (validation.normalized !== null && refusals.length === 0) {
       const ownId = body.id ?? randomUUID();
-      const report = await this.graph([draftOf(validation.normalized, ownId, stored?.createdAt ?? new Date())], this.deps.emFactory());
+      const removal: GraphRemoval | undefined = stored === null ? undefined : { previous: [graphRule(stored)] };
+      const report = await this.graph([draftOf(validation.normalized, ownId, stored?.createdAt ?? new Date())], this.deps.emFactory(), removal);
       refusals.push(...graphRefusals(report, body.flattenChains === true, ownId));
       warnings.push(...this.graphWarnings(report, ownId));
     }
@@ -270,8 +296,33 @@ export class RuleService {
     return rule as UrlRedirectRuleResponse;
   }
 
+  /**
+   * A delete that exposes a loop is refused like a disable (research R-12 amendment N1): checked
+   * before the Command, and again under the rules' lock inside it.
+   */
   async delete(id: string): Promise<void> {
-    await this.deps.commandBus.run(makeDeleteRuleCommand({ id }));
+    await this.assertRemovalSafe(this.deps.emFactory(), [id], 'delete');
+    const guard: RuleWriteGuard = async (tx) => {
+      await lockRules(tx);
+      await this.assertRemovalSafe(tx, [id], 'delete', true);
+    };
+    await this.deps.commandBus.run(makeDeleteRuleCommand({ id, guard }));
+  }
+
+  /**
+   * The exposure walk for rules leaving the graph: a disable or a delete of `ids` refuses with the
+   * loop it would put in force. Rules removed together leave together, so deleting a cycle's own
+   * rules alongside clears it. A removal writes no natural key, so it takes the rules' lock only.
+   */
+  private async assertRemovalSafe(em: EntityManager, ids: readonly string[], action: 'disable' | 'delete', locked = false): Promise<void> {
+    const rows = await em.find(UrlRedirectRule, { id: { $in: [...ids] }, enabled: true });
+    if (rows.length === 0) return;
+    const previous = rows.map(graphRule);
+    const report =
+      action === 'delete'
+        ? await this.graph([], em, { previous, removed: previous.map((rule) => rule.id) }, locked)
+        : await this.graph(previous.map((rule) => ({ ...rule, enabled: false })), em, { previous }, locked);
+    throwFirstRefusal(graphRefusals(report, false, null));
   }
 
   /**
@@ -302,19 +353,22 @@ export class RuleService {
         const variant = await this.deps.validator.caseVariantIssue(key, key.id, undefined, keys, locked ? em : undefined);
         if (variant !== null) throw refusalError(variant);
       }
-      const report = await this.graph(rows.map((row) => ({ ...graphRule(row), enabled: true })), em);
+      const report = await this.graph(rows.map((row) => ({ ...graphRule(row), enabled: true })), em, undefined, locked);
       throwFirstRefusal(graphRefusals(report, false, null));
     };
-    if (body.action === 'enable') await check(this.deps.emFactory());
-    const guard: RuleWriteGuard | undefined =
-      body.action === 'enable'
+    const action = body.action;
+    if (action === 'enable') await check(this.deps.emFactory());
+    else await this.assertRemovalSafe(this.deps.emFactory(), body.ids, action);
+    const guard: RuleWriteGuard =
+      action === 'enable'
         ? async (em) => {
             await check(em, true);
           }
-        : undefined;
-    const result = await this.deps.commandBus.run(
-      makeBulkUpdateRulesCommand({ ids: body.ids, action: body.action, ...(guard === undefined ? {} : { guard }) }),
-    );
+        : async (em) => {
+            await lockRules(em);
+            await this.assertRemovalSafe(em, body.ids, action, true);
+          };
+    const result = await this.deps.commandBus.run(makeBulkUpdateRulesCommand({ ids: body.ids, action, guard }));
     return { affected: result.affected };
   }
 
@@ -353,7 +407,7 @@ export class RuleService {
     );
     // Parsed as the graph check parses a hop (ruling Q1); where the storefront would choose by cookie
     // or Accept-Language, its own fallback is the answer.
-    const language = hopLanguages(path, languagesOf(channel))[0] ?? null;
+    const language = hopLanguages(path, languagesOf(channel), search)[0] ?? null;
     const decision = matchRedirect(map, { rawPath: path, search, language });
     const matched = decision === null ? null : (rows.find((row) => row.id === decision.ruleId) ?? null);
     const live = await this.isLive(channel, language, caseSensitive);
@@ -389,7 +443,9 @@ export class RuleService {
     const em = this.deps.emFactory();
     const stored = id === null ? null : await em.findOne(UrlRedirectRule, { id });
     const createdAt = stored?.createdAt ?? new Date();
-    const report = await this.graph([draftOf(rule, ownId, createdAt, stored?.version)], em);
+    // An update also walks what its previous state answered: moving or disabling a rule may expose a loop (review N1).
+    const removal: GraphRemoval | undefined = stored === null ? undefined : { previous: [graphRule(stored)] };
+    const report = await this.graph([draftOf(rule, ownId, createdAt, stored?.version)], em, removal);
     const flatten = body.flattenChains === true;
     throwFirstRefusal(graphRefusals(report, flatten, ownId));
     const rewrites: RuleRewrite[] = [];
@@ -438,20 +494,25 @@ export class RuleService {
           keepRemainder: target.kind === 'path' && target.keepRemainder === true,
         });
       }
-      throwFirstRefusal(graphRefusals(await this.graph(drafts, tx), false, ownId));
+      // The previous state as committed now, under the lock: what this update takes away.
+      const current = stored === null ? null : await tx.findOne(UrlRedirectRule, { id: stored.id });
+      const removalNow: GraphRemoval | undefined = current === null ? undefined : { previous: [graphRule(current)] };
+      throwFirstRefusal(graphRefusals(await this.graph(drafts, tx, removalNow, true), false, ownId));
     };
     return { rule, rewrites, guard };
   }
 
   /**
    * The graph check of research R-12 for `drafts`, reading the stored rules through `em` per
-   * channel walked. Every channel is in it, active or not: a loop on an inactive channel would go
+   * channel walked. `locked`: `em` is a write transaction holding `url_redirects:rules`, so each
+   * channel's case sensitivity is read on it too, past the settings cache. Every channel is in it, active or not: a loop on an inactive channel would go
    * live the moment the channel is switched on (review nit).
    */
-  private async graph(drafts: readonly GraphRule[], em: EntityManager): Promise<GraphReport> {
+  private async graph(drafts: readonly GraphRule[], em: EntityManager, removal?: GraphRemoval, locked = false): Promise<GraphReport> {
     const channels = await this.deps.channels();
     const { hosts, channelByHost } = await this.deps.validator.allowedHosts(channels);
-    const sensitivity = await this.deps.validator.caseSensitivity(channels.map((c) => c.id));
+    // Under the rules' lock, on the write transaction past the settings cache (review of #2726, finding 3).
+    const sensitivity = await this.deps.validator.caseSensitivity(channels.map((c) => c.id), locked ? em : undefined);
     const graphChannels: GraphChannel[] = channels.map((c) => ({
       id: c.id,
       defaultLanguage: c.defaultLanguage,
@@ -467,6 +528,7 @@ export class RuleService {
     const sources = this.deps.registry.list();
     return checkRuleGraph({
       changed: drafts,
+      ...(removal === undefined ? {} : { previous: removal.previous, ...(removal.removed === undefined ? {} : { removed: removal.removed }) }),
       store,
       channels: graphChannels,
       allowedHosts: hosts,
@@ -482,7 +544,14 @@ export class RuleService {
   }
 
   private graphWarnings(report: GraphReport, ownId: string): UrlRedirectIssue[] {
-    return report.warnings.map((w): UrlRedirectIssue => ({ code: w.code, details: { ruleId: w.ruleId === ownId ? null : w.ruleId } }));
+    const name = (id: string) => (id === ownId ? null : id);
+    return report.warnings.map(
+      (w): UrlRedirectIssue => ({
+        code: w.code,
+        // A keep-the-rest chain a removal leaves names its two rules, as the refusal of a save does (review of #2726).
+        details: w.via === undefined ? { ruleId: name(w.ruleId) } : { ruleId: name(w.ruleId), chain: [w.ruleId, ...w.via].map(name) },
+      }),
+    );
   }
 
   /** A rule made from the not-found log names an entry that exists, on a channel the rule covers (review nit). */
@@ -617,9 +686,4 @@ function foldedKeyOf(rule: {
     sourcePathFolded: rule.sourcePathFolded,
     sourceQueryKey: rule.sourceQueryKey,
   };
-}
-
-/** Serialises rule writes for their re-check: a transaction-scoped advisory lock. */
-async function lockRules(em: EntityManager): Promise<void> {
-  await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [RULES_LOCK_KEY]);
 }

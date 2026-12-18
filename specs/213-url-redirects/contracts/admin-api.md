@@ -215,7 +215,7 @@ The two routes are separate so each `requireAdmin` is a literal the permission i
 | `URL_REDIRECT_TARGET_INVALID` | 422 | malformed path/URL, `$n` beyond the pattern's captures, missing target for non-410 |
 | `URL_REDIRECT_TARGET_OFFSITE` | 422 | protocol-relative, backslash, non-https, host not allowed (`details.host`) |
 | `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND` | 422 | entity type not registered or entity missing |
-| `URL_REDIRECT_LOOP` | 409 | `details.ruleIds` in cycle order; also on an update, a disable or a delete (single or bulk) that would expose a loop by taking a match away (research R-12, amendment N1) |
+| `URL_REDIRECT_LOOP` | 409 | `details.ruleIds` in cycle order, `details.sources` (`{ source, languageCode }[]`, each rule's source as written, in cycle order) and `details.sourceList` (the same joined, for the sentence); also on an update, a disable or a delete (single or bulk) that would expose a loop by taking a match away — including the loop a narrower rule closes once the rule answering for its address is gone (research R-12, amendment N1). A loop that was already in force, formed only by rules the write does not change, is refused all the same and carries `details.preexisting: true` and `details.code: 'preexisting'`, which picks the sentence `errors.URL_REDIRECT_LOOP.preexisting` (it says the loop already exists and names its rules) |
 | `URL_REDIRECT_CHAIN` | 409 | `details.chain`; resend with `flattenChains: true` — except when `details.unflattenable` is set (`'keep_remainder'`: a keep-the-rest prefix followed by a non-prefix rule, research R-12 amendment N2) or the language branches disagree, which no flattening lifts |
 | `URL_REDIRECT_SHADOWS_LIVE_PAGE` | 409 | `always` over a live address, unconfirmed; resend with `confirmShadowing: true` |
 | `URL_REDIRECT_LIMIT_REACHED` | 422 | `details.limit` (`rules` 100 000 \| `patterns` 1 000) |
@@ -229,7 +229,10 @@ The two routes are separate so each `requireAdmin` is a literal the permission i
 
 Warnings (in `validate` and dry runs, never refusals): `OVERRIDES_ENTITY_REDIRECT`,
 `SHADOWED_BY_LIVE_PAGE` (if_not_found, inactive while the page lives), `TARGET_UNAVAILABLE`,
-`PATTERN_TARGET_MAY_CHAIN`, `LAZY_RULE_OVER_LIVE_PAGE` (the target is not public, so the rule is
+`PATTERN_TARGET_MAY_CHAIN`, `KEEP_REMAINDER_CHAIN_LEFT` (moving, switching off or deleting a rule
+leaves a keep-the-rest prefix whose bare source reaches a non-prefix rule — the chain research R-12
+amendment N2 refuses on a save, only reported for a removal; `details.ruleId`, `details.chain`),
+`LAZY_RULE_OVER_LIVE_PAGE` (the target is not public, so the rule is
 consulted only on a would-be 404 and cannot hide the live page, research R-20 §6), `TARGET_MOVED`
 (a path target equal to an automatic rule's source: served in one hop, better pointed at the entity,
 research R-12 step 6).
