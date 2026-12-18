@@ -165,6 +165,8 @@ When the storefront asks about a signed-in buyer's address, it forwards the visi
 `TRUSTED_PROXY_ADDRESSES` or `TRUSTED_PROXY_HOPS`, so the limit of 60 questions a minute is counted
 per visitor as well as per session.
 
+A redirect's `Location` is an absolute address on the origin of the request the storefront received. Start the storefront with `HOSTNAME=0.0.0.0`, as the reference image does: with a loopback `HOSTNAME` such as `127.0.0.1`, Next.js gives the storefront `localhost` as that origin, and redirects then send visitors to `http://localhost:<port>/…`. The language redirects did so before this module as well.
+
 ## Product and blog redirects are separate
 
 The redirects a product or blog post keeps from its own old addresses belong to `catalog` and

@@ -173,6 +173,8 @@ Pytając o adres zalogowanego kupującego, sklep przekazuje adres odwiedzająceg
 `TRUSTED_PROXY_ADDRESSES` albo `TRUSTED_PROXY_HOPS` backendu, aby limit 60 zapytań na minutę był
 liczony na odwiedzającego, a nie tylko na sesję.
 
+`Location` przekierowania to adres bezwzględny w źródle (origin) żądania, które otrzymał sklep. Uruchamiaj sklep z `HOSTNAME=0.0.0.0`, tak jak robi to obraz referencyjny: przy `HOSTNAME` wskazującym pętlę zwrotną, np. `127.0.0.1`, Next.js podaje sklepowi `localhost` jako to źródło i przekierowania kierują wtedy odwiedzających pod `http://localhost:<port>/…`. Przekierowania językowe zachowywały się tak również przed tym modułem.
+
 ## Przekierowania produktów i bloga są osobne {#product-and-blog-redirects-are-separate}
 
 Przekierowania, które produkt lub wpis na blogu zachowuje ze swoich dawnych adresów, należą do
