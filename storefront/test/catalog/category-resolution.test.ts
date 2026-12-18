@@ -117,6 +117,36 @@ describe('categoryForKey', () => {
   );
 
   it.each([
+    [true, RedirectSignal],
+    [false, TemporaryRedirectSignal],
+  ] as const)('carries the request\'s filters, sort and cursor onto the redirect (permanent: %s)', async (permanent, Signal) => {
+    catalogApi.resolveCategoryKey.mockResolvedValue({ kind: 'redirect', key: 'wiertarki', languageCode: 'pl-PL', path: '/pl/c/wiertarki', permanent });
+    const search = { sort: 'price_asc', cursor: 'abc', 'filter[color]': ['red', 'blue'], empty: undefined };
+    await expect(categoryForKey('Wiertarki', ctx, search)).rejects.toEqual(
+      new Signal('/pl/c/wiertarki?sort=price_asc&cursor=abc&filter%5Bcolor%5D=red&filter%5Bcolor%5D=blue'),
+    );
+  });
+
+  it('merges the request\'s query after one the backend\'s path already carries', async () => {
+    catalogApi.resolveCategoryKey.mockResolvedValue({ kind: 'redirect', key: 'k', languageCode: 'pl-PL', path: '/pl/c/k?a=1', permanent: true });
+    await expect(categoryForKey('K', ctx, { sort: 'name' })).rejects.toEqual(new RedirectSignal('/pl/c/k?a=1&sort=name'));
+  });
+
+  it('without a query the redirect is the backend\'s path alone', async () => {
+    catalogApi.resolveCategoryKey.mockResolvedValue({ kind: 'redirect', key: 'k', languageCode: 'pl-PL', path: '/pl/c/k', permanent: true });
+    await expect(categoryForKey('K', ctx, {})).rejects.toEqual(new RedirectSignal('/pl/c/k'));
+  });
+
+  it('checks the shape of the combined path: a query never lets it leave the category pages', async () => {
+    catalogApi.resolveCategoryKey.mockResolvedValue({ kind: 'redirect', key: 'k', languageCode: 'pl-PL', path: '/pl/c/k', permanent: true });
+    await expect(categoryForKey('K', ctx, { next: '//elsewhere.example\\x#y' })).rejects.toEqual(
+      new RedirectSignal('/pl/c/k?next=%2F%2Felsewhere.example%5Cx%23y'),
+    );
+    catalogApi.resolveCategoryKey.mockResolvedValue({ kind: 'redirect', key: 'k', languageCode: 'pl-PL', path: '//elsewhere.example/c/k', permanent: true });
+    await expect(categoryForKey('K', ctx, { sort: 'name' })).rejects.toBeInstanceOf(NotFoundSignal);
+  });
+
+  it.each([
     '//elsewhere.example/c/x',
     'https://elsewhere.example/c/x',
     '/\\elsewhere.example',

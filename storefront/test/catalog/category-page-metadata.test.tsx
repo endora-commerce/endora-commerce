@@ -135,6 +135,16 @@ describe('the category page', () => {
     expect(html).not.toContain('Other');
   });
 
+  it('a key that redirects carries the request\'s filters, sort and cursor onto the redirect', async () => {
+    catalog.resolveCategoryKey.mockResolvedValue({ kind: 'redirect', key: 'wiertarki', languageCode: 'pl-PL', path: '/pl/c/wiertarki', permanent: true });
+    await expect(
+      page.default({
+        params: Promise.resolve({ slug: 'Wiertarki' }),
+        searchParams: Promise.resolve({ sort: 'price_asc', cursor: 'abc' }),
+      } as never),
+    ).rejects.toThrow('308 /pl/c/wiertarki?sort=price_asc&cursor=abc');
+  });
+
   it('a category the tree does not hold is not-found', async () => {
     catalog.getCategoryTree.mockResolvedValue([]);
     await expect(
