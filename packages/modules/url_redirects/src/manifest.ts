@@ -122,7 +122,8 @@ export const manifest = defineModuleManifest({
     { code: 'URL_REDIRECT_TARGET_OFFSITE' },
     { code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND' },
     { code: 'URL_REDIRECT_LOOP' },
-    { code: 'URL_REDIRECT_CHAIN' },
+    // `keep_remainder`: a keep-the-rest prefix into a non-prefix rule (research R-12 amendment N2).
+    { code: 'URL_REDIRECT_CHAIN', tokens: ['keep_remainder'] },
     { code: 'URL_REDIRECT_SHADOWS_LIVE_PAGE' },
     { code: 'URL_REDIRECT_LIMIT_REACHED' },
     { code: 'URL_REDIRECT_LANGUAGE_NOT_SERVED' },

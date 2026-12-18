@@ -308,6 +308,110 @@ describe('url_redirects rules API (213 T019)', () => {
     expect(listed.data[0]).not.toHaveProperty('targetLabel');
   });
 
+  it('warns at validate time when switching a rule off leaves a keep-the-rest prefix into an exact rule (review of #2726, nit on N2)', async () => {
+    const p = `${tag}-n2left`;
+    const created: Record<'y' | 'c' | 'k', string> = { y: '', c: '', k: '' };
+    // Y exact /mid → /new and C exact /old → /new first; K keep-the-rest /old → /mid is then no chain, C answering /old.
+    for (const [key, source, target, extra] of [
+      ['y', `/kmid-${p}`, `/knew-${p}`, {}],
+      ['c', `/kold-${p}`, `/knew-${p}`, {}],
+      ['k', `/kold-${p}`, `/kmid-${p}`, { matchType: 'prefix' }],
+    ] as const) {
+      const keepRest = key === 'k';
+      const res = await create(body(source, { kind: 'path', path: target, ...(keepRest ? { keepRemainder: true } : {}) }, extra));
+      expect(res.statusCode, res.body).toBe(201);
+      created[key] = (res.json() as { data: { id: string } }).data.id;
+    }
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `${BASE}/rules/validate`,
+      cookies: ADMIN,
+      payload: { ...body(`/kold-${p}`, { kind: 'path', path: `/knew-${p}` }, { enabled: false }), id: created.c },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const data = (res.json() as { data: { refusals: unknown[]; warnings: Array<{ code: string; details?: Record<string, unknown> }> } }).data;
+    expect(data.refusals).toEqual([]);
+    expect(data.warnings).toContainEqual({ code: 'KEEP_REMAINDER_CHAIN_LEFT', details: { ruleId: created.k, chain: [created.k, created.y] } });
+  });
+
+  describe('a write that exposes a loop (review N1, research R-12 amendment N1)', () => {
+    /**
+     * X exact /a → /b, Y prefix /b → /a, C exact /b → /c, all in force — seeded straight into the
+     * store: created off (no graph edge), then switched on underneath the API.
+     */
+    const seed = async (label: string) => {
+      const p = `${tag}-${label}`;
+      const ids: Record<'x' | 'y' | 'c', string> = { x: '', y: '', c: '' };
+      for (const [key, source, target, matchType] of [
+        // Written with a trailing slash: stored as `/xa-…`, displayed as written.
+        ['x', `/xa-${p}/`, `/xb-${p}`, 'exact'],
+        ['y', `/xb-${p}`, `/xa-${p}`, 'prefix'],
+        ['c', `/xb-${p}`, `/xc-${p}`, 'exact'],
+      ] as const) {
+        const res = await create(body(source, { kind: 'path', path: target }, { matchType, enabled: false }));
+        expect(res.statusCode, res.body).toBe(201);
+        ids[key] = (res.json() as { data: { id: string } }).data.id;
+      }
+      await h.em().getConnection().execute('update url_redirect_rules set enabled = true where id in (?, ?, ?)', [ids.x, ids.y, ids.c]);
+      return { ...ids, p };
+    };
+
+    it('refuses each of the five routes with 409 URL_REDIRECT_LOOP naming the cycle, and writes nothing', async () => {
+      const { x, y, c, p } = await seed('five');
+      const auditsBefore = await h.em().count(AuditLogEntry, { action: { $like: 'url_redirect.%' } });
+      const patch = (payload: Record<string, unknown>) =>
+        h.app.inject({ method: 'PATCH', url: `${BASE}/rules/${c}`, cookies: ADMIN, payload: { ...payload, expectedVersion: 1 } });
+      const attempts = [
+        await patch(body(`/xz-${p}`, { kind: 'path', path: `/xc-${p}` })),
+        await patch(body(`/xb-${p}`, { kind: 'path', path: `/xc-${p}` }, { enabled: false })),
+        await h.app.inject({ method: 'POST', url: `${BASE}/rules/bulk`, cookies: ADMIN, payload: { ids: [c], action: 'disable' } }),
+        await h.app.inject({ method: 'POST', url: `${BASE}/rules/bulk`, cookies: ADMIN, payload: { ids: [c], action: 'delete' } }),
+        await h.app.inject({ method: 'DELETE', url: `${BASE}/rules/${c}`, cookies: ADMIN }),
+      ];
+      for (const res of attempts) {
+        expect(res.statusCode, res.body).toBe(409);
+        type Source = { source: string; languageCode: string | null };
+        const error = (res.json() as { error: { code: string; details: { ruleIds: string[]; sources: Source[]; sourceList: string } } }).error;
+        expect(error.code).toBe('URL_REDIRECT_LOOP');
+        expect([...error.details.ruleIds].sort()).toEqual([x, y].sort());
+        // As the operator wrote them, with their language (review of #2726, nit).
+        expect([...error.details.sources].sort((a, b) => a.source.localeCompare(b.source))).toEqual([
+          { source: `/xa-${p}/`, languageCode: null },
+          { source: `/xb-${p}`, languageCode: null },
+        ]);
+        expect(error.details.sourceList).toContain(`/xa-${p}/`);
+      }
+      const stored = await h.app.inject({ method: 'GET', url: `${BASE}/rules/${c}`, cookies: ADMIN });
+      expect((stored.json() as { data: unknown }).data).toMatchObject({ enabled: true, version: 1, sourceDisplay: `/xb-${p}` });
+      expect(await h.em().count(AuditLogEntry, { action: { $like: 'url_redirect.%' } })).toBe(auditsBefore);
+    });
+
+    it.each(['x', 'y'] as const)('lets a bulk delete of C with the cycle’s own rule %s through', async (other) => {
+      const ids = await seed(`with-${other}`);
+      const res = await h.app.inject({ method: 'POST', url: `${BASE}/rules/bulk`, cookies: ADMIN, payload: { ids: [ids.c, ids[other]], action: 'delete' } });
+      expect(res.statusCode, res.body).toBe(200);
+      expect((res.json() as { data: unknown }).data).toEqual({ affected: 2 });
+      expect((await h.app.inject({ method: 'GET', url: `${BASE}/rules/${ids.c}`, cookies: ADMIN })).statusCode).toBe(404);
+    });
+  });
+
+  it('refuses a keep-the-rest prefix followed by an exact rule, also with flattenChains (review N2)', async () => {
+    const exact = await create(body(`/n2-mid-${tag}`, { kind: 'path', path: `/n2-new-${tag}` }));
+    expect(exact.statusCode, exact.body).toBe(201);
+    for (const flattenChains of [false, true]) {
+      const res = await create(
+        body(`/n2-old-${tag}`, { kind: 'path', path: `/n2-mid-${tag}`, keepRemainder: true }, { matchType: 'prefix', flattenChains }),
+      );
+      expect(res.statusCode, res.body).toBe(409);
+      expect((res.json() as { error: unknown }).error).toMatchObject({ code: 'URL_REDIRECT_CHAIN', details: { code: 'keep_remainder', unflattenable: 'keep_remainder' } });
+    }
+    const listed = urlRedirectListResponseSchema.parse(
+      (await h.app.inject({ method: 'GET', url: `${BASE}/rules?q=n2-`, cookies: READER })).json(),
+    );
+    expect(listed.data.filter((r) => r.sourceDisplay.includes(tag)).map((r) => r.sourceDisplay)).toEqual([`/n2-mid-${tag}`]);
+    expect(listed.data.find((r) => r.sourceDisplay === `/n2-mid-${tag}`)?.target).toEqual({ kind: 'path', path: `/n2-new-${tag}` });
+  });
+
   it('checks an address against the channel', async () => {
     await create(body(`/check-${tag}`, { kind: 'path', path: `/checked-${tag}` }));
     const res = await h.app.inject({

@@ -65,7 +65,7 @@ describe('url_redirects rule API — review fixes (#2706)', () => {
     expect((res.json() as { data: { target: { path: string } } }).data.target.path).toBe(`/trimmed-${tag}`);
   });
 
-  it('flattens through a keep-the-rest prefix with the rest kept, and leaves an exact hop alone (item 4)', async () => {
+  it('flattens through a keep-the-rest prefix with the rest kept, and refuses an exact hop as unflattenable (item 4, N2)', async () => {
     const downstream = await create(`/mid-${tag}`, { kind: 'path', path: `/end-${tag}`, keepRemainder: true }, { matchType: 'prefix' });
     expect(downstream.statusCode, downstream.body).toBe(201);
     const upstream = await create(`/old-${tag}`, { kind: 'path', path: `/mid-${tag}`, keepRemainder: true }, { matchType: 'prefix', flattenChains: true });
@@ -74,8 +74,10 @@ describe('url_redirects rule API — review fixes (#2706)', () => {
 
     const exact = await create(`/x-mid-${tag}`, { kind: 'path', path: `/x-end-${tag}` });
     expect(exact.statusCode, exact.body).toBe(201);
+    // The bare `/x-old` would take two hops, and flattening would break every `/x-old/…` (review N2).
     const keep = await create(`/x-old-${tag}`, { kind: 'path', path: `/x-mid-${tag}`, keepRemainder: true }, { matchType: 'prefix' });
-    expect(keep.statusCode, keep.body).toBe(201);
+    expect(keep.statusCode, keep.body).toBe(409);
+    expect((keep.json() as { error: unknown }).error).toMatchObject({ code: 'URL_REDIRECT_CHAIN', details: { unflattenable: 'keep_remainder' } });
   });
 
   it('refuses a rule naming a not-found entry that does not exist (nit)', async () => {

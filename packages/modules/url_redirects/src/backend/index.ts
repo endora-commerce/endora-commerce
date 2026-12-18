@@ -21,6 +21,7 @@ import { registerUrlRedirectAdminRoutes } from './routes.admin.js';
 import { UrlAddressSourceRegistry } from './services/address-source-registry.js';
 import { createUrlRedirectSettingsValidator } from './services/host-list-validator.js';
 import { createCaseSensitivityValidator, type CaseVariantGroup } from './services/case-sensitivity-validator.js';
+import { lockRules } from './services/natural-key.js';
 import { RuleService } from './services/rule.service.js';
 import { RuleValidator, type RuleValidatorChannel } from './services/rule-validator.js';
 
@@ -143,7 +144,10 @@ export function registerModule(ctx: ModuleContext): void {
     validators.register(createUrlRedirectSettingsValidator());
     validators.register(
       createCaseSensitivityValidator({
-        variantGroups: (salesChannelId) => findCaseVariantGroups(ctx.cradle<UrlRedirectsCradle>().emFactory, salesChannelId),
+        // On the settings write's transaction when it hands one over (T136): the lock below is held there.
+        variantGroups: (salesChannelId, em) =>
+          findCaseVariantGroups(em === undefined ? ctx.cradle<UrlRedirectsCradle>().emFactory() : (em as EntityManager), salesChannelId),
+        lockRules: (em) => lockRules(em as EntityManager),
       }),
     );
   });
@@ -164,8 +168,8 @@ export const entities = [
  * The case-variant groups among the enabled rules a channel holds — its own and the all-channels
  * rules, each scope on its own (owner ruling OD-2). At most 50 groups: enough to act on.
  */
-async function findCaseVariantGroups(emFactory: () => EntityManager, salesChannelId: string): Promise<CaseVariantGroup[]> {
-  const rows = (await emFactory().getConnection().execute(
+async function findCaseVariantGroups(em: EntityManager, salesChannelId: string): Promise<CaseVariantGroup[]> {
+  const rows = (await em.execute(
     `select "sales_channel_id", "language_code", "match_type", "source_query_key", "source_path_folded",
             json_agg(json_build_object('id', "id", 'sourcePath', "source_path") order by "source_path") as "rules"
        from "url_redirect_rules"

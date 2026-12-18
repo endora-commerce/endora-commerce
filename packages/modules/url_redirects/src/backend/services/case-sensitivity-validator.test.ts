@@ -59,6 +59,33 @@ describe('url_redirects.case_sensitive write validator (owner ruling OD-2)', () 
     await expect(validator.validate(input({ [A]: true, [B]: false }, [B]))).resolves.toBeUndefined();
   });
 
+  it('opts in to running inside the settings write\'s transaction (review of #2726, finding 2)', () => {
+    expect(createCaseSensitivityValidator({ variantGroups: async () => [] }).transactional).toBe(true);
+  });
+
+  it('takes the rules\' lock on the write\'s own transaction before reading the variants (213 T136, review N6)', async () => {
+    const calls: string[] = [];
+    const tx = { marker: 'settings write transaction' };
+    const locking = createCaseSensitivityValidator({
+      lockRules: async (em) => {
+        calls.push(em === tx ? 'lock:tx' : 'lock:other');
+      },
+      variantGroups: async (channelId, em) => {
+        calls.push(em === tx ? `read:${channelId}:tx` : `read:${channelId}:own`);
+        return [];
+      },
+    });
+    await locking.validate({ ...input({ [A]: false, [B]: false }, []), em: tx });
+    expect(calls).toEqual(['lock:tx', `read:${A}:tx`, `read:${B}:tx`]);
+    // Turning it on takes nothing away: no lock, no read.
+    calls.length = 0;
+    await locking.validate({ ...input({ [A]: true, [B]: true }, []), em: tx });
+    expect(calls).toEqual([]);
+    // Without a transaction there is nothing to hold a lock on: the reads run on their own.
+    await locking.validate(input({ [A]: false }, [A]));
+    expect(calls).toEqual([`read:${A}:own`]);
+  });
+
   it('checks every channel a platform-wide write turns off', async () => {
     await expect(validator.validate(input({ [A]: false, [B]: false }, []))).rejects.toMatchObject({
       code: 'URL_REDIRECT_CASE_VARIANTS_EXIST',

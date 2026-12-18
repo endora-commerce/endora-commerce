@@ -54,3 +54,16 @@ export async function lockNaturalKeys(
   const locks = [...new Set(keys.map(naturalKeyLockKey))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   for (const lock of locks) await em.execute('select pg_advisory_xact_lock(?::bigint)', [lock.toString()]);
 }
+
+/** The key of the transaction-scoped lock every rule write takes before its re-check (review nit). */
+export const RULES_LOCK_KEY = 'url_redirects:rules';
+
+/**
+ * Serialises rule writes for their re-check: a transaction-scoped advisory lock. The
+ * `url_redirects.case_sensitive` validator takes it too, on the settings write's transaction
+ * (T136, review N6), so a rule save and a setting write turning case sensitivity off cannot both
+ * pass on the state before the other.
+ */
+export async function lockRules(em: { execute(sql: string, params: unknown[]): Promise<unknown> }): Promise<void> {
+  await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [RULES_LOCK_KEY]);
+}
