@@ -101,10 +101,11 @@ import { manifest as manifest63 } from '@endora-commerce/mod-seo';
 import { manifest as manifest64, cliCommands as cliCommands64 } from '@endora-commerce/mod-settings';
 import { manifest as manifest65 } from '@endora-commerce/mod-shipments';
 import { manifest as manifest66 } from '@endora-commerce/mod-shopping-lists';
-import { manifest as manifest67 } from '@endora-commerce/mod-tasks';
-import { manifest as manifest68 } from '@endora-commerce/mod-taxes';
-import { manifest as manifest69 } from '@endora-commerce/mod-transactional-emails';
-import { manifest as manifest70 } from '@endora-commerce/mod-webhooks';
+import { manifest as manifest67 } from '@endora-commerce/mod-staff-announcements';
+import { manifest as manifest68 } from '@endora-commerce/mod-tasks';
+import { manifest as manifest69 } from '@endora-commerce/mod-taxes';
+import { manifest as manifest70 } from '@endora-commerce/mod-transactional-emails';
+import { manifest as manifest71 } from '@endora-commerce/mod-webhooks';
 
 export interface DiscoveredManifestEntry {
   id: string;
@@ -190,8 +191,9 @@ export const DISCOVERED_MANIFESTS: ReadonlyArray<DiscoveredManifestEntry> = [
   { id: 'settings', manifest: manifest64, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-settings'), cliCommands: cliCommands64 },
   { id: 'shipments', manifest: manifest65, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-shipments') },
   { id: 'shopping_lists', manifest: manifest66, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-shopping-lists') },
-  { id: 'tasks', manifest: manifest67, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-tasks') },
-  { id: 'taxes', manifest: manifest68, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-taxes') },
-  { id: 'transactional_emails', manifest: manifest69, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-transactional-emails') },
-  { id: 'webhooks', manifest: manifest70, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-webhooks') },
+  { id: 'staff_announcements', manifest: manifest67, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-staff-announcements') },
+  { id: 'tasks', manifest: manifest68, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-tasks') },
+  { id: 'taxes', manifest: manifest69, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-taxes') },
+  { id: 'transactional_emails', manifest: manifest70, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-transactional-emails') },
+  { id: 'webhooks', manifest: manifest71, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-webhooks') },
 ];
