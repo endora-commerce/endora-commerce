@@ -228,21 +228,23 @@ the upgrade. (Ruling OQ-5: allowed, with the conditions R-21 implements.)
   B3); observation through the source is durable and needs nothing from 214 beyond R-10 and R-9.
 - *Both (catalog-owned former keys and rules)*: two answers to "why does `/c/x` redirect".
 
-## R-6 — Emitters: `slug` stays the Global key; `urlKey` and `path` are added
+## R-6 — Emitters: `slug` stays the Global key; `urlKey` is added
 
 **Decision**:
 - `packages/contracts/src/category-url-keys.ts` publishes `categoryLogicalPath(key)` = `/c/<encoded
   key>` and `categoryPath({ key, languageCode, channel })` = `storefrontPagePath` over it — the
   category twin of `productPath`, and the only place a category URL is composed.
-- Storefront reads add fields, never change one: `CategoryNode` gains `urlKey` (effective key at the
-  request's channel and language) and `path` (`categoryLogicalPath(urlKey)`, **unprefixed**: the
-  storefront localises tree links itself, as today); a product's `categories[]` gains the same two.
-  `slug` keeps the Global key everywhere (FR-012).
+- Storefront reads add a field, never change one: `CategoryNode` gains `urlKey` (effective key at
+  the request's channel and language); a product's `categories[]` gains the same. A consumer builds
+  the link with `categoryLogicalPath(urlKey)`, **unprefixed**: the storefront localises tree links
+  itself, as today. (A ready-made `path` field was dropped by owner ruling, 2026-12-18: it doubled
+  the tree's growth for a value every consumer can compute — SC-003.) `slug` keeps the Global key
+  everywhere (FR-012).
 - `filter[category]`, search's category filter and every stored reference (page-builder link,
   button, e-mail link, `categorySlugs` in search documents) keep the **Global key** (FR-013,
   FR-014). A stored link therefore lands in one permanent redirect where a narrower key overrides
   the Global key — the product links' behaviour today.
-- Storefront emitters switch to `path`: the category page (via the resolve's `paths`), home page
+- Storefront emitters switch to `categoryLogicalPath(urlKey)`: the category page (via the resolve's `paths`), home page
   tiles, not-found tiles, product breadcrumbs, the storefront sitemap, `CategoryList` and
   `CategoryGrid` in `cms-components`. A storefront unit test refuses a template literal composing
   `/c/${…slug}` under `storefront/app`, `storefront/components` and `packages/cms-components/src/components`
@@ -398,9 +400,12 @@ low). Changesets are `minor` with a *Breaking* paragraph, because `major` is ref
 - **Behaviour**: a slug equal to another live category's slug under a different parent is now
   refused `409 CATEGORY_SLUG_TAKEN` (admin, port, file). *Breaking for integrations that relied on
   per-parent uniqueness* (Magento-style trees imported with name-derived slugs).
-- **API**: additive only — new response fields, new endpoints, a new port method, a new event.
+- **API**: additive on the wire — new response fields, new endpoints, a new port method, a new event.
+  The required `urlKey` on `CategoryNode` and `productDetailSchema.categories[]` breaks code that
+  builds those values by hand (the changeset's Breaking paragraph and the upgrade note).
 - **Storefront**: the reference storefront changes; a custom storefront keeps working unchanged
-  (Global keys still resolve) but must adopt the resolve endpoint and `path` to serve narrower keys.
+  (Global keys still resolve) but must adopt the resolve endpoint and link on `urlKey` to serve
+  narrower keys.
 
 **Alternatives rejected**: *refuse the migration while duplicates exist* — blocks `migrate` on data
 the operator may not know about; *keep per-parent uniqueness for Global keys and make Global keys
@@ -558,8 +563,9 @@ already a few index lookups; another cache to invalidate is not justified at cat
 
 `category_url_keys` is `@GlobalEntity()`, like `categories` and `product_url_keys`: an address belongs
 to a sales channel, not an organisation. The resolve endpoint
-reads the channel from the request scope (the kernel's resolver) and fails closed — an unresolved
-channel answers 404. No bridge table is read (R-3, ruling OQ-2); `sales_channel_categories` keeps its
+reads the channel from the request scope (the kernel's resolver) and fails closed — a request whose
+channel does not resolve is answered `400 UNKNOWN_SALES_CHANNEL` by the platform before the route
+runs. No bridge table is read (R-3, ruling OQ-2); `sales_channel_categories` keeps its
 meaning for the backend sitemap. Audit state may carry key values: categories are platform-global
 (`specs/conventions/audit-state.md`).
 
@@ -571,7 +577,7 @@ meaning for the backend sitemap. Audit state may carry key values: categories ar
 - `CatalogCategoryCommandPort.setUrlKeys(…)` — a new method, additive.
 - `CategoryImportRow` — new optional fields (write direction: compatible).
 - `CatalogCategoryRecord.slug` — unchanged meaning (Global key); doc comment updated.
-- HTTP: `CategoryNode` and `productDetail.categories[]` gain `urlKey` and `path`; new
+- HTTP: `CategoryNode` and `productDetail.categories[]` gain the required `urlKey`; new
   `categoryKeyResolutionSchema`, `categoryPagePathsSchema`, admin `categoryUrlKeysResponseSchema` and
   `channelUrlKeys` on the create/update request (optional). New error codes `CATEGORY_URL_KEY_TAKEN`
   and `CATEGORY_NOT_FOUND` in `packages/contracts/src/errors.ts` (neither exists; `CATEGORY_SLUG_TAKEN`
