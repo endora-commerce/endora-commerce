@@ -141,6 +141,8 @@ describe('what the answer becomes', () => {
     ['a /.// location', { status: 200, body: { kind: 'redirect', status: 301, location: '/.//other.example' } }],
     ['a /%2e%2e// location', { status: 200, body: { kind: 'redirect', status: 301, location: '/%2e%2e//other.example' } }],
     ['a /a/..// location', { status: 200, body: { kind: 'redirect', status: 301, location: '/a/..//other.example' } }],
+    ['an https location with a dot segment', { status: 200, body: { kind: 'redirect', status: 301, location: 'https://b2b.example/..//other.example' } }],
+    ['an https location whose path starts with //', { status: 200, body: { kind: 'redirect', status: 301, location: 'https://b2b.example//other.example' } }],
   ])('%s is the plain 404', async (_label, reply) => {
     const h = harness(reply);
     expect(await h.resolver.resolve(lazy())).toEqual(NOT_FOUND);

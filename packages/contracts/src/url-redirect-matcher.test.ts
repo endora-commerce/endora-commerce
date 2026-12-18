@@ -123,6 +123,15 @@ describe('validateTarget (research R-6)', () => {
     ['/a/...', true],
     ['/a?next=/../x', true],
     ['/a#/../x', true],
+    // The same of an absolute address: on the storefront's own host, Next sends it as its bare
+    // path, so neither a dot segment nor a path starting with `//` is sent there either.
+    ['https://shop.example/..//other.example/x', false],
+    ['https://shop.example/%2E%2E//other.example', false],
+    ['https://shop.example/a/.', false],
+    ['https://shop.example//other.example/x', false],
+    ['https://shop.example', true],
+    ['https://shop.example?next=/../x', true],
+    ['https://shop.example/a/..b', true],
   ] as const)('%s → %s', (target, expected) => {
     expect(validateTarget(target, hosts)).toBe(expected);
   });

@@ -247,6 +247,13 @@ describe('RuleValidator — the target (213 T016)', () => {
     },
   );
 
+  it('refuses an address whose path has a dot segment, and one whose path starts with //', async () => {
+    const dotted = await validator().validate(rule({ target: { kind: 'url', url: 'https://b.example/..//other.example/x' } }));
+    expect(dotted.refusals).toEqual([{ code: 'URL_REDIRECT_TARGET_INVALID', details: { reason: 'dot_segment' } }]);
+    const doubled = await validator().validate(rule({ target: { kind: 'url', url: 'https://b.example//other.example/x' } }));
+    expect(codes(doubled.refusals)).toEqual(['URL_REDIRECT_TARGET_OFFSITE']);
+  });
+
   it('keeps a path target whose dots are not a whole segment, or sit in the query', async () => {
     for (const path of ['/a/.b', '/a/..b', '/a?next=/../x']) {
       expect((await validator().validate(rule({ target: { kind: 'path', path } }))).refusals, path).toEqual([]);

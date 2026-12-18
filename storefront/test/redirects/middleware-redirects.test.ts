@@ -185,7 +185,15 @@ describe('documents', () => {
     },
   );
 
-  it.each(['/..//other.example/x', '/.//other.example', '/%2e%2e//other.example', '/a/..//other.example', '//other.example/x'])(
+  it.each([
+    '/..//other.example/x',
+    '/.//other.example',
+    '/%2e%2e//other.example',
+    '/a/..//other.example',
+    '//other.example/x',
+    'http://shop.test//other.example/x',
+    'http://shop.test/..//other.example/x',
+  ])(
     'a location that resolves to a path starting with // is no rule answer, whatever the matcher said: %s',
     async (location) => {
       state.map = mapOf([rule('/old-page')]);
