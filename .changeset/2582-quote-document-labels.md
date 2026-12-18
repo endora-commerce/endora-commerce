@@ -10,3 +10,6 @@ the Translations screen applies, and English and Polish stay the fallback. The t
 canvas draws the same labels in the edited layout's language. `createQuoteRequestDocumentType`
 and `QuoteDocumentDataBuilder` take an optional `translate`, and `displayAttributeValue` an
 optional yes and no pair.
+
+The package publishes a new `./document` subpath: the React-free, dependency-free built-in texts
+of the quote PDF and the bundle key of each, which the module's own backend and admin both read.

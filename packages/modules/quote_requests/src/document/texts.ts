@@ -16,9 +16,9 @@
  * is why it sits in `src/document/` rather than under either layer — the shape
  * of a module package's `src/email/` layer, which runs in the send path and in
  * the admin's browser alike (`specs/141-module-block-renderers/` plan, item 15).
- * Both programs compile it: `tsconfig.json` (Node) and `tsconfig.ui.json`
- * (browser, no Node types), so neither side's runtime can creep in
- * (feature 091, R12).
+ * It is published on `./document` and compiles with the backend, as `email`
+ * does; the admin program (browser, no Node types) type-checks it through the
+ * canvas's import, so the backend's runtime cannot creep in (feature 091, R12).
  *
  * The one place Polish prose sits in this module's code for the PDF
  * (Constitution VIII: user-facing strings ship in Polish and English). An
