@@ -3,7 +3,6 @@ import { PRODUCT_SUMMARY_MAX_LENGTH, productSummaryText } from '@endora-commerce
 import {
   mapAdminProductToCmsSummary,
   pickAdminLocalizedName,
-  pickEmbedTree,
 } from '../../../../packages/modules/cms/src/admin/components/admin-catalog-preview-map';
 
 describe('pickAdminLocalizedName', () => {
@@ -24,27 +23,6 @@ describe('pickAdminLocalizedName', () => {
     expect(pickAdminLocalizedName({ 'en-US': 'Tools', 'pl-PL': 'Narzędzia' }, 'x', 'de-DE')).toBe('Tools');
     expect(pickAdminLocalizedName({ 'pl-PL': 'Narzędzia' }, 'x', 'de-DE')).toBe('Narzędzia');
     expect(pickAdminLocalizedName({}, 'tools', 'de-DE')).toBe('tools');
-  });
-});
-
-// Issue #2602 — an embedded block's or template's canvas preview draws the tree of the
-// language being edited, not the Polish one.
-describe('pickEmbedTree', () => {
-  const en = { content: [{ type: 'Heading', props: { text: 'Hello' } }] };
-  const pl = { content: [{ type: 'Heading', props: { text: 'Cześć' } }] };
-  const de = { content: [{ type: 'Heading', props: { text: 'Hallo' } }] };
-
-  it('draws the tree of the edited language', () => {
-    expect(pickEmbedTree({ 'pl-PL': pl, 'en-US': en, 'de-DE': de }, 'en-US')).toBe(en);
-    expect(pickEmbedTree({ 'pl-PL': pl, 'en-US': en, 'de-DE': de }, 'de')).toBe(de);
-    expect(pickEmbedTree({ 'pl-PL': pl, 'en-US': en }, 'pl-PL')).toBe(pl);
-  });
-
-  it('falls back to English, then to any tree, then to none', () => {
-    expect(pickEmbedTree({ 'pl-PL': pl, 'en-US': en }, 'de-DE')).toBe(en);
-    expect(pickEmbedTree({ 'pl-PL': pl }, 'de-DE')).toBe(pl);
-    expect(pickEmbedTree({ 'de-DE': null, 'pl-PL': pl }, 'de-DE')).toBe(pl);
-    expect(pickEmbedTree({}, 'de-DE')).toBeNull();
   });
 });
 

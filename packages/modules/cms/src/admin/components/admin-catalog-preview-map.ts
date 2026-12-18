@@ -18,23 +18,6 @@ export function pickAdminLocalizedName(
 }
 
 /**
- * Issue #2602 — the tree an embedded block or template previews on the canvas:
- * the one of the language being edited, in {@link pickAdminLocalizedName}'s
- * order. `null` when the content holds no tree.
- */
-export function pickEmbedTree(
-  languages: Readonly<Record<string, unknown>>,
-  language: string | null | undefined,
-): unknown {
-  const present: Record<string, string> = {};
-  for (const [tag, tree] of Object.entries(languages)) {
-    if (tree && typeof tree === 'object') present[tag] = tag;
-  }
-  const tag = pickLocalized(present, language);
-  return tag ? languages[tag] : null;
-}
-
-/**
  * A product of the admin catalogue API as a preview card's product. Feature
  * 163, T196: the card's summary is derived from the description by the rule
  * the storefront's listing uses (`productSummaryText`), so a listing's "text

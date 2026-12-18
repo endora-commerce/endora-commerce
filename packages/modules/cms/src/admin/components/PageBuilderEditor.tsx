@@ -45,7 +45,7 @@ import type {
   CmsPageBuilderTranslationCapability,
 } from '@endora-commerce/contracts';
 import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
-import { cn, useAuth } from '@endora-commerce/admin-kit/lib';
+import { cn, pickLocalizedEntry, useAuth } from '@endora-commerce/admin-kit/lib';
 import { PuckPageBuilderTranslateAction } from './PageBuilderTranslateAction.js';
 import { TranslationNotice, useTranslationNotice } from './TranslationNotice.js';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -79,7 +79,6 @@ import {
   PageBuilderOverlayBridge,
 } from '@endora-commerce/page-builder-admin';
 import { AdminCatalogPreviewProvider } from './AdminCatalogPreviewProvider.js';
-import { pickEmbedTree } from './admin-catalog-preview-map.js';
 import { createAdminBackgroundField, withAdminSectionAssetInput } from './BackgroundFields.js';
 import { withAdminHeroFields } from './HeroFields.js';
 import { SECTION_BLOCKS_WITH_ADMIN_FIELDS, withAdminSectionBlockFields } from './SectionBlockFields.js';
@@ -175,7 +174,7 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { failed: boole
 function EmbedTreePreview({ languages }: { languages: Record<string, unknown> }): ReactNode {
   const { language: adminLanguage } = useTranslationContext();
   const contentLocale = useContentLocale();
-  const tree = pickEmbedTree(languages, contentLocale ?? adminLanguage);
+  const tree = pickLocalizedEntry(languages, contentLocale ?? adminLanguage);
   if (!tree) return null;
   return (
     <PreviewBoundary>
@@ -187,7 +186,7 @@ function EmbedTreePreview({ languages }: { languages: Record<string, unknown> })
 function previewNode(content: { languages?: Record<string, unknown> }): ReactNode {
   const languages = content.languages ?? {};
   // No tree in any language: the embed keeps its code-only fallback.
-  if (!pickEmbedTree(languages, null)) return null;
+  if (!pickLocalizedEntry(languages, null)) return null;
   return <EmbedTreePreview languages={languages} />;
 }
 

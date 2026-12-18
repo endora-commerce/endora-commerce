@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { pickLocalized } from '@endora-commerce/contracts';
+import { pickLocalizedEntry } from '@endora-commerce/admin-kit/lib';
 import type { EmailEmbeds, EmailRenderEmbeds, PuckDataTree } from '@endora-commerce/email-components';
 import {
   EmailEditorPane as SharedEmailEditorPane,
@@ -8,23 +8,6 @@ import {
   type EmailEmbedCodeOption,
 } from '@endora-commerce/page-builder-admin/email';
 import { transactionalEmailsClient } from '../api/transactional-emails-client.js';
-
-/**
- * Issue #2602 — a block's tree in the language being edited, in `pickLocalized`'s
- * order (the exact tag, the same primary language, English, then any tree), so the
- * preview expands an embedded block in the e-mail's own language.
- */
-function pickLanguageTree(
-  content: Record<string, PuckDataTree>,
-  language: string | null | undefined,
-): PuckDataTree | null {
-  const present: Record<string, string> = {};
-  for (const [tag, tree] of Object.entries(content)) {
-    if (tree && typeof tree === 'object') present[tag] = tag;
-  }
-  const tag = pickLocalized(present, language);
-  return tag ? content[tag]! : null;
-}
 
 /**
  * Transactional-emails editor pane — loads TE blocks for embeds,
@@ -72,7 +55,9 @@ export function EmailEditorPane(
   const embedTrees = useMemo<EmailRenderEmbeds>(() => {
     const blocks: Record<string, PuckDataTree> = {};
     for (const [code, content] of Object.entries(blockContents)) {
-      const tree = pickLanguageTree(content, previewLanguage);
+      // Issue #2602 — the preview expands an embedded block in the e-mail's own
+      // language: exact, primary, English, then any tree.
+      const tree = pickLocalizedEntry(content, previewLanguage);
       if (tree) blocks[code] = tree;
     }
     return { blocks, templates: {} };

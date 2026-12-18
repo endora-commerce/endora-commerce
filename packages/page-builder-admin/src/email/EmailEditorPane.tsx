@@ -47,7 +47,7 @@ import {
 } from '@endora-commerce/page-builder-core/editor';
 import { pickLocalized, type CmsPageBuilderDescriptor } from '@endora-commerce/contracts';
 import { Button } from '@endora-commerce/admin-kit/ui';
-import { apiClient, cn } from '@endora-commerce/admin-kit/lib';
+import { apiClient, cn, pickLocalizedEntry } from '@endora-commerce/admin-kit/lib';
 import {
   createImageAssetField,
   createImageSourceField,
@@ -160,19 +160,6 @@ function previewUnsubscribeUrl(builderContext: PageBuilderContext): Record<strin
   return builderContext === 'newsletter' ? { unsubscribeUrl: PREVIEW_UNSUBSCRIBE_URL } : {};
 }
 
-/**
- * Issue #2602 — the tree of `language` out of a block's per-language trees, in
- * `pickLocalized`'s order: the exact tag, the same primary language, English,
- * then any tree.
- */
-function pickLanguageTree(content: Record<string, unknown>, language: string | null): PuckDataTree | null {
-  const present: Record<string, string> = {};
-  for (const [tag, tree] of Object.entries(content)) {
-    if (tree && typeof tree === 'object') present[tag] = tag;
-  }
-  const tag = pickLocalized(present, language);
-  return tag ? (content[tag] as PuckDataTree) : null;
-}
 
 /**
  * Canvas preview for an embedded block/template. Resolves branding (and other
@@ -194,7 +181,8 @@ function EmbedPreviewHtml({
   // pane, the admin's.
   const { language: adminLanguage } = useTranslationContext();
   const contentLocale = useContentLocale();
-  const tree = pickLanguageTree(content, contentLocale ?? adminLanguage);
+  // Issue #2602 — the edited language's tree: exact, primary, English, then any.
+  const tree = pickLocalizedEntry(content as Record<string, PuckDataTree>, contentLocale ?? adminLanguage);
   const raw = renderEmailHtml(tree, { document: false, blockRenderers });
   const html = renderDirectives(
     raw,
