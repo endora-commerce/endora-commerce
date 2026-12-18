@@ -113,13 +113,30 @@ async function insertReturnCase(em: EntityManager): Promise<string> {
   return insertReturnCaseWithId(em, randomUUID());
 }
 
+/** Issue #2695 — `return_cases.order_id` references `orders(id)`, so a case needs a real order. */
+async function insertOrder(em: EntityManager): Promise<string> {
+  const id = randomUUID();
+  await em.execute(
+    `insert into "orders"
+       ("id", "organization_id", "placed_by_customer_account_id", "sales_channel_id",
+        "delivery_address", "billing_address", "delivery_method_id", "delivery_method_snapshot",
+        "payment_method_id", "payment_method_snapshot", "subtotal", "tax_total", "delivery_total",
+        "total", "currency", "placed_at", "created_at", "updated_at", "business_id")
+     values (?, ?, ?, ?, '{}'::jsonb, '{}'::jsonb, ?, '{}'::jsonb, ?, '{}'::jsonb,
+             0, 0, 0, 0, 'PLN', now(), now(), now(), ?)`,
+    [id, randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), `T2538-${id}`],
+  );
+  return id;
+}
+
 async function insertReturnCaseWithId(em: EntityManager, id: string): Promise<string> {
+  const orderId = await insertOrder(em);
   await em.execute(
     `insert into "return_cases"
        ("id", "kind", "order_id", "organization_id", "customer_account_id", "sales_channel_id",
         "status_code", "currency", "submitted_at", "created_at", "updated_at")
      values (?, 'return', ?, ?, ?, ?, 'new', 'PLN', now(), now(), now())`,
-    [id, randomUUID(), randomUUID(), randomUUID(), randomUUID()],
+    [id, orderId, randomUUID(), randomUUID(), randomUUID()],
   );
   return id;
 }
