@@ -12,6 +12,9 @@ import { setMobileViewport } from '../../setup';
  * the per-channel limits, and its warnings, each linking to the rule it names. A channel that has
  * never compiled says so. The bundle is empty, so every string renders as its
  * `url_redirects.<key>` placeholder.
+ *
+ * T067 (designer review, S13): no channel is the kit's empty state, and a limit used to 90 % or
+ * more carries a "near the limit" badge.
  */
 
 const MODULE = 'url_redirects';
@@ -59,7 +62,7 @@ const CHANNELS: UrlRedirectChannelStatus[] = [
   },
 ];
 
-const state = vi.hoisted(() => ({ calls: [] as string[] }));
+const state = vi.hoisted(() => ({ calls: [] as string[], channels: [] as unknown[] }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
@@ -68,7 +71,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     apiClient: {
       get: async (url: string) => {
         state.calls.push(url);
-        if (url.startsWith('/api/v1/admin/url-redirects/channels')) return { data: CHANNELS };
+        if (url.startsWith('/api/v1/admin/url-redirects/channels')) return { data: state.channels };
         return { data: null };
       },
       post: vi.fn(),
@@ -99,6 +102,7 @@ describe('ChannelStatus (T066)', () => {
   beforeEach(() => {
     setMobileViewport(false);
     state.calls.length = 0;
+    state.channels = CHANNELS;
   });
   afterEach(() => cleanup());
 
@@ -138,5 +142,22 @@ describe('ChannelStatus (T066)', () => {
     expect(within(wholesale).getByText(k('status.inactive'))).toBeInTheDocument();
     expect(within(wholesale).getByText(k('status.closed'))).toBeInTheDocument();
     expect(within(wholesale).getByText(k('status.noWarnings'))).toBeInTheDocument();
+  });
+
+  it('S13: shows the kit empty state when there is no sales channel', async () => {
+    state.channels = [];
+    render();
+    const title = await screen.findByText(k('status.noChannels'));
+    expect(title.closest('[data-empty-state="no-data"]')).not.toBeNull();
+  });
+
+  it('S13: marks a limit used to 90 % or more as near the limit, and only that one', async () => {
+    state.channels = [
+      { ...CHANNELS[0], limits: { rules: { used: 90000, max: 100000 }, patterns: { used: 899, max: 1000 } } },
+    ];
+    render();
+    const retail = await channelSection('retail');
+    expect(within(retail).getAllByText(k('status.limitNear'))).toHaveLength(1);
+    expect(within(within(retail).getByTestId('limit-rules').parentElement as HTMLElement).getByText(k('status.limitNear'))).toBeInTheDocument();
   });
 });
