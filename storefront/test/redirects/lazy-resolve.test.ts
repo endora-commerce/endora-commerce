@@ -68,7 +68,7 @@ function lazy(overrides: Partial<LazyRequest> = {}): LazyRequest {
     channelCode: 'b2b',
     path: '/en/p/old-drill',
     search: '?ref=mail',
-    language: { code: 'en-US', logicalPath: '/p/old-drill', prefix: 'en' },
+    language: { code: 'en-US', logicalPath: '/p/old-drill', prefix: '/en' },
     sessionCookie: 'session-a',
     forwardedFor: '203.0.113.7, 10.0.0.1',
     ...overrides,
@@ -95,7 +95,7 @@ describe('who is asked about', () => {
     expect(call?.body).toEqual({
       path: '/en/p/old-drill',
       search: '?ref=mail',
-      language: { code: 'en-US', logicalPath: '/p/old-drill', prefix: 'en' },
+      language: { code: 'en-US', logicalPath: '/p/old-drill', prefix: '/en' },
     });
     expect(call?.headers.get('cookie')).toBe('b2b_session=session-a');
     expect(call?.headers.get('x-forwarded-for')).toBe('203.0.113.7, 10.0.0.1');
@@ -282,7 +282,7 @@ describe('notFoundOrRedirect, from a route', () => {
     expect(JSON.parse(String(init.body))).toEqual({
       path: '/en/p/old-drill',
       search: '?ref=mail',
-      language: { code: 'en-US', logicalPath: '/p/old-drill', prefix: 'en' },
+      language: { code: 'en-US', logicalPath: '/p/old-drill', prefix: '/en' },
     });
     const headers = new Headers(init.headers);
     expect(headers.get('cookie')).toBe('b2b_session=session-route');
