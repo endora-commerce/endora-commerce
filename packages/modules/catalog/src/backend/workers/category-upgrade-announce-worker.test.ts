@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CATEGORY_UPGRADE_ANNOUNCE_JOB_ID,
   CATEGORY_UPGRADE_ANNOUNCE_JOB_OPTIONS,
+  CATEGORY_UPGRADE_ANNOUNCE_LEASE_MARGIN_MS,
   enqueueCategoryUpgradeAnnounce,
   runCategoryUpgradeAnnounceJob,
   startCategoryUpgradeAnnounce,
@@ -56,7 +57,7 @@ describe('runCategoryUpgradeAnnounceJob — a failed job is logged and retried',
     const failure = new Error('boom');
     await expect(
       runCategoryUpgradeAnnounceJob({
-        announcer: { run: async () => Promise.reject(failure), remaining: async () => 42 },
+        announcer: { run: async () => Promise.reject(failure), remaining: async () => 42, pendingLease: async () => null },
         log: { error, info: vi.fn(), warn: vi.fn() } as never,
       }),
     ).rejects.toBe(failure);
@@ -64,10 +65,58 @@ describe('runCategoryUpgradeAnnounceJob — a failed job is logged and retried',
   });
 });
 
+describe('runCategoryUpgradeAnnounceJob — a chunk still leased is announced after its lease (review of PR #2719, item 2)', () => {
+  const log = () => ({ error: vi.fn(), info: vi.fn(), warn: vi.fn() });
+
+  it('when rows are left under a lease, enqueues one follow-up job, delayed past the lease, under its own id', async () => {
+    const followUp = vi.fn(async () => undefined);
+    const endsAt = Date.UTC(2026, 11, 18, 12, 0, 0);
+    await runCategoryUpgradeAnnounceJob({
+      announcer: {
+        run: async () => ({ announced: 0, chunks: 0 }),
+        remaining: async () => 3,
+        pendingLease: async () => ({ delayMs: 420_000, endsAt }),
+      },
+      log: log() as never,
+      followUp,
+    });
+    expect(followUp).toHaveBeenCalledOnce();
+    expect(followUp).toHaveBeenCalledWith({
+      ...CATEGORY_UPGRADE_ANNOUNCE_JOB_OPTIONS,
+      jobId: `${CATEGORY_UPGRADE_ANNOUNCE_JOB_ID}-lease-${endsAt}`,
+      delay: 420_000 + CATEGORY_UPGRADE_ANNOUNCE_LEASE_MARGIN_MS,
+    });
+    // Not the boot job's id: BullMQ would ignore an add under the id of the job running now.
+    expect(followUp.mock.calls[0]![0]).not.toMatchObject({ jobId: CATEGORY_UPGRADE_ANNOUNCE_JOB_ID });
+  });
+
+  it('enqueues nothing when everything is announced', async () => {
+    const followUp = vi.fn(async () => undefined);
+    await runCategoryUpgradeAnnounceJob({
+      announcer: { run: async () => ({ announced: 5, chunks: 1 }), remaining: async () => 0, pendingLease: async () => null },
+      log: log() as never,
+      followUp,
+    });
+    expect(followUp).not.toHaveBeenCalled();
+  });
+
+  it('a follow-up that cannot be enqueued is logged, and the job still completes (the next boot asks again)', async () => {
+    const logger = log();
+    await expect(
+      runCategoryUpgradeAnnounceJob({
+        announcer: { run: async () => ({ announced: 0, chunks: 0 }), remaining: async () => 1, pendingLease: async () => ({ delayMs: 0, endsAt: 1 }) },
+        log: logger as never,
+        followUp: async () => Promise.reject(new Error('redis down')),
+      }),
+    ).resolves.toBeUndefined();
+    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ error: 'redis down' }), expect.stringContaining('follow-up'));
+  });
+});
+
 describe('startCategoryUpgradeAnnounce — the consumer exists only where the process runs workers', () => {
   it('builds nothing without processRunsWorkers or a queue connection', async () => {
     const attach = vi.fn();
-    const base = { announcer: { run: async () => ({ announced: 0, chunks: 0 }), remaining: async () => 0 }, log: {} as never, attach, onClose: vi.fn() };
+    const base = { announcer: { run: async () => ({ announced: 0, chunks: 0 }), remaining: async () => 0, pendingLease: async () => null }, log: {} as never, attach, onClose: vi.fn() };
     expect(await startCategoryUpgradeAnnounce({ ...base, processRunsWorkers: false, moduleQueueRedis: {} as never })).toBe(false);
     expect(await startCategoryUpgradeAnnounce({ ...base, processRunsWorkers: true, moduleQueueRedis: undefined })).toBe(false);
     expect(attach).not.toHaveBeenCalled();

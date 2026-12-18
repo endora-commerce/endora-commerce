@@ -158,6 +158,26 @@ describe('214 T068 — announcing the upgrade renames', () => {
     expect(await unannouncedOurs()).toBe(0);
   });
 
+  it('a quick restart finds the dead run\'s chunk leased: the run answers when the lease ends, so the follow-up job spans it', async () => {
+    const { roots } = await seed(1, false);
+    // The run that died: it claimed, and never confirmed.
+    expect((await announcer().claim()).map((row) => row.categoryId)).toContain(roots[0]);
+    // The restart's run claims nothing (the chunk is inside its lease) …
+    expect((await announcer().run()).announced).toBe(0);
+    // … and reports when the lease ends: about ten minutes from now, never sooner.
+    const lease = await announcer().pendingLease();
+    expect(lease).not.toBeNull();
+    expect(lease!.delayMs).toBeGreaterThan(9 * 60_000);
+    expect(lease!.delayMs).toBeLessThanOrEqual(10 * 60_000);
+    expect(Math.abs(lease!.endsAt - (Date.now() + lease!.delayMs))).toBeLessThan(5_000);
+    // Once the lease has passed, the follow-up's run announces the chunk, and nothing is pending.
+    await sql(`update "category_upgrade_slug_renames" set "announcing_at" = now() - interval '11 minutes' where "category_id" = ?`, [roots[0]]);
+    expect((await announcer().pendingLease())!.delayMs).toBe(0);
+    await announcer().run();
+    expect(ours()).toEqual([{ name: 'category.updated.v1', categoryId: roots[0] }]);
+    expect(await announcer().pendingLease()).toBeNull();
+  });
+
   it('two live consumers never claim one row', async () => {
     await seed(150, false);
     await Promise.all([announcer().run(), announcer().run(), announcer().run()]);

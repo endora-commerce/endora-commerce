@@ -940,3 +940,25 @@ make, or make differently. Each is local to PR-1 unless it says otherwise.
 - **N-14 — the announce consumer opens its system scope at the `new Worker` callback itself**
   (`enterSystemScope` in the worker file), not through an injected `scope`, which is the site
   `check:entry-scope` judges.
+- **N-15 — the category key writer locks the category first** (review of PR #2719, item 1).
+  `lockAndCheck` and the delete's `releaseAll` take `select … for no key update` on the category row
+  (under the same 5 s `lock_timeout`) **before** they read the category or its key rows, then lock
+  the key texts. Two writes of one category's keys serialise there, so the second plans from what
+  the first committed: no false `409 CATEGORY_URL_KEY_TAKEN` with empty `conflicts`, no inherit
+  silently losing a concurrent change. A row lock rather than an advisory key per id: the
+  soft-delete updates the row, so it serialises with a key write without a second lock space, and
+  `no key update` leaves a product insert referencing the category (`key share`) unblocked. The lock
+  order is always category, then keys. Covered by two deterministic overlap tests in
+  `category-url-key-concurrency.test.ts`.
+- **N-16 — a chunk still leased after a quick restart is announced by a follow-up job** (review of
+  PR #2719, item 2). When a job's claims come back empty while rows are left unannounced (a run that
+  died, restarted within the 10-minute lease), it enqueues one follow-up job delayed to the earliest
+  lease's end plus 5 s, under the id `catalog-category-upgrade-announce-lease-<end in epoch ms>`.
+  The id differs from the running job's (BullMQ ignores an `add` under an existing id, and `:` is
+  refused in custom ids) and is the same for every process that sees the same lease, so they enqueue
+  one. **Re-enqueue, not throw:** a leased chunk is not a failure — throwing would log an error and
+  spend attempts on a healthy state, and the retries' exponential backoff (30 s × 2ⁿ, ~7.5 min over
+  5 attempts) would have to be stretched past the lease, which also delays the retry of a real
+  failure. A follow-up that cannot be enqueued is logged; the next boot enqueues the job again.
+  `CategoryUpgradeAnnouncer.pendingLease` reads the lease end from the database's clock, which set
+  the claims.

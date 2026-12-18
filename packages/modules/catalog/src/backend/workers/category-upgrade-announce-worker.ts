@@ -26,6 +26,13 @@ import { enterSystemScope, rethrowIfModuleDisabled, type PlatformLogger } from '
  *   `for update skip locked`, a 10-minute lease), emit, confirm (`announced_at`). A run that dies
  *   between emit and confirm leaves its chunk claimed; after the lease the next run re-emits exactly
  *   those rows. Every consumer is idempotent.
+ * - **A chunk still leased is announced after its lease** (review of PR #2719, item 2): a job whose
+ *   claims come back empty while rows are left (a restart within the lease of a run that died)
+ *   enqueues one follow-up job, delayed to the earliest lease's end plus
+ *   {@link CATEGORY_UPGRADE_ANNOUNCE_LEASE_MARGIN_MS}, under an id of its own that names that end —
+ *   BullMQ ignores an `add` under the id of the job running now, and processes ending together ask
+ *   for one follow-up. Re-enqueued rather than thrown: a leased chunk is not a failure, and the
+ *   retries' backoff (~7.5 min in all) would have to be stretched past the lease to reach it.
  * - **No subtree is re-indexed twice**: a category with a renamed ancestor gets
  *   `category.url_keys.updated.v1` instead of `category.updated.v1`, which already makes search
  *   re-index the ancestor's whole subtree.
@@ -50,7 +57,22 @@ export const CATEGORY_UPGRADE_ANNOUNCE_JOB_OPTIONS = {
   removeOnFail: true,
 } as const;
 
+/** How long after the earliest lease's end the follow-up job runs: the clocks of the database and the queue differ. */
+export const CATEGORY_UPGRADE_ANNOUNCE_LEASE_MARGIN_MS = 5_000;
+
 export type CategoryUpgradeAnnounceJobData = Record<string, never>;
+
+/** The follow-up job's options: the boot job's, under an id naming the lease's end, delayed past it. */
+export type CategoryUpgradeAnnounceFollowUpOptions = Omit<typeof CATEGORY_UPGRADE_ANNOUNCE_JOB_OPTIONS, 'jobId'> & {
+  jobId: string;
+  delay: number;
+};
+
+/** When the earliest lease of a row still unannounced ends: `delayMs` from now (0 when it has), `endsAt` in epoch ms. */
+export interface PendingLease {
+  delayMs: number;
+  endsAt: number;
+}
 
 /** Whether any rename is still unannounced: the boot hook's one question. */
 export async function hasUnannouncedRenames(em: EntityManager): Promise<boolean> {
@@ -163,6 +185,25 @@ export class CategoryUpgradeAnnouncer {
     }
   }
 
+  /**
+   * When the earliest claim of a row still unannounced ends — `null` when every row is announced.
+   * A row never claimed counts as ending now. Read from the database's clock, which set the claims.
+   */
+  async pendingLease(): Promise<PendingLease | null> {
+    const rows = await this.deps
+      .emFactory()
+      .getConnection()
+      .execute<Array<{ ends_at: string | null; delay_ms: string | null }>>(
+        `select (extract(epoch from "ends") * 1000)::bigint::text as "ends_at",
+                greatest(0, extract(epoch from ("ends" - now())) * 1000)::bigint::text as "delay_ms"
+           from (select min(coalesce("announcing_at" + interval '${CATEGORY_UPGRADE_ANNOUNCE_LEASE}', now())) as "ends"
+                   from "category_upgrade_slug_renames" where "announced_at" is null) "lease"`,
+      );
+    const row = rows[0];
+    if (!row || row.ends_at === null || row.delay_ms === null) return null;
+    return { delayMs: Number(row.delay_ms), endsAt: Number(row.ends_at) };
+  }
+
   /** The rows still unannounced, for the failure log. */
   async remaining(): Promise<number> {
     const rows = await this.deps
@@ -174,11 +215,25 @@ export class CategoryUpgradeAnnouncer {
 }
 
 export interface CategoryUpgradeAnnounceJobDeps {
-  announcer: Pick<CategoryUpgradeAnnouncer, 'run' | 'remaining'>;
+  announcer: Pick<CategoryUpgradeAnnouncer, 'run' | 'remaining' | 'pendingLease'>;
   log: PlatformLogger;
+  /** Enqueues the follow-up job; absent, a chunk still leased waits for the next boot. */
+  followUp?: (options: CategoryUpgradeAnnounceFollowUpOptions) => Promise<unknown>;
 }
 
-/** One job: announce everything unannounced; a failure is logged with what is left and rethrown, so BullMQ retries. */
+/** The follow-up job's options for `lease` (see the file doc). */
+export function categoryUpgradeAnnounceFollowUpOptions(lease: PendingLease): CategoryUpgradeAnnounceFollowUpOptions {
+  return {
+    ...CATEGORY_UPGRADE_ANNOUNCE_JOB_OPTIONS,
+    jobId: `${CATEGORY_UPGRADE_ANNOUNCE_JOB_ID}-lease-${lease.endsAt}`,
+    delay: lease.delayMs + CATEGORY_UPGRADE_ANNOUNCE_LEASE_MARGIN_MS,
+  };
+}
+
+/**
+ * One job: announce everything unannounced; a failure is logged with what is left and rethrown, so
+ * BullMQ retries. When rows are left under a lease, one follow-up job is enqueued past it.
+ */
 export async function runCategoryUpgradeAnnounceJob(deps: CategoryUpgradeAnnounceJobDeps): Promise<void> {
   try {
     const result = await deps.announcer.run();
@@ -197,6 +252,19 @@ export async function runCategoryUpgradeAnnounceJob(deps: CategoryUpgradeAnnounc
     );
     throw error;
   }
+  const lease = await deps.announcer.pendingLease();
+  if (lease === null || deps.followUp === undefined) return;
+  const options = categoryUpgradeAnnounceFollowUpOptions(lease);
+  try {
+    await deps.followUp(options);
+    deps.log.info({ delayMs: options.delay, jobId: options.jobId }, 'catalog: category URL key renames are still leased; a follow-up announce job runs after the lease');
+  } catch (error) {
+    rethrowIfModuleDisabled(error);
+    deps.log.error(
+      { error: error instanceof Error ? error.message : String(error) },
+      'catalog: could not enqueue the category URL key upgrade follow-up announce job; the next boot enqueues it again',
+    );
+  }
 }
 
 export function createCategoryUpgradeAnnounceQueue(redis: Redis, prefix?: string): Queue<CategoryUpgradeAnnounceJobData> {
@@ -213,7 +281,7 @@ export function createCategoryUpgradeAnnounceQueue(redis: Redis, prefix?: string
  * consumer was started.
  */
 export async function startCategoryUpgradeAnnounce(input: {
-  readonly announcer: Pick<CategoryUpgradeAnnouncer, 'run' | 'remaining'>;
+  readonly announcer: Pick<CategoryUpgradeAnnouncer, 'run' | 'remaining' | 'pendingLease'>;
   readonly log: PlatformLogger;
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
@@ -223,13 +291,22 @@ export async function startCategoryUpgradeAnnounce(input: {
 }): Promise<boolean> {
   const { processRunsWorkers, moduleQueueRedis, queuePrefix } = input;
   if (!processRunsWorkers || moduleQueueRedis === undefined) return false;
+  // The follow-up's queue is opened only when a job needs one, and closed with the process.
+  let followUpQueue: Queue<CategoryUpgradeAnnounceJobData> | undefined;
+  const followUp = (options: CategoryUpgradeAnnounceFollowUpOptions): Promise<unknown> => {
+    followUpQueue ??= createCategoryUpgradeAnnounceQueue(moduleQueueRedis, queuePrefix);
+    return followUpQueue.add('announce', {}, options);
+  };
+  input.onClose(async () => {
+    await followUpQueue?.close();
+  });
   input.attach(
     new Worker<CategoryUpgradeAnnounceJobData>(
       CATEGORY_UPGRADE_ANNOUNCE_QUEUE,
       // The job has no caller, so it runs as the system.
       () =>
         enterSystemScope(CATEGORY_UPGRADE_ANNOUNCE_SCOPE_REASON, () =>
-          runCategoryUpgradeAnnounceJob({ announcer: input.announcer, log: input.log }),
+          runCategoryUpgradeAnnounceJob({ announcer: input.announcer, log: input.log, followUp }),
         ),
       { connection: moduleQueueRedis, concurrency: 1, ...(queuePrefix !== undefined ? { prefix: queuePrefix } : {}) },
     ),
