@@ -6,6 +6,7 @@ import type {
   CustomFieldType,
   NewsletterConsentSource,
   NewsletterConsentType,
+  ReentryPolicy,
   SubscriberStatus,
 } from '@endora-commerce/contracts';
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
@@ -44,6 +45,18 @@ export const automationTriggerLabels = defineEnumLabels<AutomationTriggerType>({
   tag: 'automation.trigger.tag',
   tag_list: 'automation.trigger.tag_list',
 });
+
+/** Issue #2466 — whether a subscriber can enter an automation again, in the order the builder offers them. */
+export const automationReentryLabels = defineEnumLabels<ReentryPolicy>({
+  once: 'automation.reentry.once',
+  every_trigger: 'automation.reentry.every_trigger',
+});
+
+/** The one-line consequence the builder shows under each re-entry choice. */
+export const automationReentryHintKeys: Readonly<Record<ReentryPolicy, string>> = {
+  once: 'automation.reentry.onceHint',
+  every_trigger: 'automation.reentry.everyTriggerHint',
+};
 
 export const subscriberStatusLabels = defineEnumLabels<SubscriberStatus>({
   pending: 'subscriber.status.pending',
