@@ -13,6 +13,10 @@ import { setMobileViewport } from '../../setup';
  * by hits and by last hit, bulk enable / disable / delete, the health badge and the tier marker
  * from the module's enum labels, and an entity target the operator may not see shown without its
  * name. The bundle is empty, so every string renders as its `url_redirects.<key>` placeholder.
+ *
+ * T067 (designer review): six columns — the redirect type heads the new address, the last hit
+ * sits under the hits; the bulk delete asks through the kit dialog and every bulk action returns
+ * focus to the results; the pressed bulk button says it is busy.
  */
 
 const MODULE = 'url_redirects';
@@ -78,6 +82,8 @@ const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; url: string; body?: unknown }>,
   rows: [] as unknown[],
   refuseBulk: null as null | { status: number; code: string; details?: Record<string, unknown> },
+  holdBulk: null as null | Promise<void>,
+  channelsFail: false,
 }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
@@ -89,6 +95,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
         state.calls.push({ method: 'GET', url });
         if (url.startsWith('/api/v1/admin/url-redirects/rules')) return { data: state.rows, nextCursor: null };
         if (url.startsWith('/api/v1/admin/url-redirects/channels')) {
+          if (state.channelsFail) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
           return {
             data: [
               { salesChannelId: CHANNEL_A, code: 'retail' },
@@ -104,6 +111,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       },
       post: async (url: string, body?: unknown) => {
         state.calls.push({ method: 'POST', url, body });
+        if (url.endsWith('/rules/bulk') && state.holdBulk) await state.holdBulk;
         if (url.endsWith('/rules/bulk') && state.refuseBulk) {
           const r = state.refuseBulk;
           state.refuseBulk = null;
@@ -149,15 +157,16 @@ describe('RulesList (T064)', () => {
     state.calls.length = 0;
     state.rows = ROWS;
     state.refuseBulk = null;
+    state.holdBulk = null;
+    state.channelsFail = false;
   });
   afterEach(() => cleanup());
 
-  it('lists the rules in the kit table with status, match type, health and tier from the enum labels', async () => {
+  it('lists the rules in the kit table with redirect type, health and tier from the enum labels', async () => {
     render();
     await screen.findByText('/old-drill.html');
     const first = rowOf('/old-drill.html');
-    expect(within(first).getByText(k('statusCode.301'))).toBeInTheDocument();
-    expect(within(first).getByText(k('matchType.exact'))).toBeInTheDocument();
+    expect(within(first).getByText(k('statusCode.short.301'))).toBeInTheDocument();
     expect(within(first).getByText(k('health.in_force'))).toBeInTheDocument();
     expect(within(first).getByText(k('tier.public'))).toBeInTheDocument();
     expect(within(first).getByText('12')).toBeInTheDocument();
@@ -256,6 +265,7 @@ describe('RulesList (T064)', () => {
     fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.delete') }));
     const dialog = await screen.findByRole('dialog');
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2);
+    expect(within(dialog).getByText(k('bulk.deleteConfirm'))).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: k('bulk.delete') }));
     await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(3));
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))[2]?.body).toEqual({ ids: [RULE_1], action: 'delete' });
@@ -287,5 +297,92 @@ describe('RulesList (T064)', () => {
     render();
     await screen.findByText('/old-drill.html');
     expect(screen.getByRole('tab', { name: k('tabs.status') })).toHaveAttribute('href', '/url-redirects/status');
+  });
+
+  describe('designer review (T067)', () => {
+    const resultsRegion = (): HTMLElement => screen.getByRole('table').closest('[tabindex="-1"]') as HTMLElement;
+    const bulkBar = (): HTMLElement => screen.getByTestId('url-redirects-bulk-bar');
+
+    it('S2: draws six columns, the redirect type over the new address and the last hit under the hits', async () => {
+      state.rows = [rule({ id: RULE_1, hitCount: 12345 }), ROWS[2]];
+      render();
+      await screen.findByText('/old-drill.html');
+      const headers = screen.getAllByRole('columnheader');
+      expect(headers).toHaveLength(6);
+      expect(headers.map((h) => h.textContent)).not.toContain(k('list.column.status'));
+      expect(headers.map((h) => h.textContent)).not.toContain(k('list.column.lastHit'));
+      const first = rowOf('/old-drill.html');
+      expect(within(first).getByText(k('statusCode.short.301'))).toBeInTheDocument();
+      expect(within(first).getByText('/drills')).toBeInTheDocument();
+      expect(within(first).getByText('12,345')).toBeInTheDocument();
+      expect(within(first).getByTestId('last-hit').textContent).not.toBe('');
+      const gone = rowOf('/drill');
+      expect(within(gone).getByText(k('statusCode.short.410'))).toBeInTheDocument();
+      expect(within(gone).queryByText(k('target.gone'))).toBeNull();
+    });
+
+    it('shows the match type under the old address only when it is not exact', async () => {
+      state.rows = [rule({ id: RULE_1 }), rule({ id: RULE_2, matchType: 'prefix', source: '/shop', sourceDisplay: '/shop' })];
+      render();
+      await screen.findByText('/old-drill.html');
+      expect(within(rowOf('/old-drill.html')).queryByText(k('matchType.exact'))).toBeNull();
+      expect(within(rowOf('/shop')).getByText(k('matchType.prefix'))).toBeInTheDocument();
+    });
+
+    it('names a channel it cannot read as unknown, never by its id', async () => {
+      state.channelsFail = true;
+      render();
+      await screen.findByText('/old-drill.html');
+      const row = rowOf('/old-drill.html');
+      expect(within(row).getByText(k('channel.unknown'))).toBeInTheDocument();
+      expect(row.textContent).not.toContain(CHANNEL_A);
+    });
+
+    it('M3: returns focus to the results once a bulk enable is done', async () => {
+      render();
+      await screen.findByText('/old-drill.html');
+      fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+      fireEvent.click(within(bulkBar()).getByRole('button', { name: k('bulk.enable') }));
+      expect(await screen.findByText(k('bulk.done.enable'))).toBeInTheDocument();
+      await waitFor(() => expect(resultsRegion()).toHaveFocus());
+    });
+
+    it('M3: deletes through the kit dialog, says a refusal inside it, and returns focus to the results', async () => {
+      render();
+      await screen.findByText('/old-drill.html');
+      state.refuseBulk = {
+        status: 409,
+        code: 'URL_REDIRECT_LOOP',
+        details: { ruleIds: [RULE_1], sources: [{ source: '/a', languageCode: null }], sourceList: '/a' },
+      };
+      fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+      fireEvent.click(within(bulkBar()).getByRole('button', { name: k('bulk.delete') }));
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: k('bulk.delete') }));
+      expect(await within(dialog).findByText(k('errors.URL_REDIRECT_LOOP'))).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: k('bulk.delete') }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2);
+      expect(await screen.findByText(k('bulk.done.delete'))).toBeInTheDocument();
+      await waitFor(() => expect(resultsRegion()).toHaveFocus());
+    });
+
+    it('S14: marks the pressed bulk button busy and changes its label while it runs', async () => {
+      let release: () => void = () => undefined;
+      state.holdBulk = new Promise<void>((done) => {
+        release = done;
+      });
+      render();
+      await screen.findByText('/old-drill.html');
+      fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+      const disable = within(bulkBar()).getByRole('button', { name: k('bulk.disable') });
+      fireEvent.click(disable);
+      await waitFor(() => expect(disable).toHaveAttribute('aria-busy', 'true'));
+      expect(disable.textContent).not.toContain(k('bulk.disable'));
+      expect(within(bulkBar()).getByRole('button', { name: k('bulk.enable') })).not.toHaveAttribute('aria-busy');
+      state.holdBulk = null;
+      release();
+      expect(await screen.findByText(k('bulk.done.disable'))).toBeInTheDocument();
+    });
   });
 });
