@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import type { FormDefinition, FormDetail } from '@endora-commerce/contracts';
@@ -9,7 +9,7 @@ import { FORM_ID, LANGUAGE, definition, detail, en, renderForms } from './forms-
 /**
  * The builder's *Settings* tab (`specs/170-forms-module/` User Story 6, T095; FR-018, FR-038,
  * FR-042, FR-043, contracts/admin-surfaces.md §4): what happens after sending — a message, another
- * address or a CMS page, whose picker is offered only while `cms` is present — the restrictions
+ * address or a CMS page, whose picker needs `cms` and `cms.read` — the restrictions
  * (maximum, window, signed-in only) with their messages, and the CAPTCHA switch, which warns with a
  * way to `/settings` while no provider is set up. Every control edits the builder's draft.
  */
@@ -183,8 +183,9 @@ describe('FormSettingsPanel — after sending (FR-038)', () => {
     expect(harness.latest().texts[LANGUAGE]?.['messages.success']).toBe('Thanks!');
   });
 
-  it('goes to another address', async () => {
-    const harness = renderPanel();
+  it('can redirect to another address without CMS read permission', async () => {
+    const harness = renderPanel({ present: ['cms'] });
+    expect(within(group()).queryByLabelText(en('settings.confirmation.page'))).toBeNull();
     await userEvent.click(within(group()).getByLabelText(en('settings.confirmation.redirect')));
     expect(harness.latest().behaviour.confirmation).toEqual({ type: 'redirect', url: '' });
     await userEvent.type(screen.getByLabelText(en('settings.confirmation.url')), 'https://example.com/thanks');
@@ -203,15 +204,24 @@ describe('FormSettingsPanel — after sending (FR-038)', () => {
     expect(screen.getByText(en('settings.confirmation.urlInvalid'))).toBeInTheDocument();
   });
 
-  it('offers a CMS page picker while cms is present', async () => {
-    renderPanel({ present: ['cms'] });
+  it('selects a CMS page while cms is present and the administrator can read it', async () => {
+    const cmsPageId = '00000000-0000-4000-8000-00000000c0de';
+    getSpy.mockResolvedValue({
+      data: [{ id: cmsPageId, name: 'Thank you', slug: 'thanks', status: 'published' }],
+      nextCursor: null,
+    });
+    const harness = renderPanel({ present: ['cms'], permissions: ['forms:read', 'forms:write', 'cms.read'] });
     await userEvent.click(within(group()).getByLabelText(en('settings.confirmation.page')));
-    expect(screen.getByRole('combobox', { name: en('settings.confirmation.pageLabel') })).toBeInTheDocument();
+    fireEvent.focus(screen.getByRole('combobox', { name: en('settings.confirmation.pageLabel') }));
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/cms/pages?limit=20'));
+    await userEvent.click(await screen.findByRole('option', { name: /Thank you/ }));
+    expect(harness.latest().behaviour.confirmation).toEqual({ type: 'page', cmsPageId });
     expect(screen.queryByText(en('settings.confirmation.cmsAbsent'))).toBeNull();
   });
 
   it('hides the picker with a note while cms is absent, the message standing in', () => {
     renderPanel({
+      permissions: ['forms:read', 'forms:write', 'cms.read'],
       definition: definition({
         behaviour: {
           confirmation: { type: 'page', cmsPageId: '00000000-0000-4000-8000-00000000c0de' },

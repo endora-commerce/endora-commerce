@@ -45,7 +45,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `cms.brand` | Edit brand settings | `cms.read`, `assets.read` |
 | `cms.read` | View CMS content | — |
 | `cms.translate` | Translate Page Builder content with AI | — |
-| `cms.write` | Edit CMS content | `assets.read` |
+| `cms.write` | Edit CMS content | `assets.read`, `cms.read` |
 
 ## Paleta poleceń
 

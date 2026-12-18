@@ -44,7 +44,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
 | `megamenu.read` | View megamenu configuration | — |
-| `megamenu.write` | Edit megamenu configuration | `catalog:read`, `assets.read` |
+| `megamenu.write` | Edit megamenu configuration | `catalog:read`, `assets.read`, `cms.read` |
 
 ## Paleta poleceń
 

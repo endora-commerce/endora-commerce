@@ -272,6 +272,10 @@ const MIGRATED_MODULES: readonly string[] = [
   // accounts for it.
   'shipments',
   'shopping_lists',
+  // Minted with the module (`specs/212-staff-announcements/`): its six
+  // `STAFF_ANNOUNCEMENT_*` codes were created after the chain was deleted, so
+  // `MINTED_ERROR_CODES` accounts for them.
+  'staff_announcements',
   'transactional_emails',
   'webhooks',
 ];

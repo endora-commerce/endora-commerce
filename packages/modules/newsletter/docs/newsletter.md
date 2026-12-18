@@ -68,17 +68,26 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   it; only matches from then on are enrolled. Re-submitting the sign-up form
   with nothing new enrols nobody, a suppressed address is never enrolled, and
   how often a subscriber goes through the same automation is its re-entry
-  policy (`reentryPolicy`, set through the API; the builder keeps an
-  automation's policy and creates new ones with `once`):
-  - `once` — one time. A running or completed run keeps the subscriber out;
-    only after a cancelled run (an unsubscribe mid-sequence) can a new match
-    enrol them again.
-  - `every_trigger` — on every new match after the previous run ended, a new
-    run starts and the sequence is sent again.
+  policy, chosen in **Re-entry**, the last field of the builder's **Trigger**
+  card (`reentryPolicy` in the API):
+  - **Once per subscriber** (`once`, the default) — one time. A running or
+    completed run keeps the subscriber out; only after a cancelled run (an
+    unsubscribe mid-sequence) can a new match enrol them again.
+  - **Every time the trigger matches** (`every_trigger`) — on every new match
+    after the previous run ended, a new run starts and the sequence is sent
+    again.
 
   Under either policy a subscriber has at most one running run in an
   automation, so two triggers at the same moment start one run. While the
   module is switched off nobody is enrolled.
+
+  Choosing the policy needs `newsletter:write`, and like the rest of the
+  automation it is changed on a draft or a paused automation (an active one is
+  refused with `NEWSLETTER_AUTOMATION_ACTIVE`). A change applies from the next
+  enrolment; runs already in progress continue. After a switch to **Once per
+  subscriber**, a subscriber who has completed a run is kept out; after a
+  switch to **Every time the trigger matches**, such a subscriber can enter
+  again on their next match.
 - **Email blocks** — reusable email-safe fragments edited with the same Puck
   editor and embeddable via `EmailInsertBlock` where configured.
 - **Variables** — newsletter catalogue includes `subscriber.email`,
