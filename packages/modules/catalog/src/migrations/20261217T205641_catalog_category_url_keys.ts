@@ -23,7 +23,9 @@ import { slugify } from '@endora-commerce/contracts';
  *
  * Deterministic and idempotent: a second run finds every slug inside the grammar and unique, and
  * plans, writes and records nothing. `up → down → up` works: every create is `if not exists`, the
- * swap is `drop index if exists` / `create unique index if not exists`.
+ * swap is `drop index if exists` / `create unique index if not exists`, and a spelling an earlier
+ * run recorded with a legacy redirect, re-created in between and respelled again, moves the
+ * redirect to the newer record (the older one's flag is cleared).
  *
  * `down()` drops `category_url_keys` and restores the per-parent index. **It keeps the renamed
  * slugs and keeps `category_upgrade_slug_renames`** — the record outlives a rollback. After
@@ -322,6 +324,14 @@ export class Migration20261217T205641CatalogCategoryUrlKeys extends Migration {
       // spelling may be a stored slug one of them gives up.
       for (const change of [...plan].sort((a, b) => Number(a.keeper) - Number(b.keeper))) {
         await this.execute(`update "categories" set "slug" = ? where "id" = ?`, [change.newSlug, change.categoryId]);
+        if (change.legacyRedirect) {
+          // An earlier run's record may hold the same spelling (up → down → an import re-created it →
+          // up): the storefront now serves this category there, so the newer record takes the 308.
+          await this.execute(
+            `update "category_upgrade_slug_renames" set "legacy_redirect" = false where "old_slug" = ? and "legacy_redirect"`,
+            [change.oldSlug],
+          );
+        }
         await this.execute(
           `insert into "category_upgrade_slug_renames"
              ("category_id", "old_slug", "new_slug", "reason", "tie", "legacy_redirect", "renamed_at")

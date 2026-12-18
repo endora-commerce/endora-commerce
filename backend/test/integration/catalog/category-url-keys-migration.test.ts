@@ -671,6 +671,24 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
     });
   });
 
+  it('(x) up → down → an import re-creates an old spelling → up: the newer holder takes the legacy redirect, the older flag is cleared', async () => {
+    await inTransaction(async (tx) => {
+      await atPreviousMigration(tx);
+      const p = prefix();
+      const [first] = await seed(tx, [{ slug: `${p}-Odd`, sortOrder: 3 }]);
+      await tx.migrate('up');
+      expect((await renamesOf(tx, [first!]))[0]).toMatchObject({ old_slug: `${p}-Odd`, legacy_redirect: true });
+      await tx.migrate('down');
+      // After the rollback an import gives another category the same out-of-grammar spelling.
+      const [second] = await seed(tx, [{ slug: `${p}-Odd`, sortOrder: 4 }]);
+      await tx.migrate('up');
+      const rows = await renamesOf(tx, [first!, second!]);
+      expect(rows.find((row) => row.category_id === second)).toMatchObject({ old_slug: `${p}-Odd`, legacy_redirect: true });
+      expect(rows.find((row) => row.category_id === first)).toMatchObject({ old_slug: `${p}-Odd`, legacy_redirect: false });
+      expect(rows.filter((row) => row.legacy_redirect)).toHaveLength(1);
+    });
+  });
+
   it('(w) up() locks categories in share row exclusive mode before it reads the tree (review of PR #2719, item 4)', async () => {
     await inTransaction(async (tx) => {
       await atPreviousMigration(tx);
