@@ -60,7 +60,8 @@ import type { QuoteLineVisibility } from '../services/admin-product-visibility.j
  * build their Command from these factories and run it on the Command Bus, so
  * command hooks and the audit trail see one write path. They replace the
  * service's hand-written `#audit` calls; each Command records the state those
- * calls recorded, plus `source` when a port caller named one.
+ * calls recorded, and a port caller's `source` as the entry's `callerSource`
+ * (issue #2672).
  *
  * **Everything the write announces commits with it** (`transition-lock.ts`,
  * `specs/179-rfq-and-customer-notifications/` FR-001): the history entries,
@@ -105,7 +106,7 @@ export interface QuoteRequestWriteOptions {
   readonly operator: QuoteRequestOperator;
   /** The `version` the caller read (`If-Match`, `expectedVersion`); `null` = not compared. */
   readonly expectedVersion: number | null;
-  /** The integration that called, recorded as `source` (`aggregateCommandSourceSchema`, already checked). */
+  /** The integration that called, recorded as the entry's `callerSource` (`aggregateCommandSourceSchema`, already checked). */
   readonly source?: string | undefined;
   /** Extension input for the command hooks on the action, keyed by module id. */
   readonly extensions?: Readonly<Record<string, unknown>> | undefined;
@@ -211,14 +212,18 @@ export function planModifiedLines<R extends { id: string; productId: string; var
   });
 }
 
-/** The audit after-state with the caller's `source`, when it named one. */
-function withSource(state: Record<string, unknown>, source: string | undefined): Record<string, unknown> {
-  return source === undefined ? state : { ...state, source };
-}
-
-/** The extension input on the Command, when there is any. */
-function extensionsOf(options: Pick<QuoteRequestWriteOptions, 'extensions'>): { extensions?: Readonly<Record<string, unknown>> } {
-  return options.extensions ? { extensions: options.extensions } : {};
+/**
+ * The caller's options on the Command: the extension input, and `source` as
+ * `callerSource`, which the Command Bus records as the entry's own column and
+ * never inside the after-state (issue #2672).
+ */
+function callerOptionsOf(
+  options: Pick<QuoteRequestWriteOptions, 'extensions' | 'source'>,
+): { extensions?: Readonly<Record<string, unknown>>; callerSource?: string } {
+  return {
+    ...(options.extensions ? { extensions: options.extensions } : {}),
+    ...(options.source !== undefined ? { callerSource: options.source } : {}),
+  };
 }
 
 function event(eventName: string, payload: Record<string, unknown>): CommandEvent {
@@ -289,7 +294,7 @@ export function makeApproveQuoteRequestCommand(
     action: 'quote_request.approve',
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
-    ...extensionsOf(input),
+    ...callerOptionsOf(input),
     event: (rfq) => event('rfq.approved.v1', { rfqId: rfq.id }),
     run: async ({ em }) => {
       const { operator } = input;
@@ -328,7 +333,7 @@ export function makeApproveQuoteRequestCommand(
       return {
         result: rfq,
         before: { status: 'Pending' },
-        after: withSource({ status: 'Approved' }, input.source),
+        after: { status: 'Approved' },
       };
     },
   };
@@ -352,7 +357,7 @@ export function makeCancelQuoteRequestCommand(
     action: 'quote_request.cancel',
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
-    ...extensionsOf(input),
+    ...callerOptionsOf(input),
     event: (rfq) => event('rfq.canceled.v1', { rfqId: rfq.id, reason: reason ?? null }),
     run: async ({ em }) => {
       const { operator } = input;
@@ -388,7 +393,7 @@ export function makeCancelQuoteRequestCommand(
         await deps.notificationService.record(em, { change: 'canceled', sourceEvent: evt, rfq, actor: null });
       }
 
-      return { result: rfq, before: null, after: withSource(cancelAuditState(reason), input.source) };
+      return { result: rfq, before: null, after: cancelAuditState(reason) };
     },
   };
 }
@@ -435,7 +440,7 @@ export function makeAssignQuoteRequestCommand(
     action: 'quote_request.assign',
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
-    ...extensionsOf(input),
+    ...callerOptionsOf(input),
     event: (rfq) => rfqAssignedEvent(rfq, previous),
     run: async ({ em }) => {
       const rfq = await findVisible(em, deps, input.operator, input.quoteRequestId);
@@ -452,7 +457,7 @@ export function makeAssignQuoteRequestCommand(
       return {
         result: rfq,
         before: { assignedAdminUserId: previousAssignee },
-        after: withSource({ assignedAdminUserId: input.adminUserId }, input.source),
+        after: { assignedAdminUserId: input.adminUserId },
       };
     },
   };
@@ -485,7 +490,7 @@ export function makeSetQuoteRequestCustomFieldValuesCommand(
     action: 'quote_request.custom_fields.update',
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
-    ...extensionsOf(input),
+    ...callerOptionsOf(input),
     run: async ({ em }) => {
       const rfq = await findVisible(em, input, input.operator, input.quoteRequestId);
       assertVersion(rfq, input.expectedVersion);
@@ -497,7 +502,7 @@ export function makeSetQuoteRequestCustomFieldValuesCommand(
       rfq.customFieldValues = next;
       rfq.version += 1;
       await em.flush();
-      return { result: rfq, before: null, after: withSource({ changedCustomFields: changed }, input.source) };
+      return { result: rfq, before: null, after: { changedCustomFields: changed } };
     },
   };
 }
@@ -526,7 +531,7 @@ export function makeModifyQuoteRequestCommand(
     action: 'quote_request.modify',
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
-    ...extensionsOf(input),
+    ...callerOptionsOf(input),
     event: (rfq) => event('rfq.modified.v1', { rfqId: rfq.id, revisionNumber: rfq.currentRevisionNumber }),
     run: async ({ em }) => {
       const { operator } = input;
@@ -762,15 +767,12 @@ export function makeModifyQuoteRequestCommand(
       return {
         result: rfq,
         before: { ...(groupingAudit ? { groups: groupingAudit.before } : {}), ...countsBefore },
-        after: withSource(
-          {
-            currentRevisionNumber: rfq.currentRevisionNumber,
-            status: rfq.status,
-            ...(groupingAudit ? { groups: groupingAudit.after } : {}),
-            ...lineContentAuditCounts(await loadQuoteSeparators(em, rfq.id), items),
-          },
-          input.source,
-        ),
+        after: {
+          currentRevisionNumber: rfq.currentRevisionNumber,
+          status: rfq.status,
+          ...(groupingAudit ? { groups: groupingAudit.after } : {}),
+          ...lineContentAuditCounts(await loadQuoteSeparators(em, rfq.id), items),
+        },
       };
     },
   };
@@ -858,7 +860,7 @@ export function makeCreateOnBehalfCommand(
     action: 'quote_request.create_on_behalf',
     objectType: 'quote_request',
     objectId: quoteRequestId,
-    ...extensionsOf(input),
+    ...callerOptionsOf(input),
     event: (rfq) =>
       event(RFQ_CREATED_BY_ADMIN_EVENT, {
         rfqId: rfq.id,
@@ -1095,26 +1097,23 @@ export function makeCreateOnBehalfCommand(
       return {
         result: rfq,
         before: null,
-        after: withSource(
-          {
-            status: rfq.status,
-            itemCount: items.length,
-            salesChannelId: rfq.salesChannelId ?? null,
-            groups: plan.after,
-            // Spec 208 (data-model §1.6) — counts, never titles or descriptions.
-            ...lineContentAuditCounts(separatorPlan.create, items),
-            // `specs/192-quote-request-draft-share/` (data-model §5). The validity in days is a
-            // value: a quote that has one names it, never the number (#470, owner ruling).
-            sharedWithCustomer: rfq.sharedWithCustomer,
-            ...((rfq.shareValidityDays ?? null) !== null ? { changedFields: ['shareValidityDays'] } : {}),
-            // Feature 175 (FR-021) — the keys stored, never their values
-            // (`specs/conventions/audit-state.md`, D-288).
-            ...(Object.keys(rfq.customFieldValues ?? {}).length > 0
-              ? { changedCustomFields: Object.keys(rfq.customFieldValues ?? {}).sort() }
-              : {}),
-          },
-          input.source,
-        ),
+        after: {
+          status: rfq.status,
+          itemCount: items.length,
+          salesChannelId: rfq.salesChannelId ?? null,
+          groups: plan.after,
+          // Spec 208 (data-model §1.6) — counts, never titles or descriptions.
+          ...lineContentAuditCounts(separatorPlan.create, items),
+          // `specs/192-quote-request-draft-share/` (data-model §5). The validity in days is a
+          // value: a quote that has one names it, never the number (#470, owner ruling).
+          sharedWithCustomer: rfq.sharedWithCustomer,
+          ...((rfq.shareValidityDays ?? null) !== null ? { changedFields: ['shareValidityDays'] } : {}),
+          // Feature 175 (FR-021) — the keys stored, never their values
+          // (`specs/conventions/audit-state.md`, D-288).
+          ...(Object.keys(rfq.customFieldValues ?? {}).length > 0
+            ? { changedCustomFields: Object.keys(rfq.customFieldValues ?? {}).sort() }
+            : {}),
+        },
       };
     },
   };

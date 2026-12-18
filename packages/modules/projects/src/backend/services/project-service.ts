@@ -19,7 +19,7 @@ import {
   type UpdateProjectBody,
   roundHalfUp,
 } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type Command, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable, mergeWriteRefusal } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
@@ -38,7 +38,6 @@ import { ProjectValueChange, type ProjectValueState } from '../entities/project-
 import { projectSnapshot } from './project-audit-state.js';
 import { ProjectViewer } from '../entities/project-viewer.entity.js';
 import { isDeepStrictEqual } from 'node:util';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { newlyMentioned, type ProjectMentionService, type SavedProjectMentions } from './mention-service.js';
 import { actingAdminUserId, type ProjectAccess, type VisibleProjectRow } from './project-access.js';
 import { mergeProjectCustomFields } from './project-custom-fields.js';

@@ -1362,11 +1362,11 @@ export interface TaskStatusMove {
  *
  * **Options** ({@link AggregateCommandOptions}). `expectedVersion` is ignored by
  * every method: a Task has no version (`setStatus`' `from` is its check).
- * `source` is recorded on the audit entry of the Command a method runs, beside
- * the actor — that entry only: the entries the Command writes alongside it for
- * a second object (a deleted Task's former sub-tasks, the other Task of a
- * relation, the reminders a cleared due date removes) carry the actor but not
- * the `source` (R-23.6, #1961). A code outside `aggregateCommandSourceSchema` is refused `422
+ * `source` is recorded as the `callerSource` of the audit entry of the Command a
+ * method runs, beside the actor — that entry only: the entries the Command
+ * writes alongside it for a second object (a deleted Task's former sub-tasks,
+ * the other Task of a relation, the reminders a cleared due date removes) carry
+ * the actor but not the caller's code (R-23.6, #1961, #2672). A code outside `aggregateCommandSourceSchema` is refused `422
  * VALIDATION_FAILED` before anything is read or written. No Task action is
  * hookable, so every `extensions` key is refused `422
  * COMMAND_EXTENSION_UNCLAIMED` by the first Command a method runs, before

@@ -50,7 +50,8 @@ const AUDITED_WRITE_HELPERS = ['#auditedWrite'] as const;
  * name with why, and held to exist, so a new wrapper is a decision rather than a skip.
  */
 const COMMAND_WRAPPERS: Readonly<Record<string, string>> = {
-  withCallerOptions: 'commands/caller-options.ts — the port adds the caller’s source and extensions to a Command a route also runs',
+  // `withCallerOptions` is the platform's since issue #1961 (`@endora-commerce/platform/commands`): it is
+  // not in these sources, and its call sites hand it a Command built where its action is collected.
   withProductStatusHookData:
     'commands/product-status-hook-data.ts — spec 202 T049: adds the status hook data (and a run that reads it ' +
     'before and after) to a catalog status writer whose action is collected where that Command is built',

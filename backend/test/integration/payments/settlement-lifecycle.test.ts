@@ -190,7 +190,9 @@ describe('payment settlement moves the order through the lifecycle (085 Phase D)
     const entries = await transitionEntries(orderId);
     expect(entries).toHaveLength(1);
     expect(entries[0]?.stateBefore).toEqual({ status: 'new' });
-    expect(entries[0]?.stateAfter).toEqual({ status: 'on_hold', source: 'payment' });
+    // Issue #2672 — the ingress's code is the entry's own column, not a key of the state.
+    expect(entries[0]?.stateAfter).toEqual({ status: 'on_hold' });
+    expect(entries[0]?.callerSource).toBe('payment');
   });
 
   /**

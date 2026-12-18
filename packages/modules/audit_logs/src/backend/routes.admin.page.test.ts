@@ -122,3 +122,20 @@ describe('GET /api/v1/admin/audit-log/facets', () => {
     });
   });
 });
+
+describe('GET /api/v1/admin/audit-log — the caller’s code (issue #2672)', () => {
+  it('answers each entry’s callerSource, and null for an entry that names no caller', async () => {
+    const named = LOG[0]! as AuditLogEntry & { callerSource?: string | null };
+    named.callerSource = 'erp.sync';
+    try {
+      await serve();
+      const first = (await page('/api/v1/admin/audit-log?limit=2')) as unknown as { data: Array<{ id: string; callerSource: unknown }> };
+      expect(first.data.map((e) => [e.id, e.callerSource])).toEqual([
+        [LOG[0]!.id, 'erp.sync'],
+        [LOG[1]!.id, null],
+      ]);
+    } finally {
+      delete named.callerSource;
+    }
+  });
+});

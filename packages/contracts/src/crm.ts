@@ -2071,11 +2071,10 @@ export interface OpportunityTransitionInput {
  * by `update` and `setCustomFieldValues` — both run `crm.opportunity.update`,
  * whose route checks `If-Match` — and refused `409 VERSION_CONFLICT` when the
  * Opportunity has moved on; every other method ignores it, as its route has
- * no version rule. `source` is recorded as `source` in the audit
- * entry's `stateAfter` beside the actor — **do not use `manual`, `order` or
- * `quote_request`**: they are the Opportunity's origin codes, which the create
- * entry records under the same key, and the Change history tab would read
- * such a code as the origin (research R-21.7). `extensions`: `create`,
+ * no version rule. `source` is recorded as the audit entry's `callerSource`,
+ * beside the actor; the create entry's `stateAfter.source` stays the
+ * Opportunity's origin (`manual`, `order`, `quote_request`) whatever the caller
+ * names (issue #2672 — before 0.116.0 the caller's code replaced it). `extensions`: `create`,
  * `update` and `setCustomFieldValues` run the hookable `crm.opportunity.create`
  * and `crm.opportunity.update` (`OPPORTUNITY_HOOKABLE_ACTIONS`,
  * `specs/193-admin-form-extensions/` FR-111) and forward it to the Command,

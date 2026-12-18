@@ -145,10 +145,13 @@ describe('catalogAttributeCommandPort — the admin attribute routes’ Commands
     const [entry] = (await h
       .em()
       .getConnection()
-      .execute(`select state_after from audit_log_entries where object_type = 'product_attribute' and object_id = ?`, [view.id])) as Array<{
+      .execute(`select state_after, caller_source from audit_log_entries where object_type = 'product_attribute' and object_id = ?`, [view.id])) as Array<{
       state_after: Record<string, unknown>;
+      caller_source: string | null;
     }>;
-    expect(entry!.state_after).toMatchObject({ source: 'pim_unopim' });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(entry!.caller_source).toBe('pim_unopim');
+    expect(entry!.state_after).not.toHaveProperty('source');
 
     expect(await refusal(asAdmin(() => port.update(k, { labelDefault: 'x' }, { source: 'Bad Code' })))).toEqual({
       statusCode: 422,

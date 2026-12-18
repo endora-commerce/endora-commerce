@@ -34,7 +34,7 @@ import {
   type PropagationOutcome,
   type UpdateOpportunityRequest,
 } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type Command, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { getTenantContext, orgInScope } from '@endora-commerce/platform/tenancy';
@@ -74,7 +74,6 @@ import type { TagService } from './tag-service.js';
 import { mergeOpportunityCustomFields } from './opportunity-custom-fields.js';
 import { auditSnapshot, opportunityValues, recordValueChange } from './opportunity-audit-state.js';
 import { opportunityHookData, opportunityOutboxData } from './opportunity-hook-data.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import type { WorkflowReadService } from './workflow-read-service.js';
 
 export interface OpportunityServiceDeps {
@@ -326,7 +325,7 @@ export class OpportunityService {
    * `crm.opportunity.create` — `POST /opportunities` and
    * `opportunityCommandPort.create`. Answers the new Opportunity's id; the
    * caller reads what it shows. `caller` is the port's `source` and
-   * `extensions` (`commands/caller-options.ts`), absent on the route.
+   * `extensions` (`withCallerOptions`, `@endora-commerce/platform/commands`), absent on the route.
    */
   async create(input: CreateOpportunityRequest, caller: CallerOptions = {}): Promise<string> {
     const { organizations, customerAccounts, assignment } = this.deps;
