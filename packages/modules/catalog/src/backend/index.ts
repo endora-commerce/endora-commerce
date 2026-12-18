@@ -14,7 +14,7 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
-import type { AdminProductVisibilityPort, ProductRuleGovernancePort } from '@endora-commerce/contracts';
+import type { AdminProductVisibilityPort, ProductRuleGovernancePort, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
 import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
 import { toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
@@ -80,6 +80,7 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
+import { createProductAddressSource } from './services/url-address-sources.js';
 import { AttachmentType } from './entities/attachment-type.entity.js';
 import { AttributeSetAttribute } from './entities/attribute-set-attribute.entity.js';
 import { AttributeSet } from './entities/attribute-set.entity.js';
@@ -1529,6 +1530,25 @@ export function registerModule(ctx: ModuleContext): void {
       }),
     );
     registry.register(createCategoryAdminSearchProvider({ search: (query) => service.searchCategories(query) }));
+  });
+
+  /**
+   * `specs/213-url-redirects/` T041 — the `product` address source for `url_redirects`' entity
+   * targets. A **contribution** hook: it pushes an inert source into the ungated registry and does
+   * nothing else, so it carries no presence probe; the registry enumerates only sources whose
+   * contributor is present. The category source waits for spec 214 (tasks.md T041b).
+   */
+  ctx.onBoot(() => {
+    const registry = lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry');
+    registry.register(
+      createProductAddressSource({
+        emFactory: () => cradle().emFactory(),
+        availability: lazyPort<ProductAvailabilityService>(ctx, 'catalogProductAvailabilityPort'),
+        channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        visibility: adminProductVisibility,
+      }),
+      'catalog',
+    );
   });
 
   /**
