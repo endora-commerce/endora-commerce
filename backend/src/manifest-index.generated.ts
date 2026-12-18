@@ -94,7 +94,7 @@ import { manifest as manifest56 } from '@endora-commerce/mod-pwa';
 import { manifest as manifest57 } from '@endora-commerce/mod-quick-order';
 import { manifest as manifest58, cliCommands as cliCommands58 } from '@endora-commerce/mod-quote-requests';
 import { manifest as manifest59 } from '@endora-commerce/mod-related-payers';
-import { manifest as manifest60 } from '@endora-commerce/mod-returns';
+import { manifest as manifest60, uninstallHook as uninstallHook60 } from '@endora-commerce/mod-returns';
 import { manifest as manifest61 } from '@endora-commerce/mod-sales-channels';
 import { manifest as manifest62, cliCommands as cliCommands62 } from '@endora-commerce/mod-search';
 import { manifest as manifest63 } from '@endora-commerce/mod-seo';
@@ -183,7 +183,7 @@ export const DISCOVERED_MANIFESTS: ReadonlyArray<DiscoveredManifestEntry> = [
   { id: 'quick_order', manifest: manifest57, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-quick-order') },
   { id: 'quote_requests', manifest: manifest58, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-quote-requests'), cliCommands: cliCommands58 },
   { id: 'related_payers', manifest: manifest59, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-related-payers') },
-  { id: 'returns', manifest: manifest60, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-returns') },
+  { id: 'returns', manifest: manifest60, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-returns'), uninstallHook: uninstallHook60 },
   { id: 'sales_channels', manifest: manifest61, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-sales-channels') },
   { id: 'search', manifest: manifest62, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-search'), cliCommands: cliCommands62 },
   { id: 'seo', manifest: manifest63, manifestPath: resolveManifestPath(import.meta.url, '@endora-commerce/mod-seo') },

@@ -1,7 +1,9 @@
 import {
   defineModuleManifest,
   defineModuleSettingsManifest,
+  type ModuleUninstallHook,
 } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
 
 /**
  * Returns module — manifest (feature 046, Zwroty / Refunds / RMA).
@@ -628,3 +630,68 @@ export const manifest = defineModuleManifest({
     ],
   },
 });
+
+/** How many keys of each backend the hard-uninstall report quotes. */
+const UNINSTALL_REPORT_SAMPLE_SIZE = 3;
+
+interface LeftFilesRow {
+  backend: string;
+  files: number;
+  unclaimed: number;
+  sample: string[];
+}
+
+/**
+ * Hard-uninstall report of the attachment files left in object storage (issue #2701).
+ *
+ * The files of `return_case_attachments` live in the deployment's object store under
+ * `returns/<organizationId>/<attachmentId>` and `returns/guest/<attachmentId>`, written
+ * through `assets_library`'s `objectStoragePort`. A hard uninstall reverts this module's
+ * migrations, which drops the table, and nothing then refers to those files.
+ *
+ * **It reports and deletes nothing.** The hook context is `{ em, redis, log, module, hard }`
+ * and carries no services (`specs/conventions/module-composition.md` item 9), so the object
+ * store is out of its reach; the operator removes the files by hand, as the module's
+ * documentation describes. The orchestrator runs this before the migrations' `down()`, so the
+ * rows are still there to count. A soft uninstall keeps the rows and their files, and reports
+ * nothing. Pending (unclaimed) uploads are counted with the rest: they have files of their own.
+ */
+export const uninstallHook: ModuleUninstallHook = async (ctx) => {
+  if (!ctx.hard) return;
+  const em = ctx.em as EntityManager;
+  // A registration whose migrations never created the table has nothing to report, and a
+  // failing hook would refuse the whole uninstall.
+  const table = await em.execute<{ present: boolean }[]>(
+    `select to_regclass('return_case_attachments') is not null as "present"`,
+  );
+  if (table[0]?.present !== true) return;
+
+  const rows = await em.execute<LeftFilesRow[]>(
+    `select "storage_backend" as "backend",
+            count(*)::int as "files",
+            (count(*) filter (where "return_case_id" is null))::int as "unclaimed",
+            (array_agg("storage_locator" order by "storage_locator"))[1:${UNINSTALL_REPORT_SAMPLE_SIZE}] as "sample"
+       from "return_case_attachments"
+      where "storage_backend" is not null and "storage_locator" is not null
+      group by "storage_backend"
+      order by "storage_backend"`,
+  );
+  if (rows.length === 0) {
+    ctx.log.info('returns: hard uninstall — no attachment files are stored, nothing is left in object storage.');
+    return;
+  }
+
+  const total = rows.reduce((sum, row) => sum + row.files, 0);
+  ctx.log.warn(
+    `returns: hard uninstall leaves ${total} attachment file(s) in object storage. Nothing refers to them ` +
+      `once the returns tables are dropped, and this uninstall deletes none of them. Remove them by hand ` +
+      `as the returns module documentation describes (Uninstalling).`,
+  );
+  for (const row of rows) {
+    ctx.log.warn(
+      `returns: storage backend '${row.backend}', key prefix 'returns/': ${row.files} file(s), ` +
+        `${row.unclaimed} unclaimed upload(s) among them, stored as returns/<organizationId>/<attachmentId> ` +
+        `and returns/guest/<attachmentId>; for example ${row.sample.join(', ')}`,
+    );
+  }
+};
