@@ -218,7 +218,8 @@ const RULE_SCOPED_READ_LEDGER: Readonly<Record<string, number>> = {
   // + `linkRecord`'s id of the link it wrote, keyed by the Task `loadVisible` handed out (186 R-23.5).
   'services/record-link-service.ts': 4,
   'services/relation-service.ts': 2,
-  'services/reminder-schedule.ts': 3,
+  // #2535 — the relative reminders of the locked Task read first, then each moved or removed by its id.
+  'services/reminder-schedule.ts': 4,
   'services/reminder-service.ts': 12,
   'services/tag-service.ts': 3,
   'services/task-access.ts': 3,
