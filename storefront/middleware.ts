@@ -158,7 +158,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     // Spec 213 §4.1 — a legacy image or download address, on its raw path only.
     const rule = ruleDecision(redirectMap, { rawPath: path, search, language: null });
     if (rule !== null) return ruleAnswer(request, requestHeaders, rule, channelCode, directive, null);
-    if (slash !== null) return trailingSlashAnswer(slash);
+    if (slash !== null) return trailingSlashAnswer(request, slash);
     forwardRobotsDefault(requestHeaders, directive);
     stampChannel(requestHeaders, channelCode, identity);
     // Feature 167 — files carry no language; a client's value is never forwarded.
@@ -218,7 +218,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
   });
   if (rule !== null) return ruleAnswer(request, requestHeaders, rule, channelCode, directive, parsed);
   // §4.0 — no rule answered: what Next answered before, ahead of everything below.
-  if (slash !== null) return trailingSlashAnswer(slash);
+  if (slash !== null) return trailingSlashAnswer(request, slash);
   // §4.2 — the not-found reporter runs only where the map asks for it.
   if (redirectMap?.notFoundLog === true) requestHeaders.set(NOT_FOUND_LOG_REQUEST_HEADER, '1');
 
@@ -380,7 +380,7 @@ function ruleAnswer(
 ): NextResponse {
   recordRedirectHit(channelCode, decision.ruleId);
   if (decision.kind === 'redirect') {
-    const response = locationResponse(decision.location, decision.status);
+    const response = locationResponse(request, decision.location, decision.status);
     const permanent = decision.status === 301 || decision.status === 308;
     response.headers.set('Cache-Control', permanent ? 'public, max-age=3600' : 'private, no-store');
     return withRobots(response, directive);
@@ -404,22 +404,22 @@ function ruleAnswer(
  * no robots header, no cache header — because Next sent it before this function
  * ever ran. Next's router writes the location as the body.
  */
-function trailingSlashAnswer(slash: TrailingSlashRedirect): NextResponse {
-  const response = locationResponse(slash.location, slash.status);
+function trailingSlashAnswer(request: NextRequest, slash: TrailingSlashRedirect): NextResponse {
+  const response = locationResponse(request, slash.location, slash.status);
   response.headers.set('Refresh', slash.refresh);
   return response;
 }
 
 /**
- * A redirect whose `Location` is exactly `location` — a path stays a path. Not
- * `NextResponse.redirect`, which makes it absolute on the origin the middleware
- * sees: measured on the standalone server, that is the server's own
- * `http://localhost:<port>` and not the visitor's host, where Next's own
- * trailing-slash redirect answered a path. Every location here is one the
- * matcher checked (`validateTarget`) or the request's own path.
+ * A redirect to `location`, resolved against the request's URL. Next's middleware
+ * adapter parses a Location as an absolute URL (a bare path is `500 Invalid
+ * URL`), and its router sends the visitor the path whenever the Location names
+ * the origin the request arrived on — as Next's own trailing-slash redirect did.
+ * Every location here is one the matcher checked (`validateTarget`) or the
+ * request's own path.
  */
-function locationResponse(location: string, status: number): NextResponse {
-  return new NextResponse(null, { status, headers: { Location: location } });
+function locationResponse(request: NextRequest, location: string, status: number): NextResponse {
+  return NextResponse.redirect(new URL(location, request.url), status);
 }
 
 /** The language, logical path, prefix and browser URL of a redirect's target, or `null`. */
