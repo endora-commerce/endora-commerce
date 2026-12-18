@@ -25,6 +25,9 @@ vi.mock('../../lib/server-context', () => ({
     urlState: { languages: [], aliases: [], current: 'en-US' },
   }),
 }));
+// Issue #2688 — no SEO override for the page: its head is its own
+// (`test/seo/category-cms-seo-overrides.test.ts` covers the overrides).
+vi.mock('../../lib/api/seo-meta', () => ({ getSeoMetaOverrides: async () => null }));
 vi.mock('../../lib/api/cms', () => ({
   getCmsPageBySlug: async () => state.page,
   normalizeCmsUrlPath: (path: string) => path.replace(/^\/+|\/+$/g, ''),

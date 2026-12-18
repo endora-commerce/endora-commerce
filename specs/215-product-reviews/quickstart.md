@@ -80,6 +80,14 @@ customer and a product available on the default channel.
    `422 COMMUNICATION_CONSENT_LINK_INVALID` and writes nothing.
 3. On a channel with a URL language prefix, follow a withdrawal link: it lands on the prefixed
    `/pl/consent/withdraw` and the button withdraws.
+4. Amendment WL-1: alter one character of the token in a withdrawal link and follow it, signed out: the
+   browser lands on `/pl/consent/withdraw/invalid` (no token in the address bar), in Polish, saying only
+   that the link no longer works, with one button *Zaloguj się, aby zarządzać zgodami na e-maile*.
+   Press it and sign in: the browser ends on `/pl/account/communication-consents#consents` with focus on
+   the list's heading. Signed in, the same page offers *Zarządzaj zgodami na e-maile* straight to the list.
+   Follow the original (valid) link again after withdrawing: the same confirmation, and no new audit entry.
+   Grant the consent again (the purpose module's own toggle) and follow the original link once more: it
+   now lands on the *link no longer works* page, and the new consent stays active.
 
 ## After PR E — review requests with consent
 

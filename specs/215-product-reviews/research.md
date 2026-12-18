@@ -10,7 +10,8 @@ the redaction audit entry's contents (R-15). Revision 4 answers the PR #2677 rev
 or deferred orders only) and S4 — since superseded by the **owner's S4 ruling**: consent lives in a
 core communication-consent register in `customer_accounts` (R-31; R-29a withdrawn) — and fixes B1, S1, S3, S5–S16 and
 N1–N11; new R-30 (retention, review nits); the review item each change answers is named inline as
-*(review Xn)*.
+*(review Xn)*. Amendment of 2026-12-17 (owner ruling WL-1, after merge): new R-32, the landing page for
+an unusable withdrawal link (D3 revised and D3a added after the PR #2714 review).
 
 ---
 
@@ -1133,3 +1134,125 @@ After switching reviews on, a consent not withdrawn meanwhile is active again an
 **Rejected designs.** (a) The ungated route of revision 4 — conflicts with XVII (NN); (b) suspending
 pre-deactivation consents until re-confirmed — compliant, but costs every consenting customer a
 re-confirmation for an operator's switch, and is unnecessary once withdrawal never goes away.
+
+## R-32 — The landing page for an unusable withdrawal link (owner ruling WL-1, amendment)
+
+Amendment of 2026-12-17, after the feature merged at `d3620be869`; PR R was not yet built, so the
+amendment changes PR R's tasks rather than shipped code. The owner's condition is quoted verbatim in
+spec § *Rulings*, WL-1. Requirements: FR-068, FR-069, SC-013. Contract:
+`contracts/communication-consents.md` §3, §4, §7 and §9.
+
+**D1 — One page, answered `200`, not `410`.** Decision: every failure class lands, by a `303`, on
+`/consent/withdraw/invalid`, which answers `200` with `robots: noindex, nofollow` and
+`Cache-Control: private, no-store`. Rationale: (a) a Next.js App Router page can answer only `200`,
+`404` (`notFound()`) or a redirect; a `410` would have to come from a route handler, and a route handler
+renders no layout — no header, no language switcher, no session-aware action — which is exactly the
+bare error the owner ruled out; (b) the resource the visitor lands on is not gone: it is a stable
+explanatory page, and what failed is the token, which never reaches a rendered URL (re-review K3); (c)
+the only consumer that would read the status is a crawler, which `noindex` and the e-mail-only entry
+already keep away; (d) one status for every class is part of FR-068's "same answer". Precedent: the
+guest complaint link's invalid state, `storefront/app/returns/guest/verify/page.tsx` (`?state=invalid`,
+`200`, `noindex`). Rejected: `410` from a route handler rendering a hand-built HTML document (loses the
+layout and i18n plumbing, duplicates chrome, and a status nobody reads); `404` via `notFound()` (says
+"no such page", which is false and shows the generic not-found page instead of the fix); rendering the
+explanation inside `/consent/withdraw` by a query flag (a `?state=` value is a class channel the page
+would have to promise never to extend).
+
+**D2 — Detect the failure on arrival, through a read-only check.** Decision: the link route handler
+calls a new anonymous `POST /api/v1/communication-consents/withdraw/check` (same verification as
+`withdraw`, no write) before it sets the hand-off cookie, and lands an unusable link on the page at
+once; the server action of `/consent/withdraw` still handles `422` and a missing or expired cookie on
+confirmation. Rationale: the owner's words are "lands on a page", and asking a customer to confirm an
+action that cannot succeed and only then telling them is the error the ux-laws Peak-End rule warns
+against. The storefront cannot open the seal itself: the key is derived from the backend's session
+key, which the storefront does not hold and must not. The check adds no oracle — it answers exactly
+what `withdraw` answers — and is a `POST` so the token stays out of URLs and logs. Rejected: verifying
+only on confirm (the customer presses a button to learn the link is dead); verifying in the storefront
+(would spread the session key); withdrawing on `GET` (a mail scanner following links would withdraw —
+the reason the button exists, re-review K2).
+
+**D3 — The token binds one grant; a superseded grant's link fails, a gone row confirms** (revised
+after the PR #2714 review, S-2 and S-3). Decision: the token's payload is the consent row's id, and a
+renewed consent is a new row (contract §4), so a token names exactly the grant whose e-mail carried it.
+After the seal opens: an **active** row is withdrawn (`204`); a **withdrawn** row answers `204` with no
+write **only when no consent of the same account and purpose is active**; when a later grant is active
+it answers `422` (*superseded*) — confirming "withdrawn" while a new consent is live would be false, and
+the old link must not withdraw the new grant (re-review N-d1); a **gone** row (erasure or account
+deletion, contract §6) answers `204` with no write, as merged — no consent exists and nothing will be
+sent, so the confirmation is true. Rejected: the first WL-1 revision's `422` for a gone row (review S-3)
+— it sent exactly the person who asked to be erased to "Sign in…" for an account that no longer
+exists, a dead end, and K2's rule is "never a *false* confirmation", which this one is not; withdrawing
+the active grant through the old link (N-d1: a forwarded old link would revoke a consent its holder
+never received a link for). The superseded check is one indexed read (the partial unique index on
+`(customer_account_id, purpose_code) where withdrawn_at is null`) and runs only after a genuine seal
+opened, so it is no oracle for a forger.
+
+**D3a — Throttled per visitor, not per storefront** (review S-1). Both anonymous routes are called
+server-side, so without more the backend would see the storefront's address and one flood would put
+every customer into `429` — denying withdrawal to everyone, which a consent must never be. Decision: the
+storefront forwards the visitor's address as `x-forwarded-for` on the check and on the withdrawal, as
+`storefront/lib/api/returns-guest.ts` (line 31, line 50) does for the guest complaint routes, and the
+backend's trusted-proxy configuration (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`,
+`packages/platform/src/http/trusted-proxy.ts`) turns it into the client address the limit keys on. The
+documentation states the dependency (T120). Rejected: no limit on these routes (the check is an
+unauthenticated decrypt on demand); a global limit (the denial above).
+
+**D4 — An unreachable backend is not "the link no longer works".** Decision: a `5xx`, `429` or network
+failure at the check lets the visitor through to the confirmation page; at confirmation it keeps the
+cookie and shows a retry message. Rationale: telling a customer their valid link is dead, during an
+outage, sends them through sign-in for nothing and is untrue; FR-068 is about links, not availability.
+
+**D5 — "Expiry" is the hand-off, not a link lifetime** (owner ruling WL-1a, confirmed 2026-12-17). The token is one
+deterministic seal per consent by design (re-review K1); it carries no timestamp, so there is no link
+lifetime to expire. What expires is the 15-minute `consent_withdraw_token` cookie between following the
+link and confirming; a lapsed or missing cookie (a different browser, a mail-client viewer) lands on the
+page. Rejected for now: a sealed issue time with a lifetime — it changes the token, every e-mail would
+carry a different token, and a consent must stay withdrawable at any time.
+
+**D6 — Language: the link's prefix, then the request.** Decision: no new mechanism. The sender builds
+the link under the e-mail language's URL prefix (contract §7), every redirect on the way is built with
+`localizePath` / `localeRedirect` for the current URL language, and an unprefixed URL falls to the
+middleware's existing order (`?lang=`, the `lang` cookie, `Accept-Language`, the default;
+`storefront/lib/i18n/locale-path.ts`, `parseLocalePath`). Rejected: carrying the language in the token
+(an unusable token cannot be opened, so it would help exactly the cases that need it least) or in a
+query parameter of the landing page (a second, competing language rule).
+
+**D7 — Where the one action leads: the register's *E-mail consents* list** (owner ruling WL-1b,
+confirmed 2026-12-17; granting again stays in each purpose module's own surface, e.g. the
+review-request toggle of `product_reviews`). Decision: `/account/communication-consents#consents`, focus moved to the list's heading. Rationale:
+an unusable token names no consent, so the page cannot pick a purpose's own toggle; the review-request
+toggle on the reviews account page is gone while `product_reviews` is off (FR-080), while the register's
+list exists always and withdraws any active consent in one click. A signed-in visitor gets a direct
+link, not an automatic forward: the explanation is the point of the page, and a shared device's session
+may not be the e-mail's recipient. Rejected: the account home (the customer would hunt for the
+setting); the reviews toggle when reviews is on (the page would need to know the purpose — a class
+leak — and would differ by a module's presence); an automatic redirect for a signed-in visitor (skips
+the explanation).
+
+**D8 — The return address is a constant, validated on every hop.** Decision: the page reads no
+parameter; `next` is `encodeURIComponent('/account/communication-consents#consents')`; the sign-in,
+second-step and forced set-up pages keep validating it with `sanitiseNext`
+(`storefront/lib/auth/next-path.ts`, which keeps query and fragment as written and refuses anything off
+this origin), and the final `localeRedirect(next)` adds the language prefix. No new validator.
+Rejected: a `returnTo` parameter on the landing page (an input that would need its own open-redirect
+defence for no benefit).
+
+**D9 — Path correction.** `(account)/communication-consents/page.tsx` in contract §7 and T119 would serve
+`/communication-consents` (a route group adds no segment) while every reference links
+`/account/communication-consents`; the file moves to `(account)/account/communication-consents/page.tsx`,
+beside `(account)/account/notifications/`. `consent` joins `RESERVED_TOP_LEVEL_SEGMENTS` (it is a new
+top-level segment that T119 had not reserved), and stays out of `LANGUAGE_NEUTRAL_SEGMENTS`.
+
+**D10 — The same path correction for the reviews account page.** T080 and the plan placed the own-reviews
+page, which also carries PR E's *Review requests* toggle (T103), at `app/(account)/reviews/`; that serves
+`/reviews`, while T079, T082, T103 and `contracts/storefront-rendering.md` §5 all address
+`/account/reviews`. The directory moves to `storefront/app/(account)/account/reviews/`, the D9 fix.
+Indexability: at the old path `reviews` would have been a new top-level segment, owed an entry in
+`RESERVED_TOP_LEVEL_SEGMENTS` and reserving the slug `reviews` against CMS pages; under `account`
+(already reserved) it adds no segment and no reservation. The page keeps declaring
+`robots: { index: false }` as every account page does; nothing changes in the sitemap.
+
+**No new dependency, module, setting or permission.** One route in `customer_accounts`, one page and
+one pure helper in the storefront, eight message keys per language. No admin surface changes, so no
+permission code or palette action; nothing cached, so no invalidation; no tenant-scoped read beyond the
+existing consent lookup, which runs under the withdraw route's named system-scope reason.

@@ -1228,11 +1228,16 @@ total gross.
   product was deleted since; a deleted product also prints no SKU or
   attributes. The variant label is printed as stored.
 - The **product page URL** is the product's page on the storefront of the
-  quote's sales channel, in the layout's language: the channel's *Storefront
+  quote's sales channel, in the layout's language when the channel offers it,
+  otherwise in the channel's default language: the channel's *Storefront
   URL* setting, else the `STOREFRONT_BASE_URL` environment variable, followed
   by the product's storefront path (`/en/p/drill`). It is empty for a product
   deleted since the quote was made or one the channel does not carry, and when
   neither address is configured.
+  It is printed only for a product the quote's organization can open on the
+  channel when the PDF is produced; for an archived product, one switched off in
+  that language, outside its publication window or outside the organization's
+  audience, the line keeps its name, SKU and attributes and prints no URL.
   Print it as a column, or tick *Print as a link* on the product name column
   to make each name a link to its page (off by default).
 
