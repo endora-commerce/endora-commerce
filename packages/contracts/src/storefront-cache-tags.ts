@@ -79,6 +79,17 @@ export const FORMS_STOREFRONT_CACHE_TAGS = {
 } as const;
 
 /**
+ * Issue #2688 — the storefront's read of the SEO overrides of one category or CMS page
+ * (`GET /api/v1/storefront/seo/meta/:entityType/:entityId`), on every channel and language. `seo`
+ * drops it when the overrides change (`SEO_META_CHANGED_EVENT`); the read's own revalidation
+ * window bounds staleness when the drop is lost.
+ */
+export const SEO_META_STOREFRONT_CACHE_TAGS = {
+  /** One category's or CMS page's override reads. */
+  entity: (entityType: 'category' | 'cms_page', entityId: string): string => `seo:meta:${entityType}:${entityId}`,
+} as const;
+
+/**
  * Feature 196 — the storefront's public read of the newsletter consent definitions. `newsletter`
  * drops it after every committed definition write; the storefront's 60 s revalidation bounds
  * staleness when the drop is lost.

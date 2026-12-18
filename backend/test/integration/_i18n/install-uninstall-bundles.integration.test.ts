@@ -107,6 +107,37 @@ describe('i18n bundle reconciler (integration)', () => {
     expect(secondMaxVersion).toBeGreaterThan(firstMaxVersion);
   });
 
+  /**
+   * Issue #2483 — `module:install` prints an `i18n:reload` hint only when a
+   * bundle actually changed, so the service says which languages' entries
+   * differ from the stored row. The version still advances on every pass
+   * (the test above); `changed` is about the entries, not the version. A first
+   * install changes no stored bundle — there is no override written against
+   * the module's texts yet — so `module:install --all` on a fresh database
+   * prints no hint for each of its modules.
+   */
+  it('reports the languages whose stored entries changed, and none on a first or unchanged install', async () => {
+    const i18n = service();
+    const first = await i18n.installBundlesForModule(MODULE_ID, FIXTURE_MODULE_PATH, 'i18n', em);
+    expect([...first.installed].sort()).toEqual(['en', 'pl']);
+    expect(first.changed).toEqual([]);
+
+    em.clear();
+    const unchanged = await i18n.installBundlesForModule(MODULE_ID, FIXTURE_MODULE_PATH, 'i18n', em);
+    expect(unchanged.changed).toEqual([]);
+
+    // The stored English bundle is an older release's.
+    await em.execute(
+      `update "translation_bundles" set "entries" = '{"actions.save":"Store"}'::jsonb ` +
+        `where "module_id" = ? and "language_code" = 'en'`,
+      [MODULE_ID],
+    );
+    em.clear();
+    const upgraded = await i18n.installBundlesForModule(MODULE_ID, FIXTURE_MODULE_PATH, 'i18n', em);
+    expect(upgraded.changed).toEqual(['en']);
+    expect([...upgraded.installed].sort()).toEqual(['en', 'pl']);
+  });
+
   it('removeBundlesForModule deletes every row owned by the module (hard-uninstall)', async () => {
     const i18n = service();
     await i18n.installBundlesForModule(

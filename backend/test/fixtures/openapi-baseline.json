@@ -11733,6 +11733,15 @@
         }
       }
     },
+    "/api/v1/storefront/seo/meta/{entityType}/{entityId}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/storefront/seo/robots-policy": {
       "get": {
         "responses": {
