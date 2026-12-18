@@ -230,23 +230,25 @@ describe('the negative cache (ruling R3)', () => {
 // The helper as a route calls it, and the routes that call it
 // ---------------------------------------------------------------------------------------------
 
-const requestHeaders = new Map<string, string>();
-const requestCookies = new Map<string, string>();
+const { requestHeaders, requestCookies, navigation } = vi.hoisted(() => ({
+  requestHeaders: new Map<string, string>(),
+  requestCookies: new Map<string, string>(),
+  navigation: {
+    notFound: vi.fn(() => {
+      throw new Error('NEXT_NOT_FOUND');
+    }),
+    permanentRedirect: vi.fn((location: string) => {
+      throw new Error(`NEXT_REDIRECT 308 ${location}`);
+    }),
+    redirect: vi.fn((location: string) => {
+      throw new Error(`NEXT_REDIRECT 307 ${location}`);
+    }),
+  },
+}));
 vi.mock('next/headers', () => ({
   headers: async () => ({ get: (name: string) => requestHeaders.get(name.toLowerCase()) ?? null }),
   cookies: async () => ({ get: (name: string) => (requestCookies.has(name) ? { name, value: requestCookies.get(name) } : undefined) }),
 }));
-const navigation = {
-  notFound: vi.fn(() => {
-    throw new Error('NEXT_NOT_FOUND');
-  }),
-  permanentRedirect: vi.fn((location: string) => {
-    throw new Error(`NEXT_REDIRECT 308 ${location}`);
-  }),
-  redirect: vi.fn((location: string) => {
-    throw new Error(`NEXT_REDIRECT 307 ${location}`);
-  }),
-};
 vi.mock('next/navigation', () => navigation);
 
 describe('notFoundOrRedirect, from a route', () => {
