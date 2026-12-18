@@ -20,6 +20,7 @@ Resolve it per use with
 | `delete(id, options?)` | `category.delete` | `DELETE /api/v1/admin/catalog/categories/:id` |
 | `setCustomFieldValues(id, merge, options?)` | `category.update` | the same `PATCH`, with custom-field values only |
 | `setInventoryThresholds(id, { high?, medium?, low? }, options?)` | `category.inventory_thresholds.set` | the category rows of `PATCH /api/v1/admin/inventory/thresholds` |
+| `setUrlKeys(id, writes, options?)` | `category.url_keys.set` | the `channelUrlKeys` of the same `PATCH`, as an integration: a taken key is reported, not refused |
 
 To read categories — the tree, one category, its ancestors — use
 `catalogCategoryReadPort`.
@@ -40,7 +41,12 @@ refusals are the endpoints' errors with their codes:
 - `422 VALIDATION_FAILED` — an input outside the endpoint's rules, for example
   a slug that is not lower-case words joined by hyphens;
 - `404 NOT_FOUND` — an unknown or deleted category or parent;
-- `409 CATEGORY_SLUG_TAKEN` — the slug is already used under that parent;
+- `409 CATEGORY_SLUG_TAKEN` — the slug is already another live category's URL
+  key. Since feature 214 a category's slug — its Global URL key — is unique
+  across the **whole tree**, not only under one parent, so a slug that another
+  parent's child already uses is refused where it used to be accepted. Channel
+  and Channel × language keys are written with `setUrlKeys`; see *URL keys and
+  redirects*;
 - `409 CATEGORY_MOVE_CYCLE` — the new parent is the category itself or one of
   its descendants;
 - `409 CATEGORY_HAS_CHILDREN` — `delete` of a category that still has

@@ -3074,6 +3074,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 206 WP-7 (FR-003) for a refresh of the storefront key catalogue that could not ' +
       'read the running storefront (502); the stored copy stays. Sits in the platform block.',
   },
+  // `specs/214-category-url-keys/` — category URL keys per channel and language.
+  CATEGORY_URL_KEY_TAKEN: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (`contracts/admin-api.md` §3) for a Channel or Channel × language ' +
+      'category key another live category holds on that channel, or as its Global key. The noun ' +
+      'is a category URL key, a `catalog` row; the one raise site is the category key writer.',
+  },
+  CATEGORY_NOT_FOUND: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (`contracts/admin-api.md` §3a) for a former-spelling route naming no ' +
+      'live category, apart from the row it addresses (`NOT_FOUND`). The noun is the category.',
+  },
 };
 
 /**

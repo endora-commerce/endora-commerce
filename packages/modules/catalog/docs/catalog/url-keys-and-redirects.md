@@ -146,3 +146,85 @@ names and keys in a scope are an editor feature.
 code>` and `<field>@<channel code>/<language>`, with the cell tokens `NULL` and `INHERIT`; the
 `import_export` page describes the grammar. Every write is audited and announced with
 `product.updated.v1`, whose `changedFields` name what changed.
+
+## Categories
+
+A category's storefront address is `/c/<key>`, and its key follows the same three scopes as a
+product's:
+
+- **Global key** — the category's `slug`; it is the key wherever the category has no key of its own;
+- **Channel key** — one per sales channel, in every language that channel offers;
+- **Channel × language key** — one per channel and language, overriding the Channel key there.
+
+The **effective key** at a sales channel and language is the Channel × language key, else the
+Channel key, else the Global key. Category keys are checked only against other categories:
+products, CMS pages and blog posts live under other first path segments.
+
+**Uniqueness.** A Global key belongs to **one live category** across the whole tree — not, as
+before, one per parent — and equals no other category's Channel or Channel × language key. A
+Channel or Channel × language key belongs to at most one category per sales channel, across all
+the channel's languages, and never equals another category's Global key. A key is lower-case kebab
+case, at most 160 characters; it is normalised (Unicode NFC, then lower case) before it is checked.
+A deleted category releases all of its keys.
+
+**Upgrading.** The upgrade that introduced these rules renamed any live category whose slug broke
+them: a duplicate that the storefront could not reach became `<parent slug>-<slug>` (or `-2`, `-3`
+when that was taken too), and a slug outside the key grammar was respelled. Each rename is recorded
+and listed as a **former spelling** of the category; the search index, menus and sitemaps catch up
+at the first boot after the upgrade.
+
+### Managing category keys
+
+`POST /api/v1/admin/catalog/categories` and `PATCH /api/v1/admin/catalog/categories/:id`
+(`catalog:write`) take the Global key as `slug` and the other keys as `channelUrlKeys`:
+
+```json
+{
+  "slug": "power-tools",
+  "channelUrlKeys": [
+    { "channelId": "<retail-uuid>", "key": "elektronarzedzia" },
+    { "channelId": "<retail-uuid>", "languageCode": "en-US", "key": { "inherit": true } }
+  ]
+}
+```
+
+An entry without `languageCode` (or with `null`) is the Channel key; one with a language is the
+Channel × language key. A key left out is unchanged; `{ "inherit": true }` removes the key at that
+scope, so the inherited key applies there again; `null` is refused. One request carries at most
+2 000 entries.
+
+`GET /api/v1/admin/catalog/categories/:id/url-keys` (`catalog:read`) answers the Global key, the
+category's own Channel and Channel × language keys (`applies: false` marks one for a language the
+channel no longer offers — it still reserves its key), the effective key, its source and its path at
+every channel and language, and `upgradeRenames`: what the upgrade changed on this category.
+`POST /api/v1/admin/catalog/categories/:id/former-spellings/:renameId/disable` (`catalog:write`)
+stops a former spelling from leading to the category; the audited Command
+`category.former_spelling.disable` can be undone.
+
+Every key write is one audited Command — `category.create`, `category.update`, or
+`category.url_keys.set` for an integration — and a change to any key announces
+`category.url_keys.updated.v1`; a change to the Global key also announces `category.updated.v1`. An
+update that carries only keys, none of which change, writes no audit entry.
+
+**From server code**, `catalogCategoryCommandPort.setUrlKeys(id, writes, options?)` writes keys as
+an integration: each write is `{ channelId, languageCode, key }`, `channelId` `null` for the Global
+key and `key` `null` to remove an own key. An integration's key is never forced — a key another
+category holds is not written, and the outcome reports
+`{ written: false, issue: { kind: "current", heldByCategoryId } }`; at most 1 000 new keys are
+reserved per call, the rest reported as `limit_reached`. `catalogCategoryReadPort.effectiveUrlKeys
+(categoryIds, channelId)` reads the effective key of each category in each of the channel's
+languages.
+
+### Category key errors
+
+| Code | Status | When |
+| --- | --- | --- |
+| `CATEGORY_SLUG_TAKEN` | 409 | The Global key is another live category's Global, Channel or Channel × language key; `details.conflicts` names each holder |
+| `CATEGORY_URL_KEY_TAKEN` | 409 | A Channel or Channel × language key is another category's key in that channel (any language), or its Global key |
+| `SCOPE_INVALID` | 422 | A key for a channel that does not exist, or a language the channel does not offer |
+| `NOT_FOUND` | 404 | The category of a key write does not exist, or the former spelling is not one of the category's enabled former spellings |
+| `CATEGORY_NOT_FOUND` | 404 | The category of a former-spelling disable does not exist |
+| `VALIDATION_FAILED` | 400 | A key outside the grammar, or more entries than a request may carry |
+
+Each entry of `details.conflicts` carries the key, its channel and language (`null` for a Global
+key) and the holding category (`heldByCategoryId`, `heldByCategoryName`).

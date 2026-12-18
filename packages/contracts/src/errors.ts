@@ -174,8 +174,21 @@ export const ERROR_CODES = {
    * `minOrderQuantity`, `productType`; per channel also `channelId`).
    */
   MIN_ORDER_QUANTITY_NOT_SUPPORTED_FOR_TYPE: 'MIN_ORDER_QUANTITY_NOT_SUPPORTED_FOR_TYPE',
-  /** 409 — a sibling category already has this slug (`details.slug`, `parentCategoryId`). */
+  /**
+   * 409 — the Global URL key (`slug`) is another live category's Global key or one of its Channel or
+   * Channel × language keys (feature 214; `details.slug`, `conflicts[]`).
+   */
   CATEGORY_SLUG_TAKEN: 'CATEGORY_SLUG_TAKEN',
+  /**
+   * 409 — a Channel or Channel × language category URL key is another live category's key on that
+   * channel or its Global key (feature 214; `details.conflicts[]`).
+   */
+  CATEGORY_URL_KEY_TAKEN: 'CATEGORY_URL_KEY_TAKEN',
+  /**
+   * 404 — no live, reachable category answers the key or id (feature 214: the storefront resolve and
+   * the former-spelling route).
+   */
+  CATEGORY_NOT_FOUND: 'CATEGORY_NOT_FOUND',
   /** 409 — the category still has subcategories, so it is not deleted (`details.categoryId`, `childCount`). */
   CATEGORY_HAS_CHILDREN: 'CATEGORY_HAS_CHILDREN',
   /** 409 — a category is moved beneath its own descendant (`details.categoryId`, `parentCategoryId`). */

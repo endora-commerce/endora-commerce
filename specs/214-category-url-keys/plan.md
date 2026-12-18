@@ -182,7 +182,7 @@ the new seam.
 | **PR-4** categories file | adapter columns, `urlKey` alias and the both-columns refusal, id identity and the export round trip, conflict reporting | PR-1 |
 | **PR-5** spec 213 interplay | 213's catalog `category` source on 214's three address functions (built in PR-1) with `category.url_keys.updated.v1` in its `changeEvents`, `notFoundOrRedirect` only after the resolve's 404 in `/c/[slug]`, end-to-end tests of observed moves and of the check order; the redirect-shadow check over `urlRedirectRuleReadPort.rulesAtSources` (degrades-without edge, admin 409, port and file warnings — it needs 213's published port type, so it cannot land earlier); the release-gate test | PR-1, PR-2 **and** spec 213's catalog source (213 PR-2) and automatic redirects (213 PR-7) |
 | **PR-6** docs and upgrade note | catalog pages EN + PL, `import_export` page, upgrade note (breaking: renamed categories were unreachable before, the read-only duplicate query, the rename-record query, uniqueness, API fields, storefront) | all |
-| **Integration MR** | `integration/214-category-url-keys` → `master`, one merge request | every PR above **and** the release gate below |
+| **Integration MR** | `integration/214-category-url-keys` → `master`, one merge request | every PR above — PR-4 named by the gate itself — **and** the release gate below |
 
 Every PR above targets `integration/214-category-url-keys`, not `master` (the same delivery shape
 as spec 213's `integration/213-url-redirects`). Each PR carries its own changeset and the docs fragment for what it ships; PR-6 completes and
@@ -194,7 +194,11 @@ manifest field (PR-1; re-checked in the others).
 
 214 **must not ship in a release before spec 213's automatic redirects** (213 PR-7). Without them a
 key change on a live channel loses the old address with no redirect, and the shadow warning has no
-port to call. The gate has two parts, both required:
+port to call. **Nor before PR-4** routes the categories file through the one key writer: until then
+the bulk import assigns a new category's slug itself (research N-1), so an import can create `Buty`
+beside `buty` (`categories_slug_live_unique` is case-sensitive) or a Global key equal to another
+category's key row (I-2) — acceptable on the integration branch only (review of PR #2719, item 5).
+The gate has three parts, all required:
 
 1. **Merge order** — `integration/214-category-url-keys` merges to `master` only after 213's single
    integration MR (`integration/213-url-redirects`) is on `master`; checked on the 214 integration MR
@@ -207,7 +211,12 @@ port to call. The gate has two parts, both required:
    `urlRedirectRuleReadPort` declares `rulesAtSources` (issue #2682, the 213 amendment). It is written in PR-5 (which rebases the
    integration branch onto a `master` holding 213), so the integration branch cannot reach `master`
    green while 213 is absent. Once both are on `master` it stays as a regression guard of the
-   hand-off (contracts/ports-and-events.md §7).
+   hand-off (contracts/ports-and-events.md §7). It also asserts that
+   `backend/test/unit/catalog/category-url-key-writer-ownership.test.ts` names no exception for
+   `catalog-bulk-import.service.ts` (part 3).
+3. **PR-4 is on the integration branch** — T047 merged, so `catalog-bulk-import.service.ts` writes
+   category keys only through `CategoryUrlKeyService` and its writer-ownership exception (N-1) is
+   gone; checked on the 214 integration MR (T062) and by T061.
 
 D-198 keeps contract and integration suites off merge requests — so the guard is a **unit** test,
 which `quality` does run.

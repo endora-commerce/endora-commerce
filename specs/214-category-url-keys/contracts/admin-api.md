@@ -99,8 +99,9 @@ and its effect, then re-sends with `confirmRedirectShadows`.
 
 An addition beyond ruling OQ-5, which granted a read-only list; kept pending the migration session's
 confirmation (research R-21 point 3). Runs `category.former_spelling.disable`: sets the row's
-`legacy_redirect = false` and `legacy_redirect_disabled_at = now()`; the row is never deleted.
-`204`. Refusals: `404
+`legacy_redirect = false` and `legacy_redirect_disabled_at = now()`, and keeps the Command's revert
+record in the row's `legacy_redirect_revert` (audit-state §4; the undo reads it from there, by row
+id, and spends it); the row is never deleted. `204`. Refusals: `404
 CATEGORY_NOT_FOUND` (unknown category), `404 NOT_FOUND` (no such row for this category, or its
 `legacy_redirect` already false — idempotent from the client's view is not needed: the panel only
 offers active rows). Emits `category.url_keys.updated.v1` (the storefront drops its cached resolve

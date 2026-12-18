@@ -569,6 +569,9 @@ export function catalogModule(options: CatalogModuleOptions) {
       options.customFieldValues,
       options.eventBus as CategoryEventBus,
       options.assets,
+      // Feature 214 — a write's category revalidations are posted once (a Global key change
+      // announces two events).
+      options.categoryRevalidator,
     );
 
     // Feature 068 — the storefront serves the category tree from a fetch cache

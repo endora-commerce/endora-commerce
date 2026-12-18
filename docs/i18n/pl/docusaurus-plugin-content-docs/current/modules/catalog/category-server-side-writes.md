@@ -20,6 +20,7 @@ modułem `catalog` w `dependencies` manifestu modułu wywołującego.
 | `delete(id, options?)` | `category.delete` | `DELETE /api/v1/admin/catalog/categories/:id` |
 | `setCustomFieldValues(id, merge, options?)` | `category.update` | ten sam `PATCH` z samymi wartościami pól własnych |
 | `setInventoryThresholds(id, { high?, medium?, low? }, options?)` | `category.inventory_thresholds.set` | wiersze kategorii w `PATCH /api/v1/admin/inventory/thresholds` |
+| `setUrlKeys(id, writes, options?)` | `category.url_keys.set` | `channelUrlKeys` tego samego `PATCH`, jako integracja: zajęty klucz jest zgłaszany, a nie odrzucany |
 
 Do odczytu kategorii — drzewa, jednej kategorii, jej przodków — służy
 `catalogCategoryReadPort`.
@@ -41,7 +42,12 @@ samych reguł; odmowy to błędy tych punktów końcowych z ich kodami:
 - `422 VALIDATION_FAILED` — dane spoza reguł punktu końcowego, na przykład
   slug, który nie składa się z małych liter i cyfr połączonych łącznikami;
 - `404 NOT_FOUND` — nieznana lub usunięta kategoria albo kategoria nadrzędna;
-- `409 CATEGORY_SLUG_TAKEN` — slug jest już użyty pod tą kategorią nadrzędną;
+- `409 CATEGORY_SLUG_TAKEN` — slug jest już kluczem URL innej nieusuniętej
+  kategorii. Od funkcji 214 slug kategorii — jej globalny klucz URL — jest
+  unikalny w **całym drzewie**, a nie tylko pod jedną kategorią nadrzędną, więc
+  slug, którego używa już podkategoria innej kategorii nadrzędnej, jest
+  odrzucany tam, gdzie wcześniej był przyjmowany. Klucze kanału i kanału ×
+  języka zapisuje się przez `setUrlKeys`; zob. *Klucze URL i przekierowania*;
 - `409 CATEGORY_MOVE_CYCLE` — nowa kategoria nadrzędna jest tą samą kategorią
   lub jednym z jej potomków;
 - `409 CATEGORY_HAS_CHILDREN` — `delete` kategorii, która ma jeszcze
