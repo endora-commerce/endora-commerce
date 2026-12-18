@@ -162,6 +162,12 @@ export interface GraphCheckInput {
 }
 
 const MAX_HOPS = 20;
+/**
+ * The steps one walk may take across all its language branches (review N5): each branch copies its
+ * visited set, so a walk fanning out at every hop multiplies per hop. Reaching it ends the walk as
+ * reaching {@link MAX_HOPS} does — a loop, so the check stays fail-closed.
+ */
+const MAX_STEPS = 1000;
 const CAPTURE_SENTINEL = 'url-redirect-capture';
 const PERMANENT = new Set([301, 308]);
 
@@ -194,7 +200,8 @@ type Status = 301 | 302 | 307 | 308 | 410;
  * its language's prefix (FR-003), every later one the matcher's location as it is. Where the
  * storefront would choose a language by cookie or Accept-Language the walk branches, each branch
  * with its own visited set: a loop on any branch is a loop, and branches that disagree are a chain
- * nothing can flatten (`flattened: null`).
+ * nothing can flatten (`flattened: null`). One walk takes at most {@link MAX_STEPS} steps over all
+ * its branches; reaching that is a loop.
  */
 export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphReport> {
   const drafts = new Map(input.changed.map((rule) => [rule.id, rule]));
@@ -498,6 +505,8 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
    */
   async function follow(start: GraphRule | null, target: string, context: GraphChannel): Promise<Walk[]> {
     const walks: Walk[] = [];
+    let stepsLeft = MAX_STEPS;
+    let exhausted = false;
     const seen = new Map<string, number>(start === null ? [] : [[`${start.id}@${context.id}`, 0]]);
     await go(start === null ? [] : [start], start === null ? [] : [null], [{ location: target, channel: context }], seen, target, context);
     return walks;
@@ -511,6 +520,13 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
       location: string,
       channel: GraphChannel,
     ): Promise<void> {
+      if (exhausted) return;
+      if (--stepsLeft < 0) {
+        // One walk stands for every branch cut off: refused as a loop through the rules it took.
+        exhausted = true;
+        walks.push({ hops: [...hops], steps, cycle: hops.map((hop) => hop.id), cycleRequests: null, end: { kind: 'gone' } });
+        return;
+      }
       if (hops.length > MAX_HOPS) {
         walks.push({ hops: [...hops], steps, cycle: hops.map((hop) => hop.id), cycleRequests: null, end: { kind: 'gone' } });
         return;
