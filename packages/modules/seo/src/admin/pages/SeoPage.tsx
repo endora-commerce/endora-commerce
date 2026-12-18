@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { SeoEntityType, SitemapChannelStatus } from '@endora-commerce/contracts';
-import { ApiError, apiBaseUrl, apiClient, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, apiClient, formatDateTime, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, InlineStatus, PageHeader, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { CategorySelect, ProductPicker } from '@endora-commerce/admin-kit/components';
+import { CategorySelect, CmsPagePicker, ProductPicker } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { SeoMetaScopeEditor } from './SeoMetaScopeEditor.js';
+import { seoEntityTypeLabels } from '../lib/labels.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
 interface SitemapListEnvelope {
@@ -20,7 +21,27 @@ interface RegenerateEnvelope {
   };
 }
 
-const ENTITY_TYPES: SeoEntityType[] = ['product', 'category'];
+/**
+ * Every entity type the meta card can address, each picked by its own picker
+ * (issue #2703): a product from the product picker, a category from the
+ * category select, a CMS page from the CMS page picker. The list is the
+ * label map's, which is typed over the published union, and `EntityPicker`
+ * switches over the same union: a new type is a type error until it has both.
+ *
+ * `cms_page` is offered only while `cms` is present and the administrator can
+ * list its pages (`cms.read`, the gate of the picker's list endpoint): without
+ * `cms` the screen does not offer CMS pages (`specs/217-sitemap-index/`
+ * FR-075, NF-3), and without `cms.read` the picker would answer 403 over an
+ * empty list.
+ */
+const ENTITY_TYPES: readonly SeoEntityType[] = seoEntityTypeLabels.values;
+
+function useOfferedEntityTypes(): readonly SeoEntityType[] {
+  const { isPresent } = useModulePresence();
+  const { hasPermission } = useAuth();
+  const cmsPages = isPresent('cms') && hasPermission('cms.read');
+  return useMemo(() => ENTITY_TYPES.filter((type) => type !== 'cms_page' || cmsPages), [cmsPages]);
+}
 
 export function SeoPage(): ReactNode {
   const t = useTranslation('core');
@@ -250,11 +271,11 @@ function SitemapCard(): ReactNode {
   );
 }
 
-function isEntityType(value: string | null): value is SeoEntityType {
-  return value !== null && (ENTITY_TYPES as readonly string[]).includes(value);
+function isOfferedType(offered: readonly SeoEntityType[], value: string | null): value is SeoEntityType {
+  return value !== null && (offered as readonly string[]).includes(value);
 }
 
-/** A product and a category are addressed by a UUID; nothing else names one. */
+/** A product, a category and a CMS page are addressed by a UUID; nothing else names one. */
 function isEntityId(value: string | null): value is string {
   return value !== null && isUuidShape(value);
 }
@@ -262,21 +283,28 @@ function isEntityId(value: string | null): value is string {
 function MetaEditorCard(): ReactNode {
   const t = useTranslation('core');
   const tSeo = useTranslation('seo');
-  const [entityType, setEntityType] = useState<SeoEntityType>('product');
-  const [entityId, setEntityId] = useState('');
+  const offered = useOfferedEntityTypes();
+  const [chosenType, setEntityType] = useState<SeoEntityType>('product');
+  const [chosenId, setEntityId] = useState('');
+  // A type that stops being offered (`cms` switched off while the screen is open) falls back
+  // to a product with nothing selected rather than editing what is no longer reachable.
+  const chosenOffered = offered.includes(chosenType);
+  const entityType: SeoEntityType = chosenOffered ? chosenType : 'product';
+  const entityId = chosenOffered ? chosenId : '';
   // Feature 163 (owner decision UX-4 = A) — `?entityType=product&entityId=<id>` opens the
   // screen on that entity; the product editor's SEO link points here. Read on mount and
-  // on every navigation that changes them; an unknown type is ignored. The address is
+  // on every navigation that changes them; an unknown or unoffered type is ignored, and is
+  // read again once the module presence resolves (it is fail-closed until then). The address is
   // anybody's to write, so an id that is not a UUID is ignored too and sends nothing —
   // it would otherwise become a path segment of the editor's admin requests (S-M1).
   const [searchParams] = useSearchParams();
   const linkedType = searchParams.get('entityType');
   const linkedId = searchParams.get('entityId');
   useEffect(() => {
-    if (!isEntityType(linkedType) || !isEntityId(linkedId)) return;
+    if (!isOfferedType(offered, linkedType) || !isEntityId(linkedId)) return;
     setEntityType(linkedType);
     setEntityId(linkedId);
-  }, [linkedType, linkedId]);
+  }, [offered, linkedType, linkedId]);
 
   return (
     <Card>
@@ -287,32 +315,21 @@ function MetaEditorCard(): ReactNode {
         <div className="flex flex-wrap items-end gap-2">
           <Select
             className="w-auto"
+            aria-label={tSeo('entityType.label')}
             value={entityType}
             onChange={(e): void => {
               setEntityType(e.target.value as SeoEntityType);
               setEntityId('');
             }}
           >
-            {ENTITY_TYPES.map((et) => (
+            {offered.map((et) => (
               <option key={et} value={et}>
-                {et}
+                {seoEntityTypeLabels.label(tSeo, et)}
               </option>
             ))}
           </Select>
           <div className="w-80">
-            {entityType === 'product' ? (
-              <ProductPicker
-                mode="select"
-                value={entityId || null}
-                onChange={(v): void => setEntityId(v ?? '')}
-                includeArchived
-              />
-            ) : (
-              <CategorySelect
-                value={entityId || null}
-                onChange={(v): void => setEntityId(v ?? '')}
-              />
-            )}
+            <EntityPicker type={entityType} value={entityId} onChange={setEntityId} />
           </div>
         </div>
 
@@ -332,6 +349,24 @@ function MetaEditorCard(): ReactNode {
       </CardContent>
     </Card>
   );
+}
+
+/** The id picker of one entity type — exhaustive over the union, so every type has its own. */
+function EntityPicker(props: {
+  readonly type: SeoEntityType;
+  readonly value: string;
+  readonly onChange: (id: string) => void;
+}): ReactNode {
+  const value = props.value || null;
+  const onChange = (v: string | null): void => props.onChange(v ?? '');
+  switch (props.type) {
+    case 'product':
+      return <ProductPicker mode="select" value={value} onChange={onChange} includeArchived />;
+    case 'category':
+      return <CategorySelect value={value} onChange={onChange} />;
+    case 'cms_page':
+      return <CmsPagePicker value={value} onChange={onChange} />;
+  }
 }
 
 function formatBytes(bytes: number): string {

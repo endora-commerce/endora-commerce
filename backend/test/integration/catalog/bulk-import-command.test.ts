@@ -7,7 +7,7 @@ import {
 import { CommandBus } from '../../../src/commands/index.js';
 import { CatalogBulkImportService } from '../../../../packages/modules/catalog/dist/backend/services/catalog-bulk-import.service.js';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
-import type { CatalogBulkImportPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, type CatalogBulkImportPort } from '@endora-commerce/contracts';
 import { Category } from '../../helpers/package-entities.js';
 import { Product } from '../../helpers/package-entities.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
@@ -210,6 +210,84 @@ describe('CatalogBulkImportService — one Command per run [real DB]', () => {
     expect(rows[0]?.sortOrder).toBe(7);
     expect(rows[0]?.name['en-US']).toBe('Second');
     expect(rows[0]?.isActive).toBe(false);
+  });
+
+  // Issue #2657 — a file whose parent links, applied together with the
+  // existing tree, would form a cycle is refused `CATEGORY_MOVE_CYCLE` on each
+  // row that closes it, and applies nothing.
+  describe('parent cycles (#2657)', () => {
+    const roots = async (what: string, slugs: string[]) => {
+      const report = await run(`seed ${what}`, () =>
+        service.importCategories(slugs.map((slug) => ({ slug, parentSlug: null, sortOrder: 0, name: { 'en-US': slug } }))),
+      );
+      expect(report.errors).toEqual([]);
+    };
+    const parentSlugOf = async (slug: string): Promise<string | null> => {
+      const em = h.em().fork();
+      const category = await em.findOneOrFail(Category, { slug });
+      if (category.parentCategoryId == null) return null;
+      return (await em.findOneOrFail(Category, { id: category.parentCategoryId })).slug;
+    };
+    const refusedRows = (report: { errors: Array<{ index: number; code?: string; reason: string }> }) =>
+      report.errors.map(({ index, code, reason }) => ({ index, code, coded: reason.startsWith(`${ERROR_CODES.CATEGORY_MOVE_CYCLE}: `) }));
+    const cycle = (index: number) => ({ index, code: ERROR_CODES.CATEGORY_MOVE_CYCLE, coded: true });
+    const row = (slug: string, parentSlug: string | null) => ({ slug, parentSlug, sortOrder: 0, name: { 'en-US': slug } });
+
+    it('refuses an A↔B swap of two existing categories in one file', async () => {
+      await roots('swap', ['bi-cyc-a', 'bi-cyc-b']);
+      const before = await auditCount('catalog.categories.import');
+
+      const report = await run('swap', () => service.importCategories([row('bi-cyc-a', 'bi-cyc-b'), row('bi-cyc-b', 'bi-cyc-a')]));
+
+      expect(report.imported).toBe(0);
+      expect(refusedRows(report)).toEqual([cycle(0), cycle(1)]);
+      expect([await parentSlugOf('bi-cyc-a'), await parentSlugOf('bi-cyc-b')]).toEqual([null, null]);
+      expect(await auditCount('catalog.categories.import')).toBe(before);
+    });
+
+    it('refuses a longer cycle A → B → C → A', async () => {
+      await roots('three', ['bi-cyc3-a', 'bi-cyc3-b', 'bi-cyc3-c']);
+
+      const report = await run('three-cycle', () =>
+        service.importCategories([row('bi-cyc3-a', 'bi-cyc3-b'), row('bi-cyc3-b', 'bi-cyc3-c'), row('bi-cyc3-c', 'bi-cyc3-a')]),
+      );
+
+      expect(report.imported).toBe(0);
+      expect(refusedRows(report)).toEqual([cycle(0), cycle(1), cycle(2)]);
+      expect(await parentSlugOf('bi-cyc3-a')).toBeNull();
+    });
+
+    it('refuses a row that closes a cycle with an existing parent link the file does not name', async () => {
+      await roots('existing link', ['bi-cyce-a']);
+      await run('seed child', () => service.importCategories([row('bi-cyce-b', 'bi-cyce-a')]));
+
+      const report = await run('close over the existing link', () => service.importCategories([row('bi-cyce-a', 'bi-cyce-b')]));
+
+      expect(report.imported).toBe(0);
+      expect(refusedRows(report)).toEqual([cycle(0)]);
+      expect([await parentSlugOf('bi-cyce-a'), await parentSlugOf('bi-cyce-b')]).toEqual([null, 'bi-cyce-a']);
+    });
+
+    it('refuses a row that names its own category as its parent', async () => {
+      await roots('self', ['bi-cycs-a']);
+
+      const report = await run('self parent', () => service.importCategories([row('bi-cycs-a', 'bi-cycs-a')]));
+
+      expect(report.imported).toBe(0);
+      expect(refusedRows(report)).toEqual([cycle(0)]);
+      expect(await parentSlugOf('bi-cycs-a')).toBeNull();
+    });
+
+    it('accepts a re-parenting that only looks like a cycle against the old tree', async () => {
+      await roots('reparent', ['bi-cycr-a']);
+      await run('seed child', () => service.importCategories([row('bi-cycr-b', 'bi-cycr-a')]));
+
+      // b is under a; the file puts a under b and makes b a root.
+      const report = await run('reparent', () => service.importCategories([row('bi-cycr-a', 'bi-cycr-b'), row('bi-cycr-b', null)]));
+
+      expect(report).toEqual({ imported: 2, errors: [] });
+      expect([await parentSlugOf('bi-cycr-a'), await parentSlugOf('bi-cycr-b')]).toEqual(['bi-cycr-b', null]);
+    });
   });
 
   // Feature 174 (T084, `contracts/import-profiles-and-csv.md` §2): products apply per product.
