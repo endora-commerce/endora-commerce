@@ -151,6 +151,45 @@ describe('describeSearchError', () => {
     expect(described['detail']).toBe(described['message']);
   });
 
+  it('runs its patterns over the 8 KB window only, however long the string (issue #2705)', () => {
+    // Counts the input each pattern sees rather than timing it, so a loaded runner cannot flake it.
+    const seen: number[] = [];
+    const replace = RegExp.prototype[Symbol.replace];
+    const recording = function (this: RegExp, input: string, replacement: unknown) {
+      seen.push(String(input).length);
+      return (replace as (...args: unknown[]) => string).call(this, input, replacement);
+    };
+    Object.defineProperty(RegExp.prototype, Symbol.replace, { value: recording, configurable: true, writable: true });
+    let described: Record<string, string>;
+    try {
+      described = describeSearchError(new Error('y'.repeat(200_000))) as Record<string, string>;
+    } finally {
+      Object.defineProperty(RegExp.prototype, Symbol.replace, { value: replace, configurable: true, writable: true });
+    }
+    expect(seen.length).toBeGreaterThan(0);
+    expect(Math.max(...seen)).toBeLessThanOrEqual(8_192 + 1_024);
+    expect(described['message']).toBe(`${'y'.repeat(8_192)}…[truncated ${200_000 - 8_192} chars]`);
+  });
+
+  it('still redacts the userinfo of a URL behind a long run of letters (the scheme is bounded, not anchored)', () => {
+    const text = `${'a'.repeat(8_000)}://user:${KEY}@host`;
+    const message = (describeSearchError(new Error(text)) as Record<string, string>)['message']!;
+    expect(message).not.toContain(KEY);
+    expect(message.endsWith('://[redacted]@host')).toBe(true);
+  });
+
+  it('still redacts a URL whose userinfo straddles the 8 KB cut', () => {
+    // The `@` lies past 8 192 chars: a pattern run over the cut alone would not match it.
+    const userinfo = `user:${KEY}${'p'.repeat(60)}`;
+    const text = `${'x'.repeat(8_150)} https://${userinfo}@host/${'z'.repeat(5_000)}`;
+    const described = describeSearchError(new Error(text)) as Record<string, string>;
+    expect(text.indexOf('@')).toBeGreaterThan(8_192);
+    expect(described['message']).not.toContain(KEY.slice(0, 4));
+    expect(described['message']).toContain('https://[redacted]@host/');
+    const redactedLength = text.length - userinfo.length + '[redacted]'.length;
+    expect(described['message']!.endsWith(`…[truncated ${redactedLength - 8_192} chars]`)).toBe(true);
+  });
+
   it('stops at depth 8 with a marker, never String(obj) of what lies below', () => {
     let nested: Record<string, unknown> = { authorization: `Bearer ${KEY}`, toString: () => `leak ${KEY}` };
     for (let i = 0; i < 12; i += 1) nested = { level: i, inner: nested };

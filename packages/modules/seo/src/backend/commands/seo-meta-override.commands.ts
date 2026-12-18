@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { ERROR_CODES, type SeoEntityType } from '@endora-commerce/contracts';
-import type { Command } from '@endora-commerce/platform/commands';
+import {
+  ERROR_CODES,
+  SEO_META_CHANGED_EVENT,
+  type SeoEntityType,
+  type SeoMetaChangedEvent,
+} from '@endora-commerce/contracts';
+import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { SeoMetaOverride } from '../entities/seo-meta-override.entity.js';
 
@@ -64,6 +69,23 @@ export function seoMetaOverrideWhere(address: SeoMetaOverrideAddress): Record<st
   };
 }
 
+/**
+ * Issue #2688 — the announcement of a committed write of a category's or CMS page's row, which
+ * drops the storefront's cached read of it (`seoMetaChangedHandler`). A product row is not
+ * announced here: it is written inside `catalog`'s save, whose product events drop the product page.
+ */
+function changedEvent(address: SeoMetaOverrideAddress): CommandEvent<SeoMetaChangedEvent> | undefined {
+  if (address.entityType === 'product') return undefined;
+  return {
+    eventName: SEO_META_CHANGED_EVENT,
+    payload: {
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      targets: [{ entityType: address.entityType, entityId: address.entityId }],
+    },
+  };
+}
+
 export interface UpsertSeoMetaOverrideInput {
   readonly address: SeoMetaOverrideAddress;
   readonly fields: SeoMetaOverrideFields;
@@ -117,6 +139,7 @@ export function makeUpsertSeoMetaOverrideCommand(input: UpsertSeoMetaOverrideInp
       await em.flush();
       return { result: row, before, after: seoMetaOverrideAuditState(row) };
     },
+    event: () => changedEvent(input.address),
   };
 }
 
@@ -144,5 +167,7 @@ export function makeDeleteSeoMetaOverrideCommand(input: DeleteSeoMetaOverrideInp
       await em.flush();
       return { result: { deleted: true }, before, after: null };
     },
+    // Nothing deleted, nothing changed for the storefront either.
+    event: ({ deleted }) => (deleted ? changedEvent(input.address) : undefined),
   };
 }
