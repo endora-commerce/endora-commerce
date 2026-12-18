@@ -59,6 +59,10 @@ describe('url_redirects.case_sensitive write validator (owner ruling OD-2)', () 
     await expect(validator.validate(input({ [A]: true, [B]: false }, [B]))).resolves.toBeUndefined();
   });
 
+  it('opts in to running inside the settings write\'s transaction (review of #2726, finding 2)', () => {
+    expect(createCaseSensitivityValidator({ variantGroups: async () => [] }).transactional).toBe(true);
+  });
+
   it('takes the rules\' lock on the write\'s own transaction before reading the variants (213 T136, review N6)', async () => {
     const calls: string[] = [];
     const tx = { marker: 'settings write transaction' };
