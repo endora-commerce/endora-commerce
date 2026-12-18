@@ -248,6 +248,24 @@ describe('url_redirects lazy resolve (213 T037a)', () => {
     }
   });
 
+  it('answers none when the limiter store rejects, as every other negative (review S4)', async () => {
+    const redis = h.container.resolve<Redis>('redis');
+    const reference = (await resolve({ path: `/nothing-${tag}` })).res;
+    const failing = vi.spyOn(redis, 'eval').mockRejectedValueOnce(new Error('store unavailable'));
+    try {
+      const { res, elapsed } = await resolve({ path: source.hidden });
+      expect(failing).toHaveBeenCalledTimes(1);
+      expect(answerOf(res)).toEqual({ kind: 'none' });
+      expect(res.body).toBe(reference.body);
+      expect(comparableHeaders(res.headers)).toEqual(comparableHeaders(reference.headers));
+      expect(elapsed).toBeGreaterThanOrEqual(FLOOR_MS);
+    } finally {
+      failing.mockRestore();
+    }
+    // The store back, the same buyer is answered again.
+    expect(answerOf((await resolve({ path: source.hidden })).res).kind).toBe('redirect');
+  });
+
   it('never answers sooner than the floor, for a hit or any negative', async () => {
     const timed = [
       await resolve({ path: source.hidden }),
