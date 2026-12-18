@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, type PatchProductScopesRequest } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { CatalogBulkUpdateService, scopedStatusPatch, type BulkScopedStatusWriter } from './catalog-bulk-update.service.js';
 import type { CatalogAdminService } from './catalog-admin.service.js';
 import { SYSTEM_PRODUCT_SCOPE } from './admin-product-visibility.js';
@@ -391,8 +392,8 @@ describe('CatalogBulkUpdateService — never switches on a product on a governed
     archived?: Record<string, boolean>;
     governing?: boolean;
     membership?: boolean;
-    /** The governor cannot answer (`isGoverned` throws). */
-    governorFails?: boolean;
+    /** The governor cannot answer (`isGoverned` throws); `'disabled'` — its owner is switched off. */
+    governorFails?: boolean | 'disabled';
   } = {}) {
     const stored = { [P1]: 'inactive', [P2]: 'inactive', ...options.stored } as Record<string, 'active' | 'inactive'>;
     const finder = (cells: Record<string, 'active' | 'inactive' | null> | undefined) =>
@@ -449,6 +450,7 @@ describe('CatalogBulkUpdateService — never switches on a product on a governed
       ),
       isGoverned: async (_type: string, channelId: string, opts?: { em?: unknown }) => {
         governedAsked.push({ channelId, em: opts?.em });
+        if (options.governorFails === 'disabled') throw new ModuleDisabledError('sales_channels');
         if (options.governorFails) throw new Error('governor unavailable');
         return options.governing !== false && channelId === G ? { ruleLabel: RULE } : null;
       },
@@ -570,6 +572,19 @@ describe('CatalogBulkUpdateService — never switches on a product on a governed
     expect(written).toEqual([P2]);
     expect(scoped).toEqual([P2]);
     expect(result.summary).toEqual({ succeeded: 1, skipped: 0, failed: 1, total: 2 });
+  });
+
+  it('a governor whose owner is switched off fails the run, not each product: nothing is written (N-13)', async () => {
+    const { svc, scoped, written } = rig({ cells: { [P1]: 'inactive' }, governorFails: 'disabled' });
+    // P2 first: it is on no governed channel, so a per-product failure of P1 would let it be written.
+    await expect(
+      svc.bulkUpdate(SYSTEM_PRODUCT_SCOPE, {
+        productIds: [P2, P1],
+        fields: { visibility: 'public', scopedStatus: { channelId: G, languageCode: null, value: 'active' } },
+      }),
+    ).rejects.toBeInstanceOf(ModuleDisabledError);
+    expect(written).toEqual([]);
+    expect(scoped).toEqual([]);
   });
 
   it('the channel-status pre-check reads membership and governance once for the chunk, not per product', async () => {

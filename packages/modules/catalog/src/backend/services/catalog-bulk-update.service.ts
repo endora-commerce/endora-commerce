@@ -329,7 +329,9 @@ export class CatalogBulkUpdateService {
   /**
    * {@link governedScopedReactivation} for a chunk: the product rows, their cells at the channel and
    * their membership read once each, and whether the channel is governed asked once. A read that
-   * fails fails each product it was asked for (closed — nothing of it is written), never the run.
+   * fails fails each product it was asked for (closed — nothing of it is written), never the run —
+   * except a switched-off owner (`ModuleDisabledError`), which is the run's answer and fails it
+   * (`rethrowIfModuleDisabled`; spec 214 research N-13).
    */
   private async governedScopedReactivations(
     productIds: readonly string[],
