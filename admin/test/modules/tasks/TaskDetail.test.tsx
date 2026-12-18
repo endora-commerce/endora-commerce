@@ -458,6 +458,47 @@ describe('TaskDetail — history and the zone', () => {
     ).toBeTruthy();
   });
 
+  it('shows a reminder moved with the due date with its new time (#2535)', async () => {
+    const before = '2026-10-29T08:00:00.000Z';
+    const after = '2026-10-30T08:00:00.000Z';
+    const reminder = {
+      reminderId: '00000000-0000-4000-8000-0000000025b1',
+      mode: 'relative',
+      offsetMinutes: 60,
+      recipientIds: [ME_ID],
+      createdById: ME_ID,
+    };
+    getSpy.mockImplementation((path: string) => {
+      if (path === TASK_PATH) return Promise.resolve({ data: current });
+      if (path === WORKFLOW_PATH) return Promise.resolve({ data: workflow() });
+      if (path.startsWith(`${TASK_PATH}/history`)) {
+        return Promise.resolve(
+          historyPage([
+            historyEntry({
+              id: 'h1',
+              action: 'tasks.reminder.moved_with_due',
+              before: { ...reminder, remindAt: before },
+              after: { ...reminder, remindAt: after, reason: 'due_changed' },
+            }),
+          ]),
+        );
+      }
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+    await renderPage();
+    const history = await historyTab();
+    expect(
+      await within(history).findByRole('heading', { name: en('auditLog.tasks.reminder.moved_with_due') }),
+    ).toBeTruthy();
+    expect(within(history).getByText(en('history.field.remindAt'))).toBeTruthy();
+    const moment = (iso: string) => new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+    expect(within(history).getByText(moment(after))).toBeTruthy();
+    expect(within(history).getByText(moment(before))).toBeTruthy();
+    // Identifiers and codes are never a row.
+    expect(within(history).queryByText(ME_ID)).toBeNull();
+    expect(within(history).queryByText('due_changed')).toBeNull();
+  });
+
   it('mounts the task.detail.after zone with the Task id, naming no contributor', () => {
     const source = readFileSync(
       resolve(process.cwd(), '../packages/modules/tasks/src/admin/pages/TaskDetail.tsx'),

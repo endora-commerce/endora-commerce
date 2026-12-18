@@ -141,11 +141,37 @@ describe('tasks — a changed time zone re-derives due dates and reminders (#505
     expect((await remindersOf(timed.id))[0]?.remindAt).toBe(timedRelative.remindAt);
     expect((await read(dateOnly.id)).dueOn).toBe('2032-03-12');
 
-    const entries = (await audit(dateOnly.id)).filter((entry) => entry.action === 'tasks.task.update');
-    expect(entries.at(-1)).toMatchObject({
-      stateBefore: { dueOn: '2032-03-12' },
-      stateAfter: { dueOn: '2032-03-12', remindersMoved: 1, reason: 'time_zone_changed' },
+    // #2535 — the due date did not change: the moved reminder is the only record,
+    // its own entry, naming who set it and whom it names; run as the system.
+    const entries = await audit(dateOnly.id);
+    expect(entries.filter((entry) => entry.action === 'tasks.task.update')).toEqual([]);
+    const moved = entries.filter((entry) => entry.action === 'tasks.reminder.moved_with_due');
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatchObject({
+      objectType: 'task',
+      objectId: dateOnly.id,
+      stateBefore: {
+        reminderId: relative.id,
+        mode: 'relative',
+        offsetMinutes: 60,
+        remindAt: '2032-03-12T07:00:00.000Z',
+        recipientIds: [ann.adminUserId],
+        createdById: ann.adminUserId,
+      },
+      stateAfter: {
+        reminderId: relative.id,
+        mode: 'relative',
+        offsetMinutes: 60,
+        remindAt: '2032-03-12T13:00:00.000Z',
+        recipientIds: [ann.adminUserId],
+        createdById: ann.adminUserId,
+        reason: 'time_zone_changed',
+      },
     });
+    // Run as the system, outside any request: no actor and no network details.
+    expect(moved[0]!.actorAdminUserId ?? null).toBeNull();
+    expect(moved[0]!.ipAddress ?? null).toBeNull();
+    expect(moved[0]!.userAgent ?? null).toBeNull();
   });
 
   it("re-derives due_on of a Task with a due time as that time's date in the new zone", async () => {
@@ -160,10 +186,8 @@ describe('tasks — a changed time zone re-derives due dates and reminders (#505
 
     expect(await read(timed.id)).toMatchObject({ dueOn: '2032-03-12', dueAt: '2032-03-12T23:30:00.000Z' });
     const entries = (await audit(timed.id)).filter((entry) => entry.action === 'tasks.task.update');
-    expect(entries.at(-1)).toMatchObject({
-      stateBefore: { dueOn: '2032-03-13' },
-      stateAfter: { dueOn: '2032-03-12', remindersMoved: 0, reason: 'time_zone_changed' },
-    });
+    expect(entries.at(-1)?.stateBefore).toEqual({ dueOn: '2032-03-13' });
+    expect(entries.at(-1)?.stateAfter).toEqual({ dueOn: '2032-03-12', reason: 'time_zone_changed' });
   });
 
   it('is a change of the setting by any path, and leaves nothing to do once it has run', async () => {
