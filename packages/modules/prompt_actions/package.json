@@ -62,6 +62,7 @@
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/llm-client": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
+    "@endora-commerce/test-kit": "workspace:*",
     "@mikro-orm/core": "^7.2.13",
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/migrations": "^7.2.13",

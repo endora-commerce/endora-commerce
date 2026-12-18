@@ -185,7 +185,7 @@ import {
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { Command, CommandBus, CommandEvent } from '@endora-commerce/platform/commands';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import { withCallerOptions, type CallerOptions } from '@endora-commerce/platform/commands';
 import {
   PRODUCT_BULK_UPDATE_ITEM_ACTION,
   PRODUCT_BULK_UPDATE_RESTORE_ACTION,
@@ -747,6 +747,19 @@ export class CatalogAdminService {
    */
   hasCommandBus(): boolean {
     return this.commandBus !== undefined;
+  }
+
+  /**
+   * Issue #2474 — a bulk edit's summary entry (`product.bulk_update` about the run), a Command
+   * of its own on this service's bus, run after the per-product Commands have each committed. It
+   * writes nothing but its entry, so the bus names the operator the run acts for. Like the
+   * per-product writes, it needs the bus.
+   */
+  async runBulkEditSummary(command: Command<void>): Promise<void> {
+    if (!this.commandBus) {
+      throw new Error('CatalogAdminService: a bulk edit needs the Command Bus to record its summary.');
+    }
+    await this.commandBus.run(command);
   }
 
   async updateProductAudited(

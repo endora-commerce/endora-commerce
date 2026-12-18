@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ERROR_CODES, moneyDifference } from '@endora-commerce/contracts';
-import { CreditLimit, Invoice, Order, OrderItem, Payment, Refund, ReturnCase, ReturnCaseItem } from '../../helpers/package-entities.js';
+import { CreditLimit, Invoice, InvoiceLine, Order, OrderItem, Payment, Refund, ReturnCase, ReturnCaseItem } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import {
@@ -279,6 +279,57 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
     });
   }
 
+  /**
+   * A complaint on `orderItemId`, seeded as a settlement writes one: what is
+   * measured is which complaints the invoice reads, so the case's state is set
+   * directly. A `Refund` row is written only for a resolution that moves money.
+   */
+  async function seedComplaint(
+    orderId: string,
+    orderItemId: string,
+    opts: {
+      approved: string;
+      resolutionType?: 'refund' | 'credit' | 'replacement' | 'repair' | null;
+      statusCode?: string;
+      settlementState?: 'issued' | 'pending_manual';
+    },
+  ): Promise<void> {
+    const resolutionType = opts.resolutionType === undefined ? 'refund' : opts.resolutionType;
+    await withSystemScope('test: seed a complaint', async () => {
+      const em = h.em().fork();
+      const rc = em.create(ReturnCase, {
+        kind: 'complaint',
+        orderId,
+        salesChannelId: CH,
+        customerAccountId: TEST_CUSTOMER_ID,
+        organizationId: TEST_ORGANIZATION_ID,
+        statusCode: opts.statusCode ?? 'resolved',
+        currency: 'PLN',
+        resolutionType,
+        submittedAt: new Date(),
+      });
+      em.create(ReturnCaseItem, {
+        returnCaseId: rc.id,
+        orderItemId,
+        productId: randomUUID(),
+        productName: 'Complained',
+        quantity: 1,
+        defaultRefundAmount: opts.approved,
+        approvedRefundAmount: opts.approved,
+      });
+      if (resolutionType === 'refund' || resolutionType === 'credit') {
+        em.create(Refund, {
+          returnCaseId: rc.id,
+          resolutionType,
+          amount: opts.approved,
+          currency: 'PLN',
+          settlementState: opts.settlementState ?? 'issued',
+        });
+      }
+      await em.flush();
+    });
+  }
+
   async function issueInvoice(orderId: string): Promise<IssuedInvoice> {
     const res = await h.app.inject({
       method: 'POST',
@@ -354,47 +405,24 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
     expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue]).toEqual([61.5, 61.5, 0]);
   });
 
-  it('changes nothing for a complaint settled with a refund', async () => {
+  // Issue #1364 — a complaint settled with money before the invoice is a price
+  // reduction of the goods the buyer keeps: the invoice carries it on a line of
+  // its own, quantity 0 at the goods' rate. Every complaint whose settlement is
+  // recorded counts, whatever state its refund is in — the set the default
+  // refund counts against the line — so one still waiting for a person shows as
+  // an overpayment until it is paid, as a pending return's refund does.
+  it('takes a complaint refund still waiting for a person off as a price reduction, which the paid side does not yet deduct', async () => {
     const { orderId, widget } = await seedOrder();
-    // Seeded: a complaint needs a complaint reason and an eligible order, and
-    // what is measured here is only which kinds the invoice reads.
-    await withSystemScope('test: seed a settled complaint', async () => {
-      const em = h.em().fork();
-      const rc = em.create(ReturnCase, {
-        kind: 'complaint',
-        orderId,
-        salesChannelId: CH,
-        customerAccountId: TEST_CUSTOMER_ID,
-        organizationId: TEST_ORGANIZATION_ID,
-        statusCode: 'resolved',
-        currency: 'PLN',
-        resolutionType: 'refund',
-        submittedAt: new Date(),
-      });
-      em.create(ReturnCaseItem, {
-        returnCaseId: rc.id,
-        orderItemId: widget,
-        productId: randomUUID(),
-        productName: 'Widget',
-        quantity: 1,
-        defaultRefundAmount: '12.30',
-        approvedRefundAmount: '12.30',
-      });
-      em.create(Refund, {
-        returnCaseId: rc.id,
-        resolutionType: 'refund',
-        amount: '12.30',
-        currency: 'PLN',
-        settlementState: 'pending_manual',
-      });
-      await em.flush();
-    });
+    await seedComplaint(orderId, widget, { approved: '12.30', settlementState: 'pending_manual' });
 
     const invoice = await issueInvoice(orderId);
     expect(linesOf(invoice)).toEqual([
       ['Gadget', 1, 20, 24.6],
+      ['Obniżka ceny (reklamacja): Widget', 0, -10, -12.3],
       ['Widget', 3, 30, 36.9],
     ]);
+    expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 40, vatAmount: 9.2, grossTotal: 49.2 }]);
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([49.2, 61.5, 0, 12.3]);
   });
 
   // Ruling Q1 (c) of 2026-11-07 — the refund is the drop in the kept goods'
@@ -527,34 +555,13 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
       expect(moneyDifference(original.netTotal ?? '0', corrections[0]!.netTotal ?? '0')).toBe('31.87');
     });
 
-    it('a complaint refunded first: the invoice less what is left paid is the complaint money, shown as due', async () => {
+    // Issue #1364 — and the complaint money is netted against it on the same
+    // line: what was withheld less what the complaint refunded, here a price
+    // reduction, so the invoice is what is left paid.
+    it('a complaint refunded first: the withheld difference less the complaint money is a price reduction, and the invoice is what was paid', async () => {
       const { orderId, widget } = await seedOrder();
       // A complaint on one widget refunded 20.00 first, issued: a bank transfer.
-      await withSystemScope('test: seed a settled complaint', async () => {
-        const em = h.em().fork();
-        const rc = em.create(ReturnCase, {
-          kind: 'complaint',
-          orderId,
-          salesChannelId: CH,
-          customerAccountId: TEST_CUSTOMER_ID,
-          organizationId: TEST_ORGANIZATION_ID,
-          statusCode: 'resolved',
-          currency: 'PLN',
-          resolutionType: 'refund',
-          submittedAt: new Date(),
-        });
-        em.create(ReturnCaseItem, {
-          returnCaseId: rc.id,
-          orderItemId: widget,
-          productId: randomUUID(),
-          productName: 'Widget',
-          quantity: 1,
-          defaultRefundAmount: '20.00',
-          approvedRefundAmount: '20.00',
-        });
-        em.create(Refund, { returnCaseId: rc.id, resolutionType: 'refund', amount: '20.00', currency: 'PLN', settlementState: 'issued' });
-        await em.flush();
-      });
+      await seedComplaint(orderId, widget, { approved: '20.00' });
       // Two widgets then come back: their default is 24.60, and the line
       // ceiling leaves 36.90 − 20.00 = 16.90 of it, which is approved.
       const caseId = await settleReturn(orderId, widget, 2, 'refund');
@@ -564,14 +571,15 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
       expect(refund.amount).toBe('16.90');
 
       const invoice = await issueInvoice(orderId);
+      // 7.70 withheld less 20.00 refunded on the line: −12.30, −10.00 net.
       expect(linesOf(invoice)).toEqual([
         ['Gadget', 1, 20, 24.6],
-        ['Kwota zatrzymana przy zwrocie: Widget', 1, 6.26, 7.7],
+        ['Obniżka ceny (reklamacja): Widget', 0, -10, -12.3],
         ['Widget', 1, 10, 12.3],
       ]);
-      // 61.50 − 20.00 − 16.90 = 24.60 left paid; the 20.00 complaint refund is
-      // still shown as due, as it is on an order without a return.
-      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([44.6, 24.6, 20, 0]);
+      expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 20, vatAmount: 4.6, grossTotal: 24.6 }]);
+      // 61.50 − 20.00 − 16.90 = 24.60 left paid, and invoiced.
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([24.6, 24.6, 0, 0]);
     });
 
     // Issue #939 — a return the line ceiling capped, on a discounted order. The
@@ -581,31 +589,7 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
     it('a complaint refunded first on a discounted order: the ceiling-capped return carries its whole discount back', async () => {
       // 61.50 less a 6.15 discount: 55.35 paid.
       const { orderId, widget } = await seedOrder({ discountTotal: '6.15' });
-      await withSystemScope('test: seed a settled complaint', async () => {
-        const em = h.em().fork();
-        const rc = em.create(ReturnCase, {
-          kind: 'complaint',
-          orderId,
-          salesChannelId: CH,
-          customerAccountId: TEST_CUSTOMER_ID,
-          organizationId: TEST_ORGANIZATION_ID,
-          statusCode: 'resolved',
-          currency: 'PLN',
-          resolutionType: 'refund',
-          submittedAt: new Date(),
-        });
-        em.create(ReturnCaseItem, {
-          returnCaseId: rc.id,
-          orderItemId: widget,
-          productId: randomUUID(),
-          productName: 'Widget',
-          quantity: 1,
-          defaultRefundAmount: '20.00',
-          approvedRefundAmount: '20.00',
-        });
-        em.create(Refund, { returnCaseId: rc.id, resolutionType: 'refund', amount: '20.00', currency: 'PLN', settlementState: 'issued' });
-        await em.flush();
-      });
+      await seedComplaint(orderId, widget, { approved: '20.00' });
       // Two widgets come back. Their default is 22.14, carrying 2.46 of the
       // discount; the line is worth 33.21, so the ceiling leaves 33.21 − 20.00
       // = 13.21 of it, which is approved.
@@ -623,15 +607,219 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
       const invoice = await issueInvoice(orderId);
       expect(linesOf(invoice)).toEqual([
         ['Gadget', 1, 20, 24.6],
-        ['Kwota zatrzymana przy zwrocie: Widget', 1, 7.26, 8.93],
+        // 8.93 withheld less 20.00 refunded: −11.07, −9.00 net, carrying no discount (#1364).
+        ['Obniżka ceny (reklamacja): Widget', 0, -9, -11.07],
         // 6.15 − 2.46: the whole default discount of the two widgets came back.
         // Scaled by 13.21 / 22.14 it would be 1.47, and this line −4.68.
         ['Rabat', 1, -3.69, -3.69],
         ['Widget', 1, 10, 12.3],
       ]);
-      // 55.35 − 20.00 − 13.21 = 22.14 left paid; 45.83 − 3.69 = 42.14 invoiced,
-      // and the difference is the 20.00 complaint refund to the cent.
-      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([42.14, 22.14, 20, 0]);
+      // 55.35 − 20.00 − 13.21 = 22.14 left paid; 25.83 − 3.69 = 22.14 invoiced.
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([22.14, 22.14, 0, 0]);
+    });
+  });
+
+  // Issue #1364 — a complaint settled with money before the first invoice is a
+  // price reduction of the goods the buyer keeps (`kept-state.ts`), shown on
+  // that invoice and on a proforma at the goods' rate, so the invoice is what
+  // was paid less what was refunded.
+  describe('a complaint refunded before the first invoice (#1364)', () => {
+    it('is a quantity-0 line at the goods rate, after the goods, and the invoice is what was paid', async () => {
+      const { orderId, widget } = await seedOrder();
+      await seedComplaint(orderId, widget, { approved: '12.30' });
+
+      const invoice = await issueInvoice(orderId);
+      const row = (l: IssuedInvoice['lines'][number]) => [l.name, l.quantity, l.unitNetPrice, l.netValue, l.grossValue];
+      // After the goods, whatever order the order lists them in.
+      expect(row(invoice.lines.at(-1)!)).toEqual(
+        // −10.00 over the 3 units kept: informational.
+        ['Obniżka ceny (reklamacja): Widget', 0, -3.3333, -10, -12.3],
+      );
+      expect(invoice.lines.slice(0, -1).map(row).sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
+        ['Gadget', 1, 20, 20, 24.6],
+        ['Widget', 3, 10, 30, 36.9],
+      ]);
+      const stored = await withSystemScope('test: read the stored lines', async () => {
+        const em = h.em().fork();
+        const issued = await em.findOneOrFail(Invoice, { orderId, kind: 'invoice' });
+        return em.find(InvoiceLine, { invoiceId: issued.id }, { orderBy: { ordinal: 'asc' } });
+      });
+      const goods = stored.find((l) => l.orderItemId === widget && l.lineKind === 'goods')!;
+      expect(stored.map((l) => l.lineKind)).toEqual(['goods', 'goods', 'price_reduction']);
+      // The goods' order line, rate and unit.
+      expect([stored[2]!.orderItemId, stored[2]!.taxRate, stored[2]!.unit, stored[2]!.quantity]).toEqual([
+        widget,
+        goods.taxRate,
+        goods.unit,
+        '0.000',
+      ]);
+      expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 40, vatAmount: 9.2, grossTotal: 49.2 }]);
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([49.2, 49.2, 0, 0]);
+    });
+
+    it('counts a complaint settled with a credit the same way', async () => {
+      const { orderId, gadget } = await seedOrder();
+      await seedComplaint(orderId, gadget, { approved: '6.15', resolutionType: 'credit' });
+
+      const invoice = await issueInvoice(orderId);
+      expect(linesOf(invoice)).toEqual([
+        ['Gadget', 1, 20, 24.6],
+        ['Obniżka ceny (reklamacja): Gadget', 0, -5, -6.15],
+        ['Widget', 3, 30, 36.9],
+      ]);
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([55.35, 55.35, 0, 0]);
+    });
+
+    const untouched: Array<[string, Parameters<typeof seedComplaint>[2]]> = [
+      ['not settled yet', { approved: '12.30', resolutionType: null, statusCode: 'received' }],
+      ['settled by a replacement', { approved: '12.30', resolutionType: 'replacement' }],
+      ['settled by a repair', { approved: '12.30', resolutionType: 'repair' }],
+      ['rejected', { approved: '12.30', resolutionType: null, statusCode: 'rejected' }],
+      ['cancelled', { approved: '12.30', resolutionType: null, statusCode: 'cancelled' }],
+    ];
+    for (const [label, complaint] of untouched) {
+      it(`changes nothing for a complaint ${label}`, async () => {
+        const { orderId, widget } = await seedOrder();
+        await seedComplaint(orderId, widget, complaint);
+
+        const invoice = await issueInvoice(orderId);
+        expect(linesOf(invoice)).toEqual([
+          ['Gadget', 1, 20, 24.6],
+          ['Widget', 3, 30, 36.9],
+        ]);
+        expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue]).toEqual([61.5, 61.5, 0]);
+      });
+    }
+
+    it('leaves no line when what a return withheld on the line cancels the complaint money', async () => {
+      const { orderId, widget } = await seedOrder();
+      await seedComplaint(orderId, widget, { approved: '20.00' });
+      // Two widgets back, default 24.60; the operator approves 4.60 and withholds 20.00.
+      await settleReturn(orderId, widget, 2, 'refund', () => 4.6);
+
+      const invoice = await issueInvoice(orderId);
+      expect(linesOf(invoice)).toEqual([
+        ['Gadget', 1, 20, 24.6],
+        ['Widget', 1, 10, 12.3],
+      ]);
+      // 61.50 − 20.00 − 4.60.
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([36.9, 36.9, 0, 0]);
+    });
+
+    it('a full return after a complaint leaves no reduction on its own: the invoice is refused, returned in full', async () => {
+      const { orderId, widget, gadget } = await seedOrder();
+      await seedComplaint(orderId, widget, { approved: '20.00' });
+      // Every unit back, the refunds waiting for a person: the widgets' 36.90
+      // default capped at 16.90 by the line ceiling, the gadget at its 24.60.
+      await withSystemScope('test: seed the full return', async () => {
+        const em = h.em().fork();
+        for (const back of [
+          { orderItemId: widget, quantity: 3, def: '36.90', approved: '16.90' },
+          { orderItemId: gadget, quantity: 1, def: '24.60', approved: '24.60' },
+        ]) {
+          const rc = em.create(ReturnCase, {
+            kind: 'return',
+            orderId,
+            salesChannelId: CH,
+            customerAccountId: TEST_CUSTOMER_ID,
+            organizationId: TEST_ORGANIZATION_ID,
+            statusCode: 'resolved',
+            currency: 'PLN',
+            resolutionType: 'refund',
+            submittedAt: new Date(),
+          });
+          em.create(ReturnCaseItem, {
+            returnCaseId: rc.id,
+            orderItemId: back.orderItemId,
+            productId: randomUUID(),
+            productName: 'Returned',
+            quantity: back.quantity,
+            defaultRefundAmount: back.def,
+            approvedRefundAmount: back.approved,
+          });
+          em.create(Refund, { returnCaseId: rc.id, resolutionType: 'refund', amount: back.approved, currency: 'PLN', settlementState: 'pending_manual' });
+        }
+        await em.flush();
+      });
+
+      const res = await issueRaw(orderId);
+      expect(res.statusCode, res.body).toBe(422);
+      const error = (res.json() as { error: { code: string; details: { reason?: string } } }).error;
+      expect([error.code, error.details.reason]).toEqual([ERROR_CODES.INVOICE_ORDER_REFUNDED, 'returned_in_full']);
+      expect(await h.em().fork().find(Invoice, { orderId, kind: 'invoice' })).toHaveLength(0);
+    });
+
+    it('a reduction left alone on a line returned in full is no sale either', async () => {
+      const { orderId, widget, gadget } = await seedOrder();
+      await seedComplaint(orderId, widget, { approved: '20.00' });
+      // Every unit back at its whole default, nothing withheld: the complaint
+      // money alone is left on the widget line.
+      await seedFullReturn(
+        orderId,
+        [
+          { orderItemId: widget, quantity: 3, amount: '36.90' },
+          { orderItemId: gadget, quantity: 1, amount: '24.60' },
+        ],
+        'pending_manual',
+      );
+      const res = await issueRaw(orderId);
+      expect(res.statusCode, res.body).toBe(422);
+      expect((res.json() as { error: { details: { reason?: string } } }).error.details.reason).toBe('returned_in_full');
+    });
+
+    it('a proforma carries the reduction the same way', async () => {
+      const { orderId, widget } = await seedOrder();
+      await seedComplaint(orderId, widget, { approved: '12.30' });
+
+      const res = await issueRaw(orderId, 'proforma');
+      expect(res.statusCode, res.body).toBe(201);
+      const proforma = (res.json() as { data: IssuedInvoice }).data;
+      expect(linesOf(proforma)).toEqual([
+        ['Gadget', 1, 20, 24.6],
+        ['Obniżka ceny (reklamacja): Widget', 0, -10, -12.3],
+        ['Widget', 3, 30, 36.9],
+      ]);
+      expect(proforma.grossTotal).toBe(49.2);
+    });
+
+    // §10.17 P4 — a complaint before the invoice, then the units come back
+    // after it. The later corrections read the reduction as part of what the
+    // line still charges and never credit it again.
+    it('P4 — 3 × 10.01 at 23 %, 6.15 before the invoice: 30.79 invoiced, then 12.32 and 12.31 credited, 6.16 left', async () => {
+      const { orderId, item } = await seedTenOhOne();
+      await seedComplaint(orderId, item, { approved: '6.15' });
+
+      const invoice = await issueInvoice(orderId);
+      expect(linesOf(invoice)).toEqual([
+        ['Bolt', 3, 30.03, 36.94],
+        ['Obniżka ceny (reklamacja): Bolt', 0, -5, -6.15],
+      ]);
+      expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 25.03, vatAmount: 5.76, grossTotal: 30.79 }]);
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([30.79, 30.79, 0, 0]);
+
+      await settleReturn(orderId, item, 1, 'refund');
+      await settleReturn(orderId, item, 1, 'refund');
+      const { original, corrections, lines } = await withSystemScope('test: read the corrections', async () => {
+        const em = h.em().fork();
+        const original = await em.findOneOrFail(Invoice, { orderId, kind: 'invoice' });
+        const corrections = await em.find(Invoice, { originalInvoiceId: original.id, kind: 'correction' }, { orderBy: { issuedAt: 'asc', number: 'asc' } });
+        const lines = await em.find(InvoiceLine, { invoiceId: { $in: corrections.map((c) => c.id) } });
+        return { original, corrections, lines };
+      });
+      expect(corrections.map((c) => [c.total, c.netTotal, c.taxTotal])).toEqual([
+        ['12.32', '10.01', '2.31'],
+        ['12.31', '10.01', '2.30'],
+      ]);
+      // Each credits the goods, in the goods line's unit, and never a reduction.
+      const goodsUnit = (await withSystemScope('test: the goods unit', () =>
+        h.em().fork().findOneOrFail(InvoiceLine, { invoiceId: original.id, lineKind: 'goods' }),
+      )).unit;
+      expect(lines.map((l) => [l.name, l.quantity, l.unit])).toEqual([
+        ['Bolt', '1.000', goodsUnit],
+        ['Bolt', '1.000', goodsUnit],
+      ]);
+      // The last unit less the reduction: 36.94 − 6.15 − 12.32 − 12.31.
+      expect(moneyDifference(moneyDifference(original.total, corrections[0]!.total), corrections[1]!.total)).toBe('6.16');
     });
   });
 

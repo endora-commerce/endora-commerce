@@ -661,7 +661,7 @@ dla trasy dostępnej dla klienta.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod z małych liter nazywający integrację (`pim_akeneo`, `erp.sync`, co najwyżej
-  64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. Każda inna wartość jest
+  64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. Każda inna wartość jest
   odrzucana z `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane.
 - `expectedVersion` — odczytana wersja edytora produktu (`version` z
   `GET …/products/:id/scoped-values`); `update` i `setCustomFieldValues` odrzucają produkt, który
@@ -1153,6 +1153,19 @@ Wyszukiwanie globalne w panelu administracyjnym (paleta poleceń, ⌘K / Ctrl+K)
 | Kategoria: Klucz URL (slug) | tak |
 
 Nazwy są dopasowywane we wszystkich językach i wyświetlane w języku administratora. Produkty nieaktywne i zarchiwizowane są znajdowane i pokazują swój status; usunięte produkty i kategorie nie są znajdowane. Wynik kategorii otwiera drzewo kategorii z wyróżnioną tą kategorią. Oba typy pojawiają się dla roli z uprawnieniem `catalog:read`.
+
+## Po zakończeniu operacji masowej
+
+Operacja masowa w tle (edycja masowa albo przeindeksowanie wyszukiwarki) informuje
+administratora, który ją uruchomił, o zakończeniu lub błędzie na dwa sposoby:
+
+- **Wpis w dzwonku.** Jest wyświetlany w języku osoby, która go czyta, a po angielsku, gdy ten
+  język nie ma dla niego tekstu.
+- **E-mail.** Jest pisany w języku panelu zapisanym na koncie zlecającego. Jest po angielsku,
+  gdy język nie jest zapisany albo nie jest włączony na ekranie Języki.
+
+Teksty pochodzą z pakietu tłumaczeń tego modułu (`bulkOperations.notification.*`), więc można je
+zmienić na ekranie Tłumaczenia. Szczegóły błędu są pokazywane tak, jak je zgłoszono.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

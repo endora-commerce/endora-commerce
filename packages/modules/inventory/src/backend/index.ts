@@ -4,7 +4,6 @@ import type { DictionaryValidator,
   CatalogProductAvailabilityPort,
   DictionaryReferenceRegistryPort,
 } from '@endora-commerce/contracts';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type {
@@ -24,6 +23,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { resolveAllocations, resolveEffectiveFulfilmentStrategy } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
+import type { AdminI18nTranslatePort } from '@endora-commerce/contracts';
 import { AvailabilityNotificationOrganizationMergeParticipant, type AvailabilityNotificationMergeParticipantDeps } from './merge/organization-merge-participant.js';
 /**
  * This module's own `EntityManager`-taking interface (feature 080, T048;
@@ -96,8 +96,11 @@ import { Warehouse } from './entities/warehouse.entity.js';
 export interface InventoryCradle {
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
-  readonly auditLogService: AuditPort;
-  /** D-74 — the bulk stock import is one Command and one audit row per run. */
+  /**
+   * D-74 — the bulk stock import is one Command and one audit row per run; and
+   * since issue #2474 so is every warehouse, channel assignment, stock level and
+   * CSV import write of the admin screens.
+   */
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly requireCustomer: InventoryModuleOptions['requireCustomer'];
@@ -106,10 +109,6 @@ export interface InventoryCradle {
   readonly salesChannelResolutionPort: SalesChannelResolutionPort;
   readonly settingsChannelResolver: () => Promise<string | null>;
   readonly dictionaryValidator: DictionaryValidator;
-  /** Root-shaped: the two compositions name a non-admin caller differently. */
-  readonly inventoryAdminAuditContext: NonNullable<
-    InventoryModuleOptions['resolveAdminAuditContext']
-  >;
   /**
    * `transactional_emails`' shared template adapter (T120). It used to be
    * `inventoryTemplateEmail`, built by each root from a helper `organizations`
@@ -183,11 +182,10 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.di.register({
     inventory: ctx
-      .asFunction(({ emFactory, eventBus, auditLogService, commandBus }: InventoryCradle) =>
+      .asFunction(({ emFactory, eventBus, commandBus }: InventoryCradle) =>
         inventoryModule({
           emFactory,
           eventBus,
-          auditLogService,
           commandBus,
           settingsService: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           channelResolver: lazyPort<SalesChannelResolutionPort>(
@@ -214,6 +212,11 @@ export function registerModule(ctx: ModuleContext): void {
             'catalogProductAvailabilityPort',
           ),
           mailer: lazyPort<EmailMailerPort>(ctx, 'emailMailer'),
+          // Issue #2581 — the low-stock alert's fallback text from this module's
+          // bundle. Resolved per call, so the gate stays live; `_i18n` is a
+          // declared dependency.
+          translate: (key, language, params) =>
+            lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('inventory', key, language, params),
           requireAdmin: deferRequireAdmin(() => ctx.cradle<InventoryCradle>().requireAdmin),
           requireCustomer: (req, reply) =>
             ctx.cradle<InventoryCradle>().requireCustomer(req, reply),
@@ -221,8 +224,6 @@ export function registerModule(ctx: ModuleContext): void {
             ctx.cradle<InventoryCradle>().customerContextResolver(req),
           resolveSystemDefaultChannelId: () =>
             ctx.cradle<InventoryCradle>().settingsChannelResolver(),
-          resolveAdminAuditContext: (req: FastifyRequest) =>
-            ctx.cradle<InventoryCradle>().inventoryAdminAuditContext(req),
           productVisibility,
           resolveAdminUserId: (req: FastifyRequest) => ctx.cradle<InventoryCradle>().adminContextResolver(req).adminUserId,
           templateEmail: {
@@ -369,14 +370,13 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<InventoryAvailabilityPort>(
     'inventoryAvailabilityPort',
     ctx
-      .asFunction(({ emFactory, eventBus, auditLogService }: InventoryCradle) => {
-        const warehouseChannels = new WarehouseChannelService(emFactory, auditLogService);
+      .asFunction(({ emFactory, commandBus }: InventoryCradle) => {
+        const warehouseChannels = new WarehouseChannelService(emFactory, commandBus);
         const stockLevels = new StockLevelService(
           emFactory,
           lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
           lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
-          eventBus,
-          auditLogService,
+          commandBus,
         );
         return {
           async resolveAvailabilityBands(productIds: string[], salesChannelId: string) {
@@ -499,8 +499,9 @@ export function registerModule(ctx: ModuleContext): void {
       emFactory: cradle.emFactory,
       catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
       catalogCategories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
-      eventBus: cradle.eventBus,
-      auditLogService: cradle.auditLogService,
+      // Resolved per run, as the merge participant's is: a boot hook builds the
+      // tools, and nothing is written until an operator confirms one.
+      commandBus: { run: (command) => ctx.cradle<InventoryCradle>().commandBus.run(command) },
       productVisibility,
     })) {
       registry.register(tool);

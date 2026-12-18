@@ -3507,7 +3507,7 @@ export type CatalogProductCreateInput = Omit<CreateProductRequest, 'extensions'>
  * product's editor version (`products.scope_version`, which the admin `PATCH`
  * takes as `version`); `update` and `setCustomFieldValues` honour it, and a
  * product that has moved on is refused `409 VERSION_CONFLICT`. Every other
- * method ignores it. `source` is recorded on the audit entry beside the actor;
+ * method ignores it. `source` is recorded as the audit entry's `callerSource`, beside the actor;
  * a code outside `aggregateCommandSourceSchema` is refused
  * `422 VALIDATION_FAILED` before anything is read or written. `extensions`
  * reach the method's Command: `create`, `update`, `setCustomFieldValues` and
@@ -3761,7 +3761,9 @@ export type CategoryDeletedEvent = z.infer<typeof categoryDeletedEventSchema>;
  *
  * **Options** ({@link AggregateCommandOptions}): `expectedVersion` is
  * **ignored** — a category has no `version` column and no admin route checks
- * one. `source` is recorded on the audit entry beside the actor; a code
+ * one — but a value that is not a non-negative integer is refused
+ * `422 VALIDATION_FAILED` before anything is read or written, as
+ * {@link CatalogProductCommandPort} refuses it. `source` is recorded as the audit entry's `callerSource`, beside the actor; a code
  * outside `aggregateCommandSourceSchema` is refused `422 VALIDATION_FAILED`
  * before anything is read or written. `extensions` reaches the command hooks
  * of the action; no category action is declared hookable, so today every key
@@ -3792,7 +3794,8 @@ export interface CatalogCategoryCommandPort {
   /**
    * `category.update` — the admin `PATCH`; an absent key is left as it is.
    * `customFieldValues` is a patch merged over the stored bag and validated
-   * with the administrator's rules, as in the admin editor. A slug in the
+   * with the administrator's rules, as in the admin editor; a key whose value
+   * is `undefined` counts as absent, and `null` clears the field. A slug in the
    * input must pass the admin schema's kebab-case pattern.
    */
   update(id: string, input: UpdateCategoryInput, options?: AggregateCommandOptions): Promise<CatalogCategoryRecord>;
@@ -3824,7 +3827,9 @@ export interface CatalogCategoryCommandPort {
    * `category.inventory_thresholds.set` — the category's three inventory
    * display-band thresholds, as `inventory`'s threshold admin sets them
    * (research R-20.3). An absent key is left alone and `null` clears the
-   * override; a patch that changes nothing writes and records nothing. Emits
+   * override; a patch that changes nothing writes and records nothing. A value
+   * is an integer or an integer written as a string (`"5"`); a key other than
+   * the three is ignored; a non-integer is refused `422 VALIDATION_FAILED`. Emits
    * no event: no product document carries the thresholds.
    */
   setInventoryThresholds(

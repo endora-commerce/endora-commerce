@@ -4,8 +4,9 @@ import type {
   CatalogProductRecord,
   EmailMailerPort,
   TemplateEmailPort,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
-import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { messageLanguageOf, type SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 import type { VisibilityPredicate } from '@endora-commerce/contracts';
 import { NO_PRODUCT_PREDICATE, clauseSql } from './admin-product-visibility.js';
@@ -18,6 +19,45 @@ import { INVENTORY_SETTING_CODES } from '../../manifest.js';
  * recipient's channel and language.
  */
 export type InventoryTemplateEmailPort = TemplateEmailPort;
+
+/**
+ * Issue #2581 — the alert's own fallback text, used when its template is not
+ * available. The sentences live in this module's bundle; this table keeps their
+ * English as the last tier, held equal to `i18n/en.json` by
+ * `low-stock-alert-fallback.test.ts`.
+ */
+const LOW_STOCK_PROSE_EN = {
+  'lowStockAlert.email.subject': 'Low stock: {name}',
+  'lowStockAlert.email.text':
+    'Cumulative on-hand for "{name}" (SKU {sku}) has crossed the low-stock threshold.\n\n' +
+    '  Current cumulative on-hand: {cumulative}\n  Threshold: {threshold}\n',
+} as const;
+
+type LowStockProseKey = keyof typeof LOW_STOCK_PROSE_EN;
+
+/**
+ * `_i18n`'s `adminI18nService.translate`, bound to this module's bundle. It
+ * answers `inventory.<key>` for a key no bundle carries.
+ */
+export type InventoryTranslate = (
+  key: string,
+  language: TranslationLanguage,
+  params?: Record<string, string | number>,
+) => Promise<string>;
+
+/**
+ * Issue #2581 — the alert's one language and the bundle it is written from.
+ *
+ * The alert has no request and one platform-side mailbox, so its language is
+ * the system-default channel's default language (owner ruling Q6 of the i18n
+ * batch), resolved once per alert and handed to both the template send and the
+ * fallback text, which therefore cannot diverge.
+ */
+export interface LowStockAlertLanguage {
+  /** The system-default channel's `defaultLanguage` (a BCP-47 tag), or `null`. */
+  resolveAlertLanguage?: () => Promise<string | null>;
+  translate?: InventoryTranslate;
+}
 
 export interface LowStockSummaryRow {
   productId: string;
@@ -65,6 +105,7 @@ export class LowStockAlertService {
      *  system default. */
     private readonly settingsChannelId?: string,
     private readonly templateEmail?: InventoryTemplateEmailPort,
+    private readonly language: LowStockAlertLanguage = {},
   ) {}
 
   /**
@@ -146,6 +187,9 @@ export class LowStockAlertService {
     const productName = product.name || product.sku;
     const messageId = `inventory.low-stock:${product.id}:${Date.now()}`;
     const meta = { productId: product.id, cumulativeOnHand: cumulative, threshold };
+    // Resolved once and handed to both paths (issue #2581): the template reads
+    // the tag as its content language, the fallback its enabled primary language.
+    const contentLanguage = (await this.language.resolveAlertLanguage?.()) ?? null;
     if (this.templateEmail) {
       const sent = await this.templateEmail.trySend({
         code: 'low_stock_alert',
@@ -157,14 +201,17 @@ export class LowStockAlertService {
           threshold,
         },
         meta,
+        ...(contentLanguage ? { language: contentLanguage } : {}),
       });
       if (sent) return;
     }
+    const bundleLanguage = messageLanguageOf(contentLanguage);
+    const params = { name: String(productName), sku: product.sku, cumulative, threshold };
     const outcome = await this.mailer.send({
       messageId,
       to: recipient,
-      subject: `Low stock: ${productName}`,
-      text: `Cumulative on-hand for "${productName}" (SKU ${product.sku}) has crossed the low-stock threshold.\n\n  Current cumulative on-hand: ${cumulative}\n  Threshold: ${threshold}\n`,
+      subject: await this.prose('lowStockAlert.email.subject', bundleLanguage, params),
+      text: await this.prose('lowStockAlert.email.text', bundleLanguage, params),
       kind: 'low_stock_alert',
       meta,
     });
@@ -179,6 +226,26 @@ export class LowStockAlertService {
         reason: outcome.reason,
       });
     }
+  }
+
+  /** One sentence of the fallback in `language`, English when the bundle cannot answer. */
+  private async prose(
+    key: LowStockProseKey,
+    language: TranslationLanguage,
+    params: Record<string, string | number>,
+  ): Promise<string> {
+    const translate = this.language.translate;
+    if (translate) {
+      try {
+        const text = await translate(key, language, params);
+        if (text !== `inventory.${key}`) return text;
+      } catch {
+        // The English tier below is the answer to an unreachable bundle.
+      }
+    }
+    return LOW_STOCK_PROSE_EN[key].replace(/\{(\w+)\}/g, (match, name: string) =>
+      params[name] != null ? String(params[name]) : match,
+    );
   }
 
   private async resolveRecipient(): Promise<string | null> {

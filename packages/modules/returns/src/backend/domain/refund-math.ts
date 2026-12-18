@@ -445,24 +445,16 @@ export function sumApproved(amounts: ReadonlyArray<string | number>): number {
 }
 
 /**
- * The discount an approved amount carries (issue #417): the line's default
- * discount in proportion to how much of its default refund was approved. What
- * the settlement tells the correction, so the goods are credited at
- * `approved + discount` and the discount comes back on the invoice's discount line.
+ * The order discount a returned line carries back (issues #854, #1365): the
+ * line's whole default discount, whatever amount was approved. The goods left,
+ * and their share of the discount left with them; what was withheld is part of
+ * the goods' price and carries no discount of its own (owner ruling of
+ * 2026-11-07 on #854). The one figure the settlement sends the correction and
+ * the read port reports for a settled line ({@link settledReturnLine}), so an
+ * order invoiced before a return and one invoiced after it split the VAT alike.
  */
-export function carriedDiscount(
-  defaultDiscount: string | number,
-  defaultRefund: string | number,
-  approved: string | number,
-): string {
-  if (compareDecimals(defaultDiscount, 0) <= 0) return '0.00';
-  // A line whose discount share takes its whole value refunds 0.00 by default
-  // and still gave its discount back (review of PR #865, F2): approved as it
-  // is, it carries the whole default discount. Nothing scales from a 0.00 default.
-  if (compareDecimals(defaultRefund, 0) <= 0) {
-    return compareDecimals(approvedAmount(approved), approvedAmount(defaultRefund)) === 0 ? roundHalfUp(defaultDiscount) : '0.00';
-  }
-  return quotientHalfUp(decimalProduct(defaultDiscount, approved), defaultRefund);
+export function returnedLineDiscount(defaultDiscount: string | number): string {
+  return compareDecimals(defaultDiscount, 0) > 0 ? roundHalfUp(defaultDiscount) : '0.00';
 }
 
 /** A settled `return` case line, as `return_case_items` stores it. */
@@ -494,7 +486,7 @@ export interface SettledReturnLineRow {
 export function settledReturnLine(row: SettledReturnLineRow): { discount: string; retained: string } {
   const retained = moneyDifference(row.defaultRefundAmount, row.approvedRefundAmount);
   return {
-    discount: roundHalfUp(row.defaultDiscountAmount),
+    discount: returnedLineDiscount(row.defaultDiscountAmount),
     retained: compareDecimals(retained, 0) > 0 ? retained : '0.00',
   };
 }

@@ -12,14 +12,14 @@ import type {
   SettlementRequest,
   SettlementResult,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
-import { approvedAmount, carriedDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
+import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
@@ -31,7 +31,7 @@ import {
   resolutionNeedsConsent,
   type ConsentState,
 } from '../domain/consumer-withdrawal.js';
-import type { ReturnTransitionService } from './return-transition-service.js';
+import type { PreparedReturnTransition, ReturnTransitionService } from './return-transition-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 
 /** How long a settlement waits for another settlement of the same order. */
@@ -67,7 +67,11 @@ export interface ReturnSettlementServiceDeps {
    * in, as `ReturnCaseService` counts the free-return window.
    */
   resolveTimeZone: (salesChannelId: string) => Promise<string>;
-  auditLog?: AuditPort;
+  /**
+   * The settlement's write is the Command `return.settled`, and the case's move to
+   * `resolved` its child Command `return.status_changed` (issue #2474).
+   */
+  commandBus: Pick<CommandBus, 'run'>;
 }
 
 /** The order's two charges as recomputed for this case (issue #876). */
@@ -125,10 +129,12 @@ export function creditTopupOrganizationId(
  *     still `received` and the whole settlement is retryable.
  *  3. **Build the `Refund` row from those outcomes**, including its
  *     `settlementState` and its provider details.
- *  4. **One unit of work** — the item amounts and recomputed defaults, the `Refund` row, the audit
- *     entry and the transition to `resolved`, in the transition's single flush.
- *     Either the case is resolved with a complete record of what happened, or
- *     it is untouched.
+ *  4. **One unit of work** — the Command `return.settled`, whose child Command
+ *     is the transition to `resolved` (`return.status_changed`): the item
+ *     amounts and recomputed defaults, the `Refund` row and the new status in
+ *     the transition's single flush, and both audit entries, on one
+ *     transaction. Either the case is resolved with a complete record of what
+ *     happened, or it is untouched.
  *  5. **After commit** — the settled event.
  *
  * The gateway arm has followed this since feature 046 ("a PSP rejection must
@@ -532,15 +538,16 @@ export class ReturnSettlementService {
           amount,
         };
         if (priceReduction) return { ...line, basis: 'price_reduction' as const };
-        // Against the effective default: a return approved at it carries its
-        // full default discount, because the goods leave and their share of
-        // the discount leaves with them (the #885 amendment, section 4).
-        const d = defaultOf(it);
-        const discount = carriedDiscount(d.discount, d.effective, amount);
+        // The line's whole recomputed default discount, whatever was approved
+        // (issue #1365): the goods leave and their share of the discount
+        // leaves with them, and what was withheld stays at the goods' rate
+        // (#854). The figure the read port reports for the line once stored
+        // as `defaultDiscountAmount` below.
+        const discount = returnedLineDiscount(defaultOf(it).discount);
         return {
           ...line,
           basis: 'returned_goods' as const,
-          // The order-level discount this amount carries (issue #417).
+          // The order-level discount the returned goods carry back (issue #417).
           ...(compareDecimals(discount, 0) > 0 ? { discount: Number(discount) } : {}),
         };
       }),
@@ -676,11 +683,11 @@ export class ReturnSettlementService {
       }
     }
 
-    // Step 4 — one unit of work. `transitions.apply` flushes once, so the item
-    // amounts, the `Refund` row, the audit entry and the resolution commit
-    // together or not at all.
+    // Step 4 — one unit of work: `return.settled`, whose child Command is the
+    // transition. The transition flushes once, so the item amounts, the `Refund`
+    // row and the resolution commit together, with both entries, or not at all.
     let refund: Refund | null = null;
-    await this.deps.transitions.apply(
+    const transition = await this.deps.transitions.prepare(
       id,
       RETURN_STATUS_RESOLVED,
       { kind: 'admin', adminUserId, source: 'settlement' },
@@ -713,38 +720,27 @@ export class ReturnSettlementService {
             refund = tx.create(Refund, refundFields);
             tx.persist(refund);
           }
-
-          // The audit entry is part of the write, not a best-effort call after
-          // it: it used to sit behind `catch { /* ignore audit failures */ }`,
-          // which is a comment rather than a decision (Principle XIII's
-          // co-transactional clause).
-          this.deps.auditLog?.recordWithin(tx, {
-            actorAdminUserId: adminUserId,
-            action: 'return.settled',
-            objectType: 'return_case',
-            objectId: rc.id,
-            stateAfter: {
-              resolutionType: input.resolutionType,
-              // No amount (#470): what was refunded is on the refund and the case.
-              currency: rc.currency,
-              settlementState: refundFields?.settlementState ?? null,
-              // Says which of the three happened — issued, not due, or never
-              // asked for — so "no corrective invoice" is readable after the
-              // fact instead of being an absent field (#135).
-              correctiveInvoice: result.correctiveInvoice
-                ? result.correctiveInvoice.issued
-                  ? 'issued'
-                  : result.correctiveInvoice.reason
-                : 'not_requested',
-              ...withdrawalAudit,
-              ...(recomputedDefaultItemIds.length > 0 ? { recomputedDefaultItemIds } : {}),
-              ...(ceilingBoundItemIds.length > 0 ? { ceilingBoundItemIds } : {}),
-              ...chargesAudited,
-            },
-          });
         },
       },
     );
+    await this.#commit(rc, transition, {
+      resolutionType: input.resolutionType,
+      // No amount (#470): what was refunded is on the refund and the case.
+      currency: rc.currency,
+      settlementState: refundFields?.settlementState ?? null,
+      // Says which of the three happened — issued, not due, or never
+      // asked for — so "no corrective invoice" is readable after the
+      // fact instead of being an absent field (#135).
+      correctiveInvoice: result.correctiveInvoice
+        ? result.correctiveInvoice.issued
+          ? 'issued'
+          : result.correctiveInvoice.reason
+        : 'not_requested',
+      ...withdrawalAudit,
+      ...(recomputedDefaultItemIds.length > 0 ? { recomputedDefaultItemIds } : {}),
+      ...(ceilingBoundItemIds.length > 0 ? { ceilingBoundItemIds } : {}),
+      ...chargesAudited,
+    });
 
     // Step 5 — after commit.
     this.emitSettled(rc, refund, total);
@@ -810,37 +806,59 @@ export class ReturnSettlementService {
         code: 'resolution_note_required',
       });
     }
-    await this.deps.transitions.apply(
+    const transition = await this.deps.transitions.prepare(
       rc.id,
       RETURN_STATUS_RESOLVED,
       { kind: 'admin', adminUserId, source: 'settlement' },
       {
         viaOutsideSettlement: outside,
-        mutate: async (target, tx) => {
+        mutate: (target) => {
           target.resolutionType = input.resolutionType;
           target.resolutionNote = outside ? input.resolutionNote! : null;
           target.totalRefundAmount = approvedAmount(0);
           target.resolvedAt = new Date();
-          this.deps.auditLog?.recordWithin(tx, {
-            actorAdminUserId: adminUserId,
-            action: 'return.settled',
-            objectType: 'return_case',
-            objectId: rc.id,
-            stateAfter: {
-              resolutionType: input.resolutionType,
-              currency: rc.currency,
-              offPlatform: true,
-              // That there is a note, never its text (D-288).
-              hasNote: outside,
-              correctiveInvoice: 'not_requested',
-            },
-          });
         },
       },
     );
+    await this.#commit(rc, transition, {
+      resolutionType: input.resolutionType,
+      currency: rc.currency,
+      offPlatform: true,
+      // That there is a note, never its text (D-288).
+      hasNote: outside,
+      correctiveInvoice: 'not_requested',
+    });
     const settled = await this.deps.emFactory().findOneOrFail(ReturnCase, { id: rc.id });
     this.emitSettled(settled, null, 0);
     return { totalRefundAmount: 0 };
+  }
+
+  /**
+   * The settlement's unit of work (step 4): the Command `return.settled`, about the
+   * case, whose child Command is the prepared transition to `resolved`. Each records
+   * its own entry on the one transaction — `return.status_changed` and then
+   * `return.settled`, as a settlement always recorded both — and the transition's
+   * after-commit work (the `.after` events, the entered status's e-mail) follows the
+   * commit. `after` is the settlement's names-only state (#470).
+   */
+  async #commit(rc: ReturnCase, transition: PreparedReturnTransition, after: Record<string, unknown>): Promise<ReturnCase> {
+    // The graph check above refused a case that cannot move, so the case is not
+    // already `resolved` here; refused rather than settled without a write.
+    if (transition.kind === 'unchanged') {
+      throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, `Cannot settle a case in status "${rc.statusCode}".`);
+    }
+    const resolved = await this.deps.commandBus.run<ReturnCase>({
+      action: 'return.settled',
+      objectType: 'return_case',
+      objectId: rc.id,
+      run: async (ctx) => {
+        if (!ctx.run) throw new Error('return.settled runs the transition as a child Command, which needs the Command Bus.');
+        const target = await ctx.run(transition.command);
+        return { result: target, before: null, after };
+      },
+    });
+    await transition.afterCommit(resolved);
+    return resolved;
   }
 
   /**

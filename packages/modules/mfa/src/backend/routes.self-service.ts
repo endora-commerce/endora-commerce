@@ -1,5 +1,4 @@
 import type {} from '@fastify/cookie';
-import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   ERROR_CODES,
@@ -18,9 +17,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { readKnownDevice } from './known-device-cookie.js';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { currentSalesChannel } from '@endora-commerce/platform/kernel';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
 import type { MfaEnrolmentService } from './services/mfa-enrolment-service.js';
 import type { SecondFactorVerifier } from './services/second-factor-verifier.js';
 import type { MfaPolicyResolver } from './services/mfa-policy-resolver.js';
@@ -33,13 +30,14 @@ import { refuseOnBehalf } from './services/on-behalf-refusal.js';
  * Surface-agnostic self-service 2FA endpoints (feature 042). Mounted twice by
  * the plugin: once for storefront customers (`/api/v1/account/mfa/*`, US1) and
  * once for admin users (`/api/v1/admin/account/mfa/*`, US2). The only
- * differences are the path prefix, the auth guard, how the subject id is
- * resolved, and the audit `objectType`.
+ * differences are the path prefix, the auth guard, and how the subject id is
+ * resolved. Every write runs as a Command in `enrolmentService` or
+ * `socialLinkService`, which records its audit entry about the account
+ * (issue #2474); these routes record nothing themselves.
  */
 export interface MfaSelfServiceOptions {
   pathPrefix: string;
   subjectType: 'customer' | 'admin';
-  auditObjectType: 'customer_account' | 'admin_user';
   requireGuard: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
   resolveSubjectId: (req: FastifyRequest) => string;
   resolveOrganizationId?: (req: FastifyRequest) => string | null;
@@ -50,8 +48,6 @@ export interface MfaSelfServiceOptions {
    * to change. Absent (the Admin UI mount), no request is.
    */
   isOnBehalf?: (req: FastifyRequest) => boolean;
-  /** Where the history entries of the writes below are recorded, with the acting user. */
-  emFactory: () => EntityManager;
   enrolmentService: MfaEnrolmentService;
   /**
    * The check behind every code these routes take as proof — an
@@ -60,7 +56,6 @@ export interface MfaSelfServiceOptions {
   verifySecondFactor: SecondFactorVerifier;
   policyResolver: MfaPolicyResolver;
   socialLinkService: SocialLinkService;
-  auditLogService: AuditPort;
   /** The cookie this surface's sessions travel in. */
   sessionCookieName: string;
   /** Ends the subject's other sessions and pending logins once a factor is removed. */
@@ -90,13 +85,11 @@ export async function registerMfaSelfServiceRoutes(
   const {
     pathPrefix,
     subjectType,
-    auditObjectType,
     requireGuard,
     resolveSubjectId,
     enrolmentService,
     policyResolver,
     socialLinkService,
-    auditLogService,
   } = opts;
 
   const subjectOf = (req: FastifyRequest): MfaSubjectRef => ({
@@ -106,23 +99,6 @@ export async function registerMfaSelfServiceRoutes(
 
   /** The account holder, and nobody acting on their behalf, changes how they sign in. */
   const holderOnly = (req: FastifyRequest): void => refuseOnBehalf(opts.isOnBehalf?.(req) ?? false);
-
-  /**
-   * One history entry for a write these routes made, naming the user who acted
-   * — derived from the request's tenant context, as every other entry written
-   * from a signed-in request is. An administrator's entry keeps the address it
-   * came from; a customer's records none (issue #2502).
-   */
-  const recordHistory = async (req: FastifyRequest, action: string, subject: MfaSubjectRef): Promise<void> => {
-    const em = opts.emFactory();
-    recordAuditFromContext(auditLogService, em, {
-      action,
-      objectType: auditObjectType,
-      objectId: subject.subjectId,
-      ...(subjectType === 'admin' && req.ip ? { ipAddress: req.ip } : {}),
-    });
-    await em.flush();
-  };
 
   /** The scope every policy read on these routes resolves at: the sign-in decision's. */
   const policyContextOf = (req: FastifyRequest): MfaLoginContext => ({
@@ -156,7 +132,6 @@ export async function registerMfaSelfServiceRoutes(
       holderOnly(request);
       const subject = subjectOf(request);
       const res = await asSignedInRefusal(enrolmentService.activate(subject, body.code));
-      await recordHistory(request, 'mfa.enabled', subject);
       return { data: res };
     },
   );
@@ -173,7 +148,6 @@ export async function registerMfaSelfServiceRoutes(
       await factorRemoval.assertMayRemove(subject, policyContextOf(request));
       await reauthenticate(opts, subject, body, originOf(request, subjectType));
       const removed = await enrolmentService.disable(subject);
-      await recordHistory(request, 'mfa.disabled', subject);
       // The factor is gone; the sessions it protected elsewhere go with it.
       // The one this request was made from stays.
       if (removed) {
@@ -193,7 +167,6 @@ export async function registerMfaSelfServiceRoutes(
       const verified = await opts.verifySecondFactor(subject, body.code, originOf(request, subjectType));
       if (!verified.ok) throw wrongCode();
       const res = await enrolmentService.regenerateRecoveryCodes(subject);
-      await recordHistory(request, 'mfa.recovery_codes_regenerated', subject);
       return { data: res };
     },
   );

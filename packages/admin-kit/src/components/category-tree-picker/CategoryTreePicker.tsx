@@ -5,7 +5,6 @@ import { useTranslation } from '../../i18n/useTranslation.js';
 import { useTranslationContext } from '../../i18n/TranslationProvider.js';
 import { CategoryTreeNodeRow } from './CategoryTreeNodeRow.js';
 import {
-  adminLanguageToLocale,
   ancestorIdsForSelected,
   buildCategoryTree,
   computeParentIndeterminateIds,
@@ -39,15 +38,14 @@ export function CategoryTreePicker(props: CategoryTreePickerProps): ReactNode {
   const t = useTranslation('core');
   const listId = useId();
   const { language } = useTranslationContext();
-  const locale = adminLanguageToLocale(language);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [filterQuery, setFilterQuery] = useState('');
 
   const tree = useMemo(() => buildCategoryTree(props.categories), [props.categories]);
   const filterActive = filterQuery.trim().length > 0;
   const filteredTree = useMemo(
-    () => (filterActive ? filterCategoryTree(tree, filterQuery, locale) : tree),
-    [tree, filterQuery, filterActive, locale],
+    () => (filterActive ? filterCategoryTree(tree, filterQuery, language) : tree),
+    [tree, filterQuery, filterActive, language],
   );
 
   const effectiveExpanded = useMemo(() => {
@@ -154,7 +152,7 @@ export function CategoryTreePicker(props: CategoryTreePickerProps): ReactNode {
             <CategoryTreeNodeRow
               key={node.category.id}
               node={node}
-              locale={locale}
+              language={language}
               checked={selectedSet.has(node.category.id)}
               indeterminate={indeterminateIds.has(node.category.id)}
               disabled={props.disabled ?? false}

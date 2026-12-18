@@ -1,8 +1,9 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type {
-  NumberPatternCollision,
-  NumberingSeries,
-  SettingsAdminPort,
+import {
+  pickLocalized,
+  type NumberPatternCollision,
+  type NumberingSeries,
+  type SettingsAdminPort,
 } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
@@ -204,10 +205,10 @@ function describeCollision(kind: InvoiceKind, collision: NumberPatternCollision)
 
 /**
  * A channel's display name. `SalesChannel.name` is a per-language map, so a
- * caller that needs one string picks English, then whatever is there, then the
- * code — which is never empty.
+ * caller that needs one string picks it in `language` (issue #2602: the exact
+ * tag, the same primary language), then English, then whatever is there, then
+ * the code — which is never empty. Without a language, English first.
  */
-export function channelName(channel: SalesChannel): string {
-  const names = channel.name ?? {};
-  return names['en'] ?? Object.values(names)[0] ?? channel.code;
+export function channelName(channel: SalesChannel, language?: string): string {
+  return pickLocalized(channel.name ?? {}, language) || channel.code;
 }

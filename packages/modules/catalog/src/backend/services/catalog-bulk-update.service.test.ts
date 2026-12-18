@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, type PatchProductScopesRequest } from '@endora-commerce/contracts';
+import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { CatalogBulkUpdateService, scopedStatusPatch, type BulkScopedStatusWriter } from './catalog-bulk-update.service.js';
 import type { CatalogAdminService } from './catalog-admin.service.js';
@@ -49,7 +50,7 @@ describe('CatalogBulkUpdateService — fields.scopedStatus', () => {
     const em = { findOne: async (_entity: unknown, where: { id: string }) => ({ id: where.id, attributeSetId: 'set' }) };
     const svc = new CatalogBulkUpdateService(
       () => em as unknown as EntityManager,
-      { hasCommandBus: () => true, hiddenProductIds: async () => new Set<string>(), completenessMode: async () => 'warn' } as unknown as CatalogAdminService,
+      { hasCommandBus: () => true, runBulkEditSummary: async () => undefined, hiddenProductIds: async () => new Set<string>(), completenessMode: async () => 'warn' } as unknown as CatalogAdminService,
       undefined,
       undefined,
       {
@@ -124,7 +125,7 @@ describe('CatalogBulkUpdateService — fields.scopedStatus', () => {
     const em = { findOne: async (_entity: unknown, where: { id: string }) => ({ id: where.id, attributeSetId: 'set' }) };
     const svc = new CatalogBulkUpdateService(
       () => em as unknown as EntityManager,
-      { hasCommandBus: () => true, hiddenProductIds: async () => new Set<string>(), completenessMode: async () => undefined } as unknown as CatalogAdminService,
+      { hasCommandBus: () => true, runBulkEditSummary: async () => undefined, hiddenProductIds: async () => new Set<string>(), completenessMode: async () => undefined } as unknown as CatalogAdminService,
     );
     const result = await svc.bulkUpdate(SYSTEM_PRODUCT_SCOPE, {
       productIds: [P1],
@@ -147,7 +148,7 @@ describe('CatalogBulkUpdateService — the completeness gate (FR-061, US6 #4)', 
     const svc = new CatalogBulkUpdateService(
       () => em as unknown as EntityManager,
       {
-        hasCommandBus: () => true, hiddenProductIds: async () => new Set<string>(),
+        hasCommandBus: () => true, runBulkEditSummary: async () => undefined, hiddenProductIds: async () => new Set<string>(),
         completenessMode: async () => {
           reads += 1;
           return 'refuse';
@@ -173,7 +174,7 @@ describe('CatalogBulkUpdateService — the completeness gate (FR-061, US6 #4)', 
   it('refuse: a failing product is skipped as completeness_gate, the passing one changes', async () => {
     const svc = new CatalogBulkUpdateService(
       () => em as unknown as EntityManager,
-      { hasCommandBus: () => true, hiddenProductIds: async () => new Set<string>(), completenessMode: async () => 'refuse' } as unknown as CatalogAdminService,
+      { hasCommandBus: () => true, runBulkEditSummary: async () => undefined, hiddenProductIds: async () => new Set<string>(), completenessMode: async () => 'refuse' } as unknown as CatalogAdminService,
       undefined,
       undefined,
       {
@@ -201,7 +202,7 @@ describe('CatalogBulkUpdateService — the completeness gate (FR-061, US6 #4)', 
   it('warn: the product succeeds and its result carries details.code SCOPE_INCOMPLETE', async () => {
     const svc = new CatalogBulkUpdateService(
       () => em as unknown as EntityManager,
-      { hasCommandBus: () => true, hiddenProductIds: async () => new Set<string>(), completenessMode: async () => 'warn' } as unknown as CatalogAdminService,
+      { hasCommandBus: () => true, runBulkEditSummary: async () => undefined, hiddenProductIds: async () => new Set<string>(), completenessMode: async () => 'warn' } as unknown as CatalogAdminService,
       undefined,
       undefined,
       {
@@ -226,7 +227,7 @@ describe('CatalogBulkUpdateService — the completeness gate (FR-061, US6 #4)', 
     const svc = new CatalogBulkUpdateService(
       () => em as unknown as EntityManager,
       {
-        hasCommandBus: () => true, hiddenProductIds: async () => new Set<string>(),
+        hasCommandBus: () => true, runBulkEditSummary: async () => undefined, hiddenProductIds: async () => new Set<string>(),
         completenessMode: async () => {
           reads += 1;
           return 'refuse';
@@ -250,7 +251,7 @@ describe('CatalogBulkUpdateService — the completeness gate (FR-061, US6 #4)', 
     const svc = new CatalogBulkUpdateService(
       () => em as unknown as EntityManager,
       {
-        hasCommandBus: () => true, hiddenProductIds: async () => new Set<string>(),
+        hasCommandBus: () => true, runBulkEditSummary: async () => undefined, hiddenProductIds: async () => new Set<string>(),
         completenessMode: async () => {
           reads += 1;
           return 'refuse';
@@ -272,7 +273,7 @@ describe('CatalogBulkUpdateService — every product write is the audited produc
     const svc = new CatalogBulkUpdateService(
       () => em as unknown as EntityManager,
       {
-        hasCommandBus: () => true, hiddenProductIds: async () => new Set<string>(),
+        hasCommandBus: () => true, runBulkEditSummary: async () => undefined, hiddenProductIds: async () => new Set<string>(),
         completenessMode: async () => 'warn',
         updateProductForBulkEdit: async (id: string, req: unknown, gate: unknown) => {
           audited.push({ id, req, gate });
@@ -289,11 +290,10 @@ describe('CatalogBulkUpdateService — every product write is the audited produc
         },
       } as unknown as CatalogAdminService,
     );
-    const result = await svc.bulkUpdate(
-      SYSTEM_PRODUCT_SCOPE,
-      { productIds: [P1, P2], fields: { status: 'inactive', visibility: 'logged_in_only' } },
-      { actorAdminUserId: 'admin-1' },
-    );
+    const result = await svc.bulkUpdate(SYSTEM_PRODUCT_SCOPE, {
+      productIds: [P1, P2],
+      fields: { status: 'inactive', visibility: 'logged_in_only' },
+    });
     expect(unaudited).toEqual([]);
     expect(audited.map((call) => call.id)).toEqual([P1, P2]);
     expect(audited[0]!.req).toEqual({ status: 'inactive', visibility: 'logged_in_only' });
@@ -340,7 +340,7 @@ describe('CatalogBulkUpdateService — a product hidden from the scope is re-che
     const svc = new CatalogBulkUpdateService(
       () => em as unknown as EntityManager,
       {
-        hasCommandBus: () => true,
+        hasCommandBus: () => true, runBulkEditSummary: async () => undefined,
         hiddenProductIds: async (scope: unknown, ids: readonly string[]) => {
           asked.push({ scope, ids: [...ids] });
           return new Set(ids.filter((id) => hiddenIds.includes(id)));
@@ -416,7 +416,7 @@ describe('CatalogBulkUpdateService — never switches on a product on a governed
     const scoped: string[] = [];
     const governedAsked: Array<{ channelId: string; em: unknown }> = [];
     const admin = {
-      hasCommandBus: () => true,
+      hasCommandBus: () => true, runBulkEditSummary: async () => undefined,
       hiddenProductIds: async () => new Set<string>(),
       // FR-033 — the per-write visibility check: nothing is hidden here.
       isProductHidden: async () => false,
@@ -483,7 +483,7 @@ describe('CatalogBulkUpdateService — never switches on a product on a governed
     ['queued (the worker passes skipBatchLimit)', { skipBatchLimit: true }],
   ])('%s: status inactive → active fails the governed-channel member and writes the other product', async (_path, opts) => {
     const { svc, written, governedAsked, commandEm } = rig();
-    const result = await svc.bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: [P1, P2], fields: { status: 'active' } }, undefined, opts);
+    const result = await svc.bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: [P1, P2], fields: { status: 'active' } }, opts);
     expect(result.results).toEqual([refused(P1), { productId: P2, status: 'succeeded', changedFields: ['status'] }]);
     expect(result.summary).toEqual({ succeeded: 1, skipped: 0, failed: 1, total: 2 });
     // P1's write was refused inside its Command (rolled back); only P2 was written.
@@ -603,7 +603,7 @@ describe('CatalogBulkUpdateService — never switches on a product on a governed
       stored: { [P1]: 'active', [P2]: 'active' },
       archived: { [P1]: true, [P2]: true },
     });
-    const result = await svc.bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: [P1, P2], fields: { archived: false } }, undefined, opts);
+    const result = await svc.bulkUpdate(SYSTEM_PRODUCT_SCOPE, { productIds: [P1, P2], fields: { archived: false } }, opts);
     expect(result.results).toEqual([refused(P1), { productId: P2, status: 'succeeded', changedFields: ['archivedAt'] }]);
     expect(restored).toEqual([P2]);
     expect(governedAsked.every((a) => a.em === commandEm)).toBe(true);
@@ -637,7 +637,8 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
       hiddenAtWrite?: readonly string[];
       chunkHidden?: readonly string[];
       hiddenFromCall?: number;
-      audit?: { record(entry: unknown): Promise<void> };
+      /** Issue #2474 — the after-state of each summary Command the run hands the bus. */
+      summaries?: Array<{ perProductOutcomes: unknown }>;
       /** The products already on CH (so a membership add of CH writes no pair). */
       membersOfCh?: readonly string[];
     } = {},
@@ -665,6 +666,10 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
     type Gate = { beforeWrite?: (em: EntityManager) => Promise<void>; beforeReactivation?: (em: EntityManager) => Promise<void> };
     const admin = {
       hasCommandBus: () => true,
+      runBulkEditSummary: async (command: Command<void>) => {
+        const outcome = await command.run({} as never);
+        if ('after' in outcome) options.summaries?.push(outcome.after as { perProductOutcomes: unknown });
+      },
       hiddenProductIds: async (_scope: unknown, ids: readonly string[]) => new Set(ids.filter((id) => (options.chunkHidden ?? []).includes(id))),
       isProductHidden: async (scope: unknown, productId: string, txEm?: unknown) => {
         hiddenAsked.push({ scope, productId, em: txEm });
@@ -708,7 +713,7 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
       () => em as unknown as EntityManager,
       admin,
       membership as never,
-      options.audit as never,
+      undefined,
       {
         writeStatusForBulkEdit: async (productId, _request, opts) => {
           await opts?.beforeWrite?.(commandEm);
@@ -733,7 +738,7 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
 
   it.each(kinds)('%s: a product hidden after its chunk read is skipped as not found at its write; the other is written', async (_name, fields, kind, inTransaction) => {
     const { svc, writes, hiddenAsked, commandEm } = rig({ hiddenAtWrite: [P1] });
-    const result = await svc.bulkUpdate(restricted, { productIds: [P1, P2], fields } as never, undefined, { skipBatchLimit: true });
+    const result = await svc.bulkUpdate(restricted, { productIds: [P1, P2], fields } as never, { skipBatchLimit: true });
     expect(result.results[0]).toEqual({ productId: P1, status: 'skipped', reason: 'product_not_found' });
     expect(result.results[1]).toMatchObject({ productId: P2, status: 'succeeded' });
     expect(result.summary).toEqual({ succeeded: 1, skipped: 1, failed: 0, total: 2 });
@@ -834,19 +839,15 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
     });
 
     it('the summary audit records the same outcome the result reports', async () => {
-      const recorded: Array<{ stateAfter: { perProductOutcomes: unknown } }> = [];
-      const { svc } = rig({
-        hiddenAtWrite: [P1],
-        hiddenFromCall: 2,
-        audit: { record: async (entry) => void recorded.push(entry as (typeof recorded)[number]) },
+      // Issue #2474 — the summary is the run's own Command; its after-state is the entry's.
+      const recorded: Array<{ perProductOutcomes: unknown }> = [];
+      const { svc } = rig({ hiddenAtWrite: [P1], hiddenFromCall: 2, summaries: recorded });
+      const result = await svc.bulkUpdate(restricted, {
+        productIds: [P1],
+        fields: { visibility: 'public', salesChannels: { mode: 'add', channelIds: [CH] } },
       });
-      const result = await svc.bulkUpdate(
-        restricted,
-        { productIds: [P1], fields: { visibility: 'public', salesChannels: { mode: 'add', channelIds: [CH] } } },
-        { actorAdminUserId: 'admin-1' },
-      );
       expect(recorded).toHaveLength(1);
-      expect(recorded[0]!.stateAfter.perProductOutcomes).toEqual(result.results);
+      expect(recorded[0]!.perProductOutcomes).toEqual(result.results);
       expect(result.results[0]).toMatchObject({ status: 'skipped', changedFields: ['visibility'] });
     });
   });

@@ -81,7 +81,7 @@ describe('CartAbandonmentWorker.sweep — batching', () => {
     const auditLog = new AuditLogService(emFactory);
     return new CartAbandonmentWorker({
       emFactory,
-      cartAuditService: new CartAuditService(emFactory, auditLog),
+      cartAuditService: new CartAuditService(auditLog),
       resolveInactivityMinutes: () => Promise.resolve(10),
       resolveNotificationRecipient: () => Promise.resolve('abandon@example.com'),
       dispatchNotification: dispatchSpy as unknown as NonNullable<

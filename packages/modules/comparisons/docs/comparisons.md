@@ -107,8 +107,11 @@ layout is the **Product comparison** document template: an operator
 designs it in **Document templates** (the **PDF template** button on the
 **Comparisons** screen opens it), with a comparison header, the comparison
 table, a share link and general blocks such as a logo or a footer. Until a
-template is set as default, the built-in layout is used. While Document
-templates is switched off, the PDF keeps a fixed English layout.
+template is set as default, the built-in layout is used. The editor's
+sample comparison names its products and rows in the language being
+edited. While Document templates is switched off, the PDF keeps a fixed
+layout with an English title, and names each attribute row in the PDF's
+language, else in English.
 
 ### 7. Tidy up
 

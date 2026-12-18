@@ -11,7 +11,7 @@ import {
   type OpportunityNotePage,
   type OpportunityNoteQuery,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { orgConstraintFor, orgScopeSql, reachesNoOrganization } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
@@ -23,7 +23,6 @@ import { CrmOpportunityReference } from '../entities/crm-opportunity-reference.e
 import type { AdminReach } from './admin-reach.js';
 import { crmNotificationText, tellAfterCommit, type CrmNotifier } from './crm-notifier.js';
 import { newlyMentioned, type MentionService, type SavedMentions } from './mention-service.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
   changedCustomFieldKeys,
   mergeOpportunityCustomFields,

@@ -8,12 +8,11 @@ import {
   type TaskLinkTarget,
   type TaskLookupOption,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { OwnerReadChecks } from './owner-read-permissions.js';
 import type { SwitchableRecordKind, TaskRecordOwners } from './record-owners.js';
 import type { TaskReferenceService } from './reference-service.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { isUuid, requireActingAdmin, type TaskAccess } from './task-access.js';
 import { TASK_AUDIT_OBJECT_TYPE } from './task-history-service.js';
 

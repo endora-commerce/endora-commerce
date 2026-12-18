@@ -97,7 +97,8 @@ kept: there is no invoice yet to correct, so the invoice itself documents the
 sale that is left. Each order line is invoiced at its ordered quantity less the
 quantity of the order's settled returns (kind *return*, settled with a refund or
 a credit), whether or not the money has been paid out yet; a line returned in
-full is left off. A replacement, a repair and a complaint change no line. The
+full is left off. A replacement and a repair change no line; a complaint is
+shown as a price reduction (below). The
 delivery and payment-surcharge lines are the order's, less what a consumer's
 withdrawal refunded of them; a line with nothing left is left off. The discount line carries
 only the kept goods' share: the order discount less the part the settled returns
@@ -123,12 +124,28 @@ carries no share of the order discount: the returned goods take their whole
 share back. An order whose every line came back is invoiced when something was
 withheld on it, with only those lines. When a complaint had already refunded
 part of a line and a return of it was refunded less for that reason, the
-difference is invoiced the same way, and the complaint refund still shows as
-amount due (below).
+difference is netted against the complaint money on that line (below).
 
-A **complaint refunded before the order was invoiced** currently shows on the
-invoice as amount due: the invoice lists the goods in full, and the complaint
-refund is deducted from what was paid.
+A **complaint refunded before the order was invoiced** is a price reduction of
+the goods the buyer keeps, so the invoice and the proforma show it on a line of
+its own, *Obniżka ceny (reklamacja): product* (`line_kind: price_reduction`). It
+counts every complaint settled with a refund or a credit, whether or not the
+money has been paid out yet; a complaint not settled yet, rejected, cancelled,
+replaced or repaired changes nothing. The line has quantity 0, the product's VAT
+rate and unit, and a negative value: the complaint money, its net worked out so
+that the rate's VAT row is the kept goods' gross less that money, under the same
+per-rate method. Its unit price is that net spread over the units kept, for
+information only. It carries no share of the order discount. Per order line,
+what a return withheld and what a complaint refunded are netted into one line:
+*Retained on return* when more was withheld, the price reduction when more was
+refunded, and no line when they cancel. For example, of 3 × 10.00 and 1 × 20.00
+net at 23 % a complaint refunds 20.00 on the first line, then two of its units
+come back and the line ceiling leaves 16.90 of their refund: the invoice lists
+the unit kept of the first line at 10.00, the second line at 20.00, and a price
+reduction of −10.00 net and −12.30 gross — 24.60, what was left paid. A refund still waiting for a person
+is taken off the invoice before it is deducted from what was paid, so until it
+is paid the invoice shows it as an overpayment. A price reduction alone is not a
+sale: an order whose goods all came back is still refused.
 
 ### Corrective invoices
 
@@ -152,8 +169,15 @@ per-rate VAT method, the correction is worked out from what the invoice keeps:
   correction itself then follows the rule, and what the invoice keeps may differ
   from it by 0.01 at that rate until the next correction. The money is always
   exact.
-- The share of the order discount that the returned goods carried is credited
-  back on a 0 % line.
+- The returned goods' whole share of the order discount is credited back on a
+  0 % line, whatever amount was approved, and the goods are credited at the
+  approved amount plus that share. What was withheld stays on the invoice at the
+  goods' VAT rate, as an invoice issued after the return shows it. For example,
+  on 3 × 10.01 at 23 % less a 6.94 discount, approving 5.00 for one unit credits
+  5.94 net and 1.37 VAT at 23 % and −2.31 at 0 %, a total of 5.00, and leaves
+  24.09 net and 5.54 VAT at 23 % and −4.63 at 0 %. Corrections issued before
+  0.116.0 credited a share in proportion to the amount approved and are not
+  changed.
 - The delivery and the payment surcharge are credited only on a consumer's
   withdrawal: the return that completes the withdrawal from a B2C order. Each is
   credited on a line of its own (`lineKind` `delivery` or `payment_surcharge`),
@@ -171,8 +195,11 @@ line is named *Obniżka ceny (reklamacja RMA-…): product* and has quantity 0. 
 net value is the reduction, and its unit price is the reduction spread over the
 units still on the invoice. It credits no discount, because the discount stays
 with the kept goods, and it does not lower the quantity a later return of the
-same line is credited from. For an integration that reads correction lines: a
-goods line with quantity 0 is a price reduction.
+same line is credited from. A later correction of an invoice that carries a
+price reduction counts it as part of what the line still charges and never
+credits it again. For an integration that reads invoice lines: on any document,
+a line with quantity 0 and a non-zero net value is a price reduction, and its
+value is its net and gross values.
 
 A correction that would credit more goods at one VAT rate than the invoice still
 charges at that rate is refused with
@@ -210,14 +237,27 @@ issued/sale/due dates, currency and totals; immutable once `ready`, changed only
 by a correction).
 
 `InvoiceLine` (an immutable snapshot of one line at issuance). Its `lineKind`
-says what the line is: `goods`, `delivery`, `payment_surcharge` or `discount`
-on an invoice or a proforma, with `price_reduction` reserved for a
-correction's line. Every line of a document issued from this release records
-it, the 0 % delivery and surcharge lines included; it changes no amount. A line
-issued before, and a correction's goods and discount lines, carry `null` and are
-told apart as before, by whether they name an order line and by their sign. A
-correction's credited delivery or surcharge carries `delivery` or
+says what the line is: `goods`, `delivery`, `payment_surcharge`, `discount`,
+`retained` (an amount withheld on a return) or `price_reduction` (a complaint
+refunded before the invoice) on an invoice or a proforma. Every line of a
+document issued from this release records it, the 0 % delivery and surcharge
+lines included; it changes no amount. A line issued before, and a correction's
+goods, price-reduction and discount lines, carry `null` and are told apart as
+before, by whether they name an order line, by their quantity and by their
+sign. A correction's credited delivery or surcharge carries `delivery` or
 `payment_surcharge`.
+
+The invoice detail (`InvoiceDetail` in `@endora-commerce/contracts`, returned by
+`GET /api/v1/admin/invoices/:id` and handed to the PDF render) publishes both
+stored fields on every line of an invoice, a proforma and a correction:
+`orderItemId` (the order line the invoice line was issued from, or `null`) and
+`lineKind` (the kind above, or `null`). A price reduction names, through
+`orderItemId`, the goods line it reduces: the goods line with the same
+`orderItemId` on the same document or, for a correction, on the original. A
+consumer of the detail, such as an e-invoice serializer or an ERP export,
+matches the two on `orderItemId` rather than on the line's name, which a
+translation override can change. Both fields are optional in the schema, so a
+producer outside this module may leave them out.
 
 ## Numbering
 

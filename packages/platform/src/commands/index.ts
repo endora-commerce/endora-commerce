@@ -61,6 +61,13 @@ export { resolveCommandActor, actorFromContext } from './actor.js';
 /** Row 5's second-largest symbol — 51 reaches — plus its own input shape. */
 export { recordAuditFromContext, type AuditFromContextInput } from './audit-from-context.js';
 /**
+ * Issues #1961, #2672 — what every aggregate port applies to the Command it
+ * runs: the caller's `source` as `Command.callerSource` and its extension
+ * input, and the `422` for a malformed `source`. Each owner module kept a copy
+ * of its own until then.
+ */
+export { withCallerOptions, assertCallerSource, type CallerOptions } from './caller-options.js';
+/**
  * Rows 5 and 33 — the class 75 module files name. `FieldRuleProbe` is the
  * argument of its `checkFieldRules` (`specs/193-admin-form-extensions/`
  * D-300.95): a dry run asks the field-rule check a real run would ask.

@@ -176,6 +176,7 @@ import { Migration20261110T140633CoreSchemaExtensionsLedger } from '@endora-comm
 import { Migration20261112T124348CoreCommandOutbox } from '@endora-commerce/platform/migrations';
 import { Migration20261125T082017CoreRecordMerges } from '@endora-commerce/platform/migrations';
 import { Migration20261210T155304CoreSettingsReferenceSource } from '@endora-commerce/platform/migrations';
+import { Migration20261217T194428CoreAuditCallerSource } from '@endora-commerce/platform/migrations';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 import { Migration20260721T011509CredentialsInit } from '@endora-commerce/mod-credentials/migrations';
@@ -341,6 +342,7 @@ import { Migration20261108T000543OrdersCompletedAt } from '@endora-commerce/mod-
 import { Migration20261108T073238OrdersChargeLines } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261110T143322OrdersOrderExternalReferences } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261118T162646OrdersPayerOnOrder } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261217T180424OrdersChildForeignKeys } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -478,6 +480,8 @@ import { Migration20261108T125405ReturnsCaseChargeRefunds } from '@endora-commer
 import { Migration20261113T145001ReturnsAuthorizerStatusNotifications } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261113T155433ReturnsOffPlatformComplaints } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261116T104415ReturnsGuestComplaints } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261217T180428ReturnsChildForeignKeys } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -665,6 +669,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('core', Migration20261112T124348CoreCommandOutbox),
   migration('core', Migration20261125T082017CoreRecordMerges),
   migration('core', Migration20261210T155304CoreSettingsReferenceSource),
+  migration('core', Migration20261217T194428CoreAuditCallerSource),
 
   // ── credentials ─────────────────────────────────────────────────────────────
   migration('credentials', Migration20260721T011509CredentialsInit),
@@ -830,6 +835,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261108T073238OrdersChargeLines),
   migration('orders', Migration20261110T143322OrdersOrderExternalReferences),
   migration('orders', Migration20261118T162646OrdersPayerOnOrder),
+  migration('orders', Migration20261217T180424OrdersChildForeignKeys),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),
@@ -967,6 +973,8 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261113T145001ReturnsAuthorizerStatusNotifications),
   migration('returns', Migration20261113T155433ReturnsOffPlatformComplaints),
   migration('returns', Migration20261116T104415ReturnsGuestComplaints),
+  migration('returns', Migration20261217T180428ReturnsChildForeignKeys),
+  migration('returns', Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

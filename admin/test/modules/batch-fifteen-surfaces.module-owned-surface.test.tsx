@@ -924,7 +924,8 @@ describe('the routes that tighten say so in their own declarations', () => {
 
     const manifest = sourceOf('../packages/modules/catalog/src/manifest.ts');
     expect(manifest).toMatch(
-      /code: 'catalog:write',[\s\S]{0,80}requires: \['catalog:read'\]/,
+      // Other codes may follow it: #177 adds what the screen's pickers need.
+      /code: 'catalog:write',[\s\S]{0,80}requires: \['catalog:read'[,\]]/,
     );
   });
 });

@@ -70,7 +70,13 @@ export interface AcmeErpInstance {
   readonly dispose: () => Promise<void>;
 }
 
-export async function bootAcmeErpInstance(): Promise<AcmeErpInstance> {
+/**
+ * `edit` rewrites files of the installed copy before anything reads it — a
+ * manifest that declares a permission, say, and a column guarded by it.
+ */
+export async function bootAcmeErpInstance(
+  edit?: (packageRoot: string) => void,
+): Promise<AcmeErpInstance> {
   const baseUrl = process.env[BASE_DATABASE_URL_ENV];
   const template = process.env[TEMPLATE_DATABASE_ENV];
   if (!baseUrl || !template) {
@@ -79,7 +85,7 @@ export async function bootAcmeErpInstance(): Promise<AcmeErpInstance> {
         `migrated template to clone; run under the backend vitest configuration.`,
     );
   }
-  const installed = installAcmeErp();
+  const installed = installAcmeErp(edit);
   const clone = await cloneTemplateForCaller(baseUrl, template);
   const previous = {
     DATABASE_URL: process.env['DATABASE_URL'],

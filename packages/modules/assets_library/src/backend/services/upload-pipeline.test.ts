@@ -5,12 +5,24 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { EntityManager } from '@mikro-orm/postgresql';
 
-import { mimeToKind, UploadPipeline, type UploadPolicy } from './upload-pipeline.js';
+import { mimeToKind, UploadPipeline, type UploadPipelineDeps, type UploadPolicy } from './upload-pipeline.js';
 import type { AdapterRegistry } from './storage/adapter-registry.js';
 import type { StorageAdapter } from './storage/storage-adapter.js';
 import { cloudContentDisposition } from './asset-urls.js';
 import { LocalFsStorageAdapter } from './storage/local-fs-adapter.js';
 import { HmacSigner } from './hmac.js';
+
+/** The insert is Command `asset.upload` (issue #2474): its body runs over the stubbed manager. */
+function passThroughBus(em: EntityManager): UploadPipelineDeps['commandBus'] {
+  return { run: async (command) => (await command.run({ em } as never)).result };
+}
+
+/** For a pipeline that only stages: nothing is inserted. */
+const NO_INSERT: UploadPipelineDeps['commandBus'] = {
+  run: async () => {
+    throw new Error('stage only: no insert expected');
+  },
+};
 
 const TINY_PNG = Buffer.from(
   '89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000000D49444154789C636400010000000500010D0A2DB40000000049454E44AE426082',
@@ -50,7 +62,7 @@ function pipeline(policy: UploadPolicy = { allowedTypes: ['*'], maxFileSizeMb: 0
     flush: async () => undefined,
   } as unknown as EntityManager;
   const p = new UploadPipeline({
-    emFactory: () => em,
+    commandBus: passThroughBus(em),
     adapters: { getActive: async () => adapter } as unknown as AdapterRegistry,
     loadPolicy: async () => policy,
   });
@@ -186,7 +198,7 @@ function recordingAdapter() {
 function stager(policy: UploadPolicy = { allowedTypes: ['*'], maxFileSizeMb: 0 }) {
   const rec = recordingAdapter();
   const p = new UploadPipeline({
-    emFactory: () => ({}) as unknown as EntityManager,
+    commandBus: NO_INSERT,
     adapters: { getActive: async () => rec.adapter } as unknown as AdapterRegistry,
     loadPolicy: async () => policy,
   });
@@ -247,6 +259,35 @@ describe('UploadPipeline.stage — size', () => {
     });
     expect(s.puts).toHaveLength(0);
   }, 60_000);
+
+  // Issue #2515 — a multipart parser stops a file at its own limit by ending
+  // the part's stream early and marking it `truncated`; the stream does not
+  // fail. The first megabyte of a larger file must not be stored as the file.
+  it('refuses a source the multipart parser cut short at its limit, under a higher live cap, and leaves no object', async () => {
+    const s = stager({ allowedTypes: ['*'], maxFileSizeMb: 10 });
+    const first = Buffer.alloc(1024 * 1024);
+    TINY_PNG.copy(first);
+    const source = Readable.from([first]) as Readable & { truncated?: boolean };
+    source.truncated = true;
+    await expect(s.stage('photo.png', 'image/png', source)).rejects.toMatchObject({
+      statusCode: 413,
+      code: 'ASSET_UPLOAD_TOO_LARGE',
+      details: { maxFileSizeMb: 1 },
+    });
+    expect(s.puts).toHaveLength(0);
+  });
+
+  it('stores a source of the same size that was not cut short', async () => {
+    const s = stager({ allowedTypes: ['*'], maxFileSizeMb: 10 });
+    const whole = Buffer.alloc(1024 * 1024);
+    TINY_PNG.copy(whole);
+    const source = Readable.from([whole]) as Readable & { truncated?: boolean };
+    source.truncated = false;
+    await expect(s.stage('photo.png', 'image/png', source)).resolves.toMatchObject({
+      sizeBytes: whole.length,
+    });
+    expect(s.puts).toHaveLength(1);
+  });
 });
 
 describe('UploadPipeline.stage — type policy', () => {
@@ -337,7 +378,7 @@ describe('UploadPipeline.run — through stage', () => {
       },
     } as unknown as EntityManager;
     const p = new UploadPipeline({
-      emFactory: () => em,
+      commandBus: passThroughBus(em),
       adapters: { getActive: async () => rec.adapter } as unknown as AdapterRegistry,
       loadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
     });
@@ -422,7 +463,7 @@ describe('UploadPipeline.stage — a source that fails', () => {
       signer: HmacSigner.fromEnv('00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'),
     });
     const p = new UploadPipeline({
-      emFactory: () => ({}) as unknown as EntityManager,
+      commandBus: NO_INSERT,
       adapters: { getActive: async () => adapter } as unknown as AdapterRegistry,
       loadPolicy: async () => ({ allowedTypes: ['*'], maxFileSizeMb: 0 }),
     });

@@ -5,28 +5,28 @@
 //   2. Allocate a UUID, ask the active adapter for a sharded locator.
 //   3. Sniff the actual MIME from the first bytes via `file-type/stream`.
 //   4. Stream into adapter.put(); throw on any failure (no Asset row yet).
-//   5. Insert the Asset row in one transaction. On insert failure, call
-//      adapter.delete() to compensate (the orphan-sweep worker is the
-//      backstop for this rare path).
+//   5. Insert the Asset row as Command `asset.upload` (issue #2474), whose
+//      transaction holds the row and its one audit entry and never the
+//      bytes. On insert failure, call adapter.delete() to compensate (the
+//      orphan-sweep worker is the backstop for this rare path).
 //
 // Atomicity contract per FR-010: if the function throws, neither a row nor
 // a file survives. The compensating delete in step 5 closes the only
 // race-y window (post-put, pre-commit).
 
-import type { EntityManager } from '@mikro-orm/postgresql';
 import { fileTypeFromBuffer } from 'file-type';
 import { randomUUID } from 'node:crypto';
 import { pipeline, Readable, Transform } from 'node:stream';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 
-import { Asset } from '../entities/asset.entity.js';
+import type { Asset } from '../entities/asset.entity.js';
 import { HttpError } from '@endora-commerce/platform/http';
-import { recordAuditFromContext } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { AdapterRegistry } from './storage/adapter-registry.js';
 import type { AssetVisibility, StorageAdapter } from './storage/storage-adapter.js';
 import { isActiveDocument, isSvg, SVG_MIME } from './content-policy.js';
 import { cloudContentDisposition } from './asset-urls.js';
+import { makeUploadAssetCommand } from '../commands/asset.commands.js';
 
 
 /** The sentence a storage failure answers with: generic, whatever the adapter said. */
@@ -69,12 +69,11 @@ export interface UploadInput {
 }
 
 export interface UploadPipelineDeps {
-  emFactory: () => EntityManager;
   adapters: AdapterRegistry;
   /** Loader called once per upload; lets routes pre-resolve from settings. */
   loadPolicy: () => Promise<UploadPolicy>;
-  /** Feature 054 — audits the asset insert co-transactionally when provided. */
-  auditLog?: AuditPort;
+  /** Runs the insert as Command `asset.upload`, which records its one audit entry (issue #2474). */
+  commandBus: Pick<CommandBus, 'run'>;
 }
 
 const KIND_BY_MIME_PREFIX: Array<[string, Asset['kind']]> = [
@@ -204,6 +203,32 @@ class SizeCapExceeded extends Error {
   override readonly name = 'SizeCapExceeded';
 }
 
+/**
+ * The most a multipart file part may carry when `assets.max_file_size_mb` is
+ * `0` ("no cap"): the parser always needs a figure, and without one
+ * `@fastify/multipart` falls back to the server's body limit.
+ */
+export const NO_CAP_PARSER_FILE_SIZE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GiB
+
+/**
+ * Issue #2515 — the multipart parser's `limits.fileSize` for one request,
+ * from the upload policy as it is when the request arrives. The routes pass
+ * it to `req.parts()` on every request, so a cap raised or removed after the
+ * backend started applies to the next upload without a restart.
+ */
+export function multipartFileSizeLimit(policy: Pick<UploadPolicy, 'maxFileSizeMb'>): number {
+  return policy.maxFileSizeMb > 0 ? policy.maxFileSizeMb * MIB : NO_CAP_PARSER_FILE_SIZE_BYTES;
+}
+
+/**
+ * Whether a source is a multipart file part the parser stopped at its
+ * `limits.fileSize`. Busboy does not fail such a stream: it ends it early and
+ * sets `truncated`, so the bytes that arrived look like a whole file.
+ */
+function isCutShort(source: NodeJS.ReadableStream): boolean {
+  return (source as { truncated?: unknown }).truncated === true;
+}
+
 export class UploadPipeline {
   constructor(private readonly deps: UploadPipelineDeps) {}
 
@@ -284,6 +309,7 @@ export class UploadPipeline {
     const cap = usePolicyCap ? policyCapBytes : input.sizeCapBytes;
     let observedSize = 0;
     let capExceeded = false;
+    let cutShort = false;
     const countingStream = new Transform({
       transform(chunk: Buffer, _enc, cb): void {
         observedSize += chunk.length;
@@ -293,6 +319,20 @@ export class UploadPipeline {
           return;
         }
         cb(null, chunk);
+      },
+      // Issue #2515 — a part the multipart parser stopped at its own limit
+      // ends like a whole file. Failing the stream here, before it ends, fails
+      // the adapter's `put`, so the first bytes of a larger file are never
+      // stored as the file. The parser's limit is set per request from the
+      // live policy, but a cap changed while a request is under way can still
+      // leave the two apart.
+      flush(cb): void {
+        if (isCutShort(input.stream)) {
+          cutShort = true;
+          cb(new SizeCapExceeded(`cut short at ${observedSize} bytes`));
+          return;
+        }
+        cb();
       },
     });
     // `pipeline`, not `.pipe` (issue #1423): an error on either side destroys
@@ -317,6 +357,12 @@ export class UploadPipeline {
         contentDisposition: cloudContentDisposition(sniffedMime, input.filename),
       });
     } catch (err) {
+      if (cutShort) {
+        // The parser's limit is a whole number of megabytes (or the no-cap
+        // ceiling), and a cut-short part carries exactly that many bytes.
+        const limitMb = Math.floor(observedSize / MIB);
+        throw tooLarge(limitMb, `File exceeds the configured maximum of ${limitMb} MB.`);
+      }
       if (capExceeded) {
         throw usePolicyCap
           ? tooLarge(
@@ -373,33 +419,24 @@ export class UploadPipeline {
     });
 
     // — DB insert (compensating-delete on failure) —
-    const em = this.deps.emFactory();
+    // The file is already stored: the Command's transaction holds only the row
+    // and its audit entry. A file write that failed threw above, before any row.
     try {
-      const asset = em.create(Asset, {
-        id: assetId,
-        kind: mimeToKind(sniffedMime),
-        filename: input.filename,
-        mimeType: sniffedMime,
-        sizeBytes: String(staged.sizeBytes),
-        storageUrl: publicForm.url,
-        storageLocator: locator,
-        storageBackend: adapter.code,
-        visibility: input.visibility,
-        ...(input.folderId ? { folderId: input.folderId } : {}),
-        ...(input.label ? { label: input.label } : {}),
-      });
-      em.persist(asset);
-      if (this.deps.auditLog) {
-        recordAuditFromContext(this.deps.auditLog, em, {
-          action: 'asset.upload',
-          objectType: 'asset',
-          objectId: asset.id,
-          stateBefore: null,
-          stateAfter: { filename: asset.filename, kind: asset.kind, visibility: asset.visibility },
-        });
-      }
-      await em.flush();
-      return asset;
+      return await this.deps.commandBus.run(
+        makeUploadAssetCommand({
+          id: assetId,
+          kind: mimeToKind(sniffedMime),
+          filename: input.filename,
+          mimeType: sniffedMime,
+          sizeBytes: String(staged.sizeBytes),
+          storageUrl: publicForm.url,
+          storageLocator: locator,
+          storageBackend: adapter.code,
+          visibility: input.visibility,
+          folderId: input.folderId,
+          label: input.label,
+        }),
+      );
     } catch (insertErr) {
       // Compensating delete on storage. Best-effort; failure here is logged
       // and surfaced via `pendingCleanup` on the next worker tick.

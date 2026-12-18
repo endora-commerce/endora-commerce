@@ -23,7 +23,6 @@ import type {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnCaseComment } from '../entities/return-case-comment.entity.js';
@@ -104,8 +103,6 @@ export interface ReturnCaseServiceDeps {
   resolveTimeZone: (salesChannelId: string) => Promise<string>;
   /** Injected for deterministic tests; defaults to `new Date()`. */
   now?: () => Date;
-  /** Feature 054 — audits case creation co-transactionally when provided. */
-  auditLog?: AuditPort;
   /** `admin_users`' reader: who authorized the case (180 FR-A41). Absent: no name is resolved. */
   adminUsers?: Pick<AdminUserReadPort, 'findByIds'>;
   /** The Command Bus filing runs through (180 research R-11, Principle XIII). */
@@ -158,7 +155,7 @@ type OffPlatformFiler =
 /** What a filing knows of its request (Principle XII: never a body field). */
 export interface FilingContext {
   readonly channel: { readonly id: string; readonly defaultCurrency: string };
-  /** The request language (`en`, `pl`): the stored clause copy's and the name snapshot's. */
+  /** The request language, any enabled translation language: the stored clause copy's and the name snapshot's. */
   readonly language: string;
   readonly audience: ProductAudience;
 }

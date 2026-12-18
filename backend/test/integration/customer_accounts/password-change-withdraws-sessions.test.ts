@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TOTP, Secret } from 'otpauth';
 import {
@@ -53,6 +54,8 @@ describe('customer password change and reset — sessions, reset tokens, pending
   let customerId: string;
   /** Index of the password the account holds right now; cases rotate it. */
   let current = 0;
+  /** Every raw reset token minted, to check none reaches the audit log. */
+  const minted: string[] = [];
 
   const passwordReset = (): CustomerPasswordResetPort =>
     (h.container.cradle as unknown as { passwordResetService: CustomerPasswordResetPort })
@@ -92,6 +95,7 @@ describe('customer password change and reset — sessions, reset tokens, pending
   async function resetToken(): Promise<string> {
     const { rawToken } = await passwordReset().requestReset(EMAIL);
     expect(rawToken).toBeTruthy();
+    minted.push(rawToken!);
     return rawToken!;
   }
 
@@ -268,5 +272,36 @@ describe('customer password change and reset — sessions, reset tokens, pending
       expect(row.stateAfter).toEqual({ via: 'self_service' });
     }
     expect(JSON.stringify(rows)).not.toContain(EMAIL);
+  });
+
+  // Issue #2474 — redeeming a token is the `customer_account.password_reset`
+  // Command. The confirmation route identifies nobody, so the entry names no
+  // actor, carries the request id and no network columns (`audit-state.md` §7,
+  // #2574), and the path by name only — never the address, a token or its hash.
+  // The refused redemptions (a retired or a stale token) record nothing.
+  it('each password reset entry names the account, the request and the path, nothing else', async () => {
+    const rows = await h.em().find(AuditLogEntry, {
+      objectId: customerId,
+      action: 'customer_account.password_reset',
+    });
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.objectType).toBe('customer_account');
+      expect(row.actorAdminUserId ?? null).toBeNull();
+      expect(row.actorCustomerAccountId ?? null).toBeNull();
+      expect(row.impersonatedCustomerAccountId ?? null).toBeNull();
+      expect(row.ipAddress ?? null).toBeNull();
+      expect(row.userAgent ?? null).toBeNull();
+      expect(row.requestId ?? null).not.toBeNull();
+      expect(row.stateBefore ?? null).toBeNull();
+      expect(row.stateAfter).toEqual({ via: 'reset_token' });
+    }
+    const dump = JSON.stringify(rows);
+    expect(dump).not.toContain(EMAIL);
+    expect(minted.length).toBeGreaterThan(0);
+    for (const raw of minted) {
+      expect(dump).not.toContain(raw);
+      expect(dump).not.toContain(createHash('sha256').update(raw, 'utf8').digest('hex'));
+    }
   });
 });

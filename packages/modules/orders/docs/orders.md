@@ -1208,8 +1208,8 @@ placed on the system default channel. The record it answers carries
   billing company or tax ID override is refused with `422 VALIDATION_FAILED`.
   Nothing is written for any of them.
 - **The audit entry and the origin** follow who is acting, never this method or
-  your `source`. The entry carries the ambient actor and your `source` beside
-  it. When the customer context names an administrator in
+  your `source`. The entry carries the ambient actor, and your `source` as its
+  `callerSource`. When the customer context names an administrator in
   `impersonatorAdminUserId`, the order is stamped with them and the entry is
   `order.place_on_behalf` (origin `on_behalf`). Otherwise the entry is
   `order.place`: origin `storefront` when you call under the buyer's own
@@ -1256,7 +1256,7 @@ opens its own transaction, and one opened inside yours would commit on its own.
 **Options** (the last parameter of every method):
 
 - `source` — a lower-case code naming the integration (`payment`, `erp`,
-  `erp.orders`, at most 64 characters), recorded as `source` in the audit entry
+  `erp.orders`, at most 64 characters), recorded as the audit entry's own `callerSource`
   beside the actor. It is what tells two integrations apart when both write as
   the system. Any other value is refused with `422 VALIDATION_FAILED` before
   anything is read or written. `payment` and `shipment` also name the actor on

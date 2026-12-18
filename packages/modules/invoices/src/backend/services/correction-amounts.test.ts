@@ -621,6 +621,121 @@ function defaultReturn(
   return { total: amount, line: line(amount, k, l.rate, l.id, compareDecimals(carried, 0) > 0 ? { discount: carried } : {}) };
 }
 
+/**
+ * Issue #1364 — a complaint settled with money before the first invoice is on
+ * that invoice as a price reduction: a line naming the order item, stored with
+ * quantity 0 at the goods' rate, after the goods. A later correction reads it
+ * as part of what the line still charges (the invoice's summary already holds
+ * it) and never credits it again; the unit price a kept quantity is valued at
+ * is the goods line's, wherever the reduction is stored.
+ */
+describe('correctionAmounts — an invoice that carries a price reduction (issue #1364)', () => {
+  /** An invoice issued per rate as `InvoiceService` writes one after a complaint: the goods lines, then the reduction. */
+  function invoiceWithReduction(lines: InvoicedLine[], reduction: { id: string; net: string; rate: string }): Invoice {
+    const goods = lines.map((l) => ({ net: lineAmountHalfUp(l.unit, l.qty), rate: l.rate }));
+    const vat = vatByRate([...goods, { net: reduction.net, rate: reduction.rate }], 'fraction');
+    const kept = lines.filter((l) => l.id === reduction.id).reduce((a, l) => a + l.qty, 0);
+    const originalLines: CreditedLine[] = [
+      ...lines.map((l, i) => ({
+        orderItemId: l.id,
+        rate: roundHalfUp(l.rate, 4),
+        net: goods[i]!.net,
+        gross: vat.lines[i]!.gross,
+        quantity: l.qty,
+        unitNetPrice: roundHalfUp(l.unit, 4),
+      })),
+      {
+        orderItemId: reduction.id,
+        rate: roundHalfUp(reduction.rate, 4),
+        net: reduction.net,
+        gross: vat.lines[lines.length]!.gross,
+        quantity: 0,
+        unitNetPrice: quotientHalfUp(reduction.net, Math.max(1, kept), 4),
+      },
+    ];
+    const originalSummary = vat.rows.map((r) => ({ taxRate: r.rate, netTotal: r.net, vatAmount: r.vat, grossTotal: r.gross }));
+    return { originalLines, originalSummary, originalGross: vat.gross };
+  }
+
+  /** The same invoice with its lines read in another order. */
+  const reordered = (invoice: Invoice, order: (lines: CreditedLine[]) => CreditedLine[]): Invoice => ({
+    ...invoice,
+    originalLines: order([...invoice.originalLines]),
+  });
+
+  const steps = (ledger: Ledger, refunds: Array<[string, number]>) =>
+    refunds.map(([amount, quantity]) => {
+      const r = ledger.correct(amount, [line(amount, quantity, '0.23', 'A')]);
+      return { credited: r.credited, net: r.netTotal, vat: r.taxTotal, path: r.paths['0.2300'], lines: r.lines };
+    });
+
+  // §10.17 P4: 3 × 10.01 at 23 %, a 6.15 complaint before the invoice, then one unit back, then another.
+  const P4 = () => invoiceWithReduction([BOLT], { id: 'A', net: '-5.00', rate: '0.23' });
+
+  it('P4 — the first invoice is 25.03 / 5.76 / 30.79, what was paid, with the reduction on a quantity-0 line', () => {
+    const invoice = P4();
+    expect(invoice.originalSummary).toEqual([{ taxRate: '0.23', netTotal: '25.03', vatAmount: '5.76', grossTotal: '30.79' }]);
+    expect(invoice.originalLines[1]).toMatchObject({ orderItemId: 'A', quantity: 0, net: '-5.00', gross: '-6.15' });
+    expect(isPriceReductionLine(invoice.originalLines[1]!)).toBe(true);
+  });
+
+  it('P4 — a unit back at 12.32 credits 10.01 / 2.31 and keeps 15.02 / 3.45, as P1 does after a post-invoice complaint', () => {
+    const ledger = new Ledger(P4());
+    const [first] = steps(ledger, [['12.32', 1]]);
+    expect([first!.credited, first!.net, first!.vat, first!.path]).toEqual(['12.32', '10.01', '2.31', 'gross']);
+    expect(ledger.keptQuantity('A')).toBe(2);
+    expect(ledger.remaining('0.23')).toEqual(['15.02', '3.45', '18.47']);
+  });
+
+  it('P4 — then 12.31 credits 10.01 / 2.30, and the last unit closes the invoice at what it charged: 30.79, the reduction never credited again', () => {
+    const ledger = new Ledger(P4());
+    const done = steps(ledger, [
+      ['12.32', 1],
+      ['12.31', 1],
+    ]);
+    expect([done[1]!.net, done[1]!.vat, done[1]!.path]).toEqual(['10.01', '2.30', 'gross']);
+    // The last unit less the reduction: 36.94 − 6.15 − 12.32 − 12.31.
+    expect(ledger.remaining('0.23')).toEqual(['5.01', '1.15', '6.16']);
+    const last = ledger.correct('6.16', [line('6.16', 1, '0.23', 'A')]);
+    expect([last.credited, last.netTotal, last.taxTotal, last.paths['0.2300']]).toEqual(['6.16', '5.01', '1.15', 'quantity']);
+    expect(ledger.remaining('0.23')).toEqual(['0.00', '0.00', '0.00']);
+    expect(ledger.creditedBefore).toBe('30.79');
+    // Asked for more than the line still charges, the cap holds at what is left of the invoice.
+    expect(new Ledger(P4()).correct('36.94', [line('36.94', 3, '0.23', 'A')]).credited).toBe('30.79');
+  });
+
+  it('values the kept units at the goods line unit price, read first or last: a 10.00 refund after a 2.30 reduction takes the quantity path', () => {
+    // 3 × 10.00 and 1 × 20.00 at 23 %, a 2.30 complaint on A: 48.13 / 11.07 / 59.20. One A back at 10.00 leaves
+    // 2 × 10.00 + 20.00 = 40.00 and its VAT, 49.20 — what the invoice of the kept goods charges.
+    const invoice = invoiceWithReduction(
+      [
+        { id: 'A', unit: '10.0000', qty: 3, rate: '0.23' },
+        { id: 'B', unit: '20.0000', qty: 1, rate: '0.23' },
+      ],
+      { id: 'A', net: '-1.87', rate: '0.23' },
+    );
+    expect(invoice.originalGross).toBe('59.20');
+    const asStored = steps(new Ledger(invoice), [['10.00', 1]]);
+    const reductionFirst = steps(
+      new Ledger(reordered(invoice, (lines) => [lines[2]!, lines[0]!, lines[1]!])),
+      [['10.00', 1]],
+    );
+    expect([asStored[0]!.net, asStored[0]!.vat, asStored[0]!.path]).toEqual(['8.13', '1.87', 'quantity']);
+    expect(reductionFirst).toEqual(asStored);
+  });
+
+  it('the stored order of the original lines changes nothing', () => {
+    const run = (invoice: Invoice) =>
+      steps(new Ledger(invoice), [
+        ['12.32', 1],
+        ['12.31', 1],
+        ['6.16', 1],
+      ]);
+    const expected = run(P4());
+    expect(run(reordered(P4(), (lines) => lines.reverse()))).toEqual(expected);
+  });
+});
+
 describe('correctionAmounts — properties (issues #873, #885)', () => {
   it('default-amount returns only: every correction takes the quantity path and the invoice keeps vatByRate of the kept nets', () => {
     for (let seed = 1; seed <= 400; seed += 1) {
@@ -799,5 +914,37 @@ describe('correctionAmounts — a consumer withdrawal credits the delivery and t
     const r = correctionAmounts({ ...base, total: '123.00', lines: [line('123.00', 2, '0.23')] });
     expect(r.chargeLines).toEqual([]);
     expect(r.credited).toBe('123.00');
+  });
+});
+
+/**
+ * Issue #1365 — a return approved below its default after invoicing carries its
+ * whole default discount back (`specs/pricing/worked-examples.md` §10.22): the
+ * settlement sends the line's whole share, so the correction credits the goods
+ * at `approved + discount` and the whole share on the discount line, and what
+ * the invoice keeps is what an invoice issued after the same return lists.
+ */
+describe('correctionAmounts — a reduced return carries its whole discount (issue #1365)', () => {
+  // 3 × 10.01 at 23 %, a 6.94 order discount: 30.00 paid. One unit back, its
+  // default 10.01 carrying 2.31 of the discount.
+  const discountedBolts = () => new Ledger(invoiceOf([BOLT], { discount: '6.94' }));
+
+  it('RD1 — 5.00 of 10.01 credits 5.94 / 1.37 at 23 % and −2.31 at 0 %, and keeps 24.09 / 5.54 / 29.63', () => {
+    const ledger = discountedBolts();
+    const r = ledger.correct('5.00', [line('5.00', 1, '0.23', 'A', { discount: '2.31' })]);
+    expect(perRate(r, '0.23')).toEqual({ taxRate: '0.2300', netTotal: '5.94', vatAmount: '1.37', grossTotal: '7.31' });
+    expect(perRate(r, '0')).toEqual({ taxRate: '0.0000', netTotal: '-2.31', vatAmount: '0.00', grossTotal: '-2.31' });
+    expect([r.credited, r.discountCredit]).toEqual(['5.00', '-2.31']);
+    // What an invoice issued after the same return lists: the 23 % row of the first-invoice path.
+    expect(ledger.remaining('0.23')).toEqual(['24.09', '5.54', '29.63']);
+  });
+
+  it('RD2 — 0.00 of 10.01 credits nothing in total and moves the 2.31 share from 0 % to 23 %', () => {
+    const ledger = discountedBolts();
+    const r = ledger.correct('0.00', [line('0.00', 1, '0.23', 'A', { discount: '2.31' })]);
+    expect(perRate(r, '0.23')).toEqual({ taxRate: '0.2300', netTotal: '1.88', vatAmount: '0.43', grossTotal: '2.31' });
+    expect([r.credited, r.discountCredit, r.paths['0.2300']]).toEqual(['0.00', '-2.31', 'gross_credit']);
+    // 34.63 has no exact net at 23 % (E1): the invoice keeps the nearest.
+    expect(ledger.remaining('0.23')).toEqual(['28.15', '6.48', '34.63']);
   });
 });

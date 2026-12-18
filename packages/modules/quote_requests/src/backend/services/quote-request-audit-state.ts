@@ -64,9 +64,8 @@ export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // Price negotiation policy: a boolean and a code.
   'priceProposalsAllowed',
   'override',
-  // Issue #1824 — the integration a `quoteRequestCommandPort` caller named: a code
-  // (`aggregateCommandSourceSchema`), or the module id of a command hook that assigned.
-  'source',
+  // A `quoteRequestCommandPort` caller's code, and the module id of a command hook that
+  // assigned, are the entry's own `callerSource`, never a key of the state (issue #2672).
   // The names of what changed: the parties of a party write, `shareValidityDays` of a
   // create that set one (never the days).
   'changedFields',

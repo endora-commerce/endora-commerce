@@ -7,10 +7,12 @@ import {
   compareDecimals,
   lineAmountHalfUp,
   moneyDifference,
+  quotientHalfUp,
   roundHalfUp,
   supportedLanguageOf,
   type InvoiceDetail,
   type InvoiceKind,
+  type OrderPriceReduction,
   type OrderReadPort,
   type OrderRefundedCharges,
   type OrderReturnRefund,
@@ -27,7 +29,7 @@ import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { SellerSettingsResolver } from './seller-settings.js';
 import { buildInvoiceLines, readModelVatSummary, type RawOrderLine } from './invoice-line-builder.js';
 import { invoicePaidPosition } from './invoice-paid.js';
-import { keptDiscount, keptOrderLines, retainedOnReturnLines } from './kept-quantities.js';
+import { keptDiscount, keptOrderLines, priceAdjustmentLines } from './kept-quantities.js';
 import type { OrderReturnsLock } from './order-returns-lock.js';
 import { invoicesProse, invoicesProseTable, type InvoicesTranslate } from '../invoices-prose.js';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
@@ -46,6 +48,11 @@ export interface IssueInvoiceOptions {
   saleDate?: string;
   paymentDueDate?: string;
   issuedBy?: string;
+  /**
+   * Issue #2602 — the language the admin is answered in, any enabled one: a
+   * refused duplicate number names the channel holding it in this language.
+   */
+  language?: string;
 }
 
 /**
@@ -71,6 +78,12 @@ export interface ReturnRefundsLookup {
    * #876) — `0.00` each when `returns` is absent and nothing can say.
    */
   refundedChargesFor(orderId: string): Promise<OrderRefundedCharges>;
+  /**
+   * The complaint money of each order line (issue #1364): the complaints
+   * settled with a refund or a credit, whatever state the money is in — an
+   * empty list when `returns` is absent and nothing can say.
+   */
+  priceReductionsFor(orderId: string): Promise<OrderPriceReduction[]>;
 }
 
 /**
@@ -206,24 +219,48 @@ export class InvoiceService {
     }));
     // Issue #854 (owner ruling of 2026-11-07) — what a settled return withheld
     // is part of the goods' price, at the VAT rate of the line it was withheld
-    // from: one line per such order line, its net from the rate row's target,
-    // so the invoice charges what the buyer kept paid for the returned goods.
-    // It names no order item: a correction never reads it as goods.
-    for (const retained of retainedOnReturnLines(items, returned)) {
-      const name = await invoicesProse(
-        this.lineProse.translate,
-        'lines.retainedOnReturn',
-        this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE),
-        { product: retained.item.productSnapshot?.name ?? names['lines.item'] },
-      );
+    // from. Issue #1364 — what a complaint settled with money refunded or
+    // credited before the invoice is a price reduction of the goods the buyer
+    // keeps, at the same rate and with no discount. Per order line the two are
+    // netted into one line, its net from the rate row's target, so the invoice
+    // charges what is left paid for the goods:
+    // - more withheld: a `retained` line, quantity 1, naming no order item, so a
+    //   correction never reads it as goods;
+    // - more refunded: a `price_reduction` line stored with quantity 0 and
+    //   naming its order item, the shape a correction's reduction has (#885):
+    //   a correction reads it as part of what the line still charges;
+    // - neither: no line.
+    const reductions = (await this.returnRefunds?.priceReductionsFor(orderId)) ?? [];
+    for (const adjustment of priceAdjustmentLines(items, returned, reductions)) {
+      const product = adjustment.item.productSnapshot?.name ?? names['lines.item'];
+      const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
+      if (adjustment.kind === 'retained') {
+        const name = await invoicesProse(this.lineProse.translate, 'lines.retainedOnReturn', language, { product });
+        raw.push({
+          name: name.slice(0, 512),
+          unit: names['lines.unit.service'],
+          quantity: 1,
+          unitNetPrice: adjustment.net,
+          taxRate: adjustment.item.taxRate,
+          netValue: adjustment.net,
+          lineKind: 'retained',
+        });
+        continue;
+      }
+      // Several complaints and a return of the line may be netted here, so no
+      // one case reference names it.
+      const name = await invoicesProse(this.lineProse.translate, 'lines.priceReductionUnreferenced', language, { product });
       raw.push({
         name: name.slice(0, 512),
-        unit: names['lines.unit.service'],
-        quantity: 1,
-        unitNetPrice: retained.net,
-        taxRate: retained.item.taxRate,
-        netValue: retained.net,
-        lineKind: 'retained',
+        unit: adjustment.item.packagingUnitSnapshot?.name ?? names['lines.unit.piece'],
+        quantity: 0,
+        // The net spread over the units kept, as a correction's reduction
+        // states it (#885). Informational: the value is the net.
+        unitNetPrice: quotientHalfUp(adjustment.net, Math.max(1, adjustment.kept), 4),
+        taxRate: adjustment.item.taxRate,
+        netValue: adjustment.net,
+        orderItemId: adjustment.item.id,
+        lineKind: 'price_reduction',
       });
     }
 
@@ -267,8 +304,9 @@ export class InvoiceService {
     }
     // Whether anything is left to sell: a kept product line, an amount
     // withheld on a return (issue #854: part of the goods' price), the delivery
-    // or the payment surcharge. A discount line alone is not a sale (F4).
-    const keptSale = raw.length > 0;
+    // or the payment surcharge. A negative line is not a sale: neither a price
+    // reduction left alone (issue #1364) nor a discount line alone (F4).
+    const keptSale = raw.some((l) => compareDecimals(l.netValue, 0) >= 0);
     // The discount the settled returns did not carry back (issue #435,
     // product-owner ruling Q3 of 2026-11-07): their refunds already gave the
     // buyer the rest, so the invoice of the kept goods, like what was paid,
@@ -399,6 +437,7 @@ export class InvoiceService {
       makeIssueInvoiceCommand({ invoiceId, orderId, salesChannelId: order.salesChannelId }, write),
       () => drawnNumber,
       order.salesChannelId,
+      opts.language,
     );
 
     // Feature 059 — domain event for downstream consumers (e.g. KSeF submission).
@@ -427,6 +466,7 @@ export class InvoiceService {
     command: Command<Invoice>,
     drawnNumber: () => string | null,
     salesChannelId: string | null,
+    language?: string,
   ): Promise<Invoice> {
     try {
       return await this.commandBus.run(command);
@@ -437,6 +477,7 @@ export class InvoiceService {
         drawnNumber: drawnNumber(),
         salesChannelId,
         emFactory: this.emFactory,
+        ...(language ? { language } : {}),
       });
       throw err;
     }
@@ -548,6 +589,10 @@ export class InvoiceService {
       taxRate: Number(l.taxRate),
       netValue: Number(l.netValue),
       grossValue: Number(l.grossValue),
+      // Issue #2663: a consumer matches a price reduction to the goods line it
+      // reduces by the order item, never by the (translatable) name.
+      orderItemId: l.orderItemId ?? null,
+      lineKind: l.lineKind ?? null,
     }));
 
     // The summary the document was issued with, or — issued before 0.108.0 —

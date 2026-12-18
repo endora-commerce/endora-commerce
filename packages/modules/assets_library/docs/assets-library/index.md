@@ -65,7 +65,10 @@ adapter:
   the magic-number-sniffed MIME (file-type) and rejects when either fails.
 - `assets.max_file_size_mb` — integer cap in MB. `0` (default) disables
   the cap. The cap is read on every request and applies to the bytes
-  actually received, so a tightened limit takes effect without a restart.
+  actually received, so a tightened, raised or removed limit takes effect
+  without a restart. A file over the cap is refused with
+  `413 ASSET_UPLOAD_TOO_LARGE` and nothing of it is stored: no asset is
+  created, and a replace leaves the asset's file as it was.
 
 Independently of `assets.allowed_file_types`, documents a browser would run
 — HTML, XHTML, XML (including XSL stylesheets) and JavaScript — are refused
@@ -619,6 +622,29 @@ current)` in `@endora-commerce/contracts` returns the ids to refuse. Ids the
 record already stores (`current`) are not asked about. `contentAssetIds(tree)`
 collects the ids a Page Builder tree carries. `assetIdSettingValidator` builds
 the write validator for a setting whose value is one asset id.
+
+## When the local directory cannot be written {#local-directory-not-writable}
+
+With the local adapter, the API and the worker check at start-up that a file can be written under
+the base directory (`assets.local.base_dir`, `var/assets` by default). A missing directory is
+created. When the write fails, the process logs one error line and starts anyway:
+
+```text
+Assets cannot be stored: /app/backend/var/assets is not writable by this process (uid 1000, gid 1000): EACCES: permission denied, …
+```
+
+The line also carries the fix. Until it is applied every upload fails. The usual cause is a
+`backend-assets` volume created by an image older than 0.115.0, which belongs to `root` while the
+backend now runs as `node`. Hand it over once, in the running backend container:
+
+```bash
+docker compose -p <project> ps backend        # the container name
+docker exec -u root <backend container> chown -R node:node /app/backend/var
+```
+
+The 0.115.0 upgrade note covers it under "The assets volume".
+Alternatively, point `assets.local.base_dir` at a directory the process can write. `GET /api/v1/admin/assets/storage/self-check`
+runs the same check on demand.
 
 ## Pluggable storage adapters
 

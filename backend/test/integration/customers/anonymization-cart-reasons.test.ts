@@ -149,7 +149,7 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
   beforeEach(async () => {
     em = await db.beginTx();
     audit = new AuditLogService(() => em);
-    cartAudit = new CartAuditService(() => em, audit);
+    cartAudit = new CartAuditService(audit);
     carts = new CartAnonymizationService(() => em, audit);
     addresses = createAddressServicePort(() => new AddressService(() => em, undefined, addressesTestCommandBus(() => em, audit), audit));
     // `specs/193-admin-form-extensions/` D-300.31 — the repair and the detach run `organization.personal.provision` on the bus.
@@ -208,6 +208,12 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
     return { subject: await make('Jan'), colleague: await make('Ewa') };
   }
 
+  /** One history row through `carts`' own audit writer, flushed (issue #2474 removed `record`). */
+  async function recordHistory(input: Parameters<CartAuditService['recordWithin']>[1][number]): Promise<void> {
+    cartAudit.recordWithin(em, [input]);
+    await em.flush();
+  }
+
   /**
    * A cart of `owner`, rejected as the operator's or the approver's `reject`
    * writes it: the cart's columns, then the history row through `carts`' own
@@ -228,14 +234,14 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
       rejectedReason: reason,
     });
     await em.persist(cart).flush();
-    await cartAudit.record({
+    await recordHistory({
       cartId: cart.id,
       actorType: 'customer',
       actorId: owner.id,
       action: 'line_added',
       metadata: { productId: randomUUID(), quantity: 2 },
     });
-    await cartAudit.record(
+    await recordHistory(
       by.kind === 'approver'
         ? {
             cartId: cart.id,

@@ -6,7 +6,7 @@ import {
   type LinkedInTriggerAction,
   type SalesChannelSummary,
 } from '@endora-commerce/contracts';
-import { ApiError, isDraftEqual } from '@endora-commerce/admin-kit/lib';
+import { ApiError, isDraftEqual, useAdminName } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -27,7 +27,7 @@ import {
   useConfirmDialog,
   useUnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { linkedInAdsClient, listSalesChannels } from '../api/linkedin-ads-client.js';
 import { linkedInTriggerActionLabels, salesChannelLabel } from '../lib/labels.js';
 
@@ -68,7 +68,7 @@ const normaliseConversionId = (value: string): string => value.replace(/\s+/g, '
 export default function ConversionMappingEditPage(): ReactNode {
   const t = useTranslation('linkedin_ads');
   const tc = useTranslation('core');
-  const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const isNew = id === undefined;
@@ -268,7 +268,7 @@ export default function ConversionMappingEditPage(): ReactNode {
                 <option value={ALL_CHANNELS}>{t('mappings.allChannels')}</option>
                 {channels.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {salesChannelLabel(c, language, c.code)}
+                    {salesChannelLabel(c, adminName, c.code)}
                   </option>
                 ))}
                 {storedChannelMissing ? <option value={draft.salesChannelId}>{draft.salesChannelId}</option> : null}

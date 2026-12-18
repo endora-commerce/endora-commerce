@@ -1,4 +1,4 @@
-import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
+import { pickLocalized, type AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Product } from '../entities/product.entity.js';
 
@@ -18,7 +18,7 @@ export function registerCatalogAuditReferences(
   registry.register({
     ownerModuleId: 'catalog',
     referenceType: 'product',
-    resolve: async (ids) => {
+    resolve: async (ids, language) => {
       const rows = await emFactory().find(
         Product,
         { id: { $in: [...ids] } },
@@ -29,7 +29,7 @@ export function registerCatalogAuditReferences(
         // The SKU is the fallback rather than a second field: a product with no
         // translated name still has to render as something an operator
         // recognises, and the audit card has one line to do it in.
-        label: pickTranslation(row.name) ?? row.sku,
+        label: (language ? nameIn(row.name, language) : pickTranslation(row.name)) ?? row.sku,
         url: `/catalog/products/${row.id}`,
       }));
     },
@@ -37,7 +37,21 @@ export function registerCatalogAuditReferences(
 }
 
 /**
- * The language fallback chain the audit card has always used. Kept in that order
+ * Issue #2602 — the name in the reader's language: the exact tag, the same
+ * primary language, English, then any value; `null` when none is stored.
+ */
+function nameIn(
+  value: Record<string, string> | string | null | undefined,
+  language: string,
+): string | null {
+  if (!value) return null;
+  if (typeof value === 'string') return value.length > 0 ? value : null;
+  return pickLocalized(value, language) || null;
+}
+
+/**
+ * The language fallback chain the audit card has always used, for a caller
+ * that names no reader. Kept in that order
  * deliberately — moving `en-US` ahead of `en` would silently re-label existing
  * rows on a deployment that stores both.
  */

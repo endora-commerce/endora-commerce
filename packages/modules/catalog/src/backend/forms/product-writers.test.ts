@@ -50,7 +50,8 @@ const AUDITED_WRITE_HELPERS = ['#auditedWrite'] as const;
  * name with why, and held to exist, so a new wrapper is a decision rather than a skip.
  */
 const COMMAND_WRAPPERS: Readonly<Record<string, string>> = {
-  withCallerOptions: 'commands/caller-options.ts — the port adds the caller’s source and extensions to a Command a route also runs',
+  // `withCallerOptions` is the platform's since issue #1961 (`@endora-commerce/platform/commands`): it is
+  // not in these sources, and its call sites hand it a Command built where its action is collected.
   withProductStatusHookData:
     'commands/product-status-hook-data.ts — spec 202 T049: adds the status hook data (and a run that reads it ' +
     'before and after) to a catalog status writer whose action is collected where that Command is built',
@@ -321,8 +322,8 @@ const LEDGERED: Readonly<Record<string, { readonly writes: readonly ProductField
     reason: 'composite only — rewrites audience allow-lists for an Organization merge; audience admits no tightening (field-rules.md §2, D-300.35)',
   },
   'product.media.update': { writes: ['gallery'], reason: 'composite only — writes the gallery asset set; gallery admits no tightening (D-300.35)' },
-  // T120 names `gallery.create`: that is the route's `auditEmit` row, which the walk excludes.
-  // The bus writes behind it are `GalleryService`'s `gallery_item.*` Commands.
+  // T120 names `gallery.create`: the route's own row, gone since issue #2474. The bus writes
+  // are `GalleryService`'s `gallery_item.*` Commands.
   'gallery_item.create': { writes: ['gallery'], reason: 'composite only — adds a gallery item (GalleryService); gallery admits no tightening (D-300.35)' },
   'gallery_item.update': { writes: ['gallery'], reason: 'composite only — changes a gallery item’s order or roles; gallery admits no tightening' },
   'gallery_item.delete': { writes: ['gallery'], reason: 'composite only — removes a gallery item; gallery admits no tightening' },
@@ -356,6 +357,7 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'product.url_redirect.delete': 'removes a redirect row; the URL keys are untouched',
   'product.content.update': 'a Page Builder content attribute, stored in its own table; no member of attributeValues.* (D-300.35)',
   'product.bulk_update.undo': 'an undo restores an admitted state; it is not a writer (FR-113, R-22)',
+  'product.bulk_update': 'a bulk edit’s summary entry (issue #2474): writes nothing; each product is written by its own Command',
   'product_link.bulk_create': 'related/cross/up-sell link rows, not a product field',
   'product_link.delete': 'a link row, not a product field',
   'product_link.reorder': 'link order, not a product field',

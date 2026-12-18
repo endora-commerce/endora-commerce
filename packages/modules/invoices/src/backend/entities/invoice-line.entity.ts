@@ -5,10 +5,13 @@ import { randomUUID } from 'crypto';
 
 /**
  * Issue #904 — what an invoice line is (`invoice_lines.line_kind`). A
- * `price_reduction` is a correction's line; the others are an issued
- * document's. A `retained` line (issue #854) is an amount withheld on a
- * return, at the VAT rate of the goods it was withheld from; it names no order
- * item, so a correction never reads it as goods.
+ * `price_reduction` lowers the value of goods the buyer keeps: an invoice or a
+ * proforma carries one for a complaint refunded before it was issued (issue
+ * #1364), negative, at the goods' rate, naming the order item and stored with
+ * quantity 0 — the shape a correction's reduction has (#885). A `retained`
+ * line (issue #854) is an amount withheld on a return, at the VAT rate of the
+ * goods it was withheld from; it names no order item, so a correction never
+ * reads it as goods. The others are an issued document's.
  */
 export const INVOICE_LINE_KINDS = ['goods', 'delivery', 'payment_surcharge', 'discount', 'price_reduction', 'retained'] as const;
 export type InvoiceLineKind = (typeof INVOICE_LINE_KINDS)[number];

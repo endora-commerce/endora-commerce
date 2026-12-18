@@ -132,6 +132,11 @@ have no outgoing edges. Each transition emits templated `return.status.*`
 before/after events and is written to the audit log — whether it had a reason
 (`hasReason`), never the reason's text.
 
+A customer and a guest read a status in the language of the page, any language
+enabled on the Languages screen: its name in that language, then a name stored
+for the same primary language, then its default name, then its English name,
+then its code.
+
 ## Notifications
 
 Every e-mail below is a transactional e-mail an operator edits, and may switch
@@ -401,7 +406,11 @@ ticks it, and the case is refused without it — or *Information only*.
   while the terms changed is asked to read and accept them again
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
 - The label and the text are required in the default language. The customer sees
-  them in their language, falling back to the default one.
+  them together in the language of the page — any language enabled on the
+  Languages screen — then in a language stored for the same primary language, then
+  in English, then in the first language that has both. The case records the
+  language they were shown in — English when the clause has no text in the page's
+  language.
 
 ## Settling an off-platform case
 
@@ -465,14 +474,21 @@ rule lets it through.
   withheld — the default less the approved amount — is invoiced as part of the goods' price at the line's VAT
   rate (see *Invoices*). On an order that was
   invoiced, a return's correction credits the returned goods and leaves on the
-  invoice the VAT per rate on the nets the buyer kept.
+  invoice the VAT per rate on the nets the buyer kept. The returned goods carry
+  their whole share of the order discount back, whatever amount was approved:
+  the correction credits the goods at the approved amount plus that share and
+  the share on the discount line, so what was withheld stays at the goods' VAT
+  rate, as on an invoice issued after the return.
 - **A complaint refund is a price reduction** — a complaint settled with a
   refund or a credit leaves the goods with the buyer, so on an invoiced order
   its correction credits the approved amount at the line's VAT rate as a price
   reduction: quantity 0, no share of the order discount, and no effect on the
   quantity a later return of the line is credited from. A complaint resolved by
-  replacement or repair issues no correction. A complaint refunded before the
-  order was invoiced currently shows on the invoice as amount due.
+  replacement or repair issues no correction. A complaint settled with a refund
+  or a credit before the order was invoiced, whether or not the money has been
+  paid out yet, is shown on the invoice issued later, and on a proforma, as a
+  price reduction of the line at its VAT rate (quantity 0, no discount), netted
+  against what a return of the same line withheld (see *Invoices*).
 - **The default refund is recomputed at settlement** — the figure a case shows
   when it is opened is provisional. The settlement recomputes it, one
   settlement of an order at a time, from the cases settled by then. Only a
@@ -806,6 +822,13 @@ file (`return_case.attachment.add`). *Send a new tracking link*
 link. Erasing a guest's data (`return_case.guest_data.erase`) records whether it was the
 retention period or a request, the number of files and the names of the fields erased.
 No entry holds a guest's e-mail address, name, phone, address, comment or link.
+
+Each entry is written by the Command Bus together with the write it records, so a write
+that is refused or fails records nothing. An administrator's entry names the administrator
+and carries the request's IP address and user agent. A customer's own write — filing a case,
+cancelling it, choosing a return delivery method — names the customer and carries neither.
+A settlement records two entries: the case's `return.status_changed` into `resolved`, and
+`return.settled`.
 
 ## Cross-module interfaces
 

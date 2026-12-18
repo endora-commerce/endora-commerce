@@ -1,4 +1,4 @@
-import type { TaskStatusCategory } from '@endora-commerce/contracts';
+import { pickOperatorText, type TaskStatusCategory } from '@endora-commerce/contracts';
 
 /**
  * The Task status workflow — pure domain (`specs/165-task-management/`
@@ -54,12 +54,16 @@ export class TaskWorkflowConfigError extends Error {
   }
 }
 
-/** A status's label in a language: `name[language]`, the default name, the code. */
+/**
+ * A status's (or a priority's) label in a language — operator text, so it
+ * follows `pickOperatorText` (#2437): `name` in the language, exact then by its
+ * primary subtag, the default name, English; the code when none of them fits.
+ */
 export function resolveTaskStatusName(
   def: { name: Record<string, string>; defaultName?: string | null; code: string },
   language: string,
 ): string {
-  return def.name[language] || def.defaultName || def.code;
+  return pickOperatorText(def.name, language, def.defaultName) || def.code;
 }
 
 /** An immutable view of the configured workflow. Build one per operation and ask it. */

@@ -20,11 +20,13 @@ import { z } from 'zod';
  *   `VERSION_CONFLICT` unless the port's JSDoc names its own. A port whose
  *   aggregate has none says in its JSDoc that the member is ignored.
  * - `source` — a code naming the integration that called
- *   ({@link aggregateCommandSourceSchema}), recorded as `source` in the Command's
- *   audit `stateAfter`. With no administrator the actor is `system`, and this
- *   code is what tells integrations apart (D-293.6: there is no `automation`
- *   actor kind). A code outside the pattern is refused `422 VALIDATION_FAILED`
- *   before anything is written.
+ *   ({@link aggregateCommandSourceSchema}), recorded as the audit entry's own
+ *   `callerSource`, beside the actor and not in place of a field of the
+ *   record called `source` in its `stateAfter` (issue #2672; before
+ *   0.116.0 it was written into `stateAfter.source`). With no administrator
+ *   the actor is `system`, and this code is what tells integrations apart
+ *   (D-293.6: there is no `automation` actor kind). A code outside the pattern
+ *   is refused `422 VALIDATION_FAILED` before anything is written.
  */
 export interface AggregateCommandOptions {
   readonly extensions?: Readonly<Record<string, unknown>>;

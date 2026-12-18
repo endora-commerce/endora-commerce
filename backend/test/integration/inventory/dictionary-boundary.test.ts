@@ -6,6 +6,7 @@ import type { DictionaryValidator } from '../../../../packages/modules/dictionar
 import { dictionaryValidatorFor, runDictionarySeedReconcilerFor } from '../../helpers/dictionary-services.js';
 import { WarehouseService } from '../../../../packages/modules/inventory/src/backend/services/warehouse-service.js';
 import { Country } from '../../helpers/package-entities.js';
+import { inventoryTransactionBoundCommandBus } from '../../helpers/inventory-command-bus.js';
 
 describe('Inventory warehouse dictionary boundary', () => {
   let db: TestDb;
@@ -25,7 +26,7 @@ describe('Inventory warehouse dictionary boundary', () => {
   beforeEach(async () => {
     em = await db.beginTx();
     validator = dictionaryValidatorFor(() => em);
-    service = new WarehouseService(() => em, validator);
+    service = new WarehouseService(() => em, inventoryTransactionBoundCommandBus(() => em), validator);
   });
 
   afterEach(async () => {

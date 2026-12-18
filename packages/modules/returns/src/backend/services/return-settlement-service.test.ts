@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { OrderReturnContextPort } from '@endora-commerce/contracts';
+import type { CorrectiveInvoiceInput, OrderReturnContextPort } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { ReturnSettlementService, type ReturnSettlementServiceDeps } from './return-settlement-service.js';
+import { settledReturnLine } from '../domain/refund-math.js';
 
 /**
  * Issue #875 (architect's ruling on PR #937, item 5): the settlement recomputes
@@ -46,13 +47,13 @@ function harness(getReturnContext: OrderReturnContextPort['getReturnContext']) {
   const deps = {
     emFactory: () => em as unknown as EntityManager,
     events: { emit: vi.fn() },
-    transitions: { apply: vi.fn() },
+    transitions: { prepare: vi.fn() },
     graphService: { loadGraph: vi.fn(async () => ({ canTransition: () => true })) },
     paymentRefund: { refund: vi.fn() },
     correctiveInvoice: { validateCorrection: vi.fn(), createCorrection: vi.fn() },
     creditTopup: { creditFromReturn: vi.fn() },
     orderContext: { getReturnContext: vi.fn(getReturnContext) },
-    auditLog: { recordWithin: vi.fn() },
+    commandBus: { run: vi.fn() },
   };
   const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
   const nothingHappened = () => {
@@ -60,8 +61,8 @@ function harness(getReturnContext: OrderReturnContextPort['getReturnContext']) {
     expect(deps.creditTopup.creditFromReturn).not.toHaveBeenCalled();
     expect(deps.correctiveInvoice.validateCorrection).not.toHaveBeenCalled();
     expect(deps.correctiveInvoice.createCorrection).not.toHaveBeenCalled();
-    expect(deps.transitions.apply).not.toHaveBeenCalled();
-    expect(deps.auditLog.recordWithin).not.toHaveBeenCalled();
+    expect(deps.transitions.prepare).not.toHaveBeenCalled();
+    expect(deps.commandBus.run).not.toHaveBeenCalled();
     expect(em.flush).not.toHaveBeenCalled();
     expect(em.persist).not.toHaveBeenCalled();
   };
@@ -107,5 +108,184 @@ describe('the credit a settlement tops up (`specs/182-related-payers/` FR-082, R
     expect(creditTopupOrganizationId('buyer-x', { payerOrganizationId: null })).toBe('buyer-x');
     expect(creditTopupOrganizationId('buyer-x', null)).toBe('buyer-x');
     expect(creditTopupOrganizationId(null, { payerOrganizationId: null })).toBeNull();
+  });
+});
+
+/**
+ * Issue #1365 — a `returned_goods` line of the correction a settlement asks for
+ * carries the line's **whole** recomputed default discount, whatever amount was
+ * approved: the goods left, and their share of the discount left with them. It
+ * is the figure the read port reports for the line (`settledReturnLine`), so an
+ * order invoiced before the return and one invoiced after it split the VAT the
+ * same way (`specs/pricing/worked-examples.md` §10.22). A complaint's
+ * `price_reduction` line still carries none.
+ */
+describe('ReturnSettlementService — the discount a returned line carries back (#1365)', () => {
+  const ORDER_ID = 'bbbbbbbb-0000-4000-8000-000000000001';
+  const A = 'bbbbbbbb-0000-4000-8000-0000000000a1';
+  const B = 'bbbbbbbb-0000-4000-8000-0000000000b1';
+  const COMPLAINT_ID = 'bbbbbbbb-0000-4000-8000-000000000002';
+
+  const orderLine = (orderItemId: string, unitNetPrice: string, purchasedQty: number, taxRate: string, paidLineAmount: number) => ({
+    orderItemId,
+    productId: orderItemId,
+    name: orderItemId === A ? 'Bolt' : 'Washer',
+    purchasedQty,
+    paidUnitAmount: paidLineAmount / purchasedQty,
+    paidLineAmount,
+    unitNetPrice,
+    taxRate,
+    returnableAtPurchase: true,
+  });
+  const context = (lines: ReturnType<typeof orderLine>[], productsPaidTotal: string, discountTotal: string) => ({
+    salesChannelId: 'bbbbbbbb-0000-4000-8000-000000000003',
+    customerAccountId: 'bbbbbbbb-0000-4000-8000-000000000004',
+    organizationId: 'bbbbbbbb-0000-4000-8000-000000000005',
+    payerOrganizationId: null,
+    currency: 'PLN',
+    completingStatusEnteredAt: new Date(),
+    placedAt: new Date(),
+    paymentMethodId: null,
+    vatMethod: 'per_rate' as const,
+    productsPaidTotal,
+    discountTotal,
+    deliveryTotal: '0.00',
+    paymentSurcharge: '0.00',
+    lines,
+  });
+  /** RD1: 3 × 10.01 at 23 % less a 6.94 order discount — 30.00 paid for the goods. */
+  const discountedBolts = () => context([orderLine(A, '10.0100', 3, '0.2300', 36.94)], '30.00', '6.94');
+  /** P3's shape: A = 3 × 10.01 at 23 %, B = 2 × 4.995 at 8 %, a 5.00 order discount — 42.73 paid. */
+  const twoRate = () =>
+    context([orderLine(A, '10.0100', 3, '0.2300', 36.94), orderLine(B, '4.9950', 2, '0.0800', 10.79)], '42.73', '5.00');
+
+  interface Line {
+    orderItemId: string;
+    quantity: number;
+    defaultRefundAmount: string;
+    defaultDiscountAmount: string;
+  }
+
+  /** Settles case `CASE_ID` of `kind` at `approved`, and returns the correction it asked for. */
+  async function correctionAsked(opts: {
+    order: ReturnType<typeof context>;
+    kind: 'return' | 'complaint';
+    lines: Line[];
+    approved: number[];
+    /** Earlier cases of the order, already settled. */
+    history?: Array<{ id: string; kind: 'return' | 'complaint'; resolutionType: 'refund'; lines: Array<Line & { approvedRefundAmount: string }> }>;
+  }) {
+    const rc = {
+      id: CASE_ID,
+      kind: opts.kind,
+      orderId: ORDER_ID,
+      statusCode: 'received',
+      resolutionType: null,
+      currency: 'PLN',
+      organizationId: opts.order.organizationId,
+      freeReturnEligible: false,
+      submittedAt: new Date(),
+    };
+    const items = opts.lines.map((l, i) => ({
+      id: `cccccccc-0000-4000-8000-00000000000${i}`,
+      returnCaseId: CASE_ID,
+      productName: 'Bolt',
+      approvedRefundAmount: l.defaultRefundAmount,
+      ...l,
+    }));
+    const earlierCases = (opts.history ?? []).map((c) => ({ id: c.id, kind: c.kind, orderId: ORDER_ID, statusCode: 'resolved', resolutionType: c.resolutionType }));
+    const earlierItems = (opts.history ?? []).flatMap((c) =>
+      c.lines.map((l, i) => ({ id: `dddddddd-0000-4000-8000-00000000000${i}`, returnCaseId: c.id, productName: 'Bolt', ...l })),
+    );
+    const em = {
+      findOne: vi.fn(async () => rc),
+      find: vi.fn(async (_entity: unknown, where: { orderId?: string; returnCaseId?: string | { $in: string[] } }) => {
+        if (where.orderId) return [rc, ...earlierCases];
+        if (typeof where.returnCaseId === 'string') return items;
+        return [...items, ...earlierItems];
+      }),
+      getConnection: () => ({
+        transactional: async <T>(work: (lock: unknown) => Promise<T>) => work({}),
+        execute: async () => [],
+      }),
+      flush: vi.fn(),
+      persist: vi.fn(),
+    };
+    let asked: CorrectiveInvoiceInput | undefined;
+    const stop = new Error('the correction was validated');
+    const deps = {
+      emFactory: () => em as unknown as EntityManager,
+      events: { emit: vi.fn() },
+      transitions: { prepare: vi.fn() },
+      graphService: { loadGraph: vi.fn(async () => ({ canTransition: () => true })) },
+      paymentRefund: { refund: vi.fn() },
+      correctiveInvoice: {
+        validateCorrection: vi.fn(async (input: CorrectiveInvoiceInput) => {
+          asked = input;
+          throw stop;
+        }),
+        createCorrection: vi.fn(),
+      },
+      creditTopup: { creditFromReturn: vi.fn() },
+      orderContext: { getReturnContext: vi.fn(async () => opts.order) },
+      resolveTimeZone: vi.fn(async () => 'Europe/Warsaw'),
+      commandBus: { run: vi.fn() },
+    };
+    const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
+    await expect(
+      service.settle(CASE_ID, 'admin', {
+        resolutionType: 'refund',
+        refundPaymentMethodId: 'aaaaaaaa-0000-4000-8000-000000000006',
+        lines: items.map((it, i) => ({ returnCaseItemId: it.id, approvedRefundAmount: opts.approved[i]! })),
+      }),
+    ).rejects.toBe(stop);
+    expect(deps.paymentRefund.refund).not.toHaveBeenCalled();
+    return asked!;
+  }
+
+  const oneBolt: Line = { orderItemId: A, quantity: 1, defaultRefundAmount: '10.01', defaultDiscountAmount: '2.31' };
+
+  it('RD1 — 5.00 approved of a 10.01 default sends the whole 2.31, the figure the read port reports', async () => {
+    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [5] });
+    expect(asked.total).toBe(5);
+    expect(asked.lines).toEqual([expect.objectContaining({ orderItemId: A, amount: 5, basis: 'returned_goods', discount: 2.31 })]);
+    const read = settledReturnLine({ defaultRefundAmount: '10.01', defaultDiscountAmount: '2.31', approvedRefundAmount: '5.00' });
+    expect(asked.lines[0]!.discount).toBe(Number(read.discount));
+  });
+
+  it('RD2 — 0.00 approved still sends the whole 2.31', async () => {
+    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [0] });
+    expect(asked.total).toBe(0);
+    expect(asked.lines).toEqual([expect.objectContaining({ amount: 0, basis: 'returned_goods', discount: 2.31 })]);
+  });
+
+  it('the default approved sends the whole share, as before', async () => {
+    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [10.01] });
+    expect(asked.lines).toEqual([expect.objectContaining({ amount: 10.01, discount: 2.31 })]);
+  });
+
+  it('a line the ceiling binds (P3: 15.00 < 22.04 effective < 22.05 default) sends its whole 2.58', async () => {
+    const asked = await correctionAsked({
+      order: twoRate(),
+      kind: 'return',
+      lines: [{ orderItemId: A, quantity: 2, defaultRefundAmount: '22.05', defaultDiscountAmount: '2.58' }],
+      approved: [15],
+      history: [
+        {
+          id: COMPLAINT_ID,
+          kind: 'complaint',
+          resolutionType: 'refund',
+          lines: [{ orderItemId: A, quantity: 1, defaultRefundAmount: '11.03', defaultDiscountAmount: '1.29', approvedRefundAmount: '11.03' }],
+        },
+      ],
+    });
+    expect(asked.lines).toEqual([expect.objectContaining({ amount: 15, basis: 'returned_goods', discount: 2.58 })]);
+  });
+
+  it('a complaint\'s price_reduction line still sends no discount', async () => {
+    const asked = await correctionAsked({ order: discountedBolts(), kind: 'complaint', lines: [oneBolt], approved: [6.15] });
+    expect(asked.lines).toHaveLength(1);
+    expect(asked.lines[0]).toMatchObject({ amount: 6.15, basis: 'price_reduction' });
+    expect(asked.lines[0]).not.toHaveProperty('discount');
   });
 });

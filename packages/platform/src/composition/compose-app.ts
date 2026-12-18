@@ -1428,14 +1428,6 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
         impersonatedCustomerAccountId: null,
       };
     },
-    // Feature 072 (T129) — `inventory`'s audit context.
-    inventoryAdminAuditContext: (request: FastifyRequest) => {
-      const actor = request.actor as Actor | undefined;
-      if (actor?.kind !== 'admin') {
-        return { actorAdminUserId: NON_ADMIN_AUDIT_ACTOR };
-      }
-      return { actorAdminUserId: actor.adminUserId };
-    },
     /**
      * Feature 072 (wave 2) — how this platform resolves the calling customer,
      * for the five modules that take one as an option.

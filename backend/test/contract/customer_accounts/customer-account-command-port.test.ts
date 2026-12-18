@@ -83,7 +83,12 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
       write,
     ).then(({ observation }) => ({
       ...observation,
-      audit: observation.audit.filter((entry) => !entry.action.startsWith('customer_account.admin_')),
+      // Issue #2023 — a self-registration's root and its child
+      // `customer_account.create` record in one transaction, often in the same
+      // millisecond, so their stored order is not theirs: compare by action.
+      audit: observation.audit
+        .filter((entry) => !entry.action.startsWith('customer_account.admin_'))
+        .sort((a, b) => a.action.localeCompare(b.action)),
     }));
   }
 
@@ -285,10 +290,18 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
       viaRoute: () => observe('customer_account', a.account.id, () => asAdmin(() => preferences.setPreferredLanguage(a.account.id, 'pl'))),
       viaPort: () =>
         observe('customer_account', b.account.id, () => asAdmin(() => port.setPreferredLanguage(b.account.id, { language: 'pl' }))),
+      // The writer's own `source` names the path that wrote: the buyer's page, or `null` for a server-side caller.
+      ignoreAfterKeys: ['source'],
     });
-    // The buyer's page records its code; a server-side caller records its own, or none.
+    // The buyer's page records its code; a server-side caller records `null`, and its own code, when it
+    // names one, as the entry's `callerSource` (issue #2672).
     expect(viaRoute.audit[0]?.stateAfter).toEqual({ changedFields: ['preferredLanguage'], source: 'self_service' });
     expect(viaPort.audit[0]?.stateAfter).toEqual({ changedFields: ['preferredLanguage'], source: null });
+
+    const c = await member();
+    await asAdmin(() => port.setPreferredLanguage(c.account.id, { language: 'pl' }, { source: 'erp.sync' }));
+    const [named] = (await entries(c.account.id)).filter((e) => e.action === 'customer_account.set_preferred_language');
+    expect(named).toMatchObject({ callerSource: 'erp.sync', stateAfter: { changedFields: ['preferredLanguage'], source: null } });
   });
 
   it('anonymize — customer_account.anonymized, under the sweep’s system actor', async () => {
@@ -327,11 +340,19 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
           () => withSystemScope('test: a sign-up connector', () => port.createStandalone({ email: emailB, password: PASSWORD, firstName: 'Solo', lastName: 'Buyer' })),
         ),
     });
-    expect(viaPort.audit.map((e) => e.action)).toEqual(['customer_account.register_standalone']);
+    // Issue #2023 — the account row is written by the child
+    // `customer_account.create`, whose entry is recorded beside the root's.
+    // Both commit in one transaction, so their order is not asserted.
+    expect(viaPort.audit.map((e) => e.action).sort()).toEqual(['customer_account.create', 'customer_account.register_standalone']);
+    expect(viaRoute.audit.map((e) => e.action).sort()).toEqual(['customer_account.create', 'customer_account.register_standalone']);
+    const rootOf = (audit: typeof viaPort.audit) => audit.find((e) => e.action === 'customer_account.register_standalone');
+    const childOf = (audit: typeof viaPort.audit) => audit.find((e) => e.action === 'customer_account.create');
     // Issue #2250 — a server-side port call without a buyer-self-service claim
-    // records no calling module; the buyer's own registration names its caller.
-    expect(viaPort.audit[0]?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
-    expect(viaRoute.audit[0]?.stateAfter).toHaveProperty('buyerSelfServiceCaller', expect.any(String));
+    // records no calling module; the buyer's own registration names its caller,
+    // on its own entry only: the child inherits the claim and names nobody.
+    expect(rootOf(viaPort.audit)?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
+    expect(rootOf(viaRoute.audit)?.stateAfter).toHaveProperty('buyerSelfServiceCaller', expect.any(String));
+    expect(childOf(viaRoute.audit)?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
     const created = await reread(await idOf(emailB));
     expect((await h.em().fork().findOneOrFail(Organization, { id: created.organizationId })).isPersonal).toBe(true);
   });
@@ -341,7 +362,9 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
     await asAdmin(() => port.block(account.id, { reason: null }, { source: 'erp.credit-hold' }));
     const [blocked] = await entries(account.id);
     expect(blocked).toMatchObject({ action: 'customer_account.blocked', actorAdminUserId: TEST_ADMIN_ID });
-    expect(blocked!.stateAfter).toMatchObject({ source: 'erp.credit-hold' });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(blocked!.callerSource).toBe('erp.credit-hold');
+    expect(blocked!.stateAfter).not.toHaveProperty('source');
 
     const recorded = (await entries(account.id)).length;
     expect(await refusal(asAdmin(() => port.unblock(account.id, { source: 'ERP Sync!' })))).toEqual({

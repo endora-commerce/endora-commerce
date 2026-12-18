@@ -80,7 +80,13 @@ export interface AuditReferenceResolver {
    * type; two modules may not claim the same one.
    */
   readonly referenceType: string;
-  resolve(ids: readonly string[]): Promise<AuditReferenceLabel[]>;
+  /**
+   * `language` (issue #2602) is the language the reader is answered in, any
+   * enabled translation language; absent when the caller has no reader. A
+   * resolver naming its rows per language reads it, and one that does not may
+   * leave it out of its signature.
+   */
+  resolve(ids: readonly string[], language?: string): Promise<AuditReferenceLabel[]>;
 }
 
 /**
@@ -116,10 +122,14 @@ export interface AuditReferenceRegistryPort {
    * Labels for these ids of this type, keyed by id. Ids the owner has no row for
    * are absent from the map, and so is every id of a type whose contributor is
    * not effectively present.
+   *
+   * `language` (issue #2602) is handed to the contributor's resolver
+   * unchanged: on a request, `await request.responseLanguage()`.
    */
   resolve(
     referenceType: string,
     ids: readonly string[],
+    language?: string,
   ): Promise<ReadonlyMap<string, AuditReferenceLabel>>;
 }
 

@@ -18,6 +18,7 @@ import {
   SEED_PRODUCT_102_ID,
   SEED_PRODUCT_103_ID,
 } from '../../helpers/seed-catalog.js';
+import { asAssetsLibrarySystem } from '../../helpers/assets-library-command-bus.js';
 
 /**
  * What a product feed publishes for a gallery image, and what it must not.
@@ -78,7 +79,7 @@ describe('product feed image URLs [integration]', () => {
 
     // A real upload: the bytes go through the active adapter and the row records
     // the backend that holds them, which is what `resolveUrl` dispatches on.
-    const detail = await h.assetsLibrary.service.upload({
+    const detail = await asAssetsLibrarySystem(() => h.assetsLibrary.service.upload({
       filename: 'hero.png',
       declaredMime: 'image/png',
       stream: Readable.from([TINY_PNG]),
@@ -86,12 +87,12 @@ describe('product feed image URLs [integration]', () => {
       folderId: null,
       label: 'Hero',
       visibility: 'public',
-    });
+    }));
     assetId = detail.id;
 
     // Two assets that must never reach the document, one per filter, each on
     // its own product so that the reason recorded against it is unambiguous.
-    const privateAsset = await h.assetsLibrary.service.upload({
+    const privateAsset = await asAssetsLibrarySystem(() => h.assetsLibrary.service.upload({
       filename: 'not-for-google.png',
       declaredMime: 'image/png',
       stream: Readable.from([TINY_PNG]),
@@ -99,10 +100,10 @@ describe('product feed image URLs [integration]', () => {
       folderId: null,
       label: 'Private',
       visibility: 'private',
-    });
+    }));
     privateAssetId = privateAsset.id;
 
-    const deletedAsset = await h.assetsLibrary.service.upload({
+    const deletedAsset = await asAssetsLibrarySystem(() => h.assetsLibrary.service.upload({
       filename: 'withdrawn.png',
       declaredMime: 'image/png',
       stream: Readable.from([TINY_PNG]),
@@ -110,7 +111,7 @@ describe('product feed image URLs [integration]', () => {
       folderId: null,
       label: 'Withdrawn',
       visibility: 'public',
-    });
+    }));
     deletedAssetId = deletedAsset.id;
     // Directly, not through `softDelete`: the gallery row below is exactly the
     // reference the library refuses a delete for, and what this case is about

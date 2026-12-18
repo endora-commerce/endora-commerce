@@ -63,11 +63,14 @@ więc nigdy nie używaj go w trasie dostępnej dla klienta.
 Ostatni parametr każdej metody:
 
 - `source` — kod z małych liter nazywający integrację (`pim`, `pim.categories`,
-  najwyżej 64 znaki), zapisywany jako `source` we wpisie dziennika obok
+  najwyżej 64 znaki), zapisywany w polu `callerSource` wpisu dziennika obok
   wykonawcy. To po nim rozróżnisz dwie integracje, gdy obie piszą jako system.
   Każda inna wartość jest odrzucana z `422 VALIDATION_FAILED`, zanim cokolwiek
   zostanie odczytane lub zapisane.
-- `expectedVersion` — ignorowane: kategoria nie ma wersji.
+- `expectedVersion` — ignorowane: kategoria nie ma wersji. Wartość, która nie
+  jest nieujemną liczbą całkowitą, jest jednak odrzucana z
+  `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane —
+  tak jak w `catalogProductCommandPort`.
 - `extensions` — dane dla hooków poleceń (command hooks). Żadna akcja kategorii
   nie przyjmuje jeszcze hooków, więc każdy klucz jest odrzucany z
   `422 COMMAND_EXTENSION_UNCLAIMED`, zanim cokolwiek zostanie zapisane.
@@ -79,6 +82,21 @@ główną — oraz, jeśli podasz `position`, kolejność, według której drzew
 porządkuje rodzeństwo. To ta sama edycja dwóch pól co w panelu, więc jest
 zapisywana jako `category.update`.
 
+Przeniesienia w drzewie wykonują się po kolei: przeniesienie pod kategorię
+nadrzędną — z portu, z panelu albo z importu kategorii — czeka, aż skończy się
+to, które już trwa, a potem sprawdza drzewo w stanie, w jakim tamto je
+zostawiło. Dwa przeniesienia naraz, A pod B i B pod A, nie mogą więc oba się
+udać — drugie jest odrzucane z `409 CATEGORY_MOVE_CYCLE`. Głębokość drzewa nie
+jest ograniczona.
+
+Import kategorii podlega tej samej zasadzie dla całego pliku: jego powiązania z
+kategoriami nadrzędnymi, zastosowane razem z resztą drzewa, nie mogą tworzyć
+cyklu. Plik, w którym dwie kategorie wskazują siebie nawzajem jako nadrzędne,
+kategoria wskazuje samą siebie albo kategoria trafia pod jedną z własnych
+podkategorii, niczego nie zapisuje, a każdy wiersz, który zamyka cykl, jest
+zgłaszany z kodem `CATEGORY_MOVE_CYCLE`. Plik jest oceniany według drzewa, które
+po sobie zostawia, a nie tego, od którego zaczyna.
+
 **Pola własne.** `setCustomFieldValues` wczytuje kategorię, wywołuje Twoją
 funkcję `merge` z kopią bieżących wartości i zapisuje to, co `merge` zwróci —
 w jednym zapisie. Nie sprawdza wartości: wywołaj
@@ -87,10 +105,15 @@ dotrze do Ciebie bez zmian i nic nie zostanie zapisane. Jest zapisywana jako
 `category.update`, tak jak edycja w panelu, więc hook polecenia na tej akcji
 widzi obie.
 
+W `update` pole `customFieldValues` jest łatką: pominięty klucz — albo klucz z
+wartością `undefined` — zostaje bez zmian, a `null` czyści pole.
+
 **Progi magazynowe.** `setInventoryThresholds` ustawia trzy progi pasm
 wyświetlania stanu magazynowego kategorii. Pominięty klucz zostaje bez zmian, a
-`null` usuwa własną wartość kategorii. Wywołanie, które niczego nie zmienia,
-niczego nie zapisuje w dzienniku. Ekran progów modułu Inventory zapisuje wiersze
+`null` usuwa własną wartość kategorii. Każda wartość to liczba całkowita albo
+liczba całkowita zapisana jako tekst (`"5"`); każdy inny klucz łatki jest
+pomijany. Wartość niecałkowita jest odrzucana z `422 VALIDATION_FAILED`.
+Wywołanie, które niczego nie zmienia, niczego nie zapisuje w dzienniku. Ekran progów modułu Inventory zapisuje wiersze
 kategorii przez tę metodę, a jego własny wpis `low_stock_threshold.update`
 obejmuje już tylko progi globalne i progi produktów.
 

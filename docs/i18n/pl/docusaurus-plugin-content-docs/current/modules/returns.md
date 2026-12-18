@@ -121,6 +121,10 @@ Przejścia są egzekwowane; statusu początkowego nie można zmienić; ze status
 żadne przejścia. Każde przejście emituje zdarzenia `return.status.*` before/after według szablonu i
 trafia do dziennika audytu — z informacją, czy podano powód (`hasReason`), nigdy z jego treścią.
 
+Klient i gość czytają status w języku strony, dowolnym języku włączonym na ekranie Języki: jego
+nazwę w tym języku, potem nazwę zapisaną dla tego samego języka głównego, potem nazwę domyślną,
+potem nazwę angielską, a na końcu kod.
+
 ## Powiadomienia
 
 Każda z poniższych wiadomości to wiadomość transakcyjna, którą operator edytuje i może wyłączyć w
@@ -367,8 +371,10 @@ zaznacza, a bez tego sprawa jest odrzucana — albo jest *Tylko informacją*.
 - Zmiana treści lub linku klauzuli rozpoczyna nową wersję. Klient, który wysyła formularz, gdy
   warunki się zmieniły, jest proszony o ponowne przeczytanie i akceptację
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
-- Etykieta i treść są wymagane w języku domyślnym. Klient widzi je w swoim języku, a gdy go brak —
-  w domyślnym.
+- Etykieta i treść są wymagane w języku domyślnym. Klient widzi je razem w języku strony —
+  dowolnym języku włączonym na ekranie Języki — potem w języku zapisanym dla tego samego języka
+  głównego, potem po angielsku, a na końcu w pierwszym języku, który ma obie. Sprawa zapisuje
+  język, w którym je pokazano — angielski, gdy klauzula nie ma tekstu w języku strony.
 
 ## Rozliczenie sprawy bez zamówienia na platformie
 
@@ -425,13 +431,19 @@ reguła ich nie przepuści.
   zatrzymano — kwota domyślna pomniejszona o kwotę zatwierdzoną — jest fakturowane jako część ceny towarów według stawki VAT pozycji (zob.
   *Faktury*). Na zamówieniu, które
   zostało zafakturowane, korekta zwrotu uznaje zwrócone towary i zostawia na fakturze VAT dla każdej
-  stawki od wartości netto, które kupujący zatrzymał.
+  stawki od wartości netto, które kupujący zatrzymał. Zwrócone towary oddają całą swoją część rabatu
+  zamówienia, niezależnie od zatwierdzonej kwoty: korekta uznaje towary w wysokości zatwierdzonej
+  kwoty powiększonej o tę część, a tę część w pozycji rabatu, więc to, co zatrzymano, zostaje według
+  stawki VAT towarów, tak jak na fakturze wystawionej po zwrocie.
 - **Zwrot pieniędzy z reklamacji jest obniżką ceny** — reklamacja rozliczona zwrotem pieniędzy albo
   środkami na koncie zostawia towary u kupującego, więc na zafakturowanym zamówieniu jej korekta
   uznaje zatwierdzoną kwotę według stawki VAT pozycji jako obniżkę ceny: ilość 0, bez części rabatu
   zamówienia i bez wpływu na ilość, od której liczony jest późniejszy zwrot tej pozycji. Reklamacja
-  rozwiązana wymianą albo naprawą nie powoduje korekty. Reklamacja, za którą zwrócono pieniądze
-  przed wystawieniem faktury, jest obecnie widoczna na fakturze jako kwota do zapłaty.
+  rozwiązana wymianą albo naprawą nie powoduje korekty. Reklamacja rozliczona zwrotem pieniędzy albo
+  środkami na koncie przed wystawieniem faktury, niezależnie od tego, czy pieniądze zostały już
+  wypłacone, jest pokazywana na fakturze wystawionej później i na fakturze proforma jako obniżka ceny
+  pozycji według jej stawki VAT (ilość 0, bez rabatu), rozliczona z tym, co zatrzymał zwrot tej samej
+  pozycji (zob. *Faktury*).
 - **Domyślna kwota zwrotu jest przeliczana przy rozliczeniu** — kwota, którą sprawa pokazuje po
   otwarciu, jest wstępna. Rozliczenie przelicza ją, jedno rozliczenie zamówienia naraz, na podstawie
   spraw rozliczonych do tej chwili. Towary z tego, co kupujący zatrzymuje, zdejmuje tylko zwrot
@@ -718,6 +730,12 @@ zapisuje numery wersji linku, nigdy sam link. Usunięcie danych gościa (`return
 zapisuje, czy powodem był upływ okresu przechowywania, czy żądanie, liczbę plików i nazwy usuniętych
 pól. Żaden wpis nie zawiera adresu e-mail, imienia i nazwiska, telefonu, adresu, komentarza ani linku
 gościa.
+
+Każdy wpis zapisuje Command Bus razem z zapisem, którego dotyczy, więc zapis odrzucony albo
+nieudany nie zostawia żadnego wpisu. Wpis administratora wskazuje administratora i zawiera adres IP
+oraz user agenta żądania. Własny zapis klienta — złożenie sprawy, jej wycofanie, wybór metody
+dostawy zwrotu — wskazuje klienta i nie zawiera żadnego z nich. Rozliczenie zapisuje dwa wpisy:
+`return.status_changed` sprawy do statusu `resolved` oraz `return.settled`.
 
 ## Interfejsy między modułami
 

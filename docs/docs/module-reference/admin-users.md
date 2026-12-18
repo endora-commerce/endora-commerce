@@ -43,6 +43,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `admin_users:read` | View admin users | — |
 | `customers:impersonate` | Impersonate customers | — |
 
 ## Command palette

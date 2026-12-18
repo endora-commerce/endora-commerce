@@ -111,7 +111,6 @@ function refuseNotedPriceFields(request: FastifyRequest, subject: 'product' | 'v
     named.map((key) => ({ path: key, issue: 'prices are set in price books' })),
   );
 }
-import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { ProductVariant } from './entities/product-variant.entity.js';
 import type { Product } from './entities/product.entity.js';
 import type { CatalogAttributeView } from './services/catalog-attribute-read.service.js';
@@ -271,13 +270,6 @@ export interface CatalogAdminDeps {
     impersonatedCustomerAccountId?: string | null;
   };
   /**
-   * Audit-log writer used by the route layer to emit FR-084 entries for
-   * every catalog mutation introduced in feature 002 (AttributeSet,
-   * Gallery, Attachment, ProductLink, GroupedItem, BundleSlot CRUD).
-   * Optional so tests that don't wire it up stay green.
-   */
-  auditLogService?: AuditPort;
-  /**
    * `specs/193-admin-form-extensions/` D-300.1, FR-127 — the platform's admin-read
    * attachment, for `?extensions=` on the product detail and the `PATCH`'s answer: the
    * requested modules' `adminReads` side-table values. Absent, the detail is served as it
@@ -320,47 +312,6 @@ export async function registerCatalogAdminRoutes(
         ? new Map<string, Record<string, Record<string, unknown> | null>>()
         : await deps.schemaExtensionReads.attach(deps.emFactory(), PRODUCT_HOST_TABLE, [detail], requested);
     return { ...detail, extensions: attributes.get(detail.id) ?? {} };
-  };
-
-  /**
-   * Feature 002 T155 — fire-and-forget audit log helper used by the
-   * sub-resource handlers (AttributeSet, Gallery, Attachment,
-   * ProductLink, GroupedItem, BundleSlot CRUD). The product CRUD path
-   * (T060/T065-era) does its own audit emission inside `CatalogAdminService`;
-   * this helper covers everything else without a service-layer rewrite.
-   *
-   * Silently no-ops when either `auditLogService` or
-   * `resolveAdminAuditContext` is missing (dev/test setups), so the
-   * call site is safe to drop in everywhere.
-   */
-  const auditEmit = async (
-    request: FastifyRequest,
-    opts: {
-      action: string;
-      objectType: string;
-      objectId: string;
-      stateAfter?: Record<string, unknown> | null;
-    },
-  ): Promise<void> => {
-    if (!deps.auditLogService) return;
-    const ctx = deps.resolveAdminAuditContext?.(request);
-    await deps.auditLogService.record({
-      action: opts.action,
-      objectType: opts.objectType,
-      objectId: opts.objectId,
-      ...(ctx?.actorAdminUserId !== undefined
-        ? { actorAdminUserId: ctx.actorAdminUserId }
-        : {}),
-      ...(ctx?.impersonatedCustomerAccountId !== undefined
-        ? { impersonatedCustomerAccountId: ctx.impersonatedCustomerAccountId }
-        : {}),
-      ...(opts.stateAfter !== undefined ? { stateAfter: opts.stateAfter } : {}),
-      ...(request.ip !== undefined ? { ipAddress: request.ip } : {}),
-      ...(typeof request.headers['user-agent'] === 'string'
-        ? { userAgent: request.headers['user-agent'] }
-        : {}),
-      requestId: request.id,
-    });
   };
 
   app.post(
@@ -539,19 +490,9 @@ export async function registerCatalogAdminRoutes(
           return { data: { queued: true as const, bulkOperationId: op.id, total: op.total } };
         }
 
-        const ctx = auditCtx
-          ? {
-              actorAdminUserId: auditCtx.actorAdminUserId,
-              impersonatedCustomerAccountId: auditCtx.impersonatedCustomerAccountId ?? null,
-              ipAddress: request.ip ?? null,
-              userAgent:
-                typeof request.headers['user-agent'] === 'string'
-                  ? request.headers['user-agent']
-                  : null,
-              requestId: request.id,
-            }
-          : undefined;
-        const result = await bulkUpdateService.bulkUpdate(scope, body, ctx);
+        // Issue #2474 — every entry of the run, its summary included, is a Command's: the bus
+        // names the administrator and records the request's network details.
+        const result = await bulkUpdateService.bulkUpdate(scope, body);
         return { data: result };
       },
     );
@@ -979,7 +920,7 @@ export async function registerCatalogAdminRoutes(
       async (request) => {
         const query = scopedValuesQuerySchema.parse(request.query ?? {});
         await requestVisibility.refuseHiddenProduct(request, request.params.id);
-        return { data: await scopedSvc.read(request.params.id, query) };
+        return { data: await scopedSvc.read(request.params.id, query, await request.responseLanguage()) };
       },
     );
     app.put<{ Params: { id: string } }>(
@@ -997,7 +938,7 @@ export async function registerCatalogAdminRoutes(
           throw new ZodError(parsed.error.issues);
         }
         await requestVisibility.refuseHiddenProduct(request, request.params.id);
-        return scopedSvc.save(request.params.id, parsed.data, hiddenFor(request));
+        return scopedSvc.save(request.params.id, parsed.data, hiddenFor(request), await request.responseLanguage());
       },
     );
     // Feature 174 (T115; §4, FR-086) — "Copy to other channels": one Command, one audit entry.
@@ -1559,11 +1500,6 @@ export async function registerCatalogAdminRoutes(
           replaceConflictingLabels: request.query.replace === 'true',
         });
         reply.status(201);
-        await auditEmit(request, {
-          action: 'gallery.create',
-          objectType: 'gallery_item',
-          objectId: item.id,
-        });
         return { data: item };
       },
     );
@@ -1637,11 +1573,6 @@ export async function registerCatalogAdminRoutes(
         const body = createAttachmentTypeRequestSchema.parse(request.body);
         const type = await att.createType(body);
         reply.status(201);
-        await auditEmit(request, {
-          action: 'attachment_type.create',
-          objectType: 'attachment_type',
-          objectId: type.id,
-        });
         return { data: type };
       },
     );
@@ -1655,11 +1586,6 @@ export async function registerCatalogAdminRoutes(
       async (request) => {
         const body = updateAttachmentTypeRequestSchema.parse(request.body);
         const type = await att.updateType(request.params.id, body, await attachmentClauseOf(request));
-        await auditEmit(request, {
-          action: 'attachment_type.update',
-          objectType: 'attachment_type',
-          objectId: request.params.id,
-        });
         return { data: type };
       },
     );
@@ -1669,11 +1595,6 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
         await att.deleteType(request.params.id, !isNarrowed(await requestVisibility.scopeOf(request)));
-        await auditEmit(request, {
-          action: 'attachment_type.delete',
-          objectType: 'attachment_type',
-          objectId: request.params.id,
-        });
         return reply.status(204).send();
       },
     );
@@ -1789,11 +1710,6 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
         await pkg.delete(request.params.productId, request.params.unitId);
-        await auditEmit(request, {
-          action: 'packaging_unit.delete',
-          objectType: 'product_packaging_unit',
-          objectId: request.params.unitId,
-        });
         return reply.status(204).send();
       },
     );
@@ -1807,11 +1723,6 @@ export async function registerCatalogAdminRoutes(
       async (request) => {
         const body = reorderPackagingUnitsRequestSchema.parse(request.body);
         const data = await pkg.reorder(request.params.productId, body);
-        await auditEmit(request, {
-          action: 'packaging_unit.reorder',
-          objectType: 'product',
-          objectId: request.params.productId,
-        });
         return { data };
       },
     );
@@ -1910,18 +1821,6 @@ export async function registerCatalogAdminRoutes(
         const body = bulkCreateLinksRequestSchema.parse(request.body);
         const rows = await links.bulkCreate(request.params.id, body.links, hiddenFor(request));
         reply.status(201);
-        for (const row of rows) {
-          await auditEmit(request, {
-            action: 'product_link.create',
-            objectType: 'product_link',
-            objectId: row.id,
-            stateAfter: {
-              sourceProductId: row.sourceProductId,
-              targetProductId: row.targetProductId,
-              kind: row.kind,
-            },
-          });
-        }
         return { data: rows };
       },
     );
@@ -1931,11 +1830,6 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
         await links.removeLink(request.params.id, request.params.linkId, hiddenFor(request));
-        await auditEmit(request, {
-          action: 'product_link.delete',
-          objectType: 'product_link',
-          objectId: request.params.linkId,
-        });
         return reply.status(204).send();
       },
     );
@@ -1958,12 +1852,6 @@ export async function registerCatalogAdminRoutes(
           );
         }
         await links.reorderForKind(request.params.id, kind, body.linkIds, hiddenFor(request));
-        await auditEmit(request, {
-          action: 'product_link.reorder',
-          objectType: 'product',
-          objectId: request.params.id,
-          stateAfter: { kind, linkIds: body.linkIds },
-        });
         return { data: { ok: true } };
       },
     );
@@ -2001,16 +1889,6 @@ export async function registerCatalogAdminRoutes(
           hiddenFor(request),
         );
         reply.status(201);
-        await auditEmit(request, {
-          action: 'grouped_item.create',
-          objectType: 'grouped_item',
-          objectId: row.id,
-          stateAfter: {
-            parentProductId: row.parentProductId,
-            childProductId: row.childProductId,
-            quantity: row.quantity,
-          },
-        });
         return { data: row };
       },
     );
@@ -2032,11 +1910,6 @@ export async function registerCatalogAdminRoutes(
           },
           hiddenFor(request),
         );
-        await auditEmit(request, {
-          action: 'grouped_item.update',
-          objectType: 'grouped_item',
-          objectId: request.params.itemId,
-        });
         return { data: row };
       },
     );
@@ -2046,11 +1919,6 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
         await grouped.removeItem(request.params.id, request.params.itemId, hiddenFor(request));
-        await auditEmit(request, {
-          action: 'grouped_item.delete',
-          objectType: 'grouped_item',
-          objectId: request.params.itemId,
-        });
         return reply.status(204).send();
       },
     );
@@ -2085,11 +1953,6 @@ export async function registerCatalogAdminRoutes(
           ...(body.position !== undefined ? { position: body.position } : {}),
         });
         reply.status(201);
-        await auditEmit(request, {
-          action: 'bundle_slot.create',
-          objectType: 'bundle_slot',
-          objectId: row.id,
-        });
         return { data: row };
       },
     );
@@ -2112,11 +1975,6 @@ export async function registerCatalogAdminRoutes(
             ...(body.position !== undefined ? { position: body.position } : {}),
           },
         );
-        await auditEmit(request, {
-          action: 'bundle_slot.update',
-          objectType: 'bundle_slot',
-          objectId: request.params.slotId,
-        });
         return { data: row };
       },
     );
@@ -2126,11 +1984,6 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
         await bundle.deleteSlot(request.params.id, request.params.slotId);
-        await auditEmit(request, {
-          action: 'bundle_slot.delete',
-          objectType: 'bundle_slot',
-          objectId: request.params.slotId,
-        });
         return reply.status(204).send();
       },
     );
@@ -2156,15 +2009,6 @@ export async function registerCatalogAdminRoutes(
           hiddenFor(request),
         );
         reply.status(201);
-        await auditEmit(request, {
-          action: 'bundle_slot_option.create',
-          objectType: 'bundle_slot_option',
-          objectId: row.id,
-          stateAfter: {
-            slotId: row.slotId,
-            optionProductId: row.optionProductId,
-          },
-        });
         return { data: row };
       },
     );
@@ -2174,11 +2018,6 @@ export async function registerCatalogAdminRoutes(
       { preHandler: requireAdmin('catalog:write') },
       async (request, reply) => {
         await bundle.removeOption(request.params.id, request.params.slotId, request.params.optionId, hiddenFor(request));
-        await auditEmit(request, {
-          action: 'bundle_slot_option.delete',
-          objectType: 'bundle_slot_option',
-          objectId: request.params.optionId,
-        });
         return reply.status(204).send();
       },
     );

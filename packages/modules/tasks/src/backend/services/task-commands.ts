@@ -377,14 +377,14 @@ export function changeTaskPrivacyCommand(id: string, isPrivate: boolean): Comman
 export function updateTaskCommand(
   id: string,
   changes: TaskFieldChanges,
-  reminders: { timeZone: string; auditLog: AuditPort },
+  reminders: { timeZone: string },
 ): Command<{ mentioned: string[] }> {
   return {
     action: 'tasks.task.update',
     objectType: 'task',
     objectId: id,
-    run: async ({ em }) => {
-      const scoped = em as EntityManager;
+    run: async (ctx) => {
+      const scoped = ctx.em as EntityManager;
       const task = await lockedTask(scoped, id);
       const before = auditSnapshot(task);
       const valuesBefore = taskValues(task);
@@ -398,9 +398,10 @@ export function updateTaskCommand(
       if (changes.dueOn !== undefined) task.dueOn = changes.dueOn;
       if (changes.dueAt !== undefined) task.dueAt = changes.dueAt;
       if (changes.dueOn !== undefined || changes.dueAt !== undefined) {
-        // Relative reminders follow the due moment in this same Command (R-17).
+        // Relative reminders follow the due moment in this same Command (R-17),
+        // each moved or removed one recorded as its own child entry (#2535).
         const moment = dueMomentOf({ dueOn: task.dueOn ?? null, dueAt: task.dueAt ?? null }, reminders.timeZone);
-        await followDueMoment(scoped, reminders.auditLog, task.id, moment);
+        await followDueMoment(ctx, task.id, moment, 'due_changed');
       }
       if (changes.startOn !== undefined) task.startOn = changes.startOn;
       if (changes.context !== undefined) {
@@ -492,21 +493,25 @@ export interface TaskDueRederivation {
  *   zone, as {@link followDueMoment} moves them for a changed due date — a
  *   reminder whose moment moved fires again.
  *
+ * Each moved reminder is its own child entry, `tasks.reminder.moved_with_due`
+ * with `reason: 'time_zone_changed'`, shown to its setter and recipients alone
+ * (issue #2535). This Command's own entry, `{ dueOn } → { dueOn, reason }`, is
+ * recorded only when `due_on` changed: for a date-only Task it would record
+ * nothing but the reminders, so it answers `skipAudit` and the children are the
+ * record. It names no reminder and counts none, since every reader of the Task
+ * is shown it.
+ *
  * The Task is re-read under its lock and left as it is when its due moment is
- * not the one the pass read: a write meanwhile derived its own. `false`, and
- * nothing recorded, when nothing moved.
+ * not the one the pass read: a write meanwhile derived its own. `true` when
+ * `due_on` or a reminder moved; `false`, and nothing recorded, when nothing did.
  */
-export function rederiveTaskDueCommand(
-  id: string,
-  derived: TaskDueRederivation,
-  auditLog: AuditPort,
-): Command<boolean> {
+export function rederiveTaskDueCommand(id: string, derived: TaskDueRederivation): Command<boolean> {
   return {
     action: 'tasks.task.update',
     objectType: 'task',
     objectId: id,
-    run: async ({ em }) => {
-      const scoped = em as EntityManager;
+    run: async (ctx) => {
+      const scoped = ctx.em as EntityManager;
       const task = await scoped.findOne(Task, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
       if (!task || (task.dueOn ?? null) !== derived.seen.dueOn || isoOrNull(task.dueAt) !== derived.seen.dueAt) {
         return { result: false, skipAudit: true };
@@ -514,12 +519,14 @@ export function rederiveTaskDueCommand(
       const dueOn = task.dueOn ?? null;
       if (task.dueAt && derived.dueOn !== null) task.dueOn = derived.dueOn;
       const remindersMoved =
-        !task.dueAt && task.dueOn && derived.moment ? await followDueMoment(scoped, auditLog, task.id, derived.moment) : 0;
-      if ((task.dueOn ?? null) === dueOn && remindersMoved === 0) return { result: false, skipAudit: true };
+        !task.dueAt && task.dueOn && derived.moment
+          ? await followDueMoment(ctx, task.id, derived.moment, 'time_zone_changed')
+          : 0;
+      if ((task.dueOn ?? null) === dueOn) return { result: remindersMoved > 0, skipAudit: true };
       return {
         result: true,
         before: { dueOn },
-        after: { dueOn: task.dueOn ?? null, remindersMoved, reason: 'time_zone_changed' },
+        after: { dueOn: task.dueOn ?? null, reason: 'time_zone_changed' },
       };
     },
   };

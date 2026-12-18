@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { unitPriceDisplayText, type ComparisonAdminDetail } from '@endora-commerce/contracts';
-import { ApiError, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, useAdminName } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -38,6 +38,8 @@ import { getComparisonDetail } from '../api/comparisons-client.js';
 export default function ComparisonDetailPage(): ReactNode {
   const t = useTranslation('comparisons');
   const { language } = useTranslationContext();
+  // Issue #2605 — an attribute row's label in the admin's language.
+  const adminName = useAdminName();
   const { id } = useParams<{ id: string }>();
   const back = { label: t('list.page.title'), to: '/comparisons' };
   const [detail, setDetail] = useState<ComparisonAdminDetail | null>(null);
@@ -142,7 +144,7 @@ export default function ComparisonDetailPage(): ReactNode {
                 detail.comparableAttributes.map((row) => (
                   <TableRow key={row.key}>
                     <TableCell>
-                      <strong>{localised(row.label)}</strong>{' '}
+                      <strong>{adminName(row.label, row.key)}</strong>{' '}
                       <Badge
                         variant={row.rowClass === 'common' ? 'success' : 'warning'}
                         className="ml-2"
@@ -162,8 +164,4 @@ export default function ComparisonDetailPage(): ReactNode {
       </Card>
     </>
   );
-}
-
-function localised(value: Record<string, string>): string {
-  return value['en-US'] ?? value['en'] ?? Object.values(value)[0] ?? '';
 }
