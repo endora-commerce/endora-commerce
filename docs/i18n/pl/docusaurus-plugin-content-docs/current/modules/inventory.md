@@ -242,6 +242,11 @@ powyżej `lowStockThreshold` produktu do tej wartości albo poniżej, wysyłany 
 odbiorcy z `inventory.low_stock_alert_recipient_email`. Wykrywanie działa dla całej platformy, a nie
 osobno dla kanałów.
 
+Alert jest pisany w domyślnym języku domyślnego kanału systemu. Tego samego języka używa jego
+szablon e-maila transakcyjnego i zwykła wiadomość tekstowa wysyłana, gdy szablon jest
+niedostępny. Zwykły tekst pochodzi z pakietu tłumaczeń tego modułu (`lowStockAlert.email.*`);
+jest po angielsku, gdy język kanału nie jest włączony na ekranie Języki.
+
 ## Uzgadnianie przy starcie
 
 `WarehouseChannelReconciler` wykonuje się przy starcie PO `DefaultChannelReconciler`, dzięki czemu
