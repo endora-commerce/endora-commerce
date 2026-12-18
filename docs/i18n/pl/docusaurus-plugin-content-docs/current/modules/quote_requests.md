@@ -1932,7 +1932,11 @@ ctx.commandHooks([
 - **Zmiana jest audytowana w tym samym zapisie.** `assign` uruchamia własne polecenie modułu,
   `quote_request.assign`, jako polecenie podrzędne wysłania: z osobnym wpisem audytu, z
   identyfikatorem modułu hooka w polu `callerSource`, obok niezmienionego wpisu `quote_request.create` lub `quote_request.resubmit`.
-  Ponowne przypisanie obecnej osoby niczego nie zapisuje.
+  Identyfikator modułu, który nie jest poprawnym kodem wywołującego (na przykład zaczyna się od `_`
+  albo ma więcej niż 64 znaki), jest zapisywany po zamianie na taki kod: małe litery, każdy znak
+  spoza `a-z`, `0-9`, `_`, `.` i `-` zastąpiony przez `_`, wszystko przed pierwszą literą pominięte
+  (`module`, gdy nic nie zostaje), najwyżej 64 znaki — więc wysłanie zapytania nigdy nie zostaje z
+  tego powodu odrzucone. Ponowne przypisanie obecnej osoby niczego nie zapisuje.
 - **Powiadomienia trafiają do osoby przypisanej.** O nowym zapytaniu dowiadują się osoba przypisana i
   przedstawiciele handlowi organizacji (zob. *Powiadomienia*). Po `assign` powiadomienia są
   rejestrowane ponownie, w tej samej transakcji, więc osoba przypisana je dostaje.

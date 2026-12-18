@@ -90,8 +90,9 @@ interface AuditLogRow {
   userAgent: string | null;
   requestId: string | null;
   /**
-   * The code an integration named itself with when it wrote through a port
-   * (issue #2672). Absent from a server that predates it.
+   * The code the caller named itself with (issue #2672): an integration that
+   * wrote through a port, `self_service`, a hook module's id. Absent from a
+   * server that predates it.
    */
   callerSource?: string | null;
 }
@@ -432,8 +433,9 @@ function ObjectIdCell({
 }
 
 /**
- * Renders the actor column: the actor, and under it the code of the
- * integration that wrote through a port, when the entry names one (issue #2672).
+ * Renders the actor column: the actor, and under it the code of the caller
+ * that asked for the write, labelled neutrally as its source, when the entry
+ * names one (issue #2672).
  */
 function ActorCell({ row }: { row: AuditLogRow }): ReactNode {
   const ta = useTranslation('audit_logs');
@@ -442,7 +444,7 @@ function ActorCell({ row }: { row: AuditLogRow }): ReactNode {
   return (
     <div className="flex flex-col gap-0.5">
       <ActorLabel row={row} />
-      <span className="text-xs text-muted-foreground">{ta('auditLog.actor.integration', { code })}</span>
+      <span className="text-xs text-muted-foreground">{ta('auditLog.actor.source', { code })}</span>
     </div>
   );
 }

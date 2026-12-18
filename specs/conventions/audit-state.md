@@ -160,7 +160,8 @@ entry the Command records, including one that holds only hook notes) or from
 action that also keeps it in its states is `product.scoped_values.import`, whose states have always
 named the import's `source` beside its cells and hold no product field of that name. The Command Bus
 refuses a value that does not match the schema with `422 VALIDATION_FAILED` before the Command
-runs; a child Command does not inherit it. `withCallerOptions` from
+runs, and the audit port's `record` / `recordWithin` refuse it the same way for a writer that
+records directly; a child Command does not inherit it. `withCallerOptions` from
 `@endora-commerce/platform/commands` sets it from a port's options. Entries recorded before
 0.116.0 carry the code as `stateAfter.source` and stay as they are.
 

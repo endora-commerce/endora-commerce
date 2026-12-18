@@ -18,10 +18,12 @@ keeps the impersonated customer in `impersonatedCustomerAccountId`;
 `actorCustomerAccountId` stays empty.
 
 An integration that wrote through a module's server-side port names itself with
-a short code, kept in `callerSource` and shown under the actor as
-*Integration: …* (issue #2672). It says which integration wrote, not who acted:
-the actor is still one of the three. An entry recorded before 0.116.0 keeps such
-a code in `stateAfter.source` instead.
+a short code, kept in `callerSource` and shown under the actor as *Source: …*
+(issue #2672). Other writers record a code there too: `self_service`,
+`import_export`, a moderation code, or the id of a command-hook module that
+assigned a quote request during a buyer's submission. It says what wrote, not
+who acted: the actor is still one of the three. An entry recorded before 0.116.0
+keeps such a code in `stateAfter.source` instead.
 
 ## Public surface
 

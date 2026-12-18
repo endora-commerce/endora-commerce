@@ -1,4 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { aggregateCommandSourceSchema } from '@endora-commerce/contracts';
+import { invalidCallerSource } from '../../commands/caller-options.js';
 import { AuditLogEntry } from './audit-log-entry.entity.js';
 import type { AuditLogFacets, AuditLogFilter, AuditPort, RecordAuditInput } from '../ports/audit.js';
 import { currentRequestMeta } from '../scope.js';
@@ -57,8 +59,20 @@ export class AuditLogService implements AuditPort {
    * included, is kept. The IP address and user agent are never defaulted —
    * whether an entry records them is the writer's decision
    * (`specs/conventions/audit-state.md` §7).
+   *
+   * A `callerSource` is checked against `aggregateCommandSourceSchema`, as the
+   * Command Bus checks `Command.callerSource` (issue #2672): a writer that
+   * records directly gets the bus's `422 VALIDATION_FAILED` for a malformed
+   * code, before anything is created or persisted. `null` names no caller.
    */
   private build(em: EntityManager, input: RecordAuditInput): AuditLogEntry {
+    if (
+      input.callerSource !== undefined &&
+      input.callerSource !== null &&
+      !aggregateCommandSourceSchema.safeParse(input.callerSource).success
+    ) {
+      throw invalidCallerSource();
+    }
     const requestId = input.requestId !== undefined ? input.requestId : currentRequestMeta()?.requestId;
     return em.create(AuditLogEntry, {
       action: input.action,

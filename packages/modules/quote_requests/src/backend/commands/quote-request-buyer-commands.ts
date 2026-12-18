@@ -40,6 +40,7 @@ import { assertAssigneeEligible, type AssigneeEligibility } from '../services/as
 import type { RfqEventService } from '../services/rfq-event-service.js';
 import type { RfqNotificationService } from '../services/rfq-notification-service.js';
 import type { RfqRevisionService } from '../services/rfq-revision-service.js';
+import { callerSourceOfHookModule } from './hook-caller-source.js';
 
 /**
  * Issue #1906 — the buyer's create-and-submit as a Command (Principle XIII),
@@ -326,7 +327,7 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
         }
         await assertAssigneeEligible(deps.assigneeEligibility, adminUserId, rfq.organizationId, 'submission');
         if ((rfq.assignedAdminUserId ?? null) === adminUserId) return;
-        await runChild(ctx, makeAssignWithinCreateCommand(rfq, adminUserId, origin.moduleId));
+        await runChild(ctx, makeAssignWithinCreateCommand(rfq, adminUserId, callerSourceOfHookModule(origin.moduleId)));
         // The operator side is the assignee and the representatives (research
         // R-5): fixed when the change is saved, which is now.
         await deps.notificationService.rerecordOperatorSide(em, notified);
@@ -351,9 +352,11 @@ function runChild<T>(ctx: CommandContext, child: Command<T>): Promise<T> {
  * `quote_request.assign`, inside the buyer's create — the same action and the
  * same state as the operator's assign (`quote-request-admin-commands.ts`), its
  * own audit entry, with the hook's module id as its `callerSource`, as a port
- * caller's code is recorded (issue #2672). The request is the one this write created, on its `em`: there
- * is no other reader to refuse it to, no version to compare, and its version
- * stays the creation's.
+ * caller's code is recorded (issue #2672) — mapped to a valid caller code by
+ * {@link callerSourceOfHookModule}, so a module id the bus would refuse does
+ * not roll the buyer's submission back. The request is the one this write
+ * created, on its `em`: there is no other reader to refuse it to, no version to
+ * compare, and its version stays the creation's.
  */
 function makeAssignWithinCreateCommand(rfq: QuoteRequest, adminUserId: string, source: string): Command<QuoteRequest> {
   let before: string | null = null;

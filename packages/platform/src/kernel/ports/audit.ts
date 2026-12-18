@@ -123,7 +123,9 @@ export interface RecordAuditInput {
    * The code of the integration that asked for the write through an aggregate
    * port (issue #2672): `aggregateCommandSourceSchema`'s shape, recorded in its
    * own column and never inside `stateAfter`. The Command Bus sets it from
-   * `Command.callerSource`; `null` or absent when no caller named one.
+   * `Command.callerSource`; `null` or absent when no caller named one. A writer
+   * that records directly is held to the same shape: `record` / `recordWithin`
+   * refuse a malformed code with `422 VALIDATION_FAILED`, as the bus does.
    */
   callerSource?: string | null;
   action: string;

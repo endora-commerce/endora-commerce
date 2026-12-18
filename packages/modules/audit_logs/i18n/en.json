@@ -23,5 +23,5 @@
   "module.name": "Audit logs",
   "module.description": "Append-only audit log for sensitive admin and customer actions (values of anonymised subjects are erased in place).",
   "module.nonDeactivatableReason": "Sight of the write trail. The writing is the platform's own, so this module owns the viewer, and hiding who did what is a governance regression.",
-  "auditLog.actor.integration": "Integration: {code}"
+  "auditLog.actor.source": "Source: {code}"
 }

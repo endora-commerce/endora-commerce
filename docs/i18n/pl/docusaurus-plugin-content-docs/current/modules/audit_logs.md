@@ -18,9 +18,11 @@ pokazywany jako *system*. Podczas logowania jako klient wpis wskazuje faktyczneg
 a klienta zapisuje w `impersonatedCustomerAccountId`; `actorCustomerAccountId` pozostaje wtedy puste.
 
 Integracja, która zapisała przez port modułu po stronie serwera, przedstawia się krótkim kodem,
-zapisywanym w `callerSource` i pokazywanym pod wykonawcą jako *Integracja: …* (zgłoszenie #2672).
-Mówi on, która integracja zapisała, a nie kto działał: wykonawca nadal jest jednym z trzech. Wpis
-zapisany przed 0.116.0 trzyma taki kod w `stateAfter.source`.
+zapisywanym w `callerSource` i pokazywanym pod wykonawcą jako *Źródło: …* (zgłoszenie #2672).
+Kod zapisują tam także inni: `self_service`, `import_export`, kod moderacji albo identyfikator
+modułu hooka, który przypisał zapytanie ofertowe podczas wysyłania go przez kupującego. Mówi on,
+co zapisało, a nie kto działał: wykonawca nadal jest jednym z trzech. Wpis zapisany przed 0.116.0
+trzyma taki kod w `stateAfter.source`.
 
 ## API publiczne
 

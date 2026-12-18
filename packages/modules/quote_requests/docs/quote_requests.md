@@ -2062,8 +2062,13 @@ ctx.commandHooks([
 - **It is audited in the same write.** `assign` runs this module's own
   `quote_request.assign` command as a child of the submission: its own audit
   entry, with the hook's module id as its `callerSource`, beside the unchanged
-  `quote_request.create` or `quote_request.resubmit` entry. Assigning the
-  current assignee again writes nothing.
+  `quote_request.create` or `quote_request.resubmit` entry. A module id that is
+  not a valid caller code (one that starts with `_`, say, or is longer than 64
+  characters) is recorded mapped to one: lower-cased, every character outside
+  `a-z`, `0-9`, `_`, `.` and `-` replaced with `_`, anything before the first
+  letter dropped (`module` when nothing is left), and cut to 64 characters, so
+  the submission is never refused for it. Assigning the current assignee again
+  writes nothing.
 - **The notifications go to the assignee.** The operators told about a new
   request are the assignee and the Organization's representatives (see
   *Notifications*). After `assign` they are recorded again, so the assignee is
