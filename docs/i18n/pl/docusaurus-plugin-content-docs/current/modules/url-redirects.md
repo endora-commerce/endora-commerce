@@ -253,23 +253,30 @@ oferuje *Przekierowania URL*, *Nowe przekierowanie URL*, *Nieznalezione adresy* 
 przekierowań*.
 
 - **Reguły** wyświetla przekierowania z filtrami kanału, pochodzenia, języka, typu dopasowania,
-  statusu, włączenia i stanu, z wyszukiwaniem w starych i nowych adresach oraz sortowaniem według
-  trafień lub ostatniego trafienia. Każdy wiersz pokazuje stan reguły i to, komu ostatnia
-  kompilacja ją podaje: wszystkim albo tylko zalogowanym kupującym, którzy widzą cel, tam gdzie
-  strony by nie znaleziono. Zaznaczone reguły można razem włączyć, wyłączyć lub usunąć. Pochodzenia
-  *Utrzymywane przez produkty i blog* są tylko do odczytu: te moduły same utrzymują swoje dawne
-  adresy.
-- **Formularz reguły** sprawdza regułę w trakcie wpisywania i pokazuje, co zapis by odrzucił lub
-  o czym by ostrzegł. Reguła, która zasłoniłaby działającą stronę albo utworzyłaby łańcuch z innym
-  przekierowaniem, prosi o potwierdzenie zasłonięcia lub o spłaszczenie łańcucha. Pętla jest
+  typu przekierowania, włączenia i stanu, z wyszukiwaniem w starych i nowych adresach oraz
+  sortowaniem według trafień lub ostatnich trafień. Filtry, wyszukiwanie i sortowanie zostają w
+  adresie strony, więc odnośnik lub powrót z reguły je zachowuje. Każdy wiersz pokazuje stan
+  reguły; reguła, którą ostatnia kompilacja podaje tylko zalogowanym kupującym, którzy widzą cel,
+  tam gdzie strony by nie znaleziono, jest oznaczona *Tylko zalogowani kupujący*. Zaznaczone
+  reguły można razem włączyć, wyłączyć lub usunąć. Pochodzenia *Utrzymywane przez produkty i blog*
+  są tylko do odczytu: te moduły same utrzymują swoje dawne adresy.
+- **Formularz reguły** sprawdza regułę w trakcie wpisywania i mówi, kiedy sprawdza, kiedy nie
+  znalazł problemów i kiedy sprawdzenie się nie udało. Odmowa dotycząca jednego pola, na przykład
+  starego adresu, który ma już inna reguła, pojawia się przy tym polu; pozostałe są wymienione pod
+  formularzem, każda oznaczona jako blokująca zapis lub jako ostrzeżenie. Reguła, która zasłoniłaby
+  działającą stronę albo utworzyłaby łańcuch z innym przekierowaniem, prosi o potwierdzenie
+  zasłonięcia lub o spłaszczenie łańcucha; zmiana reguły wycofuje potwierdzenie. Pętla jest
   nazwana starymi adresami jej reguł wraz z ich językami. Cel będący produktem, kategorią lub
   stroną CMS wybiera się z listy; każdy inny typ przez identyfikator, z adresem, do którego
-  prowadzi. Cel, którego użytkownik nie może widzieć, jest pokazany bez nazwy.
+  prowadzi. Cel, którego użytkownik nie może widzieć, jest pokazany bez nazwy. Parametry zapytania
+  i *Działa* są w sekcji *Zaawansowane dopasowanie*. Po zapisie lub usunięciu lista mówi, co
+  zrobiono.
 - **Stan w kanałach** pokazuje ostatnią kompilację każdego kanału: jej wersję i czas, liczbę reguł
-  względem limitów kanału oraz ostrzeżenia, każde z odnośnikiem do swojej reguły.
+  względem limitów kanału, oznaczoną *Blisko limitu* od 90 %, oraz ostrzeżenia, każde z
+  odnośnikiem do swojej reguły. Ostrzeżenia ponad wymienione prowadzą do listy reguł tego kanału.
 
 Użytkownik z samym `url_redirects:read` widzi każdy ekran; zapisana reguła otwiera się tylko do
-odczytu.
+odczytu, z informacją o tym.
 
 ## Ustawienia {#settings}
 

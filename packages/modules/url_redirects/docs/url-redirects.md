@@ -244,22 +244,29 @@ An entity target carries `targetLabel` only when the administrator may see that 
 The **URL redirects** entry sits in the sidebar beside SEO. The command palette (⌘K / CTRL+K)
 offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect tester*.
 
-- **Rules** lists the redirects with filters for channel, origin, language, match type, status,
-  on or off, and health, a search over old and new addresses, and a sort by hits or last hit.
-  Each row shows its health and who the last compile serves it to: everyone, or only signed-in
-  buyers who may see the target, where the page would be not found. Selected rules can be turned
-  on, turned off or deleted together. The *Kept by products and blog* origins are read-only: those
-  modules keep their former addresses themselves.
-- **The rule form** checks the rule as it is typed and lists what a save would refuse or warn
-  about. A rule that would hide a live page, or chain with another redirect, asks to confirm the
-  page or to flatten the chain. A loop is named by the old addresses of its rules, with their
-  languages. A product, category or CMS page target is picked from its list; any other type by its
-  id, with the address it resolves to. A target the operator may not see is shown without its
-  name.
+- **Rules** lists the redirects with filters for channel, origin, language, match type, redirect
+  type, on or off, and health, a search over old and new addresses, and a sort by hits or most
+  recently hit. The filters, search and sort stay in the page address, so a link or a return from
+  a rule keeps them. Each row shows its health; a rule the last compile serves only to signed-in
+  buyers who may see the target, where the page would be not found, is marked *Signed-in buyers
+  only*. Selected rules can be turned on, turned off or deleted together. The *Kept by products
+  and blog* origins are read-only: those modules keep their former addresses themselves.
+- **The rule form** checks the rule as it is typed and says while it checks, when it finds no
+  problem, and when the check could not run. A refusal about one field, such as an old address
+  another rule already has, shows at that field; the rest are listed under the form, each marked
+  as blocking the save or as a warning. A rule that would hide a live page, or chain with another
+  redirect, asks to confirm the page or to flatten the chain; changing the rule withdraws the
+  confirmation. A loop is named by the old addresses of its rules, with their languages. A
+  product, category or CMS page target is picked from its list; any other type by its id, with
+  the address it resolves to. A target the operator may not see is shown without its name. Query
+  string and *Applies* sit under *Advanced matching*. After a save or a delete the list says
+  what was done.
 - **Status per channel** shows each channel's last compile: its revision and time, its rules
-  against the per-channel limits, and its warnings, each linking to its rule.
+  against the per-channel limits, marked *Near the limit* from 90 %, and its warnings, each
+  linking to its rule. Warnings beyond those listed link to the rules list for that channel.
 
-A user with `url_redirects:read` alone sees every screen; a stored rule opens read-only.
+A user with `url_redirects:read` alone sees every screen; a stored rule opens read-only, with a
+notice saying so.
 
 ## Settings
 
