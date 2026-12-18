@@ -97,7 +97,8 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
 
   // Feature 214 — the category this key names at this channel and language (or its redirect),
   // then that category's node by id: the tree no longer decides which category a key shows.
-  const resolution = await categoryForKey(slug, ctx);
+  // A redirect keeps the request's filters, sort and cursor.
+  const resolution = await categoryForKey(slug, ctx, sp);
   const [tree, filters] = await Promise.all([getCategoryTree(ctx), getFilters(ctx)]);
   const node = categoryNodeById(tree, resolution.categoryId);
   if (!node) notFound();

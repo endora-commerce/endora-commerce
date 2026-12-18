@@ -17,16 +17,24 @@ import { StorefrontApiError, type RequestContext } from '../../../../lib/api/cli
 /** The page's answer: the category the key names here. */
 export type ResolvedCategory = Extract<CategoryKeyResolution, { kind: 'category' }>;
 
+/** The request's query, as the App Router hands it to a page. */
+export type CategorySearchParams = Record<string, string | string[] | undefined>;
+
 /**
  * The category `key` names here. A redirect answers the backend's path: permanently (308) for
  * another current key of the category at this channel language, a case variant or a spelling the
- * upgrade respelled; temporarily (307) for the key of another channel language. A key of no
+ * upgrade respelled; temporarily (307) for the key of another channel language. The request's
+ * query — filters, sort, cursor — is carried onto the redirect (storefront-api §4). A key of no
  * reachable category (404) answers the page's not-found; anything else is the error page.
  *
  * `permanentRedirect`, `redirect` and `notFound` throw: none may be called inside a `try` that
  * would catch it.
  */
-export async function categoryForKey(key: string, ctx: RequestContext): Promise<ResolvedCategory> {
+export async function categoryForKey(
+  key: string,
+  ctx: RequestContext,
+  search: CategorySearchParams = {},
+): Promise<ResolvedCategory> {
   let resolution: CategoryKeyResolution;
   try {
     resolution = await resolveCategoryKey(key, ctx);
@@ -35,14 +43,28 @@ export async function categoryForKey(key: string, ctx: RequestContext): Promise<
     throw err;
   }
   if (resolution.kind === 'redirect') {
+    const target = withQuery(resolution.path, search);
     // A redirect never leaves the category pages: a path the backend did not build as
     // `/c/<key>` (protocol-relative, absolute, a backslash or another route) is a key of no category.
-    if (!isCategoryPagePath(resolution.path)) notFound();
-    if (resolution.permanent) permanentRedirect(resolution.path);
+    // Checked on the combined path, query included.
+    if (!isCategoryPagePath(target)) notFound();
+    if (resolution.permanent) permanentRedirect(target);
     // Built for this request's language: it already carries the prefix, so it is not localized again.
-    redirect(resolution.path);
+    redirect(target);
   }
   return resolution;
+}
+
+/** `path` with the request's query appended — after any query `path` already carries. */
+function withQuery(path: string, search: CategorySearchParams): string {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(search)) {
+    if (value === undefined) continue;
+    for (const one of Array.isArray(value) ? value : [value]) query.append(name, one);
+  }
+  const extra = query.toString();
+  if (!extra) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}${extra}`;
 }
 
 /**
