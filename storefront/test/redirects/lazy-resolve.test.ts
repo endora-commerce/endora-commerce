@@ -252,9 +252,16 @@ const { requestHeaders, requestCookies, navigation } = vi.hoisted(() => ({
     }),
   },
 }));
+const dynamicReads = vi.hoisted(() => [] as string[]);
 vi.mock('next/headers', () => ({
-  headers: async () => ({ get: (name: string) => requestHeaders.get(name.toLowerCase()) ?? null }),
-  cookies: async () => ({ get: (name: string) => (requestCookies.has(name) ? { name, value: requestCookies.get(name) } : undefined) }),
+  headers: async () => {
+    dynamicReads.push('headers');
+    return { get: (name: string) => requestHeaders.get(name.toLowerCase()) ?? null };
+  },
+  cookies: async () => {
+    dynamicReads.push('cookies');
+    return { get: (name: string) => (requestCookies.has(name) ? { name, value: requestCookies.get(name) } : undefined) };
+  },
 }));
 vi.mock('next/navigation', () => navigation);
 
@@ -297,6 +304,25 @@ describe('notFoundOrRedirect, from a route', () => {
     expect(headers.get('cookie')).toBe('b2b_session=session-route');
     expect(headers.get('x-forwarded-for')).toBe('203.0.113.9');
     expect(headers.get('x-sales-channel')).toBe('b2b');
+  });
+
+  it('sends the lazy 308 with no-store: it reads the request headers and cookies before redirecting', async () => {
+    // Next sends a render that read `headers()` or `cookies()` with `Cache-Control: private,
+    // no-cache, no-store, max-age=0, must-revalidate`, a redirect thrown from it included. So the
+    // lazy 308 — an answer for one signed-in visitor — is never stored by a shared cache as long
+    // as both are read before the redirect is thrown, and no route that calls the helper opts
+    // into a static or cached render (held in 'the routes that call it' below).
+    const { notFoundOrRedirect } = await import('../../lib/redirects/lazy-resolve');
+    requestHeaders.set('x-pathname', '/p/old-drill');
+    requestCookies.set('b2b_session', 'session-no-store');
+    dynamicReads.length = 0;
+    navigation.permanentRedirect.mockImplementationOnce((location: string) => {
+      dynamicReads.push(`308 ${location}`);
+      throw new Error(`NEXT_REDIRECT 308 ${location}`);
+    });
+    fetch.mockResolvedValue(Response.json({ kind: 'redirect', status: 308, location: '/p/drill' }));
+    await expect(notFoundOrRedirect()).rejects.toThrow('NEXT_REDIRECT 308 /p/drill');
+    expect(dynamicReads).toEqual(['headers', 'cookies', '308 /p/drill']);
   });
 
   it('answers a real 307 for a temporary rule, on an unprefixed default language', async () => {
@@ -374,6 +400,14 @@ describe('the routes that call it', () => {
       .map((path) => relative(APP, path).split('\\').join('/'))
       .sort();
     expect(plain).toEqual(Object.keys(PLAIN_NOT_FOUND).sort());
+  });
+
+  it('render on each request: none opts into a static or cached render, so the lazy 308 is sent with no-store', () => {
+    for (const route of LAZY_ROUTES) {
+      const text = code(join(APP, route));
+      expect(text, route).not.toMatch(/export\s+const\s+(dynamic|revalidate|fetchCache)\b/);
+      expect(text, route).not.toMatch(/['"]use cache['"]/);
+    }
   });
 
   it('answer a real HTTP status: no loading.tsx boundary above any of them', () => {
