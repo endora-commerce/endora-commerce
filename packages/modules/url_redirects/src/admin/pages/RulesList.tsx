@@ -1,0 +1,502 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Ban, CheckCircle2, Plus, Signpost, Trash2, X } from 'lucide-react';
+import type { UrlRedirectIssue, UrlRedirectRule } from '@endora-commerce/contracts';
+import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, InlineStatus, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import {
+  ListPage,
+  ListToolbar,
+  ListToolbarSearch,
+  ResponsiveTable,
+  contentLanguageName,
+  useChannelLanguages,
+  useConfirmDialog,
+  useCursorPagination,
+  type ListPageLoad,
+  type ResponsiveColumn,
+} from '@endora-commerce/admin-kit/components';
+import { RefusalItem, issueOfError } from '../components/IssueList.js';
+import { SectionTabs } from '../components/SectionTabs.js';
+import { bulkRules, listChannelStatus, listRules, type RuleListParams } from '../lib/api.js';
+import {
+  OWNER_ORIGINS,
+  RULE_ORIGINS,
+  entityTypeLabels,
+  healthLabels,
+  healthTone,
+  matchTypeLabels,
+  originLabels,
+  statusCodeLabels,
+  tierLabels,
+  type StatusCodeValue,
+} from '../lib/labels.js';
+
+/** `GET /rules` serves at most 200 rows a page (`contracts/admin-api.md` §1). */
+const MAX_PAGE_SIZE = 200;
+const SEARCH_DEBOUNCE_MS = 300;
+
+type SortChoice = RuleListParams['sort'];
+
+/** The order each sort reads best in: a source A–Z, the busiest and the newest first. */
+const SORT_ORDER: Record<SortChoice, 'asc' | 'desc'> = { createdAt: 'desc', hits: 'desc', lastHitAt: 'desc', source: 'asc' };
+
+interface Filters {
+  readonly channelId: string;
+  readonly origin: string;
+  readonly matchType: string;
+  readonly statusCode: string;
+  readonly enabled: string;
+  readonly health: string;
+  readonly languageCode: string;
+}
+
+const NO_FILTERS: Filters = { channelId: '', origin: '', matchType: '', statusCode: '', enabled: '', health: '', languageCode: '' };
+const STATUS_CODES: readonly StatusCodeValue[] = ['301', '302', '307', '308', '410'];
+const BULK_DONE: Record<'enable' | 'disable' | 'delete', string> = {
+  enable: 'bulk.done.enable',
+  disable: 'bulk.done.disable',
+  delete: 'bulk.done.delete',
+};
+
+/**
+ * The URL redirect rules (`specs/213-url-redirects/` T068, US1): the kit's list page over
+ * `GET /rules` with every filter the route takes, a sort by source, hits, last hit or creation,
+ * and bulk enable, disable and delete through `POST /rules/bulk`.
+ *
+ * The *Kept by products and blog* origins list the former keys those modules keep themselves.
+ * They are read-only here: their rows can be neither selected nor opened.
+ */
+export function RulesList(): ReactNode {
+  const t = useTranslation('url_redirects');
+  const { language } = useTranslationContext();
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission('url_redirects:write');
+  const pager = useCursorPagination({ scope: 'url_redirects.rules', maxPageSize: MAX_PAGE_SIZE });
+  const { resetPage, syncPage } = pager;
+  const { cursor, limit } = pager.query;
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const status = useInlineStatus();
+
+  const [rows, setRows] = useState<UrlRedirectRule[]>([]);
+  const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
+  const [busy, setBusy] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<SortChoice>('createdAt');
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [acting, setActing] = useState(false);
+  const [refusal, setRefusal] = useState<UrlRedirectIssue | null>(null);
+  const [channels, setChannels] = useState<Array<{ id: string; code: string }>>([]);
+  const channelLanguages = useChannelLanguages(filters.languageCode === '' ? undefined : filters.languageCode);
+  const firstFilterRef = useRef<HTMLInputElement>(null);
+
+  const readOnlyOrigin = (OWNER_ORIGINS as readonly string[]).includes(filters.origin);
+  const selectable = canWrite && !readOnlyOrigin;
+  const filtered = q !== '' || Object.values(filters).some((value) => value !== '');
+
+  useEffect(() => {
+    let live = true;
+    listChannelStatus()
+      .then((list) => {
+        if (live) setChannels(list.map((row) => ({ id: row.salesChannelId, code: row.code })));
+      })
+      .catch(() => {
+        if (live) setChannels([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // The search is sent once typing pauses.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQ(search.trim());
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    resetPage();
+    setSelected(new Set());
+  }, [filters, q, sort, resetPage]);
+
+  useEffect(() => {
+    let live = true;
+    setBusy(true);
+    listRules({ ...filters, q, sort, order: SORT_ORDER[sort], limit, cursor })
+      .then((page) => {
+        if (!live) return;
+        setRows(page.data);
+        syncPage({ cursor: page.nextCursor, hasMore: page.nextCursor !== null }, page.data.length);
+        setLoad({ kind: 'ready' });
+      })
+      .catch((error: unknown) => {
+        if (!live) return;
+        setLoad({ kind: 'error', ...(error instanceof ApiError ? { message: error.envelope.error.message } : {}) });
+      })
+      .finally(() => {
+        if (live) setBusy(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [filters, q, sort, limit, cursor, reloadKey, syncPage]);
+
+  const setFilter = useCallback(<K extends keyof Filters>(key: K, value: string): void => {
+    setFilters((current) => ({ ...current, [key]: value }));
+  }, []);
+
+  const clearFilters = useCallback((): void => {
+    setFilters(NO_FILTERS);
+    setSearch('');
+    setQ('');
+  }, []);
+
+  const toggleOne = (id: string): void => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
+  const someSelected = rows.some((row) => selected.has(row.id)) && !allSelected;
+  const toggleAll = (): void => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
+
+  const runBulk = async (action: 'enable' | 'disable' | 'delete'): Promise<void> => {
+    const ids = rows.filter((row) => selected.has(row.id)).map((row) => row.id);
+    if (ids.length === 0 || acting) return;
+    if (action === 'delete') {
+      const ok = await confirm({
+        title: t('bulk.deleteTitle'),
+        message: t('bulk.deleteConfirm', { count: ids.length }),
+        confirmLabel: t('bulk.delete'),
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    setActing(true);
+    setRefusal(null);
+    status.clear();
+    try {
+      const { affected } = await bulkRules({ ids, action });
+      setSelected(new Set());
+      status.show(t(BULK_DONE[action], { count: affected }), 'success');
+      setReloadKey((key) => key + 1);
+    } catch (error: unknown) {
+      const issue = issueOfError(error);
+      if (issue === null) status.show(t('bulk.failed'), 'error');
+      else setRefusal(issue);
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const columns = ((): ResponsiveColumn<UrlRedirectRule>[] => {
+    const list: ResponsiveColumn<UrlRedirectRule>[] = [];
+    if (selectable) {
+      list.push({
+        id: 'select',
+        header: (
+          <Checkbox
+            aria-label={t('bulk.selectPage')}
+            checked={allSelected}
+            ref={(element): void => {
+              if (element) element.indeterminate = someSelected;
+            }}
+            onChange={toggleAll}
+          />
+        ),
+        primary: true,
+        className: 'w-8 pl-3.5',
+        render: (row) => (
+          <Checkbox
+            aria-label={t('bulk.selectRow', { source: row.sourceDisplay })}
+            checked={selected.has(row.id)}
+            onChange={(): void => toggleOne(row.id)}
+          />
+        ),
+      });
+    }
+    list.push(
+      {
+        id: 'source',
+        header: t('list.column.source'),
+        primary: true,
+        render: (row) => (
+          <div className="min-w-0">
+            {readOnlyOrigin ? (
+              <code className="font-mono text-xs">{row.sourceDisplay}</code>
+            ) : (
+              <Link to={`/url-redirects/${row.id}`} className="font-mono text-xs font-medium text-primary hover:underline">
+                {row.sourceDisplay}
+              </Link>
+            )}
+            <div className="mt-0.5 flex flex-wrap gap-1 text-xs text-muted-foreground">
+              <span>{matchTypeLabels.label(t, row.matchType)}</span>
+              {row.languageCode === null ? null : <span>· {contentLanguageName(row.languageCode, language)}</span>}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'channel',
+        header: t('list.column.channel'),
+        hideOnMobile: true,
+        render: (row) =>
+          row.salesChannelId === null ? (
+            <span className="text-muted-foreground">{t('form.channel.all')}</span>
+          ) : (
+            <code className="font-mono text-xs">{channels.find((c) => c.id === row.salesChannelId)?.code ?? row.salesChannelId}</code>
+          ),
+      },
+      { id: 'target', header: t('list.column.target'), render: (row) => <TargetCell rule={row} /> },
+      { id: 'status', header: t('list.column.status'), render: (row) => statusCodeLabels.label(t, String(row.statusCode)) },
+      {
+        id: 'state',
+        header: t('list.column.state'),
+        render: (row) => (
+          <div className="flex flex-col items-start gap-1">
+            <Badge variant={healthTone(row.health)}>{healthLabels.label(t, row.health)}</Badge>
+            {row.tier === 'none' ? null : <span className="text-xs text-muted-foreground">{tierLabels.label(t, row.tier)}</span>}
+          </div>
+        ),
+      },
+      { id: 'hits', header: t('list.column.hits'), className: 'text-right tabular-nums', render: (row) => row.hitCount },
+      {
+        id: 'lastHit',
+        header: t('list.column.lastHit'),
+        hideOnMobile: true,
+        render: (row) => <span className="text-muted-foreground">{formatDateTime(row.lastHitAt, language)}</span>,
+      },
+    );
+    return list;
+  })();
+
+  const selectedCount = rows.filter((row) => selected.has(row.id)).length;
+
+  const toolbar = (
+    <ListToolbar
+      className="min-w-0 flex-1"
+      label={t('list.toolbar')}
+      search={<ListToolbarSearch ref={firstFilterRef} label={t('list.search')} value={search} onValueChange={setSearch} />}
+      filters={
+        <>
+          <Select aria-label={t('list.filter.channel')} className="w-auto" value={filters.channelId} onChange={(e) => setFilter('channelId', e.target.value)}>
+            <option value="">{t('list.filter.channel.any')}</option>
+            <option value="all">{t('list.filter.channel.allOnly')}</option>
+            {channels.map((channel) => (
+              <option key={channel.id} value={channel.id}>
+                {channel.code}
+              </option>
+            ))}
+          </Select>
+          <Select aria-label={t('list.filter.origin')} className="w-auto" value={filters.origin} onChange={(e) => setFilter('origin', e.target.value)}>
+            <option value="">{t('list.filter.origin.any')}</option>
+            {RULE_ORIGINS.map((origin) => (
+              <option key={origin} value={origin}>
+                {originLabels.label(t, origin)}
+              </option>
+            ))}
+            <optgroup label={t('origin.group.keptByOwners')}>
+              {OWNER_ORIGINS.map((origin) => (
+                <option key={origin} value={origin}>
+                  {originLabels.label(t, origin)}
+                </option>
+              ))}
+            </optgroup>
+          </Select>
+          <Select aria-label={t('list.sort.label')} className="w-auto" value={sort} onChange={(e) => setSort(e.target.value as SortChoice)}>
+            <option value="createdAt">{t('list.sort.createdAt')}</option>
+            <option value="hits">{t('list.sort.hits')}</option>
+            <option value="lastHitAt">{t('list.sort.lastHitAt')}</option>
+            <option value="source">{t('list.sort.source')}</option>
+          </Select>
+        </>
+      }
+      moreFilters={
+        <>
+          <Select aria-label={t('list.filter.matchType')} value={filters.matchType} onChange={(e) => setFilter('matchType', e.target.value)}>
+            <option value="">{t('list.filter.matchType.any')}</option>
+            {matchTypeLabels.options(t).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+          <Select aria-label={t('list.filter.statusCode')} value={filters.statusCode} onChange={(e) => setFilter('statusCode', e.target.value)}>
+            <option value="">{t('list.filter.statusCode.any')}</option>
+            {STATUS_CODES.map((code) => (
+              <option key={code} value={code}>
+                {statusCodeLabels.label(t, code)}
+              </option>
+            ))}
+          </Select>
+          <Select aria-label={t('list.filter.enabled')} value={filters.enabled} onChange={(e) => setFilter('enabled', e.target.value)}>
+            <option value="">{t('list.filter.enabled.any')}</option>
+            <option value="true">{t('list.filter.enabled.true')}</option>
+            <option value="false">{t('list.filter.enabled.false')}</option>
+          </Select>
+          <Select aria-label={t('list.filter.health')} value={filters.health} onChange={(e) => setFilter('health', e.target.value)}>
+            <option value="">{t('list.filter.health.any')}</option>
+            {healthLabels.options(t).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+          <Select aria-label={t('list.filter.language')} value={filters.languageCode} onChange={(e) => setFilter('languageCode', e.target.value)}>
+            <option value="">{t('list.filter.language.any')}</option>
+            {channelLanguages.languages.map((code) => (
+              <option key={code} value={code}>
+                {contentLanguageName(code, language)}
+              </option>
+            ))}
+          </Select>
+        </>
+      }
+      moreFiltersActiveCount={[filters.matchType, filters.statusCode, filters.enabled, filters.health, filters.languageCode].filter(Boolean).length}
+      filtersActive={filtered}
+      onClearFilters={clearFilters}
+    />
+  );
+
+  return (
+    <>
+      <ListPage
+        title={t('pages.rules.title')}
+        actions={
+          canWrite ? (
+            <Button asChild size="sm">
+              <Link to="/url-redirects/new">
+                <Plus aria-hidden="true" /> {t('list.new')}
+              </Link>
+            </Button>
+          ) : null
+        }
+        tabs={<SectionTabs />}
+        toolbar={toolbar}
+        load={load}
+        busy={busy && load.kind === 'ready'}
+        onRetry={() => setReloadKey((key) => key + 1)}
+        pagination={pager.footer(rows.length)}
+        notice={
+          <>
+            <InlineStatus {...status.props} />
+            {readOnlyOrigin ? <p className="text-sm text-muted-foreground">{t('list.readOnlyOrigin')}</p> : null}
+            {refusal === null ? null : (
+              <Alert variant="destructive">
+                <AlertDescription>
+                  <RefusalItem issue={refusal} />
+                </AlertDescription>
+              </Alert>
+            )}
+            {selectable && selectedCount > 0 ? (
+              <div
+                data-testid="url-redirects-bulk-bar"
+                className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm"
+              >
+                <span className="font-medium">{t('bulk.selected', { count: selectedCount })}</span>
+                <div className="ml-auto flex flex-wrap gap-1.5">
+                  <Button type="button" size="sm" variant="outline" disabled={acting} onClick={() => void runBulk('enable')}>
+                    <CheckCircle2 aria-hidden="true" /> {t('bulk.enable')}
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" disabled={acting} onClick={() => void runBulk('disable')}>
+                    <Ban aria-hidden="true" /> {t('bulk.disable')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="text-destructive hover:text-destructive"
+                    disabled={acting}
+                    onClick={() => void runBulk('delete')}
+                  >
+                    <Trash2 aria-hidden="true" /> {t('bulk.delete')}
+                  </Button>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 max-lg:size-11"
+                  aria-label={t('bulk.clear')}
+                  onClick={() => setSelected(new Set())}
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </div>
+            ) : null}
+          </>
+        }
+      >
+        <ResponsiveTable
+          columns={columns}
+          data={rows}
+          keyExtractor={(row) => row.id}
+          isRowSelected={(row) => selected.has(row.id)}
+          label={t('list.table')}
+          emptyState={
+            filtered ? (
+              <EmptyState variant="no-results" title={t('list.empty.filtered')} onClearFilters={clearFilters} focusAfterClear={firstFilterRef} />
+            ) : (
+              <EmptyState
+                icon={<Signpost size={20} />}
+                title={t('list.empty.title')}
+                description={t('list.empty.body')}
+                action={
+                  canWrite ? (
+                    <Button asChild size="sm">
+                      <Link to="/url-redirects/new">{t('list.new')}</Link>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            )
+          }
+        />
+      </ListPage>
+      {confirmDialog}
+    </>
+  );
+}
+
+/**
+ * Where the rule sends the visitor. An entity target is named by the label the API answers only
+ * when the operator may see the entity; otherwise it shows its type and says the operator may not
+ * see it — never its name or id (`contracts/admin-api.md` §5, restricted administrators).
+ */
+function TargetCell({ rule }: { readonly rule: UrlRedirectRule }): ReactNode {
+  const t = useTranslation('url_redirects');
+  const target = rule.target;
+  switch (target.kind) {
+    case 'path':
+      return (
+        <span className="flex flex-wrap items-center gap-1">
+          <code className="font-mono text-xs">{target.path}</code>
+          {target.keepRemainder === true ? <span className="text-xs text-muted-foreground">{t('target.keepRemainder')}</span> : null}
+        </span>
+      );
+    case 'url':
+      return <code className="break-all font-mono text-xs">{target.url}</code>;
+    case 'entity':
+      return (
+        <span className="flex flex-col">
+          <span className="text-xs text-muted-foreground">{entityTypeLabels.label(t, target.entityType)}</span>
+          {rule.targetLabel === undefined ? (
+            <span className="text-muted-foreground">{t('target.hidden')}</span>
+          ) : (
+            <span>{rule.targetLabel}</span>
+          )}
+        </span>
+      );
+    default:
+      return <span className="text-muted-foreground">{t('target.gone')}</span>;
+  }
+}
