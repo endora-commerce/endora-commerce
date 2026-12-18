@@ -60,7 +60,7 @@ vi.mock('next/navigation', () => ({
 
 function node(language: string): CategoryNode {
   const urlKey = language === 'en-US' ? 'garden-accessories' : 'akcesoria-ogrodowe';
-  return { id: ID, slug: 'akcesoria-ogrod', urlKey, path: `/c/${urlKey}`, name: 'Akcesoria ogrodowe', productCount: 2, sortOrder: 0, children: [] };
+  return { id: ID, slug: 'akcesoria-ogrod', urlKey, name: 'Akcesoria ogrodowe', productCount: 2, sortOrder: 0, children: [] };
 }
 
 function answer(key: string, language: string): CategoryKeyResolution {

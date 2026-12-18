@@ -43,8 +43,8 @@ vi.mock('next/navigation', () => ({
 const DRILLS_ID = '11111111-1111-4111-8111-111111111111';
 const TREE: CategoryNode[] = [
   // A node of another category holding the opened key as its Global key: the tree no longer decides.
-  { id: '22222222-2222-4222-8222-222222222222', slug: 'wiertarki', urlKey: 'wiertarki-x', path: '/c/wiertarki-x', name: 'Other', productCount: 9, sortOrder: 0, children: [] },
-  { id: DRILLS_ID, slug: 'drills', urlKey: 'wiertarki', path: '/c/wiertarki', name: 'Wiertarki', productCount: 3, sortOrder: 0, children: [] },
+  { id: '22222222-2222-4222-8222-222222222222', slug: 'wiertarki', urlKey: 'wiertarki-x', name: 'Other', productCount: 9, sortOrder: 0, children: [] },
+  { id: DRILLS_ID, slug: 'drills', urlKey: 'wiertarki', name: 'Wiertarki', productCount: 3, sortOrder: 0, children: [] },
 ];
 
 const catalog = vi.hoisted(() => ({

@@ -20,10 +20,11 @@ vi.hoisted(() => {
 });
 
 /**
- * Feature 214 (T032; FR-011) — the category blocks link each category on the `path` the catalogue
- * tree answers (its effective key at the page's channel and language), not on its Global key; a
- * tree from a backend that predates `path` still links on the Global key. Selection by stored
- * Global keys (`categorySlugs`, `parentSlug`) is unchanged.
+ * Feature 214 (T032; FR-011) — the category blocks link each category on the `urlKey` the
+ * catalogue tree answers (its effective key at the page's channel and language), built with
+ * `categoryLogicalPath`, not on its Global key; a tree from a backend that predates `urlKey` still
+ * links on the Global key. Selection by stored Global keys (`categorySlugs`, `parentSlug`) is
+ * unchanged.
  */
 
 const config = defaultPageBuilderConfig as Config;
@@ -34,12 +35,12 @@ const TREE: CmsCategoryNode[] = [
     id: 'c-1',
     name: 'Wiertarki',
     slug: 'drills',
-    path: '/c/wiertarki',
+    urlKey: 'wiertarki',
     sortOrder: 0,
     productCount: 3,
-    children: [{ id: 'c-2', name: 'Udarowe', slug: 'impact', path: '/c/udarowe%20wiertarki', sortOrder: 0, productCount: 1, children: [] }],
+    children: [{ id: 'c-2', name: 'Udarowe', slug: 'impact', urlKey: 'udarowe wiertarki', sortOrder: 0, productCount: 1, children: [] }],
   },
-  // An older backend: no `path`.
+  // An older backend: no `urlKey`.
   { id: 'c-3', name: 'Piły', slug: 'saws', sortOrder: 1, productCount: 2, children: [] },
 ];
 
@@ -58,18 +59,18 @@ function render(type: string): string {
   return wrap(<Render config={config} data={{ root: { props: {} }, content }} />);
 }
 
-describe('category blocks link on the tree\'s path (feature 214)', () => {
-  it('filterCategories carries each node\'s path', () => {
+describe('category blocks link on the tree\'s urlKey (feature 214)', () => {
+  it('filterCategories carries each node\'s urlKey', () => {
     expect(filterCategories(TREE, { selectionMode: 'all' })).toEqual([
-      { slug: 'drills', path: '/c/wiertarki', name: 'Wiertarki', productCount: 3, depth: 0 },
-      { slug: 'impact', path: '/c/udarowe%20wiertarki', name: 'Udarowe', productCount: 1, depth: 1 },
+      { slug: 'drills', urlKey: 'wiertarki', name: 'Wiertarki', productCount: 3, depth: 0 },
+      { slug: 'impact', urlKey: 'udarowe wiertarki', name: 'Udarowe', productCount: 1, depth: 1 },
       { slug: 'saws', name: 'Piły', productCount: 2, depth: 0 },
     ]);
     // Manual selection still matches the stored Global keys.
-    expect(filterCategories(TREE, { selectionMode: 'manual', categorySlugs: ['impact'] }).map((c) => c.path)).toEqual(['/c/udarowe%20wiertarki']);
+    expect(filterCategories(TREE, { selectionMode: 'manual', categorySlugs: ['impact'] }).map((c) => c.urlKey)).toEqual(['udarowe wiertarki']);
   });
 
-  it.each(['catalog.CategoryList', 'catalog.CategoryGrid'])('%s links on path, falling back to the Global key', (type) => {
+  it.each(['catalog.CategoryList', 'catalog.CategoryGrid'])('%s links on categoryLogicalPath(urlKey), falling back to the Global key', (type) => {
     const html = render(type);
     expect(html).toContain('href="/c/wiertarki"');
     expect(html).toContain('href="/c/udarowe%20wiertarki"');

@@ -7,7 +7,7 @@ import { CategoryEmitterFixture, type EmitterChannel } from '../../helpers/categ
  * Feature 214 (T070; ruling OQ-5 condition 4; research R-21 point 4) — a spelling the upgrade
  * recorded answers a 308 and is **never emitted**: not in the backend sitemap of any channel, not in
  * a category page's canonical, hreflang alternates or `x-default` (the resolve's `paths`, also when
- * the page was reached through the legacy 308), not in the megamenu, not in the tree's `path` or
+ * the page was reached through the legacy 308), not in the megamenu, not in the tree's
  * `urlKey`. Every emitter builds from effective keys; the record row is read by the resolve only.
  */
 describe('214 T070 — recorded legacy spellings are never emitted', () => {
@@ -85,14 +85,14 @@ describe('214 T070 — recorded legacy spellings are never emitted', () => {
     }
   });
 
-  it('no megamenu link and no tree path or urlKey names one', async () => {
+  it('no megamenu link and no tree urlKey names one', async () => {
     for (const [channel, language] of [[web, 'pl-PL'], [web, 'en-US'], [b2b, 'en-US']] as const) {
       const urls = await f.menuUrls(channel, language);
       expect(urls.length).toBeGreaterThan(0);
       expectNoLegacy(urls.join('\n'), `the ${channel.code}/${language} menu`);
       const nodes = await f.ourNodes(channel, language);
       expect(nodes.map((node) => node.id).sort()).toEqual([...f.categories].sort());
-      expectNoLegacy(JSON.stringify(nodes.map((node) => [node.path, node.urlKey])), `the ${channel.code}/${language} tree`);
+      expectNoLegacy(JSON.stringify(nodes.map((node) => node.urlKey)), `the ${channel.code}/${language} tree`);
     }
   });
 });

@@ -20,7 +20,7 @@ vi.mock('../../lib/api/catalog', () => ({
   listProducts: async () => ({ data: products, pagination: { cursor: null, hasMore: false } }),
   getFilters: async () => [],
   getCategoryTree: async () => [
-    { id: 'c1', slug: 'bolts', urlKey: 'bolts', path: '/c/bolts', name: 'Bolts', productCount: 3, children: [] },
+    { id: 'c1', slug: 'bolts', urlKey: 'bolts', name: 'Bolts', productCount: 3, children: [] },
   ],
   // Feature 214 — the category page resolves its key first.
   resolveCategoryKey: async (key: string) => {

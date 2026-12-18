@@ -5,9 +5,9 @@ import { renderToString } from 'react-dom/server';
 import type { CategoryNode, ChannelUrlLanguage } from '@endora-commerce/contracts';
 
 /**
- * Feature 214 (T032; FR-011) — every storefront page that links a category links it on the tree
- * node's `path` (its effective key at the request's channel and language), never on its Global key
- * (`slug`): the home page's department tiles, the 404 page's popular categories, the storefront
+ * Feature 214 (T032; FR-011) — every storefront page that links a category links it on
+ * `categoryLogicalPath(urlKey)` — the tree node's effective key at the request's channel and
+ * language — never on its Global key (`slug`); no path travels on the wire: the home page's department tiles, the 404 page's popular categories, the storefront
  * sitemap (asked in each channel language, as product keys are) and the product page's breadcrumb.
  */
 
@@ -24,7 +24,6 @@ function tree(language: string | undefined): CategoryNode[] {
       id: '11111111-1111-4111-8111-111111111111',
       slug: 'fasteners',
       urlKey,
-      path: `/c/${urlKey}`,
       name: 'Łączniki',
       productCount: 4,
       sortOrder: 0,
@@ -33,7 +32,6 @@ function tree(language: string | undefined): CategoryNode[] {
           id: '22222222-2222-4222-8222-222222222222',
           slug: 'bolts',
           urlKey: `${urlKey}-sruby`,
-          path: `/c/${urlKey}-sruby`,
           name: 'Śruby',
           productCount: 2,
           sortOrder: 0,
@@ -70,7 +68,7 @@ vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 
 const html = async (node: Promise<unknown>): Promise<string> => renderToString(<>{(await node) as never}</>);
 
-describe('storefront category links on the tree\'s path (feature 214)', () => {
+describe('storefront category links on the tree\'s urlKey (feature 214)', () => {
   it('the home page\'s department tiles', async () => {
     const { default: HomePage } = await import('../../app/page');
     const out = await html(HomePage({}));
@@ -94,8 +92,8 @@ describe('storefront category links on the tree\'s path (feature 214)', () => {
     expect(urls.filter((url) => /\/c\/(fasteners|bolts)$/.test(url))).toEqual([]);
   });
 
-  it('the product page\'s breadcrumb links its primary category on path', () => {
+  it('the product page\'s breadcrumb links its primary category on categoryLogicalPath(urlKey)', () => {
     const source = readFileSync(resolve(import.meta.dirname, '../../app/(catalog)/p/[slug]/page.tsx'), 'utf8');
-    expect(source).toMatch(/href: primaryCategory\.path/);
+    expect(source).toMatch(/href: categoryLogicalPath\(primaryCategory\.urlKey\)/);
   });
 });

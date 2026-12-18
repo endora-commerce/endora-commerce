@@ -6,12 +6,13 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 /**
  * Feature 214 (T027; `contracts/storefront-api.md` §3; FR-011 – FR-014) — the storefront reads keep
  * `slug` as the Global key and add `urlKey` (the effective key at the request's channel and
- * language) and `path` (`/c/<urlKey>`, unprefixed): the category tree's nodes and a product
- * detail's `categories[]`. `filter[category]` still narrows by the Global key only.
+ * language): the category tree's nodes and a product detail's `categories[]`. No path travels on the
+ * wire — a consumer builds the link with `categoryLogicalPath(urlKey)`. `filter[category]` still
+ * narrows by the Global key only.
  */
 const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
 
-describe('214 T027 — urlKey and path on the storefront category reads', () => {
+describe('214 T027 — urlKey on the storefront category reads', () => {
   let h: BackendServerHandle;
   const stamp = randomUUID().replace(/-/g, '').slice(0, 8);
   const k = (base: string): string => `t214t-${stamp}-${base}`;
@@ -59,6 +60,8 @@ describe('214 T027 — urlKey and path on the storefront category reads', () => 
       headers: { 'x-sales-channel': web.code, 'accept-language': language },
     });
     expect(res.statusCode, res.body).toBe(200);
+    // The wire shape itself, before the schema strips anything it does not know.
+    expect(res.body).not.toContain('"path"');
     return (res.json() as { data: unknown[] }).data.map((node) => categoryNodeSchema.parse(node));
   };
 
@@ -113,28 +116,28 @@ describe('214 T027 — urlKey and path on the storefront category reads', () => 
     await teardownBackendServer(h);
   });
 
-  it('a tree node carries slug = Global key, urlKey = the effective key at (C, L), path = /c/<urlKey>', async () => {
+  it('a tree node carries slug = Global key and urlKey = the effective key at (C, L), and no path', async () => {
     const en = await tree('en-US');
-    expect(find(en, parentId)).toMatchObject({ slug: k('tools'), urlKey: k('tools-web'), path: `/c/${k('tools-web')}` });
-    expect(find(en, childId)).toMatchObject({ slug: k('drills'), urlKey: k('drills-en'), path: `/c/${k('drills-en')}` });
+    expect(find(en, parentId)).toMatchObject({ slug: k('tools'), urlKey: k('tools-web') });
+    expect(find(en, childId)).toMatchObject({ slug: k('drills'), urlKey: k('drills-en') });
 
     const pl = await tree('pl-PL');
     expect(find(pl, parentId)).toMatchObject({ slug: k('tools'), urlKey: k('tools-web') });
     // No key at pl-PL and no Channel key: the Global key.
-    expect(find(pl, childId)).toMatchObject({ slug: k('drills'), urlKey: k('drills'), path: `/c/${k('drills')}` });
+    expect(find(pl, childId)).toMatchObject({ slug: k('drills'), urlKey: k('drills') });
   });
 
-  it('a product detail\'s categories[] carry the same slug, urlKey and path', async () => {
+  it('a product detail\'s categories[] carry the same slug and urlKey, and no path', async () => {
     const res = await h.app.inject({
       method: 'GET',
       url: `/api/v1/catalog/products/${productSlug}`,
       headers: { 'x-sales-channel': web.code, 'accept-language': 'en-US' },
     });
     expect(res.statusCode, res.body).toBe(200);
-    const detail = productDetailSchema.parse((res.json() as { data: unknown }).data);
-    expect(detail.categories).toEqual([
-      { id: childId, name: k('drills'), slug: k('drills'), urlKey: k('drills-en'), path: `/c/${k('drills-en')}` },
-    ]);
+    const raw = (res.json() as { data: { categories: unknown[] } }).data;
+    expect(raw.categories).toEqual([{ id: childId, name: k('drills'), slug: k('drills'), urlKey: k('drills-en') }]);
+    const detail = productDetailSchema.parse(raw);
+    expect(detail.categories.map((category) => category.urlKey)).toEqual([k('drills-en')]);
   });
 
   it('filter[category] narrows by the Global key and not by a narrower key (FR-014)', async () => {

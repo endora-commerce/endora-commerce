@@ -41,13 +41,12 @@ const TREE: CategoryNode[] = [
     id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     slug: 'ogrod',
     urlKey: 'ogrod',
-    path: '/c/ogrod',
     name: 'Ogród',
     productCount: 4,
     sortOrder: 0,
-    children: [{ id: GARDEN, slug: 'akcesoria', urlKey: 'akcesoria', path: '/c/akcesoria', name: 'Akcesoria ogrodowe', productCount: 2, sortOrder: 0, children: [] }],
+    children: [{ id: GARDEN, slug: 'akcesoria', urlKey: 'akcesoria', name: 'Akcesoria ogrodowe', productCount: 2, sortOrder: 0, children: [] }],
   },
-  { id: WORKSHOP, slug: 'akcesoria', urlKey: 'akcesoria', path: '/c/akcesoria', name: 'Akcesoria warsztatowe', productCount: 5, sortOrder: 0, children: [] },
+  { id: WORKSHOP, slug: 'akcesoria', urlKey: 'akcesoria', name: 'Akcesoria warsztatowe', productCount: 5, sortOrder: 0, children: [] },
 ];
 
 const answers: Record<string, CategoryKeyResolution> = {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { categoryLogicalPath } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { CategoryEmitterFixture, type EmitterChannel } from '../../helpers/category-url-key-emitters-fixture.js';
 import { CategoryUpgradeAnnouncer } from '../../../../packages/modules/catalog/src/backend/workers/category-upgrade-announce-worker.js';
@@ -35,7 +36,7 @@ describe('214 T037 — the emitters on effective keys, before and after the upgr
 
   /** Every (channel, language) URL of our categories each emitter gives, as logical keys. */
   async function emitted(channel: EmitterChannel, language: string): Promise<{ tree: string[]; menu: string[]; sitemap: string[] }> {
-    const tree = (await f.ourNodes(channel, language)).map((node) => node.path);
+    const tree = (await f.ourNodes(channel, language)).map((node) => categoryLogicalPath(node.urlKey));
     const menu = (await f.menuUrls(channel, language)).filter((url) => url.includes(stamp) || url.includes(stamp.toUpperCase()));
     const prefix = language === 'pl-PL' ? '/pl' : '/en';
     const sitemap = [...(await f.servedSitemap(channel)).matchAll(/<loc>[^<]*?(\/[a-z]{2}(?:-[a-z0-9]+)?)(\/c\/[^<]+)<\/loc>/g)]
