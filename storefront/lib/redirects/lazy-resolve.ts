@@ -5,6 +5,7 @@ import {
   httpsTargetHost,
   joinSegments,
   normalizeRequestPath,
+  pathHasDotSegment,
 } from '@endora-commerce/contracts/url-redirect-matcher';
 import { backendBaseUrl } from '../env.mjs';
 import { SALES_CHANNEL_REQUEST_HEADER, channelHeaders } from '../channel/channel-header';
@@ -87,18 +88,20 @@ const NOT_FOUND: LazyOutcome = { kind: 'not-found' };
 
 /**
  * A location the helper may send a visitor to: a root-relative path the matcher would send
- * (`httpsTargetHost` — not `//…` or `/\…`, no `.` or `..` segment), or an `https://` address. The
- * backend has already checked it against the channel's hosts (`validateTarget`); this is the
- * second door. Either way the path, resolved as a browser resolves it, must not start with `//`,
- * which names another site.
+ * (`httpsTargetHost` — not `//…` or `/\…`, no `.` or `..` segment), or an `https://` address with
+ * no such segment. The backend has already checked it against the channel's hosts
+ * (`validateTarget`); this is the second door. Either way the path, resolved as a browser resolves
+ * it, must not start with `//`, which names another site.
  */
 function safeLocation(location: unknown): location is string {
   if (typeof location !== 'string' || location.length === 0 || location.length > 4096) return false;
   if (location.startsWith('/')) {
     return httpsTargetHost(location, []) === null && !new URL(location, 'https://storefront.invalid').pathname.startsWith('//');
   }
+  if (pathHasDotSegment(location)) return false;
   try {
-    return new URL(location).protocol === 'https:';
+    const url = new URL(location);
+    return url.protocol === 'https:' && !url.pathname.startsWith('//');
   } catch {
     return false;
   }

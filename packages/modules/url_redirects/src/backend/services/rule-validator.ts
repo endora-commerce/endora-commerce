@@ -448,6 +448,11 @@ export class RuleValidator {
         out.ok = false;
         return out;
       }
+      if (pathHasDotSegment(normalized.url)) {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'dot_segment' }));
+        out.ok = false;
+        return out;
+      }
       const { hosts } = await this.allowedHosts(channels);
       if (httpsTargetHost(normalized.url, hosts) === false) {
         refusals.push(issue('URL_REDIRECT_TARGET_OFFSITE', { host: normalized.host }));

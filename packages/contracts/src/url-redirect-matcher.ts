@@ -579,8 +579,8 @@ function isDigit(code: number): boolean {
 /**
  * Whether `target` may be sent in a `Location` header: a path starting with `/` and not `//` or
  * `/\`, with no `.` or `..` segment (see {@link pathHasDotSegment}), no backslash and no control
- * character; or an `https://` address on port 443, with no
- * user-info and no IP literal, whose host is in `allowedHosts`.
+ * character; or an `https://` address on port 443, with no user-info, no IP literal, no such
+ * segment and no path starting with `//`, whose host is in `allowedHosts`.
  *
  * Parsed by hand rather than with `URL`, which this package's type-check does not have. The host
  * must be IDNA ASCII already (the backend stores targets that way, through
@@ -614,6 +614,9 @@ export function httpsTargetHost(target: string, allowedHosts: readonly string[])
   const host = (colon < 0 ? authority : authority.slice(0, colon)).toLowerCase();
   const port = colon < 0 ? '' : authority.slice(colon + 1);
   if (port !== '' && port !== '443') return false;
+  // On the storefront's own host Next sends such a location as its bare path, where a dot segment
+  // or a path starting with `//` names another site: neither is sent on any host.
+  if (targetPath(target).startsWith('//') || pathHasDotSegment(target)) return false;
   if (host === '' || isIpLiteral(host)) return false;
   for (let i = 0; i < host.length; i++) {
     const code = host.charCodeAt(i);
