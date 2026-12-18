@@ -295,14 +295,17 @@ export class Migration20261217T205641CatalogCategoryUrlKeys extends Migration {
     // `category_url_keys` foreign key above already takes it on a fresh install, not on a re-run.
     await this.execute(`lock table "categories" in share row exclusive mode;`);
     const rows = (await this.execute(`
-      select "id", "parent_category_id", "slug", "sort_order", "created_at", "is_active"
+      select "id", "parent_category_id", "slug", "sort_order",
+             to_char("created_at" at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') as "created_at",
+             "is_active"
         from "categories" where "deleted_at" is null
     `)) as Array<{
       id: string;
       parent_category_id: string | null;
       slug: string;
       sort_order: number;
-      created_at: Date | string;
+      /** To the microsecond, in UTC: a JS `Date` keeps milliseconds only, and the §5b SQL compares all of it. */
+      created_at: string;
       is_active: boolean;
     }>;
     const plan = planCategorySlugUpgrade(
@@ -311,7 +314,7 @@ export class Migration20261217T205641CatalogCategoryUrlKeys extends Migration {
         parentId: row.parent_category_id,
         slug: row.slug,
         sortOrder: Number(row.sort_order),
-        createdAt: new Date(row.created_at).toISOString(),
+        createdAt: row.created_at,
         isActive: row.is_active,
       })),
     );

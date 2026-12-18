@@ -671,6 +671,30 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
     });
   });
 
+  it('(y) created_at is compared to the microsecond, as the §5b SQL compares it', async () => {
+    await inTransaction(async (tx) => {
+      await atPreviousMigration(tx);
+      const p = prefix();
+      // Two parents at an equal sort_order, created in one millisecond: the earlier by a microsecond
+      // has the higher id, so a millisecond comparison would let the id decide the other way.
+      const tail = randomUUID().slice(-12);
+      const earlierParent = `ffffffff-0000-4000-8000-${tail}`;
+      const laterParent = `00000000-0000-4000-8000-${tail}`;
+      const underEarlier = `fffffffe-0000-4000-8000-${tail}`;
+      const underLater = `00000001-0000-4000-8000-${tail}`;
+      await seed(tx, [
+        { id: earlierParent, slug: `${p}-earlier`, createdAt: '2026-01-01T00:00:03.000001Z', sortOrder: 1 },
+        { id: laterParent, slug: `${p}-later`, createdAt: '2026-01-01T00:00:03.000002Z', sortOrder: 1 },
+        { id: underEarlier, parentId: earlierParent, slug: `${p}-Narzedzia`, createdAt: at(3) },
+        { id: underLater, parentId: laterParent, slug: `${p}-Narzedzia`, createdAt: at(3) },
+      ]);
+      await tx.migrate('up');
+      const rows = await renamesOf(tx, [underEarlier, underLater]);
+      expect(rows.find((row) => row.legacy_redirect)?.category_id).toBe(underEarlier);
+      expect(await slugOf(tx, underEarlier)).toBe(`${p}-narzedzia`);
+    });
+  });
+
   it('(x) up → down → an import re-creates an old spelling → up: the newer holder takes the legacy redirect, the older flag is cleared', async () => {
     await inTransaction(async (tx) => {
       await atPreviousMigration(tx);
