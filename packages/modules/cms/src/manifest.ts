@@ -349,7 +349,8 @@ export const manifest = defineModuleManifest({
     { code: 'cms.read', label: 'View CMS content' },
     // Issue #177 (advisory, D-175) — the page builder's image, video and file
     // fields and the page's sharing image choose from the assets library.
-    { code: 'cms.write', label: 'Edit CMS content', requires: ['assets.read'] },
+    // Issue #2722 — the editor's breadcrumb parent picker lists CMS pages.
+    { code: 'cms.write', label: 'Edit CMS content', requires: ['assets.read', 'cms.read'] },
     { code: CMS_TRANSLATE_PERMISSION, label: 'Translate Page Builder content with AI' },
     // Feature 163 — the brand tokens are every page at once, so saving them is
     // its own decision; reading them stays `cms.read` (the canvas is styled with

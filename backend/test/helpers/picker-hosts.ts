@@ -6,9 +6,9 @@
  * options from the list endpoint of the module that owns the data, gated on
  * that module's permission. The screens embedding them are gated on their own
  * module's permission. The owner's ruling (2026-12-17, option 1) keeps the
- * pickers on the owner's endpoint and has every permission behind such a
- * screen declare the picker's read permission in its manifest `requires`, so
- * the role editor advises it (`missingPermissionRequirements`).
+ * pickers on the owner's endpoint. A host either declares the picker's read
+ * permission in `requires`, so the role editor advises it, or hides that
+ * picker without the permission (issue #2722).
  *
  * ## Which permission a host row names
  *
@@ -45,6 +45,7 @@ export type SharedPickerName =
   | 'ProductPicker'
   | 'ProductBrowserDialog'
   | 'CategorySelect'
+  | 'CmsPagePicker'
   | 'AdminUserPicker'
   | 'AssetPicker'
   | 'AssetFieldPicker';
@@ -75,6 +76,7 @@ export const SHARED_PICKER_GATES: Readonly<Record<SharedPickerName, SharedPicker
     anyOf: ['catalog:read'],
   },
   CategorySelect: { probe: '/api/v1/admin/catalog/categories', anyOf: ['catalog:read'] },
+  CmsPagePicker: { probe: '/api/v1/admin/cms/pages?limit=20', anyOf: ['cms.read'] },
   AdminUserPicker: {
     probe: '/api/v1/admin/admin-users?pageSize=20',
     anyOf: ['admin_users:read', 'admin_users:manage'],
@@ -95,6 +97,13 @@ export interface PickerHost {
   readonly codes: readonly string[];
   /** Every shared picker the file renders. */
   readonly pickers: readonly SharedPickerName[];
+  /** These pickers stay in the scan, but their permission gates are proven by admin UI tests. */
+  readonly permissionGatedPickers?: readonly SharedPickerName[];
+}
+
+/** Pickers the role editor's advice must cover on this host. */
+export function pickersRequiringAdvice(host: PickerHost): readonly SharedPickerName[] {
+  return host.pickers.filter((picker) => !host.permissionGatedPickers?.includes(picker));
 }
 
 export const PICKER_HOSTS: readonly PickerHost[] = [
@@ -161,7 +170,7 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
   {
     file: 'packages/modules/cms/src/admin/editors/PageEditor.tsx',
     codes: ['cms.write'],
-    pickers: ['AssetFieldPicker'],
+    pickers: ['AssetFieldPicker', 'CmsPagePicker'],
   },
   {
     file: 'packages/modules/cms/src/admin/components/BrandFontFields.tsx',
@@ -189,6 +198,13 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
     pickers: ['OrganizationPicker'],
   },
   {
+    // Permission gate: admin/test/modules/forms/{FormSettingsPanel,FormBuilderPage}.test.tsx.
+    file: 'packages/modules/forms/src/admin/components/FormSettingsPanel.tsx',
+    codes: ['forms:write'],
+    pickers: ['CmsPagePicker'],
+    permissionGatedPickers: ['CmsPagePicker'],
+  },
+  {
     file: 'packages/modules/invoices/src/admin/pages/InvoicesList.tsx',
     codes: ['invoices:read'],
     pickers: ['OrganizationPicker'],
@@ -196,7 +212,7 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
   {
     file: 'packages/modules/megamenu/src/admin/components/MenuItemConfigPanel.tsx',
     codes: ['megamenu.write'],
-    pickers: ['CategorySelect', 'AssetFieldPicker'],
+    pickers: ['CategorySelect', 'AssetFieldPicker', 'CmsPagePicker'],
   },
   {
     file: 'packages/modules/orders/src/admin/pages/OrderCreatePage.tsx',
@@ -274,9 +290,11 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
     pickers: ['OrganizationPicker'],
   },
   {
+    // Permission gate: admin/test/modules/seo/seo-entity-type-pickers.test.tsx.
     file: 'packages/modules/seo/src/admin/pages/SeoPage.tsx',
     codes: ['catalog:write'],
-    pickers: ['ProductPicker', 'CategorySelect'],
+    pickers: ['ProductPicker', 'CategorySelect', 'CmsPagePicker'],
+    permissionGatedPickers: ['CmsPagePicker'],
   },
   {
     file: 'packages/modules/settings/src/admin/components/AssetIdSettingInput.tsx',
