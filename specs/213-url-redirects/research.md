@@ -685,8 +685,11 @@ ingest endpoint grants nothing more than browsing does (counts are advisory, doc
   are by definition not sitemap URLs).
 - Test fixture (SC-005): an "always" rule over a live address of each entity type, a pattern and a
   prefix rule covering live addresses — asserted absent from both sitemaps, and listed again once
-  the rules are deleted; and a lazy rule over a live address — asserted **listed** in both, so the
-  backend sitemap matches the storefront sitemap URL for URL.
+  the rules are deleted; and a lazy rule over a live address — asserted **listed** in both. The
+  redirect filtering of the two sitemaps agrees (SC-005 as narrowed by the owner, 2026-12-18): the
+  storefront's public map, applied to the unfiltered backend sitemap, gives exactly the filtered
+  backend sitemap. The two sitemaps do not list the same addresses in the first place (static
+  routes, blog, product cap — #2667), so address-for-address parity is not asserted.
 - `llms.txt` page lists (`storefront/lib/seo/llms-txt-pages.ts`) are not sitemaps; the same filter
   is a one-line follow-up there and is listed in the plan's follow-ups, not in scope.
 

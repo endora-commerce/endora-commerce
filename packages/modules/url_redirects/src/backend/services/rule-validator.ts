@@ -9,6 +9,7 @@ import {
   highestCaptureReference,
   httpsTargetHost,
   normalizeSource,
+  pathHasDotSegment,
   percentDecode,
   type AddressClass,
   type QueryPair,
@@ -405,6 +406,13 @@ export class RuleValidator {
         out.ok = false;
         return out;
       }
+      // A `.` or `..` segment resolves against the visitor's URL, and can turn the path into one
+      // that names another site (`/..//host` is `//host`): the matcher never sends one either.
+      if (pathHasDotSegment(path)) {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'dot_segment' }));
+        out.ok = false;
+        return out;
+      }
       if (!path.startsWith('/') || httpsTargetHost(path, []) !== null) {
         refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'not_a_path' }));
         out.ok = false;
@@ -437,6 +445,11 @@ export class RuleValidator {
       }
       if (highestCaptureReference(normalized.url) > captureCount) {
         refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'capture' }));
+        out.ok = false;
+        return out;
+      }
+      if (pathHasDotSegment(normalized.url)) {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'dot_segment' }));
         out.ok = false;
         return out;
       }

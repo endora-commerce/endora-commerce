@@ -77,9 +77,13 @@ przekierowuje.
 
 ### Cele {#targets}
 
-- **Ścieżka** zaczyna się od `/`, po którym następuje znak inny niż `/` lub `\`.
+- **Ścieżka** zaczyna się od `/`, po którym następuje znak inny niż `/` lub `\`, i nie ma segmentu
+  `.` ani `..`, zapisanego wprost ani zakodowanego procentowo (`%2e`, `%2E`): `/a/../b` jest
+  odrzucana, `/a/..b` nie. Przeglądarka rozwiązuje taki segment względem adresu, o który prosił
+  odwiedzający, więc `/..//example.com` prowadziłoby do innej witryny.
 - **Adres bezwzględny** musi używać `https://`, portu 443, nie może zawierać danych użytkownika ani
-  adresu IP, a jego host musi być hostem sklepu jednego z kanałów sprzedaży
+  adresu IP, jego ścieżka nie może mieć segmentu `.` ani `..` ani zaczynać się od `//`, a jego host
+  musi być hostem sklepu jednego z kanałów sprzedaży
   (`sales_channels.storefront_url`) albo być wymieniony w `url_redirects.allowed_external_hosts`.
   Nazwy hostów są porównywane w zapisie ASCII (IDNA), więc łudząco podobny zapis nigdy nie pasuje
   do dozwolonego hosta.
@@ -127,6 +131,69 @@ oznacza wszystkie mapy witryny backendu w pamięci podręcznej jako nieaktualne;
 przekierowań od nowa przy każdym budowaniu swojej mapy witryny. Gdy Przekierowania URL są
 wyłączone, obie mapy zawierają wszystkie adresy, jak dotąd.
 
+## W sklepie {#on-the-storefront}
+
+Sklep pobiera publiczne reguły każdego kanału raz i pyta backend ponownie najwyżej co 15 sekund,
+więc zapisana, zmieniona albo usunięta reguła zaczyna albo przestaje działać około 15 sekund po
+skompilowaniu mapy przekierowań kanału. Reguła odpowiada, zanim sklep zrobi z adresem cokolwiek
+innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, własne przekierowania bloga
+— więc stary adres prowadzi do celu jednym przekierowaniem.
+
+- **Przekierowania.** Reguła `301`, `302`, `307` albo `308` odpowiada tym statusem i celem jako
+  `Location`. Odpowiedź stałą pamięć podręczna może przechowywać przez godzinę, osobno dla każdego
+  kanału (`Vary: X-Sales-Channel`); tymczasowej nie przechowuje. Nie przechowuje też żadnej
+  odpowiedzi dla adresu, który sklep najpierw skierowałby na język wybrany przez `Accept-Language`
+  albo ciasteczko języka odwiedzającego, gdy kanał ma regułę językową: język innego odwiedzającego
+  może trafić na inną regułę, więc taka odpowiedź ma `Vary: Accept-Language, Cookie` i
+  `Cache-Control: private, no-store`, tak jak samo przekierowanie językowe.
+- **Cel prowadzący poza witrynę.** Jeśli cel, rozwiązany względem adresu, o który prosił
+  odwiedzający, byłby ścieżką zaczynającą się od `//`, żadna reguła nie odpowiada, a sklep obsługuje
+  adres tak, jakby żadna reguła nie pasowała. Zapisanie takiego celu jest odrzucane (zob. *Cele*);
+  to zachowanie obejmuje reguły zapisane przed wprowadzeniem tej odmowy.
+- **`410`.** Reguła `410` odpowiada stroną *Ta strona już nie istnieje* z odnośnikami do strony
+  głównej i wyszukiwania, w języku odwiedzającego, ze statusem `410` i `X-Robots-Tag: noindex`.
+  Strona mieści się pod `/gone`, do którego prowadzi tylko reguła `410`: zapytanie o samo `/gone`
+  zwraca zwykłą stronę „nie znaleziono”, a strona CMS o slugu `gone` nie jest pod tym adresem
+  osiągalna.
+- **Ukośnik na końcu.** Adres kończący się na `/` jest dopasowywany bez niego: reguła na `/x`
+  odpowiada dla `/x/` jednym przekierowaniem, a reguła językowa na `/c/x` dla `/en/c/x/`. Gdy żadna
+  reguła nie odpowiada, sklep kieruje `/x/` na `/x` statusem `308`, jak dotąd.
+- **Pliki.** Obraz, plik do pobrania albo inny plik dopasowuje tylko reguła bez języka.
+- **Reguły, za którymi mogą pójść tylko niektórzy kupujący.** Reguła, której cel widzą tylko
+  niektórzy zalogowani kupujący, nigdy nie należy do reguł publicznych. Gdy zalogowany kupujący
+  otworzy adres produktu, kategorii, bloga albo CMS, który nie istnieje, sklep raz pyta backend,
+  czy taka reguła go dotyczy: reguła `301` albo `308` odpowiada wtedy `308`, reguła `302` albo
+  `307` odpowiada `307`, a reguła `410` zwykłą stroną „nie znaleziono”. Wszyscy inni dostają stronę
+  „nie znaleziono”. W kanale, którego domyślny język ma prefiks, adres bez prefiksu jest kierowany
+  na adres z prefiksem, zanim odpowie jakakolwiek strona, więc taka reguła podaje adres z prefiksem
+  (`/pl/old`) albo jest regułą językową.
+
+### Kanały zamknięte dla anonimowych odwiedzających {#channels-closed-to-anonymous-visitors}
+
+Każda reguła kanału zamkniętego dla anonimowych odwiedzających działa jak reguła, za którą mogą
+pójść tylko niektórzy kupujący. W takim kanale:
+
+- reguła `always` na działającej stronie nie działa: strona jest wyświetlana;
+- reguła `410` odpowiada zwykłą stroną „nie znaleziono”;
+- reguła `301` odpowiada `308`, a reguła `302` odpowiada `307`;
+- reguła na ścieżce pliku (obrazu, pliku do pobrania) nie działa.
+
+### Sklep za serwerem pośredniczącym {#running-the-storefront-behind-a-proxy}
+
+Pytając o adres zalogowanego kupującego, sklep przekazuje adres odwiedzającego
+(`X-Forwarded-For`) w postaci, w jakiej go otrzymał. Wpisz serwer sklepu do
+`TRUSTED_PROXY_ADDRESSES` albo `TRUSTED_PROXY_HOPS` backendu, aby limit 60 zapytań na minutę był
+liczony na odwiedzającego, a nie tylko na sesję. Serwer pośredniczący przed sklepem musi nadpisać
+`X-Forwarded-For` adresem, z którego otrzymał żądanie, albo dopisać ten adres na końcu: backend
+liczy adres wskazany przez zaufane przeskoki, a wartość wysłana przez odwiedzającego, która dotrze
+do niego bez zmian, zostałaby policzona zamiast niego.
+
+Serwer pośredniczący, który obsługuje kilka kanałów z jednego sklepu, podaje kanał w
+`X-Sales-Channel`. Stałe odpowiedzi reguł zależą od tego nagłówka (`Vary`), więc pamięć podręczna
+przed sklepem przechowuje jedną odpowiedź na kanał.
+
+`Location` przekierowania to adres bezwzględny w źródle (origin) żądania, które otrzymał sklep. Uruchamiaj sklep z `HOSTNAME=0.0.0.0`, tak jak robi to obraz referencyjny: przy `HOSTNAME` wskazującym pętlę zwrotną, np. `127.0.0.1`, Next.js podaje sklepowi `localhost` jako to źródło i przekierowania kierują wtedy odwiedzających pod `http://localhost:<port>/…`. Przekierowania językowe zachowywały się tak również przed tym modułem.
+
 ## Przekierowania produktów i bloga są osobne {#product-and-blog-redirects-are-separate}
 
 Przekierowania, które produkt lub wpis na blogu zachowuje ze swoich dawnych adresów, należą do
@@ -164,8 +231,8 @@ Cel będący encją ma `targetLabel` tylko wtedy, gdy administrator może widzie
 | `URL_REDIRECT_CASE_VARIANTS_EXIST` | 422 | Nie można wyłączyć `url_redirects.case_sensitive`: obowiązują tam reguły różniące się tylko wielkością liter |
 | `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED` | 422 | Źródło wygląda jak wyrażenie regularne (`details.token`) |
 | `URL_REDIRECT_PATTERN_INVALID` | 422 | Symbol wieloznaczny w niedozwolonym miejscu, więcej niż osiem albo brak początkowego dosłownego segmentu |
-| `URL_REDIRECT_TARGET_INVALID` | 422 | Błędna ścieżka lub adres, `$n`, którego wzorzec nie dostarcza, albo cel przy `410` |
-| `URL_REDIRECT_TARGET_OFFSITE` | 422 | Adres względny względem protokołu, ukośnik wsteczny, inny protokół niż `https` albo niedozwolony host (`details.host`) |
+| `URL_REDIRECT_TARGET_INVALID` | 422 | Błędna ścieżka lub adres, segment `.` albo `..` w ścieżce (`details.reason`: `dot_segment`), `$n`, którego wzorzec nie dostarcza, albo cel przy `410` |
+| `URL_REDIRECT_TARGET_OFFSITE` | 422 | Adres względny względem protokołu, ukośnik wsteczny, inny protokół niż `https`, adres, którego ścieżka zaczyna się od `//`, albo niedozwolony host (`details.host`) |
 | `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND` | 422 | Żaden moduł nie rejestruje tego typu encji albo encja nie istnieje |
 | `URL_REDIRECT_LOOP` | 409 | Reguła zamknęłaby pętlę (`details.ruleIds`) |
 | `URL_REDIRECT_CHAIN` | 409 | Reguła utworzyłaby łańcuch (`details.chain`); wyślij ponownie z `flattenChains` |
@@ -202,5 +269,6 @@ przekierowań*.
 
 Gdy Przekierowania URL są wyłączone, ich API odpowiada `503 MODULE_DISABLED`, pozycja na pasku
 bocznym, akcje palety i ustawienia znikają z panelu administracyjnego, a żadna reguła
-przekierowania nie działa. Nic nie jest usuwane: reguły znów działają po ponownym włączeniu
+przekierowania nie działa: w ciągu 15 sekund sklep odpowiada na każdy adres tak, jak bez modułu.
+Nic nie jest usuwane: reguły znów działają po ponownym włączeniu
 modułu.

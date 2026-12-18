@@ -177,6 +177,19 @@ export function matcherVectors(): readonly MatcherVector[] {
     add('R-6 a /\\ location is never sent', [back], req('/b'), null);
     const relative = vectorRule({ matchType: 'pattern', sourcePath: '/go/*', target: { kind: 'path', path: '$1' } });
     add('R-6 a substitution that does not start with / is never sent', [relative], req('/go/evil.example'), null);
+    // A `.` or `..` segment, plain or percent-encoded: resolved against the request's URL, each of
+    // these becomes `//other.example…`, another site.
+    for (const [source, path] of [
+      ['/dot-1', '/..//other.example/x'],
+      ['/dot-2', '/.//other.example'],
+      ['/dot-3', '/%2e%2e//other.example'],
+      ['/dot-4', '/a/..//other.example'],
+    ] as const) {
+      const dotted = vectorRule({ sourcePath: source, target: { kind: 'path', path } });
+      add(`R-6 a dot segment is never sent: ${path}`, [dotted], req(source), null);
+    }
+    const capturedDots = vectorRule({ matchType: 'pattern', sourcePath: '/go/p*', target: { kind: 'path', path: '/x/$1//other.example' } });
+    add('R-6 a capture that makes a dot segment is never sent', [capturedDots], req('/go/p..'), null);
     const offList = vectorRule({ sourcePath: '/c', target: { kind: 'url', url: 'https://evil.example/x' } });
     add('R-6 an off-list host is never sent', [offList], req('/c'), null);
     const onList = vectorRule({ sourcePath: '/d', target: { kind: 'url', url: 'https://b.example/x' } });

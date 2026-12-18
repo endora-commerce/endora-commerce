@@ -578,8 +578,9 @@ function isDigit(code: number): boolean {
 
 /**
  * Whether `target` may be sent in a `Location` header: a path starting with `/` and not `//` or
- * `/\`, with no backslash and no control character; or an `https://` address on port 443, with no
- * user-info and no IP literal, whose host is in `allowedHosts`.
+ * `/\`, with no `.` or `..` segment (see {@link pathHasDotSegment}), no backslash and no control
+ * character; or an `https://` address on port 443, with no user-info, no IP literal, no such
+ * segment and no path starting with `//`, whose host is in `allowedHosts`.
  *
  * Parsed by hand rather than with `URL`, which this package's type-check does not have. The host
  * must be IDNA ASCII already (the backend stores targets that way, through
@@ -596,7 +597,10 @@ export function validateTarget(target: string, allowedHosts: readonly string[]):
  */
 export function httpsTargetHost(target: string, allowedHosts: readonly string[]): string | null | false {
   if (target === '' || hasControlCharacter(target) || target.includes('\\')) return false;
-  if (target.startsWith('/')) return target.length === 1 || (target[1] !== '/' && target[1] !== '\\') ? null : false;
+  if (target.startsWith('/')) {
+    if (target[1] === '/' || target[1] === '\\' || pathHasDotSegment(target)) return false;
+    return null;
+  }
   if (target.slice(0, 8).toLowerCase() !== 'https://') return false;
   const rest = target.slice(8);
   let end = rest.length;
@@ -610,6 +614,9 @@ export function httpsTargetHost(target: string, allowedHosts: readonly string[])
   const host = (colon < 0 ? authority : authority.slice(0, colon)).toLowerCase();
   const port = colon < 0 ? '' : authority.slice(colon + 1);
   if (port !== '' && port !== '443') return false;
+  // On the storefront's own host Next sends such a location as its bare path, where a dot segment
+  // or a path starting with `//` names another site: neither is sent on any host.
+  if (targetPath(target).startsWith('//') || pathHasDotSegment(target)) return false;
   if (host === '' || isIpLiteral(host)) return false;
   for (let i = 0; i < host.length; i++) {
     const code = host.charCodeAt(i);
@@ -618,6 +625,34 @@ export function httpsTargetHost(target: string, allowedHosts: readonly string[])
   }
   for (const allowed of allowedHosts) if (allowed.toLowerCase() === host) return host;
   return false;
+}
+
+/**
+ * Whether the path of `target` has a `.` or `..` segment, plain or percent-encoded in either case
+ * (`%2e`, `%2E`). The path is what comes before the `?` or `#` — of an `https://` address, what
+ * follows its host. A browser resolves such a segment against the request's URL, so `/..//host/x`,
+ * `/.//host`, `/%2e%2e//host` and `/a/..//host` all become `//host…`, which names another site.
+ */
+export function pathHasDotSegment(target: string): boolean {
+  for (const segment of targetPath(target).split('/')) {
+    const plain = segment.replace(/%2e/gi, '.');
+    if (plain === '.' || plain === '..') return true;
+  }
+  return false;
+}
+
+/** The path of a path target or of an `https://` address: no authority, no query, no fragment. */
+function targetPath(target: string): string {
+  let rest = target;
+  if (target.slice(0, 8).toLowerCase() === 'https://') {
+    const authorityEnd = firstIndexOf(target.slice(8), '/', '?');
+    const hash = target.indexOf('#', 8);
+    const end = authorityEnd < 0 ? -1 : authorityEnd + 8;
+    if (end < 0 || (hash >= 0 && hash < end)) return '';
+    rest = target.slice(end);
+  }
+  const cut = firstIndexOf(rest, '?', '#');
+  return cut < 0 ? rest : rest.slice(0, cut);
 }
 
 /** Whether a host name is an IPv4 or IPv6 literal. */

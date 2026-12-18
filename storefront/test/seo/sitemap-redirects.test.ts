@@ -66,7 +66,7 @@ const PUBLIC_MAP: CompiledRedirectMap = buildRedirectMap(header, [
   rule('/en/blog/old-post'),
 ]);
 
-const state: { map: CompiledRedirectMap | Error } = { map: PUBLIC_MAP };
+const state: { map: CompiledRedirectMap | Error; channel: string | undefined } = { map: PUBLIC_MAP, channel: 'web' };
 const apiGet = vi.fn(async (path: string) => {
   if (path !== MAP_PATH) throw new Error(`the sitemap asked for ${path}`);
   if (state.map instanceof Error) throw state.map;
@@ -79,7 +79,7 @@ vi.mock('../../lib/api/client', async (importOriginal) => ({
 }));
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
-    ctx: { locale: 'pl-PL', salesChannelCode: 'web' },
+    ctx: { locale: 'pl-PL', salesChannelCode: state.channel },
     anonymousAccess: true,
     urlState: { languages: LANGUAGES, aliases: [], current: 'pl-PL' },
   }),
@@ -150,9 +150,13 @@ const EVERY_URL = [
 
 const REDIRECTED = ['/pl/p/wiertarka', '/en/c/narzedzia', '/en/about-us', '/pl/c/ogrod', '/en/c/ogrod', '/pl/kontakt', '/en/blog/old-post'];
 
+const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
 beforeEach(() => {
   state.map = PUBLIC_MAP;
+  state.channel = 'web';
   apiGet.mockClear();
+  warn.mockClear();
 });
 
 describe('the storefront sitemap with URL redirects (213 T060)', () => {
@@ -191,5 +195,38 @@ describe('the storefront sitemap with URL redirects (213 T060)', () => {
   it('lists every URL for an empty map (module on, no rules)', async () => {
     state.map = buildRedirectMap(header, []);
     expect(await urls()).toEqual(EVERY_URL);
+  });
+
+  it('warns once, naming the sales channel, when the map cannot be read — and still lists every URL', async () => {
+    for (const failure of [
+      new Error('fetch failed'),
+      new StorefrontApiError(502, 'INTERNAL', 'HTTP 502'),
+      new StorefrontApiError(503, 'INTERNAL', 'HTTP 503'),
+      { formatVersion: 2 } as unknown as CompiledRedirectMap,
+      { formatVersion: 1, channelId: 'channel-1' } as unknown as CompiledRedirectMap,
+    ]) {
+      warn.mockClear();
+      state.map = failure;
+      expect(await urls()).toEqual(EVERY_URL);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('sales channel "web"');
+    }
+  });
+
+  it('names the default sales channel when the request named none', async () => {
+    state.channel = undefined;
+    state.map = new Error('fetch failed');
+    expect(await urls()).toEqual(EVERY_URL);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('the default sales channel');
+  });
+
+  it('does not warn when the map was read, nor when URL redirects is switched off', async () => {
+    await urls();
+    state.map = buildRedirectMap(header, []);
+    await urls();
+    state.map = new StorefrontApiError(503, 'MODULE_DISABLED', 'URL redirects is switched off');
+    await urls();
+    expect(warn).not.toHaveBeenCalled();
   });
 });

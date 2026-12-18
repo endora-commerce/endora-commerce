@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { notFound } from 'next/navigation';
 import { Breadcrumbs } from '../../../../components/Breadcrumbs';
 import { FilterPanel } from '../../../../components/FilterPanel';
 import { ProductGrid } from '../../../../components/ProductGrid';
@@ -22,6 +21,7 @@ import {
 } from '../../../../lib/api/catalog';
 import type { CategoryNode, ProductListSort } from '@endora-commerce/contracts';
 import { getServerContext } from '../../../../lib/server-context';
+import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import {
   parseCatalogPriceQuery,
@@ -74,7 +74,8 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
 
   const [tree, filters] = await Promise.all([getCategoryTree(ctx), getFilters(ctx)]);
   const node = findCategory(tree, slug);
-  if (!node) notFound();
+  // Spec 213 — a rule only this visitor may follow can still answer the address.
+  if (!node) return notFoundOrRedirect();
 
   const parsed = parseChromeQuery(sp);
   const priceQuery = parseCatalogPriceQuery(sp);

@@ -158,6 +158,14 @@ const nextConfig = {
   // Next's own `X-Powered-By: Next.js` stays off; the storefront sends its own,
   // naming the platform (`./lib/generator-marker.mjs`, issue #2623).
   poweredByHeader: false,
+  // Spec 213 (`specs/213-url-redirects/` research R-21) — Next's own `/:path+/` →
+  // `/:path+` 308 is answered before the middleware, so a URL redirect rule on `/x`
+  // reached as `/x/` would cost two hops. With this, a trailing slash reaches the
+  // middleware, which matches the path without it and, when no rule answers,
+  // sends exactly the 308 Next sent (`trailingSlashRedirect`). Paths outside the
+  // middleware matcher (`/_next/static/…`) no longer get that redirect; nothing
+  // addresses them with a trailing slash.
+  skipTrailingSlashRedirect: true,
   // The marker switch, as this build saw it, for the root layout's generator
   // tag: Next inlines it, so the tag follows the same build-time value as the
   // header below and the two cannot disagree on a running shop.
@@ -205,7 +213,15 @@ const nextConfig = {
    * row.
    */
   async redirects() {
-    return [{ source: '/cms/:path*', destination: '/:path*', permanent: true }];
+    return [
+      // Spec 213 (research R-21) — the slash removal Next answered for this family
+      // before `skipTrailingSlashRedirect`, reproduced ahead of the entry below so
+      // that `/cms/`, `/cms/x/` and `/cms/x/y/` answer the same first hop as before,
+      // still without reaching the middleware.
+      { source: '/cms/', destination: '/cms', permanent: true },
+      { source: '/cms/:path+/', destination: '/cms/:path+', permanent: true },
+      { source: '/cms/:path*', destination: '/:path*', permanent: true },
+    ];
   },
   async headers() {
     return [

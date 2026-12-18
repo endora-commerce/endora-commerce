@@ -657,8 +657,10 @@ re-created one is reported as a conflict and left as it is.
   variants are outside the promise, FR-010).
 - **SC-005**: No URL in either sitemap of a channel is the source of a rule in force on that channel
   (checked over a fixture with "always" rules over live pages of every entity type, and with rules
-  whose target only some buyers may see, which never hide a live page), and both sitemaps of a
-  channel list the same addresses.
+  whose target only some buyers may see, which never hide a live page), and the redirect filtering
+  of the two sitemaps agrees: the storefront's public map, applied to the unfiltered backend sitemap,
+  gives exactly the filtered backend sitemap. (What each sitemap enumerates in the first place —
+  static routes, blog addresses, the product cap — differs today and is not this criterion's.)
 - **SC-006**: After a category or CMS page address change made while the module is on, 100 % of the
   former addresses still in place 15 minutes later answer one permanent redirect to the new address
   by then, with change notifications deliberately dropped in the test; with nothing dropped, within
@@ -779,3 +781,8 @@ Rulings made by the owner. Unlike § *Rulings* above, these are the owner's own.
   - The validator and the graph check read the setting per channel; honouring it at match time is
     PR-2's. PR-1 (#2706) implements the storage side and records the detail in research R-5. The
     undo of a bulk delete applies the same duplicate checks (FR-044).
+- **OD-3 — SC-005 is narrowed to the redirect filtering of the two sitemaps (owner ruling,
+  2026-12-18).** The backend and the storefront sitemaps list different addresses today (static
+  routes, blog addresses, the product cap — #2667's). What must hold is that their redirect
+  filtering agrees: the storefront's public map, applied to the unfiltered backend sitemap, gives
+  exactly the filtered backend sitemap. T059 asserts it.

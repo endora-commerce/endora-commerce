@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { notFound } from 'next/navigation';
 import type { CmsResolvedPage } from '@endora-commerce/contracts';
 import { Breadcrumbs, type BreadcrumbCrumb } from '../../../components/Breadcrumbs';
 import { CmsPageRenderer } from '../../../components/CmsPageRenderer';
@@ -9,6 +8,7 @@ import { getCmsPageBySlug, normalizeCmsUrlPath } from '../../../lib/api/cms';
 import { getHomepageConfig } from '../../../lib/api/homepage';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { getServerContext } from '../../../lib/server-context';
+import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { cmsSocialMetadata } from '../../../lib/seo/cms-share-metadata';
 import { canonicalPath } from '../../../lib/seo/route-seo';
 import { cmsRenderLocation, type PageSearchParams } from '../../../lib/page-builder/render-location';
@@ -76,7 +76,9 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
     getCmsPageBySlug(path, ctx),
     getHomepageConfig(ctx),
   ]);
-  if (!page) notFound();
+  // Spec 213 — every path no other route claims ends here: a rule only this visitor may
+  // follow can still answer it.
+  if (!page) return notFoundOrRedirect();
 
   // The page an operator selected as the home page is served at `/` and
   // nowhere else (contract §1.3): the row does not gain a second address, it
