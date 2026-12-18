@@ -815,7 +815,7 @@ function CreateForm({
   const [slug, setSlug] = useState('');
   const [names, setNames] = useState<Record<string, string>>({});
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, unknown>>({});
-  // A new category stores nothing yet; the admin's own language is the fallback field.
+  // A new category stores nothing yet; the admin language's canonical tag is the fallback field.
   const offer = offerContentLanguages(channelLanguages, [], contentLanguageFallback([], language));
   // The slug follows the first name given, in the fields' order, until the operator edits it
   // (Tesler; DS-22, #1450).
