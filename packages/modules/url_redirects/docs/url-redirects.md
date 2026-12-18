@@ -122,6 +122,49 @@ source stays listed in both sitemaps, and saving the rule answers the warning
 cached backend sitemap stale; the storefront reads the map afresh each time it builds its sitemap.
 While URL redirects is off, both sitemaps list every address as before.
 
+## On the storefront
+
+The storefront reads each channel's public rules once and asks the backend again at most every 15
+seconds, so a saved, changed or deleted rule is in force, or stops, about 15 seconds after the
+channel's map is compiled. A rule answers before anything else the storefront does with an address
+— the language redirect, the sign-in page of a closed shop, the blog's own redirects — so an old
+address takes one redirect to its target.
+
+- **Redirects.** A `301`, `302`, `307` or `308` rule answers with that status and the target as
+  `Location`. A permanent answer may be kept by a cache for an hour; a temporary one is not kept.
+- **`410`.** A `410` rule answers *This page no longer exists*, with links to the home page and to
+  search, in the visitor's language, with status `410` and `X-Robots-Tag: noindex`. The page lives
+  at `/gone`, which only a `410` rule reaches: asking for `/gone` itself answers the ordinary
+  not-found page, and a CMS page with the slug `gone` cannot be reached at that address.
+- **Trailing slash.** An address ending in `/` is matched without it: a rule on `/x` answers `/x/`
+  in one redirect, and a language rule on `/c/x` answers `/en/c/x/`. When no rule answers, the
+  storefront sends `/x/` to `/x` with `308`, as it always has.
+- **Files.** An image, a download or another file is matched by a rule without a language only.
+- **Rules only some buyers may follow.** A rule whose target only some signed-in buyers may see is
+  never in the public rules. When a signed-in buyer opens a product, category, blog or CMS address
+  that does not exist, the storefront asks the backend once whether such a rule applies to them:
+  a `301` or `308` rule then answers `308`, a `302` or `307` rule answers `307`, and a `410` rule
+  answers the ordinary not-found page. Everyone else gets the not-found page. On a channel whose
+  default language has a prefix, an address without one is sent to the prefixed address before any
+  page answers, so such a rule names the address with its prefix (`/pl/old`) or is a language rule.
+
+### Channels closed to anonymous visitors
+
+Every rule of a channel closed to anonymous visitors is answered as a rule only some buyers may
+follow. On such a channel:
+
+- an `always` rule over a live page does not apply: the page is served;
+- a `410` rule answers the ordinary not-found page;
+- a `301` rule answers `308`, and a `302` rule answers `307`;
+- a rule on a file path (an image, a download) does not apply.
+
+### Running the storefront behind a proxy
+
+When the storefront asks about a signed-in buyer's address, it forwards the visitor's address
+(`X-Forwarded-For`) as it received it. List the storefront server in the backend's
+`TRUSTED_PROXY_ADDRESSES` or `TRUSTED_PROXY_HOPS`, so the limit of 60 questions a minute is counted
+per visitor as well as per session.
+
 ## Product and blog redirects are separate
 
 The redirects a product or blog post keeps from its own old addresses belong to `catalog` and
@@ -195,5 +238,6 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
 ## Switching the module off
 
 While URL redirects is off, its API answers `503 MODULE_DISABLED`, the sidebar entry, palette
-actions and settings disappear from the admin, and no redirect rule applies. Nothing is deleted:
+actions and settings disappear from the admin, and no redirect rule applies: the storefront answers
+every address as it did without the module, within 15 seconds. Nothing is deleted:
 the rules apply again when the module is switched back on.

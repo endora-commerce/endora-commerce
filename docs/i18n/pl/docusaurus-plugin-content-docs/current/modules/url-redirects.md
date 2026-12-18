@@ -127,6 +127,52 @@ oznacza wszystkie mapy witryny backendu w pamięci podręcznej jako nieaktualne;
 przekierowań od nowa przy każdym budowaniu swojej mapy witryny. Gdy Przekierowania URL są
 wyłączone, obie mapy zawierają wszystkie adresy, jak dotąd.
 
+## W sklepie {#on-the-storefront}
+
+Sklep pobiera publiczne reguły każdego kanału raz i pyta backend ponownie najwyżej co 15 sekund,
+więc zapisana, zmieniona albo usunięta reguła zaczyna albo przestaje działać około 15 sekund po
+skompilowaniu mapy przekierowań kanału. Reguła odpowiada, zanim sklep zrobi z adresem cokolwiek
+innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, własne przekierowania bloga
+— więc stary adres prowadzi do celu jednym przekierowaniem.
+
+- **Przekierowania.** Reguła `301`, `302`, `307` albo `308` odpowiada tym statusem i celem jako
+  `Location`. Odpowiedź stałą pamięć podręczna może przechowywać przez godzinę; tymczasowej nie
+  przechowuje.
+- **`410`.** Reguła `410` odpowiada stroną *Ta strona już nie istnieje* z odnośnikami do strony
+  głównej i wyszukiwania, w języku odwiedzającego, ze statusem `410` i `X-Robots-Tag: noindex`.
+  Strona mieści się pod `/gone`, do którego prowadzi tylko reguła `410`: zapytanie o samo `/gone`
+  zwraca zwykłą stronę „nie znaleziono”, a strona CMS o slugu `gone` nie jest pod tym adresem
+  osiągalna.
+- **Ukośnik na końcu.** Adres kończący się na `/` jest dopasowywany bez niego: reguła na `/x`
+  odpowiada dla `/x/` jednym przekierowaniem, a reguła językowa na `/c/x` dla `/en/c/x/`. Gdy żadna
+  reguła nie odpowiada, sklep kieruje `/x/` na `/x` statusem `308`, jak dotąd.
+- **Pliki.** Obraz, plik do pobrania albo inny plik dopasowuje tylko reguła bez języka.
+- **Reguły, za którymi mogą pójść tylko niektórzy kupujący.** Reguła, której cel widzą tylko
+  niektórzy zalogowani kupujący, nigdy nie należy do reguł publicznych. Gdy zalogowany kupujący
+  otworzy adres produktu, kategorii, bloga albo CMS, który nie istnieje, sklep raz pyta backend,
+  czy taka reguła go dotyczy: reguła `301` albo `308` odpowiada wtedy `308`, reguła `302` albo
+  `307` odpowiada `307`, a reguła `410` zwykłą stroną „nie znaleziono”. Wszyscy inni dostają stronę
+  „nie znaleziono”. W kanale, którego domyślny język ma prefiks, adres bez prefiksu jest kierowany
+  na adres z prefiksem, zanim odpowie jakakolwiek strona, więc taka reguła podaje adres z prefiksem
+  (`/pl/old`) albo jest regułą językową.
+
+### Kanały zamknięte dla anonimowych odwiedzających {#channels-closed-to-anonymous-visitors}
+
+Każda reguła kanału zamkniętego dla anonimowych odwiedzających działa jak reguła, za którą mogą
+pójść tylko niektórzy kupujący. W takim kanale:
+
+- reguła `always` na działającej stronie nie działa: strona jest wyświetlana;
+- reguła `410` odpowiada zwykłą stroną „nie znaleziono”;
+- reguła `301` odpowiada `308`, a reguła `302` odpowiada `307`;
+- reguła na ścieżce pliku (obrazu, pliku do pobrania) nie działa.
+
+### Sklep za serwerem pośredniczącym {#running-the-storefront-behind-a-proxy}
+
+Pytając o adres zalogowanego kupującego, sklep przekazuje adres odwiedzającego
+(`X-Forwarded-For`) w postaci, w jakiej go otrzymał. Wpisz serwer sklepu do
+`TRUSTED_PROXY_ADDRESSES` albo `TRUSTED_PROXY_HOPS` backendu, aby limit 60 zapytań na minutę był
+liczony na odwiedzającego, a nie tylko na sesję.
+
 ## Przekierowania produktów i bloga są osobne {#product-and-blog-redirects-are-separate}
 
 Przekierowania, które produkt lub wpis na blogu zachowuje ze swoich dawnych adresów, należą do
@@ -202,5 +248,6 @@ przekierowań*.
 
 Gdy Przekierowania URL są wyłączone, ich API odpowiada `503 MODULE_DISABLED`, pozycja na pasku
 bocznym, akcje palety i ustawienia znikają z panelu administracyjnego, a żadna reguła
-przekierowania nie działa. Nic nie jest usuwane: reguły znów działają po ponownym włączeniu
+przekierowania nie działa: w ciągu 15 sekund sklep odpowiada na każdy adres tak, jak bez modułu.
+Nic nie jest usuwane: reguły znów działają po ponownym włączeniu
 modułu.
