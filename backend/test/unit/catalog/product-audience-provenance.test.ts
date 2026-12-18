@@ -1,12 +1,21 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { resolveModuleLayout } from '../../../scripts/lib/module-roots.js';
 import {
   loadRegisteredModuleIds,
   modulesWithoutSources,
 } from '../../../scripts/lib/module-population.js';
+
+// `typescript`'s exports are not configurable, so `vi.spyOn` cannot wrap the
+// parser. This wraps it once, still calling through to the real one, so a case
+// can count which files were parsed.
+vi.mock('typescript', async (importOriginal) => {
+  const actual = await importOriginal<{ default: typeof import('typescript') }>();
+  const real = actual.default;
+  return { default: { ...real, createSourceFile: vi.fn(real.createSourceFile) } };
+});
 
 /**
  * Where a {@link ProductAudience} may come from (issue #227).
@@ -282,5 +291,24 @@ describe('findAudienceConstructions — the red proofs', () => {
     // Stated as a proof rather than assumed: this function cannot tell an empty
     // tree from a clean one, so the population guard above is not optional.
     expect(findAudienceConstructions([])).toEqual([]);
+  });
+
+  it('parses only a file whose text carries every audience key (issue #2739)', () => {
+    // The walk reads every module source, and parsing all of them was nearly
+    // all of this file's run time. A literal carrying both keys needs both
+    // names in the text, so a file missing either is skipped before the parse.
+    const parse = vi.mocked(ts.createSourceFile);
+    parse.mockClear();
+    const found = findAudienceConstructions([
+      { path: 'neither.ts', source: `export const a = { id: 'x' };` },
+      { path: 'org-only.ts', source: `export const a = { organizationId: 'x' };` },
+      { path: 'flag-only.ts', source: `export const a = { authenticated: true };` },
+      {
+        path: 'both.ts',
+        source: `export const a = { organizationId: 'x', authenticated: true };`,
+      },
+    ]);
+    expect(found).toEqual([{ path: 'both.ts', line: 1 }]);
+    expect(parse.mock.calls.map(([path]) => path)).toEqual(['both.ts']);
   });
 });
