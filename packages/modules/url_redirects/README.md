@@ -37,7 +37,9 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/decorators` ^7.2.11
 - `@mikro-orm/migrations` ^7.2.11
 - `@mikro-orm/postgresql` ^7.2.11
+- `bullmq` ^5
 - `fastify` ^5.11.0
+- `ioredis` ^5
 - `react` ^19 — *optional*
 - `zod` ^4
 

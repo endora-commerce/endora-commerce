@@ -1,0 +1,186 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
+import {
+  URL_REDIRECTS_MAP_COMPILED_EVENT,
+  type CompiledRedirectMap,
+  type UrlRedirectMapCompiledEvent,
+} from '@endora-commerce/contracts';
+import type { SettingsReadResult } from '@endora-commerce/platform/kernel';
+import { randomUUID } from 'node:crypto';
+import { UrlRedirectChannelState } from '../entities/url-redirect-channel-state.entity.js';
+import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
+import { compileChannel, emptyRedirectMap, type CompilerSources, type CompileResult } from './compiler.js';
+import { URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
+import type { RedirectMapStore } from './map-store.js';
+import type { RuleValidator, RuleValidatorChannel } from './rule-validator.js';
+
+/**
+ * `specs/213-url-redirects/` T038 — one channel's compile, end to end: the rules from the
+ * database, the previous state under a per-channel lock, the two tiers from {@link compileChannel},
+ * the state row (`url_redirect_channel_states`), the serving copy in Redis, and
+ * `url_redirects.map.compiled.v1` when either tier changed.
+ *
+ * Reads answer from the serving copy; a channel whose copy is missing — never compiled, or Redis
+ * lost it — is compiled on the spot, once per process however many requests ask
+ * (data-model.md §6).
+ */
+
+export const URL_REDIRECTS_COMPILE_QUEUE = 'url_redirects.compile';
+export const URL_REDIRECTS_COMPILE_JOB = 'compile';
+/** How long a compile request waits, so a burst of writes lands under one job. */
+export const URL_REDIRECTS_COMPILE_DELAY_MS = 2_000;
+
+export interface CompileServiceDeps {
+  readonly emFactory: () => EntityManager;
+  readonly channels: () => Promise<readonly RuleValidatorChannel[]>;
+  readonly validator: Pick<RuleValidator, 'allowedHosts' | 'caseSensitivity'>;
+  readonly settings: { getMany(codes: string[], salesChannelId: string | null): Promise<Map<string, SettingsReadResult<unknown>>> };
+  readonly sources: CompilerSources;
+  readonly store: RedirectMapStore;
+  readonly emit: (event: typeof URL_REDIRECTS_MAP_COMPILED_EVENT, payload: UrlRedirectMapCompiledEvent) => void;
+}
+
+export class RedirectCompileService {
+  readonly #inFlight = new Map<string, Promise<CompileResult | null>>();
+
+  constructor(private readonly deps: CompileServiceDeps) {}
+
+  /** Compiles the channel now; `null` for a channel that does not exist. */
+  compile(channelId: string): Promise<CompileResult | null> {
+    const running = this.#inFlight.get(channelId);
+    if (running !== undefined) return running;
+    const run = this.#compile(channelId).finally(() => this.#inFlight.delete(channelId));
+    this.#inFlight.set(channelId, run);
+    return run;
+  }
+
+  /** The channel's public map; the empty map for an unknown or inactive channel (fail closed). */
+  async publicMap(channelId: string): Promise<CompiledRedirectMap> {
+    return this.#read('public', channelId);
+  }
+
+  /** The channel's lazy set — for the resolve service only; never answered by a route. */
+  async lazySet(channelId: string): Promise<CompiledRedirectMap> {
+    return this.#read('lazy', channelId);
+  }
+
+  async #read(tier: 'public' | 'lazy', channelId: string): Promise<CompiledRedirectMap> {
+    const channel = (await this.deps.channels()).find((c) => c.id === channelId);
+    if (channel === undefined || !channel.active) {
+      return emptyRedirectMap({
+        channelId,
+        revision: 0,
+        caseSensitive: false,
+        notFoundLog: false,
+        allowedHosts: [],
+        languages: channel?.languages ?? [],
+      });
+    }
+    const stored = await this.deps.store.read(tier, channelId);
+    if (stored !== null) return stored;
+    const result = await this.compile(channelId);
+    if (result === null) return emptyRedirectMap({ channelId, revision: 0, caseSensitive: false, notFoundLog: false, allowedHosts: [], languages: [] });
+    return tier === 'public' ? result.publicMap : result.lazySet;
+  }
+
+  async #compile(channelId: string): Promise<CompileResult | null> {
+    const channels = await this.deps.channels();
+    const channel = channels.find((c) => c.id === channelId);
+    if (channel === undefined) {
+      await this.deps.store.forget([channelId]);
+      return null;
+    }
+    const [{ hosts }, sensitivity, settings] = await Promise.all([
+      this.deps.validator.allowedHosts(channels),
+      this.deps.validator.caseSensitivity([channelId]),
+      this.deps.settings.getMany([URL_REDIRECT_SETTING_CODES.NOT_FOUND_LOG_ENABLED], channelId),
+    ]);
+    const notFoundLog = settings.get(URL_REDIRECT_SETTING_CODES.NOT_FOUND_LOG_ENABLED);
+    const em = this.deps.emFactory();
+    const result = await em.transactional(async (tx) => {
+      // One compile of a channel at a time across processes, so two never bump one revision twice.
+      await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`url_redirects:compile:${channelId}`]);
+      const rules = await tx.find(UrlRedirectRule, { $or: [{ salesChannelId: channelId }, { salesChannelId: null }] });
+      const state = await tx.findOne(UrlRedirectChannelState, { salesChannelId: channelId });
+      const compiled = await compileChannel({
+        channel: {
+          ...channel,
+          caseSensitive: sensitivity.get(channelId) === true,
+          notFoundLog: notFoundLog !== undefined && notFoundLog.ok && notFoundLog.value === true,
+        },
+        rules: rules.map((row) => ({ ...row, sourceQuery: row.sourceQuery ?? null, salesChannelId: row.salesChannelId ?? null, languageCode: row.languageCode ?? null })),
+        allowedHosts: hosts,
+        sources: this.deps.sources,
+        previous: state === null ? null : { revision: Number(state.revision), publicHash: state.publicHash, lazyHash: state.lazyHash },
+      });
+      const row = state ?? tx.create(UrlRedirectChannelState, { salesChannelId: channelId, publicHash: compiled.publicHash, lazyHash: compiled.lazyHash, compiledAt: new Date() });
+      row.revision = String(compiled.revision);
+      row.publicHash = compiled.publicHash;
+      row.lazyHash = compiled.lazyHash;
+      row.compiledAt = new Date();
+      row.ruleCount = compiled.counts.rules;
+      row.exactCount = compiled.counts.exact;
+      row.patternCount = compiled.counts.pattern;
+      row.prefixCount = compiled.counts.prefix;
+      row.byteSize = compiled.byteSize;
+      row.warnings = [...compiled.warnings, ...(compiled.truncatedWarnings > 0 ? [{ truncated: compiled.truncatedWarnings }] : [])];
+      await tx.flush();
+      return compiled;
+    });
+    // Both tiers are written every time: the copy may have been lost even when nothing changed.
+    await this.deps.store.write(channelId, { publicMap: result.publicMap, lazySet: result.lazySet });
+    if (result.publicChanged || result.lazyChanged) {
+      this.deps.emit(URL_REDIRECTS_MAP_COMPILED_EVENT, {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        salesChannelId: channelId,
+      });
+    }
+    return result;
+  }
+}
+
+/** The queue as the scheduler uses it: BullMQ's `Queue`, or a test's recording stand-in. */
+export interface CompileQueue {
+  add(name: string, data: { channelId: string }, options: Record<string, unknown>): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+export interface CompileSchedulerDeps {
+  /** `null` where this process has no queue connection. */
+  readonly queue: () => CompileQueue | null;
+  readonly channelIds: () => Promise<string[]>;
+  readonly store: Pick<RedirectMapStore, 'forget'>;
+  readonly log: { warn(obj: object, msg: string): void };
+}
+
+/**
+ * Asks for compiles: one delayed job per channel, de-duplicated by channel, so a burst of
+ * changes compiles once (Principle X). Without a queue — or when the queue cannot be reached —
+ * the channels' serving copies are dropped instead, and the next read compiles them.
+ */
+export class CompileScheduler {
+  constructor(private readonly deps: CompileSchedulerDeps) {}
+
+  /** `null` ⇒ every channel. */
+  async schedule(channelIds: readonly string[] | null): Promise<void> {
+    const ids = channelIds === null ? await this.deps.channelIds() : [...new Set(channelIds)];
+    if (ids.length === 0) return;
+    const queue = this.deps.queue();
+    if (queue === null) {
+      await this.deps.store.forget(ids);
+      return;
+    }
+    try {
+      for (const channelId of ids) {
+        await queue.add(
+          URL_REDIRECTS_COMPILE_JOB,
+          { channelId },
+          { delay: URL_REDIRECTS_COMPILE_DELAY_MS, deduplication: { id: `compile:${channelId}`, keepLastIfActive: true } },
+        );
+      }
+    } catch (err) {
+      this.deps.log.warn({ err, channelIds: ids }, 'url_redirects: compile could not be queued; the next map read compiles');
+      await this.deps.store.forget(ids);
+    }
+  }
+}

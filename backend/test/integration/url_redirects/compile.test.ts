@@ -57,6 +57,8 @@ describe('url_redirects compile triggers and entity targets (213 T036)', () => {
        values (?, ?, '{"en-US":"213 compile"}'::jsonb, 'en-US', '["en-US"]'::jsonb, '["PLN"]'::jsonb, 'PLN', true, now(), now())`,
       [channelX, `urk-${tag}`],
     );
+    // The channel prefixes its default language (the column default), so a language-less entity
+    // rule answers `/en/…`.
     await sql(
       `insert into products (id, sku, slug, type, status, name, description, created_at, updated_at)
        values (?, ?, ?, 'simple', 'active', 'Compile product', null, now(), now())`,
@@ -167,11 +169,11 @@ describe('url_redirects compile triggers and entity targets (213 T036)', () => {
     });
     await service().compile(channelX);
     const request = { rawPath: `/legacy-product-${tag}`, search: '', language: null };
-    expect(matchRedirect(await service().publicMap(channelX), request)).toMatchObject({ ruleId, location: `/p/first-key-${tag}` });
+    expect(matchRedirect(await service().publicMap(channelX), request)).toMatchObject({ ruleId, location: `/en/p/first-key-${tag}` });
 
     await sql(`update products set slug = ? where id = ?`, [`second-key-${tag}`, productId]);
     await service().compile(channelX);
-    expect(matchRedirect(await service().publicMap(channelX), request)).toMatchObject({ ruleId, location: `/p/second-key-${tag}` });
+    expect(matchRedirect(await service().publicMap(channelX), request)).toMatchObject({ ruleId, location: `/en/p/second-key-${tag}` });
 
     await sql(`delete from sales_channel_products where product_id = ? and sales_channel_id = ?`, [productId, channelX]);
     await service().compile(channelX);

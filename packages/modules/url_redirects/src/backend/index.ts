@@ -1,9 +1,19 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { Queue, Worker } from 'bullmq';
 import type { FastifyRequest } from 'fastify';
-import type { SettingWriteValidatorRegistryPort } from '@endora-commerce/contracts';
+import type { Redis } from 'ioredis';
+import {
+  URL_REDIRECTS_RULES_CHANGED_EVENT,
+  type SettingWriteValidatorRegistryPort,
+  type SettingsValueChangedPayload,
+  type UrlRedirectMapPort,
+  type UrlRedirectRulesChangedEvent,
+} from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { EventBus } from '@endora-commerce/platform/events';
 import {
   effectiveState,
+  enterSystemScope,
   lazyPort,
   type ModuleContext,
   type RequireAdminFactory,
@@ -18,8 +28,15 @@ import { UrlRedirectRule } from './entities/url-redirect-rule.entity.js';
 import { UrlRedirectTestResult } from './entities/url-redirect-test-result.entity.js';
 import { UrlRedirectTestRun } from './entities/url-redirect-test-run.entity.js';
 import { registerUrlRedirectAdminRoutes } from './routes.admin.js';
-import { UrlAddressSourceRegistry } from './services/address-source-registry.js';
-import { createUrlRedirectSettingsValidator } from './services/host-list-validator.js';
+import { UrlAddressSourceRegistry, type AddressSourceEntry } from './services/address-source-registry.js';
+import {
+  CompileScheduler,
+  RedirectCompileService,
+  URL_REDIRECTS_COMPILE_QUEUE,
+  type CompileQueue,
+} from './services/compile-service.js';
+import { createUrlRedirectMapPort, RedirectMapStore } from './services/map-store.js';
+import { createUrlRedirectSettingsValidator, URL_REDIRECT_SETTING_CODES } from './services/host-list-validator.js';
 import { createCaseSensitivityValidator, type CaseVariantGroup } from './services/case-sensitivity-validator.js';
 import { RuleService } from './services/rule.service.js';
 import { RuleValidator, type RuleValidatorChannel } from './services/rule-validator.js';
@@ -27,10 +44,10 @@ import { RuleValidator, type RuleValidatorChannel } from './services/rule-valida
 /**
  * `url_redirects` — composition root (`specs/213-url-redirects/`).
  *
- * PR-1 composes the rule core: the address-source registry owners push into, the validator, the
- * rule service over the Command Bus, the admin routes, and the settings write validator. The
- * compiler, the storefront map and resolve endpoints, the published ports, the workers and the
- * change-event subscribers arrive with the later phases of the feature.
+ * The rule core (the address-source registry owners push into, the validator, the rule service
+ * over the Command Bus, the admin routes, the settings write validator) and the compile: the
+ * compile service and its queue, the serving copy of both tiers, `urlRedirectMapPort`, and the
+ * subscriptions that ask for a compile.
  */
 export interface UrlRedirectsCradle {
   readonly emFactory: () => EntityManager;
@@ -40,7 +57,29 @@ export interface UrlRedirectsCradle {
   readonly urlAddressSourceRegistry: UrlAddressSourceRegistry;
   readonly urlRedirectRuleValidator: RuleValidator;
   readonly urlRedirectRuleService: RuleService;
+  readonly redis: Redis;
+  readonly redisSubscriber: Redis;
+  readonly eventBus: EventBus;
+  readonly moduleQueueRedis: Redis | undefined;
+  readonly processRunsWorkers: boolean;
+  readonly urlRedirectMapStore: RedirectMapStore;
+  readonly urlRedirectCompileQueue: CompileQueue | null;
+  readonly urlRedirectCompileService: RedirectCompileService;
+  readonly urlRedirectCompileScheduler: CompileScheduler;
 }
+
+/** The settings whose change moves a compiled map (`url_redirects`' own and what the compile reads). */
+const COMPILE_SETTING_CODES: ReadonlySet<string> = new Set([
+  URL_REDIRECT_SETTING_CODES.CASE_SENSITIVE,
+  URL_REDIRECT_SETTING_CODES.ALLOWED_EXTERNAL_HOSTS,
+  URL_REDIRECT_SETTING_CODES.NOT_FOUND_LOG_ENABLED,
+  'sales_channels.storefront_url',
+  'blog.url_prefix',
+  'blog.url_prefix_by_language',
+  'blog.enabled',
+]);
+
+const COMPILE_SCOPE_REASON = 'url_redirects: compile a channel map from platform-global rules';
 
 export function registerModule(ctx: ModuleContext): void {
   /** Every channel, as the validator reads it; resolved per call through the kernel's port. */
@@ -54,6 +93,23 @@ export function registerModule(ctx: ModuleContext): void {
       languages: channel.languages,
     }));
 
+  const schedule = (channelIds: readonly string[] | null): Promise<void> =>
+    ctx.cradle<UrlRedirectsCradle>().urlRedirectCompileScheduler.schedule(channelIds);
+
+  /**
+   * Each source's `changeEvents` ask for a compile of every channel — the event does not say
+   * which channels the entity is on. Subscribed as each source registers, once per event name;
+   * `ctx.subscribe` gates the handler on this module's presence.
+   */
+  const subscribedEvents = new Set<string>();
+  const subscribeToSource = (entry: AddressSourceEntry): void => {
+    for (const event of entry.source.changeEvents) {
+      if (subscribedEvents.has(event)) continue;
+      subscribedEvents.add(event);
+      ctx.subscribe(event, () => schedule(null));
+    }
+  };
+
   ctx.di.register({
     // A **contribution registry**, and a plain `di.register` on purpose (the
     // `adminSearchProviderRegistry` precedent): `catalog`, `cms` and `blog` push their address
@@ -62,7 +118,49 @@ export function registerModule(ctx: ModuleContext): void {
     // while URL redirects is switched off. The presence of each contributor is answered at
     // enumeration, through the kernel's effective state.
     urlAddressSourceRegistry: ctx
-      .asFunction(() => new UrlAddressSourceRegistry((moduleId) => effectiveState.isPresent(moduleId)))
+      .asFunction(() => new UrlAddressSourceRegistry((moduleId) => effectiveState.isPresent(moduleId), subscribeToSource))
+      .singleton(),
+
+    urlRedirectMapStore: ctx.asFunction(({ redis }: UrlRedirectsCradle) => new RedirectMapStore(redis)).singleton(),
+
+    // `null` where the host gives this process no queue connection: the scheduler then drops the
+    // serving copies instead, and the next map read compiles.
+    urlRedirectCompileQueue: ctx
+      .asFunction(({ moduleQueueRedis }: UrlRedirectsCradle): CompileQueue | null =>
+        moduleQueueRedis === undefined
+          ? null
+          : new Queue(URL_REDIRECTS_COMPILE_QUEUE, {
+              connection: moduleQueueRedis,
+              defaultJobOptions: { removeOnComplete: true, removeOnFail: true, attempts: 3, backoff: { type: 'exponential', delay: 2_000 } },
+            }),
+      )
+      .singleton(),
+
+    urlRedirectCompileService: ctx
+      .asFunction(
+        ({ emFactory, urlRedirectRuleValidator, urlAddressSourceRegistry, urlRedirectMapStore, eventBus }: UrlRedirectsCradle) =>
+          new RedirectCompileService({
+            emFactory,
+            channels,
+            validator: urlRedirectRuleValidator,
+            settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+            sources: urlAddressSourceRegistry,
+            store: urlRedirectMapStore,
+            emit: (event, payload) => eventBus.emit(event as never, payload as never),
+          }),
+      )
+      .singleton(),
+
+    urlRedirectCompileScheduler: ctx
+      .asFunction(
+        ({ urlRedirectMapStore }: UrlRedirectsCradle) =>
+          new CompileScheduler({
+            queue: () => ctx.cradle<UrlRedirectsCradle>().urlRedirectCompileQueue,
+            channelIds: async () => (await channels()).map((channel) => channel.id),
+            store: urlRedirectMapStore,
+            log: { warn: (obj, msg) => ctx.log.warn(obj, msg) },
+          }),
+      )
       .singleton(),
 
     urlRedirectRuleValidator: ctx
@@ -119,12 +217,65 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   });
 
+  /**
+   * `urlRedirectMapPort` (`contracts/events-and-ports.md` §2) — the public tier only, for `seo`'s
+   * sitemaps. Gated: with this module off it answers `MODULE_DISABLED`.
+   */
+  ctx.di.providePort<UrlRedirectMapPort>(
+    'urlRedirectMapPort',
+    ctx
+      .asFunction(({ urlRedirectCompileService }: UrlRedirectsCradle) =>
+        createUrlRedirectMapPort({ publicMap: (channelId) => urlRedirectCompileService.publicMap(channelId) }),
+      )
+      .singleton(),
+  );
+
+  // What asks for a compile (T038): every committed rule Command, a channel's identity, lifecycle
+  // or membership, and the settings the compile reads.
+  ctx.subscribe(URL_REDIRECTS_RULES_CHANGED_EVENT, (payload) => schedule((payload as UrlRedirectRulesChangedEvent).salesChannelIds));
+  for (const event of ['sales_channels.identity_changed', 'sales_channels.lifecycle_changed']) {
+    ctx.subscribe(event, () => schedule(null));
+  }
+  ctx.subscribe('sales_channels.membership_changed', (payload) => {
+    const channelId = (payload as { channelId?: unknown }).channelId;
+    return schedule(typeof channelId === 'string' ? [channelId] : null);
+  });
+  ctx.subscribe('settings.value_changed', (payload) => {
+    const change = payload as SettingsValueChangedPayload;
+    if (!COMPILE_SETTING_CODES.has(change.settingCode)) return;
+    return schedule(change.globalValueUpdated ? null : change.salesChannelIds);
+  });
+
+  /** Other processes' in-process map copies are dropped on the map-changed channel. */
+  ctx.onBoot(async () => {
+    const { urlRedirectMapStore, redisSubscriber } = ctx.cradle<UrlRedirectsCradle>();
+    await urlRedirectMapStore.start(redisSubscriber);
+  });
+
   ctx.routes(async (app) => {
     const { urlRedirectRuleService, requireAdmin, adminContextResolver } = ctx.cradle<UrlRedirectsCradle>();
     await registerUrlRedirectAdminRoutes(app, {
       rules: urlRedirectRuleService,
       requireAdmin,
       resolveAdminContext: adminContextResolver,
+    });
+
+    // The compile consumer, where the host says this process consumes queues; `ctx.worker` stops
+    // it with the module. One job at a time: two compiles of one channel wait on each other anyway.
+    const cradle = ctx.cradle<UrlRedirectsCradle>();
+    if (cradle.processRunsWorkers && cradle.moduleQueueRedis !== undefined) {
+      const worker = new Worker<{ channelId: string }>(
+        URL_REDIRECTS_COMPILE_QUEUE,
+        (job) => enterSystemScope(COMPILE_SCOPE_REASON, () => cradle.urlRedirectCompileService.compile(job.data.channelId)),
+        { connection: cradle.moduleQueueRedis, concurrency: 1 },
+      );
+      worker.on('failed', (job, err) => {
+        ctx.log.error({ err, channelId: job?.data.channelId }, 'url_redirects: a channel compile failed; the previous map keeps serving');
+      });
+      ctx.worker(worker, { logger: app.log });
+    }
+    app.addHook('onClose', async () => {
+      await cradle.urlRedirectCompileQueue?.close();
     });
   });
 
