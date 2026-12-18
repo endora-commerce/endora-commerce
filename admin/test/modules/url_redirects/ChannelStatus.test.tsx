@@ -1,0 +1,142 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import type { UrlRedirectChannelStatus } from '@endora-commerce/contracts';
+import { renderWithI18n } from '../../helpers/render-with-i18n';
+import { adminSession, withSession } from '../../helpers/render-with-session';
+import { setMobileViewport } from '../../setup';
+
+/**
+ * `specs/213-url-redirects/` T066 (US1; `contracts/admin-api.md` §4) — the channel status screen
+ * at `/url-redirects/status`: per channel the last compile's revision and time, its counts against
+ * the per-channel limits, and its warnings, each linking to the rule it names. A channel that has
+ * never compiled says so. The bundle is empty, so every string renders as its
+ * `url_redirects.<key>` placeholder.
+ */
+
+const MODULE = 'url_redirects';
+const k = (key: string): string => `${MODULE}.${key}`;
+
+const CHANNEL_A = '00000000-0000-4000-8000-0000000000c1';
+const CHANNEL_B = '00000000-0000-4000-8000-0000000000c2';
+const RULE_ID = '00000000-0000-4000-8000-0000000000a1';
+
+const CHANNELS: UrlRedirectChannelStatus[] = [
+  {
+    salesChannelId: CHANNEL_A,
+    code: 'retail',
+    active: true,
+    anonymousAccess: true,
+    revision: 7,
+    compiledAt: '2026-12-18T09:30:00.000Z',
+    ruleCount: 1250,
+    exactCount: 1200,
+    patternCount: 30,
+    prefixCount: 20,
+    byteSize: 81920,
+    warnings: [
+      { ruleId: RULE_ID, code: 'target_missing' },
+      { ruleId: null, code: 'automatic_overflow' },
+    ],
+    truncatedWarnings: 3,
+    limits: { rules: { used: 1250, max: 100000 }, patterns: { used: 50, max: 1000 } },
+  },
+  {
+    salesChannelId: CHANNEL_B,
+    code: 'wholesale',
+    active: false,
+    anonymousAccess: false,
+    revision: null,
+    compiledAt: null,
+    ruleCount: 0,
+    exactCount: 0,
+    patternCount: 0,
+    prefixCount: 0,
+    byteSize: 0,
+    warnings: [],
+    truncatedWarnings: 0,
+    limits: { rules: { used: 0, max: 100000 }, patterns: { used: 0, max: 1000 } },
+  },
+];
+
+const state = vi.hoisted(() => ({ calls: [] as string[] }));
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  return {
+    ...actual,
+    apiClient: {
+      get: async (url: string) => {
+        state.calls.push(url);
+        if (url.startsWith('/api/v1/admin/url-redirects/channels')) return { data: CHANNELS };
+        return { data: null };
+      },
+      post: vi.fn(),
+      put: vi.fn(),
+      patch: vi.fn(),
+      delete: vi.fn(),
+    },
+  };
+});
+
+const { ChannelStatus } = await import('../../../../packages/modules/url_redirects/src/admin/pages/ChannelStatus');
+
+function render() {
+  return renderWithI18n(
+    withSession(
+      <MemoryRouter initialEntries={['/url-redirects/status']}>
+        <ChannelStatus />
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['url_redirects:read'] }) },
+    ),
+    {},
+  );
+}
+
+const channelSection = async (code: string): Promise<HTMLElement> => screen.findByRole('region', { name: code });
+
+describe('ChannelStatus (T066)', () => {
+  beforeEach(() => {
+    setMobileViewport(false);
+    state.calls.length = 0;
+  });
+  afterEach(() => cleanup());
+
+  it('reads GET /channels', async () => {
+    render();
+    await channelSection('retail');
+    expect(state.calls).toContain('/api/v1/admin/url-redirects/channels');
+  });
+
+  it('shows the revision, the compile time and the counts against the limits', async () => {
+    render();
+    const retail = await channelSection('retail');
+    expect(within(retail).getByText('7')).toBeInTheDocument();
+    expect(within(retail).getByText(k('status.compiledAt'))).toBeInTheDocument();
+    expect(within(retail).getByTestId('compiled-at').textContent).not.toBe('');
+    expect(within(retail).getByTestId('limit-rules').textContent).toBe('1,250 / 100,000');
+    expect(within(retail).getByTestId('limit-patterns').textContent).toBe('50 / 1,000');
+    expect(within(retail).getByTestId('count-exact').textContent).toBe('1,200');
+  });
+
+  it('lists the warnings, each naming the rule it is about as a link', async () => {
+    render();
+    const retail = await channelSection('retail');
+    const warnings = within(retail).getByRole('list', { name: k('status.warnings') });
+    const items = within(warnings).getAllByRole('listitem');
+    expect(within(items[0]!).getByText(k('health.target_missing'))).toBeInTheDocument();
+    expect(within(items[0]!).getByRole('link')).toHaveAttribute('href', `/url-redirects/${RULE_ID}`);
+    expect(within(items[1]!).getByText(k('status.warning.automatic_overflow'))).toBeInTheDocument();
+    expect(within(items[1]!).queryByRole('link')).toBeNull();
+    expect(within(retail).getByText(k('status.truncatedWarnings'))).toBeInTheDocument();
+  });
+
+  it('says a channel has not compiled yet, and marks it inactive and closed to anonymous visitors', async () => {
+    render();
+    const wholesale = await channelSection('wholesale');
+    expect(within(wholesale).getByText(k('status.notCompiled'))).toBeInTheDocument();
+    expect(within(wholesale).getByText(k('status.inactive'))).toBeInTheDocument();
+    expect(within(wholesale).getByText(k('status.closed'))).toBeInTheDocument();
+    expect(within(wholesale).getByText(k('status.noWarnings'))).toBeInTheDocument();
+  });
+});
