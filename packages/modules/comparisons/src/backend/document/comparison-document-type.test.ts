@@ -50,9 +50,9 @@ describe('the comparison document type', () => {
     const withFetcher = createComparisonDocumentType({ fetcher: () => ({ fetch }) as unknown as AssetByteFetcher });
     const data = sampleComparisonData('en-US');
     const withImage = { ...data, view: { ...data.view, products: data.view.products.map((p, i) => (i === 0 ? { ...p, primaryAssetUrl: 'https://img.test/1.png' } : p)) } };
-    const none = await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonHeader']), preview: false });
+    const none = await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonHeader']), preview: false, language: 'en-US' });
     expect(none.images.size).toBe(0);
-    const some = await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonTable']), preview: false });
+    const some = await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonTable']), preview: false, language: 'en-US' });
     expect([...some.images.keys()]).toEqual([withImage.view.products[0]!.id]);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -71,7 +71,7 @@ describe('the comparison document type', () => {
         ),
       },
     };
-    await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonTable']), preview: false });
+    await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonTable']), preview: false, language: 'en-US' });
     expect(fetch).toHaveBeenCalledWith('http://minio.internal:9000/assets/1.png', assetId);
   });
 });

@@ -136,7 +136,7 @@ export class DocumentTemplateService {
       { key: 'page', labelKey: 'variables.page', ownerModule: 'document_templates', scope: 'headerFooter' },
       { key: 'pages', labelKey: 'variables.pages', ownerModule: 'document_templates', scope: 'headerFooter' },
     ];
-    const sample = registration.sampleData(sampleLanguage);
+    const sample = await registration.sampleData(sampleLanguage);
     const collections: DocumentCollectionDetail[] = [];
     for (const collection of this.deps.registry.collections(code)) {
       const catalogue = await this.deps.registry.catalogue(code, collection.key, sampleLanguage);
@@ -351,7 +351,7 @@ export class DocumentTemplateService {
       documentType: body.documentType,
       salesChannelId: null,
       language: body.language,
-      data: registration.sampleData(body.language),
+      data: await registration.sampleData(body.language),
       tree,
       preview: true,
     });

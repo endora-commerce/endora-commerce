@@ -18,6 +18,7 @@ import {
   type DocumentItemDivider,
   type DocumentItemSection,
   type DocumentRenderContext,
+  type DocumentSectionTexts,
   type DocumentValue,
   type DocumentValueFormat,
 } from '@endora-commerce/contracts';
@@ -72,6 +73,12 @@ export interface ItemsTableInput {
    * table groups by a field, and never interpolated (S9).
    */
   readonly dividers?: readonly DocumentItemDivider[];
+  /**
+   * Issue #2582 — the *Other items* heading and the item count in the
+   * document's language, read from this module's bundle before the table is
+   * drawn (`documentSectionTextsIn`). Absent: the built-in English/Polish table.
+   */
+  readonly sectionTexts?: DocumentSectionTexts;
   readonly language: string;
   readonly context: DocumentRenderContext;
   readonly interpolate: (text: string) => string;
@@ -246,6 +253,7 @@ export function renderItemsTable(input: ItemsTableInput): Record<string, unknown
         stripeColor,
         dividers: input.dividers ?? [],
         ...(sections ? { sections, summaryByPath } : {}),
+        ...(input.sectionTexts ? { sectionTexts: input.sectionTexts } : {}),
       }),
     );
   }
@@ -293,6 +301,7 @@ interface TableInput {
   readonly sections?: NonNullable<ReturnType<typeof printedSections>>;
   readonly summaryByPath?: ReadonlyMap<string, DocumentFieldDefinition>;
   readonly dividers: readonly DocumentItemDivider[];
+  readonly sectionTexts?: DocumentSectionTexts;
 }
 
 function buildTable(t: TableInput): Record<string, unknown> {
@@ -387,7 +396,7 @@ function buildTable(t: TableInput): Record<string, unknown> {
   const grouping = record(t.props['grouping']);
   const groupField = grouping && itemsTableGroupingMode(grouping) === 'field' ? fieldOf(grouping['field']) : '';
   if (t.sections) {
-    const texts = documentSectionTexts(t.language);
+    const texts = t.sectionTexts ?? documentSectionTexts(t.language);
     const otherItems = t.interpolate(t.sections.otherItemsLabel);
     for (const section of t.sections.list) {
       const name = section.kind === 'group' ? (section.label ?? '') : otherItems.trim() !== '' ? otherItems : texts.otherItems;
