@@ -491,6 +491,51 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
     });
   });
 
+  describe('a loop that was already in force (review of #2726 delta, D3)', () => {
+    // L1 /l1 → /l2 and L2 /l2 → /l1 loop already — seeded, as a row saved before the check or a race would be.
+    const loop = () => [rule('L1', '/l1', '/l2'), rule('L2', '/l2', '/l1')];
+    const sorted = (loops: string[][]) => loops.map((l) => [...l].sort());
+
+    it('marks the loop a delete leads into as pre-existing', async () => {
+      // C exact /b → /c answers /b ahead of Y prefix /b → /l1: without C, /b leads into the loop.
+      const rules = [...loop(), rule('C', '/b', '/c'), rule('Y', '/b', '/l1', { matchType: 'prefix' })];
+      const report = await checkRuleGraph({
+        changed: [],
+        previous: [rules[2] as GraphRule],
+        removed: ['C'],
+        store: memoryGraphStore(rules),
+        channels: CHANNELS,
+        allowedHosts: ALLOWED,
+      });
+      expect(sorted(report.loops)).toEqual([['L1', 'L2']]);
+      expect(sorted(report.preexisting)).toEqual([['L1', 'L2']]);
+    });
+
+    it('marks the loop a new rule points into as pre-existing', async () => {
+      const report = await run([...loop(), rule('R', '/r', '/l1')], ['R']);
+      expect(sorted(report.loops)).toEqual([['L1', 'L2']]);
+      expect(sorted(report.preexisting)).toEqual([['L1', 'L2']]);
+    });
+
+    it('does not mark a loop the change closes or exposes', async () => {
+      const closed = await run([rule('r1', '/a', '/b'), rule('r2', '/b', '/a')], ['r2']);
+      expect(closed.loops).toEqual([['r2', 'r1']]);
+      expect(closed.preexisting).toEqual([]);
+      // X /a → /b and Y prefix /b → /a loop only once C, answering /b, is gone.
+      const rules = [rule('X', '/a', '/b'), rule('Y', '/b', '/a', { matchType: 'prefix' }), rule('C', '/b', '/c')];
+      const exposed = await checkRuleGraph({
+        changed: [],
+        previous: [rules[2] as GraphRule],
+        removed: ['C'],
+        store: memoryGraphStore(rules),
+        channels: CHANNELS,
+        allowedHosts: ALLOWED,
+      });
+      expect(exposed.loops).toEqual([['X', 'Y']]);
+      expect(exposed.preexisting).toEqual([]);
+    });
+  });
+
   describe('a keep-the-rest prefix followed by a non-prefix rule (review N2, research R-12 amendment N2)', () => {
     const keep = { matchType: 'prefix' as const, keepRemainder: true };
     const unflattenable = (report: Awaited<ReturnType<typeof checkRuleGraph>>) =>
