@@ -15,6 +15,10 @@ import { CategorySelect, CmsPagePicker, ProductPicker } from '@endora-commerce/a
  * - otherwise an id field. A type registered later (landing pages, spec 214) works this way with
  *   no code here, and the address the live check resolved shows what the id points at.
  *
+ * While the search's offer is still being read the field is a disabled picker, not the id field it
+ * may never become (designer review S16), and a search that failed says so rather than offering
+ * "no results".
+ *
  * The resolved address is shown in every case, so the operator sees where the visitor will land.
  */
 
@@ -53,28 +57,47 @@ export function searchTypeFor(entityType: string, offered: readonly string[]): s
   }) ?? null;
 }
 
+interface PickerControl {
+  readonly id: string;
+  readonly describedBy: string | undefined;
+  readonly invalid: boolean;
+}
+
 function GlobalSearchPicker({
   searchType,
   value,
   onChange,
+  onFailedChange,
   disabled,
   ariaLabel,
+  control,
+  failedMessage,
 }: {
   readonly searchType: string;
   readonly value: string | null;
   readonly onChange: (next: string | null) => void;
+  /** Told whether the latest search failed, so the field can say so as its error. */
+  readonly onFailedChange: (failed: boolean) => void;
   readonly disabled: boolean;
   readonly ariaLabel: string;
+  readonly control: PickerControl;
+  readonly failedMessage: string;
 }): ReactNode {
   const { language } = useTranslationContext();
   const [query, setQuery] = useState('');
   const [options, setOptions] = useState<ComboboxOption<string>[]>([]);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const seen = useRef(new Map<string, string>());
+
+  useEffect(() => {
+    onFailedChange(failed);
+  }, [failed, onFailedChange]);
 
   useEffect(() => {
     if (query.trim() === '') {
       setOptions([]);
+      setFailed(false);
       return undefined;
     }
     let live = true;
@@ -88,9 +111,12 @@ function GlobalSearchPicker({
           const hits = res.data.groups.find((group) => group.entityType === searchType)?.hits ?? [];
           for (const hit of hits) seen.current.set(hit.id, hit.title);
           setOptions(hits.map((hit) => ({ value: hit.id, label: hit.title, description: hit.subtitle ?? undefined })));
+          setFailed(false);
         })
         .catch(() => {
-          if (live) setOptions([]);
+          if (!live) return;
+          setOptions([]);
+          setFailed(true);
         })
         .finally(() => {
           if (live) setLoading(false);
@@ -104,6 +130,7 @@ function GlobalSearchPicker({
 
   return (
     <Combobox
+      id={control.id}
       options={options}
       value={value}
       onChange={onChange}
@@ -113,6 +140,10 @@ function GlobalSearchPicker({
       disabled={disabled}
       clearable
       ariaLabel={ariaLabel}
+      ariaDescribedBy={control.describedBy}
+      invalid={control.invalid}
+      ariaRequired
+      {...(failed ? { emptyMessage: failedMessage } : {})}
       {...(value !== null && seen.current.has(value) ? { selectedLabel: seen.current.get(value) as string } : {})}
     />
   );
@@ -143,17 +174,44 @@ function useSearchTypes(): readonly string[] | null {
 function GenericEntityField(props: EntityTargetPickerProps & { readonly label: string }): ReactNode {
   const t = useTranslation('url_redirects');
   const types = useSearchTypes();
+  const [searchFailed, setSearchFailed] = useState(false);
   const searchType = types === null ? null : searchTypeFor(props.entityType, types);
-  if (searchType !== null) {
+  const failedMessage = t('form.entity.searchFailed');
+  if (types === null) {
+    // Still reading what the search offers: a picker that cannot be used yet, not the id field.
     return (
-      <FormField label={props.label} error={props.error ?? undefined} required group>
-        <GlobalSearchPicker
-          searchType={searchType}
-          value={props.entityId}
-          onChange={props.onChange}
-          disabled={props.disabled}
-          ariaLabel={props.label}
-        />
+      <FormField label={props.label} required>
+        {(control) => (
+          <Combobox
+            id={control.id}
+            options={[]}
+            value={null}
+            onChange={() => undefined}
+            disabled
+            loading
+            ariaLabel={props.label}
+            ariaDescribedBy={control['aria-describedby']}
+          />
+        )}
+      </FormField>
+    );
+  }
+  if (searchType !== null) {
+    const error = props.error ?? (searchFailed ? failedMessage : null);
+    return (
+      <FormField label={props.label} error={error ?? undefined} required>
+        {(control) => (
+          <GlobalSearchPicker
+            searchType={searchType}
+            value={props.entityId}
+            onChange={props.onChange}
+            onFailedChange={setSearchFailed}
+            disabled={props.disabled}
+            ariaLabel={props.label}
+            control={{ id: control.id, describedBy: control['aria-describedby'], invalid: control['aria-invalid'] === true }}
+            failedMessage={failedMessage}
+          />
+        )}
       </FormField>
     );
   }
