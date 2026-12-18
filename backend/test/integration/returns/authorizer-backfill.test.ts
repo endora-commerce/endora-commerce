@@ -9,6 +9,7 @@ import {
 import { ReturnCase } from '../../helpers/package-entities.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { insertOrderRow } from '../../helpers/order-rows.js';
 
 /**
  * `specs/180-off-platform-complaints/` T007 (FR-A43, research R-8, data-model §1.3) —
@@ -35,7 +36,8 @@ describe('returns — migration A: the authorizer backfill', () => {
     const em = h.em().fork();
     const rc = em.create(ReturnCase, {
       kind: 'complaint',
-      orderId: randomUUID(),
+      // `return_cases.order_id` references `orders(id)` (#2695).
+      orderId: await insertOrderRow(em),
       salesChannelId: channelId,
       customerAccountId: TEST_CUSTOMER_ID,
       organizationId: TEST_ORGANIZATION_ID,
