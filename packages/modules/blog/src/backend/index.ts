@@ -11,6 +11,7 @@ import type {
   SettingWriteValidatorRegistryPort,
   SystemRoleCodePort,
   DictionaryReferenceRegistryPort,
+  UrlAddressSourceRegistryPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type {
@@ -36,6 +37,7 @@ import {
   type BlogStorefrontDeps,
 } from './services/blog-storefront-resolver.js';
 import { registerBlogAssetReferences } from './services/blog-asset-references.js';
+import { createBlogAddressSources } from './services/url-address-sources.js';
 import { BlogUrlPrefixService } from './services/blog-url-prefix-service.js';
 import { BlogUrlKeyService } from './services/blog-url-keys.js';
 import { BlogAuthors } from './services/blog-authors.js';
@@ -328,6 +330,23 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const { assetReferenceRegistry, emFactory } = ctx.cradle<BlogCradle>();
     registerBlogAssetReferences(assetReferenceRegistry, emFactory);
+  });
+
+  /**
+   * `specs/213-url-redirects/` T043 — the `blog_post` and `blog_category` address sources for
+   * `url_redirects`' entity targets. A **contribution** hook: it pushes two inert sources into the
+   * ungated registry and does nothing else, so it carries no presence probe; the registry
+   * enumerates only sources whose contributor is present.
+   */
+  ctx.onBoot(() => {
+    const registry = lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry');
+    for (const source of createBlogAddressSources({
+      emFactory: () => ctx.cradle<BlogCradle>().emFactory(),
+      channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+      settings: { getResolved: (channelId) => ctx.cradle<BlogCradle>().blogSettingsResolver.getResolved(channelId) },
+    })) {
+      registry.register(source, 'blog');
+    }
   });
 
   // Idempotent boot reconcilers (R11 / R8): on a rerun they preserve every
