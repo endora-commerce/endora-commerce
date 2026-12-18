@@ -19,6 +19,7 @@ import {
   type AssetRetentionSweeper,
 } from './jobs/retention-sweeper.js';
 import { createSettingsView } from './services/storage/settings-view.js';
+import { NO_CAP_PARSER_FILE_SIZE_BYTES } from './services/upload-pipeline.js';
 import { registerAssetsLibraryAdminRoutes } from './routes.admin.js';
 import { registerAssetsLibraryPublicRoutes } from './routes.public.js';
 import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -137,31 +138,23 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
   const requireAdmin = options.requireAdmin;
 
   const plugin = async (app: FastifyInstance) => {
-    // Resolve the upload policy ONCE at registration so the multipart
-    // parser's hard cap matches the operator-configured maximum. Without
-    // an explicit `fileSize`, @fastify/multipart silently falls back to
-    // its 1 MiB default and tears down the file stream on anything larger
-    // — which surfaces as a 500 from the awaited adapter pipeline rather
-    // than a clean 413 (the symptom that motivated this code).
+    // The multipart parser's file size limit. Without an explicit `fileSize`,
+    // @fastify/multipart falls back to its 1 MiB default and tears down the
+    // file stream on anything larger — which surfaces as a 500 from the
+    // awaited adapter pipeline rather than a clean 413.
     //
-    // The pipeline's per-request size check still runs against the LIVE
-    // setting on every upload, so tightening the cap takes effect without
-    // a restart. Loosening it (or switching from a finite cap to "no cap")
-    // requires a backend restart for the multipart parser to pick up the
-    // new `fileSize` value.
-    const initialPolicy = await settings.uploadPolicy();
-    const FALLBACK_HARD_CEILING_BYTES = 5 * 1024 * 1024 * 1024; // 5 GiB
-    const multipartFileSize =
-      initialPolicy.maxFileSizeMb > 0
-        ? initialPolicy.maxFileSizeMb * 1024 * 1024
-        : FALLBACK_HARD_CEILING_BYTES;
+    // Issue #2515 — the figure here is only the default. The upload and
+    // replace routes pass the limit `assets.max_file_size_mb` sets now on
+    // every request, so raising, lowering or removing the cap applies to the
+    // next upload without a restart. It used to be read once, here, and a cap
+    // raised later let the parser cut a file short at the old one.
 
     // Multipart is registered in a child encapsulation context so other modules'
     // routes are unaffected by its options.
     await app.register(async (childApp) => {
       await childApp.register(fastifyMultipart, {
         // Keep memory bounded; upload-pipeline streams directly to the adapter.
-        limits: { files: 1, fields: 10, fileSize: multipartFileSize },
+        limits: { files: 1, fields: 10, fileSize: NO_CAP_PARSER_FILE_SIZE_BYTES },
       });
       await registerAssetsLibraryAdminRoutes(childApp, {
         service,
@@ -170,6 +163,7 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
         emFactory: options.emFactory,
         requireAdmin,
         visibility,
+        loadUploadPolicy: () => settings.uploadPolicy(),
       });
     });
     await registerAssetsLibraryPublicRoutes(app, {
