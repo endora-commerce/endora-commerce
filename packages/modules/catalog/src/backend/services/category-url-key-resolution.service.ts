@@ -87,10 +87,20 @@ const HOLDER_ANSWER = (holders: string): string => `with recursive "holder" as (
                      from "category_url_keys" k where k."category_id" = h."id" and k."sales_channel_id" = ?), '[]'::json) as "rows"
     from "holder" h`;
 
-/** Every live category holding `key` on the channel: as its Global key or as a key row there. */
+/**
+ * Every live category holding `key` on the channel: as its Global key or as a key row there.
+ *
+ * Two indexed lookups joined by `union`, not one `slug = ? or id in (…)`: the `or` cannot use
+ * either index, and its row estimate (a seq scan's) carried into the recursive walk pushed the
+ * plan's cost over `jit_above_cost`, so every resolve paid ~300 ms of JIT compilation for a
+ * sub-millisecond query (T036 bench).
+ */
 const BY_KEY = HOLDER_ANSWER(`select c."id", c."slug" from "categories" c
-     where c."deleted_at" is null
-       and (c."slug" = ? or c."id" in (select k."category_id" from "category_url_keys" k where k."sales_channel_id" = ? and k."key" = ?))`);
+     where c."deleted_at" is null and c."slug" = ?
+    union
+    select c."id", c."slug" from "category_url_keys" k
+      join "categories" c on c."id" = k."category_id" and c."deleted_at" is null
+     where k."sales_channel_id" = ? and k."key" = ?`);
 
 /** The live category an exact legacy spelling still leads to (ruling OQ-5). */
 const BY_LEGACY_SPELLING = HOLDER_ANSWER(`select c."id", c."slug" from "category_upgrade_slug_renames" r
