@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addressClassKey, channelUrlLanguageAliases, channelUrlLanguages, type AddressClass } from '@endora-commerce/contracts';
-import { checkRuleGraph, memoryGraphStore, type GraphChannel, type GraphRule, type GraphRuleStore } from './graph-check.js';
+import { GRAPH_WALK_MAX_STEPS, checkRuleGraph, memoryGraphStore, type GraphChannel, type GraphRule, type GraphRuleStore } from './graph-check.js';
 
 /**
  * `specs/213-url-redirects/` T017 — the one graph check of research R-12, over the contracts
@@ -262,9 +262,20 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
           rules.push(rule(`${languageCode}${i}`, `/h${i}`, `https://a.example/h${i + 1}`, { languageCode }));
         }
       }
-      const began = performance.now();
-      const report = await on(c, rules, ['start']);
-      expect(performance.now() - began).toBeLessThan(500);
+      // Deterministic, not timed: every walk counts its steps through the probe, and none takes more
+      // than the bound; this one reaches it, which is what refuses it.
+      const stepsPerWalk: number[] = [];
+      const report = await checkRuleGraph({
+        changed: rules.filter((r) => r.id === 'start'),
+        store: memoryGraphStore(rules),
+        channels: [c],
+        allowedHosts: ALLOWED,
+        onWalkStep: (step, walk) => {
+          stepsPerWalk[walk] = Math.max(stepsPerWalk[walk] ?? 0, step);
+        },
+      });
+      expect(stepsPerWalk.length).toBeGreaterThan(0);
+      expect(Math.max(...stepsPerWalk)).toBe(GRAPH_WALK_MAX_STEPS);
       expect(report.loops.length).toBeGreaterThan(0);
       expect(report.loops[0]?.[0]).toBe('start');
     });
