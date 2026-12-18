@@ -18,7 +18,7 @@ import {
   useListPagination,
   type ListPageLoad,
 } from '@endora-commerce/admin-kit/components';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, EmptyState, Label, Select } from '@endora-commerce/admin-kit/ui';
 import {
@@ -181,6 +181,7 @@ function CompletenessDialog(props: {
 export function TranslationsPage(): ReactNode {
   const t = useTranslation('core');
   const { language: uiLanguage } = useTranslationContext();
+  const adminName = useAdminName();
   const { hasPermission } = useAuth();
   const canRead = hasPermission(READ_PERMISSION);
   const canWrite = hasPermission(WRITE_PERMISSION);
@@ -292,7 +293,7 @@ export function TranslationsPage(): ReactNode {
   useEffect(() => {
     if (!needsChannelNames || channelNames !== null) return;
     let alive = true;
-    listSalesChannelNames(uiLanguage)
+    listSalesChannelNames(adminName)
       .then((names) => {
         if (alive) setChannelNames(names);
       })
@@ -302,7 +303,7 @@ export function TranslationsPage(): ReactNode {
     return (): void => {
       alive = false;
     };
-  }, [needsChannelNames, channelNames, uiLanguage]);
+  }, [needsChannelNames, channelNames, adminName]);
   /** A channel's name; one the list no longer has was deleted. */
   const channelName = useCallback(
     (id: string): string => channelNames?.get(id) ?? t('translations.orphan.deletedChannel'),

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ProductSelectionRule } from '@endora-commerce/contracts';
 import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
-import { RuleBuilder, adminLanguageToLocale, type RuleAttributeField, type RuleBuilderBuiltinField, type RuleFieldOptions } from '@endora-commerce/admin-kit/components';
-import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { RuleBuilder, type RuleAttributeField, type RuleBuilderBuiltinField, type RuleFieldOptions } from '@endora-commerce/admin-kit/components';
+import { ApiError, apiClient, useAdminName } from '@endora-commerce/admin-kit/lib';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { productFeedsClient, type SelectionPreview } from '../api.js';
 
 /**
@@ -53,8 +53,8 @@ export interface FeedCriteriaPanelProps {
 export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
   const { salesChannelId, value, onChange, disabled = false } = props;
   const t = useTranslation('product_feeds');
-  const { language } = useTranslationContext();
-  const locale = adminLanguageToLocale(language);
+  // A category's or attribute's name in the admin language, any enabled one (#2597).
+  const adminName = useAdminName();
 
   const [categories, setCategories] = useState<AdminCategoryOption[]>([]);
   const [attributes, setAttributes] = useState<AdminAttributeOption[]>([]);
@@ -66,12 +66,6 @@ export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
   // Monotonic request id: the only defence against a slow first request landing
   // after a fast second one and showing a number the rule no longer produces.
   const requestRef = useRef(0);
-
-  const localized = useCallback(
-    (map: Record<string, string>, fallback: string): string =>
-      map[locale]?.trim() || Object.values(map).find((v) => v.trim() !== '') || fallback,
-    [locale],
-  );
 
   useEffect(() => {
     let cancelled = false;
@@ -169,16 +163,16 @@ export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
         .filter((attribute) => attribute.type !== 'page_builder')
         .map((attribute) => ({
           attributeKey: attribute.key,
-          label: localized(attribute.label, attribute.labelDefault || attribute.key),
+          label: adminName(attribute.label, attribute.key, attribute.labelDefault),
         })),
-    [attributes, localized],
+    [adminName, attributes],
   );
 
   const fieldOptions = useMemo<RuleFieldOptions>(
     () => ({
       category: categories.map((category) => ({
         value: category.id,
-        label: localized(category.name, category.slug),
+        label: adminName(category.name, category.slug),
       })),
       status: [
         { value: 'active', label: 'active' },
@@ -193,7 +187,7 @@ export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
         { value: 'out_of_stock', label: t('feeds.criteria.stock.outOfStock') },
       ],
     }),
-    [categories, localized, t],
+    [adminName, categories, t],
   );
 
   const zeroMatch = !counting && countError === null && preview?.matchedCount === 0;
