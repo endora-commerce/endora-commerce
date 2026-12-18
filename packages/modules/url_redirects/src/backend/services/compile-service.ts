@@ -117,7 +117,8 @@ export class RedirectCompileService {
     const notFoundLog = settings.get(URL_REDIRECT_SETTING_CODES.NOT_FOUND_LOG_ENABLED);
     const em = this.deps.emFactory();
     const result = await em.transactional(async (tx) => {
-      // One compile of a channel at a time across processes, so two never bump one revision twice.
+      // One compile of a channel at a time across processes, so two never bump one revision twice
+      // and the serving copy is written in lock order.
       await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`url_redirects:compile:${channelId}`]);
       const rules = await tx.find(UrlRedirectRule, { $or: [{ salesChannelId: channelId }, { salesChannelId: null }] });
       const state = await tx.findOne(UrlRedirectChannelState, { salesChannelId: channelId });
@@ -146,10 +147,13 @@ export class RedirectCompileService {
       row.byteSize = compiled.byteSize;
       row.warnings = [...compiled.warnings, ...(compiled.truncatedWarnings > 0 ? [{ truncated: compiled.truncatedWarnings }] : [])];
       await tx.flush();
+      // The serving copy is written while the lock is held, before the commit: a process that
+      // waited for the lock reads the rules after this commit and writes after this write, so
+      // the last write is always the newest compile (review S2). Both tiers every time — the
+      // copy may have been lost even when nothing changed. A failed write rolls the state back.
+      await this.deps.store.write(channelId, { publicMap: compiled.publicMap, lazySet: compiled.lazySet });
       return compiled;
     });
-    // Both tiers are written every time: the copy may have been lost even when nothing changed.
-    await this.deps.store.write(channelId, { publicMap: result.publicMap, lazySet: result.lazySet });
     if (result.publicChanged || result.lazyChanged) {
       this.deps.emit(URL_REDIRECTS_MAP_COMPILED_EVENT, {
         eventId: randomUUID(),
