@@ -437,6 +437,39 @@ not stop this erasure. Only a rule that names `return_case.erase_personal_data`
 exactly can hold it, for example under a legal hold; the data then stays until the
 rule lets it through.
 
+## Demo reset {#demo-reset}
+
+`demo reset` deletes the demo organization's return cases with their attachment rows,
+and also the demo organization's unclaimed uploads (files sent but never attached to a
+case). **The files those rows point at stay in object storage: the reset deletes none of
+them.** Before the rows go it counts the files, and its report names them on the line for
+the return cases: the storage backend, the key prefix and the number of files, with how
+many of them were unclaimed uploads. For example:
+
+```text
+return cases of the demo organisation; 3 attachment files left in storage, not deleted: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+```
+
+A customer's file is stored as `returns/<organizationId>/<attachmentId>`, a guest's as
+`returns/guest/<attachmentId>`. Rows with no stored file, and old rows that point at a
+media-library asset, are not counted. The line shows the section name alone when the
+demo left no file.
+
+To remove the files, do it by hand after the reset has finished, in the backend the line
+names, under the key prefix it names:
+
+- `local` — the `returns/` directory under the media library's base directory (setting
+  `assets.local.base_dir`).
+- `s3` — the objects under the `returns/` key prefix in the bucket set in
+  `assets.s3.bucket`.
+- `gcs` — the objects under the `returns/` key prefix in the bucket set in
+  `assets.gcs.bucket`.
+
+The settings `assets.s3.prefix` and `assets.gcs.prefix` are not applied to these keys.
+Remove only the prefixes the report names: `returns/guest/` also holds the files of real
+guests' cases, so delete from it only the files that no row of `return_case_attachments`
+still names.
+
 ## Key behaviours
 
 - **Eligibility & free-return window** — a case is allowed once the order
