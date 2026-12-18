@@ -119,11 +119,11 @@ describe('categoryForKey', () => {
   it.each([
     [true, RedirectSignal],
     [false, TemporaryRedirectSignal],
-  ] as const)('carries the request\'s filters, sort and cursor onto the redirect (permanent: %s)', async (permanent, Signal) => {
+  ] as const)('carries the request\'s filters, sort and cursor onto the redirect (permanent: %s)', async (permanent, signal) => {
     catalogApi.resolveCategoryKey.mockResolvedValue({ kind: 'redirect', key: 'wiertarki', languageCode: 'pl-PL', path: '/pl/c/wiertarki', permanent });
     const search = { sort: 'price_asc', cursor: 'abc', 'filter[color]': ['red', 'blue'], empty: undefined };
     await expect(categoryForKey('Wiertarki', ctx, search)).rejects.toEqual(
-      new Signal('/pl/c/wiertarki?sort=price_asc&cursor=abc&filter%5Bcolor%5D=red&filter%5Bcolor%5D=blue'),
+      new signal('/pl/c/wiertarki?sort=price_asc&cursor=abc&filter%5Bcolor%5D=red&filter%5Bcolor%5D=blue'),
     );
   });
 
