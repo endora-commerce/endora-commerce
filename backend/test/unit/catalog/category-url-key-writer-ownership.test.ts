@@ -10,15 +10,21 @@ import { describe, expect, it } from 'vitest';
  * `category_upgrade_slug_renames` — apart from the former-spelling Command, which flips the
  * legacy-redirect flag of a row and never creates or deletes one.
  *
- * Walks `packages/modules/* /src` (tests excluded) and fails when a file other than the owner writes
- * one of the stores — SQL (`insert into` / `update` / `delete from` the tables, `update categories
- * set … slug`) or ORM (`create(CategoryUrlKey …`, `<category>.slug = …`, `create(Category, { … slug
- * … })`) — unless it is excepted below **by path**, with its reason. Prints its read line and fails
- * on an empty population.
+ * Walks `packages/modules/* /src`, `backend/src` (the per-deployment overlays under
+ * `backend/src/apps` included) and `packages/platform/src`, tests excluded, and fails when a file
+ * other than the owner writes one of the stores — SQL (`insert into` / `update` / `delete from` the
+ * tables, `update categories set … slug`) or ORM (`create(CategoryUrlKey …`, `create(Category, {
+ * … slug … })`, `nativeUpdate` / `upsert` / `insert` of `Category` naming `slug`, and — in a file that
+ * imports the `Category` entity — any `<x>.slug = …` and any `assign(…, { … slug … })`) — unless it
+ * is excepted below **by path**, with its reason. Prints its read line and fails on an empty
+ * population. The patterns are pinned by sample writes (review of PR #2719: `assign`,
+ * `nativeUpdate`, `upsert` and any receiver name were missed before).
  */
 
 const ROOT = resolve(fileURLToPath(import.meta.url), '../../../../..');
 const MODULES = join(ROOT, 'packages/modules');
+/** Scanned besides every module's `src`: the backend application (overlays included) and the platform. */
+const EXTRA_ROOTS = ['backend/src', 'packages/platform/src'];
 const OWNER = 'packages/modules/catalog/src/backend/services/category-url-key.service.ts';
 const MIGRATION = 'packages/modules/catalog/src/migrations/20261217T205641_catalog_category_url_keys.ts';
 const ANNOUNCER = 'packages/modules/catalog/src/backend/workers/category-upgrade-announce-worker.ts';
@@ -46,7 +52,23 @@ const KEY_WRITES: ReadonlyArray<[string, RegExp]> = [
   ['orm:create key row', /\.create\(\s*CategoryUrlKey\b/],
   ['orm:category.slug =', /\b(category|categories?\[\w+\]|cat|c|row|root|created|node)\.slug\s*=(?!=)/],
   ['orm:create(Category, { slug })', /\.create\(\s*Category\s*,\s*\{[^}]*\bslug\b/],
+  ['orm:nativeUpdate/upsert/insert(Category, … slug)', /\b(nativeUpdate|upsert|upsertMany|insert|insertMany)\(\s*Category\s*,[^;]*?\bslug\b/],
+  ['orm:query builder update slug', /createQueryBuilder\(\s*Category\b[^;]*?\.update\(\s*\{[^}]*\bslug\b/],
 ];
+
+/** A file that imports the `Category` entity: there, any `.slug =` or `assign(…slug…)` is a category's. */
+const IMPORTS_CATEGORY = /import\s[^;]*\bCategory\b[^;]*from\s+['"][^'"]*\/category\.entity(\.js)?['"]/;
+const CATEGORY_FILE_KEY_WRITES: ReadonlyArray<[string, RegExp]> = [
+  ['orm:<any>.slug =', /\b\w+(\[[^\]]+\])?\.slug\s*=(?!=)/],
+  ['orm:assign(…, { slug })', /\bassign\(\s*(?:[^,()]+,\s*)?\{[^}]*\bslug\b/],
+];
+
+/** Every kind of key write `text` holds. */
+function keyWriteKinds(text: string): string[] {
+  const kinds = KEY_WRITES.filter(([, pattern]) => pattern.test(text)).map(([kind]) => kind);
+  if (IMPORTS_CATEGORY.test(text)) kinds.push(...CATEGORY_FILE_KEY_WRITES.filter(([, pattern]) => pattern.test(text)).map(([kind]) => kind));
+  return kinds;
+}
 
 const RECORD_WRITES: ReadonlyArray<[string, RegExp]> = [
   ['sql:category_upgrade_slug_renames', /\b(insert\s+into|update|delete\s+from)\s+"?category_upgrade_slug_renames"?/i],
@@ -68,29 +90,54 @@ function walk(dir: string, out: string[] = []): string[] {
 const excepted = (file: string, exceptions: Record<string, string>): boolean =>
   Object.keys(exceptions).some((prefix) => (prefix.endsWith('/') ? file.startsWith(prefix) : file === prefix));
 
+describe('214 T016 — the key-write patterns catch every ORM and SQL spelling (review of PR #2719)', () => {
+  const header = `import { Category } from '../entities/category.entity.js';\n`;
+  it.each([
+    ['any receiver', `${header}entity.slug = next;`],
+    ['an indexed receiver', `${header}list[i].slug = next;`],
+    ['em.assign', `${header}em.assign(entity, { name, slug: next });`],
+    ['wrap().assign', `${header}wrap(entity).assign({ slug });`],
+    ['nativeUpdate', `em.nativeUpdate(Category, { id }, { slug: next });`],
+    ['upsert', `await em.upsert(Category, { id, slug: next, name });`],
+    ['insert', `await em.insert(Category, { id, slug, name });`],
+    ['the query builder', `em.createQueryBuilder(Category).update({ slug: next }).where({ id });`],
+    ['SQL', 'await em.execute(`update "categories" set "slug" = ? where "id" = ?`, [next, id]);'],
+  ])('flags %s', (_name, text) => {
+    expect(keyWriteKinds(text)).not.toEqual([]);
+  });
+
+  it('does not flag a product slug write in a file that never imports the Category entity', () => {
+    expect(keyWriteKinds(`product.slug = next; em.assign(product, { slug });`)).toEqual([]);
+  });
+});
+
 describe('214 T016 — CategoryUrlKeyService is the one category URL-key writer', () => {
-  const files = readdirSync(MODULES)
-    .map((id) => join(MODULES, id, 'src'))
-    .filter((dir) => {
-      try {
-        return statSync(dir).isDirectory();
-      } catch {
-        return false;
-      }
-    })
-    .flatMap((dir) => walk(dir));
+  const files = [
+    ...readdirSync(MODULES)
+      .map((id) => join(MODULES, id, 'src'))
+      .filter((dir) => {
+        try {
+          return statSync(dir).isDirectory();
+        } catch {
+          return false;
+        }
+      }),
+    ...EXTRA_ROOTS.map((dir) => join(ROOT, dir)),
+  ].flatMap((dir) => walk(dir));
   const keySites: Array<{ file: string; kind: string }> = [];
   const recordSites: Array<{ file: string; kind: string }> = [];
   for (const path of files) {
     const text = readFileSync(path, 'utf8');
     const file = relative(ROOT, path);
-    for (const [kind, pattern] of KEY_WRITES) if (pattern.test(text)) keySites.push({ file, kind });
+    for (const kind of keyWriteKinds(text)) keySites.push({ file, kind });
     for (const [kind, pattern] of RECORD_WRITES) if (pattern.test(text)) recordSites.push({ file, kind });
   }
   console.log(`[category-url-key-writer-ownership] read: files=${files.length} keySites=${keySites.length} recordSites=${recordSites.length}`);
 
   it('reads a population', () => {
     expect(files.length).toBeGreaterThan(0);
+    for (const root of EXTRA_ROOTS) expect(files.some((file) => relative(ROOT, file).startsWith(`${root}/`)), root).toBe(true);
+    expect(files.some((file) => relative(ROOT, file).startsWith('backend/src/apps/'))).toBe(true);
     expect(keySites.some((site) => site.file === OWNER)).toBe(true);
     expect(keySites.some((site) => site.file === MIGRATION)).toBe(true);
     expect(recordSites.some((site) => site.file === MIGRATION)).toBe(true);
