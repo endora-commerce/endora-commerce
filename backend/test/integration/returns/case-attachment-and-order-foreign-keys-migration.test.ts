@@ -161,6 +161,16 @@ async function insertPendingUpload(em: EntityManager): Promise<string> {
   return id;
 }
 
+/**
+ * `return_case_attachments_return_case_item_id_foreign` (#2702) is checked at
+ * commit, so every attachment insert queues a check, and Postgres refuses
+ * `alter table "return_case_attachments"` while one is pending. Run them now.
+ */
+async function settleAttachmentLineChecks(em: EntityManager): Promise<void> {
+  await em.execute('set constraints "return_case_attachments_return_case_item_id_foreign" immediate');
+  await em.execute('set constraints "return_case_attachments_return_case_item_id_foreign" deferred');
+}
+
 async function exists(em: EntityManager, table: string, id: string): Promise<boolean> {
   const rows = (await em.execute(`select 1 from "${table}" where "id" = ?`, [id])) as unknown[];
   return rows.length === 1;
@@ -232,6 +242,7 @@ describe('#2695 — return case attachments reference return_cases(id), return c
     await dropConstraints();
     const orphanCase = await insertReturnCase(db.em(), randomUUID());
     const orphanAttachment = await insertAttachment(db.em(), randomUUID());
+    await settleAttachmentLineChecks(db.em());
 
     await run('up');
 
@@ -248,6 +259,7 @@ describe('#2695 — return case attachments reference return_cases(id), return c
     await dropConstraints();
     const pending = await insertPendingUpload(db.em());
     const offPlatform = await insertOffPlatformCase(db.em());
+    await settleAttachmentLineChecks(db.em());
 
     await run('up');
 

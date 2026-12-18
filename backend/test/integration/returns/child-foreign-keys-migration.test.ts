@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Migration } from '@mikro-orm/migrations';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
+import { insertOrderItemRow } from '../../helpers/order-rows.js';
 
 /**
  * Issue #2538 — `return_case_comments`, `return_case_items`, `return_shipments`
@@ -48,11 +49,13 @@ const insertComment: Inserter = async (em, returnCaseId) => {
 
 const insertItem: Inserter = async (em, returnCaseId) => {
   const id = randomUUID();
+  // `return_case_items.order_item_id` references `order_items(id)` (#2702): a line needs a real order line.
+  const orderItemId = await insertOrderItemRow(em);
   await em.execute(
     `insert into "return_case_items"
        ("id", "return_case_id", "order_item_id", "product_id", "product_name", "quantity", "default_refund_amount")
      values (?, ?, ?, ?, 'Item', 1, 0)`,
-    [id, returnCaseId, randomUUID(), randomUUID()],
+    [id, returnCaseId, orderItemId, randomUUID()],
   );
   return id;
 };

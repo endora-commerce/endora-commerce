@@ -37,3 +37,30 @@ export async function insertOrderRow(em: EntityManager, over: Record<string, unk
   });
   return id;
 }
+
+/**
+ * Insert a bare `order_items` row and answer its id — for a test that needs an
+ * order line another table can reference and nothing the line is otherwise for.
+ *
+ * Issue #2702: `return_case_items.order_item_id` references `order_items(id)`,
+ * checked at once, so a return line a test writes against a platform order
+ * line needs a real one. Without an `order_id` in `over`, a bare order is
+ * inserted for it; `over` sets any column.
+ */
+export async function insertOrderItemRow(em: EntityManager, over: Record<string, unknown> = {}): Promise<string> {
+  const id = 'id' in over ? String(over['id']) : randomUUID();
+  const orderId = 'order_id' in over ? over['order_id'] : await insertOrderRow(em);
+  await insertRows(em, 'order_items', {
+    id,
+    order_id: orderId,
+    product_id: randomUUID(),
+    product_snapshot: { sku: 'T-2702', name: 'Item', primaryAssetUrl: null },
+    quantity: 1,
+    unit_price: 0,
+    tax_rate: 0,
+    line_total: 0,
+    created_at: new Date(),
+    ...over,
+  });
+  return id;
+}
