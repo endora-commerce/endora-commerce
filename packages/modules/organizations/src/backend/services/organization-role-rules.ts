@@ -63,7 +63,8 @@ export function refuseUnknownCodes(submitted: readonly string[], catalogue: Orga
  * Refuses a custom-role name another custom role of the Organization already
  * uses, or that equals a predefined role's label in an enabled language — both
  * after trimming and case folding (FR-004, R-29). `exceptRoleId` is the role
- * being renamed. The partial unique index is the database's second line.
+ * being renamed. An update that keeps a role's stored name passes no reserved
+ * names (issue #2605): only a new role or a rename is checked against them. The partial unique index is the database's second line.
  */
 export async function refuseTakenName(
   store: OrganizationRoleStore,
