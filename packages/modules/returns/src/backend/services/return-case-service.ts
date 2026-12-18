@@ -155,7 +155,7 @@ type OffPlatformFiler =
 /** What a filing knows of its request (Principle XII: never a body field). */
 export interface FilingContext {
   readonly channel: { readonly id: string; readonly defaultCurrency: string };
-  /** The request language (`en`, `pl`): the stored clause copy's and the name snapshot's. */
+  /** The request language, any enabled translation language: the stored clause copy's and the name snapshot's. */
   readonly language: string;
   readonly audience: ProductAudience;
 }

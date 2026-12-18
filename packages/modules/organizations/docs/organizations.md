@@ -1680,7 +1680,8 @@ different vocabulary from the operator permissions of `/admin-roles`
   is not granted again.
 - **Custom roles** — up to 50 per organization, each with a name unique within
   the organization (compared without regard to case, and never one of the
-  predefined names in any shipped language) and an optional description.
+  predefined names in any language enabled on the Languages screen, as
+  translated on the Translations screen) and an optional description.
 
 Both predefined roles are created together with the organization, whichever
 path creates it (a database trigger). A personal (B2C) organization has the two

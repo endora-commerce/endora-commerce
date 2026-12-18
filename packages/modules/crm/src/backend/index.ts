@@ -972,6 +972,9 @@ export function registerModule(ctx: ModuleContext): void {
             transitions: crmOpportunityTransitionService,
             defaultLanguage: async () =>
               (await lazyPort<LanguageReadPort>(ctx, 'languageReadPort').getDefault())?.code ?? null,
+            // Issue #2605 — the reason sentence from this module's bundle (`_i18n`, non-deactivatable).
+            translate: (moduleId, key, language) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(moduleId, key, language),
             log: ctx.log,
           }),
       )

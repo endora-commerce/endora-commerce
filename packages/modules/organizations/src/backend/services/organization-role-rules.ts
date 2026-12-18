@@ -19,8 +19,9 @@ export interface OrganizationRoleCommandDeps {
   readonly catalogue: OrganizationRoleCatalogue;
   readonly store: (em: EntityManager) => OrganizationRoleStore;
   /**
-   * The predefined roles' labels in every shipped language (`Administrator`,
-   * `Member` and their Polish labels): a custom role may not take one (R-29).
+   * The predefined roles' labels in every enabled translation language
+   * (`Administrator`, `Member`, their Polish labels and those of every other
+   * enabled language, issue #2605): a custom role may not take one (R-29).
    */
   readonly reservedNames: readonly string[];
 }
@@ -60,7 +61,7 @@ export function refuseUnknownCodes(submitted: readonly string[], catalogue: Orga
 
 /**
  * Refuses a custom-role name another custom role of the Organization already
- * uses, or that equals a predefined role's label in a shipped language — both
+ * uses, or that equals a predefined role's label in an enabled language — both
  * after trimming and case folding (FR-004, R-29). `exceptRoleId` is the role
  * being renamed. The partial unique index is the database's second line.
  */

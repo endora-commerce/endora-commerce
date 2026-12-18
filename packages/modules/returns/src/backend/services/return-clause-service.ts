@@ -3,6 +3,7 @@ import {
   ERROR_CODES,
   LANGUAGE_FALLBACK,
   isUuidShape,
+  pickOperatorText,
   type CreateReturnCaseClauseRequest,
   type ReturnCaseClauseDto,
   type ReturnFormClause,
@@ -48,10 +49,14 @@ export function selectClauses<T extends ClauseRow>(rows: readonly T[], input: Cl
     .sort((a, b) => a.weight - b.weight || a.id.localeCompare(b.id));
 }
 
-/** A per-language value in `language`, else the default language, else the first. */
+/**
+ * A per-language value in `language`, any enabled translation language (issues #2437, #2557):
+ * `pickOperatorText`'s order — the language, a value of its primary language, English — then the
+ * first value, so a clause written in one language alone is never shown blank.
+ */
 function pick(values: Record<string, string> | null | undefined, language: string): string | null {
   if (!values) return null;
-  return values[language] ?? values[LANGUAGE_FALLBACK] ?? Object.values(values)[0] ?? null;
+  return pickOperatorText(values, language, null) || (Object.values(values)[0] ?? null);
 }
 
 /** A clause as shown in `language` — the copy a case stores (FR-B31). */

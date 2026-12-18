@@ -1,14 +1,19 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { QuoteRequestRecord, QuoteTriggerOutcome } from '@endora-commerce/contracts';
+import {
+  LANGUAGE_FALLBACK,
+  type QuoteRequestRecord,
+  type QuoteTriggerOutcome,
+  type TranslationLanguage,
+} from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { messageLanguageOf, type SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { CallerOptions } from '../commands/caller-options.js';
 import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { CrmQuoteOpportunity } from '../entities/crm-quote-opportunity.entity.js';
 import { CrmQuoteTriggerMapping } from '../entities/crm-quote-trigger-mapping.entity.js';
 import { isQuoteLedMode } from '../domain/quote-led-mode.js';
-import { quoteTriggerSentence } from '../domain/quote-trigger-sentences.js';
+import { quoteTriggerSentence, quoteTriggerSentenceIn, type QuoteTriggerTranslate } from '../domain/quote-trigger-sentences.js';
 import {
   triggerReason,
   triggersOf,
@@ -34,6 +39,8 @@ export interface QuoteTriggerServiceDeps {
   transitions: Pick<OpportunityTransitionService, 'apply'>;
   /** The platform default language's code, `null` when it cannot be read (English then). */
   defaultLanguage: () => Promise<string | null>;
+  /** This module's bundle through `_i18n` — the reason sentence's wording (issue #2605). */
+  translate: QuoteTriggerTranslate;
   log: { error(context: Record<string, unknown>, message: string): void };
 }
 
@@ -196,12 +203,19 @@ export class QuoteTriggerService {
 
   async #reason(trigger: string, options: FireOptions): Promise<TriggerReason> {
     const supplied = options.reason?.trim() ? options.reason.trim() : null;
-    let sentence: string | null = null;
+    // The default language's translation language while it is enabled, else English (#2605).
+    let language: TranslationLanguage = LANGUAGE_FALLBACK;
     try {
-      sentence = quoteTriggerSentence(trigger, await this.deps.defaultLanguage());
+      language = messageLanguageOf(await this.deps.defaultLanguage());
     } catch (error) {
       this.deps.log.error({ err: error, trigger }, 'crm: the default language could not be read; English sentence used');
-      sentence = quoteTriggerSentence(trigger, null);
+    }
+    let sentence: string | null;
+    try {
+      sentence = await quoteTriggerSentenceIn(trigger, language, this.deps.translate);
+    } catch (error) {
+      this.deps.log.error({ err: error, trigger, language }, 'crm: the reason sentence could not be translated; built-in sentence used');
+      sentence = quoteTriggerSentence(trigger, language);
     }
     // SEC-1 = A: a rejection's text is never published, whoever supplies it.
     if (supplied !== null && trigger === 'rejected') {

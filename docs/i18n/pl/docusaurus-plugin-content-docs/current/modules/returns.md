@@ -121,6 +121,10 @@ Przejścia są egzekwowane; statusu początkowego nie można zmienić; ze status
 żadne przejścia. Każde przejście emituje zdarzenia `return.status.*` before/after według szablonu i
 trafia do dziennika audytu — z informacją, czy podano powód (`hasReason`), nigdy z jego treścią.
 
+Klient i gość czytają status w języku strony, dowolnym języku włączonym na ekranie Języki: jego
+nazwę w tym języku, potem nazwę zapisaną dla tego samego języka głównego, potem nazwę domyślną,
+potem nazwę angielską, a na końcu kod.
+
 ## Powiadomienia
 
 Każda z poniższych wiadomości to wiadomość transakcyjna, którą operator edytuje i może wyłączyć w
@@ -367,8 +371,9 @@ zaznacza, a bez tego sprawa jest odrzucana — albo jest *Tylko informacją*.
 - Zmiana treści lub linku klauzuli rozpoczyna nową wersję. Klient, który wysyła formularz, gdy
   warunki się zmieniły, jest proszony o ponowne przeczytanie i akceptację
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
-- Etykieta i treść są wymagane w języku domyślnym. Klient widzi je w swoim języku, a gdy go brak —
-  w domyślnym.
+- Etykieta i treść są wymagane w języku domyślnym. Klient widzi je w języku strony — dowolnym
+  języku włączonym na ekranie Języki — potem w tekście zapisanym dla tego samego języka głównego,
+  potem po angielsku, a na końcu w pierwszym języku, jaki ma klauzula.
 
 ## Rozliczenie sprawy bez zamówienia na platformie
 
