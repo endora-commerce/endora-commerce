@@ -55,11 +55,14 @@ contain part of the series:
   one merge request opened after PR-9. The integration branch is rebased on `master` between PRs,
   and the backend suite (`backend-suite.yml`, `workflow_dispatch`) is run on it before that final
   merge request, since D-198 keeps the suite off pull requests.
-- **Spec 214 first** (coordinator ruling, 2026-12-18). The category address source (T041b) needs
-  spec 214's category URL keys and `category.url_keys.updated.v1`, which are on
-  `integration/214-category-url-keys` (PR #2719) only. 213's integration merge request waits for
-  214's to merge into `master`, or T041b ships in the merge request that immediately follows it. A
-  213 release without T041b leaves category targets unresolved.
+- **Order with spec 214** (coordinator ruling, 2026-12-18, replacing "spec 214 first"). The
+  category address source (T041b) needs spec 214's category URL keys and
+  `category.url_keys.updated.v1`, which are on `integration/214-category-url-keys` (PR #2719)
+  only, while 214's release-gate test T061 needs 213 on `master` with that source. The order is:
+  (1) 213's integration merge request into `master`, without T041b; (2) 214's integration merge
+  request; (3) T041b together with 214's T061, in the merge request right after 214's. **No release
+  is cut until all three are on `master`**: a release between them would ship redirects with no
+  automatic category moves, and category targets unresolved.
 
 **Note on PR-4.** FR-038 is an invariant: once PR-3 makes rules effective, an "always" rule over a
 live page would be listed in a sitemap until PR-4 lands. PR-4 needs only PR-2, so it merges into the
@@ -191,7 +194,7 @@ to current addresses. **Independent test**: `BT/integration/url_redirects/compil
   *PR-2b note:* 2026-12-18, dev box at load ~10, 2 000 entities per type, 500 calls, two runs: product p99 12.6 / 11.8 ms, cms_page 36.0 / 22.6 ms, blog_post 10.5 / 10.2 ms, blog_category 5.9 / 7.8 ms. Floor `URL_REDIRECT_RESOLVE_FLOOR_MS = 50`.
 - [x] T041 [P] [US1] Implement the `catalog` sources in `packages/modules/catalog/src/backend/services/url-address-sources.ts` over existing services (no new table); register from a **contribution-only** boot hook in `packages/modules/catalog/src/backend/index.ts`; add the `contributes-to` entry for `urlAddressSourceRegistry` to `packages/modules/catalog/src/manifest.ts`. The category source is a thin adapter over `packages/modules/catalog/src/backend/services/category-storefront-paths.ts` with spec 214's signatures and adapter table (214 §4, §7.3): `categoryStorefrontPaths(em, categoryIds, channel)`, `listCategoryStorefrontPaths(em, channel, cursor, limit)`, `classifyCategoryPaths(em, channel, items)`; whichever of 214's PR-1 and this PR lands first creates that file with those signatures (answering `/c/<slug>` for every language until 214 lands), the other imports it. Category `changeEvents`: `category.updated.v1`, `category.url_keys.updated.v1`, `category.created.v1`, `category.deleted.v1` (214 §7.1).
   *PR-2b note:* the product source only. The category source, its test, its subscription to `category.url_keys.updated.v1` and the category part of T036 are **T041b**. `tracksMoves: false` until T090.
-- [ ] T041b [US1] **Category address source — gated on spec 214 landing on `master`** (coordinator ruling, 2026-12-18). `category.url_keys.updated.v1` and the category URL-key fields and ports (`setUrlKeys`, `effectiveUrlKeys`) exist only on `integration/214-category-url-keys` (PR #2719), so PR-2b ships without them. Once 214 is on `master` and the 213 integration branch is rebased onto it:
+- [ ] T041b [US1] **Category address source — gated on spec 214 landing on `master`** (coordinator ruling, 2026-12-18; order in the *Release gate* above: 213's MR, then 214's, then this task with 214's T061, all before the next release). `category.url_keys.updated.v1` and the category URL-key fields and ports (`setUrlKeys`, `effectiveUrlKeys`) exist only on `integration/214-category-url-keys` (PR #2719), so PR-2b ships without them. Once 214 is on `master` and the 213 integration branch is rebased onto it:
   - the category adapter in `packages/modules/catalog/src/backend/services/url-address-sources.ts` over 214's `category-storefront-paths.ts` (`categoryStorefrontPaths`, `listCategoryStorefrontPaths`, `classifyCategoryPaths`), registered from catalog's existing contribution hook, `changeEvents` `category.updated.v1`, `category.url_keys.updated.v1`, `category.created.v1`, `category.deleted.v1`, `tracksMoves: true` per 214 §7.6 (T090);
   - its test: the category part of T035, in `BT/integration/catalog/url-address-sources.test.ts`;
   - the category part of T036: each of the four events asks for a compile of every channel.
