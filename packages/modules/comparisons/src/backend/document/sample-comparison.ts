@@ -92,12 +92,15 @@ const SAMPLE_ATTRIBUTE_KEYS: Readonly<Record<string, string>> = {
  * (issue #2605): the product names and the attribute rows' labels read from this module's
  * bundle (`documentSample.*`), so an override from the Translations screen applies. A label is
  * added under the preview's tag beside the en/pl ones. The table's wording stands without
- * `translate`, for a key the bundle lacks, and in English for a language that is not enabled.
+ * `translate`, for a key the bundle lacks, and for a language that is not enabled, which gets no
+ * label under its tag.
  */
 export async function sampleComparisonDataIn(language: string, translate?: SampleTranslate): Promise<ComparisonDocumentData> {
   const data = sampleComparisonData(language);
-  if (!translate) return data;
   const bundleLanguage = messageLanguageOf(language);
+  // A language that is not enabled reads the table: an English bundle label filed under its tag
+  // would claim a translation that does not exist (#2732 review).
+  if (!translate || bundleLanguage !== language.toLowerCase().split('-')[0]) return data;
   const read = async (key: string, params?: Record<string, string | number>): Promise<string | null> => {
     const text = await translate(key, bundleLanguage, params);
     return text.trim() && text !== key && text !== `comparisons.${key}` ? text : null;

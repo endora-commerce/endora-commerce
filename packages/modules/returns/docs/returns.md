@@ -406,9 +406,11 @@ ticks it, and the case is refused without it — or *Information only*.
   while the terms changed is asked to read and accept them again
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
 - The label and the text are required in the default language. The customer sees
-  them in the language of the page — any language enabled on the Languages
-  screen — then in a text stored for the same primary language, then in English,
-  then in the first language the clause has.
+  them together in the language of the page — any language enabled on the
+  Languages screen — then in a language stored for the same primary language, then
+  in English, then in the first language that has both. The case records the
+  language they were shown in — English when the clause has no text in the page's
+  language.
 
 ## Settling an off-platform case
 

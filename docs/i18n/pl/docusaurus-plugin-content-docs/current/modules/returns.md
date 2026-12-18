@@ -371,9 +371,10 @@ zaznacza, a bez tego sprawa jest odrzucana — albo jest *Tylko informacją*.
 - Zmiana treści lub linku klauzuli rozpoczyna nową wersję. Klient, który wysyła formularz, gdy
   warunki się zmieniły, jest proszony o ponowne przeczytanie i akceptację
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
-- Etykieta i treść są wymagane w języku domyślnym. Klient widzi je w języku strony — dowolnym
-  języku włączonym na ekranie Języki — potem w tekście zapisanym dla tego samego języka głównego,
-  potem po angielsku, a na końcu w pierwszym języku, jaki ma klauzula.
+- Etykieta i treść są wymagane w języku domyślnym. Klient widzi je razem w języku strony —
+  dowolnym języku włączonym na ekranie Języki — potem w języku zapisanym dla tego samego języka
+  głównego, potem po angielsku, a na końcu w pierwszym języku, który ma obie. Sprawa zapisuje
+  język, w którym je pokazano — angielski, gdy klauzula nie ma tekstu w języku strony.
 
 ## Rozliczenie sprawy bez zamówienia na platformie
 
