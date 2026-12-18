@@ -217,6 +217,8 @@ export async function registerInvoicesAdminRoutes(
         ...(body.saleDate ? { saleDate: body.saleDate } : {}),
         ...(body.paymentDueDate ? { paymentDueDate: body.paymentDueDate } : {}),
         ...(issuedBy ? { issuedBy } : {}),
+        // Issue #2602 — a refused duplicate number names its channel in the reader's language.
+        language: await request.responseLanguage(),
       });
       const email = await sendOnIssue(deps, detail.id, detail.salesChannelId, detail.status);
       // Still a 201 whatever `email` says: the notification is best-effort

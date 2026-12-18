@@ -327,6 +327,9 @@ describe('invoices — send-on-issue skips a pending vendor hold', () => {
     };
 
     const app: FastifyInstance = Fastify();
+    // The platform's error envelope decorates every request with its response
+    // language; the issue route reads it (issue #2602).
+    app.decorateRequest('responseLanguage', async () => 'en');
     app.setValidatorCompiler(validatorCompiler);
     app.setSerializerCompiler(serializerCompiler);
     await registerInvoicesAdminRoutes(app, deps);

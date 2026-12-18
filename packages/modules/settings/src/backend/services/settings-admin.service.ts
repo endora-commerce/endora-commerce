@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  pickLocalized,
   valueSchemaForSetting,
   type SettingValueType,
   type SettingWriteChannelProjection,
@@ -328,8 +329,13 @@ export class SettingsAdminService {
     rawValue: unknown,
     expectedVersion: string | null,
     actor: AdminAuditContext,
+    /**
+     * Issue #2602 — the language the admin is answered in, any enabled one: a
+     * write validator's refusal names channels in it. Absent: English first.
+     */
+    language?: string,
   ): Promise<SetValueResult> {
-    return this.setValue(code, rawValue, expectedVersion, actor, { scope: 'all' });
+    return this.setValue(code, rawValue, expectedVersion, actor, { scope: 'all' }, language);
   }
 
   async setValueForSubset(
@@ -338,6 +344,8 @@ export class SettingsAdminService {
     rawValue: unknown,
     expectedVersion: string | null,
     actor: AdminAuditContext,
+    /** Issue #2602 — as {@link setValueForAllChannels}. */
+    language?: string,
   ): Promise<SetValueResult> {
     // Feature 073 / FR-009, Constitution XII. Refused here as well as in
     // `setValue`, and refused *before* the empty-subset check: activation is
@@ -362,10 +370,14 @@ export class SettingsAdminService {
         'A subset save must target at least one sales channel.',
       );
     }
-    return this.setValue(code, rawValue, expectedVersion, actor, {
-      scope: 'subset',
-      channelCodes,
-    });
+    return this.setValue(
+      code,
+      rawValue,
+      expectedVersion,
+      actor,
+      { scope: 'subset', channelCodes },
+      language,
+    );
   }
 
   private async setValue(
@@ -374,6 +386,7 @@ export class SettingsAdminService {
     expectedVersion: string | null,
     actor: AdminAuditContext,
     target: { scope: 'all' } | { scope: 'subset'; channelCodes: string[] },
+    language?: string,
   ): Promise<SetValueResult> {
     const em = this.emFactory();
     const setting = await em.findOne(
@@ -456,7 +469,7 @@ export class SettingsAdminService {
     // refusal writes nothing. Before the version check is a judgement call and
     // it is deliberate: a stale-version write that is *also* illegal should
     // say so, because the operator will refetch and re-submit the same value.
-    await this.runWriteValidators(em, setting, parsed.data, target);
+    await this.runWriteValidators(em, setting, parsed.data, target, language);
 
     // Secret settings (feature 043, FR-021): persist a ciphertext envelope,
     // never the plaintext. An empty string clears the value (stored as '' so
@@ -545,6 +558,7 @@ export class SettingsAdminService {
     setting: Setting,
     proposed: unknown,
     target: { scope: 'all' } | { scope: 'subset'; channelCodes: string[] },
+    language: string | undefined,
   ): Promise<void> {
     const validators = this.writeValidators?.forCode(setting.code) ?? [];
     if (validators.length === 0) return;
@@ -571,7 +585,7 @@ export class SettingsAdminService {
     const projection: SettingWriteChannelProjection[] = channels.map((channel) => ({
       salesChannelId: channel.id,
       salesChannelCode: channel.code,
-      salesChannelName: channelDisplayName(channel),
+      salesChannelName: channelDisplayName(channel, language),
       // A per-channel row always beats a platform-wide write, so an `all` write
       // does not reach a channel that carries its own value — which is exactly
       // the fact a collision predicate has to see.
@@ -798,10 +812,10 @@ export class SettingsAdminService {
 
 /**
  * A channel's display name for a message. `SalesChannel.name` is a per-language
- * map, so a caller that needs one string picks English, then whatever is there,
- * then the code — which is never empty.
+ * map, so a caller that needs one string picks it in `language` (issue #2602:
+ * the exact tag, the same primary language), then English, then whatever is
+ * there, then the code — which is never empty. Without a language, English first.
  */
-function channelDisplayName(channel: SalesChannel): string {
-  const names = channel.name ?? {};
-  return names['en'] ?? Object.values(names)[0] ?? channel.code;
+function channelDisplayName(channel: SalesChannel, language: string | undefined): string {
+  return pickLocalized(channel.name ?? {}, language) || channel.code;
 }

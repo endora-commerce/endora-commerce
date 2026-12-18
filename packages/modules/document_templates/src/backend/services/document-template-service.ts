@@ -5,6 +5,7 @@ import {
   GENERIC_DOCUMENT_PAGE_DEFAULTS,
   documentItemDividerSchema,
   isValidSectionPartition,
+  pickLocalized,
   type CreateDocumentTemplateBody,
   type DeleteDocumentTemplateBody,
   type DocumentBuilderConfig,
@@ -71,9 +72,14 @@ export interface DocumentTemplateServiceDeps {
   readonly assets: Pick<AssetReadPort, 'visibleToCaller'>;
 }
 
-function channelName(name: Record<string, string> | undefined): string | null {
+/**
+ * A channel's name in the reader's language (issue #2602): the exact tag, the
+ * same primary language, English, then any value. Without a language, English
+ * first. `null` when none is stored.
+ */
+function channelName(name: Record<string, string> | undefined, responseLanguage: string | undefined): string | null {
   if (!name) return null;
-  return name['en-US'] ?? name['en'] ?? Object.values(name)[0] ?? null;
+  return pickLocalized(name, responseLanguage) || null;
 }
 
 export class DocumentTemplateService {
@@ -173,9 +179,15 @@ export class DocumentTemplateService {
   // Reads
   // ---------------------------------------------------------------------------
 
-  private async channelNames(): Promise<Map<string, string | null>> {
+  /**
+   * Every channel's name in `responseLanguage`, the language the admin is
+   * answered in (issue #2602). The summary-returning methods below take it as
+   * their optional last argument; `language` elsewhere in this class is a
+   * template's content language, a different thing.
+   */
+  private async channelNames(responseLanguage: string | undefined): Promise<Map<string, string | null>> {
     const channels = await this.deps.salesChannels.listAll();
-    return new Map(channels.map((channel) => [channel.id, channelName(channel.name)]));
+    return new Map(channels.map((channel) => [channel.id, channelName(channel.name, responseLanguage)]));
   }
 
   private summaryOf(row: DocumentTemplate, names: Map<string, string | null>): DocumentTemplateSummary {
@@ -192,7 +204,7 @@ export class DocumentTemplateService {
     };
   }
 
-  async list(query: DocumentTemplateListQuery): Promise<DocumentTemplateSummary[]> {
+  async list(query: DocumentTemplateListQuery, responseLanguage?: string): Promise<DocumentTemplateSummary[]> {
     this.requireType(query.type);
     const where: Record<string, unknown> = { documentType: query.type };
     if (query.salesChannelId !== undefined) {
@@ -201,7 +213,7 @@ export class DocumentTemplateService {
       where['$or'] = [{ salesChannelId: null }, { salesChannelId: query.applicableToChannel }];
     }
     const rows = await this.deps.emFactory().find(DocumentTemplate, where, { orderBy: { name: 'asc' } });
-    const names = await this.channelNames();
+    const names = await this.channelNames(responseLanguage);
     return rows.map((row) => this.summaryOf(row, names));
   }
 
@@ -217,9 +229,9 @@ export class DocumentTemplateService {
     return row;
   }
 
-  async get(id: string): Promise<DocumentTemplateDetail> {
+  async get(id: string, responseLanguage?: string): Promise<DocumentTemplateDetail> {
     const row = await this.requireRow(id);
-    const names = await this.channelNames();
+    const names = await this.channelNames(responseLanguage);
     return { ...this.summaryOf(row, names), content: { schemaVersion: 1, languages: { ...row.content.languages } } };
   }
 
@@ -231,11 +243,11 @@ export class DocumentTemplateService {
     return new HttpError(422, ERROR_CODES.DOCUMENT_TEMPLATE_INVALID, message, details);
   }
 
-  private async summaryAfter(row: DocumentTemplate): Promise<DocumentTemplateSummary> {
-    return this.summaryOf(row, await this.channelNames());
+  private async summaryAfter(row: DocumentTemplate, responseLanguage: string | undefined): Promise<DocumentTemplateSummary> {
+    return this.summaryOf(row, await this.channelNames(responseLanguage));
   }
 
-  async create(body: CreateDocumentTemplateBody): Promise<DocumentTemplateSummary> {
+  async create(body: CreateDocumentTemplateBody, responseLanguage?: string): Promise<DocumentTemplateSummary> {
     const registration = this.requireType(body.documentType);
     if (body.salesChannelId !== null && !(await this.deps.salesChannels.getById(body.salesChannelId))) {
       throw this.invalid('This sales channel does not exist.', { salesChannelId: body.salesChannelId });
@@ -271,21 +283,22 @@ export class DocumentTemplateService {
         sourceTemplateId,
       }),
     );
-    return this.summaryAfter(row);
+    return this.summaryAfter(row, responseLanguage);
   }
 
-  async rename(id: string, body: RenameDocumentTemplateBody): Promise<DocumentTemplateSummary> {
+  async rename(id: string, body: RenameDocumentTemplateBody, responseLanguage?: string): Promise<DocumentTemplateSummary> {
     await this.requireRow(id);
     const { row } = await this.deps.commandBus.run(
       renameTemplateCommand({ id, name: body.name, expectedVersion: body.expectedVersion }),
     );
-    return this.summaryAfter(row);
+    return this.summaryAfter(row, responseLanguage);
   }
 
   async saveContent(
     id: string,
     language: string,
     body: SaveDocumentTemplateContentBody,
+    responseLanguage?: string,
   ): Promise<DocumentTemplateSummary> {
     const current = await this.requireRow(id);
     const registration = this.requireType(current.documentType);
@@ -307,21 +320,21 @@ export class DocumentTemplateService {
         assertEnvelope: assertEnvelopeLimits,
       }),
     );
-    return this.summaryAfter(row);
+    return this.summaryAfter(row, responseLanguage);
   }
 
-  async setDefault(id: string, body: VersionedBody): Promise<DocumentTemplateSummary> {
+  async setDefault(id: string, body: VersionedBody, responseLanguage?: string): Promise<DocumentTemplateSummary> {
     await this.requireRow(id);
     const { row } = await this.deps.commandBus.run(setDefaultCommand({ id, expectedVersion: body.expectedVersion }));
-    return this.summaryAfter(row);
+    return this.summaryAfter(row, responseLanguage);
   }
 
-  async clearDefault(id: string, body: VersionedBody): Promise<DocumentTemplateSummary> {
+  async clearDefault(id: string, body: VersionedBody, responseLanguage?: string): Promise<DocumentTemplateSummary> {
     await this.requireRow(id);
     const { row } = await this.deps.commandBus.run(
       clearDefaultCommand({ id, expectedVersion: body.expectedVersion }),
     );
-    return this.summaryAfter(row);
+    return this.summaryAfter(row, responseLanguage);
   }
 
   async delete(id: string, body: DeleteDocumentTemplateBody): Promise<void> {

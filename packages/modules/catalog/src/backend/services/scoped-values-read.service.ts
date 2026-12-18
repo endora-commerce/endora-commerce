@@ -4,6 +4,7 @@ import {
   PRODUCT_FIELD_SCOPE_SETS,
   attributeFieldSpec,
   levelOf,
+  pickLocalized,
   resolveScoped,
   type AssetReadPort,
   type CatalogAttributeView,
@@ -129,11 +130,13 @@ function inheritedAt<T>(
   return { value: resolved.value, level: resolved.source === 'inherited_channel' ? 'C' : 'G' };
 }
 
-const textOf = (name: Record<string, string> | string | null, fallback: string): string => {
+/**
+ * A per-language name in the reader's language (issue #2602): the exact tag, the same primary
+ * language, English, then any value, then `fallback`. Without a language, English first.
+ */
+const textOf = (name: Record<string, string> | string | null, fallback: string, language?: string): string => {
   if (typeof name === 'string' && name !== '') return name;
-  if (name && typeof name === 'object') {
-    return name['en-US'] ?? Object.values(name).find((value) => typeof value === 'string' && value !== '') ?? fallback;
-  }
+  if (name && typeof name === 'object') return pickLocalized(name, language) || fallback;
   return fallback;
 };
 
@@ -325,15 +328,17 @@ export class ScopedValuesReadService {
   async read(
     productId: string,
     request: { channelId?: string | undefined; languageCode?: string | undefined },
+    /** Issue #2602 — the language the admin is answered in; names the channels and Global's alternate text. */
+    language?: string,
   ): Promise<ScopedValuesData> {
     const em = this.emFactory();
     const state = await loadScopedState(em, productId, this.deps);
     const scope = resolveRequestScope(state.members, request, pendingScopeOptions(state));
-    return this.project(state, scope);
+    return this.project(state, scope, language);
   }
 
   /** The read body for an already-loaded state — the save answers with it, re-read at the same scope. */
-  async project(state: ScopedProductState, scope: ScopeRef): Promise<ScopedValuesData> {
+  async project(state: ScopedProductState, scope: ScopeRef, language?: string): Promise<ScopedValuesData> {
     const { product } = state;
     // Spec 202 T070 (FR-093, R-11) — a governed channel the product is not on yet: its pending
     // values are read as if it were a member, for this projection only. `validScopes` and the SEO
@@ -349,7 +354,7 @@ export class ScopedValuesReadService {
       const asset = assetById.get(item.assetId);
       item.url = asset?.storageUrl ?? '';
       const alt = asset?.altText ?? null;
-      item.assetAltText = alt ? (languageCode ? (alt[languageCode] ?? null) : (alt['en-US'] ?? Object.values(alt)[0] ?? null)) : null;
+      item.assetAltText = alt ? (languageCode ? (alt[languageCode] ?? null) : pickLocalized(alt, language) || null) : null;
     }
     for (const attachment of views.attachments) attachment.fileName = assetById.get(attachment.assetId)?.filename ?? '';
 
@@ -369,7 +374,7 @@ export class ScopedValuesReadService {
       validScopes: {
         channels: state.members.map((channel) => ({
           channelId: channel.id,
-          name: textOf(channel.name, channel.code),
+          name: textOf(channel.name, channel.code, language),
           languages: channel.languages.map((code) => ({ code, name: languageNames.get(code.toLowerCase()) ?? code })),
         })),
       },

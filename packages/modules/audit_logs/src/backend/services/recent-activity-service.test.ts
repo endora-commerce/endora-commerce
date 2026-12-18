@@ -129,7 +129,7 @@ describe('recent activity — the reader`s language (issue #2602)', () => {
     const references: AuditReferenceRegistryPort = {
       register: () => undefined,
       owners: () => [],
-      resolve: async (type, ids, language) => {
+      resolve: async (type, _ids, language) => {
         seen.push([type, language]);
         return new Map();
       },

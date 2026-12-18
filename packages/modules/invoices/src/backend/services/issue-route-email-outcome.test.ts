@@ -106,6 +106,9 @@ function buildDeps(dispatcher: InvoiceEmailDispatcher): InvoicesAdminDeps {
 
 async function issue(deps: InvoicesAdminDeps): Promise<{ statusCode: number; body: unknown }> {
   const app: FastifyInstance = Fastify();
+  // The platform's error envelope decorates every request with its response
+  // language; the issue route reads it (issue #2602).
+  app.decorateRequest('responseLanguage', async () => 'en');
   // The same pair `src/http/server.ts` installs: these routes declare Zod
   // bodies, so without them the registration fails before a handler can run.
   app.setValidatorCompiler(validatorCompiler);

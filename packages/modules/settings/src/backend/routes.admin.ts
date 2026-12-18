@@ -345,6 +345,8 @@ export async function registerSettingsAdminRoutes(
         ((request.body ?? {}) as SetValueWithVersion).expectedVersion ??
         parseIfMatch(request);
       const ctx = auditContext(request);
+      // Issue #2602 — a write check's refusal names channels in the reader's language.
+      const language = await request.responseLanguage();
       let result;
       if (body.scope === 'all') {
         result = await adminService.setValueForAllChannels(
@@ -352,6 +354,7 @@ export async function registerSettingsAdminRoutes(
           body.value,
           expectedVersion,
           ctx,
+          language,
         );
       } else {
         result = await adminService.setValueForSubset(
@@ -360,6 +363,7 @@ export async function registerSettingsAdminRoutes(
           body.value,
           expectedVersion,
           ctx,
+          language,
         );
       }
       setEtag(reply, result.newVersion);

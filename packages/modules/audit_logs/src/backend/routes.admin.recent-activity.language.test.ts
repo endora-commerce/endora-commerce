@@ -23,8 +23,8 @@ describe('GET /api/v1/admin/audit-log/recent-activity — the request language (
     app = Fastify();
     // The route schemas are Zod; this harness answers through plain JSON, as the platform's
     // type provider would, so only the language hand-off is under test.
-    app.setValidatorCompiler(() => (data) => ({ value: data }));
-    app.setSerializerCompiler(() => (data) => JSON.stringify(data));
+    app.setValidatorCompiler(() => (data: unknown) => ({ value: data }));
+    app.setSerializerCompiler(() => (data: unknown) => JSON.stringify(data));
     app.decorateRequest('responseLanguage', async function (this: FastifyRequest) {
       return 'de';
     });
