@@ -32,6 +32,7 @@ import {
   countComponentNames,
   filterConfigByContext,
   PageBuilderContentLocaleProvider,
+  useContentLocale,
   type PageBuilderContext,
 } from '@endora-commerce/page-builder-core';
 import { withMissingBlockPlaceholders } from '@endora-commerce/cms-components';
@@ -44,7 +45,7 @@ import {
   toPuckItemArray,
   withPuckLegacySideBar,
 } from '@endora-commerce/page-builder-core/editor';
-import type { CmsPageBuilderDescriptor } from '@endora-commerce/contracts';
+import { pickLocalized, type CmsPageBuilderDescriptor } from '@endora-commerce/contracts';
 import { Button } from '@endora-commerce/admin-kit/ui';
 import { apiClient, cn } from '@endora-commerce/admin-kit/lib';
 import {
@@ -159,10 +160,18 @@ function previewUnsubscribeUrl(builderContext: PageBuilderContext): Record<strin
   return builderContext === 'newsletter' ? { unsubscribeUrl: PREVIEW_UNSUBSCRIBE_URL } : {};
 }
 
-function pickLanguageTree(content: Record<string, unknown>): PuckDataTree | null {
-  const raw = content['pl-PL'] ?? content['en-US'] ?? Object.values(content)[0] ?? null;
-  if (!raw || typeof raw !== 'object') return null;
-  return raw as PuckDataTree;
+/**
+ * Issue #2602 — the tree of `language` out of a block's per-language trees, in
+ * `pickLocalized`'s order: the exact tag, the same primary language, English,
+ * then any tree.
+ */
+function pickLanguageTree(content: Record<string, unknown>, language: string | null): PuckDataTree | null {
+  const present: Record<string, string> = {};
+  for (const [tag, tree] of Object.entries(content)) {
+    if (tree && typeof tree === 'object') present[tag] = tag;
+  }
+  const tag = pickLocalized(present, language);
+  return tag ? (content[tag] as PuckDataTree) : null;
 }
 
 /**
@@ -181,7 +190,11 @@ function EmbedPreviewHtml({
   // or template may hold a module's block, and it has to draw here as it does
   // in the message.
   const blockRenderers = useEmailBlockRenderers();
-  const tree = pickLanguageTree(content);
+  // The language being edited (the pane names it to the canvas); outside a
+  // pane, the admin's.
+  const { language: adminLanguage } = useTranslationContext();
+  const contentLocale = useContentLocale();
+  const tree = pickLanguageTree(content, contentLocale ?? adminLanguage);
   const raw = renderEmailHtml(tree, { document: false, blockRenderers });
   const html = renderDirectives(
     raw,
@@ -268,12 +281,13 @@ function toAbsoluteStorefrontUrl(pathOrUrl: string): string {
 }
 
 /**
- * A category's name in the editor's language: categories keep their per-language map (feature 174,
- * `contracts/readers.md` "Not readers"); a product's name is one Global string, read as it is.
+ * A category's name in the language being edited: categories keep their per-language map (feature
+ * 174, `contracts/readers.md` "Not readers"); a product's name is one Global string, read as it is.
+ * Issue #2602 — `pickLocalized`'s order (exact, primary, English, any name), not Polish first.
  */
-function pickCategoryName(name: Record<string, string> | string, fallback: string): string {
+function pickCategoryName(name: Record<string, string> | string, fallback: string, language: string): string {
   if (typeof name === 'string') return name || fallback;
-  return name['pl-PL'] ?? name['en-US'] ?? Object.values(name)[0] ?? fallback;
+  return pickLocalized(name, language) || fallback;
 }
 
 /** Feature 174 (FR-031) — the product's Global name, else the fallback. */
@@ -337,7 +351,7 @@ async function resolveProductForCard(slug: string): Promise<{
   };
 }
 
-async function resolveCategoryForGrid(slug: string): Promise<{
+async function resolveCategoryForGrid(slug: string, language: string): Promise<{
   categoryId: string;
   categorySlug: string;
   title: string;
@@ -377,13 +391,14 @@ async function resolveCategoryForGrid(slug: string): Promise<{
   return {
     categoryId: category.id,
     categorySlug: category.slug,
-    title: pickCategoryName(category.name, category.slug),
+    title: pickCategoryName(category.name, category.slug, language),
     href: toAbsoluteStorefrontUrl(`/c/${category.slug}`),
     imageSrc,
   };
 }
 
-function withEditorFields(base: Config): Config {
+/** `language` is the one being edited: the category grid names its cards in it. */
+function withEditorFields(base: Config, language: string): Config {
   const components: Record<string, ComponentConfig> = { ...(base.components ?? {}) };
 
   const patchTextarea = (name: string, fieldKey: string): void => {
@@ -562,7 +577,7 @@ function withEditorFields(base: Config): Config {
           return { props: { ...props, categorySlugs: [], items: [] } };
         }
         try {
-          const items = await Promise.all(slugs.map((slug) => resolveCategoryForGrid(slug)));
+          const items = await Promise.all(slugs.map((slug) => resolveCategoryForGrid(slug, language)));
           return {
             props: {
               ...props,
@@ -745,7 +760,9 @@ export function EmailEditorPane({
   const [descriptor, setDescriptor] = useState<CmsPageBuilderDescriptor | null>(null);
   /** `false` until the descriptor fetch has answered, either way. */
   const [descriptorSettled, setDescriptorSettled] = useState(false);
-  const { t: translateInScope } = useTranslationContext();
+  const { t: translateInScope, language: adminLanguage } = useTranslationContext();
+  /** Issue #2602 — the language the canvas names records in: the edited one, else the admin's. */
+  const canvasLanguage = previewLanguage || adminLanguage;
   /**
    * Issue #2457 — the `core` bundle of the language being edited: the order
    * labels of the preview and the order blocks' canvas hints. `null` while it
@@ -946,7 +963,7 @@ export function EmailEditorPane({
   }, [fullscreen]);
 
   const composed = useMemo(() => {
-    const withFields = withEditorFields(defaultEmailBuilderConfig);
+    const withFields = withEditorFields(defaultEmailBuilderConfig, canvasLanguage);
     const withEmbeds = mergeEmbedSelects(withFields, blockOptions);
     const byContext = filterConfigByContext(withEmbeds, builderContext);
     // Feature 141 — every declared block the bundle does not draw: the renderer
@@ -1008,6 +1025,7 @@ export function EmailEditorPane({
   }, [
     blockOptions,
     builderContext,
+    canvasLanguage,
     contributed,
     declared,
     descriptor,

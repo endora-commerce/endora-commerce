@@ -3151,5 +3151,6 @@
   "emailComponents.orderTotals.total": "Total",
   "emailComponents.orderTotals.none": "none",
   "emailComponents.orderTotals.taxId": "Tax ID",
-  "emailComponents.previewHint.orderTotals": "Subtotal: …\nTax: …\nTotal: …"
+  "emailComponents.previewHint.orderTotals": "Subtotal: …\nTax: …\nTotal: …",
+  "emailComponents.previewHint.orderSummaryTotals": "Totals (order.summaryText)"
 }

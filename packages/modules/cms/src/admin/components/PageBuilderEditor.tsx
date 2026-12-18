@@ -27,6 +27,7 @@ import {
   filterConfigByContext,
   isSectionBackgroundField,
   PageBuilderContentLocaleProvider,
+  useContentLocale,
   withContentDefaultProps,
   type BrandColorRole,
   type PageBuilderContext,
@@ -78,6 +79,7 @@ import {
   PageBuilderOverlayBridge,
 } from '@endora-commerce/page-builder-admin';
 import { AdminCatalogPreviewProvider } from './AdminCatalogPreviewProvider.js';
+import { pickEmbedTree } from './admin-catalog-preview-map.js';
 import { createAdminBackgroundField, withAdminSectionAssetInput } from './BackgroundFields.js';
 import { withAdminHeroFields } from './HeroFields.js';
 import { SECTION_BLOCKS_WITH_ADMIN_FIELDS, withAdminSectionBlockFields } from './SectionBlockFields.js';
@@ -164,20 +166,29 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { failed: boole
 }
 
 /**
- * Renders a block/template's stored content (per-language Puck trees) into an
- * on-canvas preview so the InsertBlock/InsertTemplate embeds show their actual
- * content instead of just printing the referenced code. Prefers Polish, then
- * English, then any available language.
+ * A block/template's stored content (per-language Puck trees) drawn on the
+ * canvas, so the InsertBlock/InsertTemplate embeds show their actual content
+ * instead of just printing the referenced code. Issue #2602 — the tree of the
+ * content language being edited (the editor names it through
+ * `PageBuilderContentLocaleProvider`), else the admin's; then English, then any.
  */
-function previewNode(content: { languages?: Record<string, unknown> }): ReactNode {
-  const langs = content.languages ?? {};
-  const tree = langs['pl-PL'] ?? langs['en-US'] ?? Object.values(langs)[0] ?? null;
+function EmbedTreePreview({ languages }: { languages: Record<string, unknown> }): ReactNode {
+  const { language: adminLanguage } = useTranslationContext();
+  const contentLocale = useContentLocale();
+  const tree = pickEmbedTree(languages, contentLocale ?? adminLanguage);
   if (!tree) return null;
   return (
     <PreviewBoundary>
       <Render config={defaultPageBuilderConfig} data={tree as Data} />
     </PreviewBoundary>
   );
+}
+
+function previewNode(content: { languages?: Record<string, unknown> }): ReactNode {
+  const languages = content.languages ?? {};
+  // No tree in any language: the embed keeps its code-only fallback.
+  if (!pickEmbedTree(languages, null)) return null;
+  return <EmbedTreePreview languages={languages} />;
 }
 
 /**
@@ -1209,7 +1220,7 @@ export function PageBuilderEditor({
             InsertBlock / InsertTemplate embeds so they render their content on
             the canvas. */}
         <AdminCmsAssetProvider embeds={embeds} data={editorData}>
-          <AdminCatalogPreviewProvider>
+          <AdminCatalogPreviewProvider language={activeLanguage}>
             <PageBuilderColorPaletteProvider
               initialEntries={descriptor?.colorPalette ?? []}
               brandColors={brandColors}
