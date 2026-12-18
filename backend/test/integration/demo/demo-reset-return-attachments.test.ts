@@ -24,8 +24,8 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /** The demo organisation's tax id — `organizations`' own demo row is keyed on it. */
 const DEMO_ORG_TAX_ID = 'PL5210000099';
-/** The organisation standing in for a real customer on the same instance. */
-const REAL_ORG_TAX_ID = 'PL7777777777';
+/** The organisation standing in for a real customer on the same instance: a tax id of its own. */
+const realOrgTaxId = (): string => `PL${randomBytes(5).toString('hex').toUpperCase()}`;
 
 const RETURNS = 'return cases of the demo organisation';
 const IN_A_DAY = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -112,6 +112,12 @@ describe('a demo reset and the return-case attachment files (issue #2700)', () =
   async function customer(
     taxId: string,
   ): Promise<{ organizationId: string; customerAccountId: string; caseId: string }> {
+    // Another file on the run database may have left an organisation under this
+    // tax id; inside this transaction, the one written here is the only one.
+    await em.execute(
+      `update organizations set tax_id = ? where tax_id = ?`,
+      [`X${randomBytes(6).toString('hex').toUpperCase()}`, taxId],
+    );
     const organizationId = await add('organizations', { tax_id: taxId, parent_id: null });
     // An organisation is given its member role by the database itself.
     const roles = await em.execute<{ id: string }[]>(
@@ -198,7 +204,7 @@ describe('a demo reset and the return-case attachment files (issue #2700)', () =
 
   it("deletes the demo organisation's unclaimed uploads, and nobody else's", async () => {
     const demo = await customer(DEMO_ORG_TAX_ID);
-    const real = await customer(REAL_ORG_TAX_ID);
+    const real = await customer(realOrgTaxId());
     const demoUpload = await attachment({
       return_case_id: null,
       expires_at: IN_A_DAY,
