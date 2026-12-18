@@ -5,14 +5,22 @@
  * ships (`specs/153-quote-request-pdf-template/research.md` R-20).
  *
  * Issue #2582: a document reads them from this module's bundle in its own
- * language (`texts-in.ts`), so every language enabled on the Languages screen
- * and the wording set on the Translations screen reach the PDF; each text's
- * bundle key is {@link quoteDocumentTextKey}. This table is their built-in
- * answer, for when the bundle cannot give one, and the editor's canvas draws
- * it until the edited language's bundle has arrived. It is pure and imports
- * nothing, so the canvas reads the very same words.
+ * language (`backend/document/texts-in.ts`), so every language enabled on the
+ * Languages screen and the wording set on the Translations screen reach the
+ * PDF; each text's bundle key is {@link quoteDocumentTextKey}. This table is
+ * their built-in answer, for when the bundle cannot give one, and the editor's
+ * canvas draws it until the edited language's bundle has arrived.
  *
- * The one place Polish prose sits in this module's backend code
+ * **A neutral layer: this file imports nothing**, and must stay so. It is shared
+ * by `./backend` (the PDF) and `./admin` (the template editor's canvas), which
+ * is why it sits in `src/document/` rather than under either layer — the shape
+ * of a module package's `src/email/` layer, which runs in the send path and in
+ * the admin's browser alike (`specs/141-module-block-renderers/` plan, item 15).
+ * Both programs compile it: `tsconfig.json` (Node) and `tsconfig.ui.json`
+ * (browser, no Node types), so neither side's runtime can creep in
+ * (feature 091, R12).
+ *
+ * The one place Polish prose sits in this module's code for the PDF
  * (Constitution VIII: user-facing strings ship in Polish and English). An
  * operator's own labels in a template's language layout replace these.
  */

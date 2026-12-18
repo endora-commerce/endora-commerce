@@ -9,7 +9,7 @@ import {
 import { createQuoteRequestDocumentType, QUOTE_REQUEST_BLOCK_NAMES } from './quote-request-document-type.js';
 import { quoteLineItems } from './quote-lines.js';
 import { sampleQuoteRequestData } from './sample.js';
-import { QUOTE_DOCUMENT_TEXTS } from './texts.js';
+import { QUOTE_DOCUMENT_TEXTS } from '../../document/texts.js';
 
 /** T027 — the registration the facility receives. Rendering through the facility is the contract suite's. */
 

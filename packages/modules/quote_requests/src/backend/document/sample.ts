@@ -1,5 +1,5 @@
 import type { QuoteRequestDocumentData } from '@endora-commerce/contracts';
-import { quoteDocumentTexts, type QuoteDocumentTexts } from './texts.js';
+import { quoteDocumentTexts, type QuoteDocumentTexts } from '../../document/texts.js';
 
 /**
  * The fictitious quote the template editor draws over and the preview prints

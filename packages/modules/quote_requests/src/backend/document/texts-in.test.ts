@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ModuleDisabledError, registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
-import { QUOTE_DOCUMENT_TEXTS } from './texts.js';
+import { QUOTE_DOCUMENT_TEXTS } from '../../document/texts.js';
 import { quoteBooleanTextsIn, quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 
 /**

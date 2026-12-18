@@ -9,7 +9,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import quoteRequestsEn from '../../../../packages/modules/quote_requests/i18n/en.json';
 import { quoteDocumentCanvas } from '../../../../packages/modules/quote_requests/src/admin/document-blocks/canvas';
 import { sampleQuoteRequestData } from '../../../../packages/modules/quote_requests/src/backend/document/sample';
-import { quoteDocumentTextKey } from '../../../../packages/modules/quote_requests/src/backend/document/texts';
+import { quoteDocumentTextKey } from '../../../../packages/modules/quote_requests/src/document/texts';
 
 /**
  * Issue #2582 — the quote template editor's canvas draws a label the template

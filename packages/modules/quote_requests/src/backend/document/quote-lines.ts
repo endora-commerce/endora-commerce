@@ -23,7 +23,7 @@ import type {
   DocumentValueKind,
   QuoteRequestDocumentData,
 } from '@endora-commerce/contracts';
-import { localized } from './texts.js';
+import { localized } from '../../document/texts.js';
 import { quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 
 /**

@@ -4,7 +4,7 @@ import type { CatalogAttributeView, DocumentValue, QuoteRequestDocumentData } fr
 import { createQuoteLinesCollection, quoteLineDividers, quoteLineItems, quoteLineSections, quoteSummary } from './quote-lines.js';
 import { sampleQuoteRequestData } from './sample.js';
 import { formatDocumentValue, isValidSectionPartition, placeDocumentDividers } from '@endora-commerce/contracts';
-import { QUOTE_DOCUMENT_TEXTS } from './texts.js';
+import { QUOTE_DOCUMENT_TEXTS } from '../../document/texts.js';
 import { summarize } from '../services/summarize.js';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';

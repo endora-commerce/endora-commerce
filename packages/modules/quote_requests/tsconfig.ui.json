@@ -34,7 +34,10 @@
     // that reaches for `process.env` should not compile.
     "types": []
   },
-  "include": ["src/admin/**/*"],
+  // `src/document/` is the neutral layer `./backend` and `./admin` share (the
+  // quote PDF's built-in texts, issue #2582): compiled here as well, with no
+  // Node types, so it cannot grow a Node dependency the canvas would bundle.
+  "include": ["src/admin/**/*", "src/document/**/*"],
   // The inherited `exclude` names `src/admin/**/*` — that is what keeps the
   // backend program off this layer — so it is **replaced** here, with nothing,
   // rather than inherited, or `tsc` reports TS18003 over the one directory this

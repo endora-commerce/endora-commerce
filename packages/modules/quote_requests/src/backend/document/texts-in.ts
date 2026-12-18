@@ -6,7 +6,7 @@ import {
   quoteDocumentTexts,
   type QuoteBooleanTexts,
   type QuoteDocumentTexts,
-} from './texts.js';
+} from '../../document/texts.js';
 
 /**
  * The quote PDF's own texts in a document's language, read from this module's
@@ -14,8 +14,8 @@ import {
  * and the wording an operator set on the Translations screen, reach the PDF,
  * as `invoicesProse` does for an invoice. The blocks draw synchronously, so the
  * texts are read here, once per render, before they run. The built-in
- * English/Polish table (`texts.ts`) answers a text the bundle cannot give: no
- * translator, the key's placeholder, or a read that fails.
+ * English/Polish table (`src/document/texts.ts`) answers a text the bundle
+ * cannot give: no translator, the key's placeholder, or a read that fails.
  *
  * `options.channel` is the quote's sales channel, so a channel's own wording
  * applies whoever asks for the PDF — an administrator or the buyer.

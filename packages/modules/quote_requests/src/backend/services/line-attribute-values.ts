@@ -1,4 +1,4 @@
-import { localized, quoteBooleanTexts, type QuoteBooleanTexts } from '../document/texts.js';
+import { localized, quoteBooleanTexts, type QuoteBooleanTexts } from '../../document/texts.js';
 
 /**
  * `specs/208-quote-line-editing/` T009 (A-12) — what a quote line's product

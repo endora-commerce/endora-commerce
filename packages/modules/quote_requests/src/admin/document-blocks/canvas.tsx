@@ -3,9 +3,9 @@ import type { ComponentConfig, Config } from '@puckeditor/core';
 import type { QuoteRequestDocumentData } from '@endora-commerce/contracts';
 import { useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 import { useBlockRenderEnvironment, useDocumentSample } from '@endora-commerce/page-builder-core/contributions';
-// The PDF's built-in table and its bundle keys: a pure file that imports
-// nothing, so the canvas falls back to the very words the PDF does.
-import { quoteBuiltInText, quoteDocumentTextKey } from '../../backend/document/texts.js';
+// The PDF's built-in table and its bundle keys, from the module's neutral
+// `src/document/` layer, so the canvas falls back to the very words the PDF does.
+import { quoteBuiltInText, quoteDocumentTextKey } from '../../document/texts.js';
 
 /**
  * The canvas half of the four quote document blocks

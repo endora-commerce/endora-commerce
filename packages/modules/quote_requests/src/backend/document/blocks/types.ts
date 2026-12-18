@@ -1,5 +1,5 @@
 import type { DocumentBlockRenderer, QuoteRequestDocumentData } from '@endora-commerce/contracts';
-import { quoteDocumentTexts, type QuoteDocumentTexts } from '../texts.js';
+import { quoteDocumentTexts, type QuoteDocumentTexts } from '../../../document/texts.js';
 
 /**
  * What the document type prepares once per render (issue #2582): the PDF's own

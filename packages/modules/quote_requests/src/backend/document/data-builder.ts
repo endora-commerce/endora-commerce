@@ -25,7 +25,7 @@ import {
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
-import { localized } from './texts.js';
+import { localized } from '../../document/texts.js';
 import { quoteBooleanTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 import { displayAttributeValue, mergedAttributeValues } from '../services/line-attribute-values.js';
 import type { PartiesQuote } from '../services/party-candidates-service.js';
