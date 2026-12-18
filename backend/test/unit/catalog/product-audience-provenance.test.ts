@@ -130,12 +130,19 @@ interface AudienceConstruction {
  * Reading nodes rather than text is what puts a comment quoting the shape — the
  * doc block above does exactly that — outside the population by construction,
  * rather than inside it behind an exclusion somebody has to remember.
+ *
+ * Only a file whose text names every key is parsed (issue #2739). Such a
+ * literal writes each key out as an identifier or a string literal, so a file
+ * missing either name cannot hold one, and skipping it before the parse
+ * changes no finding. The text test is the cheap half: it lets a comment
+ * through, and the parse below still rejects it.
  */
 export function findAudienceConstructions(
   files: ReadonlyArray<{ path: string; source: string }>,
 ): AudienceConstruction[] {
   const found: AudienceConstruction[] = [];
   for (const file of files) {
+    if (!AUDIENCE_KEYS.every((key) => file.source.includes(key))) continue;
     const sourceFile = ts.createSourceFile(
       file.path,
       file.source,
