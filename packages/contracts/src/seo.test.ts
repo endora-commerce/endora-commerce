@@ -5,7 +5,10 @@ import {
   adminCrawlerFilePreviewQuerySchema,
   adminCrawlerFilePreviewResponseSchema,
   adminCrawlerFilePreviewStateSchema,
+  SEO_META_CHANGED_MAX_TARGETS,
+  chunkSeoMetaChangedTargets,
   composeCrawlerFile,
+  seoMetaChangedEventSchema,
   storefrontCrawlerFilesResponseSchema,
   storefrontCrawlerFilesSchema,
   storefrontRobotsPolicyResponseSchema,
@@ -600,4 +603,29 @@ describe('adminCrawlerFilePreviewResponseSchema', () => {
       ).toBe(false);
     },
   );
+});
+
+// PR #2710 review (nit) — a writer of many overrides (a bulk import, its undo) announces them in
+// events of at most SEO_META_CHANGED_MAX_TARGETS targets, through one helper rather than by hand.
+describe('chunkSeoMetaChangedTargets', () => {
+  const target = (n: number) => ({
+    entityType: n % 2 === 0 ? ('category' as const) : ('cms_page' as const),
+    entityId: `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`,
+  });
+
+  it('splits targets into events the schema accepts, in order, none lost', () => {
+    const targets = Array.from({ length: 2 * SEO_META_CHANGED_MAX_TARGETS + 1 }, (_, n) => target(n));
+    const chunks = chunkSeoMetaChangedTargets(targets);
+    expect(chunks.map((chunk) => chunk.length)).toEqual([SEO_META_CHANGED_MAX_TARGETS, SEO_META_CHANGED_MAX_TARGETS, 1]);
+    expect(chunks.flat()).toEqual(targets);
+    for (const chunk of chunks) {
+      const event = { eventId: 'e', occurredAt: '2026-12-17T00:00:00.000Z', targets: chunk };
+      expect(seoMetaChangedEventSchema.safeParse(event).success).toBe(true);
+    }
+  });
+
+  it('drops a repeated target, and answers no chunk for none', () => {
+    expect(chunkSeoMetaChangedTargets([target(1), { ...target(1) }, target(2)])).toEqual([[target(1), target(2)]]);
+    expect(chunkSeoMetaChangedTargets([])).toEqual([]);
+  });
 });
