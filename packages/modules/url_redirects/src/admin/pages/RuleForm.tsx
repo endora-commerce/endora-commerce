@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { RotateCw, Trash2 } from 'lucide-react';
-import type { UrlRedirectCreateBody, UrlRedirectRule, UrlRedirectValidateResponse } from '@endora-commerce/contracts';
-import { ApiError, useAuth, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import { AlertTriangle, CheckCircle2, Info, RotateCw } from 'lucide-react';
+import type { UrlRedirectCreateBody, UrlRedirectIssue, UrlRedirectRule, UrlRedirectValidateResponse } from '@endora-commerce/contracts';
+import { ApiError, useAuth, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -15,9 +15,13 @@ import {
   Input,
   PageHeader,
   Select,
+  SettingRow,
+  Switch,
   Textarea,
 } from '@endora-commerce/admin-kit/ui';
 import {
+  DetailHeaderActions,
+  RowActionMenuItem,
   StickyFormActions,
   contentLanguageName,
   useBreadcrumbTrail,
@@ -27,6 +31,7 @@ import {
 import { EntityTargetPicker } from '../components/EntityTargetPicker.js';
 import { IssueList, RefusalItem, issueOfError, refusalMessage } from '../components/IssueList.js';
 import { createRule, deleteRule, getRule, listChannelStatus, updateRule, validateRule } from '../lib/api.js';
+import { fieldOfIssue, type IssueField } from '../lib/issue-fields.js';
 import {
   appliesHints,
   appliesLabels,
@@ -50,6 +55,11 @@ import {
  * §1, §5). The two refusals the operator may lift — hiding a live page and flattening a chain —
  * offer their confirmation beside the check, and the confirmation travels with the next check and
  * with the save. The save is one request; the server stays the authority.
+ *
+ * Designer review (T067): a refusal about one field — the old address, the target, the picked
+ * entity, the language — is that field's error and is not repeated under the form (M1); the check
+ * says while it runs, when it finds nothing and when it could not run (S8); a confirmation lapses
+ * once what it confirmed changes (S7); a version conflict re-reads the rule in place (S6).
  */
 
 type TargetKind = 'path' | 'url' | 'entity';
@@ -148,7 +158,22 @@ function checkable(draft: Draft): boolean {
   return draft.entityId !== null && draft.entityId !== '';
 }
 
-type Load = { kind: 'loading' } | { kind: 'ready' } | { kind: 'error'; message: string };
+/** What the draft fields a confirmation was given for: changing one of them withdraws it (S7). */
+const CONFIRMED_FIELDS: ReadonlySet<keyof Draft> = new Set<keyof Draft>([
+  'salesChannelId',
+  'languageCode',
+  'matchType',
+  'source',
+  'statusCode',
+  'targetKind',
+  'targetPath',
+  'keepRemainder',
+  'targetUrl',
+  'entityType',
+  'entityId',
+]);
+
+type CheckStatus = 'idle' | 'running' | 'done' | 'failed';
 
 export interface RuleFormProps {
   /** How long the draft must stay unchanged before it is checked. */
@@ -170,9 +195,11 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const editing = id !== undefined;
   const notFoundEntryId = editing ? null : searchParams.get('notFoundEntryId');
 
-  const [stored, setStored] = useState<UrlRedirectRule | null>(null);
-  const [load, setLoad] = useState<Load>(editing ? { kind: 'loading' } : { kind: 'ready' });
-  const [reloadKey, setReloadKey] = useState(0);
+  // The stored rule: a first read with nothing to show, then re-reads that keep the form on screen.
+  const resource = useDetailResource<UrlRedirectRule>(id ?? '', () => (id === undefined ? Promise.resolve(null) : getRule(id)));
+  const stored = editing ? resource.data : null;
+  const initialLoading = editing && (resource.initialLoading || (resource.data === null && resource.error === null));
+
   const [draft, setDraft] = useState<Draft>(() =>
     editing
       ? EMPTY_DRAFT
@@ -187,12 +214,33 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const [confirmShadowing, setConfirmShadowing] = useState(false);
   const [flattenChains, setFlattenChains] = useState(false);
   const [check, setCheck] = useState<UrlRedirectValidateResponse | null>(null);
+  const [checkStatus, setCheckStatus] = useState<CheckStatus>('idle');
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<{ issue: ReturnType<typeof issueOfError>; message: string } | null>(null);
+  const [saveError, setSaveError] = useState<{ issue: UrlRedirectIssue | null; message: string } | null>(null);
+  const [focusField, setFocusField] = useState<IssueField | null>(null);
   const [channels, setChannels] = useState<Array<{ id: string; code: string }>>([]);
   const channelLanguages = useChannelLanguages(draft.languageCode === '' ? undefined : draft.languageCode);
 
-  useBreadcrumbTrail([{ label: editing ? (stored?.sourceDisplay ?? '') : t('pages.newRule.title') }]);
+  const sourceRef = useRef<HTMLInputElement>(null);
+  const targetPathRef = useRef<HTMLInputElement>(null);
+  const targetUrlRef = useRef<HTMLInputElement>(null);
+  const languageRef = useRef<HTMLSelectElement & HTMLInputElement>(null);
+
+  // A read of the stored rule — the first one, or a reload after a conflict — becomes the draft.
+  const [syncedFrom, setSyncedFrom] = useState<UrlRedirectRule | null>(null);
+  if (stored !== null && stored !== syncedFrom) {
+    const next = draftOf(stored);
+    setSyncedFrom(stored);
+    setDraft(next);
+    setBaseline(next);
+    setSaveError(null);
+    setConfirmShadowing(false);
+    setFlattenChains(false);
+  }
+
+  const title = editing ? (canWrite ? t('pages.editRule.title') : t('pages.viewRule.title')) : t('pages.newRule.title');
+  // Never an empty crumb: the title stands in until the rule's address is known.
+  useBreadcrumbTrail([{ label: editing ? (stored?.sourceDisplay ?? title) : title }]);
 
   useEffect(() => {
     let live = true;
@@ -208,41 +256,19 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
     };
   }, []);
 
-  useEffect(() => {
-    if (!editing) return undefined;
-    let live = true;
-    setLoad({ kind: 'loading' });
-    getRule(id)
-      .then((rule) => {
-        if (!live) return;
-        const next = draftOf(rule);
-        setStored(rule);
-        setDraft(next);
-        setBaseline(next);
-        setSaveError(null);
-        setLoad({ kind: 'ready' });
-      })
-      .catch((error: unknown) => {
-        if (!live) return;
-        const issue = issueOfError(error);
-        setLoad({ kind: 'error', message: issue === null ? t('form.loadFailed') : refusalMessage(t, issue) });
-      });
-    return () => {
-      live = false;
-    };
-  }, [editing, id, reloadKey, t]);
-
   const body = useMemo(() => ruleBody(draft), [draft]);
-  const ready = load.kind === 'ready' && checkable(draft);
+  const ready = !initialLoading && (!editing || syncedFrom !== null) && checkable(draft);
 
   // The live check: one request per pause in typing; an answer to an older draft is dropped.
   useEffect(() => {
     if (!ready) {
       setCheck(null);
+      setCheckStatus('idle');
       return undefined;
     }
     const controller = new AbortController();
     const timer = setTimeout(() => {
+      setCheckStatus('running');
       validateRule(
         {
           ...body,
@@ -253,12 +279,21 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
         controller.signal,
       )
         .then((answer) => {
-          if (!controller.signal.aborted) setCheck(answer);
+          if (controller.signal.aborted) return;
+          setCheck(answer);
+          setCheckStatus('done');
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
           const issue = issueOfError(error);
-          setCheck(issue === null ? null : { refusals: [issue], warnings: [], normalizedSource: null, resolvedTarget: [] });
+          if (issue === null) {
+            // A network failure or a server error says nothing about the rule: never "no problems".
+            setCheck(null);
+            setCheckStatus('failed');
+          } else {
+            setCheck({ refusals: [issue], warnings: [], normalizedSource: null, resolvedTarget: [] });
+            setCheckStatus('done');
+          }
         });
     }, validateDebounceMs);
     return () => {
@@ -267,7 +302,35 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
     };
   }, [ready, body, editing, id, confirmShadowing, flattenChains, validateDebounceMs]);
 
+  const isGone = draft.statusCode === '410';
   const refusals = check?.refusals ?? [];
+  const warnings = check?.warnings ?? [];
+
+  // M1: a refusal about a field on screen is that field's error, once; the rest stay with the form.
+  const placeOf = (issue: UrlRedirectIssue): IssueField | null => {
+    const field = fieldOfIssue(issue.code);
+    if (field === 'target' && (isGone || draft.targetKind === 'entity')) return null;
+    if (field === 'entity' && (isGone || draft.targetKind !== 'entity')) return null;
+    return field;
+  };
+  const fieldErrors = new Map<IssueField, { codes: Set<string>; messages: string[] }>();
+  const addFieldError = (field: IssueField, issue: UrlRedirectIssue): void => {
+    const entry = fieldErrors.get(field) ?? { codes: new Set<string>(), messages: [] };
+    if (entry.codes.has(issue.code)) return;
+    entry.codes.add(issue.code);
+    entry.messages.push(refusalMessage(t, issue));
+    fieldErrors.set(field, entry);
+  };
+  const formRefusals: UrlRedirectIssue[] = [];
+  for (const issue of refusals) {
+    const field = placeOf(issue);
+    if (field === null) formRefusals.push(issue);
+    else addFieldError(field, issue);
+  }
+  const saveField = saveError?.issue ? placeOf(saveError.issue) : null;
+  if (saveError?.issue && saveField !== null) addFieldError(saveField, saveError.issue);
+  const errorOf = (field: IssueField): string | undefined => fieldErrors.get(field)?.messages.join(' ');
+
   const shadowRefused = refusals.some((issue) => issue.code === 'URL_REDIRECT_SHADOWS_LIVE_PAGE');
   // A chain no flattening removes (a former key, a keep-the-rest prefix) offers nothing to confirm.
   const chainFlattenable = refusals.some(
@@ -279,7 +342,27 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   useUnsavedChangesPrompt(canWrite && dirty && !saving);
 
-  const set = useCallback(<K extends keyof Draft>(key: K, value: Draft[K]): void => {
+  // A save refused for one field sends focus there, once the field is enabled again.
+  useEffect(() => {
+    if (focusField === null || saving) return;
+    const target =
+      focusField === 'source'
+        ? sourceRef.current
+        : focusField === 'language'
+          ? languageRef.current
+          : focusField === 'target'
+            ? (targetPathRef.current ?? targetUrlRef.current)
+            : null;
+    target?.focus();
+    setFocusField(null);
+  }, [focusField, saving]);
+
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]): void => {
+    // S7: what was confirmed is no longer what is on screen.
+    if (CONFIRMED_FIELDS.has(key) && draft[key] !== value) {
+      setConfirmShadowing(false);
+      setFlattenChains(false);
+    }
     setDraft((current) => {
       const next = { ...current, [key]: value };
       // Only an exact rule may require query parameters, and only a prefix keeps the rest.
@@ -288,7 +371,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
       return next;
     });
     setSaveError(null);
-  }, []);
+  };
 
   const save = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
@@ -313,9 +396,17 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
         issue,
         message: issue === null ? (error instanceof ApiError ? error.envelope.error.message : t('form.saveFailed')) : '',
       });
+      const field = issue === null ? null : placeOf(issue);
+      if (field !== null) setFocusField(field);
     } finally {
       setSaving(false);
     }
+  };
+
+  // S6: the conflict is resolved by reading the rule again, with the form kept on screen.
+  const reload = async (): Promise<void> => {
+    await resource.refresh();
+    sourceRef.current?.focus();
   };
 
   const remove = async (): Promise<void> => {
@@ -334,27 +425,33 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
     if (ok) navigate('/url-redirects');
   };
 
-  const title = editing ? t('pages.editRule.title') : t('pages.newRule.title');
   const disabled = !canWrite || saving;
-  const isGone = draft.statusCode === '410';
   const versionConflict = saveError?.issue?.code === 'URL_REDIRECT_VERSION_CONFLICT';
 
-  if (load.kind === 'loading') {
+  if (initialLoading) {
     return (
       <>
         <PageHeader title={title} />
-        <DetailSkeleton />
+        <DetailSkeleton tabs={false} />
       </>
     );
   }
-  if (load.kind === 'error') {
+  if (editing && resource.data === null) {
+    const issue = issueOfError(resource.error);
     return (
       <>
         <PageHeader title={title} />
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-            <span>{load.message}</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => setReloadKey((key) => key + 1)}>
+            <span>{issue === null ? t('form.loadFailed') : refusalMessage(t, issue)}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={resource.refreshing}
+              aria-busy={resource.refreshing || undefined}
+              onClick={() => void resource.refresh()}
+            >
               <RotateCw size={14} aria-hidden="true" />
               {tc('common.action.retry')}
             </Button>
@@ -366,6 +463,10 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
 
   const languageOptions = channelLanguages.languages;
   const channelKnown = draft.salesChannelId === '' || channels.some((channel) => channel.id === draft.salesChannelId);
+  // Folded unless the stored rule already uses it; the operator's own toggling is left alone.
+  const advancedOpen = baseline.queryHandling !== 'ignore' || baseline.applies !== 'always';
+  const refreshFailed = editing && resource.error !== null && !resource.refreshing;
+  const nothingFound = checkStatus === 'done' && refusals.length === 0 && warnings.length === 0;
 
   return (
     <>
@@ -373,39 +474,44 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
         title={title}
         actions={
           editing && canWrite ? (
-            <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => void remove()}>
-              <Trash2 aria-hidden="true" /> {t('form.delete.action')}
-            </Button>
+            <DetailHeaderActions moreDisabled={saving}>
+              <RowActionMenuItem destructive onSelect={() => void remove()}>
+                {t('form.delete.action')}
+              </RowActionMenuItem>
+            </DetailHeaderActions>
           ) : null
         }
       />
-      <form noValidate onSubmit={(event) => void save(event)} className="space-y-6">
+      {canWrite ? null : (
+        <Alert live="polite" className="mb-4">
+          <Info aria-hidden="true" className="size-4" />
+          <AlertDescription>{t('form.readOnly')}</AlertDescription>
+        </Alert>
+      )}
+      {refreshFailed ? (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{t('form.loadFailed')}</AlertDescription>
+        </Alert>
+      ) : null}
+      <form noValidate onSubmit={(event) => void save(event)} className="space-y-6" {...resource.busyProps}>
         <EditorSection title={t('form.section.source')}>
           <div className="grid gap-4 md:grid-cols-2">
-            <FormField label={t('form.field.channel')} hint={t('form.hint.channel')}>
-              <Select value={draft.salesChannelId} disabled={disabled} onChange={(e) => set('salesChannelId', e.target.value)}>
-                <option value="">{t('form.channel.all')}</option>
-                {channels.map((channel) => (
-                  <option key={channel.id} value={channel.id}>
-                    {channel.code}
-                  </option>
-                ))}
-                {channelKnown ? null : <option value={draft.salesChannelId}>{draft.salesChannelId}</option>}
-              </Select>
-            </FormField>
-            <FormField label={t('form.field.language')} hint={t('form.hint.language')}>
-              {channelLanguages.status === 'failed' ? (
-                <Input value={draft.languageCode} disabled={disabled} onChange={(e) => set('languageCode', e.target.value.trim())} />
-              ) : (
-                <Select value={draft.languageCode} disabled={disabled} onChange={(e) => set('languageCode', e.target.value)}>
-                  <option value="">{t('form.language.none')}</option>
-                  {languageOptions.map((code) => (
-                    <option key={code} value={code}>
-                      {contentLanguageName(code, language)}
-                    </option>
-                  ))}
-                </Select>
-              )}
+            <FormField
+              label={t('form.field.source')}
+              required
+              error={errorOf('source')}
+              hint={check?.normalizedSource ? t('form.hint.normalizedSource', { source: check.normalizedSource }) : t('form.hint.source')}
+            >
+              <Input
+                ref={sourceRef}
+                value={draft.source}
+                disabled={disabled}
+                spellCheck={false}
+                autoComplete="off"
+                className="font-mono"
+                placeholder="/old-page"
+                onChange={(e) => set('source', e.target.value)}
+              />
             </FormField>
             <FormField label={t('form.field.matchType')} hint={matchTypeHints.label(t, draft.matchType)}>
               <Select
@@ -420,47 +526,73 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
                 ))}
               </Select>
             </FormField>
-            <FormField
-              label={t('form.field.source')}
-              required
-              hint={check?.normalizedSource ? t('form.hint.normalizedSource', { source: check.normalizedSource }) : t('form.hint.source')}
-            >
-              <Input
-                value={draft.source}
-                disabled={disabled}
-                spellCheck={false}
-                autoComplete="off"
-                className="font-mono"
-                placeholder="/old-page"
-                onChange={(e) => set('source', e.target.value)}
-              />
+            <FormField label={t('form.field.channel')} hint={t('form.hint.channel')}>
+              <Select value={draft.salesChannelId} disabled={disabled} onChange={(e) => set('salesChannelId', e.target.value)}>
+                <option value="">{t('form.channel.all')}</option>
+                {channels.map((channel) => (
+                  <option key={channel.id} value={channel.id}>
+                    {channel.code}
+                  </option>
+                ))}
+                {channelKnown ? null : <option value={draft.salesChannelId}>{t('channel.unknown')}</option>}
+              </Select>
             </FormField>
-            <FormField label={t('form.field.queryHandling')} hint={queryHandlingHints.label(t, draft.queryHandling)}>
-              <Select
-                value={draft.queryHandling}
-                disabled={disabled}
-                onChange={(e) => set('queryHandling', e.target.value as Draft['queryHandling'])}
-              >
-                {queryHandlingLabels
-                  .options(t)
-                  .filter((option) => option.value !== 'match' || draft.matchType === 'exact')
-                  .map((option) => (
+            <FormField
+              label={t('form.field.language')}
+              error={errorOf('language')}
+              hint={channelLanguages.status === 'failed' ? t('form.hint.languageFreeText') : t('form.hint.language')}
+            >
+              {channelLanguages.status === 'failed' ? (
+                <Input
+                  ref={languageRef}
+                  value={draft.languageCode}
+                  disabled={disabled}
+                  onChange={(e) => set('languageCode', e.target.value.trim())}
+                />
+              ) : (
+                <Select ref={languageRef} value={draft.languageCode} disabled={disabled} onChange={(e) => set('languageCode', e.target.value)}>
+                  <option value="">{t('form.language.none')}</option>
+                  {languageOptions.map((code) => (
+                    <option key={code} value={code}>
+                      {contentLanguageName(code, language)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </FormField>
+          </div>
+          <details className="border-t border-border pt-3" open={advancedOpen}>
+            <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {t('form.section.advanced')}
+            </summary>
+            <div className="mt-3 grid gap-4 md:grid-cols-2">
+              <FormField label={t('form.field.queryHandling')} hint={queryHandlingHints.label(t, draft.queryHandling)}>
+                <Select
+                  value={draft.queryHandling}
+                  disabled={disabled}
+                  onChange={(e) => set('queryHandling', e.target.value as Draft['queryHandling'])}
+                >
+                  {queryHandlingLabels
+                    .options(t)
+                    .filter((option) => option.value !== 'match' || draft.matchType === 'exact')
+                    .map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                </Select>
+              </FormField>
+              <FormField label={t('form.field.applies')} hint={appliesHints.label(t, draft.applies)}>
+                <Select value={draft.applies} disabled={disabled} onChange={(e) => set('applies', e.target.value as Draft['applies'])}>
+                  {appliesLabels.options(t).map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
                   ))}
-              </Select>
-            </FormField>
-            <FormField label={t('form.field.applies')} hint={appliesHints.label(t, draft.applies)}>
-              <Select value={draft.applies} disabled={disabled} onChange={(e) => set('applies', e.target.value as Draft['applies'])}>
-                {appliesLabels.options(t).map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-            </FormField>
-          </div>
+                </Select>
+              </FormField>
+            </div>
+          </details>
         </EditorSection>
 
         <EditorSection title={t('form.section.target')}>
@@ -492,8 +624,9 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
             <div className="mt-4 grid gap-4 md:grid-cols-2">
               {draft.targetKind === 'path' ? (
                 <>
-                  <FormField label={t('form.field.targetPath')} required hint={t('form.hint.targetPath')}>
+                  <FormField label={t('form.field.targetPath')} required error={errorOf('target')} hint={t('form.hint.targetPath')}>
                     <Input
+                      ref={targetPathRef}
                       value={draft.targetPath}
                       disabled={disabled}
                       spellCheck={false}
@@ -516,8 +649,9 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
                 </>
               ) : null}
               {draft.targetKind === 'url' ? (
-                <FormField label={t('form.field.targetUrl')} required hint={t('form.hint.targetUrl')}>
+                <FormField label={t('form.field.targetUrl')} required error={errorOf('target')} hint={t('form.hint.targetUrl')}>
                   <Input
+                    ref={targetUrlRef}
                     type="url"
                     value={draft.targetUrl}
                     disabled={disabled}
@@ -553,6 +687,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
                     onChange={(next) => set('entityId', next)}
                     disabled={disabled}
                     resolvedAddress={resolvedAddress}
+                    error={errorOf('entity') ?? null}
                   />
                 </>
               ) : null}
@@ -562,10 +697,9 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
 
         <EditorSection title={t('form.section.more')}>
           <div className="grid gap-4 md:grid-cols-2">
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={draft.enabled} disabled={disabled} onChange={(e) => set('enabled', e.target.checked)} />
-              {t('form.field.enabled')}
-            </label>
+            <SettingRow label={t('form.field.enabled')} hint={t('form.hint.enabled')}>
+              <Switch checked={draft.enabled} disabled={disabled} onCheckedChange={(next) => set('enabled', next)} />
+            </SettingRow>
             <FormField label={t('form.field.note')}>
               <Textarea value={draft.note} disabled={disabled} rows={2} maxLength={500} onChange={(e) => set('note', e.target.value)} />
             </FormField>
@@ -573,18 +707,29 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
         </EditorSection>
 
         <section aria-label={t('form.check.title')} aria-live="polite" className="space-y-3">
-          {check !== null && (check.refusals.length > 0 || check.warnings.length > 0) ? (
-            <IssueList refusals={check.refusals} warnings={check.warnings} />
+          {checkStatus === 'running' ? <p className="text-sm text-muted-foreground">{t('form.check.running')}</p> : null}
+          {checkStatus === 'failed' ? (
+            <p className="flex gap-2 text-sm text-[var(--warn-soft-fg)]">
+              <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+              <span>{t('form.check.failed')}</span>
+            </p>
           ) : null}
+          {nothingFound ? (
+            <p className="flex gap-2 text-sm text-muted-foreground">
+              <CheckCircle2 size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+              <span>{t('form.check.clear')}</span>
+            </p>
+          ) : null}
+          {formRefusals.length > 0 || warnings.length > 0 ? <IssueList refusals={formRefusals} warnings={warnings} /> : null}
           {canWrite && (shadowRefused || confirmShadowing) ? (
             <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={confirmShadowing} onChange={(e) => setConfirmShadowing(e.target.checked)} />
+              <Checkbox checked={confirmShadowing} disabled={saving} onChange={(e) => setConfirmShadowing(e.target.checked)} />
               {t('form.confirmShadowing')}
             </label>
           ) : null}
           {canWrite && (chainFlattenable || flattenChains) ? (
             <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={flattenChains} onChange={(e) => setFlattenChains(e.target.checked)} />
+              <Checkbox checked={flattenChains} disabled={saving} onChange={(e) => setFlattenChains(e.target.checked)} />
               {t('form.flattenChains')}
             </label>
           ) : null}
@@ -605,11 +750,18 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               </Button>
             }
             error={
-              saveError === null ? null : (
+              saveError === null || saveField !== null ? null : (
                 <div className="space-y-2">
                   {saveError.issue === null ? <p>{saveError.message}</p> : <RefusalItem issue={saveError.issue} />}
                   {versionConflict ? (
-                    <Button type="button" variant="outline" size="sm" onClick={() => setReloadKey((key) => key + 1)}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={resource.refreshing}
+                      aria-busy={resource.refreshing || undefined}
+                      onClick={() => void reload()}
+                    >
                       <RotateCw size={14} aria-hidden="true" />
                       {t('form.reload')}
                     </Button>
