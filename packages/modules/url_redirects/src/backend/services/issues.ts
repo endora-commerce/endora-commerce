@@ -74,6 +74,21 @@ const KEEP_REMAINDER_CHAIN_MESSAGE =
   'The old address itself would take two redirects, and flattening cannot fix it without breaking the longer addresses this rule keeps. ' +
   'Add an exact redirect from the old address to the final page, make the next redirect keep the rest of the address too, or point this rule elsewhere.';
 
+/**
+ * A loop refusal's `details.sources` and `details.sourceList`: each rule's source as the operator
+ * wrote it with its language, in cycle order, and the same joined for the sentence's `{sourceList}`
+ * — a language rule's source followed by its language, as `/sommer (de)` (review of #2726, nit).
+ */
+export function loopSourceDetails(sources: readonly { readonly source: string; readonly languageCode: string | null }[]): {
+  sources: { source: string; languageCode: string | null }[];
+  sourceList: string;
+} {
+  return {
+    sources: sources.map(({ source, languageCode }) => ({ source, languageCode })),
+    sourceList: sources.map(({ source, languageCode }) => (languageCode === null ? source : `${source} (${languageCode})`)).join(', '),
+  };
+}
+
 /** Throws the first refusal, when there is one. */
 export function throwFirstRefusal(refusals: readonly UrlRedirectIssue[]): void {
   const first = refusals[0];

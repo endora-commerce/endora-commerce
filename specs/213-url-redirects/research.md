@@ -809,8 +809,9 @@ the evidence to refuse it.
 
 **Reviewer rulings on the amendments above (2026-12-18).** *N1*: a delete that exposes a loop answers
 `409 URL_REDIRECT_LOOP`. A delete of the cycle's own rules in the same bulk action clears it. The
-refusal carries every rule of the cycle as `details.ruleIds`, `details.sources` (each source, in
-cycle order) and `details.sourceList` (the same joined). `errors.URL_REDIRECT_LOOP` names them through
+refusal carries every rule of the cycle as `details.ruleIds`, `details.sources` (each source as
+written, `sourceDisplay`, with its `languageCode`, in cycle order — review of #2726) and
+`details.sourceList` (the same joined, a language rule's source followed by its language). `errors.URL_REDIRECT_LOOP` names them through
 `{sourceList}`, so the operator knows what to delete alongside. *N2*: refused as
 `URL_REDIRECT_CHAIN` with `details.unflattenable: 'keep_remainder'`. The refusal also carries
 `details.code: 'keep_remainder'`, the token that selects the three-ways-out sentence

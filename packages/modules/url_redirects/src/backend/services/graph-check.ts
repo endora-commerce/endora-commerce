@@ -24,6 +24,8 @@ export interface GraphRule {
   readonly sourcePath: string;
   /** The same source case-folded: what a case-insensitive channel matches. */
   readonly sourcePathFolded: string;
+  /** The source as the operator wrote it, for a refusal to name; the stored source stands in without it. */
+  readonly sourceDisplay?: string;
   readonly sourceQuery: readonly QueryPair[] | null;
   readonly queryHandling: 'ignore' | 'pass' | 'match';
   readonly keepRemainder: boolean;
@@ -106,8 +108,11 @@ export interface GraphChain {
 export interface GraphReport {
   /** Each cycle once, in cycle order, starting at a changed rule. */
   readonly loops: string[][];
-  /** The source path of every rule a loop names, by id: what the refusal shows the operator. */
-  readonly sources: Readonly<Record<string, string>>;
+  /**
+   * Every rule a loop names, by id: its source as written (`sourceDisplay`, else the stored source)
+   * and its language — what the refusal shows the operator.
+   */
+  readonly sources: Readonly<Record<string, LoopSource>>;
   readonly chains: GraphChain[];
   /**
    * `PATTERN_TARGET_MAY_CHAIN`: a pattern target whose sentinel substitution matches a rule — the
@@ -120,6 +125,12 @@ export interface GraphReport {
     readonly code: 'PATTERN_TARGET_MAY_CHAIN' | 'KEEP_REMAINDER_CHAIN_LEFT';
     readonly via?: readonly string[];
   }[];
+}
+
+/** A rule of a loop as the refusal names it. */
+export interface LoopSource {
+  readonly source: string;
+  readonly languageCode: string | null;
 }
 
 export interface GraphCheckInput {
@@ -270,13 +281,15 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   }
 
   const loops = new Map<string, string[]>();
-  const sources: Record<string, string> = {};
+  const sources: Record<string, LoopSource> = {};
   const chains = new Map<string, GraphChain>();
   const warnings: GraphReport['warnings'] = [];
 
   const addLoop = (walk: Walk) => {
     const cycle = walk.cycle ?? [];
-    for (const hop of walk.hops) if (cycle.includes(hop.id)) sources[hop.id] = hop.sourcePath;
+    for (const hop of walk.hops) {
+      if (cycle.includes(hop.id)) sources[hop.id] = { source: hop.sourceDisplay ?? hop.sourcePath, languageCode: hop.languageCode };
+    }
     const rotated = rotateToChanged(cycle, changed);
     const key = canonicalCycle(rotated);
     if (!loops.has(key)) loops.set(key, rotated);

@@ -36,7 +36,7 @@ import type { UrlAddressSourceRegistry } from './address-source-registry.js';
 import { lockNaturalKeys, lockRules } from './natural-key.js';
 import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
 import { checkRuleGraph, type GraphChannel, type GraphReport, type GraphRule, type GraphRuleStore } from './graph-check.js';
-import { refusalError, throwFirstRefusal } from './issues.js';
+import { loopSourceDetails, refusalError, throwFirstRefusal } from './issues.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel } from './rule-validator.js';
 
 export interface RuleServiceDeps {
@@ -71,6 +71,7 @@ function graphRule(row: UrlRedirectRule): GraphRule {
     matchType: row.matchType,
     sourcePath: row.sourcePath,
     sourcePathFolded: row.sourcePathFolded,
+    sourceDisplay: row.sourceDisplay,
     sourceQuery: row.sourceQuery ?? null,
     queryHandling: row.queryHandling,
     keepRemainder: row.keepRemainder,
@@ -95,6 +96,7 @@ function draftOf(rule: NormalizedRule, id: string, createdAt: Date, version?: nu
     matchType: rule.matchType,
     sourcePath: rule.sourcePath,
     sourcePathFolded: rule.sourcePathFolded,
+    sourceDisplay: rule.sourceDisplay,
     sourceQuery: rule.sourceQuery,
     queryHandling: rule.queryHandling,
     keepRemainder: rule.keepRemainder,
@@ -121,9 +123,10 @@ function graphRefusals(report: GraphReport, flatten: boolean, ownId: string | nu
   const name = (id: string) => (id === ownId ? null : id);
   const out: UrlRedirectIssue[] = [];
   for (const loop of report.loops) {
-    // Every rule of the cycle by id and source, so the operator knows what to change or delete with it (review N1).
-    const sources = loop.map((id) => report.sources[id] ?? id);
-    out.push({ code: 'URL_REDIRECT_LOOP', details: { ruleIds: loop.map(name), sources, sourceList: sources.join(', ') } });
+    // Every rule of the cycle by id and by source as written, with its language, so the operator
+    // knows what to change or delete with it (review N1; review of #2726, nit).
+    const sources = loop.map((id) => report.sources[id] ?? { source: id, languageCode: null });
+    out.push({ code: 'URL_REDIRECT_LOOP', details: { ruleIds: loop.map(name), ...loopSourceDetails(sources) } });
   }
   for (const chain of report.chains) {
     if (chain.formerKey) out.push({ code: 'URL_REDIRECT_CHAIN', details: { formerKey: true, chain: [name(chain.ruleId)] } });
