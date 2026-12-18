@@ -85,6 +85,7 @@ describe('the sitemap\'s category URLs on effective keys (feature 214)', () => {
     const categories = {
       findByIds: async (ids: readonly string[]) =>
         ids.map((id) => (id === 'c-off' ? categoryRecord(id, { isActive: false, slug: 'off' }) : categoryRecord(id, { slug: 'drills' }))),
+      listAll: async () => [categoryRecord('c-1', { slug: 'drills' }), categoryRecord('c-off', { isActive: false, slug: 'off' })],
       effectiveUrlKeys: async (ids: readonly string[], channelId: string) => {
         asked.push({ ids, channelId });
         return new Map([['c-1', new Map([['pl-PL', 'wiertarki'], ['en-US', 'drills-en']])]]);
@@ -121,6 +122,7 @@ describe('the sitemap\'s category URLs on effective keys (feature 214)', () => {
       { findByIds: async () => [] } as unknown as CatalogProductReadPort,
       {
         findByIds: async (ids: readonly string[]) => ids.map((id) => categoryRecord(id, { slug: 'drills' })),
+        listAll: async () => [categoryRecord('c-1', { slug: 'drills' })],
         effectiveUrlKeys: async () => new Map(),
       } as unknown as CatalogCategoryReadPort,
       { findByIds: async () => [] } as unknown as CmsPageReadPort,
@@ -133,5 +135,42 @@ describe('the sitemap\'s category URLs on effective keys (feature 214)', () => {
 
     expect(payload).toContain('<loc>https://shop.test/pl/c/drills</loc>');
     expect(payload).toContain('<loc>https://shop.test/en/c/drills</loc>');
+  });
+
+  it('a member category under an inactive or deleted ancestor is not listed: its key answers 404 (review of #2740, L-2)', async () => {
+    const tree = [
+      categoryRecord('p-off', { isActive: false, slug: 'hidden' }),
+      categoryRecord('c-under-off', { parentCategoryId: 'p-off', slug: 'under-hidden' }),
+      categoryRecord('c-under-missing', { parentCategoryId: 'p-deleted', slug: 'under-deleted' }),
+      categoryRecord('p-on', { slug: 'tools' }),
+      categoryRecord('c-under-on', { parentCategoryId: 'p-on', slug: 'drills' }),
+    ];
+    const asked: string[][] = [];
+    const service = new SitemapGeneratorService(
+      fakeEm(),
+      new StorefrontAddressService(null, { fallbackUrl: 'https://shop.test' }),
+      membership(['c-under-off', 'c-under-missing', 'c-under-on']),
+      { findByIds: async () => [] } as unknown as CatalogProductReadPort,
+      {
+        findByIds: async (ids: readonly string[]) => tree.filter((c) => ids.includes(c.id)),
+        // `liveOnly`: the soft-deleted parent `p-deleted` is not in the answer.
+        listAll: async () => tree,
+        effectiveUrlKeys: async (ids: readonly string[]) => {
+          asked.push([...ids]);
+          return new Map();
+        },
+      } as unknown as CatalogCategoryReadPort,
+      { findByIds: async () => [] } as unknown as CmsPageReadPort,
+      { describeChannelAvailability: async () => new Map() },
+      { effectiveKeys: async () => new Map() },
+      { baseUrl: 'https://shop.test', staleAfterMs: 0 },
+    );
+
+    const { payload } = await service.regenerateForChannel('web');
+
+    expect(payload).toContain('<loc>https://shop.test/pl/c/drills</loc>');
+    expect(payload).not.toContain('/c/under-hidden');
+    expect(payload).not.toContain('/c/under-deleted');
+    expect(asked).toEqual([['c-under-on']]);
   });
 });
