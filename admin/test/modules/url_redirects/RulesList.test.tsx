@@ -1,0 +1,291 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import type { UrlRedirectRule } from '@endora-commerce/contracts';
+import { renderWithI18n } from '../../helpers/render-with-i18n';
+import { adminSession, withSession } from '../../helpers/render-with-session';
+import { setMobileViewport } from '../../setup';
+
+/**
+ * `specs/213-url-redirects/` T064 (US1, US5; `contracts/admin-api.md` §1, research R-20) — the
+ * rule list at `/url-redirects`: the kit's data table, every filter of `GET /rules` (the
+ * read-only "Kept by products and blog" origins included, whose rows are not editable), the sort
+ * by hits and by last hit, bulk enable / disable / delete, the health badge and the tier marker
+ * from the module's enum labels, and an entity target the operator may not see shown without its
+ * name. The bundle is empty, so every string renders as its `url_redirects.<key>` placeholder.
+ */
+
+const MODULE = 'url_redirects';
+const k = (key: string): string => `${MODULE}.${key}`;
+
+const CHANNEL_A = '00000000-0000-4000-8000-0000000000c1';
+const CHANNEL_B = '00000000-0000-4000-8000-0000000000c2';
+const RULE_1 = '00000000-0000-4000-8000-0000000000a1';
+const RULE_2 = '00000000-0000-4000-8000-0000000000a2';
+const RULE_3 = '00000000-0000-4000-8000-0000000000a3';
+const HIDDEN_PRODUCT = '00000000-0000-4000-8000-0000000000f9';
+
+function rule(overrides: Partial<UrlRedirectRule>): UrlRedirectRule {
+  return {
+    id: RULE_1,
+    salesChannelId: CHANNEL_A,
+    languageCode: null,
+    matchType: 'exact',
+    source: '/old-drill.html',
+    sourceDisplay: '/old-drill.html',
+    queryHandling: 'ignore',
+    applies: 'always',
+    statusCode: 301,
+    target: { kind: 'path', path: '/drills' },
+    enabled: true,
+    note: null,
+    origin: 'manual',
+    tier: 'public',
+    importId: null,
+    hitCount: 12,
+    lastHitAt: '2026-12-10T10:00:00.000Z',
+    version: 1,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    health: 'in_force',
+    ...overrides,
+  };
+}
+
+const ROWS: UrlRedirectRule[] = [
+  rule({ id: RULE_1 }),
+  rule({
+    id: RULE_2,
+    source: '/restricted',
+    sourceDisplay: '/restricted',
+    target: { kind: 'entity', entityType: 'product', entityId: HIDDEN_PRODUCT },
+    tier: 'lazy',
+    health: 'in_force_lazy',
+  }),
+  rule({
+    id: RULE_3,
+    source: '/drill',
+    sourceDisplay: '/drill',
+    target: { kind: 'entity', entityType: 'product', entityId: '00000000-0000-4000-8000-0000000000f1' },
+    targetLabel: 'Cordless drill',
+    statusCode: 410 as UrlRedirectRule['statusCode'],
+    health: 'disabled',
+    enabled: false,
+  }),
+];
+
+const state = vi.hoisted(() => ({
+  calls: [] as Array<{ method: string; url: string; body?: unknown }>,
+  rows: [] as unknown[],
+  refuseBulk: null as null | { status: number; code: string; details?: Record<string, unknown> },
+}));
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  return {
+    ...actual,
+    apiClient: {
+      get: async (url: string) => {
+        state.calls.push({ method: 'GET', url });
+        if (url.startsWith('/api/v1/admin/url-redirects/rules')) return { data: state.rows, nextCursor: null };
+        if (url.startsWith('/api/v1/admin/url-redirects/channels')) {
+          return {
+            data: [
+              { salesChannelId: CHANNEL_A, code: 'retail' },
+              { salesChannelId: CHANNEL_B, code: 'wholesale' },
+            ],
+          };
+        }
+        if (url.startsWith('/api/v1/admin/sales-channels/')) return { languages: ['en', 'pl'] };
+        if (url.startsWith('/api/v1/admin/sales-channels')) {
+          return { items: [{ id: CHANNEL_A, code: 'retail', defaultLanguage: 'en' }], page: 1, pageSize: 100, total: 1 };
+        }
+        return { data: null };
+      },
+      post: async (url: string, body?: unknown) => {
+        state.calls.push({ method: 'POST', url, body });
+        if (url.endsWith('/rules/bulk') && state.refuseBulk) {
+          const r = state.refuseBulk;
+          state.refuseBulk = null;
+          throw new actual.ApiError(r.status, { error: { code: r.code, message: 'Refused.', details: r.details } } as never);
+        }
+        if (url.endsWith('/rules/bulk')) return { data: { affected: (body as { ids: string[] }).ids.length } };
+        return { data: null };
+      },
+      put: vi.fn(),
+      patch: vi.fn(),
+      delete: vi.fn(),
+    },
+  };
+});
+
+const { RulesList } = await import('../../../../packages/modules/url_redirects/src/admin/pages/RulesList');
+
+const WRITE = ['url_redirects:read', 'url_redirects:write'];
+
+function render(permissions: readonly string[] = WRITE) {
+  return renderWithI18n(
+    withSession(
+      <MemoryRouter initialEntries={['/url-redirects']}>
+        <RulesList />
+      </MemoryRouter>,
+      { session: adminSession({ permissions }) },
+    ),
+    {},
+  );
+}
+
+const ruleGets = (): string[] => state.calls.filter((c) => c.method === 'GET' && c.url.includes('/url-redirects/rules')).map((c) => c.url);
+const lastRuleQuery = (): URLSearchParams => new URLSearchParams(ruleGets().at(-1)?.split('?')[1] ?? '');
+const rowOf = (text: string): HTMLElement => screen.getByText(text).closest('tr') as HTMLElement;
+
+async function openMoreFilters(): Promise<void> {
+  fireEvent.click(screen.getByRole('button', { name: /common\.listToolbar\.moreFilters/ }));
+}
+
+describe('RulesList (T064)', () => {
+  beforeEach(() => {
+    setMobileViewport(false);
+    state.calls.length = 0;
+    state.rows = ROWS;
+    state.refuseBulk = null;
+  });
+  afterEach(() => cleanup());
+
+  it('lists the rules in the kit table with status, match type, health and tier from the enum labels', async () => {
+    render();
+    await screen.findByText('/old-drill.html');
+    const first = rowOf('/old-drill.html');
+    expect(within(first).getByText(k('statusCode.301'))).toBeInTheDocument();
+    expect(within(first).getByText(k('matchType.exact'))).toBeInTheDocument();
+    expect(within(first).getByText(k('health.in_force'))).toBeInTheDocument();
+    expect(within(first).getByText(k('tier.public'))).toBeInTheDocument();
+    expect(within(first).getByText('12')).toBeInTheDocument();
+    const lazy = rowOf('/restricted');
+    expect(within(lazy).getByText(k('tier.lazy'))).toBeInTheDocument();
+    expect(within(lazy).getByText(k('health.in_force_lazy'))).toBeInTheDocument();
+    expect(within(rowOf('/drill')).getByText(k('health.disabled'))).toBeInTheDocument();
+  });
+
+  it('shows an entity target the operator may not see without its name or id, and a visible one by its label', async () => {
+    render();
+    await screen.findByText('/restricted');
+    const hidden = rowOf('/restricted');
+    expect(within(hidden).getByText(k('target.hidden'))).toBeInTheDocument();
+    expect(hidden.textContent).not.toContain(HIDDEN_PRODUCT);
+    expect(within(rowOf('/drill')).getByText('Cordless drill')).toBeInTheDocument();
+  });
+
+  it('asks the API with every filter of GET /rules', async () => {
+    render();
+    await screen.findByText('/old-drill.html');
+    fireEvent.change(screen.getByLabelText(k('list.filter.channel')), { target: { value: CHANNEL_B } });
+    await waitFor(() => expect(lastRuleQuery().get('channelId')).toBe(CHANNEL_B));
+    fireEvent.change(screen.getByLabelText(k('list.filter.channel')), { target: { value: 'all' } });
+    await waitFor(() => expect(lastRuleQuery().get('channelId')).toBe('all'));
+    fireEvent.change(screen.getByLabelText(k('list.filter.origin')), { target: { value: 'import' } });
+    await waitFor(() => expect(lastRuleQuery().get('origin')).toBe('import'));
+    fireEvent.change(screen.getByLabelText(k('list.search')), { target: { value: 'drill' } });
+    await waitFor(() => expect(lastRuleQuery().get('q')).toBe('drill'));
+
+    await openMoreFilters();
+    fireEvent.change(screen.getByLabelText(k('list.filter.matchType')), { target: { value: 'pattern' } });
+    await waitFor(() => expect(lastRuleQuery().get('matchType')).toBe('pattern'));
+    fireEvent.change(screen.getByLabelText(k('list.filter.statusCode')), { target: { value: '410' } });
+    await waitFor(() => expect(lastRuleQuery().get('statusCode')).toBe('410'));
+    fireEvent.change(screen.getByLabelText(k('list.filter.enabled')), { target: { value: 'false' } });
+    await waitFor(() => expect(lastRuleQuery().get('enabled')).toBe('false'));
+    fireEvent.change(screen.getByLabelText(k('list.filter.health')), { target: { value: 'target_missing' } });
+    await waitFor(() => expect(lastRuleQuery().get('health')).toBe('target_missing'));
+    fireEvent.change(screen.getByLabelText(k('list.filter.language')), { target: { value: 'pl' } });
+    await waitFor(() => expect(lastRuleQuery().get('languageCode')).toBe('pl'));
+    const query = lastRuleQuery();
+    expect(query.get('channelId')).toBe('all');
+    expect(query.get('origin')).toBe('import');
+  });
+
+  it('sorts by hits and by last hit, most first', async () => {
+    render();
+    await screen.findByText('/old-drill.html');
+    fireEvent.change(screen.getByLabelText(k('list.sort.label')), { target: { value: 'hits' } });
+    await waitFor(() => expect(lastRuleQuery().get('sort')).toBe('hits'));
+    expect(lastRuleQuery().get('order')).toBe('desc');
+    fireEvent.change(screen.getByLabelText(k('list.sort.label')), { target: { value: 'lastHitAt' } });
+    await waitFor(() => expect(lastRuleQuery().get('sort')).toBe('lastHitAt'));
+    expect(lastRuleQuery().get('order')).toBe('desc');
+  });
+
+  it('offers the product and blog former keys as a read-only origin, whose rows cannot be selected or opened', async () => {
+    render();
+    await screen.findByText('/old-drill.html');
+    const origin = screen.getByLabelText(k('list.filter.origin'));
+    const group = within(origin).getByRole('group', { name: k('origin.group.keptByOwners') });
+    expect(within(group).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['product', 'blog']);
+    state.rows = [rule({ id: RULE_1, source: '/old-product-key', sourceDisplay: '/old-product-key' })];
+    fireEvent.change(origin, { target: { value: 'product' } });
+    await waitFor(() => expect(lastRuleQuery().get('origin')).toBe('product'));
+    const row = rowOf('/old-product-key');
+    expect(within(row).queryByRole('checkbox')).toBeNull();
+    expect(within(row).queryByRole('link')).toBeNull();
+    expect(screen.getByText(k('list.readOnlyOrigin'))).toBeInTheDocument();
+  });
+
+  it('opens a rule from its source', async () => {
+    render();
+    await screen.findByText('/old-drill.html');
+    expect(within(rowOf('/old-drill.html')).getByRole('link', { name: '/old-drill.html' })).toHaveAttribute('href', `/url-redirects/${RULE_1}`);
+  });
+
+  it('enables, disables and deletes the selected rules in one request each; the delete asks first', async () => {
+    render();
+    await screen.findByText('/old-drill.html');
+    fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+    fireEvent.click(within(rowOf('/drill')).getByRole('checkbox'));
+    const bar = screen.getByTestId('url-redirects-bulk-bar');
+
+    fireEvent.click(within(bar).getByRole('button', { name: k('bulk.enable') }));
+    await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(1));
+    expect(state.calls.find((c) => c.url.endsWith('/rules/bulk'))?.body).toEqual({ ids: [RULE_1, RULE_3], action: 'enable' });
+
+    fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+    fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.disable') }));
+    await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2));
+    expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))[1]?.body).toEqual({ ids: [RULE_1], action: 'disable' });
+
+    fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+    fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.delete') }));
+    const dialog = await screen.findByRole('dialog');
+    expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2);
+    fireEvent.click(within(dialog).getByRole('button', { name: k('bulk.delete') }));
+    await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(3));
+    expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))[2]?.body).toEqual({ ids: [RULE_1], action: 'delete' });
+  });
+
+  it('says why a bulk action was refused, naming the loop by its sources', async () => {
+    render();
+    await screen.findByText('/old-drill.html');
+    state.refuseBulk = {
+      status: 409,
+      code: 'URL_REDIRECT_LOOP',
+      details: { ruleIds: [RULE_1, RULE_2], sources: [{ source: '/a', languageCode: 'de' }, { source: '/b', languageCode: null }], sourceList: '/a (de), /b' },
+    };
+    fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+    fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.disable') }));
+    expect(await screen.findByText(k('errors.URL_REDIRECT_LOOP'))).toBeInTheDocument();
+    const loop = screen.getByRole('list', { name: k('refusal.loopSources') });
+    expect(within(loop).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['/a de', '/b']);
+  });
+
+  it('offers no selection and no New to an operator who may only read', async () => {
+    render(['url_redirects:read']);
+    await screen.findByText('/old-drill.html');
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByRole('link', { name: k('list.new') })).toBeNull();
+  });
+
+  it('links the channel status screen from its section tabs', async () => {
+    render();
+    await screen.findByText('/old-drill.html');
+    expect(screen.getByRole('tab', { name: k('tabs.status') })).toHaveAttribute('href', '/url-redirects/status');
+  });
+});
