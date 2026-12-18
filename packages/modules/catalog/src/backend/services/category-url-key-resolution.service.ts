@@ -1,0 +1,205 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
+import {
+  CATEGORY_URL_KEY_MAX,
+  ERROR_CODES,
+  categoryLogicalPath,
+  categoryPath,
+  categoryUrlKeySchema,
+  normaliseCategoryUrlKey,
+  resolveScopeLanguage,
+  toScopeChannel,
+  type CategoryKeyResolution,
+  type ScopeChannel,
+} from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
+import { liveCategoryKeysAt } from './category-storefront-paths.js';
+import { channelUrlFactsOf } from './channel-url-facts.js';
+import { effectiveKeyAt, type KeyRowLike } from './url-key.service.js';
+
+/**
+ * Feature 214 (T026; `contracts/storefront-api.md` §2; research R-4, R-14, R-21) — which category
+ * a storefront key names at (sales channel C, language L), or where it redirects. The category twin
+ * of `UrlKeyResolutionService`.
+ *
+ * Inside the key grammar, in order: (1) the reachable category whose **effective** key at (C, L) is
+ * the key is served; (2) a reachable category for which it is **another current key** at (C, L) — its
+ * Global key or its Channel key, overridden at L — answers 308 to the effective address; (3) one whose
+ * effective key at another language **the channel offers** is the key answers 307 to its address at
+ * L; (4) else 404 `CATEGORY_NOT_FOUND`. A Channel × language row of a language the channel no longer
+ * offers is reached by no step (review N2).
+ *
+ * Outside the grammar: (5) the exact spelling the upgrade recorded
+ * (`category_upgrade_slug_renames.old_slug`, `legacy_redirect` on, never disabled) answers 308 to
+ * its category's effective address at (C, L), computed now (ruling OQ-5, conditions 1 and 2); (6)
+ * else the NFC + lower-case spelling, when inside the grammar, answers the redirect steps 1–3 give
+ * it — a case variant is redirected to its canonical spelling, never served (review N1); (7) else
+ * 404. The legacy step precedes the fold because the two can disagree (`Akcesoria` and `akcesoria`
+ * were two categories before the upgrade).
+ *
+ * "Reachable" is the tree's rule — live, active, every ancestor active — decided before any answer
+ * naming the category, so an unreachable category's key answers exactly the absent key's 404. No
+ * step reads `seo` or `url_redirects` (FR-009; ruling OQ-5 condition 5).
+ *
+ * Cost (research R-14): one statement per key looked up — the holder, its reachability and its key
+ * rows on C together; a key outside the grammar costs the legacy statement first. A key no category
+ * can hold (empty, over {@link CATEGORY_URL_KEY_MAX} code points, a `/` or a control character) is
+ * refused before any read.
+ */
+
+/** What the resolve reads of the request: the kernel-resolved channel and the request language. */
+export interface CategoryResolveContext {
+  resolvedChannel: {
+    id: string;
+    code: string;
+    defaultLanguage: string;
+    languages?: readonly string[] | undefined;
+    prefixDefaultLanguage?: boolean | undefined;
+  };
+  /** The channel language `Accept-Language` picked, when the request sent one. */
+  preferredLanguage?: string | undefined;
+}
+
+interface Holder {
+  id: string;
+  slug: string;
+  reachable: boolean;
+  rows: Array<{ languageCode: string | null; key: string }>;
+}
+
+/** How far up the ancestry the reachability walk goes before it calls a chain a cycle. */
+const MAX_ANCESTRY = 1_000;
+
+/**
+ * The holders, then whether each is reachable (walked **up** its ancestry: a missing, deleted or
+ * inactive ancestor, or a cycle, ends the walk short of a root) and its key rows on the channel.
+ */
+const HOLDER_ANSWER = (holders: string): string => `with recursive "holder" as (${holders}),
+  "up" ("start", "parent", "depth") as (
+    select h."id", c."parent_category_id", 0 from "holder" h join "categories" c on c."id" = h."id" and c."is_active"
+    union all
+    select u."start", p."parent_category_id", u."depth" + 1 from "up" u
+      join "categories" p on p."id" = u."parent" and p."deleted_at" is null and p."is_active"
+     where u."depth" < ${MAX_ANCESTRY}
+  )
+  select h."id"::text as "id", h."slug",
+         exists (select 1 from "up" u where u."start" = h."id" and u."parent" is null) as "reachable",
+         coalesce((select json_agg(json_build_object('languageCode', k."language_code", 'key', k."key"))
+                     from "category_url_keys" k where k."category_id" = h."id" and k."sales_channel_id" = ?), '[]'::json) as "rows"
+    from "holder" h`;
+
+/** Every live category holding `key` on the channel: as its Global key or as a key row there. */
+const BY_KEY = HOLDER_ANSWER(`select c."id", c."slug" from "categories" c
+     where c."deleted_at" is null
+       and (c."slug" = ? or c."id" in (select k."category_id" from "category_url_keys" k where k."sales_channel_id" = ? and k."key" = ?))`);
+
+/** The live category an exact legacy spelling still leads to (ruling OQ-5). */
+const BY_LEGACY_SPELLING = HOLDER_ANSWER(`select c."id", c."slug" from "category_upgrade_slug_renames" r
+      join "categories" c on c."id" = r."category_id" and c."deleted_at" is null
+     where r."old_slug" = ? and r."legacy_redirect" and r."legacy_redirect_disabled_at" is null`);
+
+/** A key no category can hold: refused before any read. */
+function cannotBeAKey(key: string): boolean {
+  return key.length === 0 || [...key].length > CATEGORY_URL_KEY_MAX || /[/\u0000-\u001f\u007f]/.test(key);
+}
+
+export class CategoryUrlKeyResolutionService {
+  constructor(private readonly emFactory: () => EntityManager) {}
+
+  /**
+   * `GET /api/v1/catalog/categories/resolve/:key` (storefront-api §2). `requestedLanguage` is the
+   * `?language=` tag when the request sent one; L is the channel language it names, else the one
+   * `Accept-Language` picked, else the channel default — never a refusal (re-review N-A).
+   */
+  async resolve(key: string, ctx: CategoryResolveContext, requestedLanguage?: string): Promise<CategoryKeyResolution> {
+    if (cannotBeAKey(key)) throw notFound();
+    const channel = toScopeChannel(ctx.resolvedChannel);
+    const languageCode = resolveScopeLanguage(channel, requestedLanguage ?? ctx.preferredLanguage);
+    const em = this.emFactory();
+
+    if (categoryUrlKeySchema.safeParse(key).success) {
+      const answer = this.#answer(await this.#holders(em, BY_KEY, [key, channel.id, key, channel.id]), key, channel, languageCode, ctx);
+      if (answer) return answer;
+      throw notFound();
+    }
+
+    // Step 5 — the spelling the upgrade recorded, matched exactly.
+    const [legacy] = (await this.#holders(em, BY_LEGACY_SPELLING, [key, channel.id])).filter((holder) => holder.reachable);
+    if (legacy) {
+      const effective = effectiveKeyAt(keyRows(legacy, channel.id), legacy.slug, channel.id, languageCode);
+      return this.#redirect(effective, languageCode, ctx, true);
+    }
+
+    // Step 6 — a case (or NFC) variant of a key inside the grammar: that key's answer, as a redirect.
+    const folded = normaliseCategoryUrlKey(key);
+    if (folded !== key && categoryUrlKeySchema.safeParse(folded).success) {
+      const answer = this.#answer(await this.#holders(em, BY_KEY, [folded, channel.id, folded, channel.id]), folded, channel, languageCode, ctx);
+      if (answer?.kind === 'category') return this.#redirect(answer.key, languageCode, ctx, true);
+      if (answer) return answer;
+    }
+    throw notFound();
+  }
+
+  async #holders(em: EntityManager, query: string, params: unknown[]): Promise<Holder[]> {
+    const rows = await em.execute<Holder[]>(query, params);
+    return rows.map((row) => ({ ...row, rows: typeof row.rows === 'string' ? (JSON.parse(row.rows) as Holder['rows']) : (row.rows ?? []) }));
+  }
+
+  /** Steps 1–3 over the reachable holders of `key`; `null` = no answer (step 4). */
+  #answer(
+    holders: readonly Holder[],
+    key: string,
+    channel: ScopeChannel,
+    languageCode: string,
+    ctx: CategoryResolveContext,
+  ): CategoryKeyResolution | null {
+    const reachable = holders.filter((holder) => holder.reachable);
+    // I-1 – I-3 make the holder unique; the steps' order still decides if data ever disagrees.
+    for (const holder of reachable) {
+      const rows = keyRows(holder, channel.id);
+      if (effectiveKeyAt(rows, holder.slug, channel.id, languageCode) === key) {
+        return { kind: 'category', categoryId: holder.id, key, globalKey: holder.slug, paths: pagePaths(rows, holder.slug, channel, languageCode, ctx) };
+      }
+    }
+    for (const holder of reachable) {
+      const rows = keyRows(holder, channel.id);
+      if (liveCategoryKeysAt(rows, holder.slug, channel.id, languageCode).has(key)) {
+        return this.#redirect(effectiveKeyAt(rows, holder.slug, channel.id, languageCode), languageCode, ctx, true);
+      }
+    }
+    for (const holder of reachable) {
+      const rows = keyRows(holder, channel.id);
+      const elsewhere = channel.languages.some((other) => other !== languageCode && effectiveKeyAt(rows, holder.slug, channel.id, other) === key);
+      if (elsewhere) return this.#redirect(effectiveKeyAt(rows, holder.slug, channel.id, languageCode), languageCode, ctx, false);
+    }
+    return null;
+  }
+
+  #redirect(effective: string, languageCode: string, ctx: CategoryResolveContext, permanent: boolean): CategoryKeyResolution {
+    return {
+      kind: 'redirect',
+      key: effective,
+      languageCode,
+      path: categoryPath({ key: effective, languageCode, channel: channelUrlFactsOf(ctx.resolvedChannel) }),
+      permanent,
+    };
+  }
+}
+
+function notFound(): HttpError {
+  return new HttpError(404, ERROR_CODES.CATEGORY_NOT_FOUND, 'Category not found.');
+}
+
+function keyRows(holder: Holder, channelId: string): KeyRowLike[] {
+  return holder.rows.map((row) => ({ salesChannelId: channelId, languageCode: row.languageCode, key: row.key }));
+}
+
+/** The page's canonical at (C, L), one alternate per channel language, and `x-default` (storefront-api §2). */
+function pagePaths(rows: readonly KeyRowLike[], slug: string, channel: ScopeChannel, languageCode: string, ctx: CategoryResolveContext) {
+  const facts = channelUrlFactsOf(ctx.resolvedChannel);
+  const at = (language: string): string => categoryPath({ key: effectiveKeyAt(rows, slug, channel.id, language), languageCode: language, channel: facts });
+  return {
+    canonical: at(languageCode),
+    alternates: channel.languages.map((language) => ({ languageCode: language, path: at(language) })),
+    xDefault: categoryLogicalPath(effectiveKeyAt(rows, slug, channel.id, channel.defaultLanguage)),
+  };
+}

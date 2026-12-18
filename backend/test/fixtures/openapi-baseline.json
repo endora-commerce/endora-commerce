@@ -1373,6 +1373,24 @@
         }
       }
     },
+    "/api/v1/admin/catalog/categories/{id}/former-spellings/{renameId}/disable": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/catalog/categories/{id}/url-keys": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/catalog/products": {
       "get": {
         "responses": {
@@ -9911,6 +9929,15 @@
       }
     },
     "/api/v1/catalog/categories": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/catalog/categories/resolve/*": {
       "get": {
         "responses": {
           "200": {

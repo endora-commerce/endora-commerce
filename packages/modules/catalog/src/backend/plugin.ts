@@ -75,6 +75,7 @@ import { ProductValueResolverService } from './services/product-value-resolver.s
 import { pricedContext as readCatalogContext, registerCatalogPublicRoutes } from './routes.public.js';
 import { registerCatalogUrlKeyPublicRoutes } from './routes.public.url-keys.js';
 import { UrlKeyResolutionService } from './services/url-key-resolution.service.js';
+import { CategoryUrlKeyResolutionService } from './services/category-url-key-resolution.service.js';
 import type { ResolveSeoProductMeta } from './services/catalog-query.service.js';
 import type { ReadSeoProductScoped } from './services/scoped-values-read.service.js';
 import { registerCatalogAdminRoutes } from './routes.admin.js';
@@ -561,6 +562,8 @@ export function catalogModule(options: CatalogModuleOptions) {
     await registerCatalogUrlKeyPublicRoutes(app, {
       resolutionService: new UrlKeyResolutionService(options.emFactory, queryService),
       readContext: readCatalogContext,
+      // Feature 214 — which category a storefront key names at (C, L).
+      categoryResolutionService: new CategoryUrlKeyResolutionService(options.emFactory),
     });
     const categoryAdminService = new CategoryAdminService(
       options.emFactory,
