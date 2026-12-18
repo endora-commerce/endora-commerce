@@ -26,7 +26,9 @@ import type { RuleValidatorChannel } from './rule-validator.js';
  * The earliest an answer is sent after the request was received, so a hidden target cannot be
  * told from no rule by timing: `max(50 ms, p99 of the owners' visibleAddress)`, measured by
  * `backend/test/perf/url_redirects/visible-address.bench.ts` (T040b) and re-measured when a source
- * changes.
+ * changes. Measured 2026-12-18 on a dev box at load average ~10, 2000 entities per type, 500 calls,
+ * two runs: product p99 12.6 / 11.8 ms, cms_page 36.0 / 22.6 ms, blog_post 10.5 / 10.2 ms,
+ * blog_category 5.9 / 7.8 ms. The worst reading is under the 50 ms lower bound, so the floor is it.
  */
 export const URL_REDIRECT_RESOLVE_FLOOR_MS = 50;
 
