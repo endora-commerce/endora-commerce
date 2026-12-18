@@ -73,17 +73,9 @@ const STORED: AutomationDetail = {
   updatedAt: '2026-11-01T00:00:00.000Z',
 };
 
-/** The keys #2466 adds; listed here so the test does not depend on `en.json` carrying them. */
-const REENTRY_KEYS = [
-  'automation.field.reentry',
-  'automation.reentry.once',
-  'automation.reentry.onceHint',
-  'automation.reentry.every_trigger',
-  'automation.reentry.everyTriggerHint',
-];
-
+// The newsletter keys come from `en.json` itself, so a re-entry key missing there fails these cases.
 const BUNDLE = {
-  ...passthroughBundle('newsletter', [...Object.keys(newsletterEn), ...REENTRY_KEYS]),
+  ...passthroughBundle('newsletter', Object.keys(newsletterEn)),
   ...passthroughBundle('core', [
     'common.action.save',
     'form.unsavedChanges.hint',
