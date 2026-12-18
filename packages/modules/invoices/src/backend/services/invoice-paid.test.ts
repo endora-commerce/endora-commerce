@@ -275,6 +275,49 @@ describe('invoicePaidPosition — a complaint whose correction waits for the inv
     ).toEqual({ paid: '100.00', refunded: '0.00', refundedInFull: false });
   });
 
+  // Review of #2756, point 2 (a) — the gateway reflected another refund, not
+  // yet the complaint's: none of what `payments` recorded is the complaint's,
+  // so nothing is taken back and no overpayment appears.
+  it('takes back from what payments recorded only what can be the deferred refund', () => {
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentKind: 'gateway',
+          payments: { captured: '100.00', refunded: '30.00' },
+          returnRefunds: [awaiting({ amount: '12.30' }), refund({ amount: '30.00' })],
+          excludeAwaitingCorrection: true,
+        }),
+      ),
+    ).toEqual({ paid: '70.00', refunded: '30.00', refundedInFull: false });
+  });
+
+  // Point 2 (b) — a complaint refund still waiting for a person when settled,
+  // paid out through the gateway later: deferred whatever its state, so the
+  // reduction is never both netted here and corrected after.
+  it('defers a refund waiting for a person, before and after the gateway reflects it', () => {
+    const pending = awaiting({ amount: '12.30', settlementState: 'pending_manual' });
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentKind: 'gateway',
+          payments: { captured: '100.00', refunded: '0.00' },
+          returnRefunds: [pending],
+          excludeAwaitingCorrection: true,
+        }),
+      ),
+    ).toEqual({ paid: '100.00', refunded: '0.00', refundedInFull: false });
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentKind: 'gateway',
+          payments: { captured: '100.00', refunded: '12.30' },
+          returnRefunds: [pending],
+          excludeAwaitingCorrection: true,
+        }),
+      ),
+    ).toEqual({ paid: '100.00', refunded: '0.00', refundedInFull: false });
+  });
+
   it('nets it out of a proforma, which shows the reduction', () => {
     expect(invoicePaidPosition(input({ returnRefunds: [awaiting({ amount: '12.30' })] }))).toEqual({
       paid: '87.70',

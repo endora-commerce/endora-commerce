@@ -160,6 +160,7 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
     orderItemId: string,
     kind: 'complaint' | 'return',
     amount?: number,
+    options: { createCorrectiveInvoice?: boolean; beforeSettling?: (caseId: string) => Promise<void> } = {},
   ): Promise<{ caseId: string; rmaNumber: string; correctiveInvoiceId: string | null }> {
     const reasonId = await anyReasonId(h.em());
     const created = await h.app.inject({
@@ -180,6 +181,7 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
       payload: { to: 'received' },
     });
     expect(received.statusCode, received.body).toBe(200);
+    if (options.beforeSettling) await options.beforeSettling(detail.id);
     const settled = await h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/returns/${detail.id}/settlement`,
@@ -188,6 +190,7 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
         resolutionType: 'refund',
         lines: detail.items.map((it) => ({ returnCaseItemId: it.id, approvedRefundAmount: amount ?? it.defaultRefundAmount })),
         refundPaymentMethodId: randomUUID(),
+        ...(options.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: options.createCorrectiveInvoice }),
       },
     });
     expect(settled.statusCode, settled.body).toBe(200);
@@ -213,12 +216,35 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
   const refundOf = (caseId: string) =>
     withSystemScope('test: read the refund row', () => h.em().fork().findOneOrFail(Refund, { returnCaseId: caseId }));
 
-  /** The date the reduction was agreed: the day the complaint was settled (`resolvedAt`, UTC). */
+  /**
+   * The date the reduction was agreed: the day the complaint was settled
+   * (`resolvedAt`), in the shop's time zone — `returns.time_zone`, whose
+   * default this channel keeps.
+   */
   async function agreedOn(caseId: string): Promise<string> {
     const rc = await withSystemScope('test: read the case', () => h.em().fork().findOneOrFail(ReturnCase, { id: caseId }));
     expect(rc.resolvedAt).toBeInstanceOf(Date);
-    return (rc.resolvedAt as Date).toISOString().slice(0, 10);
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+      rc.resolvedAt as Date,
+    );
   }
+
+  /**
+   * Rewrite a refund row as 0.115.0 left a complaint settled before the
+   * invoice: `not_due`, the one outcome the not-invoiced answer was stored as.
+   */
+  async function asLegacyNotDue(caseId: string): Promise<void> {
+    await withSystemScope('test: write the refund as 0.115.0 did', async () => {
+      const em = h.em().fork();
+      const refund = await em.findOneOrFail(Refund, { returnCaseId: caseId });
+      refund.correctiveInvoiceOutcome = 'not_due';
+      refund.correctiveInvoiceId = null;
+      await em.flush();
+    });
+  }
+
+  const issueCorrection = (caseId: string) =>
+    h.app.inject({ method: 'POST', url: `/api/v1/admin/returns/${caseId}/corrective-invoice`, cookies: ADMIN_COOKIE });
 
   async function correctionsOf(orderId: string) {
     return withSystemScope('test: read the documents', async () => {
@@ -357,6 +383,98 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
       trigger: 'invoice_issued',
     });
     expectNoAuditValues(entries as never, ['12.30', '12.3', 'Widget', TEST_ORGANIZATION_ID]);
+  });
+
+  // Review point 5 — before the first VAT invoice a complaint's correction is
+  // what documents the reduction, so the operator cannot opt out of it there.
+  it('ignores an opt-out of the correction for a complaint settled before the first invoice', async () => {
+    const { orderId, widget } = await seedOrder();
+    let required: unknown;
+    const { caseId } = await settleCase(orderId, widget, 'complaint', 12.3, {
+      createCorrectiveInvoice: false,
+      beforeSettling: async (id) => {
+        const prefill = await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${id}/settlement`, cookies: ADMIN_COOKIE });
+        expect(prefill.statusCode, prefill.body).toBe(200);
+        required = (prefill.json() as { data: { correctiveInvoiceRequired?: boolean } }).data.correctiveInvoiceRequired;
+      },
+    });
+    expect(required).toBe(true);
+    expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('awaiting_invoice');
+    const issued = await issue(orderId);
+    expect(issued.corrections?.issued.map((c) => c.returnCaseId)).toEqual([caseId]);
+    expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('issued');
+  });
+
+  it('keeps the opt-out for a complaint settled after the first invoice', async () => {
+    const { orderId, widget } = await seedOrder();
+    await issue(orderId);
+    let required: unknown;
+    const { caseId } = await settleCase(orderId, widget, 'complaint', 12.3, {
+      createCorrectiveInvoice: false,
+      beforeSettling: async (id) => {
+        const prefill = await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${id}/settlement`, cookies: ADMIN_COOKIE });
+        required = (prefill.json() as { data: { correctiveInvoiceRequired?: boolean } }).data.correctiveInvoiceRequired;
+      },
+    });
+    expect(required).toBe(false);
+    expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('not_requested');
+    expect(await h.em().fork().find(Invoice, { orderId, kind: 'correction' })).toHaveLength(0);
+  });
+
+  describe('a complaint 0.115.0 settled before the invoice (outcome `not_due`)', () => {
+    it('is corrected straight after the first VAT invoice, as one waiting for it', async () => {
+      const { orderId, widget } = await seedOrder();
+      const { caseId } = await settleCase(orderId, widget, 'complaint', 12.3);
+      await asLegacyNotDue(caseId);
+
+      const issued = await issue(orderId);
+      const { original, corrections } = await correctionsOf(orderId);
+      expect(corrections.map((c) => [c.originalInvoiceId, c.total])).toEqual([[original.id, '12.30']]);
+      expect(issued.corrections).toEqual({
+        issued: [{ returnCaseId: caseId, invoiceId: corrections[0]!.id, number: corrections[0]!.number }],
+        failed: [],
+      });
+      const refund = await refundOf(caseId);
+      expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', corrections[0]!.id]);
+    });
+
+    it('is issued from the case on an order invoiced before the upgrade', async () => {
+      const { orderId, widget } = await seedOrder();
+      await issue(orderId);
+      // The shape 0.115.0 left when the invoice came after the complaint: no correction, `not_due`.
+      const { caseId } = await settleCase(orderId, widget, 'complaint', 12.3, { createCorrectiveInvoice: false });
+      await asLegacyNotDue(caseId);
+
+      const res = await issueCorrection(caseId);
+      expect(res.statusCode, res.body).toBe(200);
+      const { original, corrections } = await correctionsOf(orderId);
+      expect(corrections.map((c) => [c.originalInvoiceId, c.total])).toEqual([[original.id, '12.30']]);
+      expect((res.json() as { data: unknown }).data).toEqual({ outcome: 'issued', invoiceId: corrections[0]!.id });
+      expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('issued');
+    });
+
+    it('leaves a return on `not_due` untouched, after the invoice and from the case', async () => {
+      const { orderId, gadget } = await seedOrder();
+      const { caseId } = await settleCase(orderId, gadget, 'return');
+      expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('not_due');
+
+      const issued = await issue(orderId);
+      expect(issued.corrections).toEqual({ issued: [], failed: [] });
+      expect(await h.em().fork().find(Invoice, { orderId, kind: 'correction' })).toHaveLength(0);
+      const res = await issueCorrection(caseId);
+      expect(res.statusCode, res.body).toBe(409);
+      expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('not_due');
+    });
+  });
+
+  it('answers, from the case, that a correction still waits while the order has no invoice', async () => {
+    const { orderId, widget } = await seedOrder();
+    const { caseId } = await settleCase(orderId, widget, 'complaint', 12.3);
+    const res = await issueCorrection(caseId);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((res.json() as { data: unknown }).data).toEqual({ outcome: 'awaiting_invoice', invoiceId: null });
+    expect(await h.em().fork().find(Invoice, { orderId, kind: 'correction' })).toHaveLength(0);
+    expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('awaiting_invoice');
   });
 
   describe('a correction that cannot be issued after the invoice', () => {
