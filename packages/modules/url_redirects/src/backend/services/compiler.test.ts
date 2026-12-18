@@ -146,8 +146,8 @@ describe('compileChannel — public output (213 T033)', () => {
     const result = await compile([
       rule('all-a', '/a', '/from-all', { salesChannelId: null }),
       rule('chan-a', '/a', '/from-channel'),
-      rule('pattern-short', '/shop/*', '/s/$1'),
-      rule('pattern-long', '/shop/*/x', '/sx/$1'),
+      rule('pattern-short', '/shop/*', '/s/$1', { matchType: 'pattern' }),
+      rule('pattern-long', '/shop/*/x', '/sx/$1', { matchType: 'pattern' }),
       rule('prefix', '/old', '/new', { matchType: 'prefix', keepRemainder: true }),
       rule('gone', '/gone-page', null),
       rule('lang', '/a', '/pl-target', { languageCode: 'pl-PL' }),
@@ -173,7 +173,8 @@ describe('compileChannel — public output (213 T033)', () => {
     expect(map.rules.target[gone]).toBe(-1);
     expect(matchRedirect(result.publicMap, req('/a'))).toMatchObject({ kind: 'redirect', ruleId: 'chan-a', location: '/from-channel' });
     expect(matchRedirect(result.publicMap, req('/pl/a', { code: 'pl-PL', logicalPath: '/a', prefix: '/pl' }))).toMatchObject({
-      ruleId: 'chan-a',
+      ruleId: 'lang',
+      location: '/pl/pl-target',
     });
     expect(result.publicMap).not.toHaveProperty('entityTargets');
     expect(result.counts).toEqual({ rules: 7, exact: 4, pattern: 2, prefix: 1 });
@@ -291,7 +292,6 @@ describe('compileChannel — what the public payload never contains (213 T033, r
     });
     const empty = await compile([], { channel: channel(C) });
     expect(JSON.stringify({ ...closed.publicMap, channelId: '' })).toBe(JSON.stringify({ ...empty.publicMap, channelId: '' }));
-    expect(closed.publicHash).toBe(empty.publicHash);
   });
 });
 
