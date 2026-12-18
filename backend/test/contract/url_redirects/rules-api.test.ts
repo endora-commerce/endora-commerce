@@ -343,7 +343,8 @@ describe('url_redirects rules API (213 T019)', () => {
       const p = `${tag}-${label}`;
       const ids: Record<'x' | 'y' | 'c', string> = { x: '', y: '', c: '' };
       for (const [key, source, target, matchType] of [
-        ['x', `/xa-${p}`, `/xb-${p}`, 'exact'],
+        // Written with a trailing slash: stored as `/xa-…`, displayed as written.
+        ['x', `/xa-${p}/`, `/xb-${p}`, 'exact'],
         ['y', `/xb-${p}`, `/xa-${p}`, 'prefix'],
         ['c', `/xb-${p}`, `/xc-${p}`, 'exact'],
       ] as const) {
@@ -369,11 +370,16 @@ describe('url_redirects rules API (213 T019)', () => {
       ];
       for (const res of attempts) {
         expect(res.statusCode, res.body).toBe(409);
-        const error = (res.json() as { error: { code: string; details: { ruleIds: string[]; sources: string[]; sourceList: string } } }).error;
+        type Source = { source: string; languageCode: string | null };
+        const error = (res.json() as { error: { code: string; details: { ruleIds: string[]; sources: Source[]; sourceList: string } } }).error;
         expect(error.code).toBe('URL_REDIRECT_LOOP');
         expect([...error.details.ruleIds].sort()).toEqual([x, y].sort());
-        expect([...error.details.sources].sort()).toEqual([`/xa-${p}`, `/xb-${p}`].sort());
-        expect(error.details.sourceList).toContain(`/xa-${p}`);
+        // As the operator wrote them, with their language (review of #2726, nit).
+        expect([...error.details.sources].sort((a, b) => a.source.localeCompare(b.source))).toEqual([
+          { source: `/xa-${p}/`, languageCode: null },
+          { source: `/xb-${p}`, languageCode: null },
+        ]);
+        expect(error.details.sourceList).toContain(`/xa-${p}/`);
       }
       const stored = await h.app.inject({ method: 'GET', url: `${BASE}/rules/${c}`, cookies: ADMIN });
       expect((stored.json() as { data: unknown }).data).toMatchObject({ enabled: true, version: 1, sourceDisplay: `/xb-${p}` });

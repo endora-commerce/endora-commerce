@@ -287,9 +287,17 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
       expect(report.chains).toEqual([]);
     });
 
-    it('names the source of every rule of a loop', async () => {
-      const report = await exposing([X(), Y(), C()], 'delete');
-      expect(report.sources).toMatchObject({ X: '/a', Y: '/b' });
+    it('names the source of every rule of a loop as written, with its language (review of #2726, nit)', async () => {
+      const report = await exposing([X({ sourceDisplay: '/A/' }), Y(), C()], 'delete');
+      // Without a written form, the stored source stands in.
+      expect(report.sources).toMatchObject({ X: { source: '/A/', languageCode: null }, Y: { source: '/b', languageCode: null } });
+      const c = channel(A, 'a.example', ['en', 'de'], 'en', true);
+      const rules = [
+        rule('X', '/a', '/b', { languageCode: 'en', sourceDisplay: '/a' }),
+        rule('Y', '/en/b', '/en/a', { matchType: 'prefix' }),
+        rule('C', '/en/b', '/c'),
+      ];
+      expect((await exposing(rules, 'delete', [c])).sources).toMatchObject({ X: { source: '/a', languageCode: 'en' } });
     });
 
     it.each(['move', 'disable', 'delete'] as const)('reports nothing when Y is absent (%s)', async (change) => {
