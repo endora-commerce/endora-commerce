@@ -1066,8 +1066,8 @@ export type OrganizationConvertToCompanyInput = Omit<
  * `patchRestriction` — the operations whose admin route checks a version — and
  * a row that has moved on is refused `409 VERSION_CONFLICT` with
  * `currentVersion`; absent, they write over the version they read, the status
- * guard still applying. Every other method ignores it. `source` is recorded on
- * the audit entry beside the actor; a code outside
+ * guard still applying. Every other method ignores it. `source` is recorded as
+ * the audit entry's `callerSource`, beside the actor; a code outside
  * `aggregateCommandSourceSchema` is refused `422 VALIDATION_FAILED` before
  * anything is read or written. `extensions` reaches the command hooks of the
  * action (`organization.create`, `organization.set_custom_field_values`,

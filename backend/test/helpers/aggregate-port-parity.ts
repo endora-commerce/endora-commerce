@@ -17,8 +17,9 @@ import { expect } from 'vitest';
  *   type, and the same *shape* of `stateBefore` / `stateAfter` — the keys and
  *   the kind of each value, never the values, which name two different
  *   objects. The actor is not compared (a port call may run under the system
- *   actor), and neither is `stateAfter.source`, which only a port call can set
- *   (D-293.6);
+ *   actor), and neither is the entry's `callerSource`, which only a port call
+ *   sets (D-293.6). A field of the record named `source` is compared like any
+ *   other field (issue #2672);
  * - **the command hooks fired**, in order, as the caller's recorder names them;
  * - **the outbox rows written**: action, object type, hook module, hook id and
  *   the shape of the row's data;
@@ -35,6 +36,8 @@ export interface ParityAuditEntry {
   readonly objectType: string;
   readonly objectId?: string;
   readonly actorAdminUserId?: string | null;
+  /** The code a port caller named itself with, in the entry's own column (issue #2672). */
+  readonly callerSource?: string | null;
   readonly stateBefore: Record<string, unknown> | null | undefined;
   readonly stateAfter: Record<string, unknown> | null | undefined;
 }
@@ -62,6 +65,11 @@ export interface PortParityInput {
   readonly viaRoute: () => Promise<ParityObservation>;
   /** The same operation through the port, on a second object in the same state. */
   readonly viaPort: () => Promise<ParityObservation>;
+  /**
+   * `stateAfter` keys a route and a port legitimately record differently, left
+   * out of the comparison — a writer whose own state names which path wrote it.
+   */
+  readonly ignoreAfterKeys?: readonly string[];
 }
 
 /** The kind of a JSON value, recursively: object keys and array elements kept, values dropped. */
@@ -73,9 +81,6 @@ export type ValueShape =
   | 'undefined'
   | { readonly array: readonly ValueShape[] }
   | { readonly object: Readonly<Record<string, ValueShape>> };
-
-/** The key `stateAfter` records a port caller's source code under (research R-4). */
-const SOURCE_KEY = 'source';
 
 /**
  * The key `stateAfter` records the calling module of a buyer's own write under
@@ -110,15 +115,20 @@ export function shapeOf(value: unknown): ValueShape {
   }
 }
 
-/** `stateAfter` without the caller's `source` and `buyerSelfServiceCaller`, as a shape. */
-function afterShape(state: Record<string, unknown> | null | undefined): ValueShape {
+/** `stateAfter` without `buyerSelfServiceCaller` and the keys the caller ignores, as a shape. */
+function afterShape(state: Record<string, unknown> | null | undefined, ignore: readonly string[]): ValueShape {
   if (state === null || state === undefined) return 'null';
-  const { [SOURCE_KEY]: _source, [BUYER_SELF_SERVICE_CALLER_KEY]: _caller, ...rest } = state;
+  const rest = Object.fromEntries(
+    Object.entries(state).filter(([key]) => key !== BUYER_SELF_SERVICE_CALLER_KEY && !ignore.includes(key)),
+  );
   return shapeOf(rest);
 }
 
 /** What the comparison holds equal, for one observation. */
-export function parityView(observation: ParityObservation): {
+export function parityView(
+  observation: ParityObservation,
+  ignoreAfterKeys: readonly string[] = [],
+): {
   audit: Array<{ action: string; objectType: string; stateBefore: ValueShape; stateAfter: ValueShape }>;
   hooks: string[];
   outbox: Array<{ action: string; objectType: string; hookModule: string; hookId: string; data: ValueShape }>;
@@ -128,7 +138,7 @@ export function parityView(observation: ParityObservation): {
       action: entry.action,
       objectType: entry.objectType,
       stateBefore: entry.stateBefore === null || entry.stateBefore === undefined ? 'null' : shapeOf(entry.stateBefore),
-      stateAfter: afterShape(entry.stateAfter),
+      stateAfter: afterShape(entry.stateAfter, ignoreAfterKeys),
     })),
     hooks: [...observation.hooks],
     outbox: observation.outbox.map((row) => ({
@@ -144,7 +154,7 @@ export function parityView(observation: ParityObservation): {
 /**
  * Runs both paths, route first, and asserts they wrote the same thing. Answers
  * both observations, for a test that goes on to check the values it cares
- * about (the action, a `source` code).
+ * about (the action, a `callerSource` code).
  */
 export async function expectPortParity(
   input: PortParityInput,
@@ -155,7 +165,8 @@ export async function expectPortParity(
     route.audit.length,
     'aggregate-port-parity: the route wrote no audit entry, so there is nothing for the port to match',
   ).toBeGreaterThan(0);
-  const [routeView, portView] = [parityView(route), parityView(port)];
+  const ignore = input.ignoreAfterKeys ?? [];
+  const [routeView, portView] = [parityView(route, ignore), parityView(port, ignore)];
   expect(portView.audit, 'aggregate-port-parity: audit entries').toEqual(routeView.audit);
   expect(portView.hooks, 'aggregate-port-parity: command hooks fired').toEqual(routeView.hooks);
   expect(portView.outbox, 'aggregate-port-parity: outbox rows written').toEqual(routeView.outbox);
@@ -184,6 +195,7 @@ interface AuditRow {
   object_type: string;
   object_id: string;
   actor_admin_user_id: string | null;
+  caller_source: string | null;
   state_before: Record<string, unknown> | string | null;
   state_after: Record<string, unknown> | string | null;
 }
@@ -203,7 +215,7 @@ async function auditRows(em: EntityManager, objectType: string, objectId: string
   return em
     .getConnection()
     .execute<AuditRow[]>(
-      'select "id", "action", "object_type", "object_id", "actor_admin_user_id", "state_before", "state_after" ' +
+      'select "id", "action", "object_type", "object_id", "actor_admin_user_id", "caller_source", "state_before", "state_after" ' +
         'from "audit_log_entries" where "object_type" = ? and "object_id" = ? order by "acted_at" asc, "id" asc',
       [objectType, objectId],
     );
@@ -247,6 +259,7 @@ export async function observeWrite<T>(
       objectType: row.object_type,
       objectId: row.object_id,
       actorAdminUserId: row.actor_admin_user_id,
+      callerSource: row.caller_source,
       stateBefore: row.state_before === null ? null : json<Record<string, unknown>>(row.state_before),
       stateAfter: row.state_after === null ? null : json<Record<string, unknown>>(row.state_after),
     }));

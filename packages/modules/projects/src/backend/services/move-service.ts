@@ -15,7 +15,7 @@ import {
   type ProjectStageMovedEvent,
   type ReopenProjectBody,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { randomUUID } from 'crypto';
 import { enterStage, todayIn } from '../domain/deadline.js';
@@ -23,7 +23,6 @@ import { StageGraph } from '../domain/stage-graph.js';
 import { ProjectStage } from '../entities/project-stage.entity.js';
 import { ProjectStageEntry } from '../entities/project-stage-entry.entity.js';
 import { ProjectStageMove } from '../entities/project-stage-move.entity.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import type { ProjectAccess, VisibleProjectRow } from './project-access.js';
 import type { ProjectReadService } from './project-read-service.js';
 import { lockProject, projectChanged } from './project-service.js';

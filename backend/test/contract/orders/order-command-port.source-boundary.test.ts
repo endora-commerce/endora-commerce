@@ -21,8 +21,9 @@ import {
  * entry's `source`.
  *
  * The buyer-cancellation predicate (`domain/status-authorship.ts`) reads
- * `stateAfter.source === 'payment'` as "the payment ingress wrote this hold",
- * and that answer lets a buyer cancel. It is safe only because `source` is set
+ * the entry's `callerSource` (and, for an entry recorded before issue #2672,
+ * `stateAfter.source`) `=== 'payment'` as "the payment ingress wrote this hold",
+ * and that answer lets a buyer cancel. It is safe only because the code is set
  * by server-side callers of `orderCommandPort` and by nothing an HTTP request
  * carries. This holds it for the routes that write a status, a payment status
  * or a comment entry — the admin status, bulk status, payment-status and
@@ -89,11 +90,13 @@ describe('order entries’ source cannot come from HTTP input (#1823)', () => {
     return res.statusCode;
   }
 
-  /** The order's entries for `action`, each read for the key the predicate trusts. */
+  /** The order's entries for `action`, each read for the keys the predicate trusts. */
   async function recordedSources(orderId: string, action: string): Promise<unknown[]> {
     const found = (await entries(orderId)).filter((entry) => entry.action === action);
     expect(found.length, `no ${action} entry was recorded`).toBeGreaterThan(0);
-    return found.map((entry) => (entry.stateAfter as Record<string, unknown> | null)?.['source'] ?? null);
+    return found.map(
+      (entry) => entry.callerSource ?? (entry.stateAfter as Record<string, unknown> | null)?.['source'] ?? null,
+    );
   }
 
   beforeAll(async () => {

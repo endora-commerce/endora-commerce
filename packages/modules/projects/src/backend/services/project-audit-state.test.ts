@@ -73,6 +73,10 @@ function recordingEm() {
 }
 
 describe('PROJECTS_AUDIT_KEYS', () => {
+  it('does not list `source`: a port caller’s code is the entry’s own `callerSource` (issue #2672)', () => {
+    expect(PROJECTS_AUDIT_KEYS.has('source')).toBe(false);
+  });
+
   it('holds every key of the Project, Stage and Stage-task snapshots', () => {
     for (const snapshot of [projectSnapshot(project()), stageSnapshot(stage()), taskDefinitionSnapshot(task())]) {
       expect(Object.keys(snapshot).filter((key) => !PROJECTS_AUDIT_KEYS.has(key))).toEqual([]);

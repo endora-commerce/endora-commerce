@@ -92,3 +92,4 @@ export { Migration20261110T140633CoreSchemaExtensionsLedger } from './20261110T1
 export { Migration20261112T124348CoreCommandOutbox } from './20261112T124348_core_command_outbox.js';
 export { Migration20261125T082017CoreRecordMerges } from './20261125T082017_core_record_merges.js';
 export { Migration20261210T155304CoreSettingsReferenceSource } from './20261210T155304_core_settings_reference_source.js';
+export { Migration20261217T194428CoreAuditCallerSource } from './20261217T194428_core_audit_caller_source.js';

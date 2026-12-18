@@ -118,7 +118,11 @@ describe('opportunityCommandPort from a worker (186 T089)', () => {
     ]);
     for (const entry of written) {
       expect(entry.actorAdminUserId ?? null, entry.action).toBeNull();
-      expect(entry.stateAfter ?? {}, entry.action).toMatchObject({ source: SOURCE });
+      // Issue #2672 — the caller's code is the entry's own column; only the creation's state
+      // carries a `source`, and that is the Opportunity's origin.
+      expect(entry.callerSource, entry.action).toBe(SOURCE);
+      if (entry.action === 'crm.opportunity.create') expect(entry.stateAfter).toMatchObject({ source: 'manual' });
+      else expect(entry.stateAfter ?? {}, entry.action).not.toHaveProperty('source');
     }
     // A transition with no administrator records the system cause (R-21.2).
     expect(written.at(-1)?.stateAfter).toMatchObject({ status: 'won', cause: 'system' });
@@ -130,7 +134,7 @@ describe('opportunityCommandPort from a worker (186 T089)', () => {
     expect((await entries(created.id)).at(-1)).toMatchObject({
       action: 'crm.opportunity.note_add',
       actorAdminUserId: TEST_ADMIN_ID,
-      stateAfter: expect.objectContaining({ source: SOURCE }),
+      callerSource: SOURCE,
     });
 
     await asWorker(() => port.delete(created.id, options));

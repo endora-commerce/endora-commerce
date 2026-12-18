@@ -332,6 +332,11 @@ describe('tasks audit state carries names, never values (#470)', () => {
     expect(h.entries).toEqual([]);
   });
 
+  it('does not list `source`: a port caller’s code is the entry’s own `callerSource` (issue #2672)', async () => {
+    const { TASKS_AUDIT_KEYS } = await import('./task-audit-state.js');
+    expect(TASKS_AUDIT_KEYS.has('source')).toBe(false);
+  });
+
   it('holds the snapshot to TASKS_AUDIT_KEYS', async () => {
     const { TASKS_AUDIT_KEYS, auditSnapshot } = await import('./task-commands.js').then(async (commands) => ({
       ...(await import('./task-audit-state.js')),

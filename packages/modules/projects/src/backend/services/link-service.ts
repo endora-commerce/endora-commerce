@@ -10,12 +10,11 @@ import {
   type ProjectRecordLinkEvent,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { randomUUID } from 'crypto';
 import { ProjectLink as ProjectLinkEntity } from '../entities/project-link.entity.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import type { LinkedRecordStatusNames } from './linked-record-status.js';
 import { RECORD_OWNER, type LinkedRecordOwners, type LinkedRecordView } from './linked-records.js';
 import type { OwnerReadCheck, OwnerReadChecks } from './owner-read-permissions.js';

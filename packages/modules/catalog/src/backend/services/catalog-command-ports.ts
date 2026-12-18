@@ -3,9 +3,8 @@ import {
   type CatalogAttributeCommandPort,
   type CatalogProductCommandPort,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { assertCallerSource, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
-import { assertCallerSource, type CallerOptions } from '../commands/caller-options.js';
 import { assertExpectedVersionShape } from '../commands/expected-version.js';
 import type { CatalogAdminService } from './catalog-admin.service.js';
 import { SYSTEM_PRODUCT_SCOPE } from './admin-product-visibility.js';

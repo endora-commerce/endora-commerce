@@ -127,6 +127,8 @@ export function makeChangeQuoteRequestPartiesCommand(
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
     ...(input.extensions ? { extensions: input.extensions } : {}),
+    // Issue #2672 — the caller's code is the entry's own column, never a key of the state.
+    ...(input.source !== undefined ? { callerSource: input.source } : {}),
     event: () => announced,
     run: async ({ em }) => {
       const reaches = (organizationId: string) =>
@@ -233,7 +235,7 @@ export function makeChangeQuoteRequestPartiesCommand(
       return {
         result: quote,
         before,
-        after: input.source === undefined ? after : { ...after, source: input.source },
+        after,
       };
     },
   };

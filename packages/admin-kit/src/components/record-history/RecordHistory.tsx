@@ -61,7 +61,8 @@ function same(a: unknown, b: unknown): boolean {
  *
  * An after-state with no key outside `silent` — `{}` included — is read as no
  * after-state: a removal's after-state is `null` or carries only notes about
- * the write (a caller's `source`, a `reason`, `extensions`), never a field of
+ * the write (a `reason`, `extensions`, or — on an entry recorded before the
+ * caller's code moved to its own column — a caller's `source`), never a field of
  * the removed record (`specs/conventions/audit-state.md` §8), so it draws the
  * fields the record had either way rather than every field as "value → none".
  * A before-state is read as recorded: a status change whose before-state holds

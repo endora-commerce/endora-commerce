@@ -13,10 +13,9 @@ import {
   type NewContextTask,
   type TaskContext,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { rethrowIfModuleDisabled, type AuditPort } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { Task } from '../entities/task.entity.js';
 import { requireActingAdmin } from './task-access.js';
 import { assertAssignable } from './task-checks.js';

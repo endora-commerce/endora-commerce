@@ -56,6 +56,27 @@ describe('authorOfCurrentStatus', () => {
     );
   });
 
+  // Issue #2672 — since 0.116.0 the ingress's code is the entry's own `callerSource`; an entry
+  // recorded before it carries the code as `stateAfter.source`, which an
+  // `order.status_transition` state has no field of its own to collide with.
+  it('reads the settlement ingress from the entry’s callerSource, whoever its ambient actor was', () => {
+    expect(authorOfCurrentStatus([entry({ actorAdminUserId: 'admin-7', callerSource: 'payment' })], 'on_hold')).toBe(
+      'system',
+    );
+    expect(authorOfCurrentStatus([entry({ actorAdminUserId: 'admin-7', callerSource: 'shipment' })], 'on_hold')).toBe(
+      'named_actor',
+    );
+  });
+
+  it('prefers the entry’s callerSource to the after-state’s legacy source', () => {
+    expect(
+      authorOfCurrentStatus([entry({ actorAdminUserId: 'admin-7', callerSource: 'shipment', source: 'payment' })], 'on_hold'),
+    ).toBe('named_actor');
+    expect(
+      authorOfCurrentStatus([entry({ actorAdminUserId: 'admin-7', callerSource: null, source: 'payment' })], 'on_hold'),
+    ).toBe('system');
+  });
+
   it('reads a system actor from an entry naming neither an admin nor a customer', () => {
     expect(authorOfCurrentStatus([entry()], 'on_hold')).toBe('system');
   });
