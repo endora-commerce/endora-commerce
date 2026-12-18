@@ -94,6 +94,46 @@ export async function enqueueCategoryUpgradeAnnounce(deps: {
   return true;
 }
 
+/**
+ * The boot hook: where the composition registers a queue connection (`moduleQueueRedis` in the
+ * cradle — a kernel test's registers none at all, and resolving it would fail boot) and it is set,
+ * ask once and enqueue the one job, opening the queue only for a yes and closing it after. Never
+ * throws: a failure is logged and the next boot asks again. Answers whether it enqueued.
+ */
+export async function enqueueCategoryUpgradeAnnounceOnBoot(input: {
+  readonly cradle: object;
+  readonly hasUnannounced: () => Promise<boolean>;
+  readonly openQueue: (redis: Redis) => {
+    add(name: string, data: CategoryUpgradeAnnounceJobData, options: typeof CATEGORY_UPGRADE_ANNOUNCE_JOB_OPTIONS): Promise<unknown>;
+    close(): Promise<void>;
+  };
+  readonly log: Pick<PlatformLogger, 'error'>;
+}): Promise<boolean> {
+  if (!('moduleQueueRedis' in input.cradle)) return false;
+  const redis = (input.cradle as { moduleQueueRedis?: Redis | undefined }).moduleQueueRedis;
+  if (redis === undefined) return false;
+  let queue: ReturnType<typeof input.openQueue> | undefined;
+  try {
+    return await enqueueCategoryUpgradeAnnounce({
+      hasUnannounced: input.hasUnannounced,
+      queue: {
+        add: (name, data, options) => {
+          queue = input.openQueue(redis);
+          return queue.add(name, data, options);
+        },
+      },
+    });
+  } catch (error) {
+    input.log.error(
+      { error: error instanceof Error ? error.message : String(error) },
+      'catalog: could not enqueue the category URL key upgrade announcement; the next boot asks again',
+    );
+    return false;
+  } finally {
+    await queue?.close().catch(() => undefined);
+  }
+}
+
 export interface ClaimedRename {
   id: string;
   categoryId: string;

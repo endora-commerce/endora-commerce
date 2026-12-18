@@ -4,6 +4,7 @@ import {
   CATEGORY_UPGRADE_ANNOUNCE_JOB_OPTIONS,
   CATEGORY_UPGRADE_ANNOUNCE_LEASE_MARGIN_MS,
   enqueueCategoryUpgradeAnnounce,
+  enqueueCategoryUpgradeAnnounceOnBoot,
   runCategoryUpgradeAnnounceJob,
   startCategoryUpgradeAnnounce,
 } from './category-upgrade-announce-worker.js';
@@ -55,6 +56,43 @@ describe('enqueueCategoryUpgradeAnnounce — boot only enqueues', () => {
   });
 });
 
+describe('enqueueCategoryUpgradeAnnounceOnBoot — the boot hook (commit 7388c6e5d5, review of PR #2719)', () => {
+  const queue = () => ({ add: vi.fn(async () => undefined), close: vi.fn(async () => undefined) });
+
+  it('asks nothing where the composition registers no queue connection at all, or registers none set', async () => {
+    for (const cradle of [{}, { moduleQueueRedis: undefined }]) {
+      const hasUnannounced = vi.fn(async () => true);
+      const openQueue = vi.fn(queue);
+      expect(await enqueueCategoryUpgradeAnnounceOnBoot({ cradle, hasUnannounced, openQueue, log: { error: vi.fn() } })).toBe(false);
+      expect(hasUnannounced).not.toHaveBeenCalled();
+      expect(openQueue).not.toHaveBeenCalled();
+    }
+  });
+
+  it('with a connection: asks once, opens the queue only for a yes, adds the one job and closes the queue', async () => {
+    const opened = queue();
+    const openQueue = vi.fn(() => opened);
+    expect(
+      await enqueueCategoryUpgradeAnnounceOnBoot({ cradle: { moduleQueueRedis: {} }, hasUnannounced: async () => true, openQueue, log: { error: vi.fn() } }),
+    ).toBe(true);
+    expect(opened.add).toHaveBeenCalledWith('announce', {}, CATEGORY_UPGRADE_ANNOUNCE_JOB_OPTIONS);
+    expect(opened.close).toHaveBeenCalledOnce();
+    const none = vi.fn(queue);
+    await enqueueCategoryUpgradeAnnounceOnBoot({ cradle: { moduleQueueRedis: {} }, hasUnannounced: async () => false, openQueue: none, log: { error: vi.fn() } });
+    expect(none).not.toHaveBeenCalled();
+  });
+
+  it('a failure is logged and never thrown: boot does not wait on Redis', async () => {
+    const error = vi.fn();
+    const opened = { add: vi.fn(async () => Promise.reject(new Error('redis down'))), close: vi.fn(async () => undefined) };
+    await expect(
+      enqueueCategoryUpgradeAnnounceOnBoot({ cradle: { moduleQueueRedis: {} }, hasUnannounced: async () => true, openQueue: () => opened, log: { error } }),
+    ).resolves.toBe(false);
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ error: 'redis down' }), expect.stringContaining('next boot'));
+    expect(opened.close).toHaveBeenCalledOnce();
+  });
+});
+
 describe('runCategoryUpgradeAnnounceJob — a failed job is logged and retried', () => {
   it('logs the rows still unannounced at error and rethrows', async () => {
     const error = vi.fn();
@@ -73,7 +111,7 @@ describe('runCategoryUpgradeAnnounceJob — a chunk still leased is announced af
   const log = () => ({ error: vi.fn(), info: vi.fn(), warn: vi.fn() });
 
   it('when rows are left under a lease, enqueues one follow-up job, delayed past the lease, under its own id', async () => {
-    const followUp = vi.fn(async () => undefined);
+    const followUp = vi.fn(async (_options: unknown) => undefined);
     const endsAt = Date.UTC(2026, 11, 18, 12, 0, 0);
     await runCategoryUpgradeAnnounceJob({
       announcer: {

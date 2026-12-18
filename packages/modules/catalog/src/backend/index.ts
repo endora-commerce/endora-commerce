@@ -140,7 +140,7 @@ import { revalidateCategories, withCategoryRevalidationBatch } from './services/
 import {
   CategoryUpgradeAnnouncer,
   createCategoryUpgradeAnnounceQueue,
-  enqueueCategoryUpgradeAnnounce,
+  enqueueCategoryUpgradeAnnounceOnBoot,
   hasUnannouncedRenames,
   startCategoryUpgradeAnnounce,
 } from './workers/category-upgrade-announce-worker.js';
@@ -1610,28 +1610,14 @@ export function registerModule(ctx: ModuleContext): void {
    * every contribution hook (the mixed-boot-hook rule); catalog is non-deactivatable.
    */
   ctx.onBoot(() => {
-    // A composition that registers no queue connection at all (a kernel test's) asks nothing either.
-    if (!('moduleQueueRedis' in cradle())) return;
-    const { moduleQueueRedis, emFactory } = cradle();
-    if (moduleQueueRedis === undefined) return;
-    // The queue is opened only once the answer is yes: an upgraded instance boots with one select.
-    let queue: ReturnType<typeof createCategoryUpgradeAnnounceQueue> | undefined;
-    void enqueueCategoryUpgradeAnnounce({
-      hasUnannounced: () => hasUnannouncedRenames(emFactory()),
-      queue: {
-        add: (name, data, options) => {
-          queue = createCategoryUpgradeAnnounceQueue(moduleQueueRedis);
-          return queue.add(name, data, options);
-        },
-      },
-    })
-      .catch((error: unknown) => {
-        ctx.log.error(
-          { error: error instanceof Error ? error.message : String(error) },
-          'catalog: could not enqueue the category URL key upgrade announcement; the next boot asks again',
-        );
-      })
-      .finally(() => void queue?.close());
+    // A composition that registers no queue connection at all (a kernel test's) asks nothing; the
+    // queue is opened only once the answer is yes, so an upgraded instance boots with one select.
+    void enqueueCategoryUpgradeAnnounceOnBoot({
+      cradle: cradle(),
+      hasUnannounced: () => hasUnannouncedRenames(cradle().emFactory()),
+      openQueue: (redis) => createCategoryUpgradeAnnounceQueue(redis),
+      log: ctx.log,
+    });
   });
 
   /**
