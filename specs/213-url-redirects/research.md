@@ -759,6 +759,54 @@ loop on any branch refuses the rule, and branches that disagree are a chain with
 refused even when flattening is chosen. `check-url` uses the same parse, taking the storefront's own
 fallback where it would choose.
 
+**Amendment (review of #2706, N1, 2026-12-18) — what a write takes away.** Walking only the changed
+rules and the stored rules that feed a changed rule's **new** source misses a loop that a write
+*exposes* by taking a match away. Example: X exact `/a` → `/b`, Y prefix `/b` → `/a`, C exact
+`/b` → `/c`. While C is in force, `/b` is answered by C; moving C's source, disabling C or deleting C
+hands `/b` to Y, and `/a` → `/b` → Y → `/a` is live. So the check also takes the **previous** state of
+each changed rule — its stored source, match type, language and channel scope — and walks, against
+the graph **after** the change, every stored rule whose target the previous state answered. A loop
+found on that walk refuses the write as `URL_REDIRECT_LOOP` (`details.ruleIds` in cycle order). A
+chain found on it is **not** reported: the feeder already reached the changed rule, so it was the
+head of a chain the earlier save allowed, and the write does not make it one; flattening it would
+rewrite a rule the operator did not touch. The walk runs on update (any change to source, match
+type, language or channel scope, and `enabled` going to `false`), on bulk disable, and on delete.
+
+*Delete — decision*: an operator's delete runs the **same** walk and is refused on a loop — the
+single delete, the bulk delete (one Command, so the whole batch is refused, naming the cycle) and an
+import's `action=delete` rows. The refusal names every rule of the cycle; deleting or disabling them
+in the same bulk action, or re-pointing one, clears it. The compiler's drop (step 3) stays the
+defence only for writes no operator makes — the automatic purge of a rule whose entity is gone
+(research R-8), and races — and is not the stated defence for any operator write.
+*Rationale*: one invariant for every operator write, "no write puts or leaves a loop in force",
+which is the ground research R-22 §3 already gives for refusing an undo ("the compiler's drop is a
+race guard, not a path an operator action may take on purpose"). Disable is refused on the same walk,
+so a delete that was not would be the way round it — and would lose the rule's hit counts besides.
+The compiler's drop is safe but silent at the point of the action: it takes **both** X and Y out of
+the map, so `/a` and every `/b/…` stop redirecting, and the operator learns of it only from the
+channel status. *Alternatives rejected*: *make the compiler's drop the defence for delete* — a
+deletion would quietly switch off two rules it never named, and contradict R-22 §3; *refuse only
+the single delete and let the bulk delete through* — the bulk path is the one that removes many
+masks at once; *warn and confirm* (a `confirmLoopExposure` flag) — a confirmed loop still reaches
+the compiler's drop, which is the outcome being avoided, and it adds a parameter to `DELETE`.
+
+**Amendment (review of #2706, N2, 2026-12-18) — a keep-the-rest prefix followed by a non-prefix
+rule.** A keep-the-rest prefix `/old` → `/mid` followed by an exact (or pattern) rule `/mid` → `/new`
+is a two-hop chain for the bare address `/old`, while `/old/x` → `/mid/x` is answered in one hop. It
+is a **chain that flattening cannot remove**: rewriting the prefix to `/new` would break every
+`/old/x`. It is refused as `URL_REDIRECT_CHAIN` with `details.unflattenable: 'keep_remainder'`, and
+`flattenChains` does not lift the refusal — as Q1's disagreeing language branches are refused. It is
+a chain only while the prefix rule itself answers its bare source (matched on its channel and
+language): when a more specific rule intercepts `/old`, no visitor takes the two hops and nothing is
+reported. The refusal sentence names the three ways out: an exact rule from the bare source to the
+final target (`/old` → `/new`), making the downstream rule a keep-the-rest prefix (then the chain is
+an ordinary, flattenable one), or pointing the prefix elsewhere. *Rationale*: R-12 refuses every
+chain a save can see, so that a redirect takes one hop (SC-004); the bare address is the section's
+landing page, the one most links point at; a warning is kept for the pattern sentinel only, where
+the concrete values are unknown — here the hop is concrete. *Alternative rejected*: *warn*
+(`PREFIX_MAY_CHAIN`) — the only chain a save would let through knowingly, and the walk already holds
+the evidence to refuse it.
+
 ## R-13 — Statuses
 
 **Decision**: 301 (default manual/import), 302, 307, 308 (automatic), 410. Permanent answers carry
@@ -935,7 +983,13 @@ these steps, in this order, inside the undo Command's transaction (review of #27
    natural key — `url_redirect.create`, `.update`, `.import`, `.automatic.record` — takes the same
    locks through one helper (`lockNaturalKeys(em, keys)`) before its own duplicate check. The lock
    key is the first 8 bytes, as a signed bigint, of `sha256('url_redirects:nk' ‖ '\n' ‖ folded key)`;
-   a collision only serialises two unrelated writes.
+   a collision only serialises two unrelated writes. **After** the natural-key locks, the undo takes
+   the rules' own transaction-scoped lock `url_redirects:rules`
+   (`pg_advisory_xact_lock(hashtextextended('url_redirects:rules', 0))`), under which step 5's graph
+   check runs — the order every PR-1 write path uses (`RuleService` in
+   `packages/modules/url_redirects/src/backend/services/rule.service.ts`: `lockNaturalKeys`, then
+   `lockRules`, on save and on bulk enable), so the undo and a save never wait on each other in
+   opposite orders.
 2. **Candidates.** Only the operation's records whose rule id is **not** in `restored_rule_ids` —
    the ids this operation has already restored, in this or an earlier call (data-model §5b). A rule
    restored once and deleted again is never brought back by a retry of the first operation: PR-1's

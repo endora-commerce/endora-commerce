@@ -220,7 +220,11 @@ after the other, and the second finds `reverted` (`409`) or retries only records
 Against rule writers, the undo and every path that writes a natural key take
 `pg_advisory_xact_lock` per folded natural key in ascending lock-key order (research R-22 §3 step 1),
 so a concurrent create is either seen as `source_taken` or refused itself — the undo never meets
-`23505`. A restored rule's `natural_key_hash` is recomputed, never copied from `revert_state`
+`23505`. **After** those natural-key locks the undo takes the rules' lock `url_redirects:rules`
+(`pg_advisory_xact_lock(hashtextextended('url_redirects:rules', 0))`) for its graph check, the order
+PR-1's save and bulk-enable paths use (`lockNaturalKeys`, then `lockRules`, in
+`packages/modules/url_redirects/src/backend/services/rule.service.ts`), so no two writers take the
+two kinds of lock in opposite orders. A restored rule's `natural_key_hash` is recomputed, never copied from `revert_state`
 (owner ruling OD-2).
 
 ## 6. Redis keys (derived, not authoritative)
