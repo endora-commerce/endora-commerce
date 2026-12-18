@@ -321,7 +321,11 @@ export class RuleService {
       const page = pageIds.map((id) => byId.get(id)).filter((row): row is UrlRedirectRule => row !== undefined);
       return { data: await this.respond(page, viewer, scope), nextCursor: ids.length > offset + query.limit ? encodeCursor(offset + query.limit) : null };
     }
-    const rows = await em.find(UrlRedirectRule, where as FilterQuery<UrlRedirectRule>, { orderBy, limit: query.limit + 1, offset });
+    const rows = await em.find(UrlRedirectRule, where as FilterQuery<UrlRedirectRule>, {
+      orderBy: { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' },
+      limit: query.limit + 1,
+      offset,
+    });
     const page = rows.slice(0, query.limit);
     const data = await this.respond(page, viewer, scope);
     return { data, nextCursor: rows.length > query.limit ? encodeCursor(offset + query.limit) : null };
