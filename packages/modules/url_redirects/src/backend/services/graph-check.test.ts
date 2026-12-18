@@ -241,6 +241,17 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
       expect((await on(c, german, ['raw'])).loops).toEqual([]);
     });
 
+    it('lets ?lang= on a hop choose its language, as the storefront does (review N4, T134)', async () => {
+      // Default unprefixed: /c/x alone is English, so only ?lang=de reaches the German rule.
+      const off = channel(A, 'a.example', ['en', 'de'], 'en', false);
+      const moved = [rule('raw', '/de/old', '/c/x?lang=de'), rule('de', '/c/x', '/old', { languageCode: 'de' })];
+      expect((await on(off, moved, ['raw'])).loops).toEqual([['raw', 'de']]);
+      // Default prefixed: /c/x alone fans out and its German branch loops; ?lang=en takes English only.
+      const prefixed = channel(A, 'a.example', ['en', 'de'], 'en', true);
+      const chosen = [rule('raw', '/de/old', '/c/x?lang=en'), rule('de', '/c/x', '/old', { languageCode: 'de' })];
+      expect((await on(prefixed, chosen, ['raw'])).loops).toEqual([]);
+    });
+
     it('fans a split alias out over its variants', async () => {
       const c = channel(A, 'a.example', ['de', 'en-US', 'en-GB'], 'de', false);
       const rules = [rule('raw', '/en-gb/old', '/en/c/x'), rule('gb', '/c/x', '/old', { languageCode: 'en-GB' })];

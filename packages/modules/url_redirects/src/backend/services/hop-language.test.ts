@@ -55,4 +55,36 @@ describe('hopLanguages (ruling Q1)', () => {
     const c = languagesOf(['en', 'de'], 'en', true);
     expect(hopLanguages('/de/c/x/', c)).toEqual([{ code: 'de', prefix: '/de', logicalPath: '/c/x' }]);
   });
+
+  describe('an explicit ?lang= on an unprefixed address, as parseLocalePath reads it (review N4, T134)', () => {
+    it('with the default prefixed, picks the named language instead of fanning out', () => {
+      const c = languagesOf(['en', 'de'], 'en', true);
+      const de = [{ code: 'de', prefix: '/de', logicalPath: '/c/x' }];
+      expect(hopLanguages('/c/x', c, '?lang=de')).toEqual(de);
+      expect(hopLanguages('/c/x', c, '?lang=DE')).toEqual(de);
+      // A primary subtag match, another parameter before it, and the first value naming a channel language.
+      expect(hopLanguages('/c/x', c, '?lang=de-AT')).toEqual(de);
+      expect(hopLanguages('/c/x', c, '?a=1&lang=de')).toEqual(de);
+      expect(hopLanguages('/c/x', c, '?lang=fr&lang=de')).toEqual(de);
+    });
+
+    it('with the default unprefixed, moves to the named language, also after the default’s own prefix', () => {
+      const c = languagesOf(['en', 'de'], 'en', false);
+      expect(hopLanguages('/c/x', c, '?lang=de')).toEqual([{ code: 'de', prefix: '/de', logicalPath: '/c/x' }]);
+      expect(hopLanguages('/en/c/x', c, '?lang=de')).toEqual([{ code: 'de', prefix: '/de', logicalPath: '/c/x' }]);
+      expect(hopLanguages('/c/x', c, '?lang=en')).toEqual([{ code: 'en', prefix: '', logicalPath: '/c/x' }]);
+    });
+
+    it('ignores a value naming no channel language, and ?lang= after a prefix, an alias or on a file', () => {
+      const on = languagesOf(['en', 'de'], 'en', true);
+      expect(hopLanguages('/c/x', on, '?lang=fr')).toEqual(hopLanguages('/c/x', on));
+      expect(hopLanguages('/c/x', on, '?lang=')).toEqual(hopLanguages('/c/x', on));
+      const off = languagesOf(['en', 'de'], 'en', false);
+      expect(hopLanguages('/c/x', off, '?lang=fr')).toEqual([{ code: 'en', prefix: '', logicalPath: '/c/x' }]);
+      expect(hopLanguages('/de/c/x', on, '?lang=en')).toEqual([{ code: 'de', prefix: '/de', logicalPath: '/c/x' }]);
+      const alias = languagesOf(['de', 'en-US', 'en-GB'], 'de', false);
+      expect(hopLanguages('/en/c/x', alias, '?lang=de')).toHaveLength(2);
+      expect(hopLanguages('/img/logo.png', on, '?lang=de')).toEqual([null]);
+    });
+  });
 });
