@@ -40,16 +40,36 @@ export interface CompileServiceDeps {
 }
 
 export class RedirectCompileService {
-  readonly #inFlight = new Map<string, Promise<CompileResult | null>>();
+  /** Per channel, the compile that has started and not finished. */
+  readonly #running = new Map<string, Promise<CompileResult | null>>();
+  /** Per channel, the compile asked for that has not started yet — shared by every later ask. */
+  readonly #queued = new Map<string, Promise<CompileResult | null>>();
 
   constructor(private readonly deps: CompileServiceDeps) {}
 
-  /** Compiles the channel now; `null` for a channel that does not exist. */
+  /**
+   * Compiles the channel; `null` for a channel that does not exist. Coalesces forward: an ask
+   * while a compile runs is never answered by it — that compile read the rules before the ask —
+   * but by one more compile chained after it, which every ask until it starts shares.
+   */
   compile(channelId: string): Promise<CompileResult | null> {
-    const running = this.#inFlight.get(channelId);
-    if (running !== undefined) return running;
-    const run = this.#compile(channelId).finally(() => this.#inFlight.delete(channelId));
-    this.#inFlight.set(channelId, run);
+    const queued = this.#queued.get(channelId);
+    if (queued !== undefined) return queued;
+    const previous = this.#running.get(channelId);
+    const after = previous === undefined ? Promise.resolve() : previous.then(
+      () => undefined,
+      () => undefined,
+    );
+    const run: Promise<CompileResult | null> = after
+      .then(() => {
+        this.#queued.delete(channelId);
+        this.#running.set(channelId, run);
+        return this.#compile(channelId);
+      })
+      .finally(() => {
+        if (this.#running.get(channelId) === run) this.#running.delete(channelId);
+      });
+    this.#queued.set(channelId, run);
     return run;
   }
 
