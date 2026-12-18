@@ -164,4 +164,25 @@ describe('RedirectCompileService ordering (213 T038; PR #2735 review S1, S2)', (
     expect(b).toBe(a);
     await a;
   });
+
+  it('never leaves an older compile in the serving copy when its process writes late', async () => {
+    const db = new FakeDatabase();
+    const store = new FakeStore();
+    const slow = service(db, store);
+    const fast = service(db, store);
+    const slowWrite = deferred();
+    store.writeGates.push(slowWrite.promise);
+
+    // Process A compiles the rules as they were; its write to Redis is slow.
+    const older = slow.compile(CHANNEL);
+    await tick();
+    // A rule commits; process B compiles it.
+    db.rules.push(rule('newer-rule', '/newer'));
+    const newer = fast.compile(CHANNEL);
+    await tick();
+    slowWrite.resolve();
+    await Promise.all([older, newer]);
+
+    expect(store.publicMap?.rules.id).toEqual(['newer-rule']);
+  });
 });
