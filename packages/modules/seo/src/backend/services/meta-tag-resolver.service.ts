@@ -1,5 +1,11 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, resolveScoped, toScopeChannel } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  channelLanguageNamed,
+  requestScopeLanguage,
+  resolveScoped,
+  toScopeChannel,
+} from '@endora-commerce/contracts';
 import type { ScopeRef, ScopedFieldView, ScopedRow } from '@endora-commerce/contracts';
 import type {
   CatalogProductAvailabilityPort,
@@ -15,6 +21,8 @@ import type {
   SeoProductMetaPort,
   SeoProductMetaSource,
   SeoProductMetaValues,
+  StorefrontSeoMeta,
+  StorefrontSeoMetaEntityType,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -191,6 +199,12 @@ export class MetaTagResolverService implements SeoProductMetaPort {
      * (C, L), which the derived metadata there is built from.
      */
     private readonly productTexts: Pick<CatalogProductAvailabilityPort, 'effectiveTexts'>,
+    /**
+     * Whether a module is present (both axes, Constitution XVII). The storefront read asks it of
+     * a page's owner (`catalog`, `cms`) before that owner's port, so an absent owner is a `404`,
+     * never a `503` from its proxy. Absent in a hand-built service: everything is present.
+     */
+    private readonly isModulePresent: (moduleId: string) => boolean = () => true,
   ) {}
 
   async resolve(input: SeoMetaScopeRequest): Promise<ResolvedMeta> {
@@ -241,6 +255,88 @@ export class MetaTagResolverService implements SeoProductMetaPort {
       },
       sources: walked.sources,
     };
+  }
+
+  /**
+   * Issue #2688 — the overrides in force for a category or CMS page, for the storefront's page
+   * head on the request's sales channel: each field from the same walk {@link resolveWithSources}
+   * makes, or `null` where its source is `derived` or `set_empty` — the page then keeps the value
+   * it derives itself. So every non-`null` field is the admin editor's resolved value there.
+   *
+   * The language is `language` when the request names one — matched against the channel's
+   * languages, exactly then by base language, and a `404` when the channel does not serve it —
+   * else `acceptLanguage` matched the same way, else the channel's default.
+   *
+   * Only a page a shopper can open on that channel is described (PR #2710 review, Constitution
+   * XII); anything else is `404`, as is a product (its metadata reaches its page inside
+   * `catalog`'s product read), and so is a page whose owner module is not present.
+   */
+  async storefrontOverrides(input: {
+    entityType: StorefrontSeoMetaEntityType;
+    entityId: string;
+    channel: { id: string; languages?: readonly string[] | undefined; defaultLanguage: string };
+    language?: string | undefined;
+    acceptLanguage?: string | readonly string[] | undefined;
+  }): Promise<StorefrontSeoMeta> {
+    const { entityType, entityId, channel } = input;
+    const languageCode =
+      input.language !== undefined
+        ? channelLanguageNamed(channel, input.language)
+        : requestScopeLanguage(channel, input.acceptLanguage);
+    if (languageCode === undefined) {
+      throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Language ${input.language} is not served on this channel.`);
+    }
+    if (entityType === 'category') await this.#assertStorefrontCategory(entityId);
+    else await this.#assertStorefrontCmsPage(entityId, channel.id, languageCode);
+
+    const rows = await this.emFactory().find(SeoMetaOverride, { entityType, entityId, salesChannelId: null });
+    const none = { title: '', description: '', ogTitle: '', ogDescription: '', ogImageUrl: null };
+    const walked = walkSeoScopes(rows, null, languageCode, none);
+    const own = (field: SeoProductMetaField): string | null => {
+      const from = walked.sources[field];
+      return from === 'derived' || from === 'set_empty' ? null : walked[field];
+    };
+    return {
+      entityType,
+      entityId,
+      language: languageCode,
+      title: own('title'),
+      description: own('description'),
+      ogTitle: own('ogTitle'),
+      ogDescription: own('ogDescription'),
+      ogImageUrl: own('ogImageUrl'),
+    };
+  }
+
+  /**
+   * A category the storefront opens: it and every ancestor up to a root live and active — the walk
+   * `CatalogQueryService.getCategoryPageContent` makes for the category page itself, here over
+   * `CatalogCategoryReadPort.ancestorsOf` (the category first, nearest ancestor next; bounded, and
+   * cut short at a missing row, which then never reaches a root).
+   */
+  async #assertStorefrontCategory(entityId: string): Promise<void> {
+    const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, `Category ${entityId} not found.`);
+    if (!this.isModulePresent('catalog')) throw notFound();
+    const chain = await this.catalogCategories.ancestorsOf(entityId);
+    if (chain.length === 0 || chain[0]?.id !== entityId) throw notFound();
+    if (chain.some((category) => !category.isActive || category.deletedAt !== null)) throw notFound();
+    if (chain[chain.length - 1]?.parentCategoryId !== null) throw notFound();
+  }
+
+  /**
+   * A CMS page the storefront opens on `salesChannelId`: published, active and served on that
+   * channel — `CmsPageReadPort.findStorefrontLinks`, the read the megamenu's page links take,
+   * answers only pages the channel serves. Not its declared languages: the storefront serves a
+   * page in the request's language whether or not it declares it (`servableLanguages` in `cms`).
+   */
+  async #assertStorefrontCmsPage(entityId: string, salesChannelId: string, languageCode: string): Promise<void> {
+    const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, `CMS page ${entityId} not found.`);
+    // Spec 217 makes `cms` a dependency `seo` degrades without: absent, there is no page to describe.
+    if (!this.isModulePresent('cms')) throw notFound();
+    const page = await this.cmsPages.findById(entityId);
+    if (!page || page.status !== 'published' || !page.active) throw notFound();
+    const links = await this.cmsPages.findStorefrontLinks([entityId], { salesChannelId, language: languageCode });
+    if (!links.some((link) => link.id === entityId)) throw notFound();
   }
 
   /** The row at exactly the requested address, or `null`. */
