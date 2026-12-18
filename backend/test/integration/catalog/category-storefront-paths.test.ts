@@ -93,6 +93,46 @@ describe('214 T015 — category storefront paths', () => {
     expect(seen).not.toContain(ids[3]);
   });
 
+  it('pages exactly the reachable categories across page boundaries, whatever lies between them (review of PR #2719, nit)', async () => {
+    // Reachable and unreachable rows interleaved in id order: an inactive root, a child under it,
+    // a deleted parent's child, a deep chain.
+    const root = await category(k('r'));
+    const off = await category(k('off'), { active: false });
+    const gone = await category(k('gone'), { deleted: true });
+    let parent = root;
+    const chain: string[] = [];
+    for (let depth = 0; depth < 6; depth++) chain.push((parent = await category(k(`d${depth}`), { parent })));
+    const hidden = [
+      off,
+      await category(k('under-off'), { parent: off }),
+      await category(k('under-gone'), { parent: gone }),
+    ];
+    const reachable = new Set(
+      (
+        await em.execute<Array<{ id: string }>>(`with recursive "reach" as (
+            select c."id" from "categories" c where c."parent_category_id" is null and c."deleted_at" is null and c."is_active"
+            union all
+            select c."id" from "categories" c join "reach" r on c."parent_category_id" = r."id" where c."deleted_at" is null and c."is_active")
+          select "id"::text as "id" from "reach"`)
+      ).map((row) => row.id),
+    );
+    for (const limit of [1, 2, 3, 50]) {
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const page = await listCategoryStorefrontPaths(em, web, cursor, limit);
+        expect(page.items.length).toBeLessThanOrEqual(limit);
+        if (page.next !== null) expect(page.items.length, `limit ${limit}: a page before the last is full`).toBe(limit);
+        seen.push(...page.items.map((item) => item.categoryId));
+        cursor = page.next;
+      } while (cursor !== null);
+      expect(new Set(seen), `limit ${limit}`).toEqual(reachable);
+      expect(seen).toEqual([...seen].sort());
+      for (const id of [root, ...chain]) expect(seen).toContain(id);
+      for (const id of hidden) expect(seen).not.toContain(id);
+    }
+  }, 60_000);
+
   it('classifies live addresses: effective key, overridden Channel and Global keys; not another language\'s key nor an inactive category\'s', async () => {
     const id = await category(k('wiertarki'));
     await writer.lockAndCheck(

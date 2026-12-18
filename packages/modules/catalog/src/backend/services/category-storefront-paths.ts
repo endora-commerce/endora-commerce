@@ -91,18 +91,51 @@ export async function categoryStorefrontPaths(
   return out;
 }
 
-/** Every reachable category's effective paths on the channel, paged by category id (for `listAddresses`). */
+/** How deep the upward walk of {@link listCategoryStorefrontPaths} goes before it calls a chain a cycle. */
+const MAX_ANCESTRY = 1_000;
+
+/**
+ * The next live, active categories after `after` in id order (at most `scan`), each kept only when
+ * its ancestors up to a root are all live and active — the {@link REACHABLE} rule, decided by
+ * walking **up** from the candidates rather than down from every root. A missing, deleted or
+ * inactive ancestor ends the walk short of a root; a parent cycle never reaches one.
+ */
+const REACHABLE_AFTER = `with recursive "candidate" as (
+    select c."id", c."slug", c."parent_category_id" from "categories" c
+     where c."deleted_at" is null and c."is_active" and (?::uuid is null or c."id" > ?::uuid)
+     order by c."id" asc limit ?
+  ), "up" ("start", "parent", "depth") as (
+    select k."id", k."parent_category_id", 0 from "candidate" k
+    union all
+    select u."start", p."parent_category_id", u."depth" + 1 from "up" u
+      join "categories" p on p."id" = u."parent" and p."deleted_at" is null and p."is_active"
+     where u."depth" < ${MAX_ANCESTRY}
+  )
+  select k."id"::text as "id", k."slug",
+         exists (select 1 from "up" u where u."start" = k."id" and u."parent" is null) as "reachable"
+    from "candidate" k order by k."id" asc`;
+
+/**
+ * Every reachable category's effective paths on the channel, paged by category id (for
+ * `listAddresses`). Each page scans the next candidates by id and checks their ancestry, so its cost
+ * follows the page, not the tree (review of PR #2719: the page no longer recomputes the reachable
+ * set of the whole tree). A page before the last is full.
+ */
 export async function listCategoryStorefrontPaths(
   em: EntityManager,
   channel: CategoryPathsChannel,
   cursor: string | null,
   limit: number,
 ): Promise<{ items: Array<{ categoryId: string; paths: Map<string, string> }>; next: string | null }> {
-  const page = await em.execute<ReachableRow[]>(
-    `${REACHABLE} select "id"::text as "id", "slug" from "reach"
-      where (?::uuid is null or "id" > ?::uuid) order by "id" asc limit ?`,
-    [cursor, cursor, limit + 1],
-  );
+  const scan = Math.max(limit + 1, 200);
+  const page: ReachableRow[] = [];
+  let after = cursor;
+  for (;;) {
+    const batch = await em.execute<Array<ReachableRow & { reachable: boolean }>>(REACHABLE_AFTER, [after, after, scan]);
+    for (const row of batch) if (row.reachable && page.length <= limit) page.push({ id: row.id, slug: row.slug });
+    if (page.length > limit || batch.length < scan) break;
+    after = batch[batch.length - 1]!.id;
+  }
   const items = page.slice(0, limit);
   const rows = await keyRows(em, channel.id, items.map((row) => row.id));
   return {
