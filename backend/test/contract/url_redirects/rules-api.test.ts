@@ -308,6 +308,32 @@ describe('url_redirects rules API (213 T019)', () => {
     expect(listed.data[0]).not.toHaveProperty('targetLabel');
   });
 
+  it('warns at validate time when switching a rule off leaves a keep-the-rest prefix into an exact rule (review of #2726, nit on N2)', async () => {
+    const p = `${tag}-n2left`;
+    const created: Record<'y' | 'c' | 'k', string> = { y: '', c: '', k: '' };
+    // Y exact /mid → /new and C exact /old → /new first; K keep-the-rest /old → /mid is then no chain, C answering /old.
+    for (const [key, source, target, extra] of [
+      ['y', `/kmid-${p}`, `/knew-${p}`, {}],
+      ['c', `/kold-${p}`, `/knew-${p}`, {}],
+      ['k', `/kold-${p}`, `/kmid-${p}`, { matchType: 'prefix' }],
+    ] as const) {
+      const keepRest = key === 'k';
+      const res = await create(body(source, { kind: 'path', path: target, ...(keepRest ? { keepRemainder: true } : {}) }, extra));
+      expect(res.statusCode, res.body).toBe(201);
+      created[key] = (res.json() as { data: { id: string } }).data.id;
+    }
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `${BASE}/rules/validate`,
+      cookies: ADMIN,
+      payload: { ...body(`/kold-${p}`, { kind: 'path', path: `/knew-${p}` }, { enabled: false }), id: created.c },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const data = (res.json() as { data: { refusals: unknown[]; warnings: Array<{ code: string; details?: Record<string, unknown> }> } }).data;
+    expect(data.refusals).toEqual([]);
+    expect(data.warnings).toContainEqual({ code: 'KEEP_REMAINDER_CHAIN_LEFT', details: { ruleId: created.k, chain: [created.k, created.y] } });
+  });
+
   describe('a write that exposes a loop (review N1, research R-12 amendment N1)', () => {
     /**
      * X exact /a → /b, Y prefix /b → /a, C exact /b → /c, all in force — seeded straight into the

@@ -487,6 +487,57 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
     });
   });
 
+  describe('a removal that leaves a keep-the-rest prefix into a non-prefix rule: a warning (review of #2726, nit on N2)', () => {
+    const keep = { matchType: 'prefix' as const, keepRemainder: true };
+    const removing = (stored: GraphRule[], change: 'move' | 'disable' | 'delete') => {
+      const c = stored.find((r) => r.id === 'C') as GraphRule;
+      const changed =
+        change === 'move'
+          ? [{ ...c, sourcePath: '/z', sourcePathFolded: '/z' }]
+          : change === 'disable'
+            ? [{ ...c, enabled: false }]
+            : [];
+      return checkRuleGraph({
+        changed,
+        previous: [c],
+        removed: change === 'delete' ? ['C'] : [],
+        store: memoryGraphStore(stored),
+        channels: CHANNELS,
+        allowedHosts: ALLOWED,
+      });
+    };
+    const left = { ruleId: 'K', code: 'KEEP_REMAINDER_CHAIN_LEFT', via: ['Y'] };
+
+    it.each(['move', 'disable', 'delete'] as const)('warns when C answered K’s bare source (%s), and refuses nothing', async (change) => {
+      // K keep-the-rest /old → /mid, Y exact /mid → /new, C exact /old → /new: without C, the bare /old takes two hops.
+      const report = await removing([rule('K', '/old', '/mid', keep), rule('Y', '/mid', '/new'), rule('C', '/old', '/new')], change);
+      expect(report.warnings).toEqual([left]);
+      expect(report.loops).toEqual([]);
+      expect(report.chains).toEqual([]);
+    });
+
+    it('warns when C answered K’s target and an all-channels exact rule takes it over', async () => {
+      const rules = [
+        rule('K', '/old', '/mid', keep),
+        rule('C', '/mid', '/z', keep),
+        rule('Y', '/mid', '/new', { salesChannelId: null }),
+      ];
+      const report = await removing(rules, 'delete');
+      expect(report.warnings).toEqual([left]);
+      expect(report.chains).toEqual([]);
+    });
+
+    it('warns of nothing when the next rule keeps the rest too, or another rule still answers the bare source', async () => {
+      const prefixY = await removing([rule('K', '/old', '/mid', keep), rule('Y', '/mid', '/new', keep), rule('C', '/old', '/new')], 'delete');
+      expect(prefixY.warnings).toEqual([]);
+      const stillAnswered = await removing(
+        [rule('K', '/old', '/mid', keep), rule('Y', '/mid', '/new'), rule('C', '/old', '/new'), rule('E', '/ol*', '/new', { matchType: 'pattern' })],
+        'delete',
+      );
+      expect(stillAnswered.warnings).toEqual([]);
+    });
+  });
+
   describe('pattern targets: the sentinel probe is walked like any other target (ruling Q2)', () => {
     it('refuses a pattern rule whose target returns to itself as a loop', async () => {
       const same = await run([rule('pat', '/shop/*', '/shop/$1', { matchType: 'pattern' })], ['pat']);
