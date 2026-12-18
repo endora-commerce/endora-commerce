@@ -30,6 +30,7 @@ import {
   buildPaletteCategories,
   contextAdmits,
   countComponentNames,
+  contentDefaultsFromBundle,
   filterConfigByContext,
   PageBuilderContentLocaleProvider,
   useContentLocale,
@@ -68,7 +69,7 @@ import {
 import { getEmailBranding } from './email-templates-api.js';
 import { fetchAssetDetail, ModalDialog } from '@endora-commerce/admin-kit/components';
 import { toAbsoluteAssetUrl } from '@endora-commerce/admin-kit/lib';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext, useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 import { emailRichTextContentField, emailHtmlFromRichContent } from './EmailRichTextField.js';
 import { emailTextareaWithVariablesField } from './EmailVariableFields.js';
 import { createEmailBuilderEditorPlugin } from './email-builder-plugin.js';
@@ -762,6 +763,16 @@ export function EmailEditorPane({
     [previewCoreMessages],
   );
   /**
+   * Issue #2557 — what the builder seeds into the e-mail (the read-more
+   * summary) is read from the `core` bundle in the e-mail's language, any
+   * enabled language; the built-in en/pl table answers until it has been read.
+   */
+  const contentIn = useTranslationIn('core', previewLanguage);
+  const contentDefault = useMemo(
+    () => (contentIn.ready ? contentDefaultsFromBundle(contentIn, previewLanguage) : undefined),
+    [contentIn, previewLanguage],
+  );
+  /**
    * The e-mail renderers the present modules contribute (feature 141, contract
    * R4.3). `null` until the factories have settled, so a stored contributed
    * block is not shown as a missing-renderer placeholder while its chunk is
@@ -1068,7 +1079,7 @@ export function EmailEditorPane({
              <EmailBlockRenderersProvider value={composed.blockRenderers}>
               <div className="email-builder-pane" data-preview-width={CANVAS_WIDTH}>
                 {/* Issue #1684 — what the builder seeds into the e-mail is in its language. */}
-                <PageBuilderContentLocaleProvider locale={previewLanguage}>
+                <PageBuilderContentLocaleProvider locale={previewLanguage} contentDefault={contentDefault}>
                 <Puck
                   key={`${editorKey}:${canvasEpoch}`}
                   config={config}

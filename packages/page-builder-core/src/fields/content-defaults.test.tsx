@@ -3,9 +3,13 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SUPPORTED_LANGUAGES } from '@endora-commerce/contracts/platform-language';
+import coreEn from '../../../modules/_i18n/i18n/en.json' with { type: 'json' };
+import corePl from '../../../modules/_i18n/i18n/pl.json' with { type: 'json' };
 import {
   PAGE_BUILDER_CONTENT_DEFAULTS,
+  contentDefaultBundleKey,
   contentDefaultFor,
+  contentDefaultsFromBundle,
   contentDefaultsIn,
   withContentDefaultProps,
   type PageBuilderContentDefaultKey,
@@ -134,5 +138,69 @@ describe('contentDefaultsIn and useContentLocale (#1684)', () => {
     expect(read(<PageBuilderContentLocaleProvider locale="pl-PL"><LocaleProbe /></PageBuilderContentLocaleProvider>)).toBe('pl-PL');
     act(() => root?.unmount());
     expect(read(<LocaleProbe />)).toBe('(none)');
+  });
+});
+
+/**
+ * Issue #2557 — a content language other than English and Polish is enabled
+ * on the Languages screen, and its texts live in the `core` bundle
+ * (`packages/modules/_i18n/i18n/`), overrides included. The editor host reads
+ * that bundle in the content language and hands the page builder a lookup;
+ * the per-language table stays the answer until the bundle is read, and for a
+ * key the bundle does not answer.
+ */
+describe('content defaults from the core bundle (#2557)', () => {
+  const core = { en: coreEn as Record<string, string>, pl: corePl as Record<string, string> };
+
+  it('names each default under pageBuilder.contentDefaults in the core bundle', () => {
+    expect(contentDefaultBundleKey('readMore.summary')).toBe('pageBuilder.contentDefaults.readMore.summary');
+  });
+
+  it.each(SUPPORTED_LANGUAGES)('the shipped %s core bundle holds every default, equal to the table', (language) => {
+    for (const [key, value] of Object.entries(PAGE_BUILDER_CONTENT_DEFAULTS[language])) {
+      expect(core[language][contentDefaultBundleKey(key)], key).toBe(value);
+    }
+  });
+
+  it('answers what the bundle answers in the content language', () => {
+    const german: Record<string, string> = { 'pageBuilder.contentDefaults.readMore.summary': 'Weiterlesen' };
+    const contentDefault = contentDefaultsFromBundle((key) => german[key] ?? `core.${key}`, 'de-DE');
+    expect(contentDefault('readMore.summary')).toBe('Weiterlesen');
+  });
+
+  it('answers the table for a key the bundle leaves as its placeholder, or empty', () => {
+    expect(contentDefaultsFromBundle((key) => `core.${key}`, 'pl-PL')('readMore.summary')).toBe('Czytaj więcej');
+    expect(contentDefaultsFromBundle(() => '', 'de-DE')('latestPosts.readMoreLabel')).toBe('Read more');
+  });
+
+  it('the provider\'s lookup is what the builder seeds; without one, the table', () => {
+    const german = (): string => 'Weiterlesen';
+    expect(
+      read(
+        <PageBuilderContentLocaleProvider locale="de-DE" contentDefault={german}>
+          <Probe name="readMore.summary" />
+        </PageBuilderContentLocaleProvider>,
+      ),
+    ).toBe('Weiterlesen');
+    act(() => root?.unmount());
+    expect(
+      read(
+        <PageBuilderContentLocaleProvider locale="pl-PL" contentDefault={undefined}>
+          <Probe name="readMore.summary" />
+        </PageBuilderContentLocaleProvider>,
+      ),
+    ).toBe('Czytaj więcej');
+  });
+
+  it('withContentDefaultProps seeds a block\'s defaults through the lookup it is given', () => {
+    const config = {
+      components: { 'blog.LatestPosts': { render: () => null, defaultProps: { readMoreLabel: 'Read more' } } },
+    };
+    const map = { 'blog.LatestPosts': { readMoreLabel: 'latestPosts.readMoreLabel' } } as const;
+    const localized = withContentDefaultProps(config, 'de-DE', map, () => 'Weiterlesen');
+    expect(localized.components['blog.LatestPosts'].defaultProps).toEqual({ readMoreLabel: 'Weiterlesen' });
+    expect(withContentDefaultProps(config, 'pl', map, undefined).components['blog.LatestPosts'].defaultProps).toEqual({
+      readMoreLabel: 'Czytaj więcej',
+    });
   });
 });

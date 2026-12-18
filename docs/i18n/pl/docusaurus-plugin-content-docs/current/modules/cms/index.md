@@ -330,8 +330,9 @@ działania, pliki do pobrania, siatkę funkcji i hasło — złożone z powyższ
 bloków, z neutralnym tekstem przykładowym. Szuflada nazywa gotowe sekcje
 w języku panelu administracyjnego, ale tekst wstawiany przez gotową sekcję
 jest treścią strony, więc powstaje w edytowanym języku treści: strona
-po polsku dostaje polski tekst także w angielskim panelu. Język treści bez
-własnego tekstu dostaje angielski. Każda gotowa
+po polsku dostaje polski tekst także w angielskim panelu. Każdy język
+włączony na ekranie Języki dostaje tekst zapisany dla niego na ekranie
+Tłumaczenia, a tekst tam nieprzetłumaczony uzupełnia angielski. Każda gotowa
 sekcja to sekcja z jednym blokiem. Wstawienie dodaje ją na najwyższym
 poziomie, za sekcją zaznaczonego bloku albo na końcu strony, nie zastępując
 zawartości; gdy zaznaczony blok stoi w sekcji grupy sekcji, gotowa sekcja
@@ -339,8 +340,10 @@ trafia do tej grupy, za jego sekcję; potem
 wszystko w niej edytuje się jak każdy inny blok. Gotowe sekcje są kodem
 (`packages/cms-components/src/editor/section-presets.ts`), wersjonowanym
 razem z blokami, z których się składają. Ich tekst przykładowy jest
-w tabeli dla każdego języka obok nich (`section-preset-copy.ts`); w pakiecie
-tłumaczeń `cms` pod `presets.*` są tylko ich nazwy i opisy.
+w pakiecie tłumaczeń `core` pod `pageBuilder.contentDefaults.sectionPresets.*`,
+a wbudowana tabela po angielsku i po polsku obok nich
+(`section-preset-copy.ts`) służy do czasu, gdy edytor wczyta ten pakiet; ich
+nazwy i opisy są w pakiecie tłumaczeń `cms` pod `presets.*`.
 
 ### Strona nadrzędna i ścieżka nawigacji
 

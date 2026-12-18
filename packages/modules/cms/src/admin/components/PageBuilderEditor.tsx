@@ -25,11 +25,13 @@ import {
   contextAdmits,
   countComponentNames,
   filterConfigByContext,
+  contentDefaultsFromBundle,
   isSectionBackgroundField,
   PageBuilderContentLocaleProvider,
   useContentLocale,
   withContentDefaultProps,
   type BrandColorRole,
+  type ContentDefault,
   type PageBuilderContext,
 } from '@endora-commerce/page-builder-core';
 import {
@@ -48,7 +50,7 @@ import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
 import { cn, pickLocalizedEntry, useAuth } from '@endora-commerce/admin-kit/lib';
 import { PuckPageBuilderTranslateAction } from './PageBuilderTranslateAction.js';
 import { TranslationNotice, useTranslationNotice } from './TranslationNotice.js';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext, useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 import { useBlockContributions } from '@endora-commerce/admin-kit/zones';
 import { cmsClient } from '../api/cms-client.js';
 import {
@@ -553,6 +555,8 @@ export interface PageBuilderEditorConfigInput {
   pageContainer?: boolean;
   /** The content language being edited: a dropped block's copy defaults are seeded in it (#1684). */
   contentLocale?: string | null;
+  /** The content defaults in `contentLocale`, from the `core` bundle (#2557); without it, the built-in table. */
+  contentDefault?: ContentDefault;
 }
 
 /** `null` when `scope` has no such key: a missing key resolves to its `<scope>.<key>` placeholder. */
@@ -621,7 +625,7 @@ export function buildPageBuilderEditorConfig(input: PageBuilderEditorConfigInput
   const sharedFieldLabel = (key: string): string | undefined =>
     scopedOrUndefined(translateInScope, 'core', `pageBuilder.sharedFields.${key}`);
   const translated = applyPageBuilderTranslations(rooted, t, blockLabel, fieldLabel, sharedFieldLabel);
-  return withContentDefaultProps(translated, input.contentLocale, CMS_CONTENT_DEFAULT_PROPS);
+  return withContentDefaultProps(translated, input.contentLocale, CMS_CONTENT_DEFAULT_PROPS, input.contentDefault);
 }
 
 export function PageBuilderEditor({
@@ -864,6 +868,15 @@ export function PageBuilderEditor({
 
   const brandColors = useMemo(() => brandPaletteColors(descriptor?.brandTokens), [descriptor?.brandTokens]);
 
+  // Issue #2557 — what the builder seeds into the page is read from the `core`
+  // bundle in the content language being edited, any enabled language; the
+  // built-in en/pl table answers until that bundle has been read.
+  const contentIn = useTranslationIn('core', activeLanguage);
+  const contentDefault = useMemo(
+    () => (contentIn.ready ? contentDefaultsFromBundle(contentIn, activeLanguage) : undefined),
+    [contentIn, activeLanguage],
+  );
+
   const config = useMemo(
     () =>
       buildPageBuilderEditorConfig({
@@ -876,6 +889,7 @@ export function PageBuilderEditor({
         storedBlockNames: storedBlockNamesKey === '' ? [] : storedBlockNamesKey.split('\n'),
         pageContainer,
         contentLocale: activeLanguage,
+        ...(contentDefault ? { contentDefault } : {}),
       }),
     [
       descriptor,
@@ -887,6 +901,7 @@ export function PageBuilderEditor({
       storedBlockNamesKey,
       contributedEditors,
       activeLanguage,
+      contentDefault,
     ],
   );
   const lastValidDataRef = useRef(editorData);
@@ -1227,7 +1242,7 @@ export function PageBuilderEditor({
               <PreviewBrandTokensProvider tokens={descriptor?.brandTokens ?? null}>
               {/* Issue #1684 — what the builder seeds into the document (the
                   read-more summary) is in the content language being edited. */}
-              <PageBuilderContentLocaleProvider locale={activeLanguage}>
+              <PageBuilderContentLocaleProvider locale={activeLanguage} contentDefault={contentDefault}>
               <Puck
                 key={`${contentKey ?? 'pb'}:${canvasEpoch}`}
                 config={config}
