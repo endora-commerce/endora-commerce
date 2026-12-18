@@ -25,8 +25,7 @@ State as of 2026-12-18 ~07:00 CET. Re-check every head with
 
 ## Open PRs and branches
 
-**No PR of this series is open right now.** Everything up to #2721 is merged. The only work in flight
-is PR-2a (below), which has not been pushed yet.
+Everything up to #2721 is merged. Open: #2726 (213 PR-2a) and #2723 (this note).
 
 | PR | Branch → base | Head | State |
 | --- | --- | --- | --- |
@@ -35,7 +34,7 @@ is PR-2a (below), which has not been pushed yet.
 | #2709, #2710 | fixes for #2687 and #2688 → master | 82f69b9d59, 0600883745 | merged (216's release gate for PR-3 and PR-4b is now met on the bug side; re-run T051) |
 | #2712, #2706, #2721 | 213 OD-1 spec, PR-1 module core, review follow-up tasks → integration/213-url-redirects | — | merged |
 | #2719 | 214 PR-1 → integration/214-category-url-keys | 9179fa7abd | merged |
-| **PR-2a (not pushed yet)** | `feat/213-pr2-compiler-map` → integration/213-url-redirects | local worktree `/home/user/wt-213-pr2` | in progress; see 213 below |
+| **#2726** PR-2a | `feat/213-pr2-compiler-map` → integration/213-url-redirects | 5beb9166a4 | open, awaiting review; see 213 below |
 
 ## Integration branches and release gates
 
@@ -63,9 +62,8 @@ is PR-2a (below), which has not been pushed yet.
   - N6: add an optional transaction/EntityManager parameter to the settings-validator contract. It is
     additive and needs a changeset. Fall back to the compiler warning only if the parameter is impossible.
 
-  If this session pushed PR-2a before 09:00, it is open against the integration branch; otherwise the
-  branch does not exist on `origin`. Check `git ls-remote origin feat/213-pr2-compiler-map`. If the branch
-  is missing, redo T130–T133 and T136 from tasks.md.
+  Opened as #2726 (head 5beb9166a4), all checks green; its known gaps (a lock-timing test, import-path
+  rows waiting for T079, the cached `case_sensitive` read window) are listed in its description.
 - **PR-2b, not started**: the rest of Phase 4 (T033–T045): address-source registry, `catalog`/`cms`/`blog`
   sources, two-tier compile worker, map endpoint, lazy resolve endpoint, changesets for `mod-catalog`,
   `mod-cms`, `mod-blog`.
@@ -134,7 +132,7 @@ is PR-2a (below), which has not been pushed yet.
 
 ## Local-only state
 
-- Every worktree branch except PR-2a is pushed and has no unpushed commits: `wt-213-od1-spec`,
+- Every worktree branch is pushed and has no unpushed commits: `wt-213-od1-spec`,
   `wt-213-pr1`, `wt-213-pr2-tasks`, `wt-214-category-keys`, `wt-214-pr1`, `wt-215-amend`,
   `wt-215-reviews`, `wt-216-seo-meta-io`, `wt-217-sitemap-index`, `wt-218-landing-pages`,
   `wt-fix-seo-overrides`. They can all be deleted.
