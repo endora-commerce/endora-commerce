@@ -1,0 +1,226 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CompiledRedirectMap } from '@endora-commerce/contracts/url-redirect-matcher';
+import type { RobotsPolicyRead } from '../../lib/seo/crawler-policy';
+import type { ReachabilityVerdict } from '../../lib/api/backend-reachability';
+import type { ChannelIdentityRead } from '../../lib/channel/channel-identity';
+import { channel, mapOf, request, rule, wire } from './middleware-wire';
+
+/**
+ * `specs/213-url-redirects/` T048 — the middleware's redirect step
+ * (`contracts/storefront-map.md` §4.1–§4.2; research R-13; FR-021; review items 9 and 13).
+ *
+ * The channel's public map is read with the middleware's other facts; a decision is taken right
+ * after the locale parse and before the outage gate, the closed-store check and the language
+ * redirect. A redirect carries the caching headers of research R-13; a `410` is a rewrite to
+ * `/gone` behind the internal header; a hit is counted only for an answer actually given. The two
+ * internal request headers are removed from every request, whatever the map says, and
+ * `x-endora-not-found-log` is stamped only when the map asks for it.
+ */
+
+const state: {
+  reachability: ReachabilityVerdict;
+  identity: ChannelIdentityRead;
+  policy: RobotsPolicyRead;
+  map: CompiledRedirectMap | null;
+} = { reachability: 'reachable', identity: channel(), policy: { kind: 'none' }, map: null };
+
+vi.mock('../../lib/seo/crawler-policy', async (importActual) => ({
+  ...(await importActual<typeof import('../../lib/seo/crawler-policy')>()),
+  readRobotsPolicy: vi.fn(async () => state.policy),
+}));
+vi.mock('../../lib/channel/channel-identity', () => ({
+  readChannelIdentity: vi.fn(async () => state.identity),
+}));
+vi.mock('../../lib/blog/blog-routing', async (importActual) => ({
+  ...(await importActual<typeof import('../../lib/blog/blog-routing')>()),
+  readBlogRouting: vi.fn(async () => null),
+}));
+vi.mock('../../lib/api/backend-reachability', () => ({
+  backendReachability: vi.fn(async () => state.reachability),
+}));
+vi.mock('../../lib/redirects/redirect-map', () => ({
+  readRedirectMap: vi.fn(async () => state.map),
+}));
+vi.mock('../../lib/redirects/telemetry', () => ({
+  recordRedirectHit: vi.fn(),
+}));
+
+const { middleware } = await import('../../middleware');
+const { readRedirectMap } = await import('../../lib/redirects/redirect-map');
+const { recordRedirectHit } = await import('../../lib/redirects/telemetry');
+
+beforeEach(() => {
+  state.reachability = 'reachable';
+  state.identity = channel();
+  state.policy = { kind: 'none' };
+  state.map = null;
+  vi.mocked(readRedirectMap).mockClear();
+  vi.mocked(recordRedirectHit).mockClear();
+});
+
+const answer = async (path: string, headers: Record<string, string> = {}) => wire(await middleware(request(path, headers)));
+
+describe('the files branch', () => {
+  it('redirects a legacy file address by a raw rule, with the robots header', async () => {
+    state.policy = { kind: 'value', value: { index: false, follow: true } };
+    state.map = mapOf([rule('/img/old.jpg', { target: { kind: 'path', path: '/img/new.jpg' } })]);
+    const got = await answer('/img/old.jpg');
+    expect(got.status).toBe(301);
+    expect(got.location).toBe('/img/new.jpg');
+    expect(got.headers['x-robots-tag']).toBe('noindex');
+    expect(vi.mocked(readRedirectMap)).toHaveBeenCalledWith(undefined);
+  });
+
+  it('matches the raw path only — a language rule never answers a file', async () => {
+    state.map = mapOf([rule('/img/old.jpg', { languageCode: 'en-US' })]);
+    const got = await answer('/en/img/old.jpg');
+    expect(got.status).toBe(200);
+    expect(got.location).toBeNull();
+  });
+
+  it('leaves a file no rule matches unchanged', async () => {
+    state.map = mapOf([rule('/img/old.jpg')]);
+    const got = await answer('/img/other.jpg');
+    expect(got.status).toBe(200);
+    expect(got.location).toBeNull();
+    expect(vi.mocked(recordRedirectHit)).not.toHaveBeenCalled();
+  });
+});
+
+describe('documents', () => {
+  it('a raw rule: 301 with a bounded public cache', async () => {
+    state.map = mapOf([rule('/old-page', { target: { kind: 'path', path: '/new-page' } })]);
+    const got = await answer('/old-page?utm_source=x');
+    expect(got.status).toBe(301);
+    expect(got.location).toBe('/new-page?utm_source=x');
+    expect(got.headers['cache-control']).toBe('public, max-age=3600');
+  });
+
+  it('a language rule under /en, the prefix added to its path target', async () => {
+    state.map = mapOf([rule('/old', { languageCode: 'en-US', target: { kind: 'path', path: '/new' } })]);
+    const got = await answer('/en/old');
+    expect(got.status).toBe(301);
+    expect(got.location).toBe('/en/new');
+  });
+
+  it('a language rule after a default-prefix language redirect is matched on its target: one hop', async () => {
+    // `/old` on a channel whose default language is prefixed would be a 307 to `/pl/old`.
+    state.map = mapOf([rule('/old', { languageCode: 'pl-PL', target: { kind: 'path', path: '/new' } })]);
+    const got = await answer('/old', { 'accept-language': 'pl' });
+    expect(got.status).toBe(301);
+    expect(got.location).toBe('/pl/new');
+  });
+
+  it.each([
+    [301, 'public, max-age=3600'],
+    [308, 'public, max-age=3600'],
+    [302, 'private, no-store'],
+    [307, 'private, no-store'],
+  ] as const)('a %i answers with Cache-Control %s (research R-13)', async (status, cacheControl) => {
+    state.map = mapOf([rule('/moved', { status })]);
+    const got = await answer('/moved');
+    expect(got.status).toBe(status);
+    expect(got.location).toBe('/new');
+    expect(got.headers['cache-control']).toBe(cacheControl);
+  });
+
+  it('a 410 rule rewrites to /gone with 410, noindex and the internal header', async () => {
+    state.map = mapOf([rule('/discontinued', { status: 410, target: { kind: 'none' } })]);
+    const got = await answer('/discontinued', { 'x-endora-gone': '0' });
+    expect(got.status).toBe(410);
+    expect(got.rewrite).toBe('/gone');
+    expect(got.headers['x-robots-tag']).toBe('noindex');
+    expect(got.forwarded?.['x-endora-gone']).toBe('1');
+  });
+
+  it('a 410 keeps the channel’s nofollow beside its own noindex', async () => {
+    state.policy = { kind: 'value', value: { index: true, follow: false } };
+    state.map = mapOf([rule('/discontinued', { status: 410, target: { kind: 'none' } })]);
+    expect((await answer('/discontinued')).headers['x-robots-tag']).toBe('noindex, nofollow');
+  });
+
+  it('a redirect is answered before the outage gate', async () => {
+    state.reachability = 'unreachable';
+    state.map = mapOf([rule('/old-page')]);
+    const got = await answer('/old-page');
+    expect(got.status).toBe(301);
+  });
+
+  it('a closed store sends an anonymous visitor to sign-in, as before: its map is empty', async () => {
+    state.identity = channel({ anonymousAccess: false });
+    state.map = mapOf([]);
+    const got = await answer('/en/old-page');
+    expect(got.status).toBe(307);
+    expect(got.location).toMatch(/^\/en\/login\?/);
+  });
+
+  it('an unsafe target in the map gives no redirect (FR-021)', async () => {
+    const built = mapOf([rule('/old-page', { target: { kind: 'path', path: '/new' } })]);
+    state.map = { ...built, targets: ['//evil.example/x'] };
+    const got = await answer('/old-page');
+    expect(got.location).not.toContain('evil.example');
+    expect(vi.mocked(recordRedirectHit)).not.toHaveBeenCalled();
+    state.map = { ...built, targets: ['https://evil.example/x'] };
+    expect((await answer('/old-page')).location).not.toContain('evil.example');
+  });
+
+  it('a protected path is never redirected', async () => {
+    state.map = mapOf([rule('/robots.txt'), rule('/api/x'), rule('/gone'), rule('/service-unavailable')]);
+    for (const path of ['/robots.txt', '/api/x', '/gone', '/service-unavailable']) {
+      expect((await answer(path)).location, path).not.toBe('/new');
+    }
+    expect(vi.mocked(recordRedirectHit)).not.toHaveBeenCalled();
+  });
+
+  it('counts a hit for every redirect and gone answered, and for nothing else', async () => {
+    state.map = mapOf([
+      rule('/a', { id: 'rule-a' }),
+      rule('/b', { id: 'rule-b', status: 410, target: { kind: 'none' } }),
+    ]);
+    await answer('/a');
+    await answer('/b');
+    await answer('/c');
+    expect(vi.mocked(recordRedirectHit).mock.calls).toEqual([
+      [undefined, 'rule-a'],
+      [undefined, 'rule-b'],
+    ]);
+  });
+
+  it('names the request channel to the reader and the counter', async () => {
+    state.map = mapOf([rule('/a', { id: 'rule-a' })]);
+    await answer('/a', { 'x-sales-channel': 'pl_retail' });
+    expect(vi.mocked(readRedirectMap)).toHaveBeenCalledWith('pl_retail');
+    expect(vi.mocked(recordRedirectHit)).toHaveBeenCalledWith('pl_retail', 'rule-a');
+  });
+});
+
+describe('internal request headers (review items 9, 13)', () => {
+  const CLIENT = { 'x-endora-gone': '1', 'x-endora-not-found-log': '1' };
+
+  it('are removed from every document request', async () => {
+    for (const map of [null, mapOf([]), mapOf([rule('/a')])]) {
+      state.map = map;
+      const got = await answer('/en/some-page', CLIENT);
+      expect(got.forwarded?.['x-endora-gone']).toBeUndefined();
+      expect(got.forwarded?.['x-endora-not-found-log']).toBeUndefined();
+    }
+  });
+
+  it('are removed from every file request', async () => {
+    state.map = mapOf([rule('/a')], { notFoundLog: true });
+    const got = await answer('/img/a.png', CLIENT);
+    expect(got.forwarded?.['x-endora-gone']).toBeUndefined();
+    expect(got.forwarded?.['x-endora-not-found-log']).toBeUndefined();
+  });
+
+  it('x-endora-not-found-log is stamped when the map says so, and only then', async () => {
+    state.map = mapOf([rule('/a')], { notFoundLog: true });
+    expect((await answer('/en/missing')).forwarded?.['x-endora-not-found-log']).toBe('1');
+    state.map = mapOf([], { notFoundLog: true });
+    expect((await answer('/en/missing')).forwarded?.['x-endora-not-found-log']).toBe('1');
+    state.map = mapOf([rule('/a')], { notFoundLog: false });
+    expect((await answer('/en/missing')).forwarded?.['x-endora-not-found-log']).toBeUndefined();
+    state.map = null;
+    expect((await answer('/en/missing', CLIENT)).forwarded?.['x-endora-not-found-log']).toBeUndefined();
+  });
+});
