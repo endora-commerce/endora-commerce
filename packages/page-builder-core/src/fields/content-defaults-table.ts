@@ -14,6 +14,14 @@ import { supportedLanguageOf, type SupportedLanguage } from '@endora-commerce/co
  * table, one entry per shipped language (`SupportedLanguage`), so adding a
  * language without its defaults does not compile. A content locale the
  * platform ships no defaults for gets the English.
+ *
+ * Issue #2557: every language enabled on the Languages screen is a content
+ * language, so the same texts are also in the `core` bundle
+ * (`packages/modules/_i18n/i18n/`, under {@link contentDefaultBundleKey}),
+ * where an operator can translate or override them. The admin editor reads
+ * that bundle in the content language and hands the page builder a lookup
+ * ({@link contentDefaultsFromBundle}); this table answers until the bundle is
+ * read, when it cannot be, and wherever no editor host is (a server render).
  */
 export const PAGE_BUILDER_CONTENT_DEFAULTS = {
   en: {
@@ -30,6 +38,33 @@ export type PageBuilderContentDefaultKey = keyof (typeof PAGE_BUILDER_CONTENT_DE
 
 /** Looks one content default up in the content locale the host names. */
 export type ContentDefault = (key: PageBuilderContentDefaultKey) => string;
+
+/** The `core` bundle key holding the content default `key` (a section preset's copy included). */
+export function contentDefaultBundleKey(key: string): string {
+  return `pageBuilder.contentDefaults.${key}`;
+}
+
+/**
+ * What the `core` bundle's `translate` answers for `bundleKey`, or `null` when
+ * it does not answer: an empty text, or the `core.<key>` placeholder the admin
+ * translator returns for a key no bundle has.
+ */
+export function coreBundleAnswer(translate: (key: string) => string, bundleKey: string): string | null {
+  const text = translate(bundleKey);
+  return text && text !== `core.${bundleKey}` ? text : null;
+}
+
+/**
+ * The content defaults read through `translate`, the `core` bundle in the
+ * content `locale` (issue #2557); the table's row for `locale` answers a key
+ * the bundle does not.
+ */
+export function contentDefaultsFromBundle(
+  translate: (key: string) => string,
+  locale: string | null | undefined,
+): ContentDefault {
+  return (key) => coreBundleAnswer(translate, contentDefaultBundleKey(key)) ?? contentDefaultFor(locale, key);
+}
 
 /**
  * The row of a per-language content-defaults `table` for the BCP-47 `locale`
@@ -60,19 +95,22 @@ export type ContentDefaultPropsMap = Readonly<Record<string, Readonly<Record<str
  * `defaultProps` outside React, so the host applies this to the config it
  * builds rather than through `PageBuilderContentLocaleProvider`. A
  * block the map names and the config does not offer is skipped; the input is
- * not changed.
+ * not changed. `contentDefault` is the host's lookup, the `core` bundle in
+ * `locale` (issue #2557); without one, the table answers.
  */
 export function withContentDefaultProps<C extends { components: Record<string, unknown> }>(
   config: C,
   locale: string | null | undefined,
   map: ContentDefaultPropsMap,
+  contentDefault?: ContentDefault,
 ): C {
+  const lookup: ContentDefault = contentDefault ?? ((key) => contentDefaultFor(locale, key));
   const components: Record<string, unknown> = { ...config.components };
   for (const [name, props] of Object.entries(map)) {
     const component = components[name] as { defaultProps?: Record<string, unknown> } | undefined;
     if (!component) continue;
     const defaults: Record<string, unknown> = { ...component.defaultProps };
-    for (const [prop, key] of Object.entries(props)) defaults[prop] = contentDefaultFor(locale, key);
+    for (const [prop, key] of Object.entries(props)) defaults[prop] = lookup(key);
     components[name] = { ...component, defaultProps: defaults };
   }
   return { ...config, components };
