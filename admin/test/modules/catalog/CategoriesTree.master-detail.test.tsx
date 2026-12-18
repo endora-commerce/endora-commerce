@@ -49,10 +49,9 @@ const read = (path: string): Record<string, string> =>
   JSON.parse(readFileSync(resolve(process.cwd(), path), 'utf8')) as Record<string, string>;
 const en = read('../packages/modules/catalog/i18n/en.json');
 // #1507 — the name field per content language; the channels are not mocked here, so the
-// form falls back to the stored language of the admin's (en-US)…
+// form falls back to the stored language of the admin's (en-US), and a new category to the
+// canonical tag of the admin language, never the bare `en` (#2597 review).
 const NAME_EN = en['categories.field.nameIn']!.replace('{language}', 'English (United States)');
-// …and, for a new category, to the admin language itself (#2597).
-const NAME_EN_NEW = en['categories.field.nameIn']!.replace('{language}', 'English');
 const coreEn = read('../packages/modules/_i18n/i18n/en.json');
 const bundle = { catalog: en, core: coreEn };
 
@@ -182,7 +181,7 @@ describe('CategoriesTree — the editor panel (#1507)', () => {
     expect(
       await screen.findByRole('heading', { name: tr('categories.panel.createChildTitle', { name: 'Furniture' }) }),
     ).toBeTruthy();
-    const nameInput = screen.getByLabelText(NAME_EN_NEW);
+    const nameInput = screen.getByLabelText(NAME_EN);
     expect(nameInput.closest('table')).toBeNull();
     fireEvent.change(nameInput, { target: { value: 'Office chairs' } });
     expect((screen.getByLabelText(en['categories.field.slug']!) as HTMLInputElement).value).toBe('office-chairs');
@@ -191,7 +190,7 @@ describe('CategoriesTree — the editor panel (#1507)', () => {
     expect(postSpy.mock.calls[0]?.[1]).toMatchObject({
       parentCategoryId: FURNITURE,
       slug: 'office-chairs',
-      name: { en: 'Office chairs' },
+      name: { 'en-US': 'Office chairs' },
     });
   });
 
