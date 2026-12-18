@@ -52,8 +52,14 @@ describe('selectClauses', () => {
 });
 
 describe('clauseIn', () => {
-  it('answers the request language, falling back to the default language', () => {
-    expect(clauseIn(row('x'), 'pl')).toMatchObject({ language: 'pl', label: 'Etykieta x', text: 'Text x' });
+  it('answers the request language, falling back to the default language — label and text together', () => {
+    // The text is English only, so the Polish label is not shown beside it (#2732 review, L1).
+    expect(clauseIn(row('x'), 'pl')).toMatchObject({ language: 'en', label: 'Label x', text: 'Text x' });
+    expect(clauseIn(row('x', { text: { en: 'Text x', pl: 'Tekst x' } }), 'pl')).toMatchObject({
+      language: 'pl',
+      label: 'Etykieta x',
+      text: 'Tekst x',
+    });
     expect(clauseIn(row('x', { linkUrl: { en: 'https://shop.example/terms' } }), 'pl').linkUrl).toBe('https://shop.example/terms');
   });
 });
@@ -72,7 +78,7 @@ describe('clauseIn — in any enabled language', () => {
 
   it('answers a text stored for the primary language of the request language', () => {
     expect(clauseIn(german, 'de')).toMatchObject({
-      language: 'de',
+      language: 'de-DE',
       label: 'Bedingungen',
       text: 'Lesen Sie die Bedingungen.',
       linkUrl: 'https://shop.example/de/agb',
@@ -91,5 +97,30 @@ describe('clauseIn — in any enabled language', () => {
   it('answers the first text when there is neither the language nor English', () => {
     const polish = row('z', { label: { pl: 'Warunki' }, text: { pl: 'Przeczytaj.' } });
     expect(clauseIn(polish, 'de')).toMatchObject({ label: 'Warunki', text: 'Przeczytaj.', linkUrl: null });
+  });
+});
+
+/**
+ * #2732 review, L1 — the copy a case stores records the language that actually answered, never
+ * the request language when the text fell back, and its label and text are one language's pair.
+ */
+describe('clauseIn — the snapshot records the language it is written in', () => {
+  it('records English, with the English label and text, for a German request on an English-only clause', () => {
+    const english = row('en-only', { label: { en: 'Terms' }, text: { en: 'Read the terms.' } });
+    expect(clauseIn(english, 'de')).toMatchObject({ language: 'en', label: 'Terms', text: 'Read the terms.' });
+  });
+
+  it('records the stored de-DE tag that answered a de request', () => {
+    const german = row('de', { label: { en: 'Terms', 'de-DE': 'Bedingungen' }, text: { en: 'Read.', 'de-DE': 'Lesen.' } });
+    expect(clauseIn(german, 'de')).toMatchObject({ language: 'de-DE', label: 'Bedingungen', text: 'Lesen.' });
+  });
+
+  it('takes the label and the text from the same language', () => {
+    // A German label with no German text: both English, never a German label over English text.
+    const mixed = row('mixed', { label: { en: 'Terms', 'de-DE': 'Bedingungen' }, text: { en: 'Read the terms.' } });
+    expect(clauseIn(mixed, 'de')).toMatchObject({ language: 'en', label: 'Terms', text: 'Read the terms.' });
+    // And the other way round: German text with no German label.
+    const other = row('other', { label: { en: 'Terms' }, text: { en: 'Read the terms.', 'de-DE': 'Lesen.' } });
+    expect(clauseIn(other, 'de')).toMatchObject({ language: 'en', label: 'Terms', text: 'Read the terms.' });
   });
 });

@@ -18,13 +18,13 @@ const ORG = '00000000-0000-4000-8000-00000000a001';
 const ROLE = '00000000-0000-4000-8000-00000000b001';
 const RESERVED = ['Administrator', 'Member', 'Członek', 'Verwalter', 'Mitglied'];
 
-function setup() {
+function setup(stored: { name: string; others?: readonly OrganizationRoleRow[] } = { name: 'Mitglied' }) {
   const role: OrganizationRoleRow = {
     id: ROLE,
     organizationId: ORG,
     kind: 'custom',
-    name: 'Mitglied',
-    nameNormalized: 'mitglied',
+    name: stored.name,
+    nameNormalized: stored.name.toLowerCase(),
     description: null,
     permissions: [],
     memberDefaultsOffered: [],
@@ -35,7 +35,7 @@ function setup() {
   const store = {
     lockOrganization: async () => ({ isPersonal: false }),
     lock: async (_organizationId: string, roleId: string) => (roleId === ROLE ? role : null),
-    listInOrganization: async () => [role],
+    listInOrganization: async () => [role, ...(stored.others ?? [])],
     save: async () => undefined,
   } as unknown as OrganizationRoleStore;
   const catalogue = new OrganizationRoleCatalogue({ manifests: () => [], isModulePresent: () => true });
@@ -70,5 +70,31 @@ describe('organization_role.update — a stored name that is now reserved', () =
         code: ERROR_CODES.ORGANIZATION_ROLE_NAME_TAKEN,
       });
     }
+  });
+});
+
+/** #2732 review nits — what the unchanged-name rule leaves as it was. */
+describe('organization_role.update — the other name rules stay', () => {
+  it("still refuses an unchanged name another custom role of the organization holds", async () => {
+    const other: OrganizationRoleRow = {
+      id: '00000000-0000-4000-8000-00000000b002',
+      organizationId: ORG,
+      kind: 'custom',
+      name: 'Buyers',
+      nameNormalized: 'buyers',
+      description: null,
+      permissions: [],
+      memberDefaultsOffered: [],
+      version: 1,
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+      updatedAt: new Date('2026-11-01T00:00:00Z'),
+    };
+    const { update } = setup({ name: 'Buyers', others: [other] });
+    await expect(update('Buyers')).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.ORGANIZATION_ROLE_NAME_TAKEN });
+  });
+
+  it('saves a rename that changes only the case of a name that is not reserved', async () => {
+    const { update } = setup({ name: 'Buyers' });
+    await expect(update('BUYERS')).resolves.toMatchObject({ result: { name: 'BUYERS', nameNormalized: 'buyers' } });
   });
 });

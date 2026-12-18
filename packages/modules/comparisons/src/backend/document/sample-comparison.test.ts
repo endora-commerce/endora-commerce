@@ -58,11 +58,12 @@ describe('sampleComparisonDataIn — the sample in the preview language', () => 
     expect(data.view.comparableAttributes[0]!.label['de-DE']).toBeUndefined();
   });
 
-  it('reads English for a language that is not enabled', async () => {
-    const { translate, asked } = fakeTranslate({ de: GERMAN });
+  it('is the table for a language that is not enabled, filing no label under its tag', async () => {
+    const { translate, asked } = fakeTranslate({ de: GERMAN, en: { 'documentSample.attribute.colour': 'Colour (edited)' } });
     const data = await sampleComparisonDataIn('de-DE', translate);
-    expect(data.view.products[0]!.name).toBe('Sample product 1');
-    expect(new Set(asked)).toEqual(new Set(['en']));
+    expect(data).toEqual(sampleComparisonData('de-DE'));
+    expect(data.view.comparableAttributes[0]!.label['de-DE']).toBeUndefined();
+    expect(asked).toEqual([]);
   });
 
   it('is the table without a bundle: English, or Polish for a Polish preview', async () => {
