@@ -74,8 +74,10 @@ export const categoryConfirmRedirectShadowsSchema = z.array(categoryUrlKeySchema
 // --- The URL seam (storefront-api §1) ------------------------------------------------
 
 /**
- * The unprefixed category path, `/c/<encoded key>` — what tree links carry and what the
- * storefront localises. With {@link categoryPath}, **the only places a category URL is composed.**
+ * The unprefixed category path, `/c/<encoded key>`, which the storefront localises. **A consumer's
+ * way to link a category**: `categoryLogicalPath(node.urlKey)` for a tree node (`CategoryNode`) or a
+ * product detail's `categories[]` entry — the reads carry the key, not a path. With
+ * {@link categoryPath}, **the only places a category URL is composed.**
  */
 export function categoryLogicalPath(key: string): string {
   return `/c/${encodeURIComponent(key)}`;

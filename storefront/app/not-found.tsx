@@ -45,7 +45,7 @@ export default async function NotFound(): Promise<ReactNode> {
   ]);
   const popular: PopularCategory[] =
     tree.length > 0
-      ? tree.slice(0, 6).map((c) => ({ path: c.path, name: c.name, count: c.productCount }))
+      ? tree.slice(0, 6).map((c) => ({ path: categoryLogicalPath(c.urlKey), name: c.name, count: c.productCount }))
       : // The demo catalogue's Global keys, which answer on every channel.
         FALLBACK_CATEGORIES.map((c) => ({ path: categoryLogicalPath(c.slug), name: t(c.nameKey), count: c.count }));
 

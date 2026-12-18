@@ -123,7 +123,7 @@ export default async function HomePage({
   const categoryTiles: CatTile[] = tree.length > 0
     ? tree.slice(0, 6).map((c) => ({
         // Feature 214 — the category's address at this channel and language.
-        href: c.path,
+        href: categoryLogicalPath(c.urlKey),
         name: c.name,
         count: c.productCount,
       }))

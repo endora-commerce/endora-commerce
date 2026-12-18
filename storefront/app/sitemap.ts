@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { categoryLogicalPath } from '@endora-commerce/contracts';
 
 import { getBlogIndex } from '../lib/api/blog';
 import { getCategoryTree, listProducts } from '../lib/api/catalog';
@@ -229,12 +230,12 @@ async function categoryPaths(ctx: Ctx): Promise<string[]> {
   try {
     const tree = await getCategoryTree(ctx);
     const urls: string[] = [];
-    // Each node's `path` is its effective key at the channel and the asked language (feature 214).
-    const walk = (nodes: readonly { path: string; children?: unknown }[]): void => {
+    // Each node's `urlKey` is its effective key at the channel and the asked language (feature 214).
+    const walk = (nodes: readonly { urlKey: string; children?: unknown }[]): void => {
       for (const node of nodes) {
-        urls.push(node.path);
+        urls.push(categoryLogicalPath(node.urlKey));
         const children = node.children;
-        if (Array.isArray(children)) walk(children as { path: string; children?: unknown }[]);
+        if (Array.isArray(children)) walk(children as { urlKey: string; children?: unknown }[]);
       }
     };
     walk(tree);

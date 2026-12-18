@@ -113,7 +113,7 @@ export function flattenCategories(nodes: CmsCategoryNode[], depth = 0): CatalogC
   for (const node of nodes) {
     out.push({
       slug: node.slug,
-      ...(node.path !== undefined ? { path: node.path } : {}),
+      ...(node.urlKey !== undefined ? { urlKey: node.urlKey } : {}),
       name: node.name,
       productCount: node.productCount,
       depth,
@@ -124,11 +124,11 @@ export function flattenCategories(nodes: CmsCategoryNode[], depth = 0): CatalogC
 }
 
 /**
- * A listed category's link (feature 214): the tree's `path` — the effective key at the page's
- * channel and language — else, from an older backend, the Global key's path.
+ * A listed category's link (feature 214): `categoryLogicalPath` of the tree's `urlKey` — the
+ * effective key at the page's channel and language — else, from an older backend, of the Global key.
  */
-export function categoryItemPath(item: Pick<CatalogCategoryItem, 'slug' | 'path'>): string {
-  return item.path ?? categoryLogicalPath(item.slug);
+export function categoryItemPath(item: Pick<CatalogCategoryItem, 'slug' | 'urlKey'>): string {
+  return categoryLogicalPath(item.urlKey ?? item.slug);
 }
 
 function findCategory(nodes: CmsCategoryNode[], slug: string): CmsCategoryNode | null {

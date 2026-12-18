@@ -22,10 +22,10 @@ export interface CmsCategoryNode {
   /** The Global key — what a block's stored selection names. */
   slug: string;
   /**
-   * The category's storefront path on its effective key at the request's channel and language
-   * (feature 214), e.g. `/c/wiertarki`. Absent from an older backend.
+   * The category's effective URL key at the request's channel and language (feature 214); its link
+   * is `categoryLogicalPath(urlKey)`. Absent from an older backend.
    */
-  path?: string | undefined;
+  urlKey?: string | undefined;
   sortOrder: number;
   productCount: number;
   children: CmsCategoryNode[];
