@@ -2,15 +2,17 @@ import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   BULK_OPERATION_TYPES,
+  type AdminNotificationMessage,
   type AdminUserReadPort,
   type ProductScopeStatus,
   type BulkUpdateProductsRequest,
   type EmailMailerPort,
+  type TranslationLanguage,
   isUuidShape,
   UUID_SHAPE_PATTERN,
 } from '@endora-commerce/contracts';
 
-import { effectiveState } from '@endora-commerce/platform/kernel';
+import { effectiveState, messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { AdminPermissionChecker } from '@endora-commerce/platform/kernel';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
@@ -82,6 +84,10 @@ export interface BulkNotificationInput {
   title: string;
   body?: string | null;
   linkPath?: string | null;
+  /** `title`'s address in this module's bundle, resolved in the reader's language (issue #2580). */
+  titleMessage?: AdminNotificationMessage | null;
+  /** `body`'s address in this module's bundle, resolved in the reader's language (issue #2580). */
+  bodyMessage?: AdminNotificationMessage | null;
 }
 
 /**
@@ -232,6 +238,12 @@ export class BulkOperationService {
        * Without it every scope is the system's.
        */
       visibility?: CatalogAdminProductVisibility;
+      /**
+       * Issue #2580 — `_i18n`'s `adminI18nService.translate`, bound to this module's
+       * bundle: the completion e-mail is written in its requester's admin language.
+       * Absent, the e-mail is English.
+       */
+      translate?: BulkOperationTranslate;
     } = {},
     /**
      * Feature 054 — when injected, product bulk edits capture per-product revert
@@ -668,21 +680,17 @@ export class BulkOperationService {
 
     const succeeded = summary?.succeeded ?? 0;
     const total = summary?.total ?? op.total;
-    const isReindex = op.type === BULK_OPERATION_TYPES.SEARCH_REINDEX;
-    const title = isReindex
-      ? status === 'completed'
-        ? `Search reindex finished — ${total} documents indexed`
-        : 'Search reindex failed'
-      : status === 'completed'
-        ? `Bulk edit finished — ${succeeded}/${total} updated`
-        : 'Bulk edit failed';
-    const body = isReindex
-      ? status === 'completed'
-        ? `The search index was rebuilt: ${total} documents indexed.`
-        : `The search reindex could not be completed: ${error ?? 'unknown error'}.`
-      : status === 'completed'
-        ? `${total} products processed: ${succeeded} succeeded, ${summary?.skipped ?? 0} skipped, ${summary?.failed ?? 0} failed.`
-        : `The bulk edit of ${op.total} products could not be completed: ${error ?? 'unknown error'}.`;
+    const kind = op.type === BULK_OPERATION_TYPES.SEARCH_REINDEX ? 'reindex' : 'edit';
+    // A completed run is told in figures; a failed one by its error detail, which
+    // is third-party text and passes through as written (`module-i18n.md`).
+    const params: Record<string, string | number> =
+      status === 'completed'
+        ? { succeeded, total, skipped: summary?.skipped ?? 0, failed: summary?.failed ?? 0 }
+        : { total: op.total, error: error ?? BULK_NOTICE_ENGLISH['bulkOperations.notification.unknownError'] };
+    const titleKey = `bulkOperations.notification.${kind}.${status}.title` as const;
+    const bodyKey = `bulkOperations.notification.${kind}.${status}.body` as const;
+    const title = fillNotice(BULK_NOTICE_ENGLISH[titleKey], params);
+    const body = fillNotice(BULK_NOTICE_ENGLISH[bodyKey], params);
 
     try {
       // The outcome is read rather than discarded: `not-present` is the
@@ -697,6 +705,10 @@ export class BulkOperationService {
         subjectId: op.id,
         title,
         body,
+        // The bell is read later, by its reader in a language of their own, so it
+        // carries the address of each sentence beside the English one (#2580).
+        titleMessage: { scope: 'catalog', key: titleKey, params },
+        bodyMessage: { scope: 'catalog', key: bodyKey, params },
         linkPath: '/catalog/bulk-operations',
       });
     } catch (err) {
@@ -710,11 +722,22 @@ export class BulkOperationService {
 
     if (this.deps.mailer && admin?.email) {
       try {
+        // The e-mail has one reader, whose language is known: the requester's saved
+        // admin language, English when none is saved or it is not enabled (#2580).
+        const language = messageLanguageOf(admin.preferredLanguage);
+        const prose = (key: BulkNoticeKey, values?: Record<string, string | number>): Promise<string> =>
+          bulkNoticeProse(this.deps.translate, key, language, values);
+        const mailParams =
+          status === 'failed' && error === undefined
+            ? { ...params, error: await prose('bulkOperations.notification.unknownError') }
+            : params;
+        const subject = await prose(titleKey, mailParams);
+        const text = `${await prose(bodyKey, mailParams)}\n\n${await prose('bulkOperations.notification.email.footer')}`;
         const outcome = await this.deps.mailer.send({
           messageId: `bulk-op-${op.id}-${status}`,
           to: admin.email,
-          subject: title,
-          text: `${body}\n\nView the bulk actions page in the admin panel for details.`,
+          subject,
+          text,
           kind: `catalog.bulk_operation.${status}`,
           meta: { bulkOperationId: op.id, status },
         });
@@ -941,6 +964,68 @@ function statusScopeOf(payload: BulkOperationPayload): StatusScope | null {
     | { channelId: string; languageCode: string | null }
     | undefined;
   return field ? { channelId: field.channelId, languageCode: field.languageCode } : null;
+}
+
+/**
+ * Issue #2580 — what a finished bulk operation tells its requester, in the bell and
+ * in an e-mail. The bell is read later in its reader's own language, so it stores
+ * each sentence's key and params beside this English; the e-mail is written in the
+ * requester's admin language. The English is `i18n/en.json`'s, held equal to it by
+ * `bulk-operation-notify.test.ts`, and is the last tier when the bundle cannot answer.
+ *
+ * Counts are large here — the queue takes only selections over the inline limit — and
+ * the Polish wording says each one as a figure after a label, so one sentence holds
+ * for every count and the bell, which resolves no plural group, can draw it.
+ */
+const BULK_NOTICE_ENGLISH = {
+  'bulkOperations.notification.reindex.completed.title': 'Search reindex finished — {total} documents indexed',
+  'bulkOperations.notification.reindex.completed.body': 'The search index was rebuilt: {total} documents indexed.',
+  'bulkOperations.notification.reindex.failed.title': 'Search reindex failed',
+  'bulkOperations.notification.reindex.failed.body': 'The search reindex could not be completed: {error}.',
+  'bulkOperations.notification.edit.completed.title': 'Bulk edit finished — {succeeded}/{total} updated',
+  'bulkOperations.notification.edit.completed.body':
+    '{total} products processed: {succeeded} succeeded, {skipped} skipped, {failed} failed.',
+  'bulkOperations.notification.edit.failed.title': 'Bulk edit failed',
+  'bulkOperations.notification.edit.failed.body': 'The bulk edit of {total} products could not be completed: {error}.',
+  'bulkOperations.notification.email.footer': 'View the bulk actions page in the admin panel for details.',
+  'bulkOperations.notification.unknownError': 'unknown error',
+} as const;
+
+type BulkNoticeKey = keyof typeof BULK_NOTICE_ENGLISH;
+
+/**
+ * `_i18n`'s `adminI18nService.translate`, bound to this module's bundle. It answers
+ * `catalog.<key>` for a key no bundle carries.
+ */
+export type BulkOperationTranslate = (
+  key: string,
+  language: TranslationLanguage,
+  params?: Record<string, string | number>,
+) => Promise<string>;
+
+/** One notice sentence in `language`, English when the bundle cannot answer. */
+async function bulkNoticeProse(
+  translate: BulkOperationTranslate | undefined,
+  key: BulkNoticeKey,
+  language: TranslationLanguage,
+  params?: Record<string, string | number>,
+): Promise<string> {
+  if (translate) {
+    try {
+      const text = await translate(key, language, params);
+      if (text !== `catalog.${key}`) return text;
+    } catch {
+      // The English tier below is the answer to an unreachable bundle.
+    }
+  }
+  return fillNotice(BULK_NOTICE_ENGLISH[key], params);
+}
+
+function fillNotice(template: string, params?: Record<string, string | number>): string {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    params[name] != null ? String(params[name]) : match,
+  );
 }
 
 /** Pick a plain, JSON-cloned snapshot of a product's `keys` for revert state. */

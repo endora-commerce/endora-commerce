@@ -1828,5 +1828,15 @@
   "settingsAttributeInput.removed": "{name} removed.",
   "settingsAttributeInput.full": "The list holds its maximum of {max} attributes; remove one to add another.",
   "settingsAttributeInput.showing": "Showing {shown} of {total}; type to narrow the list.",
-  "settingsAttributeInput.reorder.roleDescription": "reorderable attribute"
+  "settingsAttributeInput.reorder.roleDescription": "reorderable attribute",
+  "bulkOperations.notification.reindex.completed.title": "Search reindex finished — {total} documents indexed",
+  "bulkOperations.notification.reindex.completed.body": "The search index was rebuilt: {total} documents indexed.",
+  "bulkOperations.notification.reindex.failed.title": "Search reindex failed",
+  "bulkOperations.notification.reindex.failed.body": "The search reindex could not be completed: {error}.",
+  "bulkOperations.notification.edit.completed.title": "Bulk edit finished — {succeeded}/{total} updated",
+  "bulkOperations.notification.edit.completed.body": "{total} products processed: {succeeded} succeeded, {skipped} skipped, {failed} failed.",
+  "bulkOperations.notification.edit.failed.title": "Bulk edit failed",
+  "bulkOperations.notification.edit.failed.body": "The bulk edit of {total} products could not be completed: {error}.",
+  "bulkOperations.notification.email.footer": "View the bulk actions page in the admin panel for details.",
+  "bulkOperations.notification.unknownError": "unknown error"
 }

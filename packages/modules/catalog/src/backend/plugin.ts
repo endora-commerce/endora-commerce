@@ -49,6 +49,7 @@ import { CatalogBulkUpdateService } from './services/catalog-bulk-update.service
 import {
   BulkOperationService,
   type BulkNotificationRecorder,
+  type BulkOperationTranslate,
   type SearchReindexRunner,
 } from './services/bulk-operation.service.js';
 import {
@@ -296,6 +297,12 @@ export interface CatalogModuleOptions {
    */
   mailer?: EmailMailerPort;
   /**
+   * Issue #2580 — this module's bundle, through `_i18n`'s `adminI18nService`: the
+   * bulk-operation e-mail is written in its requester's admin language. Optional;
+   * when omitted the e-mail is English.
+   */
+  bulkOperationTranslate?: BulkOperationTranslate;
+  /**
    * Redis connection used to back the bulk-operation queue (Principle X).
    * When provided, `create()` enqueues each operation onto a durable BullMQ
    * queue instead of processing it in-process. When omitted (tests), enqueue
@@ -505,6 +512,7 @@ export function catalogModule(options: CatalogModuleOptions) {
         ? { notificationService: options.adminNotificationService }
         : {}),
       ...(options.mailer ? { mailer: options.mailer } : {}),
+      ...(options.bulkOperationTranslate ? { translate: options.bulkOperationTranslate } : {}),
       ...(options.adminUsers ? { adminUsers: options.adminUsers } : {}),
       ...(options.permissionChecker ? { permissionChecker: options.permissionChecker } : {}),
       ...(options.adminProductVisibility ? { visibility: options.adminProductVisibility } : {}),

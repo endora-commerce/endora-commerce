@@ -169,7 +169,8 @@ export const manifest = defineModuleManifest({
   dependencies: [
     // `_i18n` owns `adminI18nService`, through which global search's Product
     // provider labels a status in the admin's language
-    // (`specs/150-admin-global-search/`).
+    // (`specs/150-admin-global-search/`), and from which the bulk-operation
+    // e-mail is written in its requester's admin language (issue #2580).
     '_i18n',
     'audit_logs',
     // `admin_roles` owns `permissionService`, which a queued bulk operation asks at
