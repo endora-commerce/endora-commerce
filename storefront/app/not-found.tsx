@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { categoryLogicalPath } from '@endora-commerce/contracts';
 import { getCategoryTree } from '../lib/api/catalog';
 import { getShopInfo } from '../lib/api/shop';
 import { getServerContext } from '../lib/server-context';
@@ -18,7 +19,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 interface PopularCategory {
-  slug: string;
+  /** The category's address at this channel and language (feature 214). */
+  path: string;
   name: string;
   count: number;
 }
@@ -43,8 +45,9 @@ export default async function NotFound(): Promise<ReactNode> {
   ]);
   const popular: PopularCategory[] =
     tree.length > 0
-      ? tree.slice(0, 6).map((c) => ({ slug: c.slug, name: c.name, count: c.productCount }))
-      : FALLBACK_CATEGORIES.map((c) => ({ slug: c.slug, name: t(c.nameKey), count: c.count }));
+      ? tree.slice(0, 6).map((c) => ({ path: c.path, name: c.name, count: c.productCount }))
+      : // The demo catalogue's Global keys, which answer on every channel.
+        FALLBACK_CATEGORIES.map((c) => ({ path: categoryLogicalPath(c.slug), name: t(c.nameKey), count: c.count }));
 
   // Support contact lines are settings-driven (Settings → Shop information).
   // Prefer the dedicated support address, fall back to the main contact email.
@@ -120,9 +123,9 @@ export default async function NotFound(): Promise<ReactNode> {
           </h2>
           <ul className="m-0 mb-[20px] flex list-none flex-col gap-[2px] p-0">
             {popular.map((c) => (
-              <li key={c.slug}>
+              <li key={c.path}>
                 <LocalizedLink
-                  href={`/c/${c.slug}`}
+                  href={c.path}
                   className="-mx-[12px] flex items-baseline justify-between gap-[12px] rounded-md px-[12px] py-[10px] text-fg transition-colors hover:bg-surface-alt hover:text-accent"
                 >
                   <span className="font-medium">{c.name}</span>

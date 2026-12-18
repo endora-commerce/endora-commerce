@@ -12,15 +12,19 @@ import { MobileFilterSheet } from '../../../../components/mobile/MobileFilterShe
 import { Hook } from '../../../../components/Hook';
 import { JsonLd } from '../../../../lib/seo/JsonLd';
 import { absoluteUrl } from '../../../../lib/seo/site-url';
-import { canonicalPath } from '../../../../lib/seo/route-seo';
-import { seo } from './seo';
 import {
   getCategoryPageContent,
   getCategoryTree,
   getFilters,
   listProducts,
+  resolveCategoryKey,
 } from '../../../../lib/api/catalog';
-import type { CategoryNode, ProductListSort } from '@endora-commerce/contracts';
+import {
+  categoryLogicalPath,
+  type CategoryKeyResolution,
+  type CategoryNode,
+  type ProductListSort,
+} from '@endora-commerce/contracts';
 import { getServerContext } from '../../../../lib/server-context';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import {
@@ -29,7 +33,7 @@ import {
   parseSortParam,
   priceControlsActive,
 } from '../../../../lib/catalog-price-query';
-import { localizedAlternates } from '../../../../lib/i18n/navigation';
+import { categoryAlternateLanguages, categoryForKey } from './resolution';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -42,6 +46,12 @@ interface PageProps {
  * facets of one listing, and a crawler that indexed each combination would
  * index the same products dozens of times.
  *
+ * Feature 214 — the key first: a category's key may differ per channel and per
+ * channel language, so the canonical, the `hreflang` alternates and `x-default`
+ * are the resolve's `paths`, built by the backend for the effective key in each
+ * language. A key that redirects has no metadata of its own: the page answers
+ * the redirect, so nothing here is indexed.
+ *
  * A category that does not resolve is `noindex` rather than canonical —
  * `page.tsx` answers it with `notFound()`, and a canonical on a 404 would be a
  * statement about a page nobody may fetch.
@@ -49,22 +59,35 @@ interface PageProps {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const { ctx, locale } = await getServerContext();
-  const node = findCategory(await getCategoryTree(ctx), slug);
-  if (!node) {
-    return { title: tForLocale(locale)('commerce.listing.categoryNotFound'), robots: { index: false, follow: false } };
+  const missing: Metadata = {
+    title: tForLocale(locale)('commerce.listing.categoryNotFound'),
+    robots: { index: false, follow: false },
+  };
+  let resolution: CategoryKeyResolution;
+  try {
+    resolution = await resolveCategoryKey(slug, ctx);
+  } catch {
+    return missing;
   }
-  // Feature 167 — canonical under the language prefix, hreflang alternates, x-default.
-  const alternates = await localizedAlternates(canonicalPath(seo.route, { slug: node.slug }));
+  if (resolution.kind === 'redirect') return { robots: { index: false, follow: true } };
+  const node = categoryNodeById(await getCategoryTree(ctx), resolution.categoryId);
+  if (!node) return missing;
+  const languages = categoryAlternateLanguages(resolution.paths);
   return {
     title: node.name,
-    alternates: { ...alternates, canonical: alternates.canonical },
+    alternates: {
+      canonical: resolution.paths.canonical,
+      ...(languages ? { languages } : {}),
+    },
   };
 }
 
 /**
  * Category landing page. SSR over the catalog listing narrowed by
- * `categorySlug`. The category tree is cached for 5 minutes; mutations
- * in the admin can `revalidateTag('catalog:categories')` to flush.
+ * `categorySlug` — the category's Global key, the only key the listing's
+ * `filter[category]` knows (feature 214, FR-014), whatever key the page was
+ * opened by. The resolve and the tree are cached for 5 minutes; every category
+ * write flushes `catalog:categories`.
  */
 export default async function CategoryPage({ params, searchParams }: PageProps): Promise<ReactNode> {
   const { slug } = await params;
@@ -72,8 +95,11 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   const t = tForLocale(locale);
   const sp = await searchParams;
 
+  // Feature 214 — the category this key names at this channel and language (or its redirect),
+  // then that category's node by id: the tree no longer decides which category a key shows.
+  const resolution = await categoryForKey(slug, ctx);
   const [tree, filters] = await Promise.all([getCategoryTree(ctx), getFilters(ctx)]);
-  const node = findCategory(tree, slug);
+  const node = categoryNodeById(tree, resolution.categoryId);
   if (!node) notFound();
 
   const parsed = parseChromeQuery(sp);
@@ -87,7 +113,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   const [products, pageContent] = await Promise.all([
     listProducts(
       {
-        categorySlug: slug,
+        categorySlug: resolution.globalKey,
         ...(Object.keys(attributeFilters).length > 0 ? { attributeFilters } : {}),
         ...(parsed.sort ? { sort: parsed.sort } : {}),
         ...(parsed.limit ? { limit: parsed.limit } : {}),
@@ -102,7 +128,8 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;
 
-  const basePath = `/c/${node.slug}`;
+  // The page's own address: its effective key here, before the language prefix.
+  const basePath = categoryLogicalPath(resolution.key);
   const activeFilterCount = Object.values(attributeFilters).reduce((n, vs) => n + vs.length, 0);
   const clearParams = new URLSearchParams(
     Object.entries(parsed.baseQuery).filter(([k]) => k !== 'cursor'),
@@ -213,7 +240,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
             presence={moduleActionPresence(modules)}
           />
           <Pagination
-            basePath={`/c/${node.slug}`}
+            basePath={basePath}
             baseQuery={parsed.baseQuery}
             nextCursor={products.pagination.cursor}
             hasMore={products.pagination.hasMore}
@@ -226,10 +253,10 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   );
 }
 
-function findCategory(tree: CategoryNode[], slug: string): CategoryNode | null {
+function categoryNodeById(tree: readonly CategoryNode[], id: string): CategoryNode | null {
   for (const node of tree) {
-    if (node.slug === slug) return node;
-    const child = findCategory(node.children, slug);
+    if (node.id === id) return node;
+    const child = categoryNodeById(node.children, id);
     if (child) return child;
   }
   return null;

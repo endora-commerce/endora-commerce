@@ -33,6 +33,8 @@ const navigation = vi.hoisted(() => ({
   permanentRedirect: vi.fn(),
   redirect: vi.fn(),
   notFound: vi.fn(),
+  // The transport's stamped-channel read outside a request.
+  unstable_rethrow: () => undefined,
 }));
 vi.mock('next/navigation', () => navigation);
 

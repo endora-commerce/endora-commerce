@@ -27,6 +27,7 @@ function tree(language: string | undefined): CategoryNode[] {
       path: `/c/${urlKey}`,
       name: 'Łączniki',
       productCount: 4,
+      sortOrder: 0,
       children: [
         {
           id: '22222222-2222-4222-8222-222222222222',
@@ -35,6 +36,7 @@ function tree(language: string | undefined): CategoryNode[] {
           path: `/c/${urlKey}-sruby`,
           name: 'Śruby',
           productCount: 2,
+          sortOrder: 0,
           children: [],
         },
       ],
