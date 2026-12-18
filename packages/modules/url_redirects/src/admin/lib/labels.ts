@@ -121,16 +121,6 @@ export function healthTone(health: UrlRedirectRule['health']): 'success' | 'warn
   }
 }
 
-/**
- * Who the last compile serves the rule to (research R-20): everyone, or only a signed-in buyer
- * who may see the target, where the page would be not found.
- */
-export const tierLabels = defineEnumLabels<UrlRedirectRule['tier']>({
-  public: 'tier.public',
-  lazy: 'tier.lazy',
-  none: 'tier.none',
-});
-
 export const targetKindLabels = defineEnumLabels<UrlRedirectRule['target']['kind']>({
   path: 'targetKind.path',
   url: 'targetKind.url',

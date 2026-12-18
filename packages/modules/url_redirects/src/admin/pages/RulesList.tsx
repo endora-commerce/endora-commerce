@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Ban, CheckCircle2, Plus, Signpost, Trash2, X } from 'lucide-react';
 import type { UrlRedirectIssue, UrlRedirectRule } from '@endora-commerce/contracts';
-import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, InlineStatus, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import {
@@ -21,6 +21,7 @@ import {
 import { RefusalItem, issueOfError } from '../components/IssueList.js';
 import { SectionTabs } from '../components/SectionTabs.js';
 import { bulkRules, listChannelStatus, listRules, type RuleListParams } from '../lib/api.js';
+import { LIST_PATH, ruleNoticeFrom } from '../lib/routes.js';
 import {
   OWNER_ORIGINS,
   RULE_ORIGINS,
@@ -31,7 +32,6 @@ import {
   originLabels,
   statusCodeLabels,
   statusCodeShortLabels,
-  tierLabels,
   type StatusCodeValue,
 } from '../lib/labels.js';
 
@@ -55,6 +55,28 @@ interface Filters {
 }
 
 const NO_FILTERS: Filters = { channelId: '', origin: '', matchType: '', statusCode: '', enabled: '', health: '', languageCode: '' };
+const FILTER_KEYS = Object.keys(NO_FILTERS) as Array<keyof Filters>;
+const DEFAULT_SORT: SortChoice = 'createdAt';
+
+function filtersFrom(params: URLSearchParams): Filters {
+  const out: Record<keyof Filters, string> = { ...NO_FILTERS };
+  for (const key of FILTER_KEYS) out[key] = params.get(key) ?? '';
+  return out;
+}
+
+function sortFrom(params: URLSearchParams): SortChoice {
+  const sort = params.get('sort');
+  return sort !== null && Object.prototype.hasOwnProperty.call(SORT_ORDER, sort) ? (sort as SortChoice) : DEFAULT_SORT;
+}
+
+/** The list's state as its address: only what differs from the defaults. */
+function paramsOf(filters: Filters, q: string, sort: SortChoice): URLSearchParams {
+  const params = new URLSearchParams();
+  if (q !== '') params.set('q', q);
+  for (const key of FILTER_KEYS) if (filters[key] !== '') params.set(key, filters[key]);
+  if (sort !== DEFAULT_SORT) params.set('sort', sort);
+  return params;
+}
 const STATUS_CODES: readonly StatusCodeValue[] = ['301', '302', '307', '308', '410'];
 type BulkAction = 'enable' | 'disable' | 'delete';
 
@@ -75,7 +97,8 @@ const BULK_DONE: Record<BulkAction, string> = {
  * Designer review (T067): six columns — the redirect type heads the new address and the last hit
  * sits under the hits (S2); the bulk delete asks through the kit dialog, which shows a refusal in
  * place, and every bulk action returns focus to the results (M3); the pressed bulk button says it
- * is busy (S14).
+ * is busy (S14). The filters, search and sort live in the address, so a link, a reload and the
+ * way back from a rule keep them; the form hands back what it saved or deleted (S4).
  */
 export function RulesList(): ReactNode {
   const t = useTranslation('url_redirects');
@@ -89,15 +112,20 @@ export function RulesList(): ReactNode {
   const { cursor, limit } = pager.query;
   const { confirm, confirmDialog } = useConfirmDialog();
   const status = useInlineStatus();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [arrived] = useState(() => ruleNoticeFrom(location.state));
+  const arrivalSaid = useRef(false);
 
   const [rows, setRows] = useState<UrlRedirectRule[]>([]);
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [search, setSearch] = useState('');
-  const [q, setQ] = useState('');
-  const [sort, setSort] = useState<SortChoice>('createdAt');
+  const [filters, setFilters] = useState<Filters>(() => filtersFrom(searchParams));
+  const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
+  const [q, setQ] = useState(() => (searchParams.get('q') ?? '').trim());
+  const [sort, setSort] = useState<SortChoice>(() => sortFrom(searchParams));
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [acting, setActing] = useState<BulkAction | null>(null);
   const [refusal, setRefusal] = useState<UrlRedirectIssue | null>(null);
@@ -127,6 +155,20 @@ export function RulesList(): ReactNode {
       live = false;
     };
   }, []);
+
+  // What the form saved or deleted, said once; the navigation state is dropped so a reload does not repeat it.
+  useEffect(() => {
+    if (arrived === null || arrivalSaid.current) return;
+    arrivalSaid.current = true;
+    status.show(t(arrived.kind === 'saved' ? 'form.saved' : 'form.deleted', { source: arrived.source }), 'success');
+    void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [arrived, status, t, navigate, location.pathname, location.search]);
+
+  // The filters, search and sort are written to the address, replacing the entry rather than adding one.
+  useEffect(() => {
+    const next = paramsOf(filters, q, sort);
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+  }, [filters, q, sort, searchParams, setSearchParams]);
 
   // The search is sent once typing pauses.
   useEffect(() => {
@@ -231,6 +273,10 @@ export function RulesList(): ReactNode {
     }
   };
 
+  // Each rule leads back to the list as it is now: its filters, search and sort.
+  const ruleHref = (id: string): string =>
+    location.search === '' ? `${LIST_PATH}/${id}` : withReturnTo(`${LIST_PATH}/${id}`, `${LIST_PATH}${location.search}`);
+
   const channelName = (id: string): string | null =>
     channels.find((c) => c.id === id)?.code ?? (channelsRead ? t('channel.unknown') : null);
 
@@ -270,7 +316,7 @@ export function RulesList(): ReactNode {
             {readOnlyOrigin ? (
               <code className="font-mono text-xs">{row.sourceDisplay}</code>
             ) : (
-              <Link to={`/url-redirects/${row.id}`} className="font-mono text-xs font-medium text-primary hover:underline">
+              <Link to={ruleHref(row.id)} className="font-mono text-xs font-medium text-primary hover:underline">
                 {row.sourceDisplay}
               </Link>
             )}
@@ -308,7 +354,12 @@ export function RulesList(): ReactNode {
         render: (row) => (
           <div className="flex flex-col items-start gap-1">
             <Badge variant={healthTone(row.health)}>{healthLabels.label(t, row.health)}</Badge>
-            {row.tier === 'none' ? null : <span className="text-xs text-muted-foreground">{tierLabels.label(t, row.tier)}</span>}
+            {/* Only the exception is named: a rule served to everyone needs no line (ruling on S3). */}
+            {row.tier === 'lazy' ? (
+              <span className="text-xs text-muted-foreground" title={t('tier.lazy')}>
+                {t('list.tier.lazy')}
+              </span>
+            ) : null}
           </div>
         ),
       },

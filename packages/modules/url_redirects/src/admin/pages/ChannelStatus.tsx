@@ -168,7 +168,14 @@ function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }
                 ))}
               </ul>
             )}
-            {more > 0 ? <p className="text-sm text-muted-foreground">{t('status.truncatedWarnings', { count: number.format(more) })}</p> : null}
+            {more > 0 ? (
+              <p className="text-sm">
+                {/* The uncounted rest are in the rules list, filtered by this channel. */}
+                <Link to={`/url-redirects?channelId=${encodeURIComponent(channel.salesChannelId)}`} className="text-primary hover:underline">
+                  {t('status.truncatedWarnings', { count: number.format(more) })}
+                </Link>
+              </p>
+            ) : null}
           </div>
         </section>
       </CardContent>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Info, RotateCw } from 'lucide-react';
 import type { UrlRedirectCreateBody, UrlRedirectIssue, UrlRedirectRule, UrlRedirectValidateResponse } from '@endora-commerce/contracts';
-import { ApiError, useAuth, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import { ApiError, readReturnTo, useAuth, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -32,6 +32,7 @@ import { EntityTargetPicker } from '../components/EntityTargetPicker.js';
 import { IssueList, RefusalItem, issueOfError, refusalMessage } from '../components/IssueList.js';
 import { createRule, deleteRule, getRule, listChannelStatus, updateRule, validateRule } from '../lib/api.js';
 import { fieldOfIssue, type IssueField } from '../lib/issue-fields.js';
+import { LIST_PATH, type RuleNoticeState } from '../lib/routes.js';
 import {
   appliesHints,
   appliesLabels,
@@ -59,7 +60,9 @@ import {
  * Designer review (T067): a refusal about one field — the old address, the target, the picked
  * entity, the language — is that field's error and is not repeated under the form (M1); the check
  * says while it runs, when it finds nothing and when it could not run (S8); a confirmation lapses
- * once what it confirmed changes (S7); a version conflict re-reads the rule in place (S6).
+ * once what it confirmed changes (S7); a version conflict re-reads the rule in place (S6). A save
+ * or a delete returns to the list at the address it was opened from (`?returnTo=`), telling it
+ * what was done (S4).
  */
 
 type TargetKind = 'path' | 'url' | 'entity';
@@ -194,6 +197,13 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const { confirm, confirmDialog } = useConfirmDialog();
   const editing = id !== undefined;
   const notFoundEntryId = editing ? null : searchParams.get('notFoundEntryId');
+  // Back to the list as the operator left it; only a path of this application is followed.
+  const returnTo = readReturnTo(searchParams);
+  const listPath = returnTo !== null && returnTo.startsWith(LIST_PATH) ? returnTo : LIST_PATH;
+  const backToList = (state: RuleNoticeState): void => {
+    // Replaced, so Back from the list does not return to a form that was just sent.
+    void navigate(listPath, { replace: true, state });
+  };
 
   // The stored rule: a first read with nothing to show, then re-reads that keep the form on screen.
   const resource = useDetailResource<UrlRedirectRule>(id ?? '', () => (id === undefined ? Promise.resolve(null) : getRule(id)));
@@ -383,13 +393,12 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
       ...(flattenChains ? { flattenChains: true } : {}),
     };
     try {
-      if (editing && stored !== null) {
-        await updateRule(id, { ...body, ...options, expectedVersion: stored.version });
-      } else {
-        await createRule({ ...body, ...options, ...(notFoundEntryId === null ? {} : { notFoundEntryId }) });
-      }
+      const saved =
+        editing && stored !== null
+          ? await updateRule(id, { ...body, ...options, expectedVersion: stored.version })
+          : await createRule({ ...body, ...options, ...(notFoundEntryId === null ? {} : { notFoundEntryId }) });
       setBaseline(draft);
-      navigate('/url-redirects');
+      backToList({ urlRedirectNotice: { kind: 'saved', source: saved.sourceDisplay } });
     } catch (error: unknown) {
       const issue = issueOfError(error);
       setSaveError({
@@ -422,7 +431,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
         return issue === null ? t('form.delete.failed') : <RefusalItem issue={issue} />;
       },
     });
-    if (ok) navigate('/url-redirects');
+    if (ok) backToList({ urlRedirectNotice: { kind: 'deleted', source: stored?.sourceDisplay ?? draft.source } });
   };
 
   const disabled = !canWrite || saving;
@@ -746,7 +755,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
             }
             secondary={
               <Button type="button" variant="outline" asChild>
-                <Link to="/url-redirects">{tc('common.action.cancel')}</Link>
+                <Link to={listPath}>{tc('common.action.cancel')}</Link>
               </Button>
             }
             error={
