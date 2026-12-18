@@ -38,6 +38,7 @@ import {
   type SetCategoryUrlKeysResult,
 } from '../commands/category.commands.js';
 import { CategoryUrlKeyService } from './category-url-key.service.js';
+import { withDeferredCategoryRevalidation, type CategoryRevalidator } from './category-revalidation-batch.js';
 import type { LinkableAssetReader } from './linkable-asset.js';
 
 /**
@@ -139,6 +140,12 @@ export class CategoryAdminService {
      * image is linked. A write that names a new image without it fails closed.
      */
     private readonly assets?: LinkableAssetReader,
+    /**
+     * Feature 214 — the storefront's category revalidator: every write runs in a deferred
+     * revalidation scope, so the `catalog:categories` posts its events' subscribers request are
+     * posted once (a Global key change announces two events). Absent, each subscriber posts at once.
+     */
+    private readonly categoryRevalidator?: CategoryRevalidator,
   ) {}
 
   /** Feature 214 — the one category URL-key writer (stateless). */
@@ -192,6 +199,11 @@ export class CategoryAdminService {
    * directly; nothing is audited then.
    */
   async #run<T>(command: Command<T>, caller: CallerOptions = {}): Promise<T> {
+    if (!this.categoryRevalidator) return this.#runCommand(command, caller);
+    return withDeferredCategoryRevalidation(this.categoryRevalidator, () => this.#runCommand(command, caller));
+  }
+
+  async #runCommand<T>(command: Command<T>, caller: CallerOptions): Promise<T> {
     if (this.commandBus) return this.commandBus.run(withCallerOptions(command, caller));
     const em = this.emFactory();
     const outcome = await command.run({ em, actor: NO_BUS_ACTOR });

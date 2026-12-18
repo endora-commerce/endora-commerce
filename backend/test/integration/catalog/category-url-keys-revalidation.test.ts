@@ -79,6 +79,24 @@ describe('214 T021 — category.url_keys.updated.v1 flushes the category cache',
     expect(updated).not.toContain(id);
   });
 
+  it('a Global key change announces both events and posts catalog:categories once (review of PR #2719, nit)', async () => {
+    const res = await h.app.inject({ method: 'POST', url: URL, cookies: ADMIN, payload: { name: { en: 'T214 R2' }, slug: `t214r-${stamp}-g` } });
+    expect(res.statusCode, res.body).toBe(201);
+    const id = (res.json() as { data: { id: string } }).data.id;
+    categories.push(id);
+    await vi.waitFor(() => expect(revalidated.length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const before = revalidated.length;
+    const patch = await h.app.inject({ method: 'PATCH', url: `${URL}/${id}`, cookies: ADMIN, payload: { slug: `t214r-${stamp}-g2` } });
+    expect(patch.statusCode, patch.body).toBe(200);
+    await vi.waitFor(() => expect(keyEvents).toContain(id));
+    await vi.waitFor(() => expect(updated).toContain(id));
+    await vi.waitFor(() => expect(revalidated.length).toBeGreaterThan(before));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(revalidated.slice(before)).toEqual([['catalog:categories']]);
+  });
+
   it('is not offered to webhooks', () => {
     const registry = h.container.resolve<WebhookEventRegistryPort>('webhookEventRegistry');
     const names = registry.list().map((descriptor) => descriptor.eventType);

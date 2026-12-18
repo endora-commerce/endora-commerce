@@ -1303,7 +1303,7 @@ export function registerModule(ctx: ModuleContext): void {
     'categoryAdminService',
     ctx
       .asFunction(
-        ({ emFactory, commandBus, eventBus }: CatalogCradle) =>
+        ({ emFactory, commandBus, eventBus, catalogCategoryRevalidator }: CatalogCradle) =>
           new CategoryAdminService(
             emFactory,
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
@@ -1316,6 +1316,9 @@ export function registerModule(ctx: ModuleContext): void {
             eventBus as unknown as CategoryEventBus,
             // Feature 166 (FR-006) — a main image the caller may not see is not linked.
             lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+            // Feature 214 — a write that announces two category events posts `catalog:categories`
+            // once: catalog's subscribers record the tag inside the write's revalidation scope.
+            catalogCategoryRevalidator,
           ),
       )
       .singleton(),

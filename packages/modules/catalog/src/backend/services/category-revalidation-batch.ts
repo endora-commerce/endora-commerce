@@ -38,3 +38,21 @@ export async function withCategoryRevalidationBatch<T>(revalidator: CategoryReva
   if (pending.size > 0) await revalidator.revalidate([...pending]);
   return result;
 }
+
+/**
+ * Run one category write `fn` (a Command through the Command Bus, whose commit dispatches its events
+ * before it resolves), collecting the revalidations its events' subscribers request, and post them
+ * once when it settles — **without waiting** for the post, so the write's answer never waits on, or
+ * fails with, the storefront. A write that announces two events (a Global key change:
+ * `category.updated.v1` and `category.url_keys.updated.v1`) posts `catalog:categories` once. Inside
+ * an outer batch it joins that batch.
+ */
+export async function withDeferredCategoryRevalidation<T>(revalidator: CategoryRevalidator, fn: () => Promise<T>): Promise<T> {
+  if (batch.getStore()) return fn();
+  const pending = new Set<string>();
+  try {
+    return await batch.run(pending, fn);
+  } finally {
+    if (pending.size > 0) void revalidator.revalidate([...pending]).catch(() => undefined);
+  }
+}

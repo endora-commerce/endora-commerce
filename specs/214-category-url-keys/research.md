@@ -979,3 +979,10 @@ make, or make differently. Each is local to PR-1 unless it says otherwise.
   read of the tree and held to the end of the migration's transaction. An old instance's write during
   a rolling deploy waits for the swap instead of failing `create unique index` or leaving an
   unrecorded slug outside the grammar; reads go on. Test (w) asserts the order and the held lock.
+- **N-19 — a category write posts `catalog:categories` once** (review of PR #2719, nit). A Global
+  key change announces `category.updated.v1` and `category.url_keys.updated.v1`, and catalog's
+  subscriber of each posted the tag. `CategoryAdminService` (both its constructions, the port's and
+  the routes') now runs every Command inside `withDeferredCategoryRevalidation`, N-10's scope in a
+  form that posts after the write without awaiting the post, so the answer never waits on, or fails
+  with, the storefront; the Command Bus dispatches the commit's events before it resolves, so both
+  subscribers record into the one scope. Inside an outer batch (an announcement chunk) it joins it.

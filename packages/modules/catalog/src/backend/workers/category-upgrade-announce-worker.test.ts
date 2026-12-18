@@ -7,7 +7,11 @@ import {
   runCategoryUpgradeAnnounceJob,
   startCategoryUpgradeAnnounce,
 } from './category-upgrade-announce-worker.js';
-import { revalidateCategories, withCategoryRevalidationBatch } from '../services/category-revalidation-batch.js';
+import {
+  revalidateCategories,
+  withCategoryRevalidationBatch,
+  withDeferredCategoryRevalidation,
+} from '../services/category-revalidation-batch.js';
 
 /**
  * Feature 214 (T068, the half that needs no database; research R-22) — the boot hook only
@@ -143,5 +147,27 @@ describe('withCategoryRevalidationBatch — catalog:categories once per batch', 
     revalidate.mockClear();
     await withCategoryRevalidationBatch({ revalidate }, async () => undefined);
     expect(revalidate).not.toHaveBeenCalled();
+  });
+});
+
+describe('withDeferredCategoryRevalidation — one write, one post, never awaited', () => {
+  it('posts the tags its subscribers requested once, after the write, and a failed post never fails the write', async () => {
+    const revalidate = vi.fn(async () => Promise.reject(new Error('storefront down')));
+    const result = await withDeferredCategoryRevalidation({ revalidate }, async () => {
+      void revalidateCategories({ revalidate });
+      void revalidateCategories({ revalidate });
+      return 'written';
+    });
+    expect(result).toBe('written');
+    expect(revalidate).toHaveBeenCalledOnce();
+    expect(revalidate).toHaveBeenCalledWith(['catalog:categories']);
+  });
+
+  it('inside an outer batch joins it: the outer batch posts once', async () => {
+    const revalidate = vi.fn(async () => undefined);
+    await withCategoryRevalidationBatch({ revalidate }, () =>
+      withDeferredCategoryRevalidation({ revalidate }, async () => void revalidateCategories({ revalidate })),
+    );
+    expect(revalidate).toHaveBeenCalledOnce();
   });
 });
