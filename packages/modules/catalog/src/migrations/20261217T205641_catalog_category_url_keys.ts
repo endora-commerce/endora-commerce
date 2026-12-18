@@ -286,6 +286,12 @@ export class Migration20261217T205641CatalogCategoryUrlKeys extends Migration {
     `);
 
     // --- 3. The data step ---------------------------------------------------------
+    // Held to the end of the migration's transaction (review of PR #2719, item 4): during a rolling
+    // deploy an old instance's insert or slug write between this read and the index swap could
+    // make `create unique index` fail, or leave a slug outside the grammar the record never names.
+    // `share row exclusive` blocks every write to `categories` and lets reads through; the
+    // `category_url_keys` foreign key above already takes it on a fresh install, not on a re-run.
+    await this.execute(`lock table "categories" in share row exclusive mode;`);
     const rows = (await this.execute(`
       select "id", "parent_category_id", "slug", "sort_order", "created_at", "is_active"
         from "categories" where "deleted_at" is null

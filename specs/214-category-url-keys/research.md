@@ -974,3 +974,8 @@ make, or make differently. Each is local to PR-1 unless it says otherwise.
   record instead would make PR-3's panel the keeper of the pre-state across a reload, and would
   change §3a's `204`. The column is added to the migration's `create table` and, for a table an
   earlier run created, by `add column if not exists`.
+- **N-18 — the migration locks `categories` before its data step** (review of PR #2719, item 4):
+  `lock table "categories" in share row exclusive mode`, through `this.execute`, right before the
+  read of the tree and held to the end of the migration's transaction. An old instance's write during
+  a rolling deploy waits for the swap instead of failing `create unique index` or leaving an
+  unrecorded slug outside the grammar; reads go on. Test (w) asserts the order and the held lock.

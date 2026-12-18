@@ -671,6 +671,31 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
     });
   });
 
+  it('(w) up() locks categories in share row exclusive mode before it reads the tree (review of PR #2719, item 4)', async () => {
+    await inTransaction(async (tx) => {
+      await atPreviousMigration(tx);
+      const statements: string[] = [];
+      class Recording extends Migration20261217T205641CatalogCategoryUrlKeys {
+        override execute(sql: Parameters<Migration20261217T205641CatalogCategoryUrlKeys['execute']>[0], params?: unknown[]) {
+          statements.push(String(sql).replace(/\s+/g, ' ').trim());
+          return super.execute(sql, params as never);
+        }
+      }
+      const migration = new Recording(tx.em.getDriver(), tx.em.config);
+      migration.setTransactionContext(tx.em.getTransactionContext()!);
+      await migration.up();
+      const lock = statements.findIndex((sql) => /^lock table "categories" in share row exclusive mode;?$/i.test(sql));
+      const read = statements.findIndex((sql) => /^select "id", "parent_category_id", "slug"/.test(sql));
+      expect(lock, statements.join('\n')).toBeGreaterThanOrEqual(0);
+      expect(read).toBeGreaterThan(lock);
+      // Held until the transaction ends: a concurrent insert of an old instance waits for the swap.
+      const held = await tx.run<{ mode: string }>(
+        `select mode from pg_locks where locktype = 'relation' and relation = 'categories'::regclass and pid = pg_backend_pid() and granted`,
+      );
+      expect(held.map((row) => row.mode)).toContain('ShareRowExclusiveLock');
+    });
+  });
+
   it('(v) up → down → up succeeds; the second up records nothing and changes no slug; after down the old spelling is no stored slug', async () => {
     await inTransaction(async (tx) => {
       await atPreviousMigration(tx);
