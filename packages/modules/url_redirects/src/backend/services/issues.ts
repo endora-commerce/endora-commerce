@@ -62,6 +62,9 @@ export function refusalError(issue: UrlRedirectIssue): HttpError {
 function refusalMessage(issue: UrlRedirectIssue): string {
   const sourceList = issue.details?.['sourceList'];
   if (issue.code === 'URL_REDIRECT_LOOP' && typeof sourceList === 'string' && sourceList !== '') {
+    if (issue.details?.['preexisting'] === true) {
+      return `The redirects from ${sourceList} already send visitors in a loop, and this change would lead more visitors into it. Fix that loop first: change or delete one of its redirects.`;
+    }
     return `This change would send visitors in a loop through the redirects from ${sourceList}. Change or delete them together, or point one of them elsewhere.`;
   }
   if (issue.code === 'URL_REDIRECT_CHAIN' && issue.details?.['unflattenable'] === 'keep_remainder') {
@@ -86,6 +89,23 @@ export function loopSourceDetails(sources: readonly { readonly source: string; r
   return {
     sources: sources.map(({ source, languageCode }) => ({ source, languageCode })),
     sourceList: sources.map(({ source, languageCode }) => (languageCode === null ? source : `${source} (${languageCode})`)).join(', '),
+  };
+}
+
+/**
+ * The `URL_REDIRECT_LOOP` refusal for a cycle: its rules by id (`null` for the rule being saved)
+ * and by source. A loop that was in force before the change (review of #2726 delta, D3) is still
+ * refused, as research R-12 amendment N1 rules, but carries `details.preexisting: true` and the
+ * token `details.code: 'preexisting'`, which picks the sentence `errors.URL_REDIRECT_LOOP.preexisting`.
+ */
+export function loopRefusal(
+  ruleIds: readonly (string | null)[],
+  sources: readonly { readonly source: string; readonly languageCode: string | null }[],
+  preexisting: boolean,
+): UrlRedirectIssue {
+  return {
+    code: 'URL_REDIRECT_LOOP',
+    details: { ruleIds: [...ruleIds], ...loopSourceDetails(sources), ...(preexisting ? { preexisting: true, code: 'preexisting' } : {}) },
   };
 }
 

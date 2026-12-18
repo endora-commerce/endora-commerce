@@ -109,6 +109,12 @@ export interface GraphReport {
   /** Each cycle once, in cycle order, starting at a changed rule. */
   readonly loops: string[][];
   /**
+   * The loops of `loops` that were in force before the change (review of #2726 delta, D3): no rule
+   * of the cycle is changed, and the graph before the change answers each of its addresses with
+   * the same rule. Still refused (amendment N1); the refusal says the loop already existed.
+   */
+  readonly preexisting: string[][];
+  /**
    * Every rule a loop names, by id: its source as written (`sourceDisplay`, else the stored source)
    * and its language — what the refusal shows the operator.
    */
@@ -329,6 +335,8 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   }
 
   const loops = new Map<string, string[]>();
+  /** The requests that answered each rule of a loop, for telling whether it was in force before. */
+  const loopRequests = new Map<string, readonly CycleRequest[]>();
   const sources: Record<string, LoopSource> = {};
   const chains = new Map<string, GraphChain>();
   const warnings: GraphReport['warnings'] = [];
@@ -341,6 +349,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     const rotated = rotateToChanged(cycle, changed);
     const key = canonicalCycle(rotated);
     if (!loops.has(key)) loops.set(key, rotated);
+    if (walk.cycleRequests !== null && !loopRequests.has(key)) loopRequests.set(key, walk.cycleRequests);
   };
 
   /** Stored keep-the-rest prefixes a removal may leave answering their bare source into a non-prefix rule. */
@@ -427,7 +436,22 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     const via = await keepRemainderChainOf(rule, context);
     if (via !== null) warnings.push({ ruleId: rule.id, code: 'KEEP_REMAINDER_CHAIN_LEFT', via: [via] });
   }
-  return { loops: [...loops.values()], sources, chains: [...chains.values()], warnings };
+  const preexisting: string[][] = [];
+  for (const [key, loop] of loops) {
+    const requests = loopRequests.get(key);
+    if (requests === undefined || loop.some((id) => changed.has(id))) continue;
+    if (await answeredBefore(requests)) preexisting.push(loop);
+  }
+  return { loops: [...loops.values()], preexisting, sources, chains: [...chains.values()], warnings };
+
+  /** Whether the graph before the change answers every request of a cycle with the same rule. */
+  async function answeredBefore(requests: readonly CycleRequest[]): Promise<boolean> {
+    for (const { ruleId, channel, path, search, language } of requests) {
+      const { map } = await rulesBefore(channel.id);
+      if (matchRedirect(map, { rawPath: path, search, language })?.ruleId !== ruleId) return false;
+    }
+    return true;
+  }
 
   /**
    * The first hop of the unflattenable chain a keep-the-rest prefix makes on `context` after the
@@ -475,23 +499,25 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   async function follow(start: GraphRule | null, target: string, context: GraphChannel): Promise<Walk[]> {
     const walks: Walk[] = [];
     const seen = new Map<string, number>(start === null ? [] : [[`${start.id}@${context.id}`, 0]]);
-    await go(start === null ? [] : [start], [{ location: target, channel: context }], seen, target, context);
+    await go(start === null ? [] : [start], start === null ? [] : [null], [{ location: target, channel: context }], seen, target, context);
     return walks;
 
+    /** `answered[i]`: the request `hops[i]` answered; `null` for the start rule, which none did. */
     async function go(
       hops: readonly GraphRule[],
+      answered: readonly (CycleRequest | null)[],
       steps: ReadonlyArray<{ location: string; channel: GraphChannel }>,
       visited: ReadonlyMap<string, number>,
       location: string,
       channel: GraphChannel,
     ): Promise<void> {
       if (hops.length > MAX_HOPS) {
-        walks.push({ hops: [...hops], steps, cycle: hops.map((hop) => hop.id), end: { kind: 'gone' } });
+        walks.push({ hops: [...hops], steps, cycle: hops.map((hop) => hop.id), cycleRequests: null, end: { kind: 'gone' } });
         return;
       }
       const step = locate(location, channel, channelByHost);
       if (step === null) {
-        walks.push({ hops: [...hops], steps, cycle: null, end: { kind: 'external', location } });
+        walks.push({ hops: [...hops], steps, cycle: null, cycleRequests: null, end: { kind: 'external', location } });
         return;
       }
       const rules = await channelRules(step.channel.id);
@@ -500,7 +526,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
         const decision: RedirectDecision | null = matchRedirect(rules.map, { rawPath: step.path, search: step.search, language });
         if (decision === null) {
           const absolute = step.channel.id !== context.id;
-          walks.push({ hops: [...hops], steps, cycle: null, end: { kind: 'location', path: `${step.path}${step.search}`, channel: step.channel, absolute, language } });
+          walks.push({ hops: [...hops], steps, cycle: null, cycleRequests: null, end: { kind: 'location', path: `${step.path}${step.search}`, channel: step.channel, absolute, language } });
           continue;
         }
         const branchKey = decision.kind === 'redirect' ? `${decision.ruleId} ${decision.location}` : `${decision.ruleId} ${decision.kind}`;
@@ -508,27 +534,31 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
         taken.add(branchKey);
         const hit = rules.byId.get(decision.ruleId);
         if (hit === undefined) {
-          walks.push({ hops: [...hops], steps, cycle: null, end: { kind: 'location', path: step.path, channel: step.channel, absolute: false, language } });
+          walks.push({ hops: [...hops], steps, cycle: null, cycleRequests: null, end: { kind: 'location', path: step.path, channel: step.channel, absolute: false, language } });
           continue;
         }
         const key = `${hit.id}@${step.channel.id}`;
+        const request: CycleRequest = { ruleId: hit.id, channel: step.channel, path: step.path, search: step.search, language };
         const at = visited.get(key);
         if (at !== undefined) {
-          walks.push({ hops: [...hops], steps, cycle: hops.slice(at).map((hop) => hop.id), end: { kind: 'gone' } });
+          // The request closing the cycle answered `hops[at]`; the rest of the cycle answered their own.
+          const rest = answered.slice(at + 1);
+          const cycleRequests = rest.every((r): r is CycleRequest => r !== null) ? [request, ...rest] : null;
+          walks.push({ hops: [...hops], steps, cycle: hops.slice(at).map((hop) => hop.id), cycleRequests, end: { kind: 'gone' } });
           continue;
         }
         const next = [...hops, hit];
         if (decision.kind === 'gone') {
-          walks.push({ hops: next, steps, cycle: null, end: { kind: 'gone' } });
+          walks.push({ hops: next, steps, cycle: null, cycleRequests: null, end: { kind: 'gone' } });
           continue;
         }
         if (decision.kind === 'entity') {
-          walks.push({ hops: next, steps, cycle: null, end: { kind: 'entity', entityType: decision.entityType, entityId: decision.entityId } });
+          walks.push({ hops: next, steps, cycle: null, cycleRequests: null, end: { kind: 'entity', entityType: decision.entityType, entityId: decision.entityId } });
           continue;
         }
         const branchVisited = new Map(visited);
         branchVisited.set(key, hops.length);
-        await go(next, [...steps, { location: decision.location, channel: step.channel }], branchVisited, decision.location, step.channel);
+        await go(next, [...answered, request], [...steps, { location: decision.location, channel: step.channel }], branchVisited, decision.location, step.channel);
       }
     }
   }
@@ -648,7 +678,18 @@ interface Walk {
   /** `steps[i]`: the location `hops[i]` sends to, and the channel it is a request on. */
   readonly steps: ReadonlyArray<{ readonly location: string; readonly channel: GraphChannel }>;
   readonly cycle: string[] | null;
+  /** The request each rule of `cycle` answered, in cycle order; `null` without a cycle or past the hop limit. */
+  readonly cycleRequests: readonly CycleRequest[] | null;
   readonly end: WalkEnd;
+}
+
+/** A request a rule of a walk answered: on which channel, what path and query, in which language. */
+interface CycleRequest {
+  readonly ruleId: string;
+  readonly channel: GraphChannel;
+  readonly path: string;
+  readonly search: string;
+  readonly language: HopLanguage | null;
 }
 
 /** The target a rule sends to, when it starts an edge: a path or an absolute URL. */

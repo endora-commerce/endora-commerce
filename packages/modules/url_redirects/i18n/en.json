@@ -43,6 +43,7 @@
   "errors.URL_REDIRECT_TARGET_OFFSITE": "The target leaves the allowed hosts. Use a path, an https:// address of one of your sales channels or a host on the allowed external hosts list.",
   "errors.URL_REDIRECT_TARGET_ENTITY_NOT_FOUND": "The chosen target no longer exists.",
   "errors.URL_REDIRECT_LOOP": "This change would send visitors in a loop through the redirects from {sourceList}. Change or delete them together, or point one of them elsewhere.",
+  "errors.URL_REDIRECT_LOOP.preexisting": "The redirects from {sourceList} already send visitors in a loop, and this change would lead more visitors into it. Fix that loop first: change or delete one of its redirects.",
   "errors.URL_REDIRECT_CHAIN": "This redirect would chain with another redirect. Point it at the final page, or save with \"flatten chains\".",
   "errors.URL_REDIRECT_CHAIN.keep_remainder": "The old address itself would take two redirects, and flattening cannot fix it without breaking the longer addresses this rule keeps. Add an exact redirect from the old address to the final page, make the next redirect keep the rest of the address too, or point this rule elsewhere.",
   "errors.URL_REDIRECT_SHADOWS_LIVE_PAGE": "A page lives at this address. Confirm that the redirect should hide it.",
