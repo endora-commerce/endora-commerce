@@ -33,7 +33,7 @@ export async function registerUrlRedirectStorefrontRoutes(app: FastifyInstance, 
     const channel = getResolvedChannel(request);
     const map = await deps.compile.publicMap(channel.id);
     const etag = `"${map.channelId}.${map.revision}"`;
-    reply.header('ETag', etag).header('Cache-Control', 'no-cache').header('Vary', 'x-sales-channel');
+    reply.header('ETag', etag).header('Cache-Control', 'no-cache').header('Vary', 'X-Sales-Channel');
     if (request.headers['if-none-match'] === etag) return reply.code(304).send();
     return { data: map };
   });

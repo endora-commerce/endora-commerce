@@ -268,6 +268,9 @@ export function registerModule(ctx: ModuleContext): void {
 
   /** Other processes' in-process map copies are dropped on the map-changed channel. */
   ctx.onBoot(async () => {
+    // Presence first, outside anything that could catch it (issue #146). Booted off, the process
+    // arms no subscriber; switched on later, its copies still expire on the store's TTL.
+    if (!effectiveState.isPresent('url_redirects')) return;
     const { urlRedirectMapStore, redisSubscriber } = ctx.cradle<UrlRedirectsCradle>();
     await urlRedirectMapStore.start(redisSubscriber);
   });

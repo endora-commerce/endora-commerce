@@ -112,6 +112,8 @@ export class RedirectCompileService {
         sources: this.deps.sources,
         previous: state === null ? null : { revision: Number(state.revision), publicHash: state.publicHash, lazyHash: state.lazyHash },
       });
+      // command-coverage-ignore: derived compile state (revision, hashes, counts, warnings), rewritten
+      // on every compile from the rules, which are written only through the rule Commands.
       const row = state ?? tx.create(UrlRedirectChannelState, { salesChannelId: channelId, publicHash: compiled.publicHash, lazyHash: compiled.lazyHash, compiledAt: new Date() });
       row.revision = String(compiled.revision);
       row.publicHash = compiled.publicHash;

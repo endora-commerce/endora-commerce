@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis';
-import { subscribeWhenReady } from '@endora-commerce/platform/kernel';
+import { enterSystemScope, subscribeWhenReady } from '@endora-commerce/platform/kernel';
 import { matchRedirect, type CompiledRedirectMap, type SitemapCandidate, type UrlRedirectMapPort } from '@endora-commerce/contracts';
 
 /**
@@ -85,8 +85,13 @@ export class RedirectMapStore {
     if (this.subscriber !== null) return;
     this.subscriber = redisSubscriber;
     await subscribeWhenReady(redisSubscriber, URL_REDIRECT_MAP_CHANGED_CHANNEL);
+    // A pub/sub callback has no caller to inherit a scope from, so it opens its own around the
+    // drop; nothing here reads a tenant-scoped row.
     redisSubscriber.on('message', (channel: string, message: string) => {
-      if (channel === URL_REDIRECT_MAP_CHANGED_CHANNEL) this.handleMessage(message);
+      if (channel !== URL_REDIRECT_MAP_CHANGED_CHANNEL) return;
+      void enterSystemScope('url_redirects: map changed', () => this.handleMessage(message), {
+        entryPoint: 'message',
+      }).catch(() => this.invalidateLocal());
     });
   }
 
