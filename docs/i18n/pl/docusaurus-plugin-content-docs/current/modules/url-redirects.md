@@ -252,6 +252,25 @@ Pozycja **Przekierowania URL** znajduje się na pasku bocznym obok SEO. Paleta p
 oferuje *Przekierowania URL*, *Nowe przekierowanie URL*, *Nieznalezione adresy* i *Tester
 przekierowań*.
 
+- **Reguły** wyświetla przekierowania z filtrami kanału, pochodzenia, języka, typu dopasowania,
+  statusu, włączenia i stanu, z wyszukiwaniem w starych i nowych adresach oraz sortowaniem według
+  trafień lub ostatniego trafienia. Każdy wiersz pokazuje stan reguły i to, komu ostatnia
+  kompilacja ją podaje: wszystkim albo tylko zalogowanym kupującym, którzy widzą cel, tam gdzie
+  strony by nie znaleziono. Zaznaczone reguły można razem włączyć, wyłączyć lub usunąć. Pochodzenia
+  *Utrzymywane przez produkty i blog* są tylko do odczytu: te moduły same utrzymują swoje dawne
+  adresy.
+- **Formularz reguły** sprawdza regułę w trakcie wpisywania i pokazuje, co zapis by odrzucił lub
+  o czym by ostrzegł. Reguła, która zasłoniłaby działającą stronę albo utworzyłaby łańcuch z innym
+  przekierowaniem, prosi o potwierdzenie zasłonięcia lub o spłaszczenie łańcucha. Pętla jest
+  nazwana starymi adresami jej reguł wraz z ich językami. Cel będący produktem, kategorią lub
+  stroną CMS wybiera się z listy; każdy inny typ przez identyfikator, z adresem, do którego
+  prowadzi. Cel, którego użytkownik nie może widzieć, jest pokazany bez nazwy.
+- **Stan w kanałach** pokazuje ostatnią kompilację każdego kanału: jej wersję i czas, liczbę reguł
+  względem limitów kanału oraz ostrzeżenia, każde z odnośnikiem do swojej reguły.
+
+Użytkownik z samym `url_redirects:read` widzi każdy ekran; zapisana reguła otwiera się tylko do
+odczytu.
+
 ## Ustawienia {#settings}
 
 | Ustawienie | Domyślnie | Znaczenie |
