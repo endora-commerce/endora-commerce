@@ -170,6 +170,8 @@ describe('RuleForm (T065)', () => {
     await screen.findByRole('heading', { name: k('pages.newRule.title') });
     const kinds = (): string[] => within(field('form.field.targetKind')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
     expect(kinds()).toEqual(['path', 'url', 'entity']);
+    fireEvent.change(field('form.field.targetKind'), { target: { value: 'url' } });
+    expect(field('form.field.targetUrl')).toBeInTheDocument();
     fireEvent.change(field('form.field.statusCode'), { target: { value: '410' } });
     await waitFor(() => expect(screen.queryByLabelText(k('form.field.targetKind'), { exact: false })).toBeNull());
     expect(screen.queryByLabelText(k('form.field.targetPath'), { exact: false })).toBeNull();
@@ -178,10 +180,6 @@ describe('RuleForm (T065)', () => {
     clickSave();
     await waitFor(() => expect(saves()).toHaveLength(1));
     expect(saves()[0]?.body).toMatchObject({ statusCode: 410, target: { kind: 'none' } });
-
-    fireEvent.change(field('form.field.statusCode'), { target: { value: '301' } });
-    fireEvent.change(field('form.field.targetKind'), { target: { value: 'url' } });
-    expect(field('form.field.targetUrl')).toBeInTheDocument();
   });
 
   it('explains the query handling and the "applies" choices', async () => {
