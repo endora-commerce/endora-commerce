@@ -32,7 +32,11 @@ export interface AddressSourceEntry {
 export class UrlAddressSourceRegistry implements UrlAddressSourceRegistryPort {
   readonly #entries = new Map<string, AddressSourceEntry>();
 
-  constructor(private readonly isPresent: ModulePresenceProbe = () => true) {}
+  constructor(
+    private readonly isPresent: ModulePresenceProbe = () => true,
+    /** Told of every accepted source — the composition subscribes to its `changeEvents` here. */
+    private readonly onRegister: (entry: AddressSourceEntry) => void = () => undefined,
+  ) {}
 
   /** Refuses an incomplete source (a `tracksMoves` one without both tracking methods) and a second source for one type. */
   register(source: UrlAddressSource, contributorModuleId: string): void {
@@ -43,7 +47,9 @@ export class UrlAddressSourceRegistry implements UrlAddressSourceRegistryPort {
         `url_redirects: module '${contributorModuleId}' contributed an address source for '${source.entityType}', which '${existing.contributorModuleId}' already registered`,
       );
     }
-    this.#entries.set(source.entityType, { source, contributorModuleId });
+    const entry = { source, contributorModuleId };
+    this.#entries.set(source.entityType, entry);
+    this.onRegister(entry);
   }
 
   /** Sources whose contributor is effectively present, ordered by entity type. */

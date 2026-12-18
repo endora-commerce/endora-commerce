@@ -108,6 +108,14 @@ const SANCTIONED_AUDIENCE_SOURCES: ReadonlyMap<string, string> = new Map([
       'scoped by that customer\'s Organization after `assertCustomerInScope`; the request ' +
       'speaks for the operator (see the admin-preview paragraph on `isProductVisibleTo`)',
   ],
+  [
+    // `specs/213-url-redirects/` T041: the `product` address source. The source
+    // contract has no request; `url_redirects`' resolve route took the visitor
+    // off the request's actor and passes it as a `StorefrontVisitorContext`.
+    'packages/modules/catalog/src/backend/services/url-address-sources.ts',
+    '`visibleAddress` — answers for the signed-in storefront visitor whose account and ' +
+      'organisation the lazy resolve route took off the session (`StorefrontVisitorContext`)',
+  ],
 ]);
 
 interface AudienceConstruction {

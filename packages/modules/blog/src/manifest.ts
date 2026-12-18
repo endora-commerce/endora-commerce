@@ -163,6 +163,19 @@ export const manifest = defineModuleManifest({
     'sales_channels',
     'settings',
   ],
+  nonBindingDependencies: [
+    {
+      moduleId: 'url_redirects',
+      name: 'urlAddressSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'A push, from this module’s contribution-only boot hook, of the `blog_post` and ' +
+        '`blog_category` address sources that URL redirects resolves entity targets through, built ' +
+        'over the blog keys, prefixes and former keys. Nothing is read back: the registry ' +
+        'enumerates only sources whose module is effectively present. Not `dependencies`: either ' +
+        'module may be switched off without the other.',
+    },
+  ],
   settings,
   // Feature 074 (Constitution XVII) — a control this module never had. Before
   // it, an operator could not decline the blog at all: a module with no

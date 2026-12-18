@@ -39,6 +39,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `languages` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `url_redirects` | no | contributes-to `urlAddressSourceRegistry` |
 
 ## Permissions
 

@@ -446,6 +446,36 @@ export const urlRedirectResolveAnswerSchema = z.discriminatedUnion('kind', [
 ]);
 export type UrlRedirectResolveAnswer = z.infer<typeof urlRedirectResolveAnswerSchema>;
 
+/** One channel's last compile, for `GET /api/v1/admin/url-redirects/channels` (admin-api.md §4). */
+export const urlRedirectChannelStatusSchema = z
+  .object({
+    salesChannelId: uuidSchema,
+    code: z.string(),
+    active: z.boolean(),
+    anonymousAccess: z.boolean(),
+    /** `null` until the channel first compiles. */
+    revision: z.number().int().min(0).nullable(),
+    compiledAt: z.string().nullable(),
+    ruleCount: z.number().int().min(0),
+    exactCount: z.number().int().min(0),
+    patternCount: z.number().int().min(0),
+    prefixCount: z.number().int().min(0),
+    byteSize: z.number().int().min(0),
+    /** The compile's warnings; a channel-level warning has no rule id. */
+    warnings: z.array(z.object({ ruleId: z.string().nullable(), code: z.string() }).strict()),
+    truncatedWarnings: z.number().int().min(0),
+    limits: z
+      .object({
+        rules: z.object({ used: z.number().int().min(0), max: z.number().int() }).strict(),
+        patterns: z.object({ used: z.number().int().min(0), max: z.number().int() }).strict(),
+      })
+      .strict(),
+  })
+  .strict();
+export type UrlRedirectChannelStatus = z.infer<typeof urlRedirectChannelStatusSchema>;
+
+export const urlRedirectChannelStatusListResponseSchema = z.object({ data: z.array(urlRedirectChannelStatusSchema) }).strict();
+
 // ---------------------------------------------------------------------------
 // Events (`contracts/events-and-ports.md` §1) — internal, not offered to webhooks
 // ---------------------------------------------------------------------------
@@ -601,9 +631,24 @@ export interface SitemapCandidate {
   readonly rawPath: string;
 }
 
-// The interfaces of `urlRedirectMapPort`, `urlRedirectRuleReadPort` and
-// `urlRedirectRuleCommandPort` are published with the registrations that provide them (tasks T039
-// and T079): `check:port-shape` refuses a documented container name nothing registers.
+/**
+ * Container name: `urlRedirectMapPort`. Owner: `url_redirects`.
+ *
+ * The compiled **public** map of a channel, read by `seo` for its sitemaps (research R-11). The
+ * lazy set is never answered (ruling R2, 2026-12-17): a sitemap lists live public pages only, and
+ * a lazy rule never fires on one. Module off ⇒ `MODULE_DISABLED`; a caller resolves it only after
+ * `effectiveState.isPresent('url_redirects')`, never in a `catch`.
+ */
+export interface UrlRedirectMapPort {
+  /** The channel's public map, as the storefront receives it, or an empty map. */
+  compiledFor(salesChannelId: string): Promise<CompiledRedirectMap>;
+  /** Per candidate, whether a public rule in force on the channel would redirect it. Never a rule, a target or a tier. */
+  redirectSources(salesChannelId: string, items: readonly SitemapCandidate[]): Promise<boolean[]>;
+}
+
+// The interfaces of `urlRedirectRuleReadPort` and `urlRedirectRuleCommandPort` are published with
+// the registrations that provide them (task T079): `check:port-shape` refuses a documented
+// container name nothing registers.
 
 /** Re-exported for the map's consumers. */
 export type { CompiledRedirectMap, QueryPair };

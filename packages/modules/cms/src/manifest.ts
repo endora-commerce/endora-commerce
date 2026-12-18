@@ -257,6 +257,16 @@ export const manifest = defineModuleManifest({
         'the function is optional and off by default, and the edge would make `credentials` ' +
         'a module the operator could not switch off while the CMS is on.',
     },
+    {
+      moduleId: 'url_redirects',
+      name: 'urlAddressSourceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'A push, from this module’s contribution-only boot hook, of the `cms_page` address source ' +
+        'that URL redirects resolves entity targets through, built over the page paths. Nothing ' +
+        'is read back: the registry enumerates only sources whose module is effectively present. ' +
+        'Not `dependencies`: either module may be switched off without the other.',
+    },
   ],
   /**
    * Error codes this module owns — feature 090, Phase 3

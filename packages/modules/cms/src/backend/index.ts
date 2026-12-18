@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
+import type { ChannelMemberEntityType, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
 import {
   ASSET_CHANGED_EVENT,
   CMS_CONTENT_CHANGED_EVENT,
@@ -53,6 +53,7 @@ import { cmsModule } from './plugin.js';
 import type { CmsAssetResolver } from './services/storefront-resolver.js';
 import { createAssetEmbedResolver } from './services/asset-embed-resolver.js';
 import { registerCmsAssetReferences } from './services/asset-references.js';
+import { createCmsPageAddressSource } from './services/url-address-source.js';
 import { registerCmsLanguageReferences } from './services/cms-language-reference.js';
 import { CmsBlock } from './entities/cms-block.entity.js';
 import { CmsBrandTokens } from './entities/cms-brand-tokens.entity.js';
@@ -671,6 +672,22 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const { assetReferenceRegistry, emFactory } = ctx.cradle<CmsCradle>();
     registerCmsAssetReferences(assetReferenceRegistry, emFactory);
+  });
+
+  /**
+   * `specs/213-url-redirects/` T042 — the `cms_page` address source for `url_redirects`' entity
+   * targets. A **contribution** hook: it pushes an inert source into the ungated registry and
+   * does nothing else, so it carries no presence probe; the registry enumerates only sources whose
+   * contributor is present, so with this module off a CMS page target is unknown, never missing.
+   */
+  ctx.onBoot(() => {
+    lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry').register(
+      createCmsPageAddressSource({
+        emFactory: () => ctx.cradle<CmsCradle>().emFactory(),
+        channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+      }),
+      'cms',
+    );
   });
 
   /**
