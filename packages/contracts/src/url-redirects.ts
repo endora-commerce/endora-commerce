@@ -36,9 +36,9 @@ export const urlRedirectOriginSchema = z.enum(URL_REDIRECT_ORIGINS);
  * The origins a row of the rule list carries: a stored rule's, or `product` / `blog` for a former
  * key its owner keeps, listed read-only (`contracts/admin-api.md` §1, research R-3).
  */
-export const URL_REDIRECT_LISTED_ORIGINS = [...URL_REDIRECT_ORIGINS, 'product', 'blog'] as const;
+export const urlRedirectListedOriginSchema = z.enum(['manual', 'import', 'automatic', 'not_found_log', 'product', 'blog']);
 /** The values of {@link UrlRedirectListedOrigin}. */
-export const urlRedirectListedOriginSchema = z.enum(URL_REDIRECT_LISTED_ORIGINS);
+export const URL_REDIRECT_LISTED_ORIGINS = urlRedirectListedOriginSchema.options;
 /**
  * Where a listed row comes from. A value other than the stored origins is a row this module does
  * not own.
@@ -97,7 +97,7 @@ export const URL_REDIRECT_WARNING_CODES = [
 export type UrlRedirectWarningCode = (typeof URL_REDIRECT_WARNING_CODES)[number];
 
 /** The derived health of a rule, read from the last compile (`data-model.md` §1). */
-export const URL_REDIRECT_HEALTH = [
+export const urlRedirectHealthSchema = z.enum([
   'in_force',
   'in_force_lazy',
   'shadowed_by_live_page',
@@ -114,9 +114,9 @@ export const URL_REDIRECT_HEALTH = [
   'not_compiled',
   /** A former key its owner keeps, listed read-only (`origin` `product` or `blog`); no compile of this module holds it. */
   'kept_by_owner',
-] as const;
+]);
 /** The values of {@link UrlRedirectHealth}. */
-export const urlRedirectHealthSchema = z.enum(URL_REDIRECT_HEALTH);
+export const URL_REDIRECT_HEALTH = urlRedirectHealthSchema.options;
 /**
  * A listed row's health (`contracts/admin-api.md` §1 *Tier and health*).
  *
