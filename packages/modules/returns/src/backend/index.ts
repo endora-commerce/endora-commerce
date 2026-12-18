@@ -34,6 +34,7 @@ import type {
   OrganizationPermissionPort,
   PaymentRefundPort,
   PermissionReadPort,
+  ReturnCaseCommandPort,
   ReturnRefundReadPort,
   SettingWriteValidatorRegistryPort,
   TransactionalEmailSender,
@@ -52,6 +53,7 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
 import { ReturnEmailNotifier } from './services/return-email-notifier.js';
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
+import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import { createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
 import {
   createChannelLanguageResolver,
@@ -561,6 +563,25 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<ReturnRefundReadPort>(
     'returnRefundReadPort',
     ctx.asFunction(({ emFactory }: ReturnsCradle) => new ReturnRefundReadService(emFactory)).singleton(),
+  );
+
+  /**
+   * Issue #2754 — the return case aggregate's write port: the corrections the
+   * order's complaints wait for, issued straight after the order's first VAT
+   * invoice by `invoices`, which calls it inside the order's returns lock.
+   */
+  ctx.di.providePort<ReturnCaseCommandPort>(
+    'returnCaseCommandPort',
+    ctx
+      .asFunction(
+        ({ emFactory, commandBus }: ReturnsCradle) =>
+          new ReturnCorrectiveInvoiceService({
+            emFactory,
+            commandBus,
+            correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
+          }),
+      )
+      .singleton(),
   );
 
   /**

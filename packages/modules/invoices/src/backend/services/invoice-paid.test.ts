@@ -230,3 +230,56 @@ describe('invoicePaidPosition — a captured order marked refunded by hand (owne
     ).toEqual({ paid: '0.00', refunded: '100.00', refundedInFull: true });
   });
 });
+
+/**
+ * Issue #2754 (owner ruling Q2 = A) — a complaint refunded before the order's
+ * first VAT invoice is documented by the correction issued straight after it,
+ * so that invoice, issued at full value, does not net the refund out of what
+ * was paid. A proforma still does.
+ */
+describe('invoicePaidPosition — a complaint whose correction waits for the invoice (#2754)', () => {
+  const awaiting = (over: Partial<OrderReturnRefund>): OrderReturnRefund => refund({ awaitingCorrection: true, ...over });
+
+  it('leaves a refund made outside payments in the paid total of a VAT invoice', () => {
+    expect(
+      invoicePaidPosition(
+        input({
+          returnRefunds: [awaiting({ amount: '12.30' }), refund({ amount: '20.00' })],
+          excludeAwaitingCorrection: true,
+        }),
+      ),
+    ).toEqual({ paid: '80.00', refunded: '20.00', refundedInFull: false });
+  });
+
+  it('leaves a gateway refund in the paid total of a VAT invoice, never below nothing refunded', () => {
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentKind: 'gateway',
+          payments: { captured: '100.00', refunded: '42.30' },
+          returnRefunds: [awaiting({ amount: '12.30' }), refund({ amount: '30.00' })],
+          excludeAwaitingCorrection: true,
+        }),
+      ),
+    ).toEqual({ paid: '70.00', refunded: '30.00', refundedInFull: false });
+    // The gateway's webhook has not reflected it yet: nothing to take back.
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentKind: 'gateway',
+          payments: { captured: '100.00', refunded: '0.00' },
+          returnRefunds: [awaiting({ amount: '12.30' })],
+          excludeAwaitingCorrection: true,
+        }),
+      ),
+    ).toEqual({ paid: '100.00', refunded: '0.00', refundedInFull: false });
+  });
+
+  it('nets it out of a proforma, which shows the reduction', () => {
+    expect(invoicePaidPosition(input({ returnRefunds: [awaiting({ amount: '12.30' })] }))).toEqual({
+      paid: '87.70',
+      refunded: '12.30',
+      refundedInFull: false,
+    });
+  });
+});

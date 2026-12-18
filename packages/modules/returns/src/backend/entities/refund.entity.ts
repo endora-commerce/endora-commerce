@@ -79,9 +79,14 @@ export class Refund {
    * know" at once, and the distinction lived only in the settlement response
    * and the audit entry, neither of which survives a reload. `issued` is
    * exactly the case where `correctiveInvoiceId` is set.
+   *
+   * Issue #2754 — `awaiting_invoice`: a complaint settled with money before the
+   * order's first VAT invoice, whose correction follows that invoice; it moves
+   * to `issued` or `failed` only through `return_case.corrective_invoice.record`.
+   * `not_due` stays final.
    */
   @Property({ type: 'string', length: 16 })
-  correctiveInvoiceOutcome: 'issued' | 'not_due' | 'not_requested' = 'not_requested';
+  correctiveInvoiceOutcome: 'issued' | 'not_due' | 'not_requested' | 'awaiting_invoice' | 'failed' = 'not_requested';
 
   @Property({ type: 'boolean' })
   creditLimitTopupApplied: boolean = false;

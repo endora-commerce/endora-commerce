@@ -467,7 +467,9 @@ rule lets it through.
   An order that was never invoiced has no VAT document to correct, so none is
   issued: the settlement succeeds, the refund is recorded on the return case and
   the payment record, and the result states `correctiveInvoice: { issued: false,
-  reason: "order_not_invoiced" }`. The invoice issued later lists only what the
+  reason: "order_not_invoiced" }`. A complaint's correction is not dropped: it
+  waits for the order's first VAT invoice (see *A complaint refund is a price
+  reduction*). The invoice issued later lists only what the
   buyer kept: a return settled with a refund or a credit takes its quantity off
   the order line, a line returned in full is left off, and the discount the
   returned goods carried comes off the invoice's discount line. What was
@@ -484,11 +486,20 @@ rule lets it through.
   its correction credits the approved amount at the line's VAT rate as a price
   reduction: quantity 0, no share of the order discount, and no effect on the
   quantity a later return of the line is credited from. A complaint resolved by
-  replacement or repair issues no correction. A complaint settled with a refund
+  replacement or repair issues no correction. The correction's line names the
+  case and the day the complaint was settled. A complaint settled with a refund
   or a credit before the order was invoiced, whether or not the money has been
-  paid out yet, is shown on the invoice issued later, and on a proforma, as a
-  price reduction of the line at its VAT rate (quantity 0, no discount), netted
-  against what a return of the same line withheld (see *Invoices*).
+  paid out yet, gets the same correction, issued straight after the order's
+  first VAT invoice, which charges the goods at full value; until then the case
+  shows its corrective invoice as waiting for the invoice. A proforma issued
+  before that shows the complaint as a price reduction of the line at its VAT
+  rate (quantity 0, no discount), netted against what a return of the same line
+  withheld (see *Invoices*). A correction that cannot be issued after the
+  invoice leaves the invoice issued and shows as failed on the case, where an
+  operator with `returns:write` issues it again with *Issue corrective invoice*
+  once the cause is fixed; a correction is never issued twice for one case.
+  A complaint settled before 0.116.0 whose case says no corrective invoice was
+  due is not revisited.
 - **The default refund is recomputed at settlement** — the figure a case shows
   when it is opened is provisional. The settlement recomputes it, one
   settlement of an order at a time, from the cases settled by then. Only a
@@ -799,7 +810,10 @@ by everybody holding `audit_log:read` whatever Organizations they may see. So th
 case's entries name and count, and hold no amount and no free text:
 `return.settled` records the resolution, the currency, the settlement state and
 the correction's outcome, with the lines and charges it concerns by id or kind;
-`return.status_changed` records the status and whether a reason was given. The
+`return.status_changed` records the status and whether a reason was given;
+`return_case.corrective_invoice.record` records the outcome a complaint's
+waiting or failed correction moved to, with the refund and the correction by id
+and whether the order's invoice or an operator issued it. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
 is not recorded anywhere else. Choosing a return delivery method

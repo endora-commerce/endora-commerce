@@ -13,6 +13,7 @@ import {
   type InvoiceDetail,
   type InvoiceKind,
   type OrderPriceReduction,
+  type PendingCorrectiveInvoices,
   type OrderReadPort,
   type OrderRefundedCharges,
   type OrderReturnRefund,
@@ -84,6 +85,19 @@ export interface ReturnRefundsLookup {
    * empty list when `returns` is absent and nothing can say.
    */
   priceReductionsFor(orderId: string): Promise<OrderPriceReduction[]>;
+  /**
+   * Issue #2754 — issue the corrections the order's complaints wait for, right
+   * after its first VAT invoice and under the order's returns lock. Nothing
+   * issued nor failed when `returns` is absent.
+   */
+  issuePendingCorrections(orderId: string): Promise<PendingCorrectiveInvoices>;
+}
+
+/** An issued invoice, and the corrections issued straight after it (issue #2754). */
+export interface IssuedInvoiceOutcome {
+  detail: InvoiceDetail;
+  /** Only for a VAT invoice; a proforma is followed by none. */
+  corrections?: PendingCorrectiveInvoices;
 }
 
 /**
@@ -167,8 +181,28 @@ export class InvoiceService {
     kind: Exclude<InvoiceKind, 'correction' | 'wz'>,
     opts: IssueInvoiceOptions = {},
   ): Promise<InvoiceDetail> {
-    if (this.returnsLock) return this.returnsLock.run(orderId, () => this.#issue(orderId, kind, opts));
-    return this.#issue(orderId, kind, opts);
+    return (await this.issueWithOutcome(orderId, kind, opts)).detail;
+  }
+
+  /**
+   * {@link issue}, and what became of the corrections a VAT invoice is followed
+   * by (issue #2754): a complaint settled with money before the order's first
+   * VAT invoice is corrected straight after it, still under the order's
+   * returns lock, so no settlement reads the order in between. A correction
+   * that fails leaves the invoice issued; it is named in `corrections.failed`.
+   */
+  async issueWithOutcome(
+    orderId: string,
+    kind: Exclude<InvoiceKind, 'correction' | 'wz'>,
+    opts: IssueInvoiceOptions = {},
+  ): Promise<IssuedInvoiceOutcome> {
+    const run = async (): Promise<IssuedInvoiceOutcome> => {
+      const detail = await this.#issue(orderId, kind, opts);
+      if (kind !== 'invoice' || !this.returnRefunds) return { detail };
+      return { detail, corrections: await this.returnRefunds.issuePendingCorrections(orderId) };
+    };
+    if (this.returnsLock) return this.returnsLock.run(orderId, run);
+    return run();
   }
 
   async #issue(
@@ -219,18 +253,17 @@ export class InvoiceService {
     }));
     // Issue #854 (owner ruling of 2026-11-07) — what a settled return withheld
     // is part of the goods' price, at the VAT rate of the line it was withheld
-    // from. Issue #1364 — what a complaint settled with money refunded or
-    // credited before the invoice is a price reduction of the goods the buyer
-    // keeps, at the same rate and with no discount. Per order line the two are
-    // netted into one line, its net from the rate row's target, so the invoice
-    // charges what is left paid for the goods:
-    // - more withheld: a `retained` line, quantity 1, naming no order item, so a
-    //   correction never reads it as goods;
-    // - more refunded: a `price_reduction` line stored with quantity 0 and
-    //   naming its order item, the shape a correction's reduction has (#885):
-    //   a correction reads it as part of what the line still charges;
-    // - neither: no line.
-    const reductions = (await this.returnRefunds?.priceReductionsFor(orderId)) ?? [];
+    // from: a `retained` line, quantity 1, naming no order item, so a
+    // correction never reads it as goods.
+    //
+    // Issue #1364 — on a proforma, what a complaint settled with money refunded
+    // or credited before it is a price reduction of the goods the buyer keeps,
+    // at the same rate and with no discount, netted per order line with what a
+    // return withheld: more refunded is a `price_reduction` line stored with
+    // quantity 0. A VAT invoice never carries one (issue #2754): it charges
+    // the goods at full value, and the complaint's corrective invoice, issued
+    // straight after it, reduces them.
+    const reductions = kind === 'proforma' ? ((await this.returnRefunds?.priceReductionsFor(orderId)) ?? []) : [];
     for (const adjustment of priceAdjustmentLines(items, returned, reductions)) {
       const product = adjustment.item.productSnapshot?.name ?? names['lines.item'];
       const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
@@ -342,6 +375,9 @@ export class InvoiceService {
       paymentKind: order.paymentMethodSnapshot?.kind ?? null,
       payments: (await this.capturedPayments?.capturedFor(orderId)) ?? null,
       returnRefunds: (await this.returnRefunds?.refundsFor(orderId)) ?? [],
+      // Issue #2754 (owner ruling Q2) — the refund a complaint's correction
+      // after this invoice documents is not netted out of what it states paid.
+      excludeAwaitingCorrection: kind === 'invoice',
     });
     // An order whose payments were refunded in full before it was invoiced —
     // nothing kept, and the refunds cover the whole order — has no sale left to

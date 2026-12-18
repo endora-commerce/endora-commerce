@@ -20,6 +20,7 @@ import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
 import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
+import { buildCorrectionInput } from './correction-input.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
@@ -517,59 +518,31 @@ export class ReturnSettlementService {
     // **before** any money moves (issue #417, review of PR #423): a correction
     // that cannot be made must never follow a refund that was.
     const wantsCorrection = movesMoney && (input.createCorrectiveInvoice ?? true);
-    // A complaint settled with money is a price reduction of goods the buyer
-    // keeps (issue #885, product-owner ruling of 2026-11-07): it credits no
-    // quantity and carries no discount, because the discount stays with the
-    // kept goods. A complaint resolved by replacement or repair moves no money
-    // and asks for no correction.
-    const priceReduction = rc.kind === 'complaint';
-    const correctionInput: CorrectiveInvoiceInput = {
-      orderId: orderIdOf(rc),
-      lines: items.map((it) => {
-        // The approved amount for this settlement, which is not on the row
-        // yet: the rows are written in step 4.
-        const amount = approvedOf(it);
-        const line = {
-          // The order item is what ties this credit to the invoice line it
-          // corrects, so the correction can mirror that line's VAT rate.
-          orderItemId: orderItemIdOf(it),
-          productName: it.productName,
-          quantity: it.quantity,
-          amount,
-        };
-        if (priceReduction) return { ...line, basis: 'price_reduction' as const };
-        // The line's whole recomputed default discount, whatever was approved
-        // (issue #1365): the goods leave and their share of the discount
-        // leaves with them, and what was withheld stays at the goods' rate
-        // (#854). The figure the read port reports for the line once stored
-        // as `defaultDiscountAmount` below.
-        const discount = returnedLineDiscount(defaultOf(it).discount);
-        return {
-          ...line,
-          basis: 'returned_goods' as const,
-          // The order-level discount the returned goods carry back (issue #417).
-          ...(compareDecimals(discount, 0) > 0 ? { discount: Number(discount) } : {}),
-        };
-      }),
+    // The settlement's moment: the case is resolved at it, and a complaint's
+    // price reduction is agreed at it (issue #2754), which its correction names.
+    const resolvedAt = new Date();
+    // One builder for every correction a case asks for (issue #2754): this
+    // settlement's, and the one issued straight after the order's first VAT
+    // invoice for a complaint settled before it.
+    const correctionInput: CorrectiveInvoiceInput = buildCorrectionInput({
+      rc: { id: rc.id, kind: rc.kind, orderId: orderIdOf(rc), currency: rc.currency, rmaNumber: rc.rmaNumber ?? null },
+      // The approved amount for this settlement, which is not on the row yet:
+      // the rows are written in step 4. A returned line carries back its
+      // whole recomputed default discount, whatever was approved (issue
+      // #1365): the figure the read port reports for the line once stored as
+      // `defaultDiscountAmount` below.
+      lines: items.map((it) => ({
+        orderItemId: orderItemIdOf(it),
+        productName: it.productName,
+        quantity: it.quantity,
+        amount: approvedOf(it),
+        discount: returnedLineDiscount(defaultOf(it).discount),
+      })),
       total,
-      currency: rc.currency,
-      // One correction per return case, however often the settlement is
-      // retried. Not per order: a second partial return against the same
-      // order is a different case and gets its own document.
-      idempotencyKey: rc.id,
-      // The case a price-reduction line names (issue #885).
-      ...(priceReduction && rc.rmaNumber ? { caseReference: rc.rmaNumber } : {}),
-      // Issue #876 — the charges a consumer's completing withdrawal refunds,
-      // credited on the invoice's delivery and surcharge lines.
-      ...(compareDecimals(deliveryRefund, 0) > 0 || compareDecimals(surchargeRefund, 0) > 0
-        ? {
-            charges: {
-              ...(compareDecimals(deliveryRefund, 0) > 0 ? { delivery: Number(deliveryRefund) } : {}),
-              ...(compareDecimals(surchargeRefund, 0) > 0 ? { surcharge: Number(surchargeRefund) } : {}),
-            },
-          }
-        : {}),
-    };
+      deliveryRefund,
+      surchargeRefund,
+      agreedAt: resolvedAt,
+    });
     if (wantsCorrection) await this.deps.correctiveInvoice.validateCorrection(correctionInput);
 
     // Step 2 — every external effect, money first, then the document. A refusal
@@ -676,7 +649,11 @@ export class ReturnSettlementService {
             number: correction.number,
           };
         } else {
-          refundFields.correctiveInvoiceOutcome = 'not_due';
+          // Issue #2754 — a complaint is a price reduction granted after
+          // delivery: the first VAT invoice is issued at full value and its
+          // correction follows that invoice. A return's goods drop off that
+          // invoice instead (#435), so nothing is ever due for it.
+          refundFields.correctiveInvoiceOutcome = rc.kind === 'complaint' ? 'awaiting_invoice' : 'not_due';
           result.correctiveInvoiceId = null;
           result.correctiveInvoice = { issued: false, reason: correction.reason };
         }
@@ -701,7 +678,7 @@ export class ReturnSettlementService {
           target.approvedDeliveryRefund = deliveryRefund;
           target.defaultSurchargeRefund = charges.surcharge.default;
           target.approvedSurchargeRefund = surchargeRefund;
-          target.resolvedAt = new Date();
+          target.resolvedAt = resolvedAt;
 
           for (const it of await tx.find(ReturnCaseItem, { returnCaseId: id })) {
             const approved = approvedByItemId.get(it.id);

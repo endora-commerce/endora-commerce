@@ -27,6 +27,7 @@ import { ReturnCaseService, organizationWasConsumerAt } from './services/return-
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
+import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
 import { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
 import { ReturnShipmentService } from './services/return-shipment-service.js';
@@ -305,6 +306,11 @@ export function returnsModule(
     commandBus: options.commandBus,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
+  const correctiveInvoiceService = new ReturnCorrectiveInvoiceService({
+    emFactory,
+    commandBus: options.commandBus,
+    correctiveInvoice: options.correctiveInvoice,
+  });
 
   // 180 §C1 (research R-21): the toggles, whether the confirmation is on (D-11), the
   // shop's day (D-12), the clauses `filing` will expect (D-1) and the limits.
@@ -371,6 +377,7 @@ export function returnsModule(
     commentService,
     settlementService,
     consentService,
+    correctiveInvoiceService,
     deliveryMethodService,
     shipmentService,
     reasonService,

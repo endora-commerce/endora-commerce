@@ -12,6 +12,13 @@ export interface InvoicePaidInput {
   readonly payments: { readonly captured: string; readonly refunded: string } | null;
   /** The money-moving resolutions of the order's settled return cases; empty when `returns` is absent. */
   readonly returnRefunds: readonly OrderReturnRefund[];
+  /**
+   * Issue #2754 — a VAT invoice: the refunds of complaints whose correction is
+   * issued straight after it (`awaitingCorrection`) are not netted out, since
+   * the correction documents them. A proforma, which shows the reduction, nets
+   * them as any other.
+   */
+  readonly excludeAwaitingCorrection?: boolean;
 }
 
 export interface InvoicePaidPosition {
@@ -51,10 +58,30 @@ export interface InvoicePaidPosition {
  *
  * **Paid** is received less refunded, and never below 0: a credit-limit top-up
  * for an order on credit terms reduces nothing that was paid.
+ *
+ * **A VAT invoice a complaint's correction follows** (issue #2754): the
+ * complaint's refund is left out of both — of the refunds outside `payments`,
+ * and of what `payments` recorded, never below nothing — so the invoice states
+ * paid what it charges, and the correction after it states the refund.
  */
 export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPosition {
-  const outsidePayments = moneySum(
+  const deferred = (refund: OrderReturnRefund): boolean =>
+    input.excludeAwaitingCorrection === true && refund.awaitingCorrection === true;
+  const counted = input.returnRefunds.filter((refund) => !deferred(refund));
+  // A gateway's money refund of such a complaint, which `payments` counts.
+  const deferredThroughPayments = moneySum(
     input.returnRefunds
+      .filter(
+        (refund) =>
+          deferred(refund) &&
+          refund.settlementState === 'issued' &&
+          refund.resolutionType !== 'credit' &&
+          input.paymentKind === 'gateway',
+      )
+      .map((refund) => refund.amount),
+  );
+  const outsidePayments = moneySum(
+    counted
       .filter(
         (refund) =>
           refund.settlementState === 'issued' &&
@@ -67,7 +94,8 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
   let refunded: string;
   if (input.payments) {
     received = moneySum([input.payments.captured]);
-    refunded = moneySum([input.payments.refunded, outsidePayments]);
+    const throughPayments = moneyDifference(input.payments.refunded, deferredThroughPayments);
+    refunded = moneySum([compareDecimals(throughPayments, 0) > 0 ? throughPayments : '0.00', outsidePayments]);
   } else if (input.paymentStatus === 'paid') {
     received = moneySum([input.orderTotal]);
     refunded = outsidePayments;

@@ -30,6 +30,7 @@ import type { ReturnAuthorizationService } from './services/return-authorization
 import type { ReturnCommentService } from './services/return-comment-service.js';
 import type { ReturnSettlementService } from './services/return-settlement-service.js';
 import type { ReturnConsentService } from './services/return-consent-service.js';
+import type { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import type { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
 import type { ReturnShipmentService } from './services/return-shipment-service.js';
 import type { ReturnReasonService } from './services/return-reason-service.js';
@@ -55,6 +56,8 @@ export interface ReturnsAdminRoutesDeps {
   commentService: ReturnCommentService;
   settlementService: ReturnSettlementService;
   consentService: ReturnConsentService;
+  /** Issue #2754 — the operator's *Issue corrective invoice* on a complaint whose correction waits or failed. */
+  correctiveInvoiceService: ReturnCorrectiveInvoiceService;
   deliveryMethodService: ReturnDeliveryMethodService;
   shipmentService: ReturnShipmentService;
   reasonService: ReturnReasonService;
@@ -87,6 +90,7 @@ export async function registerReturnsAdminRoutes(
     commentService,
     settlementService,
     consentService,
+    correctiveInvoiceService,
     deliveryMethodService,
     shipmentService,
     reasonService,
@@ -400,6 +404,18 @@ export async function registerReturnsAdminRoutes(
       const adminUserId = resolveAdminUserId(request);
       const body = settlementRequestSchema.parse(request.body);
       const data = await settlementService.settle(request.params.id, adminUserId, body);
+      return { data };
+    },
+  );
+
+  // Issue #2754 — a complaint's correction that waits for the order's first
+  // VAT invoice, or failed after it: issued again through the Command
+  // `return_case.corrective_invoice.record`. An issued one answers as it is.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/corrective-invoice',
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      const data = await correctiveInvoiceService.issueForCase(request.params.id);
       return { data };
     },
   );

@@ -407,14 +407,17 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       for (const step of steps) xCases.push(await settleCase(x.orderId, step.lines(x.items), step.opts));
       const y = await seed();
       for (const step of steps) await settleCase(y.orderId, step.lines(y.items), step.opts);
-      const yInvoice = await issueInvoice(y.orderId);
+      await issueInvoice(y.orderId);
       const xKept = await keptRows(x.orderId);
+      // Issue #2754 — a complaint settled before the invoice is corrected straight
+      // after it, so the invoiced-after path keeps the invoice less that correction.
+      const yKept = await keptRows(y.orderId);
       return {
         x,
         xCases,
         xKept,
-        yRows: rowsOf(yInvoice),
-        yGross: roundHalfUp(yInvoice.total),
+        yRows: yKept.rows,
+        yGross: roundHalfUp(yKept.gross),
         xLeft: await leftPaid(x.orderId, x.total),
         yLeft: await leftPaid(y.orderId, y.total),
       };

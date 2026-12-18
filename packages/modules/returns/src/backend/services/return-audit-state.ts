@@ -79,6 +79,10 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'loserId',
   'moved',
   'ids',
+  // `return_case.corrective_invoice.record` (issue #2754): the refund and the correction by id,
+  // the outcome code (`correctiveInvoice`) and the trigger code.
+  'refundId',
+  'correctiveInvoiceId',
 ]);
 
 /**

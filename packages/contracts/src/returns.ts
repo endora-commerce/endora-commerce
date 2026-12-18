@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
+import type { AggregateCommandOptions } from './aggregate-ports.js';
 
 /**
  * Returns & Complaints (Refunds, RMA) — feature 046.
@@ -331,15 +332,22 @@ export type ReturnCaseAuthorizer = z.infer<typeof returnCaseAuthorizerSchema>;
 /**
  * What became of the corrective invoice for a settled case (D-92, issue #156).
  *
- * Three values, because `correctiveInvoiceId: null` is a two-way answer to a
- * three-way question: it stands for "no correction was due", "none was asked
- * for" and "one was asked for and we do not know" at once. `not_due` carries
- * its own reason in the enum — `order_not_invoiced` is the only one there is,
- * and a second reason becomes a fourth value rather than a free-text column.
+ * `correctiveInvoiceId: null` alone is a two-way answer to a question with more
+ * answers: it stands for "no correction was due", "none was asked for" and "one
+ * was asked for and we do not know" at once. `not_due` is final and carries its
+ * own reason — `order_not_invoiced`: a return settled before the order was
+ * invoiced, whose goods drop off that invoice instead (issue #435).
+ *
+ * Issue #2754 — a complaint settled with money before the order's first VAT
+ * invoice is a price reduction granted after delivery: the invoice is issued at
+ * full value and a correction follows it straight away. Until then the refund
+ * is `awaiting_invoice`; once that invoice is issued it is `issued`, or
+ * `failed` when the correction could not be made — the invoice stands, and an
+ * operator issues the correction from the case.
  *
  * `issued` is exactly the case where the settlement holds an invoice id.
  */
-export const correctiveInvoiceOutcomeSchema = z.enum(['issued', 'not_due', 'not_requested']);
+export const correctiveInvoiceOutcomeSchema = z.enum(['issued', 'not_due', 'not_requested', 'awaiting_invoice', 'failed']);
 export type CorrectiveInvoiceOutcome = z.infer<typeof correctiveInvoiceOutcomeSchema>;
 
 /**
@@ -354,7 +362,7 @@ export type CorrectiveInvoiceOutcome = z.infer<typeof correctiveInvoiceOutcomeSc
  */
 export const returnCaseCorrectiveInvoiceSchema = z.object({
   outcome: correctiveInvoiceOutcomeSchema,
-  /** The correction, when one was issued. Null in the other two outcomes. */
+  /** The correction, when one was issued. Null in the other outcomes. */
   invoiceId: uuidSchema.nullable(),
 });
 export type ReturnCaseCorrectiveInvoice = z.infer<typeof returnCaseCorrectiveInvoiceSchema>;
@@ -1192,6 +1200,13 @@ export interface OrderReturnRefund {
   /** A two-place decimal string, as stored. */
   amount: string;
   settlementState: 'issued' | 'pending_manual' | 'failed';
+  /**
+   * Issue #2754 — the refund of a complaint settled before the order's first
+   * VAT invoice, whose correction waits for that invoice. The correction
+   * issued after it accounts for this refund, so the invoice does not count it
+   * as refunded. Absent: `false`.
+   */
+  awaitingCorrection?: boolean;
 }
 
 /**
@@ -1267,9 +1282,10 @@ export interface ReturnRefundReadPort {
   listRefundedCharges(orderId: string): Promise<OrderRefundedCharges>;
   /**
    * The complaint money of each order line, one entry per line with any
-   * (issue #1364), so an invoice issued afterwards — when there is no invoice
-   * to correct yet — shows it as a price reduction of the goods the buyer
-   * keeps, at the line's VAT rate. It counts the order's `complaint` cases
+   * (issue #1364), so a proforma issued afterwards shows it as a price
+   * reduction of the goods the buyer keeps, at the line's VAT rate. A VAT
+   * invoice does not: it is issued at full value and the complaint is
+   * corrected after it (issue #2754). It counts the order's `complaint` cases
    * settled with a refund or a credit, whether or not the money has been paid
    * out yet: an unsettled, rejected, cancelled, replaced or repaired complaint
    * counts nothing, and a return never. Per line, the sum of those cases' line
@@ -1277,6 +1293,40 @@ export interface ReturnRefundReadPort {
    * against the line. A complaint carries no discount.
    */
   listPriceReductions(orderId: string): Promise<OrderPriceReduction[]>;
+}
+
+/**
+ * Container name: `returnCaseCommandPort`. Owner: `returns`.
+ *
+ * The return case aggregate's write port (`specs/186-aggregate-ports/`,
+ * D-293.1): each method runs this module's own Command, with its audit-log
+ * entry, per case it writes, the one the admin route for the same operation
+ * runs, with the ambient actor. **No permission is checked** — the caller is the gate; never
+ * resolve it for a customer-facing route. Call it after your own commit: each
+ * Command opens its own transaction.
+ *
+ * **Owner off:** the seam fails closed — resolving this port throws
+ * `ModuleDisabledError`. A caller that may degrade decides presence first.
+ */
+export interface ReturnCaseCommandPort {
+  /**
+   * Issue #2754 — issue the corrections the order's settled complaints still
+   * wait for: a complaint settled with money before the order's first VAT
+   * invoice, and one whose correction failed after it. Each goes through
+   * `correctiveInvoicePort.createCorrection`, with the input the settlement
+   * builds, and its outcome is recorded on the refund by the Command
+   * `return_case.corrective_invoice.record` — `issued`, or `failed` with the
+   * refusal's code. A correction is keyed by its case, so a retry never issues
+   * a second one. Takes no lock: the caller holds the order's returns lock.
+   */
+  issuePendingCorrectiveInvoices(orderId: string, options?: AggregateCommandOptions): Promise<PendingCorrectiveInvoices>;
+}
+
+/** What {@link ReturnCaseCommandPort.issuePendingCorrectiveInvoices} did (issue #2754). */
+export interface PendingCorrectiveInvoices {
+  issued: Array<{ returnCaseId: string; invoiceId: string; number: string }>;
+  /** `code` is the refusal's error code, `INTERNAL` for anything else. */
+  failed: Array<{ returnCaseId: string; code: string }>;
 }
 
 /** One order line's complaint money (issue #1364). */
@@ -1491,6 +1541,12 @@ export interface CorrectiveInvoiceInput {
    * Absent: the label names no case.
    */
   caseReference?: string;
+  /**
+   * Issue #2754 — the date the price reduction was agreed (`YYYY-MM-DD`): the
+   * day the complaint was settled. A price-reduction line's label names it.
+   * Absent: the label names no date.
+   */
+  reductionAgreedOn?: string;
   /**
    * Issue #876 — the order's charges this correction credits, gross: a
    * consumer's withdrawal from the whole sale refunds the delivery and the

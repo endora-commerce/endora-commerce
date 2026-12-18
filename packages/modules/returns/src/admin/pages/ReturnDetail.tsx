@@ -86,6 +86,7 @@ export function ReturnDetail(): ReactNode {
   const t = useTranslation('core');
   const tr = useTranslation('returns');
   const { language } = useTranslationContext();
+  const { hasPermission } = useAuth();
   const consentHintId = useId();
   const refundWarningId = useId();
   const paymentMethodHintId = useId();
@@ -114,6 +115,7 @@ export function ReturnDetail(): ReactNode {
   const actionsStatus = useInlineStatus();
   const shipmentsStatus = useInlineStatus();
   const commentsStatus = useInlineStatus();
+  const correctiveInvoiceStatus = useInlineStatus();
   // Issue #311 — the rejection reason is asked for in a dialog, not `window.prompt()`.
   const [rejecting, setRejecting] = useState(false);
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
@@ -747,27 +749,19 @@ export function ReturnDetail(): ReactNode {
             <CardTitle>{t('returns.detail.correctiveInvoice.title')}</CardTitle>
           </CardHeader>
           <CardContent className="text-sm">
-            {settlement ? (
-              settlement.correctiveInvoice === undefined ? (
-                <p className="text-muted-foreground">
-                  {t('returns.detail.correctiveInvoice.notRequested')}
-                </p>
-              ) : settlement.correctiveInvoice.issued ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="secondary">{t('returns.detail.correctiveInvoice.issued')}</Badge>
-                  <Button asChild variant="outline" size="sm">
-                    <Link to={`/invoices/${settlement.correctiveInvoice.invoiceId}`}>
-                      {settlement.correctiveInvoice.number}
-                    </Link>
-                  </Button>
-                </div>
-              ) : (
-                <p className="text-muted-foreground">
-                  {t(
-                    `returns.detail.correctiveInvoice.notDue.${settlement.correctiveInvoice.reason}`,
-                  )}
-                </p>
-              )
+            {settlement && settlement.correctiveInvoice === undefined ? (
+              <p className="text-muted-foreground">
+                {t('returns.detail.correctiveInvoice.notRequested')}
+              </p>
+            ) : settlement?.correctiveInvoice?.issued ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">{t('returns.detail.correctiveInvoice.issued')}</Badge>
+                <Button asChild variant="outline" size="sm">
+                  <Link to={`/invoices/${settlement.correctiveInvoice.invoiceId}`}>
+                    {settlement.correctiveInvoice.number}
+                  </Link>
+                </Button>
+              </div>
             ) : rc.correctiveInvoice?.outcome === 'issued' ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{t('returns.detail.correctiveInvoice.issued')}</Badge>
@@ -779,6 +773,34 @@ export function ReturnDetail(): ReactNode {
                   </Button>
                 )}
               </div>
+            ) : rc.correctiveInvoice?.outcome === 'awaiting_invoice' ? (
+              // Issue #2754 — a complaint settled before the order's first VAT
+              // invoice: its correction is issued straight after that invoice.
+              <p className="text-muted-foreground">{tr('detail.correctiveInvoice.awaitingInvoice')}</p>
+            ) : rc.correctiveInvoice?.outcome === 'failed' ? (
+              <div className="space-y-2">
+                <p>{tr('detail.correctiveInvoice.failed')}</p>
+                {hasPermission('returns:write') && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        void run(
+                          () => returnsClient.issueCorrectiveInvoice(id),
+                          tr('detail.correctiveInvoice.issuedInfo'),
+                          correctiveInvoiceStatus,
+                        )
+                      }
+                    >
+                      {tr('detail.correctiveInvoice.issueAction')}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : settlement?.correctiveInvoice && !settlement.correctiveInvoice.issued ? (
+              <p className="text-muted-foreground">
+                {t(`returns.detail.correctiveInvoice.notDue.${settlement.correctiveInvoice.reason}`)}
+              </p>
             ) : rc.correctiveInvoice?.outcome === 'not_due' ? (
               <p className="text-muted-foreground">
                 {t('returns.detail.correctiveInvoice.notDue.order_not_invoiced')}
@@ -788,6 +810,7 @@ export function ReturnDetail(): ReactNode {
                 {t('returns.detail.correctiveInvoice.notRequested')}
               </p>
             )}
+            <InlineStatus {...correctiveInvoiceStatus.props} />
           </CardContent>
         </Card>
       )}

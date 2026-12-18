@@ -50,6 +50,8 @@ export const INVOICES_PROSE_EN = {
   'lines.discount': 'Discount',
   'lines.priceReduction': 'Price reduction (complaint {rma}): {product}',
   'lines.priceReductionUnreferenced': 'Price reduction (complaint): {product}',
+  'lines.priceReductionAgreed': 'Price reduction (complaint {rma}, agreed {date}): {product}',
+  'lines.priceReductionAgreedUnreferenced': 'Price reduction (complaint, agreed {date}): {product}',
   'lines.retainedOnReturn': 'Retained on return: {product}',
 } as const;
 

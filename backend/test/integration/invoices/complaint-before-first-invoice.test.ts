@@ -239,7 +239,9 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
     const { caseId, correctiveInvoiceId } = await settleCase(orderId, widget, 'complaint', 12.3);
     expect(correctiveInvoiceId).toBeNull();
     const refund = await refundOf(caseId);
-    expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['awaiting_invoice', null]);
+    expect(refund.correctiveInvoiceOutcome).toBe('awaiting_invoice');
+    // No correction: the column is null, which the ORM hydrates as `undefined` (`forceUndefined`).
+    expect(refund.correctiveInvoiceId).toBeUndefined();
   });
 
   // (a) — delivered, a complaint refunded as a reduction, then the first VAT invoice.
@@ -334,7 +336,7 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
     expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', correctiveInvoiceId]);
   });
 
-  it('records each outcome through one audited Command whose state carries no value', async () => {
+  it('records each outcome through one Command whose audit-log entry carries no value', async () => {
     const { orderId, widget } = await seedOrder();
     const { caseId } = await settleCase(orderId, widget, 'complaint', 12.3);
     await issue(orderId);
@@ -387,7 +389,9 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
       expect(await h.em().fork().find(Invoice, { orderId, kind: 'invoice' })).toHaveLength(1);
       expect(await h.em().fork().find(Invoice, { orderId, kind: 'correction' })).toHaveLength(0);
       const refund = await refundOf(caseId);
-      expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['failed', null]);
+      expect(refund.correctiveInvoiceOutcome).toBe('failed');
+      // No correction: the column is null, which the ORM hydrates as `undefined` (`forceUndefined`).
+      expect(refund.correctiveInvoiceId).toBeUndefined();
       const reloaded = await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${caseId}`, cookies: ADMIN_COOKIE });
       expect((reloaded.json() as { data: { correctiveInvoice: unknown } }).data.correctiveInvoice).toEqual({
         outcome: 'failed',

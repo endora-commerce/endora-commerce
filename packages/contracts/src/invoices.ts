@@ -89,9 +89,9 @@ export type InvoiceBuyer = z.infer<typeof invoiceBuyerSchema>;
 /**
  * What an invoice line is, as the `invoices` module stores it
  * (`invoice_lines.line_kind`, issue #904). A `price_reduction` lowers the value
- * of goods the buyer keeps: on an invoice or a proforma, a complaint refunded
- * before it was issued (issue #1364). A `retained` line is an amount withheld
- * on a return (issue #854) and names no order item.
+ * of goods the buyer keeps: on a proforma, a complaint refunded before it was
+ * issued (issue #1364); a VAT invoice carries none (issue #2754). A `retained`
+ * line is an amount withheld on a return (issue #854) and names no order item.
  */
 export const invoiceLineKindSchema = z.enum([
   'goods',
@@ -109,13 +109,15 @@ export const invoiceLineSchema = z.object({
   name: z.string().max(512),
   unit: z.string().max(32),
   /**
-   * On any document (invoice, proforma or correction), a line with quantity 0
-   * and a non-zero `netValue` is a price reduction of goods listed on that
-   * document or on the original it corrects: their value changed, not their
-   * quantity (issue #885). On an invoice or proforma it is negative and taxed
-   * at the goods' rate: a complaint refunded before the invoice was issued
-   * (issue #1364). Read its value from `netValue` / `grossValue`;
-   * `unitNetPrice` is informational.
+   * On a correction or a proforma, a line with quantity 0 and a non-zero
+   * `netValue` is a price reduction of goods listed on that document or on the
+   * original it corrects: their value changed, not their quantity (issue
+   * #885). On a proforma it is negative and taxed at the goods' rate: a
+   * complaint refunded before the proforma was issued (issue #1364). A VAT
+   * invoice never carries one: a complaint refunded before the first invoice
+   * is documented by a corrective invoice issued straight after it (issue
+   * #2754). Read its value from `netValue` / `grossValue`; `unitNetPrice` is
+   * informational.
    */
   quantity: z.number().finite(),
   unitNetPrice: z.number().finite(),
@@ -355,6 +357,20 @@ export type IssueInvoiceEmailOutcome = z.infer<typeof issueInvoiceEmailOutcomeSc
 export const issueInvoiceResponseSchema = z.object({
   data: invoiceDetailSchema,
   email: issueInvoiceEmailOutcomeSchema,
+  /**
+   * Issue #2754 — on a VAT invoice, the corrections issued straight after it
+   * for the order's complaints settled before it, and those that could not be
+   * issued, each by its return case. A failed one never invalidates the
+   * invoice: it rides alongside the 201, as `email` does, and the operator
+   * issues it from the return case. Absent on a proforma, and when `returns`
+   * is off.
+   */
+  corrections: z
+    .object({
+      issued: z.array(z.object({ returnCaseId: uuidSchema, invoiceId: uuidSchema, number: z.string() })),
+      failed: z.array(z.object({ returnCaseId: uuidSchema, code: z.string() })),
+    })
+    .optional(),
 });
 export type IssueInvoiceResponse = z.infer<typeof issueInvoiceResponseSchema>;
 

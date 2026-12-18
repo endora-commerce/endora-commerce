@@ -213,7 +213,7 @@ export async function registerInvoicesAdminRoutes(
     async (request, reply) => {
       const body = issueInvoiceRequestSchema.parse(request.body ?? {});
       const issuedBy = deps.resolveAdminUserId(request) ?? undefined;
-      const detail = await invoiceService.issue(request.params.orderId, body.kind, {
+      const { detail, corrections } = await invoiceService.issueWithOutcome(request.params.orderId, body.kind, {
         ...(body.saleDate ? { saleDate: body.saleDate } : {}),
         ...(body.paymentDueDate ? { paymentDueDate: body.paymentDueDate } : {}),
         ...(issuedBy ? { issuedBy } : {}),
@@ -223,8 +223,10 @@ export async function registerInvoicesAdminRoutes(
       const email = await sendOnIssue(deps, detail.id, detail.salesChannelId, detail.status);
       // Still a 201 whatever `email` says: the notification is best-effort
       // (FR-024) and a suppressed message must not undo an issued document.
+      // Issue #2754 — so is a correction issued straight after a VAT invoice:
+      // one that failed is named in `corrections.failed`, and the invoice stands.
       reply.status(201);
-      return { data: detail, email };
+      return { data: detail, email, ...(corrections ? { corrections } : {}) };
     },
   );
 
