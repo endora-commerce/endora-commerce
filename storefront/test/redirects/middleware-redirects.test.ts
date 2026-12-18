@@ -134,6 +134,35 @@ describe('documents', () => {
     expect(got.headers['cache-control']).toBe(cacheControl);
   });
 
+  it.each([
+    ['Accept-Language', { 'accept-language': 'pl' }, 'pl-PL', '/pl/new'],
+    ['the language cookie', { cookie: 'lang=en' }, 'en-US', '/en/new'],
+  ] as const)(
+    'a rule matched after a language redirect chosen by %s is never stored by a shared cache',
+    async (_input, headers, languageCode, location) => {
+      for (const status of [301, 308, 302, 307] as const) {
+        state.map = mapOf([rule('/old', { languageCode, status, target: { kind: 'path', path: '/new' } })]);
+        const got = await answer('/old', headers);
+        expect(got.status, String(status)).toBe(status);
+        expect(got.location).toBe(location);
+        expect(got.headers['cache-control'], String(status)).toBe('private, no-store');
+        expect(got.headers['vary'], String(status)).toBe('Accept-Language, Cookie');
+      }
+    },
+  );
+
+  it('a permanent rule on an address that needs no language choice varies on the sales channel header', async () => {
+    state.map = mapOf([rule('/en/old', { target: { kind: 'path', path: '/en/new' } })]);
+    const got = await answer('/en/old');
+    expect(got.status).toBe(301);
+    expect(got.headers['cache-control']).toBe('public, max-age=3600');
+    expect(got.headers['vary']).toBe('X-Sales-Channel');
+    state.map = mapOf([rule('/img/old.jpg', { target: { kind: 'path', path: '/img/new.jpg' } })]);
+    const file = await answer('/img/old.jpg');
+    expect(file.headers['cache-control']).toBe('public, max-age=3600');
+    expect(file.headers['vary']).toBe('X-Sales-Channel');
+  });
+
   it('a 410 rule rewrites to /gone with 410, noindex and the internal header', async () => {
     state.map = mapOf([rule('/discontinued', { status: 410, target: { kind: 'none' } })]);
     const got = await answer('/discontinued', { 'x-endora-gone': '0' });
