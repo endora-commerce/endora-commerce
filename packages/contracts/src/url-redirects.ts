@@ -461,8 +461,21 @@ export const urlRedirectChannelStatusSchema = z
     patternCount: z.number().int().min(0),
     prefixCount: z.number().int().min(0),
     byteSize: z.number().int().min(0),
-    /** The compile's warnings; a channel-level warning has no rule id. */
-    warnings: z.array(z.object({ ruleId: z.string().nullable(), code: z.string() }).strict()),
+    /**
+     * The compile's warnings; a channel-level warning has no rule id. Each names its rule by the
+     * source as written and its language, read from the rule as stored now — both `null` on a
+     * channel-level warning and for a rule deleted since the compile (designer review S12).
+     */
+    warnings: z.array(
+      z
+        .object({
+          ruleId: z.string().nullable(),
+          code: z.string(),
+          sourceDisplay: z.string().nullable(),
+          languageCode: z.string().nullable(),
+        })
+        .strict(),
+    ),
     truncatedWarnings: z.number().int().min(0),
     limits: z
       .object({
