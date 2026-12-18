@@ -1,4 +1,5 @@
 import type { CompiledRedirectMap } from '@endora-commerce/contracts/url-redirect-matcher';
+import { redirectMapAnswer, type RedirectMapAnswer } from '../redirects/map-answer';
 import { StorefrontApiError, apiGet, type RequestContext } from './client';
 
 /**
@@ -13,21 +14,30 @@ import { StorefrontApiError, apiGet, type RequestContext } from './client';
  * case: listing what it listed before is better than a 500 to a crawler, and
  * with the module off nothing redirects.
  *
- * A read that failed — anything but a map or the module switched off — is
- * logged at warn level, naming the sales channel, because the sitemap then lists
- * addresses a rule may redirect.
+ * The answer is classified by `redirectMapAnswer`, the response check the
+ * middleware's reader (`lib/redirects/redirect-map.ts`) uses too. A read that
+ * failed — anything but a map or the module switched off — is logged at warn
+ * level, naming the sales channel, because the sitemap then lists addresses a
+ * rule may redirect.
  */
 export async function getPublicRedirectMap(ctx: RequestContext): Promise<CompiledRedirectMap | null> {
+  const answer = await readAnswer(ctx);
+  if (answer.kind === 'map') return answer.map;
+  if (answer.kind === 'unreadable') warnUnread(ctx, answer.reason);
+  else if (answer.kind === 'absent' && answer.reason !== 'module_disabled') warnUnread(ctx, 'unknown format version');
+  return null;
+}
+
+/** One read, as the shared check classifies it; `apiGet` turns a non-2xx answer into an error. */
+async function readAnswer(ctx: RequestContext): Promise<RedirectMapAnswer> {
   try {
-    const res = await apiGet<{ data?: CompiledRedirectMap }>('/api/v1/storefront/url-redirects/map', ctx);
-    const map = res?.data;
-    if (map !== undefined && map.formatVersion === 1 && Array.isArray(map.rules?.id)) return map;
-    warnUnread(ctx, 'the answer is not a redirect map this storefront reads');
-    return null;
+    const body = await apiGet<unknown>('/api/v1/storefront/url-redirects/map', ctx);
+    return redirectMapAnswer(200, body);
   } catch (err) {
-    if (err instanceof StorefrontApiError && err.status === 503 && err.code === 'MODULE_DISABLED') return null;
-    warnUnread(ctx, err instanceof Error ? err.message : String(err));
-    return null;
+    if (err instanceof StorefrontApiError) {
+      return redirectMapAnswer(err.status, { error: { code: err.code } });
+    }
+    return { kind: 'unreadable', reason: err instanceof Error ? err.message : String(err) };
   }
 }
 
