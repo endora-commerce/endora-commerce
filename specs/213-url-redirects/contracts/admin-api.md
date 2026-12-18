@@ -196,7 +196,7 @@ Promotion is `POST /rules` with `notFoundEntryId` (research R-10).
 | `POST /test-runs/live` | `url_redirects:write` | `url_redirect.test_run.create` — body `{ channelId, baseUrl, rows }`; answers `202` with the run id |
 | `GET /test-runs`, `GET /test-runs/:id`, `GET /test-runs/:id/results.csv` | `url_redirects:read` | — live runs only; every cell of `results.csv` through `csvCell` (remote `final_url` and hop URLs included) |
 | `POST /test-runs/:id/cancel` | `url_redirects:write` | `url_redirect.test_run.cancel` |
-| `GET /channels` | `url_redirects:read` | — per channel: revision, compiled at, counts, warnings (the compile warnings of data-model.md, `automatic_overflow` included), limits used |
+| `GET /channels` | `url_redirects:read` | — per channel: revision, compiled at, counts, warnings (the compile warnings of data-model.md, `automatic_overflow` included), limits used. Each warning is `{ ruleId, code, sourceDisplay, languageCode }`: the rule's source as written and its language (`null` for a raw-path rule), read from the rule as stored now, so the screen names the rule without a second request (designer review S12); all three are `null` on a channel-level warning, and `sourceDisplay` and `languageCode` are `null` for a rule deleted since the compile |
 
 The two routes are separate so each `requireAdmin` is a literal the permission inventory reads.
 
