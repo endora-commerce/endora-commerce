@@ -16,8 +16,8 @@ import {
  * reports it absent (so no palette action, nav entry or settings group reaches the admin), its
  * settings are not editable, its rules are untouched, and switching it back on restores all of it.
  *
- * The admin rule and channel routes and the storefront map route are declared here; the resolve
- * and telemetry routes join this declaration as they land.
+ * The admin rule and channel routes and the storefront map and resolve routes are declared here;
+ * the telemetry route joins this declaration as it lands.
  *
  * Independence (ruling OQ-1): product former-key resolution belongs to `catalog` and follows
  * `seo`, so it answers the same with this module on or off; and with `seo` off this module's
@@ -60,6 +60,7 @@ describe('url_redirects off-state (213 T020)', () => {
         { method: 'POST', url: `${BASE}/rules/check-url`, cookies: admin, payload: { junk: true } },
         { url: `${BASE}/channels`, cookies: admin },
         { url: '/api/v1/storefront/url-redirects/map' },
+        { method: 'POST', url: '/api/v1/storefront/url-redirects/resolve', payload: { path: '/x', search: '', language: null } },
       ],
       adminPresence: { cookies: admin },
       settingWrite: { code: 'url_redirects.case_sensitive', value: true, cookies: admin },
