@@ -43,6 +43,12 @@ const navigation = vi.hoisted(() => ({
   notFound: vi.fn(),
 }));
 vi.mock('next/navigation', () => navigation);
+// Spec 213 — a 404 here asks the lazy URL redirect set first (`notFoundOrRedirect`); an
+// anonymous request (no session cookie) gets the plain not-found without asking.
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: () => undefined }),
+}));
 
 const catalogApi = vi.hoisted(() => ({
   resolveProductKey: vi.fn(),
