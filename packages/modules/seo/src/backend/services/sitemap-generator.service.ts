@@ -3,6 +3,7 @@ import {
   ANONYMOUS_PRODUCT_AUDIENCE,
   isInsideWindow,
   isProductVisibleTo,
+  categoryPath,
   channelUrlLanguages,
   cmsLocalizedPage,
   productPath,
@@ -174,22 +175,35 @@ export class SitemapGeneratorService {
       .filter((page) => page.status === 'published' && page.active)
       .sort((a, b) => a.slug.localeCompare(b.slug));
 
+    // Feature 214 (FR-011) — a category's URL in a language is its effective key there: the
+    // Channel × language key, else the Channel key, else the Global key (`slug`).
+    const categoryKeys =
+      categories.length === 0
+        ? new Map<string, Map<string, string>>()
+        : await this.catalogCategories.effectiveUrlKeys(
+            categories.map((c) => c.id),
+            channel.id,
+          );
+
     const keys = products.length === 0 ? new Map<string, Map<string, string>>() : await this.urlKeys.effectiveKeys(
       products.map((p) => p.id),
       channel.id,
     );
 
     // Feature 167 (FR-032) — one URL per channel language, under that language's
-    // path prefix (or none for the unprefixed default); categories and CMS pages
-    // share one slug across languages, so each is listed once per language.
+    // path prefix (or none for the unprefixed default); each category and CMS page
+    // is listed once per language, at its own key there.
     const channelLanguages = channelUrlLanguages(channel).map((l) => l.languageCode);
     const pageUrl = (path: string, languageCode: string): string =>
       `${baseUrl}${storefrontPagePath({ path, languageCode, channel })}`;
     const urls: SitemapUrl[] = [];
     for (const c of categories) {
+      const own = categoryKeys.get(c.id);
       for (const languageCode of channelLanguages) {
+        // `categoryPath` is the one place a category URL is composed.
+        const key = own?.get(languageCode) ?? c.slug;
         urls.push({
-          loc: pageUrl(`/c/${c.slug}`, languageCode),
+          loc: `${baseUrl}${categoryPath({ key, languageCode, channel })}`,
           lastmod: c.updatedAt,
           changefreq: 'weekly',
           priority: 0.7,

@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   MEGAMENU_LABEL_INHERITING_KINDS,
+  sameLanguage,
   type MegamenuAlignment,
   type MegamenuAssetKind,
   type MegamenuAudience,
@@ -167,9 +168,34 @@ export class StorefrontResolver {
     return {
       language,
       fallbackLanguage: channel.defaultLanguage,
-      categories: categories ? indexCategories(categories) : null,
+      categories: categories ? indexCategories(categories, await this.categoryUrlKeys(categories, channel, language)) : null,
       pages: new Map(links.map((link) => [link.id, { name: link.name, url: link.url }])),
     };
+  }
+
+  /**
+   * Feature 214 (FR-011) — each linkable category's effective URL key at the menu's channel and
+   * language (Channel × language key, else Channel key, else Global key), so a menu link serves
+   * the category rather than a redirect. One port read, chunked by `catalog`.
+   */
+  private async categoryUrlKeys(
+    categories: readonly { id: string; isActive: boolean; deletedAt: Date | null }[],
+    channel: ResolvedChannel,
+    language: string,
+  ): Promise<Map<string, string>> {
+    const ids = categories.filter((c) => c.isActive && !c.deletedAt).map((c) => c.id);
+    const out = new Map<string, string>();
+    if (ids.length === 0) return out;
+    const keys = await this.ports.categories.effectiveUrlKeys(ids, channel.id);
+    for (const [categoryId, byLanguage] of keys) {
+      for (const [languageCode, key] of byLanguage) {
+        if (sameLanguage(languageCode, language)) {
+          out.set(categoryId, key);
+          break;
+        }
+      }
+    }
+    return out;
   }
 
   /** A `category-tree` row, replaced by what it expands to, each carrying the tree's audience. */
