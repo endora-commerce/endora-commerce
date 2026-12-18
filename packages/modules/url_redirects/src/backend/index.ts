@@ -41,6 +41,8 @@ import { createUrlRedirectMapPort, RedirectMapStore } from './services/map-store
 import { createUrlRedirectSettingsValidator, URL_REDIRECT_SETTING_CODES } from './services/host-list-validator.js';
 import { createCaseSensitivityValidator, type CaseVariantGroup } from './services/case-sensitivity-validator.js';
 import { RuleService } from './services/rule.service.js';
+import { ResolveLimiter } from './services/resolve-limiter.js';
+import { createResolveHitCounter, RedirectResolveService } from './services/resolve.service.js';
 import { RuleValidator, type RuleValidatorChannel } from './services/rule-validator.js';
 
 /**
@@ -68,6 +70,7 @@ export interface UrlRedirectsCradle {
   readonly urlRedirectCompileQueue: CompileQueue | null;
   readonly urlRedirectCompileService: RedirectCompileService;
   readonly urlRedirectCompileScheduler: CompileScheduler;
+  readonly urlRedirectResolveService: RedirectResolveService;
 }
 
 /** The settings whose change moves a compiled map (`url_redirects`' own and what the compile reads). */
@@ -161,6 +164,21 @@ export function registerModule(ctx: ModuleContext): void {
             channelIds: async () => (await channels()).map((channel) => channel.id),
             store: urlRedirectMapStore,
             log: { warn: (obj, msg) => ctx.log.warn(obj, msg) },
+          }),
+      )
+      .singleton(),
+
+    // The lazy resolve (T040a): the lazy set, the owners' visitor checks, the visitor limiter.
+    urlRedirectResolveService: ctx
+      .asFunction(
+        ({ redis, urlRedirectCompileService, urlAddressSourceRegistry }: UrlRedirectsCradle) =>
+          new RedirectResolveService({
+            compile: urlRedirectCompileService,
+            sources: urlAddressSourceRegistry,
+            channels,
+            limiter: new ResolveLimiter({ redis, log: { error: (obj, msg) => ctx.log.error(obj, msg) } }),
+            hits: createResolveHitCounter(redis),
+            log: { error: (obj, msg) => ctx.log.error(obj, msg) },
           }),
       )
       .singleton(),
@@ -266,7 +284,10 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
       channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
     });
-    await registerUrlRedirectStorefrontRoutes(app, { compile: ctx.cradle<UrlRedirectsCradle>().urlRedirectCompileService });
+    await registerUrlRedirectStorefrontRoutes(app, {
+      compile: ctx.cradle<UrlRedirectsCradle>().urlRedirectCompileService,
+      resolve: ctx.cradle<UrlRedirectsCradle>().urlRedirectResolveService,
+    });
 
     // The compile consumer, where the host says this process consumes queues; `ctx.worker` stops
     // it with the module. One job at a time: two compiles of one channel wait on each other anyway.
