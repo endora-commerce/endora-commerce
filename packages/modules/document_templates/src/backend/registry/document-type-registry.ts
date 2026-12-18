@@ -253,14 +253,25 @@ export class DocumentTypeRegistry implements DocumentTypeRegistryPort {
    * catalogue for this call (logged): the document still renders and its
    * columns print their empty text.
    */
-  async catalogue(code: string, key: string, language: string): Promise<CollectionCatalogue> {
+  async catalogue(
+    code: string,
+    key: string,
+    language: string,
+    /** The document's sales channel, whose wording the *Position* label reads; absent for the editor's sample. */
+    salesChannelId?: string | null,
+  ): Promise<CollectionCatalogue> {
     const collection = this.collections(code).find((candidate) => candidate.key === key);
     if (!collection) return { fields: [], summaryFields: [] };
     const fields = await this.readFields(code, key, 'fields', () => collection.fields(language));
     const summaryFields = collection.summaryFields
       ? await this.readFields(code, key, 'summaryFields', () => collection.summaryFields!(language))
       : [];
-    return { fields: [positionField(await positionLabelIn(this.translator, language)), ...fields], summaryFields };
+    const position = await positionLabelIn(
+      this.translator,
+      language,
+      salesChannelId === undefined ? undefined : { channel: salesChannelId },
+    );
+    return { fields: [positionField(position), ...fields], summaryFields };
   }
 
   private async readFields(

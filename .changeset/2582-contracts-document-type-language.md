@@ -10,7 +10,3 @@ caller awaits it. An implementation that uses none of them compiles unchanged. A
 `prepareRender` itself passes the language: `type.prepareRender(data, { placedBlocks, preview })`
 becomes `type.prepareRender(data, { placedBlocks, preview, language: 'pl-PL' })`. A caller of
 `sampleData` awaits it: `const sample = await type.sampleData('pl-PL')`.
-
-`documentSectionTexts(language)` is deprecated. The document templates module reads the *Other
-items* heading and the item count from its own bundle in the document's language; the function
-stays as their English and Polish fallback, and nothing outside that module needs to call it.

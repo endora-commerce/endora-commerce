@@ -488,6 +488,35 @@ describe('DocumentRenderer — a type declaring a line collection (153)', () => 
     }
   });
 
+  it('issue #2582 — the facility’s texts are read at the document’s channel, whoever triggers the render', async () => {
+    const translator = {
+      translate: vi.fn(async (key: string) => `document_templates.${key}`),
+      translatePlural: vi.fn(async (key: string) => `document_templates.${key}`),
+    };
+    const s = linesSetup({ sections: twoSections, translator });
+    await s.renderer.buildDefinition({ ...linesInput, salesChannelId: 'ch-1' });
+    expect(translator.translate).toHaveBeenCalledWith('itemsTable.position', 'en', { channel: 'ch-1' });
+    expect(translator.translate).toHaveBeenCalledWith('itemsTable.otherItems', 'en', { channel: 'ch-1' });
+    expect(translator.translatePlural).toHaveBeenCalledWith('itemsTable.itemCount', 1, 'en', { count: '1' }, { channel: 'ch-1' });
+  });
+
+  it('issue #2582 — a table that does not print the document’s groups reads no section texts', async () => {
+    const translator = {
+      translate: vi.fn(async (key: string) => `document_templates.${key}`),
+      translatePlural: vi.fn(async (key: string) => `document_templates.${key}`),
+    };
+    const s = linesSetup({ sections: twoSections, translator });
+    const flat = linesSetup({
+      sections: twoSections,
+      translator,
+      tables: [s.tableNode(['name'], { grouping: { by: 'none' } }), s.tableNode(['qty'], { grouping: { field: 'name' } })],
+    });
+    await flat.renderer.buildDefinition(linesInput);
+    expect(translator.translatePlural).not.toHaveBeenCalled();
+    expect(translator.translate).not.toHaveBeenCalledWith('itemsTable.otherItems', expect.anything(), expect.anything());
+    expect(translator.translate).not.toHaveBeenCalledWith('itemsTable.otherItems', expect.anything());
+  });
+
   it('159 — sections() once per collection per render, however many tables use it', async () => {
     const s = linesSetup({ sections: twoSections });
     const twice = linesSetup({ sections: twoSections, tables: [s.tableNode(['name']), s.tableNode(['qty'], { grouping: { by: 'none' } })] });

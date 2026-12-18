@@ -1,6 +1,5 @@
 import { align, bool, color, num, str } from '../props.js';
-import { quoteDocumentTexts } from '../texts.js';
-import { formatQuoteDate, type QuoteBlockRenderer } from './types.js';
+import { formatQuoteDate, quoteTextsOf, type QuoteBlockRenderer } from './types.js';
 
 /**
  * `quote_requests.QuoteHeader` — the title, the quote number, the date the PDF
@@ -11,8 +10,8 @@ import { formatQuoteDate, type QuoteBlockRenderer } from './types.js';
 export const quoteHeaderBlock: QuoteBlockRenderer = {
   name: 'quote_requests.QuoteHeader',
   moduleId: 'quote_requests',
-  render({ props, data, language, interpolate }) {
-    const texts = quoteDocumentTexts(language).header;
+  render({ props, data, prepared, language, interpolate }) {
+    const texts = quoteTextsOf(prepared, language).header;
     const stack: Record<string, unknown>[] = [
       {
         text: interpolate(str(props, 'title', texts.title)),

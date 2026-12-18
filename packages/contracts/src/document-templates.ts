@@ -463,11 +463,10 @@ const SECTION_TEXTS: Readonly<
  *
  * The facility reads these texts from the `document_templates` bundle in the
  * document's language, so every enabled language and the Translations screen's
- * wording reach the PDF and the canvas (issue #2582). This table stays as their
- * last-resort answer, for when the bundle cannot give one; nothing outside the
- * facility should call it.
- *
- * @deprecated since 0.116.0; no replacement: the facility's own texts come from its bundle, and this table is only their English/Polish fallback.
+ * wording reach the PDF and the canvas (issue #2582). This table is their
+ * built-in answer, for when the bundle cannot give one, shared here so the
+ * renderer and the editor's canvas fall back to the same words: the canvas
+ * draws it until the layout language's bundle has arrived.
  */
 export function documentSectionTexts(language: string): DocumentSectionTexts {
   const texts = language.toLowerCase().split('-')[0] === 'pl' ? SECTION_TEXTS.pl : SECTION_TEXTS.en;

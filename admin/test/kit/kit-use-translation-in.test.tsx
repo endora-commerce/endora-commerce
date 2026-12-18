@@ -120,4 +120,30 @@ describe('useTranslationIn', () => {
     await waitFor(() => expect(retried.result.current('heading.rest')).toBe('Altri articoli'));
     expect(requested()).toEqual(['it', 'it']);
   });
+
+  it('says which language answers: English while the target loads, the target once it has arrived', async () => {
+    bundlesOf['nl'] = { acme: { 'heading.rest': 'Overige artikelen' } };
+    const { result } = renderHook(() => useTranslationIn('acme', 'nl-NL'), { wrapper: wrapperFor('en') });
+    expect(result.current.answering).toBe('en');
+    expect(result.current.ready).toBe(false);
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.answering).toBe('nl');
+  });
+
+  it('is ready at once for a language the loaded bundles hold', () => {
+    const polish = renderHook(() => useTranslationIn('acme', 'pl-PL'), { wrapper: wrapperFor('pl') });
+    expect([polish.result.current.answering, polish.result.current.ready]).toEqual(['pl', true]);
+    const english = renderHook(() => useTranslationIn('acme', 'en-US'), { wrapper: wrapperFor('pl') });
+    expect([english.result.current.answering, english.result.current.ready]).toEqual(['en', true]);
+  });
+
+  it('never becomes ready when the target bundle cannot be read', async () => {
+    bundlesOf['sv'] = new Error('down');
+    const { result } = renderHook(() => useTranslationIn('acme', 'sv-SE'), { wrapper: wrapperFor('en') });
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect([result.current.answering, result.current.ready]).toEqual(['en', false]);
+  });
 });

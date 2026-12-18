@@ -25,7 +25,8 @@ import {
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
-import { localized } from './texts.js';
+import { localized } from '../../document/texts.js';
+import { quoteBooleanTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 import { displayAttributeValue, mergedAttributeValues } from '../services/line-attribute-values.js';
 import type { PartiesQuote } from '../services/party-candidates-service.js';
 import { rfqAudience } from '../services/rfq-service.js';
@@ -87,6 +88,11 @@ export interface QuoteDocumentDataBuilderDeps {
    * (`PartyCandidatesService.partiesOf`, system scope, FR-006 address).
    */
   readonly parties: (quote: PartiesQuote) => Promise<QuoteRequestParties>;
+  /**
+   * Issue #2582 — this module's bundle through `_i18n`, for the yes and no a
+   * boolean value prints in the document's language. Absent: English/Polish.
+   */
+  readonly translate?: QuoteDocumentTranslate;
   readonly now?: () => Date;
 }
 
@@ -212,6 +218,9 @@ export class QuoteDocumentDataBuilder {
       quote.organizationId,
     );
 
+    // Issue #2582 — read at the quote's own channel, whoever asks for the PDF.
+    const booleans = await quoteBooleanTextsIn(this.deps.translate, language, { channel: quote.salesChannelId ?? null });
+
     const attributeValues = (line: QuoteDocumentLine): Record<string, string> => {
       const product = productById.get(line.productId);
       if (!product) return {};
@@ -219,7 +228,7 @@ export class QuoteDocumentDataBuilder {
       const values = mergedAttributeValues(product, variant);
       const out: Record<string, string> = {};
       for (const attribute of attributes as readonly CatalogAttributeView[]) {
-        const text = displayAttributeValue(values[attribute.key], attribute.options ?? [], language);
+        const text = displayAttributeValue(values[attribute.key], attribute.options ?? [], language, booleans);
         if (text !== '') out[attribute.key] = text;
       }
       return out;
@@ -231,7 +240,7 @@ export class QuoteDocumentDataBuilder {
       .sort((a, b) => a.definition.sortOrder - b.definition.sortOrder)
       .map(({ definition, options }) => ({
         label: localized(definition.label, language, definition.labelDefault || definition.key),
-        value: displayAttributeValue(bag[definition.key], options ?? [], language),
+        value: displayAttributeValue(bag[definition.key], options ?? [], language, booleans),
       }))
       .filter((detail) => detail.value.trim() !== '');
 

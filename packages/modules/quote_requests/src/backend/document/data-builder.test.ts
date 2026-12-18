@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import type {
   CatalogAttributeView,
   CatalogProductAvailabilityPort,
@@ -560,5 +561,25 @@ describe('QuoteDocumentDataBuilder', () => {
     expect(await builder.suggestedLanguage('ch-a')).toBe('pl-PL');
     expect(await builder.suggestedLanguage(null)).toBe('en-US');
     expect(await builder.suggestedLanguage('ch-gone')).toBe('en-US');
+  });
+
+  it('issue #2582 — a German document prints yes and no from the bundle', async () => {
+    const unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    try {
+      const german: Readonly<Record<string, string>> = { 'documentTexts.booleans.yes': 'Ja', 'documentTexts.booleans.no': 'Nein' };
+      const translate = vi.fn(async (key: string, language: string) =>
+        language === 'de' && german[key] ? german[key] : `quote_requests.${key}`,
+      );
+      const data = await new QuoteDocumentDataBuilder(deps({ translate })).build({
+        quote: quote(),
+        lines: [line({ id: 'l2', productId: 'p2', variantId: 'v1', productName: 'Nut' })],
+        language: 'de-DE',
+      });
+      expect(data.lines[0]!.attributes['heavy']).toBe('Ja');
+      // The quote's own channel, whoever asks for the PDF.
+      expect(translate).toHaveBeenCalledWith('documentTexts.booleans.yes', 'de', undefined, { channel: 'ch-a' });
+    } finally {
+      unregister();
+    }
   });
 });

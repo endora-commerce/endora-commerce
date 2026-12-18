@@ -5,6 +5,7 @@ import {
   ITEMS_TABLE_BLOCK_NAME,
   documentItemDividerSchema,
   isValidSectionPartition,
+  itemsTableGroupingMode,
   type DocumentItem,
   type DocumentItemDivider,
   type DocumentItemSection,
@@ -278,7 +279,8 @@ export class DocumentRenderer implements DocumentRenderPort {
         ),
         Promise.all(
           tableKeys.map(
-            async (key) => [key, await this.deps.registry.catalogue(input.documentType, key, language)] as const,
+            async (key) =>
+              [key, await this.deps.registry.catalogue(input.documentType, key, language, input.salesChannelId)] as const,
           ),
         ).then((entries) => new Map<string, CollectionCatalogue>(entries)),
       ]);
@@ -312,7 +314,8 @@ export class DocumentRenderer implements DocumentRenderPort {
         return found;
       };
       // Issue #2582 — a table's section heading and item count, read from this
-      // module's bundle before the table is drawn, once per collection.
+      // module's bundle before the table is drawn, once per collection, at the
+      // document's channel.
       const sectionTexts = new Map<string, Promise<DocumentSectionTexts>>();
       const sectionTextsOf = (key: string, sections: readonly DocumentItemSection[]): Promise<DocumentSectionTexts> => {
         let found = sectionTexts.get(key);
@@ -321,6 +324,7 @@ export class DocumentRenderer implements DocumentRenderPort {
             this.deps.translator,
             language,
             sections.map((section) => section.itemIndexes.length),
+            { channel: input.salesChannelId },
           );
           sectionTexts.set(key, found);
         }
@@ -329,9 +333,12 @@ export class DocumentRenderer implements DocumentRenderPort {
       const itemsTable = async (props: Record<string, unknown>) => {
         const collection = collectionOf(props);
         const lines = linesOf(collection);
-        const texts = lines.sections?.some((section) => section.kind === 'group')
-          ? await sectionTextsOf(collection, lines.sections)
-          : undefined;
+        // Only a table that prints the document's groups prints these texts.
+        const texts =
+          itemsTableGroupingMode(props['grouping']) === 'sections' &&
+          lines.sections?.some((section) => section.kind === 'group')
+            ? await sectionTextsOf(collection, lines.sections)
+            : undefined;
         return renderItemsTable({
           props,
           catalogue: catalogues.get(collection) ?? { fields: [], summaryFields: [] },
