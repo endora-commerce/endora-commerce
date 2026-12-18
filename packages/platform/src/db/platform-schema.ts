@@ -85,6 +85,7 @@ import {
   Migration20261112T124348CoreCommandOutbox,
   Migration20261125T082017CoreRecordMerges,
   Migration20261210T155304CoreSettingsReferenceSource,
+  Migration20261217T194428CoreAuditCallerSource,
 } from '../migrations/index.js';
 import type { MigrationRegistryEntry } from './migration-order.js';
 
@@ -159,6 +160,7 @@ export const PLATFORM_MIGRATION_ENTRIES: readonly MigrationRegistryEntry[] = [
   Migration20261112T124348CoreCommandOutbox,
   Migration20261125T082017CoreRecordMerges,
   Migration20261210T155304CoreSettingsReferenceSource,
+  Migration20261217T194428CoreAuditCallerSource,
 ].map((cls) => ({ moduleId: CORE_MODULE_ID, cls }));
 
 /**

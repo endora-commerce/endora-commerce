@@ -176,6 +176,7 @@ import { Migration20261110T140633CoreSchemaExtensionsLedger } from '@endora-comm
 import { Migration20261112T124348CoreCommandOutbox } from '@endora-commerce/platform/migrations';
 import { Migration20261125T082017CoreRecordMerges } from '@endora-commerce/platform/migrations';
 import { Migration20261210T155304CoreSettingsReferenceSource } from '@endora-commerce/platform/migrations';
+import { Migration20261217T194428CoreAuditCallerSource } from '@endora-commerce/platform/migrations';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 import { Migration20260721T011509CredentialsInit } from '@endora-commerce/mod-credentials/migrations';
@@ -668,6 +669,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('core', Migration20261112T124348CoreCommandOutbox),
   migration('core', Migration20261125T082017CoreRecordMerges),
   migration('core', Migration20261210T155304CoreSettingsReferenceSource),
+  migration('core', Migration20261217T194428CoreAuditCallerSource),
 
   // ── credentials ─────────────────────────────────────────────────────────────
   migration('credentials', Migration20260721T011509CredentialsInit),

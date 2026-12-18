@@ -5,10 +5,9 @@ import {
   type QuoteTriggerOutcome,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { CallerOptions, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { messageLanguageOf, type SettingsReadPort } from '@endora-commerce/platform/kernel';
-import type { CallerOptions } from '../commands/caller-options.js';
 import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { CrmQuoteOpportunity } from '../entities/crm-quote-opportunity.entity.js';
 import { CrmQuoteTriggerMapping } from '../entities/crm-quote-trigger-mapping.entity.js';

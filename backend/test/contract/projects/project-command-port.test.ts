@@ -395,7 +395,9 @@ describe('projectCommandPort — the admin routes’ Commands (#1828)', () => {
     await asAdmin(() => port.update(project.id, { title: 'With a source' }, { source: 'erp.projects' }));
     const written = await entries(project.id);
     expect(written.at(-1)).toMatchObject({ action: 'projects.project.update', actorAdminUserId: TEST_ADMIN_ID });
-    expect(written.at(-1)!.stateAfter).toMatchObject({ source: 'erp.projects' });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(written.at(-1)!.callerSource).toBe('erp.projects');
+    expect(written.at(-1)!.stateAfter).not.toHaveProperty('source');
 
     const count = written.length;
     expect(await refusal(asAdmin(() => port.update(project.id, { title: 'Nope' }, { source: 'Not A Code' })))).toMatchObject({

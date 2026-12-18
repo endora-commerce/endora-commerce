@@ -119,7 +119,9 @@ describe('organizationCommandPort from a worker (186 T024)', () => {
     ]);
     for (const entry of written) {
       expect(entry.actorAdminUserId ?? null, entry.action).toBeNull();
-      expect(entry.stateAfter, entry.action).toMatchObject({ source: SOURCE });
+      // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+      expect(entry.callerSource, entry.action).toBe(SOURCE);
+      expect(entry.stateAfter ?? {}, entry.action).not.toHaveProperty('source');
     }
     // The approval stamps no administrator.
     expect((await reread(pending.id)).approvedByAdminUserId ?? null).toBeNull();

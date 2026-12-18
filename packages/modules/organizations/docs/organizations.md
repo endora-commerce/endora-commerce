@@ -286,7 +286,7 @@ itself.
 **Options** (the last parameter of every method):
 
 - `source` — a lower-case code naming the integration (`erp`, `erp.customer-master`,
-  at most 64 characters), recorded as `source` in the audit entry beside the
+  at most 64 characters), recorded as the audit entry's own `callerSource` beside the
   actor. It is what tells two integrations apart when both write as the system.
   Any other value is refused with `422 VALIDATION_FAILED` before anything is
   read or written.
@@ -418,7 +418,7 @@ Each transition — approve, reject, block, unblock — is one Command:
 `organization.unblocked`. The status change and its audit entry are written
 in one transaction, and the entry names whoever acted: the administrator, or
 nobody for an approval the moderation policy makes (the `system` actor, with
-`source: 'organizations.moderation'` in the entry's state). The `organization.status_changed.v1` event is sent once the change
+`callerSource: 'organizations.moderation'` on the entry). The `organization.status_changed.v1` event is sent once the change
 has committed, and never for one that was refused or rolled back. The
 customer's approval or rejection e-mail follows the commit, and a message
 that cannot be sent does not undo the transition.
@@ -501,7 +501,7 @@ It writes one `organization_moderation_evaluations` row and one audit entry —
 the trigger, the verdict, the reasons, and the failed and skipped rules, as
 codes and module ids, never a name, a tax ID or an e-mail — and on `approve`
 runs the approve Command as its child, in the same transaction, with
-`source: 'organizations.moderation'`. The approval e-mail and
+`callerSource: 'organizations.moderation'`. The approval e-mail and
 `organization.status_changed.v1` follow the commit, as for an administrator's
 approval. If the Organization changed while the rules were deciding — an
 administrator approved or rejected it, or anything else moved its version —

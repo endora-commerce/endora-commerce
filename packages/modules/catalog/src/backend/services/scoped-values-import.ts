@@ -343,7 +343,10 @@ export async function runScopedImport(
   productId: string,
   cells: readonly ProductScopedWriteCell[],
   options: {
-    /** The integration's code, in both states of the entry; `null` for an aggregate-port call that named none. */
+    /**
+     * The integration's code, in both states of the entry and as its `callerSource`; `null` for
+     * an aggregate-port call that named none.
+     */
     source: string | null;
     extras?: ScopedImportExtras;
     path?: 'connector' | 'import';
@@ -358,6 +361,9 @@ export async function runScopedImport(
     objectType: 'product',
     objectId: productId,
     ...(options.extensions !== undefined ? { extensions: options.extensions } : {}),
+    // Issue #2672 — the entry's own `callerSource` as well. The states keep `source` beside the
+    // cells, the shape this action has always recorded: a product has no field of that name.
+    ...(options.source !== null ? { callerSource: options.source } : {}),
     run: async ({ em }) => {
       await bumpScopeVersion(em, productId);
       const state = await loadScopedState(em, productId, deps);

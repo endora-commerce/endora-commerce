@@ -294,12 +294,14 @@ describe('organization.approved (186 T026)', () => {
         expect.objectContaining({
           action: 'organization.approved',
           actorAdminUserId: null,
-          stateAfter: expect.objectContaining({ source: 'organizations.moderation' }),
+          // Issue #2672 — the moderation's code is the entry's own `callerSource`.
+          callerSource: 'organizations.moderation',
         }),
         expect.objectContaining({ action: 'organization.moderation.record_evaluation', actorAdminUserId: null }),
       ]),
     );
     expect(h.committed).toHaveLength(2);
+    expect(h.committed.find((e) => e.action === 'organization.approved')?.stateAfter).not.toHaveProperty('source');
     expect(h.sent).toEqual(['buyer@example.test']);
   });
 });

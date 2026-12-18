@@ -132,9 +132,10 @@ function taskIdsOf(state: unknown): string[] {
  * reminder being set names no setter but its actor, who set it.
  *
  * Both are read from the side that carries them, not from whichever side is
- * not `null`: a removal written through a port records `stateAfter: { source }`
- * — a note about the write, never a field of the removed reminder
- * (`specs/conventions/audit-state.md` §8) — beside the reminder in
+ * not `null`: a removal may record an after-state holding only notes about
+ * the write — never a field of the removed reminder
+ * (`specs/conventions/audit-state.md` §8), as a port write recorded before
+ * issue #2672 did with its caller's `source` — beside the reminder in
  * `stateBefore` (issue #1989).
  */
 export function showsReminder(

@@ -39,9 +39,8 @@ export const TASKS_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // each moved reminder is its own entry (TASK_REMINDER_AUDIT_KEYS), and the
   // Task history serves stored rows without the count.
   'reason',
-  // The integration that wrote through `taskCommandPort`, a code
-  // (`specs/186-aggregate-ports/` R-4, D-293.6).
-  'source',
+  // The integration that wrote through `taskCommandPort` (`specs/186-aggregate-ports/`
+  // R-4, D-293.6) is the entry's own `callerSource`, never a key of the state (issue #2672).
 ]);
 
 /**

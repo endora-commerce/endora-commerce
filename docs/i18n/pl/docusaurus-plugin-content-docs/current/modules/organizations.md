@@ -266,7 +266,7 @@ serwera działający w czyimś imieniu sam stosuje te reguły.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod z małych liter nazywający integrację (`erp`, `erp.customer-master`, co najwyżej
-  64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. To on odróżnia dwie
+  64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. To on odróżnia dwie
   integracje, gdy obie zapisują jako system. Każda inna wartość jest odrzucana z
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane.
 - `expectedVersion` — odczytana wartość `version` organizacji; gdy organizacja zmieniła się w
@@ -417,7 +417,7 @@ Każde przejście — zatwierdzenie, odrzucenie, zablokowanie, odblokowanie — 
 `organization.approved`, `organization.rejected`, `organization.blocked` i `organization.unblocked`.
 Zmiana statusu i jej wpis w dzienniku audytu zapisują się w jednej transakcji, a wpis wskazuje, kto
 działał: administratora albo nikogo przy zatwierdzeniu, którego dokonuje polityka moderacji (aktor
-`system`, z `source: 'organizations.moderation'` w stanie wpisu). Zdarzenie `organization.status_changed.v1` wychodzi dopiero po zatwierdzeniu
+`system`, z `callerSource: 'organizations.moderation'` we wpisie). Zdarzenie `organization.status_changed.v1` wychodzi dopiero po zatwierdzeniu
 zmiany w bazie i nigdy dla zmiany odrzuconej lub wycofanej. Wiadomość e-mail do klienta o
 zatwierdzeniu lub odrzuceniu wysyłana jest po zapisie, a wiadomość, której nie udało się wysłać, nie
 cofa przejścia.
@@ -491,7 +491,7 @@ wykonywane przez aktora `system`. Zapisuje jeden wiersz `organization_moderation
 wpis audytu — wyzwalacz, werdykt, powody oraz reguły, które zawiodły lub zostały pominięte, jako kody
 i identyfikatory modułów, nigdy nazwę, NIP ani e-mail — a przy `approve` uruchamia polecenie
 zatwierdzenia jako swoje polecenie podrzędne, w tej samej transakcji, z
-`source: 'organizations.moderation'`. E-mail o zatwierdzeniu i `organization.status_changed.v1`
+`callerSource: 'organizations.moderation'`. E-mail o zatwierdzeniu i `organization.status_changed.v1`
 następują po zapisie, tak jak po zatwierdzeniu przez administratora. Jeśli organizacja zmieniła się,
 gdy reguły decydowały — administrator ją zatwierdził lub odrzucił albo cokolwiek innego zmieniło jej
 wersję — nic nie jest zapisywane, a organizacja zostaje taka, jak zostawił ją administrator. Bez

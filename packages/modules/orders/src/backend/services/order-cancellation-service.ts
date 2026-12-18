@@ -39,6 +39,8 @@ export interface OrderTransitionHistoryReader {
       actorAdminUserId?: string | null;
       impersonatedCustomerAccountId?: string | null;
       actorCustomerAccountId?: string | null;
+      /** The caller's code, its own column since 0.116.0 (issue #2672). */
+      callerSource?: string | null;
     }>
   >;
 }
@@ -292,6 +294,7 @@ export class CustomerOrderCancellationService {
       actorAdminUserId: entry.actorAdminUserId ?? null,
       impersonatedCustomerAccountId: entry.impersonatedCustomerAccountId ?? null,
       actorCustomerAccountId: entry.actorCustomerAccountId ?? null,
+      callerSource: entry.callerSource ?? null,
       source: readSource(entry.stateAfter),
     }));
     return currentStatusAuthors(records, currentStatusByOrder);
@@ -304,7 +307,11 @@ function readStatus(state: Record<string, unknown> | null | undefined): string |
   return typeof status === 'string' ? status : null;
 }
 
-/** `stateAfter.source` when the entry carries a code, else `null`. */
+/**
+ * `stateAfter.source` when the entry carries a code, else `null`: the caller's
+ * code on an entry recorded before 0.116.0 (issue #2672). An
+ * `order.status_transition` state has no `source` of its own.
+ */
 function readSource(state: Record<string, unknown> | null | undefined): string | null {
   const source = state?.['source'];
   return typeof source === 'string' ? source : null;

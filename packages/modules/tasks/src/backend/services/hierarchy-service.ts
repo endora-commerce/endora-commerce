@@ -1,9 +1,8 @@
 import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, TASK_HIERARCHY_DEPTH_MAX } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type Command, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { parentChangeRefusal } from '../domain/hierarchy.js';
 import { Task } from '../entities/task.entity.js';
 import type { TaskAccess, TaskRow } from './task-access.js';

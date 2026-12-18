@@ -8,7 +8,7 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
-import type { CallerOptions } from '../commands/caller-options.js';
+import type { CallerOptions } from '@endora-commerce/platform/commands';
 import { Order } from '../entities/order.entity.js';
 import type { OrderStatusGraphService } from './order-status-graph-service.js';
 import type { OrderTransitionService } from './order-transition-service.js';
