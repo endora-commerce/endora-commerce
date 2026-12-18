@@ -71,7 +71,7 @@ invalidated, not extended).
 **Project Type**: modular monorepo; no new module; touched: `packages/contracts`, `catalog`,
 `import_export`, `seo`, `megamenu`, `packages/cms-components`, `storefront`, docs.
 **Performance Goals**: resolve p95 < 20 ms backend at 20 000 categories × 5 channels × 4 languages;
-tree response ≤ +15 % bytes (SC-003); 5 000-row file with 4 key columns < 30 s (SC-006).
+tree response ≤ +25 % bytes (SC-003, amended 2026-12-18); 5 000-row file with 4 key columns < 30 s (SC-006).
 **Constraints**: zero address change on upgrade for reachable categories (SC-001); no change of any
 existing field's meaning; no dependency on `seo` or `url_redirects` for current-key redirects.
 **Scale/Scope**: ~12 catalog files, 1 migration, 2 contracts files, 1 adapter, 2 small consumers

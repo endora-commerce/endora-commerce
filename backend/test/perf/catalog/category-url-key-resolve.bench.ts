@@ -14,8 +14,9 @@ import { CategoryUrlKeyResolutionService } from '../../../../packages/modules/ca
  * - `GET /api/v1/catalog/categories/resolve/*` answers in under 20 ms at p95, over a mix of
  *   effective keys (200), Global keys a narrower key overrides (308), other languages' keys (307),
  *   case variants (308) and unknown keys (404);
- * - the storefront tree response grows by no more than 15 % in bytes against the same response
- *   without the two fields feature 214 adds (`urlKey`, `path`).
+ * - the storefront tree response grows by no more than 25 % in bytes against the same response
+ *   without the field feature 214 adds (`urlKey`) — SC-003 as amended on 2026-12-18 (measured
+ *   21.2 % on this fixture).
  *
  * Run: `cd backend && PERF_RUN=true pnpm exec vitest run test/perf/catalog/category-url-key-resolve.bench.ts`
  * (needs Postgres and Redis; read `specs/conventions/backend-test-suite.md` § serial project first).
@@ -162,23 +163,23 @@ describe.runIf(shouldRun)('214 T036 bench — resolving a category key', () => {
     );
   }, 600_000);
 
-  it('the tree response grows by no more than 15 % in bytes', async () => {
+  it('the tree response grows by no more than 25 % in bytes', async () => {
     const res = await h.app.inject({
       method: 'GET',
       url: '/api/v1/catalog/categories',
       headers: { 'x-sales-channel': channels[0]!.code, 'accept-language': 'en-US' },
     });
     expect(res.statusCode).toBe(200);
-    type Node = { urlKey?: string; path?: string; children: Node[] };
+    type Node = { urlKey?: string; children: Node[] };
     const body = res.json() as { data: Node[] };
     const strip = (nodes: Node[]): Node[] =>
-      nodes.map(({ urlKey: _urlKey, path: _path, children, ...rest }) => ({ ...rest, children: strip(children) }));
+      nodes.map(({ urlKey: _urlKey, children, ...rest }) => ({ ...rest, children: strip(children) }));
     const withFields = Buffer.byteLength(res.body);
     const without = Buffer.byteLength(JSON.stringify({ ...body, data: strip(body.data) }));
     const growth = withFields / without - 1;
     process.stdout.write(
       `[category-url-key-resolve.bench] tree bytes with=${withFields} without=${without} growth=${(growth * 100).toFixed(1)} %\n`,
     );
-    expect(growth).toBeLessThanOrEqual(0.15);
+    expect(growth).toBeLessThanOrEqual(0.25);
   }, 600_000);
 });

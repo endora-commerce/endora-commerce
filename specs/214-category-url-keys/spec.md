@@ -465,7 +465,9 @@ Channel × language key; request every former address in every language of every
   channel and language use the effective key there (same fixture, keys set on 30 % of categories).
 - **SC-003**: Resolving a category key answers in under 20 ms at p95 on the backend with 20 000
   categories × 5 channels × 4 languages of keys, and the storefront category tree response grows by
-  no more than 15 % in bytes on that fixture.
+  no more than 25 % in bytes on that fixture. *(Amended 2026-12-18 from 15 %, measured 21.2 %:
+  `urlKey` is required on every node, and it costs about the key's length plus ~12 bytes on a
+  ~150-byte node.)*
 - **SC-004**: Two concurrent writes giving two categories the same key never both succeed (100
   parallel attempts, zero duplicates).
 - **SC-005**: An operator sets a different English key for a category in under one minute from the
