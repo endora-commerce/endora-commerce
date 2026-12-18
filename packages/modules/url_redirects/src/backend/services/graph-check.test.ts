@@ -350,6 +350,98 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
     });
   });
 
+  describe('what a write takes away: the address the previous state answered (review of #2726, finding 1)', () => {
+    // The loop runs through a rule no feeder search finds: a capture target, or a keep-the-rest
+    // prefix whose target C never answered. Walking C's own address on the graph after the change finds it.
+    const exposing = (stored: GraphRule[], change: 'move' | 'disable' | 'delete', channels: GraphChannel[] = CHANNELS) => {
+      const c = stored.find((r) => r.id === 'C') as GraphRule;
+      const changed =
+        change === 'move'
+          ? [{ ...c, sourcePath: '/z', sourcePathFolded: '/z' }]
+          : change === 'disable'
+            ? [{ ...c, enabled: false }]
+            : [];
+      return checkRuleGraph({
+        changed,
+        previous: [c],
+        removed: change === 'delete' ? ['C'] : [],
+        store: memoryGraphStore(stored),
+        channels,
+        allowedHosts: ALLOWED,
+      });
+    };
+    const sorted = (loops: string[][]) => loops.map((loop) => [...loop].sort());
+
+    it.each(['move', 'disable', 'delete'] as const)('finds the loop through a capture target when C is %s-d', async (change) => {
+      // P pattern /a/* → /b/$1, C exact /b/x → /c, Y prefix /b → /a/x: without C, /a/x → P → /b/x → Y → /a/x.
+      const rules = [
+        rule('P', '/a/*', '/b/$1', { matchType: 'pattern' }),
+        rule('C', '/b/x', '/c'),
+        rule('Y', '/b', '/a/x', { matchType: 'prefix' }),
+      ];
+      expect(sorted((await exposing(rules, change)).loops)).toEqual([['P', 'Y']]);
+    });
+
+    it.each(['move', 'disable', 'delete'] as const)('finds the loop through a keep-the-rest prefix when C is %s-d', async (change) => {
+      // K keep-the-rest prefix /a → /b, C exact /b/x → /c, Y prefix /b/x → /a/x: without C, /a/x → K → /b/x → Y → /a/x.
+      const rules = [
+        rule('K', '/a', '/b', { matchType: 'prefix', keepRemainder: true }),
+        rule('C', '/b/x', '/c'),
+        rule('Y', '/b/x', '/a/x', { matchType: 'prefix' }),
+      ];
+      expect(sorted((await exposing(rules, change)).loops)).toEqual([['K', 'Y']]);
+    });
+
+    it('walks a prefix C on a placeholder segment below its source', async () => {
+      // E answers the bare /b/x and stays; C answered only /b/x/…, which Y takes over and P sends back.
+      const rules = [
+        rule('E', '/b/x', '/safe'),
+        rule('C', '/b/x', '/c', { matchType: 'prefix' }),
+        rule('Y', '/b', '/a', { matchType: 'prefix', keepRemainder: true }),
+        rule('P', '/a/**', '/b/$1', { matchType: 'pattern' }),
+      ];
+      expect(sorted((await exposing(rules, 'delete')).loops)).toEqual([['P', 'Y']]);
+    });
+
+    it('walks a language C’s address under its language prefix', async () => {
+      const c = channel(A, 'a.example', ['en', 'de'], 'en', true);
+      const rules = [
+        rule('P', '/en/a/*', '/en/b/$1', { matchType: 'pattern' }),
+        rule('C', '/b/x', '/c', { languageCode: 'en' }),
+        rule('Y', '/en/b', '/en/a/x', { matchType: 'prefix' }),
+      ];
+      expect(sorted((await exposing(rules, 'delete', [c])).loops)).toEqual([['P', 'Y']]);
+    });
+
+    it('reports nothing when the rules C leaves behind end somewhere', async () => {
+      const rules = [
+        rule('P', '/a/*', '/b/$1', { matchType: 'pattern' }),
+        rule('C', '/b/x', '/c'),
+        rule('Y', '/b', '/d', { matchType: 'prefix' }),
+      ];
+      const report = await exposing(rules, 'delete');
+      expect(report.loops).toEqual([]);
+      expect(report.chains).toEqual([]);
+    });
+
+    it('starts no walk for a change to C’s target alone', async () => {
+      const rules = [
+        rule('P', '/a/*', '/b/$1', { matchType: 'pattern' }),
+        rule('C', '/b/x', '/c'),
+        rule('Y', '/b', '/a/x', { matchType: 'prefix' }),
+      ];
+      const c = rules[1] as GraphRule;
+      const report = await checkRuleGraph({
+        changed: [{ ...c, targetPath: '/d' }],
+        previous: [c],
+        store: memoryGraphStore(rules),
+        channels: CHANNELS,
+        allowedHosts: ALLOWED,
+      });
+      expect(report.loops).toEqual([]);
+    });
+  });
+
   describe('a keep-the-rest prefix followed by a non-prefix rule (review N2, research R-12 amendment N2)', () => {
     const keep = { matchType: 'prefix' as const, keepRemainder: true };
     const unflattenable = (report: Awaited<ReturnType<typeof checkRuleGraph>>) =>
