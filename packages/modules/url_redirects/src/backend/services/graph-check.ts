@@ -240,12 +240,24 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     }
   };
   for (const rule of drafts.values()) if (rule.enabled) await addFeeders(rule, false);
+  /**
+   * The addresses a previous state answered, walked as requests on the graph after the change
+   * (review of #2726, finding 1): a loop through a capture target or a keep-the-rest prefix has no
+   * feeder the search above can find, but it starts at the address the previous state gave up.
+   */
+  const addressStarts: { address: string; context: GraphChannel }[] = [];
   for (const before of input.previous ?? []) {
     // A stored rule that was off answered nothing; one whose matching state is unchanged takes nothing away.
     if (!before.enabled) continue;
     const after = drafts.get(before.id);
     if (after !== undefined && after.enabled && !removed.has(before.id) && sameMatch(before, after)) continue;
     await addFeeders(before, true);
+    for (const context of contextsOf(before)) {
+      for (const address of answeredAddresses(before)) {
+        const location = firstLocation(before, address, context);
+        if (location !== null) addressStarts.push({ address: location, context });
+      }
+    }
   }
 
   const loops = new Map<string, string[]>();
@@ -323,6 +335,11 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
       chains.set(chainKey, { ruleId: rule.id, ...version, via: [], channelId: context.id, formerKey: true, flattened: null });
     }
   }
+  // After the rule starts, so a loop they find keeps the order they give it.
+  for (const { address, context } of addressStarts) {
+    // Only loops: whatever else the address now reaches, the operator meant to take it away.
+    for (const walk of await follow(null, address, context)) if (walk.cycle !== null) addLoop(walk);
+  }
   return { loops: [...loops.values()], sources, chains: [...chains.values()], warnings };
 
   /**
@@ -347,12 +364,13 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
 
   /**
    * Every walk from `start` sending to `target`: one per language branch the hops parse into.
-   * Branches whose decision is the same are walked once.
+   * Branches whose decision is the same are walked once. With no `start`, `target` is a request
+   * nothing sent: the walk begins at the rule that answers it.
    */
-  async function follow(start: GraphRule, target: string, context: GraphChannel): Promise<Walk[]> {
+  async function follow(start: GraphRule | null, target: string, context: GraphChannel): Promise<Walk[]> {
     const walks: Walk[] = [];
-    const seen = new Map<string, number>([[`${start.id}@${context.id}`, 0]]);
-    await go([start], [{ location: target, channel: context }], seen, target, context);
+    const seen = new Map<string, number>(start === null ? [] : [[`${start.id}@${context.id}`, 0]]);
+    await go(start === null ? [] : [start], [{ location: target, channel: context }], seen, target, context);
     return walks;
 
     async function go(
@@ -457,6 +475,23 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     if (end.kind === 'external') return { target: { kind: 'url', url: end.location }, statusCode };
     return pathOrUrl(end.path, end.channel, context, carry, statusCode);
   }
+}
+
+/**
+ * The requests a rule answers, as paths with their query: an exact rule's source (with the
+ * parameters a `match` rule requires), a prefix rule's source and one placeholder segment below
+ * it, a pattern rule's source with each wildcard a placeholder segment. A language rule's are
+ * logical paths, put under its language's prefix by the caller.
+ */
+function answeredAddresses(rule: GraphRule): string[] {
+  const query =
+    rule.queryHandling === 'match' && rule.sourceQuery !== null && rule.sourceQuery.length > 0
+      ? `?${rule.sourceQuery.map(([key, value]) => `${key}=${value}`).join('&')}`
+      : '';
+  if (rule.matchType === 'exact') return [`${rule.sourcePath}${query}`];
+  if (rule.matchType === 'pattern') return [rule.sourcePath.replace(/\*\*?/g, CAPTURE_SENTINEL)];
+  const below = rule.sourcePath === '/' ? `/${CAPTURE_SENTINEL}` : `${rule.sourcePath}/${CAPTURE_SENTINEL}`;
+  return [rule.sourcePath, below];
 }
 
 /** Whether two states of a rule answer the same requests: source, query, match type, language and scope. */
