@@ -30,7 +30,10 @@ import { effectiveKeyAt, type KeyRowLike } from './url-key.service.js';
  *
  * Outside the grammar: (5) the exact spelling the upgrade recorded
  * (`category_upgrade_slug_renames.old_slug`, `legacy_redirect` on, never disabled) answers 308 to
- * its category's effective address at (C, L), computed now (ruling OQ-5, conditions 1 and 2); (6)
+ * its category's effective address at (C, L), computed now (ruling OQ-5, conditions 1 and 2). A
+ * recorded spelling that matches but is switched off, or whose category is deleted or unreachable,
+ * answers 404 **and ends the resolve** — it never falls through to the fold, which could otherwise
+ * redirect it to another category holding the case-equal key (R-4 step 5, R-21 point 3); (6)
  * else the NFC + lower-case spelling, when inside the grammar, answers the redirect steps 1–3 give
  * it — a case variant is redirected to its canonical spelling, never served (review N1); (7) else
  * 404. The legacy step precedes the fold because the two can disagree (`Akcesoria` and `akcesoria`
@@ -66,6 +69,11 @@ interface Holder {
   rows: Array<{ languageCode: string | null; key: string }>;
 }
 
+/** A category a recorded legacy spelling names, and whether that spelling still leads to it. */
+interface LegacyHolder extends Holder {
+  open: boolean;
+}
+
 /** How far up the ancestry the reachability walk goes before it calls a chain a cycle. */
 const MAX_ANCESTRY = 1_000;
 
@@ -73,7 +81,7 @@ const MAX_ANCESTRY = 1_000;
  * The holders, then whether each is reachable (walked **up** its ancestry: a missing, deleted or
  * inactive ancestor, or a cycle, ends the walk short of a root) and its key rows on the channel.
  */
-const HOLDER_ANSWER = (holders: string): string => `with recursive "holder" as (${holders}),
+const HOLDER_ANSWER = (holders: string, extra = ''): string => `with recursive "holder" as (${holders}),
   "up" ("start", "parent", "depth") as (
     select h."id", c."parent_category_id", 0 from "holder" h join "categories" c on c."id" = h."id" and c."is_active"
     union all
@@ -81,7 +89,7 @@ const HOLDER_ANSWER = (holders: string): string => `with recursive "holder" as (
       join "categories" p on p."id" = u."parent" and p."deleted_at" is null and p."is_active"
      where u."depth" < ${MAX_ANCESTRY}
   )
-  select h."id"::text as "id", h."slug",
+  select h."id"::text as "id", h."slug",${extra}
          exists (select 1 from "up" u where u."start" = h."id" and u."parent" is null) as "reachable",
          coalesce((select json_agg(json_build_object('languageCode', k."language_code", 'key', k."key"))
                      from "category_url_keys" k where k."category_id" = h."id" and k."sales_channel_id" = ?), '[]'::json) as "rows"
@@ -102,10 +110,20 @@ const BY_KEY = HOLDER_ANSWER(`select c."id", c."slug" from "categories" c
       join "categories" c on c."id" = k."category_id" and c."deleted_at" is null
      where k."sales_channel_id" = ? and k."key" = ?`);
 
-/** The live category an exact legacy spelling still leads to (ruling OQ-5). */
-const BY_LEGACY_SPELLING = HOLDER_ANSWER(`select c."id", c."slug" from "category_upgrade_slug_renames" r
-      join "categories" c on c."id" = r."category_id" and c."deleted_at" is null
-     where r."old_slug" = ? and r."legacy_redirect" and r."legacy_redirect_disabled_at" is null`);
+/**
+ * Every category an exact legacy spelling was recorded for (ruling OQ-5), switched off or not: the
+ * resolve branches on `open` and `reachable`, so a matched spelling that no longer leads anywhere
+ * is told apart from a spelling nobody recorded.
+ */
+const BY_LEGACY_SPELLING = HOLDER_ANSWER(
+  `select c."id", c."slug",
+          bool_or(r."legacy_redirect" and r."legacy_redirect_disabled_at" is null and c."deleted_at" is null) as "open"
+     from "category_upgrade_slug_renames" r
+     join "categories" c on c."id" = r."category_id"
+    where r."old_slug" = ?
+    group by c."id", c."slug"`,
+  ` h."open",`,
+);
 
 /** A key no category can hold: refused before any read. */
 function cannotBeAKey(key: string): boolean {
@@ -132,9 +150,12 @@ export class CategoryUrlKeyResolutionService {
       throw notFound();
     }
 
-    // Step 5 — the spelling the upgrade recorded, matched exactly.
-    const [legacy] = (await this.#holders(em, BY_LEGACY_SPELLING, [key, channel.id])).filter((holder) => holder.reachable);
-    if (legacy) {
+    // Step 5 — the spelling the upgrade recorded, matched exactly. Once matched it decides: a
+    // spelling switched off, or whose category is gone or unreachable, is 404 — never folded.
+    const recorded = await this.#holders<LegacyHolder>(em, BY_LEGACY_SPELLING, [key, channel.id]);
+    if (recorded.length > 0) {
+      const legacy = recorded.find((holder) => holder.open && holder.reachable);
+      if (!legacy) throw notFound();
       const effective = effectiveKeyAt(keyRows(legacy, channel.id), legacy.slug, channel.id, languageCode);
       return this.#redirect(effective, languageCode, ctx, true);
     }
@@ -149,8 +170,8 @@ export class CategoryUrlKeyResolutionService {
     throw notFound();
   }
 
-  async #holders(em: EntityManager, query: string, params: unknown[]): Promise<Holder[]> {
-    const rows = await em.execute<Holder[]>(query, params);
+  async #holders<T extends Holder = Holder>(em: EntityManager, query: string, params: unknown[]): Promise<T[]> {
+    const rows = await em.execute<T[]>(query, params);
     return rows.map((row) => ({ ...row, rows: typeof row.rows === 'string' ? (JSON.parse(row.rows) as Holder['rows']) : (row.rows ?? []) }));
   }
 

@@ -59,9 +59,18 @@ describe('CategoryUrlKeyResolutionService — what each key costs', () => {
   });
 
   it('a recorded legacy spelling answers from its one read, before any case fold', async () => {
-    const { em, execute } = emWith([[{ id: CATEGORY, slug: 'akcesoria-2', reachable: true, rows: [] }]]);
+    const { em, execute } = emWith([[{ id: CATEGORY, slug: 'akcesoria-2', reachable: true, open: true, rows: [] }]]);
     const answer = await new CategoryUrlKeyResolutionService(() => em).resolve('Akcesoria', ctx);
     expect(answer).toEqual({ kind: 'redirect', key: 'akcesoria-2', languageCode: 'pl-PL', path: '/pl/c/akcesoria-2', permanent: true });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['switched off', { reachable: true, open: false }],
+    ['unreachable', { reachable: false, open: true }],
+  ])('a matched legacy spelling %s is 404 from its one read, with no case fold (R-21)', async (_label, state) => {
+    const { em, execute } = emWith([[{ id: CATEGORY, slug: 'akcesoria-2', rows: [], ...state }], [{ id: 'other', slug: 'akcesoria', reachable: true, rows: [] }]]);
+    await notFound(new CategoryUrlKeyResolutionService(() => em).resolve('Akcesoria', ctx));
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
