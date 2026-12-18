@@ -315,6 +315,8 @@ describe('seo — the sitemap reads memberships through the sanctioned bridge ac
             : categoryRecord(id, { slug: 'live-category' }),
         );
       },
+      // Feature 214 — no Channel or Channel × language key: the Global key is the address.
+      effectiveUrlKeys: async () => new Map(),
     } as unknown as CatalogCategoryReadPort;
 
     const cmsPages = {
