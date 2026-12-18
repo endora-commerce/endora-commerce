@@ -79,6 +79,60 @@ describe('214 T012 — concurrent writes of one key never both succeed (SC-004)'
     }
   }, 120_000);
 
+  /**
+   * Review of PR #2719, item 1 — two writes of **one** category's keys: the writer locks the category
+   * before it reads it, so the second write reads what the first committed. Deterministic: the first
+   * write holds its transaction open while the second starts, and the second must wait.
+   */
+  async function overlapping(
+    categoryId: string,
+    first: Array<{ channelId: string | null; languageCode: string | null; key: string | null }>,
+    second: Array<{ channelId: string | null; languageCode: string | null; key: string | null }>,
+  ): Promise<{ firstAfter: unknown; secondAfter: unknown }> {
+    let secondRun: Promise<unknown> | undefined;
+    const firstEffects = await db.orm.em.fork().transactional(async (em) => {
+      const effects = await writer.lockAndCheck(em, categoryId, first, { mode: 'interactive' });
+      secondRun = db.orm.em.fork().transactional((em2) => writer.lockAndCheck(em2, categoryId, second, { mode: 'interactive' }));
+      // Long enough for the second write to read and plan, were it not waiting on the first.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return effects;
+    });
+    const secondEffects = (await secondRun) as { after: unknown };
+    return { firstAfter: firstEffects.after, secondAfter: secondEffects.after };
+  }
+
+  const ownRows = async (categoryId: string) =>
+    db.orm.em
+      .fork()
+      .getConnection()
+      .execute<Array<{ language_code: string | null; key: string }>>(
+        `select "language_code", "key" from "category_url_keys" where "category_id" = ? and "sales_channel_id" = ?`,
+        [categoryId, channelId],
+      );
+
+  it('one category, two overlapping changes of one scope: both succeed and the later one stands (no stale 409)', async () => {
+    const [a] = await pair(900);
+    const { secondAfter } = await overlapping(
+      a,
+      [{ channelId, languageCode: null, key: `${p}-x` }],
+      [{ channelId, languageCode: null, key: `${p}-y` }],
+    );
+    expect(secondAfter).toMatchObject({ urlKeys: [{ channelId, languageCode: null, key: `${p}-y` }] });
+    expect(await ownRows(a)).toEqual([{ language_code: null, key: `${p}-y` }]);
+  }, 30_000);
+
+  it('one category, inherit then a change of the same scope: the change is not lost', async () => {
+    const [a] = await pair(901);
+    await attempt(a, { channelId, key: `${p}-old` });
+    const { secondAfter } = await overlapping(
+      a,
+      [{ channelId, languageCode: null, key: null }],
+      [{ channelId, languageCode: null, key: `${p}-new` }],
+    );
+    expect(secondAfter).toMatchObject({ urlKeys: [{ channelId, languageCode: null, key: `${p}-new` }] });
+    expect(await ownRows(a)).toEqual([{ language_code: null, key: `${p}-new` }]);
+  }, 30_000);
+
   it('a Channel key: exactly one of two racing writes wins, 50 rounds', async () => {
     for (let round = 50; round < 100; round++) {
       const [a, b] = await pair(round);

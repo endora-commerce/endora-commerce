@@ -317,8 +317,9 @@ export function makeUpdateCategoryCommand(
         sortOrder: cat.sortOrder,
         isActive: cat.isActive,
       };
-      // Feature 214 — the keys first, through the one writer (it re-reads the row under its locks,
-      // so nothing else of this patch is pending yet): the Global key and the scoped keys.
+      // Feature 214 — the keys first, through the one writer: it locks the category row, then
+      // re-reads it and its key rows, then locks the key texts (nothing else of this patch is
+      // pending yet, so the re-read loses nothing): the Global key and the scoped keys.
       const keyWrites: CategoryUrlKeyWrite[] = [
         ...(patch.slug !== undefined ? [{ channelId: null, languageCode: null, key: patch.slug }] : []),
         ...channelUrlKeyWrites(patch.channelUrlKeys),

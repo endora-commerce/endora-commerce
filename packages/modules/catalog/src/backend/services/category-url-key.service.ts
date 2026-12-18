@@ -216,6 +216,22 @@ function keyViolation(err: unknown): 'slug' | 'row' | null {
 const keyRowsOf = (rows: readonly CategoryUrlKey[]): KeyRowLike[] =>
   rows.map((row) => ({ salesChannelId: row.salesChannelId, languageCode: row.languageCode ?? null, key: row.key }));
 
+/**
+ * The category-scoped lock every key write takes **first**, before it reads anything of the category
+ * (review of PR #2719, item 1): the row lock `for no key update`, under the same 5 s `lock_timeout` as
+ * the key locks. Two writes of one category's keys serialise here, so the second reads what the first
+ * committed (READ COMMITTED: each statement after the wait sees it) — no stale read can turn into a
+ * false `409` or a lost write. `no key update` rather than `update`, so a product insert referencing
+ * the category (a `key share` lock) is not blocked. A soft-delete also takes it (it updates the row),
+ * so a key write waiting behind a delete reads the category as gone. The order is always this lock,
+ * then the key locks — the delete's release takes them in the same order.
+ */
+async function lockCategory(em: EntityManager, categoryId: string): Promise<void> {
+  if (!isUuidShape(categoryId)) return;
+  await em.execute(`set local lock_timeout = '5s'`);
+  await em.execute(`select 1 from "categories" where "id" = ? for no key update`, [categoryId]);
+}
+
 /** The live category a key write or read targets: `404 NOT_FOUND` (the category routes' code) otherwise. */
 async function liveCategory(em: EntityManager, categoryId: string): Promise<Category> {
   const category = isUuidShape(categoryId) ? await em.findOne(Category, { id: categoryId }, { refresh: true }) : null;
@@ -236,7 +252,8 @@ interface Conflict {
 
 export class CategoryUrlKeyService {
   /**
-   * The one key write, on the caller's `em` inside the caller's transaction: plans, locks, checks
+   * The one key write, on the caller's `em` inside the caller's transaction: locks the category,
+   * reads it, plans, locks the key texts, checks
    * I-1 – I-3 under the locks, writes and flushes. A taken key throws (`interactive`:
    * `409 CATEGORY_SLUG_TAKEN` when the Global key is among them, else `409 CATEGORY_URL_KEY_TAKEN`)
    * or is skipped and reported (`integration`); every other refusal throws in both modes.
@@ -248,6 +265,8 @@ export class CategoryUrlKeyService {
     options: CategoryUrlKeyCheckOptions,
   ): Promise<CategoryUrlKeyEffects> {
     // command-coverage-ignore: runs only on the caller's Command `em` (create, update, url_keys.set).
+    // The category lock first, then every read: the state below is what the last write committed.
+    await lockCategory(em, categoryId);
     const category = await liveCategory(em, categoryId);
     const ownRows = await em.find(CategoryUrlKey, { categoryId }, { refresh: true });
     const channels = await this.#channels(em);
@@ -342,6 +361,8 @@ export class CategoryUrlKeyService {
   /** The delete Command's release: every key row of the category goes; answers what was removed. */
   async releaseAll(em: EntityManager, categoryId: string): Promise<CategoryKeyList> {
     // command-coverage-ignore: runs only on the caller's Command `em` (category.delete).
+    // The same order as a key write: the category lock, then the read, then the key locks.
+    await lockCategory(em, categoryId);
     const rows = await em.find(CategoryUrlKey, { categoryId }, { refresh: true });
     if (rows.length === 0) return [];
     await lockUrlKeys(em, rows.map((row) => row.key), CATEGORY_URL_KEY_LOCK_PREFIX);
