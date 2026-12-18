@@ -104,6 +104,25 @@ describe('validateTarget (research R-6)', () => {
     ['https://evil.example/x', false],
     ['javascript:alert(1)', false],
     ['x', false],
+    // A `.` or `..` segment, plain or percent-encoded in either case, is never sent: resolved
+    // against the request's URL, `/..//host/x` becomes `//host/x`, another site.
+    ['/..//other.example/x', false],
+    ['/.//other.example', false],
+    ['/%2e%2e//other.example', false],
+    ['/%2E%2E//other.example', false],
+    ['/a/..//other.example', false],
+    ['/%2e/x', false],
+    ['/a/.%2E/b', false],
+    ['/a/.', false],
+    ['/a/..', false],
+    ['/a/..?x=1', false],
+    ['/a/..#top', false],
+    // Dots that are not a whole segment, and dots after the path, are kept.
+    ['/a/.b', true],
+    ['/a/..b', true],
+    ['/a/...', true],
+    ['/a?next=/../x', true],
+    ['/a#/../x', true],
   ] as const)('%s → %s', (target, expected) => {
     expect(validateTarget(target, hosts)).toBe(expected);
   });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CompiledRedirectMap } from '@endora-commerce/contracts/url-redirect-matcher';
+import type { CompiledRedirectMap, RedirectDecision } from '@endora-commerce/contracts/url-redirect-matcher';
 import type { RobotsPolicyRead } from '../../lib/seo/crawler-policy';
 import type { ReachabilityVerdict } from '../../lib/api/backend-reachability';
 import type { ChannelIdentityRead } from '../../lib/channel/channel-identity';
@@ -22,7 +22,9 @@ const state: {
   identity: ChannelIdentityRead;
   policy: RobotsPolicyRead;
   map: CompiledRedirectMap | null;
-} = { reachability: 'reachable', identity: channel(), policy: { kind: 'none' }, map: null };
+  /** A decision the matcher is made to answer, to hold the middleware's own check on a location. */
+  decision: RedirectDecision | null;
+} = { reachability: 'reachable', identity: channel(), policy: { kind: 'none' }, map: null, decision: null };
 
 vi.mock('../../lib/seo/crawler-policy', async (importActual) => ({
   ...(await importActual<typeof import('../../lib/seo/crawler-policy')>()),
@@ -41,6 +43,13 @@ vi.mock('../../lib/api/backend-reachability', () => ({
 vi.mock('../../lib/redirects/redirect-map', () => ({
   readRedirectMap: vi.fn(async () => state.map),
 }));
+vi.mock('@endora-commerce/contracts/url-redirect-matcher', async (importActual) => {
+  const actual = await importActual<typeof import('@endora-commerce/contracts/url-redirect-matcher')>();
+  return {
+    ...actual,
+    matchRedirect: vi.fn((...args: Parameters<typeof actual.matchRedirect>) => state.decision ?? actual.matchRedirect(...args)),
+  };
+});
 vi.mock('../../lib/redirects/telemetry', () => ({
   recordRedirectHit: vi.fn(),
 }));
@@ -54,6 +63,7 @@ beforeEach(() => {
   state.identity = channel();
   state.policy = { kind: 'none' };
   state.map = null;
+  state.decision = null;
   vi.mocked(readRedirectMap).mockClear();
   vi.mocked(recordRedirectHit).mockClear();
 });
@@ -163,6 +173,33 @@ describe('documents', () => {
     state.map = { ...built, targets: ['https://evil.example/x'] };
     expect((await answer('/old-page')).location).not.toContain('evil.example');
   });
+
+  it.each(['/..//other.example/x', '/.//other.example', '/%2e%2e//other.example', '/a/..//other.example'])(
+    'a path target with a dot segment gives no redirect: %s',
+    async (path) => {
+      state.map = mapOf([rule('/en/old-page', { target: { kind: 'path', path } })]);
+      const got = await answer('/en/old-page');
+      expect(got.location).toBeNull();
+      expect(got.status).toBe(200);
+      expect(vi.mocked(recordRedirectHit)).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['/..//other.example/x', '/.//other.example', '/%2e%2e//other.example', '/a/..//other.example', '//other.example/x'])(
+    'a location that resolves to a path starting with // is no rule answer, whatever the matcher said: %s',
+    async (location) => {
+      state.map = mapOf([rule('/old-page')]);
+      state.decision = { kind: 'redirect', ruleId: 'rule-forced', status: 301, location };
+      const got = await answer('/en/old-page');
+      expect(got.location).toBeNull();
+      expect(got.status).toBe(200);
+      expect(vi.mocked(recordRedirectHit)).not.toHaveBeenCalled();
+      // A file address falls through the same way.
+      const file = await answer('/img/old.jpg');
+      expect(file.location).toBeNull();
+      expect(file.status).toBe(200);
+    },
+  );
 
   it('a protected path is never redirected', async () => {
     state.map = mapOf([rule('/robots.txt'), rule('/api/x'), rule('/gone'), rule('/service-unavailable')]);

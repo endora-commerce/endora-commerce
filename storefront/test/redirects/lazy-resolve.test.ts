@@ -136,6 +136,11 @@ describe('what the answer becomes', () => {
     ['a protocol-relative location', { status: 200, body: { kind: 'redirect', status: 301, location: '//elsewhere.example/x' } }],
     ['a backslash location', { status: 200, body: { kind: 'redirect', status: 301, location: '/\\elsewhere.example/x' } }],
     ['a location with another scheme', { status: 200, body: { kind: 'redirect', status: 301, location: 'javascript:alert(1)' } }],
+    // A `.` or `..` segment, plain or percent-encoded: each resolves to `//other.example…`.
+    ['a /..// location', { status: 200, body: { kind: 'redirect', status: 301, location: '/..//other.example/x' } }],
+    ['a /.// location', { status: 200, body: { kind: 'redirect', status: 301, location: '/.//other.example' } }],
+    ['a /%2e%2e// location', { status: 200, body: { kind: 'redirect', status: 301, location: '/%2e%2e//other.example' } }],
+    ['a /a/..// location', { status: 200, body: { kind: 'redirect', status: 301, location: '/a/..//other.example' } }],
   ])('%s is the plain 404', async (_label, reply) => {
     const h = harness(reply);
     expect(await h.resolver.resolve(lazy())).toEqual(NOT_FOUND);
