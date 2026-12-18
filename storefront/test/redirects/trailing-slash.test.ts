@@ -4,7 +4,8 @@ import type { CompiledRedirectMap } from '@endora-commerce/contracts/url-redirec
 import type { RobotsPolicyRead } from '../../lib/seo/crawler-policy';
 import type { ReachabilityVerdict } from '../../lib/api/backend-reachability';
 import type { ChannelIdentityRead } from '../../lib/channel/channel-identity';
-import { channel, mapOf, nextTrailingSlashAnswer, request, rule, wire } from './middleware-wire';
+import { NextURL } from 'next/dist/server/web/next-url';
+import { ORIGIN, channel, mapOf, nextTrailingSlashAnswer, request, rule, wire } from './middleware-wire';
 
 /**
  * `specs/213-url-redirects/` T048b — the trailing slash in one hop (research R-21; review B4; S2;
@@ -135,14 +136,16 @@ describe('without a rule, the middleware sends Next’s own redirect', () => {
     expect(await answer(path)).toEqual(nextTrailingSlashAnswer(location));
   });
 
-  it('sends the path itself as Location, never an absolute URL on the middleware’s own origin', async () => {
-    // Measured on the standalone server: the middleware's `request.url` is
-    // `http://localhost:<port>`, whatever host the visitor used, and Next keeps an absolute
-    // Location it cannot relate to the visitor's host — Next's own redirect sent the path.
+  it('sends Location as an absolute URL on the request’s origin, which Next’s router turns back into the path', async () => {
+    // Measured on the standalone server: Next's middleware adapter
+    // (`dist/server/web/adapter.js`) parses a middleware Location with `new NextURL(location)`,
+    // which answers `500 Invalid URL` for a bare path. Its router then sends the path whenever
+    // the Location names the origin the request arrived on (`getRelativeURL`, see `wire`).
     const response = await middleware(request('/x/?q=1'));
-    expect(response.headers.get('location')).toBe('/x?q=1');
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/x?q=1`);
+    expect(() => new NextURL(response.headers.get('location') ?? '', {})).not.toThrow();
     state.map = mapOf([rule('/old', { target: { kind: 'path', path: '/new' } })]);
-    expect((await middleware(request('/old/'))).headers.get('location')).toBe('/new');
+    expect((await middleware(request('/old/'))).headers.get('location')).toBe(`${ORIGIN}/new`);
   });
 
   it('leaves / alone', async () => {
