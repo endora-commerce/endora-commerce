@@ -271,9 +271,12 @@ export const urlRedirectRuleSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   health: urlRedirectHealthSchema,
-  /** Present only when the caller may see the entity (`admin-api.md` §5, restricted administrators). */
+  /**
+   * The entity's name, never its address; present only when the caller may see the entity
+   * (`admin-api.md` §5, restricted administrators).
+   */
   targetLabel: z.string().optional(),
-  /** `GET /rules/:id` only. */
+  /** `GET /rules/:id`, and a list row with an entity target: the target's address per language (`admin-api.md` §1, T156). */
   resolvedTarget: z.array(urlRedirectResolvedTargetSchema).optional(),
 });
 export type UrlRedirectRule = z.infer<typeof urlRedirectRuleSchema>;

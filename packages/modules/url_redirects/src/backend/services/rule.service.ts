@@ -8,7 +8,9 @@ import {
   joinSegments,
   matchRedirect,
   normalizeRequestPath,
+  storefrontPagePath,
   type AdminViewerContext,
+  type CompiledEntityAddresses,
   type FormerAddress,
   type UrlRedirectBulkBody,
   type UrlRedirectCheckUrlBody,
@@ -59,6 +61,8 @@ interface RespondScope {
   readonly standing: boolean;
   /** The channel the list is filtered by, on which an all-channels rule is read. */
   readonly channelId?: string | undefined;
+  /** Give an entity target its address (`resolvedTarget`, T156): list rows and the single read. */
+  readonly addresses?: boolean;
 }
 
 /** The rule fields a create, update or validate body carries. */
@@ -296,7 +300,7 @@ export class RuleService {
     const offset = decodeCursor(query.cursor);
     const em = this.deps.emFactory();
     const orderBy = { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' } as const;
-    const scope: RespondScope = { standing: true, channelId: query.channelId === 'all' ? undefined : query.channelId };
+    const scope: RespondScope = { standing: true, addresses: true, channelId: query.channelId === 'all' ? undefined : query.channelId };
     // A stored rule is never kept by an owner.
     if (query.health === 'kept_by_owner') return { data: [], nextCursor: null };
     if (query.health !== undefined && query.health !== 'disabled') {
@@ -368,14 +372,25 @@ export class RuleService {
       skip = 0;
       if (found.length === query.limit && at < sources.length) next = { s: at, c: cursor, k: 0 };
     }
-    return { data: found.map((item) => formerKeyRow(item, origin)), nextCursor: next === null ? null : encodeFormerCursor(next) };
+    const keyed = found.map((item) => ({ item, row: formerKeyRow(item, origin) }));
+    const addresses = await this.entityAddresses(
+      keyed.map(({ item, row }) => ({ key: row.id, entityType: item.entityType, entityId: item.entityId, salesChannelId: item.salesChannelId, languageCode: item.languageCode })),
+      channelId ?? undefined,
+    );
+    return {
+      data: keyed.map(({ row }) => {
+        const resolved = addresses.get(row.id);
+        return resolved === undefined ? row : { ...row, resolvedTarget: resolved };
+      }),
+      nextCursor: next === null ? null : encodeFormerCursor(next),
+    };
   }
 
   async get(id: string, viewer: AdminViewerContext): Promise<UrlRedirectRuleResponse> {
     const row = await this.deps.emFactory().findOne(UrlRedirectRule, { id });
     if (row === null) throw refusalError({ code: 'URL_REDIRECT_RULE_NOT_FOUND', details: { ruleId: id } });
-    const [rule] = await this.respond([row], viewer, { standing: true });
-    return { ...(rule as UrlRedirectRuleResponse), resolvedTarget: resolvedTarget(row) };
+    const [rule] = await this.respond([row], viewer, { standing: true, addresses: true });
+    return { ...(rule as UrlRedirectRuleResponse), resolvedTarget: rule?.resolvedTarget ?? resolvedTarget(row) };
   }
 
   /**
@@ -744,46 +759,102 @@ export class RuleService {
   }
 
   /**
-   * Response rows. `targetLabel` is present only when the caller may see the entity — asked of the
-   * entity's own source through `visibleToAdmin` — and carries the entity's storefront address in
-   * the channel's default language until owners contribute a display name.
+   * Response rows: tier and health from the last compile (T154) unless the row was just saved, and
+   * on a list row with an entity target its address (`resolvedTarget`, T156).
+   *
+   * `targetLabel` is the entity's **name**, never its address, and only for a caller who may see
+   * the entity. The address sources carry no name (research R-19), so it is absent until an
+   * owner-supplied name read exists; the viewer is kept for that check.
    */
-  private async respond(rows: readonly UrlRedirectRule[], viewer: AdminViewerContext, scope: RespondScope): Promise<UrlRedirectRuleResponse[]> {
+  private async respond(rows: readonly UrlRedirectRule[], _viewer: AdminViewerContext, scope: RespondScope): Promise<UrlRedirectRuleResponse[]> {
     const standings = scope.standing ? await this.standings(rows, scope) : new Map<string, { tier: RuleTier; health: RuleHealth }>();
-    const visible = new Map<string, ReadonlySet<string>>();
-    const byType = new Map<string, string[]>();
-    for (const row of rows) {
-      if (row.targetKind !== 'entity' || row.targetEntityType === null || row.targetEntityId === null) continue;
-      const ids = byType.get(row.targetEntityType) ?? [];
-      ids.push(row.targetEntityId);
-      byType.set(row.targetEntityType, ids);
+    const addresses =
+      scope.addresses === true
+        ? await this.entityAddresses(
+            rows.filter((row) => row.targetKind === 'entity').map((row) => entityTargetOf(row)),
+            scope.channelId,
+          )
+        : new Map<string, ResolvedTarget[]>();
+    return rows.map((row) => {
+      const response = toResponse(row, standings.get(row.id));
+      const resolved = addresses.get(row.id);
+      return resolved === undefined ? response : { ...response, resolvedTarget: resolved };
+    });
+  }
+
+  /**
+   * The storefront address of each entity target per language (T156), keyed by the item's key,
+   * asked of the entity's own address source on the channel the row is read on — whether the
+   * caller may see the entity or not (`contracts/admin-api.md` §1: a hidden target is shown by its
+   * address). `null` where the entity has no address there.
+   */
+  private async entityAddresses(items: readonly EntityTargetItem[], listChannelId: string | undefined): Promise<Map<string, ResolvedTarget[]>> {
+    const out = new Map<string, ResolvedTarget[]>();
+    if (items.length === 0) return out;
+    const channels = await this.deps.channels();
+    const shared = items.some((item) => item.salesChannelId === null) ? (listChannelId ?? (await this.deps.defaultChannelId())) : null;
+    const channelOf = (item: EntityTargetItem) => channels.find((c) => c.id === (item.salesChannelId ?? shared)) ?? null;
+    const asked = new Map<string, Set<string>>();
+    for (const item of items) {
+      const channel = channelOf(item);
+      if (channel === null) continue;
+      const key = `${item.entityType}\n${channel.id}`;
+      asked.set(key, (asked.get(key) ?? new Set()).add(item.entityId));
     }
-    for (const [entityType, ids] of byType) {
+    const found = new Map<string, ReadonlyMap<string, CompiledEntityAddresses>>();
+    for (const [key, ids] of asked) {
+      const [entityType, channelId] = key.split('\n') as [string, string];
       const entry = this.deps.registry.lookup(entityType);
-      visible.set(entityType, entry === null ? new Set() : await entry.source.visibleToAdmin(ids, viewer));
+      found.set(key, entry === null ? new Map() : await entry.source.compileAddresses(channelId, [...ids]));
     }
-    const channels = byType.size === 0 ? [] : await this.deps.channels();
-    const out: UrlRedirectRuleResponse[] = [];
-    for (const row of rows) {
-      let targetLabel: string | undefined;
-      if (row.targetKind === 'entity' && row.targetEntityType !== null && row.targetEntityId !== null) {
-        if (visible.get(row.targetEntityType)?.has(row.targetEntityId) === true) {
-          targetLabel = await this.labelFor(row, channels);
-        }
-      }
-      out.push(toResponse(row, targetLabel, standings.get(row.id)));
+    for (const item of items) {
+      const channel = channelOf(item);
+      const paths = channel === null ? undefined : found.get(`${item.entityType}\n${channel.id}`)?.get(item.entityId)?.paths;
+      out.set(item.key, channel === null || paths === undefined ? [{ languageCode: item.languageCode, location: null }] : addressesIn(paths, item.languageCode, channel));
     }
     return out;
   }
+}
 
-  private async labelFor(row: UrlRedirectRule, channels: readonly RuleValidatorChannel[]): Promise<string> {
-    const entry = this.deps.registry.lookup(row.targetEntityType as string);
-    const channel = channels.find((c) => c.id === row.salesChannelId) ?? channels.find((c) => c.active);
-    if (entry === null || channel === undefined) return row.targetEntityId as string;
-    const addresses = await entry.source.compileAddresses(channel.id, [row.targetEntityId as string]);
-    const found = addresses.get(row.targetEntityId as string);
-    return found?.paths.get(row.languageCode ?? channel.defaultLanguage) ?? [...(found?.paths.values() ?? [])][0] ?? (row.targetEntityId as string);
+/** A row's entity target, as {@link RuleService.entityAddresses} reads it. */
+interface EntityTargetItem {
+  readonly key: string;
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly salesChannelId: string | null;
+  readonly languageCode: string | null;
+}
+
+type ResolvedTarget = { languageCode: string | null; location: string | null };
+
+function entityTargetOf(row: UrlRedirectRule): EntityTargetItem {
+  return {
+    key: row.id,
+    entityType: row.targetEntityType ?? '',
+    entityId: row.targetEntityId ?? '',
+    salesChannelId: row.salesChannelId ?? null,
+    languageCode: row.languageCode ?? null,
+  };
+}
+
+/**
+ * An entity's browser paths on a channel: the rule's own language only for a language rule, every
+ * language the entity has an address in for a raw-path rule, each under its language's prefix.
+ */
+function addressesIn(paths: ReadonlyMap<string, string>, languageCode: string | null, channel: RuleValidatorChannel): ResolvedTarget[] {
+  const browserPath = (path: string, code: string): string | null => {
+    try {
+      return storefrontPagePath({ path, languageCode: code, channel });
+    } catch {
+      return null;
+    }
+  };
+  if (languageCode !== null) {
+    const match = [...paths].find(([code]) => code.toLowerCase() === languageCode.toLowerCase());
+    return [{ languageCode, location: match === undefined ? null : browserPath(match[1], match[0]) }];
   }
+  if (paths.size === 0) return [{ languageCode: null, location: null }];
+  return [...paths].map(([code, path]) => ({ languageCode: code, location: browserPath(path, code) }));
 }
 
 function splitUrl(url: string): { path: string; search: string } {
@@ -802,7 +873,7 @@ function resolvedTarget(row: UrlRedirectRule): Array<{ languageCode: string | nu
 }
 
 /** A stored rule as the admin API answers it (`urlRedirectRuleSchema`). */
-export function toResponse(row: UrlRedirectRule, targetLabel?: string, standing?: { tier: RuleTier; health: RuleHealth }): UrlRedirectRuleResponse {
+export function toResponse(row: UrlRedirectRule, standing?: { tier: RuleTier; health: RuleHealth }): UrlRedirectRuleResponse {
   const target: UrlRedirectRuleResponse['target'] =
     row.targetKind === 'path'
       ? { kind: 'path', path: row.targetPath ?? '/', ...(row.keepRemainder ? { keepRemainder: true } : {}) }
@@ -834,7 +905,6 @@ export function toResponse(row: UrlRedirectRule, targetLabel?: string, standing?
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     health: standing?.health ?? (row.enabled ? 'not_compiled' : 'disabled'),
-    ...(targetLabel === undefined ? {} : { targetLabel }),
   };
 }
 
