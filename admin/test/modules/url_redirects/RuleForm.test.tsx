@@ -652,9 +652,11 @@ describe('RuleForm (T065)', () => {
       state.searchFails = true;
       state.stored = { ...STORED, target: { kind: 'entity', entityType: 'blog_post', entityId: LANDING } };
       render(`/url-redirects/${RULE_ID}`);
-      const picker = await screen.findByRole('combobox', { name: k('form.field.entity') });
-      fireEvent.change(picker, { target: { value: 'spring' } });
-      await waitFor(() => expect(descriptionOf(picker)).toContain(k('form.entity.searchFailed')), { timeout: 2000 });
+      const picker = (): HTMLElement => screen.getByRole('combobox', { name: k('form.field.entity') });
+      await waitFor(() => expect(picker()).not.toBeDisabled());
+      fireEvent.change(picker(), { target: { value: 'spring' } });
+      await waitFor(() => expect(descriptionOf(picker())).toContain(k('form.entity.searchFailed')), { timeout: 2000 });
+      expect(picker()).toHaveAttribute('aria-invalid', 'true');
     });
 
     it('names a channel it cannot read as unknown, never by its id', async () => {
