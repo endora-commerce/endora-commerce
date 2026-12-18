@@ -221,6 +221,20 @@ The gate has three parts, all required:
 D-198 keeps contract and integration suites off merge requests — so the guard is a **unit** test,
 which `quality` does run.
 
+**Merge order with spec 213 and the release hold** (coordinator ruling, 2026-12-18). Spec 213's
+category address source (its T041b) needs 214's keys and `category.url_keys.updated.v1`, which exist
+only on `integration/214-category-url-keys`, while T061 needs that source on `master`. The ruling
+orders the three merges:
+
+1. spec 213's integration MR merges into `master` **without** its T041b (the category address source);
+2. then 214's integration MR (Phase 9, T062);
+3. then 213's T041b **together with** 214's T061, in the MR right after 214's.
+
+**No release is cut until all three are on `master`.** This amends part 2 above: T061 is not on the
+integration branch when 214's MR merges, so it no longer gates that MR; it lands with T041b in step 3
+and from then on guards the hand-off. Parts 1 and 3 stand; the release hold is what keeps 214 out of
+any release before 213's automatic category moves.
+
 ## Risks
 
 - **Duplicate slugs in production data** — handled by the deterministic rename (ruling OQ-1), recorded
