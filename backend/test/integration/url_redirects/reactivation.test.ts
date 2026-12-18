@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { matchRedirect, type CompiledRedirectMap } from '@endora-commerce/contracts';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -81,6 +81,9 @@ describe('url_redirects re-activation (213 T038; PR #2735 review S3)', () => {
       h.eventBus.emit('product.updated.v1' as never, { eventId: randomUUID(), occurredAt: new Date().toISOString(), productId, urlKeys: [] } as never);
     });
 
-    expect(matchRedirect(await service().publicMap(channelId), request)).toMatchObject({ location: `/en/p/after-${tag}` });
+    // The drop runs from the presence install, asynchronously; it lands within a moment.
+    await vi.waitFor(async () => {
+      expect(matchRedirect(await service().publicMap(channelId), request)).toMatchObject({ location: `/en/p/after-${tag}` });
+    });
   });
 });

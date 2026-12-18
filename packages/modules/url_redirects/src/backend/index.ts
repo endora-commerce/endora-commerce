@@ -42,6 +42,7 @@ import { createUrlRedirectSettingsValidator, URL_REDIRECT_SETTING_CODES } from '
 import { createCaseSensitivityValidator, type CaseVariantGroup } from './services/case-sensitivity-validator.js';
 import { lockRules } from './services/natural-key.js';
 import { RuleService } from './services/rule.service.js';
+import { forgetMapsOnReactivation } from './services/reactivation.js';
 import { ResolveLimiter } from './services/resolve-limiter.js';
 import { createResolveHitCounter, RedirectResolveService } from './services/resolve.service.js';
 import { RuleValidator, type RuleValidatorChannel } from './services/rule-validator.js';
@@ -310,6 +311,16 @@ export function registerModule(ctx: ModuleContext): void {
     app.addHook('onClose', async () => {
       await cradle.urlRedirectCompileQueue?.close();
     });
+
+    // Off → on (review S3): the subscribers were silent meanwhile, so the serving maps are dropped
+    // and the next read compiles. Registered whatever the presence, on purpose.
+    const stopForgetting = forgetMapsOnReactivation({
+      isPresent: () => effectiveState.isPresent('url_redirects'),
+      onPresenceInstalled: (listener) => effectiveState.onPresenceInstalled(listener),
+      forgetAll: async () => cradle.urlRedirectMapStore.forget((await channels()).map((channel) => channel.id)),
+      log: { warn: (obj, msg) => ctx.log.warn(obj, msg) },
+    });
+    app.addHook('onClose', async () => stopForgetting());
   });
 
   /**
