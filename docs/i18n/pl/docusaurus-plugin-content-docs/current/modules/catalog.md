@@ -1078,6 +1078,19 @@ Wyszukiwanie globalne w panelu administracyjnym (paleta poleceń, ⌘K / Ctrl+K)
 
 Nazwy są dopasowywane we wszystkich językach i wyświetlane w języku administratora. Produkty nieaktywne i zarchiwizowane są znajdowane i pokazują swój status; usunięte produkty i kategorie nie są znajdowane. Wynik kategorii otwiera drzewo kategorii z wyróżnioną tą kategorią. Oba typy pojawiają się dla roli z uprawnieniem `catalog:read`.
 
+## Po zakończeniu operacji masowej
+
+Operacja masowa w tle (edycja masowa albo przeindeksowanie wyszukiwarki) informuje
+administratora, który ją uruchomił, o zakończeniu lub błędzie na dwa sposoby:
+
+- **Wpis w dzwonku.** Jest wyświetlany w języku osoby, która go czyta, a po angielsku, gdy ten
+  język nie ma dla niego tekstu.
+- **E-mail.** Jest pisany w języku panelu zapisanym na koncie zlecającego. Jest po angielsku,
+  gdy język nie jest zapisany albo nie jest włączony na ekranie Języki.
+
+Teksty pochodzą z pakietu tłumaczeń tego modułu (`bulkOperations.notification.*`), więc można je
+zmienić na ekranie Tłumaczenia. Szczegóły błędu są pokazywane tak, jak je zgłoszono.
+
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
 Produkty i ustawienia kanałów widoczne tylko dla wybranych organizacji wymieniają organizację,

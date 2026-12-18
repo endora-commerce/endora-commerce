@@ -1166,6 +1166,20 @@ The admin's global search (the command palette, ⌘K / Ctrl+K) finds products an
 
 Names match in every language and are shown in the admin's language. Inactive and archived products are found and show their status; deleted products and categories are not. A category result opens the category tree with that category highlighted. Both appear for a role holding `catalog:read`.
 
+## When a bulk operation finishes
+
+A background bulk operation (a bulk edit or a search reindex) tells the administrator who
+started it that it finished or failed, twice:
+
+- **A bell entry.** It is shown in the language of whoever reads it, and in English when that
+  language has no wording for it.
+- **An e-mail.** It is written in the requester's admin language, the one saved on their
+  account. It is English when no language is saved or that language is not enabled on the
+  Languages screen.
+
+The wording comes from this module's bundle (`bulkOperations.notification.*`), so it can be
+changed on the Translations screen. A failure's error detail is shown as it was reported.
+
 ## When organizations are merged {#when-organizations-are-merged}
 
 Products and channel settings visible only to selected organizations list the organization that
