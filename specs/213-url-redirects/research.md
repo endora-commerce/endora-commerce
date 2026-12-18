@@ -815,7 +815,13 @@ written, `sourceDisplay`, with its `languageCode`, in cycle order — review of 
 `{sourceList}`, so the operator knows what to delete alongside. *N2*: refused as
 `URL_REDIRECT_CHAIN` with `details.unflattenable: 'keep_remainder'`. The refusal also carries
 `details.code: 'keep_remainder'`, the token that selects the three-ways-out sentence
-`errors.URL_REDIRECT_CHAIN.keep_remainder`. *N6* (T136): the preferred fix, with no fallback.
+`errors.URL_REDIRECT_CHAIN.keep_remainder`. *Delta check of #2726* (T141, T143): the walk also
+covers the addresses of other stored rules that the removed rule was answering for, so a narrower
+rule it was shadowing shows the loop it closes. A loop already in force before the write, formed
+only by rules the write does not change, is still refused (owner decision: this amendment is
+unchanged); the refusal carries `details.preexisting: true` and `details.code: 'preexisting'`, whose
+sentence `errors.URL_REDIRECT_LOOP.preexisting` says the loop already exists and names its rules.
+*N6* (T136): the preferred fix, with no fallback.
 `settings` runs its write validators inside the Command that stores the value and hands them its
 transaction as the optional `SettingWriteValidationInput.em`. The `case_sensitive` validator takes
 `url_redirects:rules` there.

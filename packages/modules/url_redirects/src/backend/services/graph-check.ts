@@ -109,6 +109,12 @@ export interface GraphReport {
   /** Each cycle once, in cycle order, starting at a changed rule. */
   readonly loops: string[][];
   /**
+   * The loops of `loops` that were in force before the change (review of #2726 delta, D3): no rule
+   * of the cycle is changed, and the graph before the change answers each of its addresses with
+   * the same rule. Still refused (amendment N1); the refusal says the loop already existed.
+   */
+  readonly preexisting: string[][];
+  /**
    * Every rule a loop names, by id: its source as written (`sourceDisplay`, else the stored source)
    * and its language — what the refusal shows the operator.
    */
@@ -142,7 +148,8 @@ export interface GraphCheckInput {
   /**
    * The stored state of each updated, disabled or deleted rule (research R-12 amendment N1): every
    * stored rule whose target a previous state answered is walked against the graph after the change,
-   * for the loop the write exposes by taking that match away.
+   * for the loop the write exposes by taking that match away. So are the addresses the previous
+   * state answered, and those of other stored rules that the graph before the change sent to it.
    */
   readonly previous?: readonly GraphRule[];
   /** Ids of the rules being deleted: they leave the graph. */
@@ -152,9 +159,22 @@ export interface GraphCheckInput {
   /** Every host an absolute target may name (research R-6). */
   readonly allowedHosts: readonly string[];
   readonly classify?: PathClassifier;
+  /**
+   * Called on each step a walk takes: `step` counts from 1 within the walk, `walk` numbers the walks
+   * of one check from 0. A probe for tests of the step bound; the check does not depend on it.
+   */
+  readonly onWalkStep?: (step: number, walk: number) => void;
 }
 
 const MAX_HOPS = 20;
+/**
+ * The steps one walk may take across all its language branches (review N5): each branch copies its
+ * visited set, so a walk fanning out at every hop multiplies per hop. Reaching it ends the walk as
+ * reaching {@link MAX_HOPS} does — a loop, so the check stays fail-closed.
+ */
+const MAX_STEPS = 1000;
+/** {@link MAX_STEPS}, for the tests that assert the bound through {@link GraphCheckInput.onWalkStep}. */
+export const GRAPH_WALK_MAX_STEPS = MAX_STEPS;
 const CAPTURE_SENTINEL = 'url-redirect-capture';
 const PERMANENT = new Set([301, 308]);
 
@@ -187,9 +207,12 @@ type Status = 301 | 302 | 307 | 308 | 410;
  * its language's prefix (FR-003), every later one the matcher's location as it is. Where the
  * storefront would choose a language by cookie or Accept-Language the walk branches, each branch
  * with its own visited set: a loop on any branch is a loop, and branches that disagree are a chain
- * nothing can flatten (`flattened: null`).
+ * nothing can flatten (`flattened: null`). One walk takes at most {@link MAX_STEPS} steps over all
+ * its branches; reaching that is a loop.
  */
 export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphReport> {
+  /** Numbers the walks of this check for {@link GraphCheckInput.onWalkStep}. */
+  let walksStarted = 0;
   const drafts = new Map(input.changed.map((rule) => [rule.id, rule]));
   const changed = new Set(drafts.keys());
   const removed = new Set(input.removed ?? []);
@@ -230,6 +253,48 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   const contextsOf = (rule: GraphRule) =>
     rule.salesChannelId === null ? input.channels : input.channels.filter((c) => c.id === rule.salesChannelId);
 
+  /** The graph before the change on a channel: the stored rules, each previous state in place of its rule. */
+  const previousById = new Map((input.previous ?? []).map((rule) => [rule.id, rule]));
+  const loadedBefore = new Map<string, { rules: GraphRule[]; map: CompiledRedirectMap }>();
+  const rulesBefore = async (channelId: string) => {
+    let entry = loadedBefore.get(channelId);
+    if (entry === undefined) {
+      const stored = (await input.store.inForce(channelId)).filter((rule) => !previousById.has(rule.id));
+      for (const rule of previousById.values()) {
+        if (rule.enabled && (rule.salesChannelId === null || rule.salesChannelId === channelId)) stored.push(rule);
+      }
+      entry = { rules: stored, map: mapOf(channelId, stored) };
+      loadedBefore.set(channelId, entry);
+    }
+    return entry;
+  };
+  /**
+   * The addresses of other stored rules that the graph before the change sent to `before` on
+   * `context` — a narrower rule `before` was answering for (review of #2726 delta, D1). Once
+   * `before` no longer answers them they reach their own rule, which may close a loop no address
+   * of `before` itself leads to. Put under the rule's language prefix, as {@link firstLocation} does.
+   */
+  async function shadowedAddresses(before: GraphRule, context: GraphChannel): Promise<string[]> {
+    const own = mapOf(context.id, [before]);
+    const { rules, map } = await rulesBefore(context.id);
+    const out: string[] = [];
+    for (const candidate of rules) {
+      if (previousById.has(candidate.id) || changed.has(candidate.id) || removed.has(candidate.id)) continue;
+      for (const address of answeredAddresses(candidate)) {
+        const location = firstLocation(candidate, address, context);
+        const step = location === null ? null : locate(location, context, channelByHost);
+        if (location === null || step === null) continue;
+        const routed = hopLanguages(step.path, context, step.search).some((language) => {
+          const request = { rawPath: step.path, search: step.search, language };
+          // The rule alone first: only an address it can answer is matched against the whole graph.
+          return matchRedirect(own, request) !== null && matchRedirect(map, request)?.ruleId === before.id;
+        });
+        if (routed) out.push(location);
+      }
+    }
+    return out;
+  }
+
   // What to walk: each changed rule on its channels, and each stored rule feeding a changed rule's
   // source. An `exposure` start feeds only a previous state (amendment N1): it is walked for loops.
   const starts = new Map<string, { rule: GraphRule; context: GraphChannel; exposure: boolean }>();
@@ -250,7 +315,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
           const first = firstLocation(candidate, target, from);
           const step = first === null ? null : locate(first, from, channelByHost);
           if (step === null || step.channel.id !== context.id) continue;
-          const reaches = hopLanguages(step.path, step.channel).some(
+          const reaches = hopLanguages(step.path, step.channel, step.search).some(
             (language) => matchRedirect(own, { rawPath: step.path, search: step.search, language }) !== null,
           );
           const key = `${candidate.id}@${from.id}`;
@@ -265,7 +330,11 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
    * (review of #2726, finding 1): a loop through a capture target or a keep-the-rest prefix has no
    * feeder the search above can find, but it starts at the address the previous state gave up.
    */
-  const addressStarts: { address: string; context: GraphChannel }[] = [];
+  const addressStarts = new Map<string, { address: string; context: GraphChannel }>();
+  const addAddressStart = (address: string, context: GraphChannel) => {
+    const key = `${address}@${context.id}`;
+    if (!addressStarts.has(key)) addressStarts.set(key, { address, context });
+  };
   for (const before of input.previous ?? []) {
     // A stored rule that was off answered nothing; one whose matching state is unchanged takes nothing away.
     if (!before.enabled) continue;
@@ -275,12 +344,15 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     for (const context of contextsOf(before)) {
       for (const address of answeredAddresses(before)) {
         const location = firstLocation(before, address, context);
-        if (location !== null) addressStarts.push({ address: location, context });
+        if (location !== null) addAddressStart(location, context);
       }
+      for (const location of await shadowedAddresses(before, context)) addAddressStart(location, context);
     }
   }
 
   const loops = new Map<string, string[]>();
+  /** The requests that answered each rule of a loop, for telling whether it was in force before. */
+  const loopRequests = new Map<string, readonly CycleRequest[]>();
   const sources: Record<string, LoopSource> = {};
   const chains = new Map<string, GraphChain>();
   const warnings: GraphReport['warnings'] = [];
@@ -293,6 +365,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     const rotated = rotateToChanged(cycle, changed);
     const key = canonicalCycle(rotated);
     if (!loops.has(key)) loops.set(key, rotated);
+    if (walk.cycleRequests !== null && !loopRequests.has(key)) loopRequests.set(key, walk.cycleRequests);
   };
 
   /** Stored keep-the-rest prefixes a removal may leave answering their bare source into a non-prefix rule. */
@@ -365,7 +438,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     }
   }
   // After the rule starts, so a loop they find keeps the order they give it.
-  for (const { address, context } of addressStarts) {
+  for (const { address, context } of addressStarts.values()) {
     // Only loops: whatever else the address now reaches, the operator meant to take it away.
     for (const walk of await follow(null, address, context)) {
       if (walk.cycle !== null) addLoop(walk);
@@ -379,7 +452,22 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     const via = await keepRemainderChainOf(rule, context);
     if (via !== null) warnings.push({ ruleId: rule.id, code: 'KEEP_REMAINDER_CHAIN_LEFT', via: [via] });
   }
-  return { loops: [...loops.values()], sources, chains: [...chains.values()], warnings };
+  const preexisting: string[][] = [];
+  for (const [key, loop] of loops) {
+    const requests = loopRequests.get(key);
+    if (requests === undefined || loop.some((id) => changed.has(id))) continue;
+    if (await answeredBefore(requests)) preexisting.push(loop);
+  }
+  return { loops: [...loops.values()], preexisting, sources, chains: [...chains.values()], warnings };
+
+  /** Whether the graph before the change answers every request of a cycle with the same rule. */
+  async function answeredBefore(requests: readonly CycleRequest[]): Promise<boolean> {
+    for (const { ruleId, channel, path, search, language } of requests) {
+      const { map } = await rulesBefore(channel.id);
+      if (matchRedirect(map, { rawPath: path, search, language })?.ruleId !== ruleId) return false;
+    }
+    return true;
+  }
 
   /**
    * The first hop of the unflattenable chain a keep-the-rest prefix makes on `context` after the
@@ -426,33 +514,46 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
    */
   async function follow(start: GraphRule | null, target: string, context: GraphChannel): Promise<Walk[]> {
     const walks: Walk[] = [];
+    let stepsLeft = MAX_STEPS;
+    let exhausted = false;
+    const walkNumber = walksStarted++;
     const seen = new Map<string, number>(start === null ? [] : [[`${start.id}@${context.id}`, 0]]);
-    await go(start === null ? [] : [start], [{ location: target, channel: context }], seen, target, context);
+    await go(start === null ? [] : [start], start === null ? [] : [null], [{ location: target, channel: context }], seen, target, context);
     return walks;
 
+    /** `answered[i]`: the request `hops[i]` answered; `null` for the start rule, which none did. */
     async function go(
       hops: readonly GraphRule[],
+      answered: readonly (CycleRequest | null)[],
       steps: ReadonlyArray<{ location: string; channel: GraphChannel }>,
       visited: ReadonlyMap<string, number>,
       location: string,
       channel: GraphChannel,
     ): Promise<void> {
+      if (exhausted) return;
+      if (stepsLeft > 0) input.onWalkStep?.(MAX_STEPS - stepsLeft + 1, walkNumber);
+      if (--stepsLeft < 0) {
+        // One walk stands for every branch cut off: refused as a loop through the rules it took.
+        exhausted = true;
+        walks.push({ hops: [...hops], steps, cycle: hops.map((hop) => hop.id), cycleRequests: null, end: { kind: 'gone' } });
+        return;
+      }
       if (hops.length > MAX_HOPS) {
-        walks.push({ hops: [...hops], steps, cycle: hops.map((hop) => hop.id), end: { kind: 'gone' } });
+        walks.push({ hops: [...hops], steps, cycle: hops.map((hop) => hop.id), cycleRequests: null, end: { kind: 'gone' } });
         return;
       }
       const step = locate(location, channel, channelByHost);
       if (step === null) {
-        walks.push({ hops: [...hops], steps, cycle: null, end: { kind: 'external', location } });
+        walks.push({ hops: [...hops], steps, cycle: null, cycleRequests: null, end: { kind: 'external', location } });
         return;
       }
       const rules = await channelRules(step.channel.id);
       const taken = new Set<string>();
-      for (const language of hopLanguages(step.path, step.channel)) {
+      for (const language of hopLanguages(step.path, step.channel, step.search)) {
         const decision: RedirectDecision | null = matchRedirect(rules.map, { rawPath: step.path, search: step.search, language });
         if (decision === null) {
           const absolute = step.channel.id !== context.id;
-          walks.push({ hops: [...hops], steps, cycle: null, end: { kind: 'location', path: `${step.path}${step.search}`, channel: step.channel, absolute, language } });
+          walks.push({ hops: [...hops], steps, cycle: null, cycleRequests: null, end: { kind: 'location', path: `${step.path}${step.search}`, channel: step.channel, absolute, language } });
           continue;
         }
         const branchKey = decision.kind === 'redirect' ? `${decision.ruleId} ${decision.location}` : `${decision.ruleId} ${decision.kind}`;
@@ -460,27 +561,31 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
         taken.add(branchKey);
         const hit = rules.byId.get(decision.ruleId);
         if (hit === undefined) {
-          walks.push({ hops: [...hops], steps, cycle: null, end: { kind: 'location', path: step.path, channel: step.channel, absolute: false, language } });
+          walks.push({ hops: [...hops], steps, cycle: null, cycleRequests: null, end: { kind: 'location', path: step.path, channel: step.channel, absolute: false, language } });
           continue;
         }
         const key = `${hit.id}@${step.channel.id}`;
+        const request: CycleRequest = { ruleId: hit.id, channel: step.channel, path: step.path, search: step.search, language };
         const at = visited.get(key);
         if (at !== undefined) {
-          walks.push({ hops: [...hops], steps, cycle: hops.slice(at).map((hop) => hop.id), end: { kind: 'gone' } });
+          // The request closing the cycle answered `hops[at]`; the rest of the cycle answered their own.
+          const rest = answered.slice(at + 1);
+          const cycleRequests = rest.every((r): r is CycleRequest => r !== null) ? [request, ...rest] : null;
+          walks.push({ hops: [...hops], steps, cycle: hops.slice(at).map((hop) => hop.id), cycleRequests, end: { kind: 'gone' } });
           continue;
         }
         const next = [...hops, hit];
         if (decision.kind === 'gone') {
-          walks.push({ hops: next, steps, cycle: null, end: { kind: 'gone' } });
+          walks.push({ hops: next, steps, cycle: null, cycleRequests: null, end: { kind: 'gone' } });
           continue;
         }
         if (decision.kind === 'entity') {
-          walks.push({ hops: next, steps, cycle: null, end: { kind: 'entity', entityType: decision.entityType, entityId: decision.entityId } });
+          walks.push({ hops: next, steps, cycle: null, cycleRequests: null, end: { kind: 'entity', entityType: decision.entityType, entityId: decision.entityId } });
           continue;
         }
         const branchVisited = new Map(visited);
         branchVisited.set(key, hops.length);
-        await go(next, [...steps, { location: decision.location, channel: step.channel }], branchVisited, decision.location, step.channel);
+        await go(next, [...answered, request], [...steps, { location: decision.location, channel: step.channel }], branchVisited, decision.location, step.channel);
       }
     }
   }
@@ -600,7 +705,18 @@ interface Walk {
   /** `steps[i]`: the location `hops[i]` sends to, and the channel it is a request on. */
   readonly steps: ReadonlyArray<{ readonly location: string; readonly channel: GraphChannel }>;
   readonly cycle: string[] | null;
+  /** The request each rule of `cycle` answered, in cycle order; `null` without a cycle or past the hop limit. */
+  readonly cycleRequests: readonly CycleRequest[] | null;
   readonly end: WalkEnd;
+}
+
+/** A request a rule of a walk answered: on which channel, what path and query, in which language. */
+interface CycleRequest {
+  readonly ruleId: string;
+  readonly channel: GraphChannel;
+  readonly path: string;
+  readonly search: string;
+  readonly language: HopLanguage | null;
 }
 
 /** The target a rule sends to, when it starts an edge: a path or an absolute URL. */

@@ -66,11 +66,13 @@ const prefixOf = (language: ChannelUrlLanguage): string => (language.prefixed ? 
  * - A prefixed language's prefix (any case): that language and the rest.
  * - The unprefixed default's prefix: the storefront answers `308` to the rest, which is re-parsed.
  * - A split alias: one branch per variant.
- * - No prefix: every channel language when the default is prefixed, else the default with no prefix.
+ * - No prefix: a `lang` query parameter naming a channel language, in either settings branch (review
+ *   N4); else every channel language when the default is prefixed, else the default with no prefix.
  *
- * A trailing slash is dropped first, as the middleware does for parsing (§4.0).
+ * A trailing slash is dropped first, as the middleware does for parsing (§4.0). `search` is the
+ * hop's query with its `?`, or `''`.
  */
-export function hopLanguages(pathname: string, channel: HopChannelLanguages): (HopLanguage | null)[] {
+export function hopLanguages(pathname: string, channel: HopChannelLanguages, search = ''): (HopLanguage | null)[] {
   const path = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
   const languages = channel.urlLanguages;
   if (languages.length === 0 || !isDocumentPath(path) || isLanguageNeutral(path)) return [null];
@@ -82,7 +84,7 @@ export function hopLanguages(pathname: string, channel: HopChannelLanguages): (H
   if (prefixed !== undefined) {
     if (prefixed.prefixed) return [{ code: prefixed.languageCode, prefix: `/${prefixed.prefix}`, logicalPath: rest }];
     // The storefront answers `308` to the rest; each re-parse drops a segment, so it ends.
-    return hopLanguages(rest, channel);
+    return hopLanguages(rest, channel, search);
   }
 
   const alias = lower === '' ? undefined : channel.aliases.find((a) => a.alias === lower);
@@ -94,11 +96,49 @@ export function hopLanguages(pathname: string, channel: HopChannelLanguages): (H
   }
 
   const logicalPath = path === '' ? '/' : path;
+  // The storefront moves to an explicit `?lang=` in both settings branches (307 or 308), and drops it.
+  const fromQuery = langParameters(search)
+    .map((value) => matchLanguage(value, languages))
+    .find((l) => l !== undefined);
+  if (fromQuery !== undefined) return [{ code: fromQuery.languageCode, prefix: prefixOf(fromQuery), logicalPath }];
   if (defaultLanguage.prefixed) {
     const ordered = [defaultLanguage, ...languages.filter((l) => l !== defaultLanguage)];
     return ordered.map((l) => ({ code: l.languageCode, prefix: prefixOf(l), logicalPath }));
   }
   return [{ code: defaultLanguage.languageCode, prefix: '', logicalPath }];
+}
+
+/**
+ * The values of every `lang` query parameter, decoded, in order — the storefront's `withoutLang`
+ * (`storefront/lib/i18n/locale-path.ts`), which the backend cannot import.
+ */
+function langParameters(search: string): string[] {
+  const raw = search.startsWith('?') ? search.slice(1) : search;
+  const out: string[] = [];
+  for (const pair of raw.split('&')) {
+    if (pair === '') continue;
+    const eq = pair.indexOf('=');
+    if (safeDecode(eq === -1 ? pair : pair.slice(0, eq)) === 'lang') out.push(safeDecode(eq === -1 ? '' : pair.slice(eq + 1)));
+  }
+  return out;
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, ' '));
+  } catch {
+    return value;
+  }
+}
+
+/** A channel language matching `tag`, as the storefront's `matchLanguage`: exact (any case), then primary subtag. */
+function matchLanguage(tag: string, among: readonly ChannelUrlLanguage[]): ChannelUrlLanguage | undefined {
+  const wanted = tag.trim().toLowerCase();
+  if (wanted === '') return undefined;
+  const exact = among.find((l) => l.languageCode.toLowerCase() === wanted);
+  if (exact !== undefined) return exact;
+  const primary = wanted.split('-')[0];
+  return among.find((l) => l.languageCode.split('-')[0]!.toLowerCase() === primary);
 }
 
 /** Where a language rule sends on a channel: its path target under its language's prefix (FR-003). */

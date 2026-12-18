@@ -36,7 +36,7 @@ import type { UrlAddressSourceRegistry } from './address-source-registry.js';
 import { lockNaturalKeys, lockRules } from './natural-key.js';
 import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
 import { checkRuleGraph, type GraphChannel, type GraphReport, type GraphRule, type GraphRuleStore } from './graph-check.js';
-import { loopSourceDetails, refusalError, throwFirstRefusal } from './issues.js';
+import { loopRefusal, refusalError, throwFirstRefusal } from './issues.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel } from './rule-validator.js';
 
 export interface RuleServiceDeps {
@@ -122,11 +122,14 @@ function languagesOf(channel: { languages: readonly string[]; defaultLanguage: s
 function graphRefusals(report: GraphReport, flatten: boolean, ownId: string | null): UrlRedirectIssue[] {
   const name = (id: string) => (id === ownId ? null : id);
   const out: UrlRedirectIssue[] = [];
+  const cycleKey = (loop: readonly string[]) => [...loop].sort().join(',');
+  const preexisting = new Set(report.preexisting.map(cycleKey));
   for (const loop of report.loops) {
     // Every rule of the cycle by id and by source as written, with its language, so the operator
-    // knows what to change or delete with it (review N1; review of #2726, nit).
+    // knows what to change or delete with it (review N1; review of #2726, nit). A loop already in
+    // force is refused all the same, and says so (review of #2726 delta, D3).
     const sources = loop.map((id) => report.sources[id] ?? { source: id, languageCode: null });
-    out.push({ code: 'URL_REDIRECT_LOOP', details: { ruleIds: loop.map(name), ...loopSourceDetails(sources) } });
+    out.push(loopRefusal(loop.map(name), sources, preexisting.has(cycleKey(loop))));
   }
   for (const chain of report.chains) {
     if (chain.formerKey) out.push({ code: 'URL_REDIRECT_CHAIN', details: { formerKey: true, chain: [name(chain.ruleId)] } });
@@ -404,7 +407,7 @@ export class RuleService {
     );
     // Parsed as the graph check parses a hop (ruling Q1); where the storefront would choose by cookie
     // or Accept-Language, its own fallback is the answer.
-    const language = hopLanguages(path, languagesOf(channel))[0] ?? null;
+    const language = hopLanguages(path, languagesOf(channel), search)[0] ?? null;
     const decision = matchRedirect(map, { rawPath: path, search, language });
     const matched = decision === null ? null : (rows.find((row) => row.id === decision.ruleId) ?? null);
     const live = await this.isLive(channel, language, caseSensitive);

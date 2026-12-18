@@ -121,7 +121,8 @@ export const manifest = defineModuleManifest({
     { code: 'URL_REDIRECT_TARGET_INVALID' },
     { code: 'URL_REDIRECT_TARGET_OFFSITE' },
     { code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND' },
-    { code: 'URL_REDIRECT_LOOP' },
+    // `preexisting`: a loop already in force that the change would lead into (review of #2726 delta, D3).
+    { code: 'URL_REDIRECT_LOOP', tokens: ['preexisting'] },
     // `keep_remainder`: a keep-the-rest prefix into a non-prefix rule (research R-12 amendment N2).
     { code: 'URL_REDIRECT_CHAIN', tokens: ['keep_remainder'] },
     { code: 'URL_REDIRECT_SHADOWS_LIVE_PAGE' },

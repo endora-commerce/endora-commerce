@@ -43,6 +43,7 @@
   "errors.URL_REDIRECT_TARGET_OFFSITE": "Cel wychodzi poza dozwolone hosty. Użyj ścieżki, adresu https:// jednego z Twoich kanałów sprzedaży albo hosta z listy dozwolonych hostów zewnętrznych.",
   "errors.URL_REDIRECT_TARGET_ENTITY_NOT_FOUND": "Wybrany cel już nie istnieje.",
   "errors.URL_REDIRECT_LOOP": "Ta zmiana odsyłałaby odwiedzających w pętli przez przekierowania z adresów {sourceList}. Zmień lub usuń je razem albo skieruj jedno z nich gdzie indziej.",
+  "errors.URL_REDIRECT_LOOP.preexisting": "Przekierowania z adresów {sourceList} już teraz odsyłają odwiedzających w pętli, a ta zmiana kierowałaby do niej kolejnych odwiedzających. Najpierw napraw tę pętlę: zmień lub usuń jedno z jej przekierowań.",
   "errors.URL_REDIRECT_CHAIN": "To przekierowanie łączyłoby się w łańcuch z innym. Wskaż stronę docelową albo zapisz z opcją „spłaszcz łańcuchy”.",
   "errors.URL_REDIRECT_CHAIN.keep_remainder": "Sam stary adres przechodziłby przez dwa przekierowania, a spłaszczenie nie usunie tego bez zepsucia dłuższych adresów, które ta reguła zachowuje. Dodaj dokładne przekierowanie ze starego adresu na stronę docelową, ustaw w następnym przekierowaniu zachowanie reszty adresu albo skieruj tę regułę gdzie indziej.",
   "errors.URL_REDIRECT_SHADOWS_LIVE_PAGE": "Pod tym adresem jest strona. Potwierdź, że przekierowanie ma ją zastąpić.",

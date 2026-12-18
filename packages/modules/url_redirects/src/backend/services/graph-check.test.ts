@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addressClassKey, channelUrlLanguageAliases, channelUrlLanguages, type AddressClass } from '@endora-commerce/contracts';
-import { checkRuleGraph, memoryGraphStore, type GraphChannel, type GraphRule, type GraphRuleStore } from './graph-check.js';
+import { GRAPH_WALK_MAX_STEPS, checkRuleGraph, memoryGraphStore, type GraphChannel, type GraphRule, type GraphRuleStore } from './graph-check.js';
 
 /**
  * `specs/213-url-redirects/` T017 — the one graph check of research R-12, over the contracts
@@ -241,6 +241,45 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
       expect((await on(c, german, ['raw'])).loops).toEqual([]);
     });
 
+    it('lets ?lang= on a hop choose its language, as the storefront does (review N4, T134)', async () => {
+      // Default unprefixed: /c/x alone is English, so only ?lang=de reaches the German rule.
+      const off = channel(A, 'a.example', ['en', 'de'], 'en', false);
+      const moved = [rule('raw', '/de/old', '/c/x?lang=de'), rule('de', '/c/x', '/old', { languageCode: 'de' })];
+      expect((await on(off, moved, ['raw'])).loops).toEqual([['raw', 'de']]);
+      // Default prefixed: /c/x alone fans out and its German branch loops; ?lang=en takes English only.
+      const prefixed = channel(A, 'a.example', ['en', 'de'], 'en', true);
+      const chosen = [rule('raw', '/de/old', '/c/x?lang=en'), rule('de', '/c/x', '/old', { languageCode: 'de' })];
+      expect((await on(prefixed, chosen, ['raw'])).loops).toEqual([]);
+    });
+
+    it('bounds the language branches one walk takes, and refuses a walk that reaches the bound (review N5, T135)', async () => {
+      // Three languages, the default prefixed: an unprefixed address fans out over all three. At each
+      // of ten hops each language has its own rule sending to the next unprefixed address — 3^10 branches.
+      const c = channel(A, 'a.example', ['en', 'de', 'fr'], 'en', true);
+      const rules = [rule('start', '/s', '/h0')];
+      for (let i = 0; i < 10; i++) {
+        for (const languageCode of ['en', 'de', 'fr']) {
+          rules.push(rule(`${languageCode}${i}`, `/h${i}`, `https://a.example/h${i + 1}`, { languageCode }));
+        }
+      }
+      // Deterministic, not timed: every walk counts its steps through the probe, and none takes more
+      // than the bound; this one reaches it, which is what refuses it.
+      const stepsPerWalk: number[] = [];
+      const report = await checkRuleGraph({
+        changed: rules.filter((r) => r.id === 'start'),
+        store: memoryGraphStore(rules),
+        channels: [c],
+        allowedHosts: ALLOWED,
+        onWalkStep: (step, walk) => {
+          stepsPerWalk[walk] = Math.max(stepsPerWalk[walk] ?? 0, step);
+        },
+      });
+      expect(stepsPerWalk.length).toBeGreaterThan(0);
+      expect(Math.max(...stepsPerWalk)).toBe(GRAPH_WALK_MAX_STEPS);
+      expect(report.loops.length).toBeGreaterThan(0);
+      expect(report.loops[0]?.[0]).toBe('start');
+    });
+
     it('fans a split alias out over its variants', async () => {
       const c = channel(A, 'a.example', ['de', 'en-US', 'en-GB'], 'de', false);
       const rules = [rule('raw', '/en-gb/old', '/en/c/x'), rule('gb', '/c/x', '/old', { languageCode: 'en-GB' })];
@@ -432,6 +471,47 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
       expect(report.chains).toEqual([]);
     });
 
+    describe('a narrower rule the removed rule was answering for (review of #2726 delta, D1)', () => {
+      // C channel prefix /b → /c answers /b/x on A ahead of G, an all-channels exact /b/x → /a/x.
+      // P pattern /a/* → /b/$1. Without C, /a/x → P → /b/x → G → /a/x.
+      const shadowing = (g: GraphRule, p: GraphRule = rule('P', '/a/*', '/b/$1', { matchType: 'pattern' })) => [
+        rule('C', '/b', '/c', { matchType: 'prefix' }),
+        g,
+        p,
+      ];
+
+      it.each(['move', 'disable', 'delete'] as const)('finds the loop G and P close once C is %s-d', async (change) => {
+        const rules = shadowing(rule('G', '/b/x', '/a/x', { salesChannelId: null }));
+        expect(sorted((await exposing(rules, change)).loops)).toEqual([['G', 'P']]);
+      });
+
+      it('finds it with G a pattern narrower than C’s placeholder address', async () => {
+        const rules = shadowing(
+          rule('G', '/b/x/*', '/a/$1', { matchType: 'pattern', salesChannelId: null }),
+          rule('P', '/a/*', '/b/x/$1', { matchType: 'pattern' }),
+        );
+        expect(sorted((await exposing(rules, 'delete')).loops)).toEqual([['G', 'P']]);
+      });
+
+      it('finds it with G a language rule, walked under its language prefix', async () => {
+        const c = channel(A, 'a.example', ['en', 'de'], 'en', true);
+        const rules = [
+          rule('C', '/en/b', '/c', { matchType: 'prefix' }),
+          rule('G', '/b/x', '/a/x', { languageCode: 'en', salesChannelId: null }),
+          rule('P', '/en/a/*', '/en/b/$1', { matchType: 'pattern' }),
+        ];
+        expect(sorted((await exposing(rules, 'delete', [c])).loops)).toEqual([['G', 'P']]);
+      });
+
+      it('reports nothing when G’s target ends somewhere, or when C never answered G’s address', async () => {
+        const ends = shadowing(rule('G', '/b/x', '/d', { salesChannelId: null }));
+        expect((await exposing(ends, 'delete')).loops).toEqual([]);
+        // C exact /b leaves /b/x to G before and after: whatever G does there, the delete changes nothing.
+        const apart = [rule('C', '/b', '/c'), rule('G', '/b/x', '/a/x', { salesChannelId: null }), rule('P', '/a/*', '/b/$1', { matchType: 'pattern' })];
+        expect((await exposing(apart, 'delete')).loops).toEqual([]);
+      });
+    });
+
     it('starts no walk for a change to C’s target alone', async () => {
       const rules = [
         rule('P', '/a/*', '/b/$1', { matchType: 'pattern' }),
@@ -447,6 +527,51 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
         allowedHosts: ALLOWED,
       });
       expect(report.loops).toEqual([]);
+    });
+  });
+
+  describe('a loop that was already in force (review of #2726 delta, D3)', () => {
+    // L1 /l1 → /l2 and L2 /l2 → /l1 loop already — seeded, as a row saved before the check or a race would be.
+    const loop = () => [rule('L1', '/l1', '/l2'), rule('L2', '/l2', '/l1')];
+    const sorted = (loops: string[][]) => loops.map((l) => [...l].sort());
+
+    it('marks the loop a delete leads into as pre-existing', async () => {
+      // C exact /b → /c answers /b ahead of Y prefix /b → /l1: without C, /b leads into the loop.
+      const rules = [...loop(), rule('C', '/b', '/c'), rule('Y', '/b', '/l1', { matchType: 'prefix' })];
+      const report = await checkRuleGraph({
+        changed: [],
+        previous: [rules[2] as GraphRule],
+        removed: ['C'],
+        store: memoryGraphStore(rules),
+        channels: CHANNELS,
+        allowedHosts: ALLOWED,
+      });
+      expect(sorted(report.loops)).toEqual([['L1', 'L2']]);
+      expect(sorted(report.preexisting)).toEqual([['L1', 'L2']]);
+    });
+
+    it('marks the loop a new rule points into as pre-existing', async () => {
+      const report = await run([...loop(), rule('R', '/r', '/l1')], ['R']);
+      expect(sorted(report.loops)).toEqual([['L1', 'L2']]);
+      expect(sorted(report.preexisting)).toEqual([['L1', 'L2']]);
+    });
+
+    it('does not mark a loop the change closes or exposes', async () => {
+      const closed = await run([rule('r1', '/a', '/b'), rule('r2', '/b', '/a')], ['r2']);
+      expect(closed.loops).toEqual([['r2', 'r1']]);
+      expect(closed.preexisting).toEqual([]);
+      // X /a → /b and Y prefix /b → /a loop only once C, answering /b, is gone.
+      const rules = [rule('X', '/a', '/b'), rule('Y', '/b', '/a', { matchType: 'prefix' }), rule('C', '/b', '/c')];
+      const exposed = await checkRuleGraph({
+        changed: [],
+        previous: [rules[2] as GraphRule],
+        removed: ['C'],
+        store: memoryGraphStore(rules),
+        channels: CHANNELS,
+        allowedHosts: ALLOWED,
+      });
+      expect(exposed.loops).toEqual([['X', 'Y']]);
+      expect(exposed.preexisting).toEqual([]);
     });
   });
 
