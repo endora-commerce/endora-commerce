@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { UrlRedirectRule, UrlRedirectValidateResponse } from '@endora-commerce/contracts';
+import { BreadcrumbTrailContext, type PageCrumbTrail } from '@endora-commerce/admin-kit/components';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, withSession } from '../../helpers/render-with-session';
 import { setMobileViewport } from '../../setup';
@@ -15,6 +17,11 @@ import { setMobileViewport } from '../../setup';
  * "applies" fields with their explanations, the 301 default and the prefill from
  * `?notFoundEntryId=`. A loop refusal names each rule by its source and language, in cycle order.
  * The bundle is empty, so every string renders as its `url_redirects.<key>` placeholder.
+ *
+ * T067 (designer review): a refusal about one field is shown at that field only; each issue says
+ * in text whether it blocks saving; the live check says when it runs, finds nothing or fails; the
+ * confirmations reset when what they confirmed changes; a version conflict reloads in place; the
+ * delete sits in the "More" menu; a read-only operator gets a neutral title and a notice.
  */
 
 const MODULE = 'url_redirects';
@@ -51,12 +58,35 @@ const STORED: UrlRedirectRule = {
   health: 'in_force',
 };
 
+interface Deferred {
+  promise: Promise<void>;
+  resolve: () => void;
+}
+
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; url: string; body?: unknown }>,
   validate: null as unknown,
+  /** Set: the next validate request fails with this — an `ApiError` status, or a network error for 0. */
+  failValidate: null as null | number,
+  holdValidate: null as null | Deferred,
+  holdSave: null as null | Deferred,
+  holdRule: null as null | Deferred,
   stored: null as unknown,
   refuseSave: null as null | { status: number; code: string; details?: Record<string, unknown> },
+  channelsFail: false,
+  languagesFail: false,
+  /** What the global search offers: `hold` keeps the capability read pending. */
+  searchTypes: [] as string[] | 'hold',
+  searchFails: false,
 }));
+
+function deferred(): Deferred {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
@@ -72,28 +102,57 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     apiClient: {
       get: async (url: string) => {
         state.calls.push({ method: 'GET', url });
-        if (url.startsWith('/api/v1/admin/url-redirects/channels')) return { data: [{ salesChannelId: CHANNEL_A, code: 'retail' }] };
-        if (url.startsWith(`/api/v1/admin/url-redirects/rules/${RULE_ID}`)) return { data: state.stored };
-        if (url.startsWith('/api/v1/admin/sales-channels/')) return { languages: ['en', 'pl'] };
+        if (url.startsWith('/api/v1/admin/url-redirects/channels')) {
+          if (state.channelsFail) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
+          return { data: [{ salesChannelId: CHANNEL_A, code: 'retail' }] };
+        }
+        if (url.startsWith(`/api/v1/admin/url-redirects/rules/${RULE_ID}`)) {
+          if (state.holdRule) await state.holdRule.promise;
+          return { data: state.stored };
+        }
         if (url.startsWith('/api/v1/admin/sales-channels')) {
+          if (state.languagesFail) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
+          if (url.startsWith('/api/v1/admin/sales-channels/')) return { languages: ['en', 'pl'] };
           return { items: [{ id: CHANNEL_A, code: 'retail', defaultLanguage: 'en' }], page: 1, pageSize: 100, total: 1 };
+        }
+        if (url.startsWith('/api/v1/admin/global-search/capability')) {
+          if (state.searchTypes === 'hold') return new Promise(() => undefined);
+          return { data: { entityTypes: state.searchTypes.map((entityType) => ({ entityType })) } };
+        }
+        if (url.startsWith('/api/v1/admin/global-search')) {
+          if (state.searchFails) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
+          return { data: { groups: [] } };
         }
         if (url.startsWith('/api/v1/admin/catalog/products')) return { items: [], data: [], total: 0 };
         return { data: null };
       },
       post: async (url: string, body?: unknown) => {
         state.calls.push({ method: 'POST', url, body });
-        if (url.endsWith('/rules/validate')) return { data: state.validate };
+        if (url.endsWith('/rules/validate')) {
+          if (state.holdValidate) await state.holdValidate.promise;
+          const fail = state.failValidate;
+          if (fail !== null) {
+            state.failValidate = null;
+            if (fail === 0) throw new TypeError('Failed to fetch');
+            throw new actual.ApiError(fail, { error: { code: 'INTERNAL', message: 'Broken.' } } as never);
+          }
+          return { data: state.validate };
+        }
+        if (state.holdSave) await state.holdSave.promise;
         refuse();
         return { data: { ...STORED, ...(body as object) } };
       },
       patch: async (url: string, body?: unknown) => {
         state.calls.push({ method: 'PATCH', url, body });
+        if (state.holdSave) await state.holdSave.promise;
         refuse();
         return { data: { ...STORED, ...(body as object), version: 5 } };
       },
       put: vi.fn(),
-      delete: vi.fn(),
+      delete: vi.fn(async (url: string) => {
+        state.calls.push({ method: 'DELETE', url });
+        return undefined;
+      }),
     },
   };
 });
@@ -102,15 +161,24 @@ const { RuleForm } = await import('../../../../packages/modules/url_redirects/sr
 
 const WRITE = ['url_redirects:read', 'url_redirects:write', 'catalog:read'];
 
+let trail: PageCrumbTrail | null = null;
+const trails: (PageCrumbTrail | null)[] = [];
+const setTrail = (update: (now: PageCrumbTrail | null) => PageCrumbTrail | null): void => {
+  trail = update(trail);
+  trails.push(trail);
+};
+
 function render(path: string, permissions: readonly string[] = WRITE) {
   return renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/url-redirects" element={<p>LIST</p>} />
-          <Route path="/url-redirects/new" element={<RuleForm validateDebounceMs={0} />} />
-          <Route path="/url-redirects/:id" element={<RuleForm validateDebounceMs={0} />} />
-        </Routes>
+        <BreadcrumbTrailContext.Provider value={setTrail}>
+          <Routes>
+            <Route path="/url-redirects" element={<p>LIST</p>} />
+            <Route path="/url-redirects/new" element={<RuleForm validateDebounceMs={0} />} />
+            <Route path="/url-redirects/:id" element={<RuleForm validateDebounceMs={0} />} />
+          </Routes>
+        </BreadcrumbTrailContext.Provider>
       </MemoryRouter>,
       { session: adminSession({ permissions }) },
     ),
@@ -119,6 +187,14 @@ function render(path: string, permissions: readonly string[] = WRITE) {
 }
 
 const field = (key: string): HTMLElement => screen.getByLabelText(k(key), { exact: false });
+/** The text of everything a control is described by — where `FormField` puts its error. */
+const descriptionOf = (element: HTMLElement): string =>
+  (element.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ');
+const checkRegion = (): Promise<HTMLElement> => screen.findByRole('region', { name: k('form.check.title') });
 const validations = (): Array<Record<string, unknown>> =>
   state.calls.filter((c) => c.url.endsWith('/rules/validate')).map((c) => c.body as Record<string, unknown>);
 const saves = (): Array<{ method: string; url: string; body?: unknown }> =>
@@ -140,6 +216,16 @@ describe('RuleForm (T065)', () => {
     state.validate = NO_ISSUES;
     state.stored = STORED;
     state.refuseSave = null;
+    state.failValidate = null;
+    state.holdValidate = null;
+    state.holdSave = null;
+    state.holdRule = null;
+    state.channelsFail = false;
+    state.languagesFail = false;
+    state.searchTypes = [];
+    state.searchFails = false;
+    trail = null;
+    trails.length = 0;
   });
   afterEach(() => cleanup());
 
@@ -204,8 +290,8 @@ describe('RuleForm (T065)', () => {
     await screen.findByRole('heading', { name: k('pages.newRule.title') });
     await fillPathRule();
     await waitFor(() => expect(validations().at(-1)).toMatchObject({ source: '/old', target: { kind: 'path', path: '/new' }, statusCode: 301 }));
-    const check = await screen.findByRole('region', { name: k('form.check.title') });
-    expect(await within(check).findByText(k('errors.URL_REDIRECT_SOURCE_PROTECTED'))).toBeInTheDocument();
+    const check = await checkRegion();
+    await waitFor(() => expect(descriptionOf(field('form.field.source'))).toContain(k('errors.URL_REDIRECT_SOURCE_PROTECTED')));
     expect(within(check).getByText(k('warnings.LAZY_RULE_OVER_LIVE_PAGE'))).toBeInTheDocument();
     expect(within(check).getByText(k('warnings.TARGET_MOVED'))).toBeInTheDocument();
   });
@@ -325,7 +411,7 @@ describe('RuleForm (T065)', () => {
     state.validate = { ...NO_ISSUES, resolvedTarget: [{ languageCode: 'en', location: '/en/spring-sale' }] };
     render(`/url-redirects/${RULE_ID}`);
     await waitFor(() => expect((field('form.field.entityType') as HTMLSelectElement).value).toBe('landing_page'));
-    expect((field('form.field.entityId') as HTMLInputElement).value).toBe(LANDING);
+    await waitFor(() => expect((field('form.field.entityId') as HTMLInputElement).value).toBe(LANDING));
     expect(await screen.findByText('/en/spring-sale')).toBeInTheDocument();
   });
 
@@ -344,5 +430,259 @@ describe('RuleForm (T065)', () => {
     await waitFor(() => expect((field('form.field.source') as HTMLInputElement).value).toBe('/old-drill.html'));
     expect(field('form.field.source')).toBeDisabled();
     expect(screen.queryByRole('button', { name: k('form.save') })).toBeNull();
+  });
+
+
+  describe('designer review (T067)', () => {
+    it('M1: shows a refusal about one field at that field, wired to it, and not again in the list', async () => {
+      state.validate = {
+        refusals: [
+          { code: 'URL_REDIRECT_SOURCE_TAKEN' },
+          { code: 'URL_REDIRECT_TARGET_OFFSITE' },
+          { code: 'URL_REDIRECT_LANGUAGE_NOT_SERVED' },
+          { code: 'URL_REDIRECT_LIMIT_REACHED' },
+        ],
+        warnings: [],
+        normalizedSource: '/old',
+        resolvedTarget: [],
+      };
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      await fillPathRule();
+      const source = field('form.field.source');
+      await waitFor(() => expect(source).toHaveAttribute('aria-invalid', 'true'));
+      expect(descriptionOf(source)).toContain(k('errors.URL_REDIRECT_SOURCE_TAKEN'));
+      expect(field('form.field.targetPath')).toHaveAttribute('aria-invalid', 'true');
+      expect(descriptionOf(field('form.field.targetPath'))).toContain(k('errors.URL_REDIRECT_TARGET_OFFSITE'));
+      expect(field('form.field.language')).toHaveAttribute('aria-invalid', 'true');
+      expect(descriptionOf(field('form.field.language'))).toContain(k('errors.URL_REDIRECT_LANGUAGE_NOT_SERVED'));
+      const check = await checkRegion();
+      expect(within(check).getByText(k('errors.URL_REDIRECT_LIMIT_REACHED'))).toBeInTheDocument();
+      for (const code of ['URL_REDIRECT_SOURCE_TAKEN', 'URL_REDIRECT_TARGET_OFFSITE', 'URL_REDIRECT_LANGUAGE_NOT_SERVED']) {
+        expect(within(check).queryByText(k(`errors.${code}`))).toBeNull();
+        expect(screen.getAllByText(k(`errors.${code}`))).toHaveLength(1);
+      }
+    });
+
+    it('M1: shows a missing entity at the entity picker', async () => {
+      state.validate = { refusals: [{ code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND' }], warnings: [], normalizedSource: '/old', resolvedTarget: [] };
+      state.stored = { ...STORED, target: { kind: 'entity', entityType: 'landing_page', entityId: LANDING } };
+      render(`/url-redirects/${RULE_ID}`);
+      await waitFor(() => expect(field('form.field.entityId')).toHaveAttribute('aria-invalid', 'true'));
+      expect(descriptionOf(field('form.field.entityId'))).toContain(k('errors.URL_REDIRECT_TARGET_ENTITY_NOT_FOUND'));
+      expect(within(await checkRegion()).queryByText(k('errors.URL_REDIRECT_TARGET_ENTITY_NOT_FOUND'))).toBeNull();
+    });
+
+    it('M1: puts a save refused for one field at that field, once, and moves focus there', async () => {
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      await fillPathRule();
+      await waitFor(() => expect(validations()).not.toHaveLength(0));
+      state.refuseSave = { status: 409, code: 'URL_REDIRECT_SOURCE_TAKEN' };
+      clickSave();
+      const source = field('form.field.source');
+      await waitFor(() => expect(source).toHaveAttribute('aria-invalid', 'true'));
+      expect(descriptionOf(source)).toContain(k('errors.URL_REDIRECT_SOURCE_TAKEN'));
+      expect(screen.getAllByText(k('errors.URL_REDIRECT_SOURCE_TAKEN'))).toHaveLength(1);
+      expect(source).toHaveFocus();
+    });
+
+    it('M2: says in text whether each issue blocks saving or only warns', async () => {
+      state.validate = {
+        refusals: [{ code: 'URL_REDIRECT_LIMIT_REACHED' }],
+        warnings: [{ code: 'TARGET_MOVED' }],
+        normalizedSource: '/old',
+        resolvedTarget: [],
+      };
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      await fillPathRule();
+      const check = await checkRegion();
+      const items = await within(check).findAllByRole('listitem');
+      expect(items[0]?.textContent).toContain(k('issue.refusalPrefix'));
+      expect(items[0]?.textContent).toContain(k('errors.URL_REDIRECT_LIMIT_REACHED'));
+      expect(items[1]?.textContent).toContain(k('issue.warningPrefix'));
+      expect(items[1]?.textContent).toContain(k('warnings.TARGET_MOVED'));
+    });
+
+    it('S5: offers the delete in the "More" menu, confirmed before it runs', async () => {
+      const user = userEvent.setup();
+      render(`/url-redirects/${RULE_ID}`);
+      await waitFor(() => expect((field('form.field.source') as HTMLInputElement).value).toBe('/old-drill.html'));
+      expect(screen.queryByRole('button', { name: k('form.delete.action') })).toBeNull();
+      await user.click(screen.getByRole('button', { name: /common\.action\.more/ }));
+      await user.click(await screen.findByRole('menuitem', { name: k('form.delete.action') }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: k('form.delete.action') }));
+      await waitFor(() => expect(state.calls.some((c) => c.method === 'DELETE')).toBe(true));
+      expect(await screen.findByText('LIST')).toBeInTheDocument();
+    });
+
+    it('S6: reloads after a version conflict with the form kept on screen, then focuses the first field', async () => {
+      render(`/url-redirects/${RULE_ID}`);
+      await waitFor(() => expect((field('form.field.source') as HTMLInputElement).value).toBe('/old-drill.html'));
+      fireEvent.change(field('form.field.targetPath'), { target: { value: '/drills-new' } });
+      state.refuseSave = { status: 409, code: 'URL_REDIRECT_VERSION_CONFLICT', details: { ruleId: RULE_ID, version: 5 } };
+      clickSave();
+      const reload = await screen.findByRole('button', { name: k('form.reload') });
+      const source = field('form.field.source');
+      state.stored = { ...STORED, version: 5, target: { kind: 'path', path: '/drills-elsewhere' } };
+      fireEvent.click(reload);
+      await waitFor(() => expect((field('form.field.targetPath') as HTMLInputElement).value).toBe('/drills-elsewhere'));
+      expect(source.isConnected).toBe(true);
+      expect(document.querySelector('[data-slot="detail-skeleton"]')).toBeNull();
+      await waitFor(() => expect(source).toHaveFocus());
+      clickSave();
+      await waitFor(() => expect(saves()).toHaveLength(2));
+      expect(saves()[1]?.body).toMatchObject({ expectedVersion: 5 });
+    });
+
+    it('S7: drops a confirmation once what it confirmed changes', async () => {
+      state.validate = { refusals: [{ code: 'URL_REDIRECT_SHADOWS_LIVE_PAGE' }], warnings: [], normalizedSource: '/old', resolvedTarget: [] };
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      await fillPathRule();
+      fireEvent.click(await screen.findByRole('checkbox', { name: k('form.confirmShadowing') }));
+      await waitFor(() => expect(validations().at(-1)).toMatchObject({ confirmShadowing: true }));
+      fireEvent.change(field('form.field.source'), { target: { value: '/older' } });
+      await waitFor(() => expect(validations().at(-1)).toMatchObject({ source: '/older' }));
+      expect(validations().at(-1)).not.toHaveProperty('confirmShadowing');
+      expect(screen.getByRole('checkbox', { name: k('form.confirmShadowing') })).not.toBeChecked();
+
+      fireEvent.click(screen.getByRole('checkbox', { name: k('form.confirmShadowing') }));
+      await waitFor(() => expect(validations().at(-1)).toMatchObject({ confirmShadowing: true }));
+      fireEvent.change(field('form.field.targetPath'), { target: { value: '/newer' } });
+      await waitFor(() => expect(validations().at(-1)).toMatchObject({ target: { kind: 'path', path: '/newer' } }));
+      expect(validations().at(-1)).not.toHaveProperty('confirmShadowing');
+    });
+
+    it('S7: disables the confirmations while saving', async () => {
+      state.validate = { refusals: [{ code: 'URL_REDIRECT_SHADOWS_LIVE_PAGE' }], warnings: [], normalizedSource: '/old', resolvedTarget: [] };
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      await fillPathRule();
+      const confirm = await screen.findByRole('checkbox', { name: k('form.confirmShadowing') });
+      fireEvent.click(confirm);
+      const hold = deferred();
+      state.holdSave = hold;
+      clickSave();
+      await waitFor(() => expect(saves()).toHaveLength(1));
+      expect(screen.getByRole('checkbox', { name: k('form.confirmShadowing') })).toBeDisabled();
+      hold.resolve();
+      expect(await screen.findByText('LIST')).toBeInTheDocument();
+    });
+
+    it('S8: says while the check runs, when it finds nothing, and when it could not run', async () => {
+      const hold = deferred();
+      state.holdValidate = hold;
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      const check = await checkRegion();
+      await fillPathRule();
+      expect(await within(check).findByText(k('form.check.running'))).toBeInTheDocument();
+      state.holdValidate = null;
+      hold.resolve();
+      expect(await within(check).findByText(k('form.check.clear'))).toBeInTheDocument();
+
+      state.failValidate = 500;
+      fireEvent.change(field('form.field.targetPath'), { target: { value: '/newer' } });
+      expect(await within(check).findByText(k('form.check.failed'))).toBeInTheDocument();
+      expect(within(check).queryByText(k('form.check.clear'))).toBeNull();
+
+      state.failValidate = 0;
+      fireEvent.change(field('form.field.targetPath'), { target: { value: '/newest' } });
+      await waitFor(() => expect(validations().at(-1)).toMatchObject({ target: { kind: 'path', path: '/newest' } }));
+      expect(await within(check).findByText(k('form.check.failed'))).toBeInTheDocument();
+      expect(within(check).queryByText(k('form.check.clear'))).toBeNull();
+    });
+
+    it('S9: gives a read-only operator a neutral title and says why nothing can be changed', async () => {
+      render(`/url-redirects/${RULE_ID}`, ['url_redirects:read']);
+      expect(await screen.findByRole('heading', { name: k('pages.viewRule.title') })).toBeInTheDocument();
+      expect((await screen.findByText(k('form.readOnly'))).closest('[role="status"]')).not.toBeNull();
+      expect(screen.getByRole('switch', { name: k('form.field.enabled') })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: /common\.action\.more/ })).toBeNull();
+    });
+
+    it('S10: turns the redirect on and off with a switch', async () => {
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      const toggle = screen.getByRole('switch', { name: k('form.field.enabled') });
+      expect(toggle).toHaveAttribute('aria-checked', 'true');
+      expect(descriptionOf(toggle)).toContain(k('form.hint.enabled'));
+      fireEvent.click(toggle);
+      await fillPathRule();
+      clickSave();
+      await waitFor(() => expect(saves()).toHaveLength(1));
+      expect(saves()[0]?.body).toMatchObject({ enabled: false });
+    });
+
+    it('S11: asks for the old address first, then the match type, channel and language; the query and "applies" fold away', async () => {
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      const order = ['form.field.source', 'form.field.matchType', 'form.field.channel', 'form.field.language'].map(field);
+      for (let i = 1; i < order.length; i += 1) {
+        expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+      const advanced = field('form.field.queryHandling').closest('details');
+      expect(advanced).not.toBeNull();
+      expect(advanced).toBe(field('form.field.applies').closest('details'));
+      expect(advanced?.open).toBe(false);
+      expect(within(advanced as HTMLElement).getByText(k('form.section.advanced'))).toBeInTheDocument();
+    });
+
+    it('S11: opens the advanced matching of a rule that uses it', async () => {
+      state.stored = { ...STORED, applies: 'if_not_found' };
+      render(`/url-redirects/${RULE_ID}`);
+      await waitFor(() => expect((field('form.field.source') as HTMLInputElement).value).toBe('/old-drill.html'));
+      expect(field('form.field.applies').closest('details')?.open).toBe(true);
+    });
+
+    it('S16: holds a disabled picker while the search types load, not the id field', async () => {
+      state.searchTypes = 'hold';
+      state.stored = { ...STORED, target: { kind: 'entity', entityType: 'blog_post', entityId: LANDING } };
+      render(`/url-redirects/${RULE_ID}`);
+      await waitFor(() => expect((field('form.field.entityType') as HTMLSelectElement).value).toBe('blog_post'));
+      expect(screen.queryByLabelText(k('form.field.entityId'), { exact: false })).toBeNull();
+      expect(screen.getByRole('combobox', { name: k('form.field.entity') })).toBeDisabled();
+    });
+
+    it('S16: says a failed search failed, rather than that nothing was found', async () => {
+      state.searchTypes = ['blog.post'];
+      state.searchFails = true;
+      state.stored = { ...STORED, target: { kind: 'entity', entityType: 'blog_post', entityId: LANDING } };
+      render(`/url-redirects/${RULE_ID}`);
+      const picker = await screen.findByRole('combobox', { name: k('form.field.entity') });
+      fireEvent.change(picker, { target: { value: 'spring' } });
+      await waitFor(() => expect(descriptionOf(picker)).toContain(k('form.entity.searchFailed')), { timeout: 2000 });
+    });
+
+    it('names a channel it cannot read as unknown, never by its id', async () => {
+      state.channelsFail = true;
+      render(`/url-redirects/${RULE_ID}`);
+      await waitFor(() => expect((field('form.field.channel') as HTMLSelectElement).value).toBe(CHANNEL_A));
+      const channel = field('form.field.channel') as HTMLSelectElement;
+      expect(channel.selectedOptions[0]?.textContent).toBe(k('channel.unknown'));
+      expect(channel.textContent).not.toContain(CHANNEL_A);
+    });
+
+    it('explains the free-text language field when the channel languages cannot be read', async () => {
+      state.languagesFail = true;
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      await waitFor(() => expect(descriptionOf(field('form.field.language'))).toContain(k('form.hint.languageFreeText')));
+    });
+
+    it('never sets an empty breadcrumb while the rule loads', async () => {
+      const hold = deferred();
+      state.holdRule = hold;
+      render(`/url-redirects/${RULE_ID}`);
+      await waitFor(() => expect(trails.length).toBeGreaterThan(0));
+      hold.resolve();
+      await waitFor(() => expect(trail?.crumbs[0]?.label).toBe('/old-drill.html'));
+      for (const entry of trails) {
+        if (entry !== null) expect(entry.crumbs.every((crumb) => crumb.label !== '')).toBe(true);
+      }
+    });
   });
 });
