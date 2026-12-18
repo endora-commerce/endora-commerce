@@ -48,6 +48,11 @@ export interface IssueInvoiceOptions {
   saleDate?: string;
   paymentDueDate?: string;
   issuedBy?: string;
+  /**
+   * Issue #2602 — the language the admin is answered in, any enabled one: a
+   * refused duplicate number names the channel holding it in this language.
+   */
+  language?: string;
 }
 
 /**
@@ -432,6 +437,7 @@ export class InvoiceService {
       makeIssueInvoiceCommand({ invoiceId, orderId, salesChannelId: order.salesChannelId }, write),
       () => drawnNumber,
       order.salesChannelId,
+      opts.language,
     );
 
     // Feature 059 — domain event for downstream consumers (e.g. KSeF submission).
@@ -460,6 +466,7 @@ export class InvoiceService {
     command: Command<Invoice>,
     drawnNumber: () => string | null,
     salesChannelId: string | null,
+    language?: string,
   ): Promise<Invoice> {
     try {
       return await this.commandBus.run(command);
@@ -470,6 +477,7 @@ export class InvoiceService {
         drawnNumber: drawnNumber(),
         salesChannelId,
         emFactory: this.emFactory,
+        ...(language ? { language } : {}),
       });
       throw err;
     }
