@@ -1,4 +1,4 @@
-// perf-weight: fast — not yet measured on the CI runner; ~10 s on a dev box at the default corpus and iterations.
+// perf-weight: fast — not yet measured on the CI runner; 18 s on a dev box at the default corpus and iterations (2026-12-18).
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
