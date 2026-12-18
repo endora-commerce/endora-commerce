@@ -812,6 +812,33 @@ importy wnętrza innych modułów:
 - Pieczęć kursora platformy — podpisuje linki potwierdzające i linki do śledzenia gości sekretem
   sesji, więc platforma nie przechowuje żadnego linku.
 
+## Odinstalowanie {#uninstalling}
+
+Miękkie odinstalowanie (`module:uninstall returns`) zachowuje wszystkie tabele, więc
+załączniki i ich pliki zostają i wracają po ponownej instalacji.
+
+Twarde odinstalowanie (`module:uninstall returns --hard`) cofa migracje modułu i usuwa tabelę
+`return_case_attachments`. **Pliki, na które wskazywały te wiersze, zostają w magazynie
+obiektów: odinstalowanie nie usuwa żadnego z nich.** Zanim tabele zostaną usunięte, zapisuje w
+logu, dla każdego backendu magazynu, który je przechowuje, ile plików zostaje pod prefiksem
+klucza `returns/`, ile z nich to nieprzypisane przesłane pliki, oraz kilka przykładowych
+kluczy. Plik klienta jest zapisany jako `returns/<organizationId>/<attachmentId>`, a plik
+gościa jako `returns/guest/<attachmentId>`.
+
+Pliki usuń ręcznie i **dopiero po zakończeniu twardego odinstalowania**. Do tego czasu wiersze
+nadal wskazują na pliki, a pliki modułu odinstalowanego miękko wracają razem z nim. Każdy wiersz
+logu podaje backend, w którym należy ich szukać:
+
+- `local` — katalog `returns/` w katalogu bazowym biblioteki mediów (ustawienie
+  `assets.local.base_dir`, domyślnie `var/assets`, względem katalogu roboczego backendu).
+- `s3` — obiekty, których klucz zaczyna się od `returns/`, w buckecie ustawionym w
+  `assets.s3.bucket`. Ustawienie `assets.s3.prefix` nie dotyczy tych kluczy.
+- `gcs` — obiekty, których nazwa zaczyna się od `returns/`, w buckecie ustawionym w
+  `assets.gcs.bucket`. Ustawienie `assets.gcs.prefix` nie dotyczy tych nazw.
+
+Własne pliki biblioteki mediów nigdy nie są zapisywane pod `returns/`, więc usunięcie tego
+prefiksu nie usuwa niczego innego.
+
 ## Schemat
 
 Migracja `20260625T144227_returns_init.ts` tworzy `return_cases`, `return_case_items`, `return_case_comments`,

@@ -911,6 +911,33 @@ internal imports:
 - The platform's cursor seal — signs the guest verification and tracking links with
   the session secret, so the platform stores no link.
 
+## Uninstalling {#uninstalling}
+
+A soft uninstall (`module:uninstall returns`) keeps every table, so the attachments and
+their files stay and come back with a re-install.
+
+A hard uninstall (`module:uninstall returns --hard`) reverts the module's migrations and
+drops `return_case_attachments`. **The files those rows pointed at stay in object storage:
+the uninstall deletes none of them.** Before the tables are dropped it logs, for each
+storage backend that holds any, how many files remain under the key prefix `returns/`, how
+many of them are unclaimed uploads, and a few example keys. A customer's file is stored as
+`returns/<organizationId>/<attachmentId>`, a guest's as `returns/guest/<attachmentId>`.
+
+To remove the files, do it by hand, and **only after a hard uninstall has finished**. Until
+then the rows still refer to the files, and the files of a soft-uninstalled module come back
+with it. Each line of the log names the backend to look in:
+
+- `local` — the `returns/` directory under the media library's base directory (setting
+  `assets.local.base_dir`, default `var/assets`, relative to the backend's working
+  directory).
+- `s3` — the objects whose key starts with `returns/` in the bucket set in
+  `assets.s3.bucket`. The setting `assets.s3.prefix` is not applied to these keys.
+- `gcs` — the objects whose name starts with `returns/` in the bucket set in
+  `assets.gcs.bucket`. The setting `assets.gcs.prefix` is not applied to these names.
+
+The media library's own files are never stored under `returns/`, so removing that prefix
+removes nothing else.
+
 ## Schema
 
 Migration `20260625T144227_returns_init.ts` creates `return_cases`, `return_case_items`,
