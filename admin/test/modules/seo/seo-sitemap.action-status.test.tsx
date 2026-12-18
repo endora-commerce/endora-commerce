@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import seoEn from '../../../../packages/modules/seo/i18n/en.json';
 import coreEn from '../../../../packages/modules/_i18n/i18n/en.json';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
-import { adminSession, withSession } from '../../helpers/render-with-session';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
  * Issue #1499 (UX audit SALES-17, owner decision DEC-12 a) — a regenerated
@@ -54,7 +54,7 @@ beforeEach(() => {
 describe('SEO sitemap card — regeneration result (SALES-17)', () => {
   it('says the result in the card header, with no success banner', async () => {
     renderWithI18n(
-      <MemoryRouter>{withSession(<SeoPage />, { session: adminSession({ permissions: ['catalog:read'] }) })}</MemoryRouter>,
+      <MemoryRouter>{withSession(<SeoPage />, { session: adminSession({ permissions: ['catalog:read'] }), presence: modulePresence({ present: ['cms'] }) })}</MemoryRouter>,
       { seo: seoEn as Record<string, string>, core: coreEn as Record<string, string> },
     );
     const title = await screen.findByText(coreEn['seo.sitemap.title']);
