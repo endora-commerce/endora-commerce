@@ -37,7 +37,7 @@ const RECORD_EXCEPTIONS: Record<string, string> = {
   [MIGRATION]: 'creates the rows; nothing else ever does',
   [ANNOUNCER]: 'sets announcing_at / announced_at only (research R-22)',
   'packages/modules/catalog/src/backend/commands/category.commands.ts':
-    'category.former_spelling.disable and its undo flip legacy_redirect / legacy_redirect_disabled_at only (ruling OQ-5, admin-api §3a)',
+    'category.former_spelling.disable and its undo flip legacy_redirect / legacy_redirect_disabled_at and keep the revert record in legacy_redirect_revert only (ruling OQ-5, admin-api §3a, audit-state §4)',
 };
 
 const KEY_WRITES: ReadonlyArray<[string, RegExp]> = [
@@ -52,7 +52,7 @@ const RECORD_WRITES: ReadonlyArray<[string, RegExp]> = [
   ['sql:category_upgrade_slug_renames', /\b(insert\s+into|update|delete\s+from)\s+"?category_upgrade_slug_renames"?/i],
   ['orm:create record row', /\.create\(\s*CategoryUpgradeSlugRename\b/],
   ['orm:remove record row', /\b(remove|nativeDelete|nativeUpdate)\(\s*CategoryUpgradeSlugRename\b/],
-  ['orm:record field =', /\.(legacyRedirect|legacyRedirectDisabledAt|announcingAt|announcedAt|oldSlug|newSlug|renamedAt)\s*=(?!=)/],
+  ['orm:record field =', /\.(legacyRedirect|legacyRedirectDisabledAt|legacyRedirectRevert|announcingAt|announcedAt|oldSlug|newSlug|renamedAt)\s*=(?!=)/],
 ];
 
 function walk(dir: string, out: string[] = []): string[] {

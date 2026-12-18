@@ -911,8 +911,8 @@ make, or make differently. Each is local to PR-1 unless it says otherwise.
   `catalog-category-command-port.test.ts`, which does not exist; the port's input is validated by a
   zod schema before the Command runs.
 - **N-9 — former-spelling disable.** The undo Command
-  (`category.former_spelling.disable.undo`) is built from the revert record the disable returns, as
-  `applyUndo` expects; there is no undo route in PR-1. The "the old spelling answers its 308 again
+  (`category.former_spelling.disable.undo`) is built from the revert record the disable kept, as
+  `applyUndo` expects; there is no undo route in PR-1 (see N-17 for where the record is kept). The "the old spelling answers its 308 again
   after undo" assertion needs PR-2's resolve and moves to T040/T041.
 - **N-10 — revalidation batching** is a catalog-internal AsyncLocalStorage scope
   (`services/category-revalidation-batch.ts`): every category subscriber calls
@@ -962,3 +962,15 @@ make, or make differently. Each is local to PR-1 unless it says otherwise.
   failure. A follow-up that cannot be enqueued is logged; the next boot enqueues the job again.
   `CategoryUpgradeAnnouncer.pendingLease` reads the lease end from the database's clock, which set
   the claims.
+- **N-17 — the former-spelling disable keeps its revert record in the record row** (review of PR
+  #2719, item 3). The route answered 204 and dropped the Command's `RevertRecord`, so no later undo
+  could use it. `category_upgrade_slug_renames.legacy_redirect_revert` (jsonb, nullable) now holds
+  it, written in the disable's transaction; `category.former_spelling.disable.undo` takes the row id,
+  reads the record from there, restores through `applyUndo` and spends it (`null`), and answers
+  `404 NOT_FOUND` for a row with nothing to undo. **Persisted, not returned:** audit-state §4 puts a
+  reversible Command's pre-state in its own operation row, and this row is exactly that operation's
+  subject — one disable per row at a time, since a disabled row cannot be disabled again — so a
+  separate operation table would hold one row per record row with nothing else in it. Returning the
+  record instead would make PR-3's panel the keeper of the pre-state across a reload, and would
+  change §3a's `204`. The column is added to the migration's `create table` and, for a table an
+  earlier run created, by `add column if not exists`.

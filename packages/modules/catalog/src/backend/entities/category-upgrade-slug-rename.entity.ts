@@ -1,6 +1,7 @@
 import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 import type { CategoryUpgradeRenameReason } from '@endora-commerce/contracts';
+import type { RevertRecord } from '@endora-commerce/platform/commands';
 
 /**
  * CategoryUpgradeSlugRename — feature 214 (`specs/214-category-url-keys/data-model.md` §5a; ruling
@@ -15,7 +16,7 @@ import type { CategoryUpgradeRenameReason } from '@endora-commerce/contracts';
  * After the migration only two writers touch a row, each its own columns:
  * - the upgrade announce job (`announcingAt`, `announcedAt`; research R-22);
  * - the `category.former_spelling.disable` Command and its undo (`legacyRedirect`,
- *   `legacyRedirectDisabledAt`; research R-21 point 3).
+ *   `legacyRedirectDisabledAt`, `legacyRedirectRevert`; research R-21 point 3).
  *
  * `categoryId` has no foreign key: the record outlives a later delete of the category. Platform-
  * global, like `categories`.
@@ -54,6 +55,14 @@ export class CategoryUpgradeSlugRename {
   /** When an operator switched the 308 off; the row itself is never deleted. */
   @Property({ type: 'datetime', nullable: true })
   legacyRedirectDisabledAt: Date | null = null;
+
+  /**
+   * The disable's revert record, kept until its undo spends it (`specs/conventions/audit-state.md`
+   * §4: a reversible Command keeps its pre-state in its own operation row, never in the audit
+   * entry). `null` when the row was never disabled, or the disable was undone.
+   */
+  @Property({ type: 'json', nullable: true })
+  legacyRedirectRevert: RevertRecord | null = null;
 
   /** The migration's `now()`. */
   @Property({ type: 'datetime' })

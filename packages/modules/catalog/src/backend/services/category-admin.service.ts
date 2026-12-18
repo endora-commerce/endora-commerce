@@ -18,7 +18,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
-import type { Command, CommandBus, RevertRecord, UndoResult } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus, UndoResult } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
@@ -275,9 +275,9 @@ export class CategoryAdminService {
     return this.#run(makeDisableFormerSpellingCommand({ categoryId: id, renameId }));
   }
 
-  /** Feature 214 — the undo of {@link disableFormerSpelling}, from its revert record. */
-  async undoDisableFormerSpelling(id: string, revert: RevertRecord): Promise<UndoResult> {
-    return this.#run(makeUndoDisableFormerSpellingCommand({ categoryId: id, revert }));
+  /** Feature 214 — the undo of {@link disableFormerSpelling}, from the revert record it kept in the row. */
+  async undoDisableFormerSpelling(id: string, renameId: string): Promise<UndoResult> {
+    return this.#run(makeUndoDisableFormerSpellingCommand({ categoryId: id, renameId }));
   }
 
   /** Feature 214 — `GET …/categories/:id/url-keys` (`contracts/admin-api.md` §2). */

@@ -13,9 +13,9 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
  * `POST …/categories/:id/former-spellings/:renameId/disable` runs `category.former_spelling.disable`:
  * `catalog:write`, 204, the row switched off and never deleted, one audit entry; 404
  * `CATEGORY_NOT_FOUND` for an unknown category and `NOT_FOUND` for another category's row, an
- * already-disabled row or an unknown id; no route creates or edits a row. Its undo restores the row
- * from the Command's revert record — the audit entry's state is emptied first to prove it is not
- * read — and both announce `category.url_keys.updated.v1`. (That the 308 answers again is the
+ * already-disabled row or an unknown id; no route creates or edits a row. The Command's revert record
+ * is kept in the row (audit-state §4's operation row), and its undo restores the row from it — the
+ * audit entry's state is emptied first to prove it is not read — and both announce `category.url_keys.updated.v1`. (That the 308 answers again is the
  * resolve's, PR-2.)
  */
 const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
@@ -50,8 +50,8 @@ describe('214 T071 — disabling a former spelling', () => {
   }
 
   const row = async (id: string) =>
-    (await sql<{ legacy_redirect: boolean; legacy_redirect_disabled_at: Date | null }>(
-      `select "legacy_redirect", "legacy_redirect_disabled_at" from "category_upgrade_slug_renames" where "id" = ?`,
+    (await sql<{ legacy_redirect: boolean; legacy_redirect_disabled_at: Date | null; legacy_redirect_revert: unknown }>(
+      `select "legacy_redirect", "legacy_redirect_disabled_at", "legacy_redirect_revert" from "category_upgrade_slug_renames" where "id" = ?`,
       [id],
     ))[0];
 
@@ -107,22 +107,30 @@ describe('214 T071 — disabling a former spelling', () => {
     expect((await row(foreign))!.legacy_redirect).toBe(true);
   });
 
-  it('undo restores the flag and clears the timestamp from the revert record, not from the audit entry', async () => {
+  it('the route keeps the revert record in the row; undo restores from it, not from the audit entry (review of PR #2719, item 3)', async () => {
     const id = await category(`t214f-${stamp}-d`);
     const renameId = await rename(id, `T214F_${stamp}_D`);
+    // The route answers 204 and returns nothing: the pre-state must outlive the request in the row.
+    expect((await disable(id, renameId)).statusCode).toBe(204);
+    const disabled = (await row(renameId))!;
+    expect(disabled.legacy_redirect).toBe(false);
+    expect(disabled.legacy_redirect_revert).toEqual({
+      recordId: renameId,
+      before: { legacyRedirect: true, legacyRedirectDisabledAt: null },
+      after: { legacyRedirect: false, legacyRedirectDisabledAt: new Date(disabled.legacy_redirect_disabled_at!).toISOString() },
+    });
+    await sql(`update "audit_log_entries" set "state_before" = null, "state_after" = null where "object_id" = ? and "action" = 'category.former_spelling.disable'`, [id]);
+
     // The composed service — the Commands the route runs, through the Command Bus.
     const service = h.container.resolve<CategoryAdminService>('categoryAdminService');
     const asAdmin = <T>(fn: () => Promise<T>) => withSystemScopeActingFor(TEST_ADMIN_ID, 'test: 214 former spelling undo', fn);
-    const disabled = await asAdmin(() => service.disableFormerSpelling(id, renameId));
-    expect((await row(renameId))!.legacy_redirect).toBe(false);
-    await sql(`update "audit_log_entries" set "state_before" = null, "state_after" = null where "object_id" = ? and "action" = 'category.former_spelling.disable'`, [id]);
-
     keyEvents.length = 0;
-    const undone = await asAdmin(() => service.undoDisableFormerSpelling(id, disabled.revert));
+    const undone = await asAdmin(() => service.undoDisableFormerSpelling(id, renameId));
     expect(undone).toMatchObject({ reverted: [renameId], conflicts: [], undoStatus: 'reverted' });
     const restored = (await row(renameId))!;
     expect(restored.legacy_redirect).toBe(true);
     expect(restored.legacy_redirect_disabled_at).toBeNull();
+    expect(restored.legacy_redirect_revert).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(keyEvents).toContain(id);
   });

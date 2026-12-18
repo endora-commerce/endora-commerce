@@ -49,6 +49,7 @@ interface RenameRow {
   announced_at: Date | string | null;
   announcing_at: Date | string | null;
   legacy_redirect_disabled_at: Date | string | null;
+  legacy_redirect_revert: unknown;
 }
 
 describe('214 T007 — the category URL keys upgrade migration', () => {
@@ -601,6 +602,7 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
         expect(row.announced_at).toBeNull();
         expect(row.announcing_at).toBeNull();
         expect(row.legacy_redirect_disabled_at).toBeNull();
+        expect(row.legacy_redirect_revert).toBeNull();
       }
     });
   });

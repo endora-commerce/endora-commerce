@@ -261,6 +261,7 @@ export class Migration20261217T205641CatalogCategoryUrlKeys extends Migration {
         "tie" boolean not null,
         "legacy_redirect" boolean not null,
         "legacy_redirect_disabled_at" timestamptz null,
+        "legacy_redirect_revert" jsonb null,
         "renamed_at" timestamptz not null,
         "announcing_at" timestamptz null,
         "announced_at" timestamptz null,
@@ -269,6 +270,9 @@ export class Migration20261217T205641CatalogCategoryUrlKeys extends Migration {
           check ("reason" in ('grammar', 'duplicate', 'grammar_and_duplicate'))
       );
     `);
+    // The former-spelling disable's revert record (audit-state §4); `if not exists` for a table an
+    // earlier run of this migration created without it (`down()` keeps the table).
+    await this.execute(`alter table "category_upgrade_slug_renames" add column if not exists "legacy_redirect_revert" jsonb null;`);
     await this.execute(
       `create index if not exists "category_upgrade_slug_renames_category_idx" on "category_upgrade_slug_renames" ("category_id");`,
     );

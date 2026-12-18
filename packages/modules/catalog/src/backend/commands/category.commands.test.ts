@@ -472,6 +472,7 @@ describe('214 T071 — category.former_spelling.disable and its undo', () => {
       tie: false,
       legacyRedirect: true,
       legacyRedirectDisabledAt: null,
+      legacyRedirectRevert: null,
       renamedAt: new Date('2026-12-17T00:00:00Z'),
       ...overrides,
     });
@@ -508,6 +509,8 @@ describe('214 T071 — category.former_spelling.disable and its undo', () => {
       before: { legacyRedirect: true, legacyRedirectDisabledAt: null },
       after: { legacyRedirect: false, legacyRedirectDisabledAt: row.legacyRedirectDisabledAt!.toISOString() },
     });
+    // Review of PR #2719, item 3 — the pre-state is kept in the record row itself (audit-state §4).
+    expect(row.legacyRedirectRevert).toEqual(outcome.result.revert);
     expect(command.event?.(outcome.result)).toMatchObject({ eventName: 'category.url_keys.updated.v1', payload: { categoryId: ID } });
   });
 
@@ -528,27 +531,40 @@ describe('214 T071 — category.former_spelling.disable and its undo', () => {
     });
   });
 
-  it('undo restores the flag and clears the timestamp from the revert record, and announces the key event', async () => {
+  it('undo restores the flag and clears the timestamp from the revert record the row keeps, and announces the key event', async () => {
     const row = renameRow();
-    const disabled = await makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(categoryRow(), row).ctx);
-    const undo = makeUndoDisableFormerSpellingCommand({ categoryId: ID, revert: disabled.result.revert });
+    await makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(categoryRow(), row).ctx);
+    const undo = makeUndoDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME });
     const outcome = await undo.run(contextWith(categoryRow(), row).ctx);
     expect(row.legacyRedirect).toBe(true);
     expect(row.legacyRedirectDisabledAt).toBeNull();
+    // Spent: a second undo finds nothing to undo.
+    expect(row.legacyRedirectRevert).toBeNull();
     expect(outcome.result.reverted).toEqual([RENAME]);
     expect(undo.event?.(outcome.result)).toMatchObject({ eventName: 'category.url_keys.updated.v1', payload: { categoryId: ID } });
   });
 
   it('undo refuses a row changed since, and writes nothing', async () => {
     const row = renameRow();
-    const disabled = await makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(categoryRow(), row).ctx);
+    await makeDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(contextWith(categoryRow(), row).ctx);
     row.legacyRedirectDisabledAt = new Date('2030-01-01T00:00:00Z');
-    const undo = makeUndoDisableFormerSpellingCommand({ categoryId: ID, revert: disabled.result.revert });
+    const undo = makeUndoDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME });
     const outcome = await undo.run(contextWith(categoryRow(), row).ctx);
     expect(outcome.result.conflicts).toEqual([{ recordId: RENAME, reason: 'changed_since_operation' }]);
     expect(row.legacyRedirect).toBe(false);
     expect(outcome.skipAudit).toBe(true);
     expect(undo.event?.(outcome.result)).toBeUndefined();
+  });
+
+  it('undo of a row with no kept revert record (never disabled, or already undone) refuses 404 NOT_FOUND and writes nothing', async () => {
+    for (const rename of [null, renameRow(), renameRow({ legacyRedirect: false, legacyRedirectDisabledAt: new Date(), legacyRedirectRevert: null })]) {
+      const { ctx, flush } = contextWith(categoryRow(), rename);
+      await expect(makeUndoDisableFormerSpellingCommand({ categoryId: ID, renameId: RENAME }).run(ctx)).rejects.toMatchObject({
+        statusCode: 404,
+        code: ERROR_CODES.NOT_FOUND,
+      });
+      expect(flush).not.toHaveBeenCalled();
+    }
   });
 });
 

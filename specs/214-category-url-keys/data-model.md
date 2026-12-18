@@ -125,6 +125,7 @@ the per-parent index; renamed slugs stay renamed and the record stays (doc block
 | `tie` | boolean | no | the storefront's order between this category and another holder was undefined (S1) |
 | `legacy_redirect` | boolean | no | `old_slug` is outside the key grammar and the storefront served this category there: the resolve answers it with a 308 to the category's effective address (research R-21, ruling OQ-5). Set false by `category.former_spelling.disable` |
 | `legacy_redirect_disabled_at` | timestamptz | yes | when an operator switched the 308 off (the row itself is never deleted) |
+| `legacy_redirect_revert` | jsonb | yes | the disable's `RevertRecord` (`{ recordId, before, after }`), kept until its undo spends it — the Command's own operation row (`specs/conventions/audit-state.md` §4); `null` when never disabled or undone (review of PR #2719, item 3) |
 | `renamed_at` | timestamptz | no | the migration's `now()` |
 | `announcing_at` | timestamptz | yes | the announce job's claim on the row, a 10-minute lease (research R-22) |
 | `announced_at` | timestamptz | yes | set by the announce job **after** the row's events were emitted (at-least-once) |
@@ -133,7 +134,7 @@ Indexes: `(category_id)`; **unique** `(old_slug) where legacy_redirect` — the 
 lookup, and the guarantee that one old spelling leads to one category; `(renamed_at, id) where
 announced_at is null` for the announce job. Written by the upgrade migration (rows), by the
 announce job (`announcing_at`, `announced_at` only) and by the `category.former_spelling.disable` Command
-(`legacy_redirect`, `legacy_redirect_disabled_at` only; undo restores them); read by `GET …/categories/:id/url-keys` (`upgradeRenames`), the
+(`legacy_redirect`, `legacy_redirect_disabled_at`, `legacy_redirect_revert` only; undo restores them from the kept record); read by `GET …/categories/:id/url-keys` (`upgradeRenames`), the
 resolve (legacy step) and the upgrade note's queries. `down()` keeps it. `@GlobalEntity()`; rows are
 created only by the migration (a schema upgrade, not a domain write — research R-8, plan.md
 § *Complexity Tracking*) and never deleted.
