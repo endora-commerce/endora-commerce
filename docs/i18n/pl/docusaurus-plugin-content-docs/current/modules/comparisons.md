@@ -90,8 +90,9 @@ PDF jest drukowany w języku, w którym wyświetlany jest sklep, z tymi samymi w
 produktów**: operator projektuje go w **Szablonach dokumentów** (otwiera je przycisk **Szablon PDF**
 na ekranie **Porównania**), z nagłówkiem porównania, tabelą porównania, linkiem do udostępniania i
 blokami ogólnymi, takimi jak logo czy stopka. Dopóki żaden szablon nie jest ustawiony jako domyślny,
-używany jest układ wbudowany. Gdy moduł Szablony dokumentów jest wyłączony, PDF ma stały układ po
-angielsku.
+używany jest układ wbudowany. Przykładowe porównanie w edytorze nazywa produkty i wiersze w
+edytowanym języku. Gdy moduł Szablony dokumentów jest wyłączony, PDF ma stały układ z angielskim
+tytułem, a każdy wiersz atrybutu nazywa w języku PDF, a gdy go brak — po angielsku.
 
 ### 7. Zakończ
 

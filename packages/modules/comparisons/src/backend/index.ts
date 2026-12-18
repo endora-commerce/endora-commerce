@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  AdminI18nTranslatePort,
   AssetReadPort,
   DocumentRenderPort,
   DocumentTypeRegistryPort,
@@ -230,6 +231,10 @@ function registerComparisonDocumentType(ctx: ModuleContext): void {
     lazyPort<DocumentTypeRegistryPort>(ctx, 'documentTypeRegistry').register(
       createComparisonDocumentType({
         fetcher: () => new AssetByteFetcher({ assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort') }),
+        // Issue #2605 — the sample's wording from this module's bundle in the preview language
+        // (`_i18n`, non-deactivatable).
+        translate: (key, language, params) =>
+          lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('comparisons', key, language, params),
       }),
     );
   });

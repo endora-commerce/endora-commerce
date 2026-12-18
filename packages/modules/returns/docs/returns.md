@@ -132,6 +132,11 @@ have no outgoing edges. Each transition emits templated `return.status.*`
 before/after events and is written to the audit log — whether it had a reason
 (`hasReason`), never the reason's text.
 
+A customer and a guest read a status in the language of the page, any language
+enabled on the Languages screen: its name in that language, then a name stored
+for the same primary language, then its default name, then its English name,
+then its code.
+
 ## Notifications
 
 Every e-mail below is a transactional e-mail an operator edits, and may switch
@@ -401,7 +406,11 @@ ticks it, and the case is refused without it — or *Information only*.
   while the terms changed is asked to read and accept them again
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
 - The label and the text are required in the default language. The customer sees
-  them in their language, falling back to the default one.
+  them together in the language of the page — any language enabled on the
+  Languages screen — then in a language stored for the same primary language, then
+  in English, then in the first language that has both. The case records the
+  language they were shown in — English when the clause has no text in the page's
+  language.
 
 ## Settling an off-platform case
 
