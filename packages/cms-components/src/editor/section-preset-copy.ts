@@ -1,4 +1,5 @@
 import type { SupportedLanguage } from '@endora-commerce/contracts/platform-language';
+import { contentDefaultBundleKey, contentDefaultsIn, coreBundleAnswer } from '@endora-commerce/page-builder-core';
 
 /**
  * The placeholder copy the six section presets (`section-presets.ts`) insert,
@@ -15,6 +16,13 @@ import type { SupportedLanguage } from '@endora-commerce/contracts/platform-lang
  *
  * The copy is generic on purpose (FR-040): it describes the pattern, never a
  * site or an industry.
+ *
+ * Issue #2557: every language enabled on the Languages screen is a content
+ * language, so the same copy is also in the `core` bundle, one key per string
+ * under `pageBuilder.contentDefaults.sectionPresets.<path>` (an array item by
+ * its index), where an operator can translate or override it. The editor
+ * reads it in the content language through {@link sectionPresetCopyFromBundle};
+ * this table answers until the bundle is read, and when it cannot be.
  */
 
 interface TitledCopy {
@@ -125,3 +133,26 @@ export const SECTION_PRESET_COPY: Readonly<Record<SupportedLanguage, SectionPres
     },
   },
 };
+
+/** `row` with each string replaced by what `answer` gives for its dotted `path`, or kept. */
+function mapCopy<T>(row: T, path: string, answer: (path: string) => string | null): T {
+  if (typeof row === 'string') return (answer(path) ?? row) as T;
+  if (Array.isArray(row)) return row.map((item, index) => mapCopy(item, `${path}.${index}`, answer)) as T;
+  return Object.fromEntries(
+    Object.entries(row as Record<string, unknown>).map(([key, value]) => [key, mapCopy(value, `${path}.${key}`, answer)]),
+  ) as T;
+}
+
+/**
+ * The section presets' copy read through `translate`, the `core` bundle in the
+ * content `locale` (issue #2557); the table's row for `locale` answers each
+ * string the bundle does not.
+ */
+export function sectionPresetCopyFromBundle(
+  translate: (key: string) => string,
+  locale: string | null | undefined,
+): SectionPresetCopy {
+  return mapCopy(contentDefaultsIn(SECTION_PRESET_COPY, locale), 'sectionPresets', (path) =>
+    coreBundleAnswer(translate, contentDefaultBundleKey(path)),
+  );
+}

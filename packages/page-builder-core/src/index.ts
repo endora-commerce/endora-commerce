@@ -170,8 +170,11 @@ export {
 // Issue #1684 — the content the builder seeds into a document, in the edited content locale.
 export {
   PAGE_BUILDER_CONTENT_DEFAULTS,
+  contentDefaultBundleKey,
   contentDefaultFor,
+  contentDefaultsFromBundle,
   contentDefaultsIn,
+  coreBundleAnswer,
   withContentDefaultProps,
   type ContentDefault,
   type ContentDefaultPropsMap,
