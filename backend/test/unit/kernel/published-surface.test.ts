@@ -225,13 +225,16 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * `normalise` answers in one. The ladder itself stays off this barrel; the
    * predicate a route applies to a `?language=` code is on it (WP-6: the
    * palette and global search answer in every enabled language), and so is the
-   * language a message composed outside a request is worded in (issue #2457).
+   * language a message composed outside a request is worded in (issue #2457),
+   * and the enabled languages as a list, for a caller that must cover each of
+   * them (issue #2605: `organizations`' reserved role names).
    */
   'i18n/request-language.js': [
     'registerTranslationLanguageProvider',
     'TranslationLanguageProvider',
     'isEnabledTranslationLanguage',
     'messageLanguageOf',
+    'enabledTranslationLanguages',
   ],
   /** Rows 20 and 38. */
   'crypto/password-hasher.js': ['hashPassword', 'verifyPassword', 'verifyPasswordOrDummy'],
