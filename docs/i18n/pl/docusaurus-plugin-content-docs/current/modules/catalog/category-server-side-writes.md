@@ -89,6 +89,14 @@ zostawiło. Dwa przeniesienia naraz, A pod B i B pod A, nie mogą więc oba się
 udać — drugie jest odrzucane z `409 CATEGORY_MOVE_CYCLE`. Głębokość drzewa nie
 jest ograniczona.
 
+Import kategorii podlega tej samej zasadzie dla całego pliku: jego powiązania z
+kategoriami nadrzędnymi, zastosowane razem z resztą drzewa, nie mogą tworzyć
+cyklu. Plik, w którym dwie kategorie wskazują siebie nawzajem jako nadrzędne,
+kategoria wskazuje samą siebie albo kategoria trafia pod jedną z własnych
+podkategorii, niczego nie zapisuje, a każdy wiersz, który zamyka cykl, jest
+zgłaszany z kodem `CATEGORY_MOVE_CYCLE`. Plik jest oceniany według drzewa, które
+po sobie zostawia, a nie tego, od którego zaczyna.
+
 **Pola własne.** `setCustomFieldValues` wczytuje kategorię, wywołuje Twoją
 funkcję `merge` z kopią bieżących wartości i zapisuje to, co `merge` zwróci —
 w jednym zapisie. Nie sprawdza wartości: wywołaj
