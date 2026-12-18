@@ -33,14 +33,16 @@ describe('returns — the corrective-invoice outcome is persisted (D-92)', () =>
     await teardownBackendServer(h);
   });
 
-  async function receivedCase(): Promise<{ id: string; itemId: string; orderId: string }> {
+  async function receivedCase(
+    kind: 'return' | 'complaint' = 'return',
+  ): Promise<{ id: string; itemId: string; orderId: string }> {
     const { orderId, itemIds } = await seedReturnableOrder(h.em());
     const reasonId = await anyReasonId(h.em());
     const created = await h.app.inject({
       method: 'POST',
       url: '/api/v1/returns',
       cookies: CUSTOMER_COOKIE,
-      payload: { orderId, kind: 'return', lines: [{ orderItemId: itemIds[0], quantity: 1, reasonId }] },
+      payload: { orderId, kind, lines: [{ orderItemId: itemIds[0], quantity: 1, reasonId }] },
     });
     const detail = (created.json() as { data: { id: string; items: Array<{ id: string }> } }).data;
     await h.app.inject({
@@ -104,6 +106,18 @@ describe('returns — the corrective-invoice outcome is persisted (D-92)', () =>
 
     expect(await persistedOutcome(id)).toBe('not_due');
     expect(await reloadedOutcome(id)).toEqual({ outcome: 'not_due', invoiceId: null });
+  });
+
+  // Issue #2754 — a complaint is a price reduction of goods the buyer keeps:
+  // the first VAT invoice is issued at full value and a correction follows it,
+  // so the complaint's correction is not "never due" but waits for the invoice.
+  // A return's goods drop off that invoice instead (#435), so its stays `not_due`.
+  it('records `awaiting_invoice` for a complaint settled before the order was invoiced', async () => {
+    const { id, itemId } = await receivedCase('complaint');
+    await settleRefund(id, itemId, true);
+
+    expect(await persistedOutcome(id)).toBe('awaiting_invoice');
+    expect(await reloadedOutcome(id)).toEqual({ outcome: 'awaiting_invoice', invoiceId: null });
   });
 
   it('records `not_requested` when the operator declined the correction', async () => {

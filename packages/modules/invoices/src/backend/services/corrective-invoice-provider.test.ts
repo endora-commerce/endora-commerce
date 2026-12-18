@@ -177,6 +177,28 @@ describe('CorrectiveInvoiceProvider — a complaint refund is a price reduction 
     expect(audit[0]).toMatchObject({ action: 'invoice.corrected', stateAfter: { priceReductionLines: 1 } });
   });
 
+  // Issue #2754 — the reason names the date the reduction was agreed, in the
+  // document's language, whether the complaint came before the first invoice
+  // or after it.
+  it('names the date the reduction was agreed after the case', async () => {
+    const store = fakeStore();
+    const { p } = provider(store);
+    const result = await p.createCorrection({ ...complaint(6.15), reductionAgreedOn: '2026-12-10' } as CorrectiveInvoiceInput);
+    expect(linesOf(store, (result as { invoiceId: string }).invoiceId).map((l) => l.name)).toEqual([
+      'Obniżka ceny (reklamacja RMA-2026-0001, uzgodniona 2026-12-10): Bolt',
+    ]);
+  });
+
+  it('names the agreed date in English, and without a case when none is given', async () => {
+    const store = fakeStore();
+    const { p } = provider(store, 'en');
+    const { caseReference: _omitted, ...unreferenced } = complaint(6.15);
+    const result = await p.createCorrection({ ...unreferenced, reductionAgreedOn: '2026-12-10' } as CorrectiveInvoiceInput);
+    expect(linesOf(store, (result as { invoiceId: string }).invoiceId).map((l) => l.name)).toEqual([
+      'Price reduction (complaint, agreed 2026-12-10): Bolt',
+    ]);
+  });
+
   it('names the line in English for an English document, and without a case when none is given', async () => {
     const store = fakeStore();
     const { p } = provider(store, 'en');
