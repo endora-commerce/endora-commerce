@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Check, FileSearch } from 'lucide-react';
-import type { BulkImportRowErrorDetail, ImportProfile } from '@endora-commerce/contracts';
+import type { BulkImportRowErrorDetail, BulkImportWarning, ImportProfile } from '@endora-commerce/contracts';
 import { apiClient, cn } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -42,7 +42,7 @@ interface ProductsImportReport {
   errors: ProductsImportRowError[];
   dryRun?: boolean;
   cellCounts?: Array<{ column: string; null: number; inherit: number }>;
-  warnings?: Array<{ kind: 'unmapped_locale'; locale: string; sourceChannel: string | null; products: number }>;
+  warnings?: BulkImportWarning[];
   fieldErrors?: Array<{ rowNumber: number; column: string; code: string }>;
   /** Present when the lists were cut at their cap: how many there were in all. */
   truncated?: { errors: number; fieldErrors: number };
@@ -120,6 +120,30 @@ function rowErrorLabel(error: Pick<ProductsImportRowError, 'reason' | 'code'>, t
  * `specs/193-admin-form-extensions/` D-300.93 — one rule a refused row broke: the file column its
  * cell came from (the path where no single cell maps to it) and the rule's sentence.
  */
+/**
+ * One run warning's sentence. `BulkImportWarningKind` is `@extensible` (D-302): a kind without a
+ * sentence here names the row and column it carries, otherwise it is a generic warning, and a
+ * field the screen does not know is ignored. Every field is optional, so a known kind missing one
+ * of its fields falls back the same way.
+ */
+function warningLabel(warning: BulkImportWarning, t: Translate): string {
+  if (warning.kind === 'unmapped_locale' && warning.locale !== undefined) {
+    return t('products.warning.unmappedLocale', {
+      locale: warning.locale,
+      sourceChannel: warning.sourceChannel ?? t('importProfiles.mapping.anySourceChannel'),
+      products: warning.products ?? 0,
+    });
+  }
+  const kind = String(warning.kind);
+  // `index` is the 0-based data row; the file's row number counts the header too.
+  const row = typeof warning.index === 'number' ? warning.index + 2 : undefined;
+  const column = typeof warning.column === 'string' ? warning.column : undefined;
+  if (row !== undefined && column !== undefined) return t('products.warning.genericAt', { row, column, kind });
+  if (row !== undefined) return t('products.warning.genericRow', { row, kind });
+  if (column !== undefined) return t('products.warning.genericColumn', { column, kind });
+  return t('products.warning.generic', { kind });
+}
+
 function ruleDetailLabel(detail: BulkImportRowErrorDetail, tLifecycle: Translate): { column: string; sentence: string } {
   const limit = detail.params?.['limit'];
   const format = detail.params?.['format'];
@@ -477,14 +501,8 @@ function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode 
         <Alert variant="warning" live="polite">
           <AlertDescription>
             <ul className="list-disc space-y-1 pl-4">
-              {warnings.map((warning) => (
-                <li key={`${warning.locale}|${warning.sourceChannel ?? ''}`}>
-                  {t('products.warning.unmappedLocale', {
-                    locale: warning.locale,
-                    sourceChannel: warning.sourceChannel ?? t('importProfiles.mapping.anySourceChannel'),
-                    products: warning.products,
-                  })}
-                </li>
+              {warnings.map((warning, position) => (
+                <li key={position}>{warningLabel(warning, t)}</li>
               ))}
             </ul>
           </AlertDescription>

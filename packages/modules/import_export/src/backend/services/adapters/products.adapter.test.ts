@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   decodeCsvScopedCell,
+  type BulkImportWarning,
   type CatalogProductRecord,
   type ImportProfile,
   type ProductImportRow,
@@ -349,8 +350,16 @@ describe('products file — the profile mapping (FR-040…FR-042, FR-047)', () =
       { sku: 'A', 'name[de_DE]': 'Bohrmaschine' },
       { sku: 'B', 'name[de_DE]': 'Schraube' },
     ]);
-    expect(report.warnings).toEqual([{ kind: 'unmapped_locale', locale: 'de_DE', sourceChannel: null, products: 2 }]);
+    const expected: BulkImportWarning[] = [{ kind: 'unmapped_locale', locale: 'de_DE', sourceChannel: null, products: 2 }];
+    expect(report.warnings).toEqual(expected);
     expect(r.calls).toEqual([]);
+  });
+
+  it('fills only the fields of the unmapped_locale kind, leaving the others absent (BulkImportWarning)', async () => {
+    const r = rig();
+    const report = await run(r, [{ sku: 'A', 'name[de_DE]': 'Bohrmaschine' }]);
+    const [warning] = report.warnings ?? [];
+    expect(Object.keys(warning ?? {}).sort()).toEqual(['kind', 'locale', 'products', 'sourceChannel']);
   });
 
   it('reports a target the product does not belong to for that row, and writes the rest (FR-042)', async () => {

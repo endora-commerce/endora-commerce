@@ -47,6 +47,41 @@ export interface BulkImportRowErrorDetail {
 }
 
 /**
+ * What a {@link BulkImportWarning} reports:
+ *
+ * - `unmapped_locale` — feature 174 (FR-041), products imports: a source locale the profile does
+ *   not map, so its columns were skipped. Carries `locale`, `sourceChannel` and `products`.
+ * - `url_key_shadows_redirect` — feature 214, ruling OQ-4a, categories imports: a written URL key
+ *   whose address is the exact source of an enabled URL redirects rule. The key is written; the
+ *   rule is reported, never changed. Carries `index`, `column`, `key` and `ruleIds`.
+ *
+ * @extensible unknown values: show the row and column it names, otherwise a generic warning, and ignore fields you do not know.
+ */
+export type BulkImportWarningKind = 'unmapped_locale' | 'url_key_shadows_redirect';
+
+/**
+ * One run warning of a {@link BulkImportReport}. A warning does not refuse anything; each kind
+ * fills the fields its {@link BulkImportWarningKind} entry names and leaves the others absent.
+ */
+export interface BulkImportWarning {
+  kind: BulkImportWarningKind;
+  /** The 0-based data row the warning is about. */
+  index?: number;
+  /** The file column the warning is about. */
+  column?: string;
+  /** `unmapped_locale`: the source locale. */
+  locale?: string;
+  /** `unmapped_locale`: the source channel, `null` for any. */
+  sourceChannel?: string | null;
+  /** `unmapped_locale`: how many products carried the locale. */
+  products?: number;
+  /** `url_key_shadows_redirect`: the URL key written. */
+  key?: string;
+  /** `url_key_shadows_redirect`: the enabled URL redirects rules whose source is the key's address. */
+  ruleIds?: string[];
+}
+
+/**
  * Either every row landed or none did: `imported` is 0 whenever `errors` is
  * non-empty.
  *
@@ -65,15 +100,8 @@ export interface BulkImportReport {
    * write encoding; the row's other fields apply).
    */
   cellCounts?: Array<{ column: string; null: number; inherit: number }>;
-  warnings?: Array<
-    | { kind: 'unmapped_locale'; locale: string; sourceChannel: string | null; products: number }
-    /**
-     * Feature 214, ruling OQ-4a — categories imports: a written URL key whose address is the exact
-     * source of an enabled URL redirects rule. The key is written; the rule is reported, never
-     * changed.
-     */
-    | { kind: 'url_key_shadows_redirect'; index: number; column: string; key: string; ruleIds: string[] }
-  >;
+  /** The run warnings of products and categories imports; nothing they name was refused. */
+  warnings?: BulkImportWarning[];
   fieldErrors?: Array<{ index: number; column: string; code: string }>;
   /**
    * Feature 174 — products imports only: how many `errors` / `fieldErrors` the report left out
