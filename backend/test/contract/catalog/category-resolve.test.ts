@@ -264,6 +264,32 @@ describe('214 T025 — the category resolve endpoint', () => {
       expect(await resolve(k('akcesoria'), web, 'pl-PL')).toMatchObject({ kind: 'category', categoryId: kept });
     });
 
+    it('a matched legacy spelling that is disabled or unreachable is 404, never folded onto the case-equal key of another category (R-21 tie)', async () => {
+      // X was stored as `…-Lampy`; Y holds the lower-case spelling `…-lampy` as its live key.
+      const y = await create(k('lampy'));
+      const x = await create(k('oswietlenie-lampy'));
+      const old = `T214R-${stamp}-Lampy`;
+      expect(old.toLowerCase()).toBe(k('lampy'));
+      const renameId = await legacy(x, old, k('oswietlenie-lampy'));
+      expect(await resolve(old, web, 'pl-PL')).toEqual(redirect(k('oswietlenie-lampy'), 'pl-PL', `/pl/c/${k('oswietlenie-lampy')}`, true));
+
+      // X deactivated: its spelling is 404 — not a 308 to Y.
+      await patch(x, { isActive: false });
+      await expectNotFound(old, web, 'pl-PL');
+      await expectNotFound(old, b2b, 'en-US');
+
+      // X active again, its spelling disabled: 404 — not a 308 to Y.
+      await patch(x, { isActive: true });
+      const disabled = await h.app.inject({ method: 'POST', url: `${ADMIN_URL}/${x}/former-spellings/${renameId}/disable`, ...ADMIN });
+      expect(disabled.statusCode, disabled.body).toBe(204);
+      await expectNotFound(old, web, 'pl-PL');
+      await expectNotFound(old, web, 'en-US');
+
+      // Y is untouched throughout, and a case variant no spelling records still folds onto it.
+      expect(await resolve(k('lampy'), web, 'pl-PL')).toMatchObject({ kind: 'category', categoryId: y });
+      expect(await resolve(k('lampy').toUpperCase(), web, 'pl-PL')).toEqual(redirect(k('lampy'), 'pl-PL', `/pl/c/${k('lampy')}`, true));
+    });
+
     it('condition 1: the old spelling follows later key changes in one hop to the effective key at (C, L)', async () => {
       const id = await create(k('ogrod-x'));
       const old = `T214R_${stamp}_Ogrod`;
