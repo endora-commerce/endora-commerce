@@ -229,7 +229,10 @@ The two routes are separate so each `requireAdmin` is a literal the permission i
 
 Warnings (in `validate` and dry runs, never refusals): `OVERRIDES_ENTITY_REDIRECT`,
 `SHADOWED_BY_LIVE_PAGE` (if_not_found, inactive while the page lives), `TARGET_UNAVAILABLE`,
-`PATTERN_TARGET_MAY_CHAIN`, `LAZY_RULE_OVER_LIVE_PAGE` (the target is not public, so the rule is
+`PATTERN_TARGET_MAY_CHAIN`, `KEEP_REMAINDER_CHAIN_LEFT` (moving, switching off or deleting a rule
+leaves a keep-the-rest prefix whose bare source reaches a non-prefix rule — the chain research R-12
+amendment N2 refuses on a save, only reported for a removal; `details.ruleId`, `details.chain`),
+`LAZY_RULE_OVER_LIVE_PAGE` (the target is not public, so the rule is
 consulted only on a would-be 404 and cannot hide the live page, research R-20 §6), `TARGET_MOVED`
 (a path target equal to an automatic rule's source: served in one hop, better pointed at the entity,
 research R-12 step 6).

@@ -109,8 +109,17 @@ export interface GraphReport {
   /** The source path of every rule a loop names, by id: what the refusal shows the operator. */
   readonly sources: Readonly<Record<string, string>>;
   readonly chains: GraphChain[];
-  /** A pattern target whose sentinel substitution matches a rule: the concrete values are unknown. */
-  readonly warnings: { readonly ruleId: string; readonly code: 'PATTERN_TARGET_MAY_CHAIN' }[];
+  /**
+   * `PATTERN_TARGET_MAY_CHAIN`: a pattern target whose sentinel substitution matches a rule — the
+   * concrete values are unknown. `KEEP_REMAINDER_CHAIN_LEFT`: a removal leaves a stored keep-the-rest
+   * prefix whose bare source reaches a non-prefix rule (`via`), the chain amendment N2 refuses on a
+   * save; a removal is refused only for a loop (amendment N1), so this one is only reported.
+   */
+  readonly warnings: {
+    readonly ruleId: string;
+    readonly code: 'PATTERN_TARGET_MAY_CHAIN' | 'KEEP_REMAINDER_CHAIN_LEFT';
+    readonly via?: readonly string[];
+  }[];
 }
 
 export interface GraphCheckInput {
@@ -273,7 +282,14 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     if (!loops.has(key)) loops.set(key, rotated);
   };
 
+  /** Stored keep-the-rest prefixes a removal may leave answering their bare source into a non-prefix rule. */
+  const leftBehind = new Map<string, { rule: GraphRule; context: GraphChannel }>();
+  const mayBeLeft = (rule: GraphRule, context: GraphChannel) => {
+    if (rule.matchType === 'prefix' && rule.keepRemainder && !changed.has(rule.id)) leftBehind.set(`${rule.id}@${context.id}`, { rule, context });
+  };
+
   for (const { rule, context, exposure } of starts.values()) {
+    if (exposure) mayBeLeft(rule, context);
     const target = staticTarget(rule);
     if (target === null) continue;
     if (highestCaptureReference(target) > 0) {
@@ -338,9 +354,37 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   // After the rule starts, so a loop they find keeps the order they give it.
   for (const { address, context } of addressStarts) {
     // Only loops: whatever else the address now reaches, the operator meant to take it away.
-    for (const walk of await follow(null, address, context)) if (walk.cycle !== null) addLoop(walk);
+    for (const walk of await follow(null, address, context)) {
+      if (walk.cycle !== null) addLoop(walk);
+      // A keep-the-rest prefix now answering the address may be answering its own bare source.
+      const first = walk.hops[0];
+      if (first !== undefined) mayBeLeft(first, context);
+    }
+  }
+  for (const { rule, context } of leftBehind.values()) {
+    if (warnings.some((w) => w.ruleId === rule.id && w.code === 'KEEP_REMAINDER_CHAIN_LEFT')) continue;
+    const via = await keepRemainderChainOf(rule, context);
+    if (via !== null) warnings.push({ ruleId: rule.id, code: 'KEEP_REMAINDER_CHAIN_LEFT', via: [via] });
   }
   return { loops: [...loops.values()], sources, chains: [...chains.values()], warnings };
+
+  /**
+   * The first hop of the unflattenable chain a keep-the-rest prefix makes on `context` after the
+   * change (amendment N2): it answers its own bare source, and its target reaches a non-prefix rule.
+   * `null` when it makes none.
+   */
+  async function keepRemainderChainOf(rule: GraphRule, context: GraphChannel): Promise<string | null> {
+    if (!(await answersOwnBareSource(rule, context))) return null;
+    const target = staticTarget(rule);
+    if (target === null || highestCaptureReference(target) > 0) return null;
+    const first = firstLocation(rule, target, context);
+    if (first === null) return null;
+    for (const walk of await follow(rule, first, context)) {
+      const chain = chainOf(rule, walk, context, true);
+      if (chain?.unflattenable !== undefined) return chain.counting[1]?.id ?? null;
+    }
+    return null;
+  }
 
   /**
    * Whether a keep-the-rest prefix rule answers its own bare source on `context` — under its

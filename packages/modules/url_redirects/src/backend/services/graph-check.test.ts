@@ -531,7 +531,12 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
       const prefixY = await removing([rule('K', '/old', '/mid', keep), rule('Y', '/mid', '/new', keep), rule('C', '/old', '/new')], 'delete');
       expect(prefixY.warnings).toEqual([]);
       const stillAnswered = await removing(
-        [rule('K', '/old', '/mid', keep), rule('Y', '/mid', '/new'), rule('C', '/old', '/new'), rule('E', '/ol*', '/new', { matchType: 'pattern' })],
+        [
+          rule('K', '/old/a', '/mid', keep),
+          rule('Y', '/mid', '/new'),
+          rule('C', '/old/a', '/new'),
+          rule('E', '/old/*', '/new', { matchType: 'pattern' }),
+        ],
         'delete',
       );
       expect(stillAnswered.warnings).toEqual([]);

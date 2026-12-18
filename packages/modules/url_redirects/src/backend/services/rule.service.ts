@@ -538,7 +538,14 @@ export class RuleService {
   }
 
   private graphWarnings(report: GraphReport, ownId: string): UrlRedirectIssue[] {
-    return report.warnings.map((w): UrlRedirectIssue => ({ code: w.code, details: { ruleId: w.ruleId === ownId ? null : w.ruleId } }));
+    const name = (id: string) => (id === ownId ? null : id);
+    return report.warnings.map(
+      (w): UrlRedirectIssue => ({
+        code: w.code,
+        // A keep-the-rest chain a removal leaves names its two rules, as the refusal of a save does (review of #2726).
+        details: w.via === undefined ? { ruleId: name(w.ruleId) } : { ruleId: name(w.ruleId), chain: [w.ruleId, ...w.via].map(name) },
+      }),
+    );
   }
 
   /** A rule made from the not-found log names an entry that exists, on a channel the rule covers (review nit). */

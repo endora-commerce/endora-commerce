@@ -55,6 +55,7 @@
   "warnings.SHADOWED_BY_LIVE_PAGE": "Pod tym adresem jest strona, więc przekierowanie nie działa, dopóki strona istnieje.",
   "warnings.TARGET_UNAVAILABLE": "Cel nie jest dostępny w tym kanale sprzedaży; przekierowanie nie działa, dopóki nie będzie.",
   "warnings.PATTERN_TARGET_MAY_CHAIN": "Niektóre adresy tworzone przez ten wzorzec mogą być starym adresem innego przekierowania. Sprawdź je testerem.",
+  "warnings.KEEP_REMAINDER_CHAIN_LEFT": "Po tej zmianie sam stary adres przekierowania, które zachowuje resztę adresu, przechodziłby przez dwa przekierowania, a spłaszczenie tego nie naprawi. Dodaj dokładne przekierowanie z tego starego adresu na stronę docelową albo ustaw w następnym przekierowaniu zachowanie reszty adresu.",
   "warnings.LAZY_RULE_OVER_LIVE_PAGE": "Cel widzą tylko niektórzy kupujący, więc przekierowanie działa tylko tam, gdzie strony nie znaleziono, i nie ukryje strony pod tym adresem.",
   "warnings.TARGET_MOVED": "Ścieżka docelowa jest starym adresem przeniesionej strony. Wskaż w przekierowaniu samą stronę.",
   "pages.rules.title": "Przekierowania URL",

@@ -55,6 +55,7 @@
   "warnings.SHADOWED_BY_LIVE_PAGE": "A page lives at this address, so the redirect does nothing until the page is gone.",
   "warnings.TARGET_UNAVAILABLE": "The target is not available on this sales channel; the redirect does nothing until it is.",
   "warnings.PATTERN_TARGET_MAY_CHAIN": "Some addresses this pattern produces may be the old address of another redirect. Check them with the tester.",
+  "warnings.KEEP_REMAINDER_CHAIN_LEFT": "After this change, the old address of the redirect that keeps the rest of the address would itself take two redirects, and flattening cannot fix it. Add an exact redirect from that old address to the final page, or make the next redirect keep the rest of the address too.",
   "warnings.LAZY_RULE_OVER_LIVE_PAGE": "Only some buyers may see the target, so the redirect applies only where the page would not be found and cannot hide the page at this address.",
   "warnings.TARGET_MOVED": "The target path is the old address of a page that moved. Point the redirect at the page itself.",
   "pages.rules.title": "URL redirects",
