@@ -55,13 +55,24 @@ export function refusalStatus(code: string): number {
 
 /** The refusal as the error envelope carries it. */
 export function refusalError(issue: UrlRedirectIssue): HttpError {
-  return new HttpError(
-    refusalStatus(issue.code),
-    issue.code as ErrorCode,
-    REFUSAL_MESSAGE[issue.code] ?? 'The redirect was refused.',
-    issue.details ?? {},
-  );
+  return new HttpError(refusalStatus(issue.code), issue.code as ErrorCode, refusalMessage(issue), issue.details ?? {});
 }
+
+/** The English sentence; a loop names the sources of its rules (review N1), a keep-the-rest chain its ways out (N2). */
+function refusalMessage(issue: UrlRedirectIssue): string {
+  const sourceList = issue.details?.['sourceList'];
+  if (issue.code === 'URL_REDIRECT_LOOP' && typeof sourceList === 'string' && sourceList !== '') {
+    return `This change would send visitors in a loop through the redirects from ${sourceList}. Change or delete them together, or point one of them elsewhere.`;
+  }
+  if (issue.code === 'URL_REDIRECT_CHAIN' && issue.details?.['unflattenable'] === 'keep_remainder') {
+    return KEEP_REMAINDER_CHAIN_MESSAGE;
+  }
+  return REFUSAL_MESSAGE[issue.code] ?? 'The redirect was refused.';
+}
+
+const KEEP_REMAINDER_CHAIN_MESSAGE =
+  'The old address itself would take two redirects, and flattening cannot fix it without breaking the longer addresses this rule keeps. ' +
+  'Add an exact redirect from the old address to the final page, make the next redirect keep the rest of the address too, or point this rule elsewhere.';
 
 /** Throws the first refusal, when there is one. */
 export function throwFirstRefusal(refusals: readonly UrlRedirectIssue[]): void {

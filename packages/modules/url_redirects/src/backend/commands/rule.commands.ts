@@ -340,12 +340,19 @@ export function makeUpdateRuleCommand(input: UpdateRuleInput): Command<RuleWrite
   };
 }
 
-export function makeDeleteRuleCommand(input: { readonly id: string }): Command<RuleWriteResult> {
+export interface DeleteRuleInput {
+  readonly id: string;
+  /** Re-checks, under the lock, that the delete exposes no loop (review N1). */
+  readonly guard?: RuleWriteGuard;
+}
+
+export function makeDeleteRuleCommand(input: DeleteRuleInput): Command<RuleWriteResult> {
   return {
     action: 'url_redirect.delete',
     objectType: 'url_redirect',
     objectId: input.id,
     run: async ({ em }) => {
+      await input.guard?.(em);
       const row = await findRule(em, input.id);
       const before = ruleAuditState(row);
       em.remove(row);
@@ -363,7 +370,10 @@ export function makeDeleteRuleCommand(input: { readonly id: string }): Command<R
 export interface BulkUpdateRulesInput {
   readonly ids: readonly string[];
   readonly action: 'enable' | 'disable' | 'delete';
-  /** Re-checks the rules being enabled under the lock (review item 1). */
+  /**
+   * Re-checks under the lock: the rules being enabled for loops and chains (review item 1), the
+   * rules being disabled or deleted for a loop they expose (review N1).
+   */
   readonly guard?: RuleWriteGuard;
 }
 

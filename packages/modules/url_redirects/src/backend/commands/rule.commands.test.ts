@@ -382,7 +382,11 @@ describe('review fixes on the rule Commands (#2706)', () => {
       asSystem(() => h.bus.run(makeUpdateRuleCommand({ id: RULE_2, rule: normalized({ sourcePath: '/b2' }), expectedVersion: 1, guard }))),
     ).rejects.toBe(refusal);
     await expect(asSystem(() => h.bus.run(makeBulkUpdateRulesCommand({ ids: [RULE_2], action: 'disable', guard })))).rejects.toBe(refusal);
-    expect(seen).toEqual([h.em, h.em, h.em]);
+    await expect(asSystem(() => h.bus.run(makeBulkUpdateRulesCommand({ ids: [RULE_2], action: 'delete', guard })))).rejects.toBe(refusal);
+    // Review N1: a delete may expose a loop, so it re-checks under the lock too.
+    await expect(asSystem(() => h.bus.run(makeDeleteRuleCommand({ id: RULE_2, guard })))).rejects.toBe(refusal);
+    expect(seen).toEqual([h.em, h.em, h.em, h.em, h.em]);
+    expect(h.events).toHaveLength(0);
     expect(h.rows).toHaveLength(1);
     expect(h.rows[0]).toMatchObject({ sourcePath: '/b', enabled: true, version: 1 });
     expect(h.audits).toHaveLength(0);

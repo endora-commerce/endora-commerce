@@ -163,10 +163,10 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
 
   it('flattens a keep-the-rest prefix only through prefix hops, keeping the rest where every hop keeps it (review item 4)', async () => {
     const keep = { matchType: 'prefix' as const, keepRemainder: true };
-    // An exact hop answers the bare address only: `/old/foo` still lands on `/mid/foo`, so it is no chain.
+    // An exact hop answers the bare address only: `/old/foo` still lands on `/mid/foo`, but the bare
+    // `/old` takes two hops — an unflattenable chain (review N2, below).
     const exactHop = await run([rule('k', '/old', '/mid', keep), rule('e', '/mid', '/new')], ['k']);
-    expect(exactHop.chains).toEqual([]);
-    expect((await run([rule('k', '/old', '/mid', keep), rule('e', '/mid', '/new')], ['e'])).chains).toEqual([]);
+    expect(exactHop.chains.map((c) => [c.ruleId, c.via, c.flattened, c.unflattenable])).toEqual([['k', ['e'], null, 'keep_remainder']]);
     // A keep-the-rest prefix hop composes: `/old/foo` → `/mid/foo` → `/new/foo`.
     const prefixHop = await run([rule('k', '/old', '/mid', keep), rule('d', '/mid', '/new', keep)], ['k']);
     expect(prefixHop.chains[0]?.flattened).toEqual({ target: { kind: 'path', path: '/new', keepRemainder: true }, statusCode: 301 });
@@ -255,6 +255,143 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
       expect((await on(c, neutral, ['raw'])).loops).toEqual([]);
       const rawFile = [rule('raw', '/old', '/img/logo.png'), rule('img', '/img/logo.png', '/old')];
       expect((await on(c, rawFile, ['raw'])).loops).toEqual([['raw', 'img']]);
+    });
+  });
+
+  describe('what a write takes away: the exposure walk (review N1, research R-12 amendment N1)', () => {
+    // X exact /a → /b, Y prefix /b → /a, C exact /b → /c: while C is in force, /b is C's.
+    const X = (o: Partial<GraphRule> = {}) => rule('X', '/a', '/b', o);
+    const Y = (o: Partial<GraphRule> = {}) => rule('Y', '/b', '/a', { matchType: 'prefix', ...o });
+    const C = (o: Partial<GraphRule> = {}) => rule('C', '/b', '/c', o);
+    const exposing = (stored: GraphRule[], change: 'move' | 'disable' | 'delete', channels: GraphChannel[] = CHANNELS) => {
+      const c = stored.find((r) => r.id === 'C') as GraphRule;
+      const changed =
+        change === 'move'
+          ? [{ ...c, sourcePath: '/z', sourcePathFolded: '/z' }]
+          : change === 'disable'
+            ? [{ ...c, enabled: false }]
+            : [];
+      return checkRuleGraph({
+        changed,
+        previous: [c],
+        removed: change === 'delete' ? ['C'] : [],
+        store: memoryGraphStore(stored),
+        channels,
+        allowedHosts: ALLOWED,
+      });
+    };
+
+    it.each(['move', 'disable', 'delete'] as const)('reports the loop X → Y exposed when C is %s-d', async (change) => {
+      const report = await exposing([X(), Y(), C()], change);
+      expect(report.loops).toEqual([['X', 'Y']]);
+      expect(report.chains).toEqual([]);
+    });
+
+    it('names the source of every rule of a loop', async () => {
+      const report = await exposing([X(), Y(), C()], 'delete');
+      expect(report.sources).toMatchObject({ X: '/a', Y: '/b' });
+    });
+
+    it.each(['move', 'disable', 'delete'] as const)('reports nothing when Y is absent (%s)', async (change) => {
+      const report = await exposing([X(), C()], change);
+      expect(report.loops).toEqual([]);
+      expect(report.chains).toEqual([]);
+    });
+
+    it('reports nothing new for a change to C’s target or status alone', async () => {
+      const rules = [X(), Y(), C()];
+      const draft = { ...C(), targetPath: '/d', statusCode: 302 as const };
+      const base = { store: memoryGraphStore(rules), channels: CHANNELS, allowedHosts: ALLOWED };
+      const without = await checkRuleGraph({ ...base, changed: [draft] });
+      const withPrevious = await checkRuleGraph({ ...base, changed: [draft], previous: [rules[2] as GraphRule] });
+      expect(withPrevious).toEqual(without);
+      expect(withPrevious.loops).toEqual([]);
+    });
+
+    it('does not report an exposed chain', async () => {
+      const report = await exposing([X(), Y({ targetPath: '/d' }), C()], 'delete');
+      expect(report.loops).toEqual([]);
+      expect(report.chains).toEqual([]);
+    });
+
+    it('walks an all-channels C on every channel', async () => {
+      const report = await exposing([X({ salesChannelId: B }), Y({ salesChannelId: B }), C({ salesChannelId: null })], 'delete');
+      expect(report.loops).toEqual([['X', 'Y']]);
+    });
+
+    it('walks a language C’s feeders under its language prefix', async () => {
+      const c = channel(A, 'a.example', ['en', 'de'], 'en', true);
+      const rules = [rule('X', '/en/a', '/en/b'), rule('Y', '/en/b', '/en/a', { matchType: 'prefix' }), C({ languageCode: 'en' })];
+      expect((await exposing(rules, 'move', [c])).loops).toEqual([['X', 'Y']]);
+    });
+
+    it('finds a feeder whose same-platform absolute target names channel B’s host when C is on B', async () => {
+      const rules = [
+        rule('X', '/a', 'https://b.example/b'),
+        rule('Y', '/b', 'https://a.example/a', { matchType: 'prefix', salesChannelId: B }),
+        C({ salesChannelId: B }),
+      ];
+      expect((await exposing(rules, 'delete')).loops).toEqual([['X', 'Y']]);
+    });
+
+    it('clears when the cycle’s own rule is removed with C', async () => {
+      const rules = [X(), Y(), C()];
+      for (const gone of ['X', 'Y']) {
+        const report = await checkRuleGraph({
+          changed: [],
+          previous: rules.filter((r) => r.id === 'C' || r.id === gone),
+          removed: ['C', gone],
+          store: memoryGraphStore(rules),
+          channels: CHANNELS,
+          allowedHosts: ALLOWED,
+        });
+        expect(report.loops).toEqual([]);
+      }
+    });
+  });
+
+  describe('a keep-the-rest prefix followed by a non-prefix rule (review N2, research R-12 amendment N2)', () => {
+    const keep = { matchType: 'prefix' as const, keepRemainder: true };
+    const unflattenable = (report: Awaited<ReturnType<typeof checkRuleGraph>>) =>
+      report.chains.map((c) => ({ ruleId: c.ruleId, via: c.via, flattened: c.flattened, unflattenable: c.unflattenable }));
+
+    it.each(['X', 'Y'])('refuses X keep-the-rest /old → /mid then Y exact /mid → /new as unflattenable, %s saved second', async (second) => {
+      const report = await run([rule('X', '/old', '/mid', keep), rule('Y', '/mid', '/new')], [second]);
+      expect(unflattenable(report)).toEqual([{ ruleId: 'X', via: ['Y'], flattened: null, unflattenable: 'keep_remainder' }]);
+    });
+
+    it('holds with Y a pattern rule', async () => {
+      const rules = [rule('X', '/old', '/shop/x', keep), rule('Y', '/shop/*', '/new/$1', { matchType: 'pattern' })];
+      for (const second of ['X', 'Y']) {
+        expect(unflattenable(await run(rules, [second]))).toEqual([{ ruleId: 'X', via: ['Y'], flattened: null, unflattenable: 'keep_remainder' }]);
+      }
+    });
+
+    it('leaves Y a keep-the-rest prefix, and X without keep-the-rest, an ordinary flattenable chain', async () => {
+      const prefixY = await run([rule('X', '/old', '/mid', keep), rule('Y', '/mid', '/new', keep)], ['X']);
+      expect(prefixY.chains[0]?.unflattenable).toBeUndefined();
+      expect(prefixY.chains[0]?.flattened).toEqual({ target: { kind: 'path', path: '/new', keepRemainder: true }, statusCode: 301 });
+      const plainX = await run([rule('X', '/old', '/mid', { matchType: 'prefix' }), rule('Y', '/mid', '/new')], ['X']);
+      expect(plainX.chains[0]?.unflattenable).toBeUndefined();
+      expect(plainX.chains[0]?.flattened).toEqual({ target: { kind: 'path', path: '/new', keepRemainder: false }, statusCode: 301 });
+    });
+
+    it('reports nothing when an exact rule intercepts X’s bare source', async () => {
+      const report = await run([rule('X', '/old', '/mid', keep), rule('Y', '/mid', '/new'), rule('E', '/old', '/new')], ['Y']);
+      expect(report.chains).toEqual([]);
+      expect(report.loops).toEqual([]);
+    });
+
+    it('judges a language X on its own language’s bare source', async () => {
+      const c = channel(A, 'a.example', ['en', 'de'], 'en', true);
+      const on = (rules: GraphRule[]) =>
+        checkRuleGraph({ changed: rules.filter((r) => r.id === 'Y'), store: memoryGraphStore(rules), channels: [c], allowedHosts: ALLOWED });
+      const X = rule('X', '/old', '/mid', { ...keep, languageCode: 'en' });
+      const Y = rule('Y', '/en/mid', '/en/new');
+      expect(unflattenable(await on([X, Y]))).toEqual([{ ruleId: 'X', via: ['Y'], flattened: null, unflattenable: 'keep_remainder' }]);
+      // A German interceptor does not answer English /old; an English one does.
+      expect(unflattenable(await on([X, Y, rule('E', '/old', '/x', { languageCode: 'de' })]))).toHaveLength(1);
+      expect(await on([X, Y, rule('E', '/old', '/x', { languageCode: 'en' })])).toMatchObject({ chains: [] });
     });
   });
 

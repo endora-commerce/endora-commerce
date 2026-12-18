@@ -95,11 +95,19 @@ export interface GraphChain {
   readonly formerKey: boolean;
   /** What flattening rewrites the upstream rule to (step 4); `null` for a former key. */
   readonly flattened: { readonly target: FlattenedTarget; readonly statusCode: 301 | 302 | 307 | 308 | 410 } | null;
+  /**
+   * Why no flattening can remove the chain, when that is the reason `flattened` is `null`:
+   * `keep_remainder` — a keep-the-rest prefix whose bare source reaches a non-prefix rule
+   * (research R-12 amendment N2); rewriting the prefix would break every longer address.
+   */
+  readonly unflattenable?: 'keep_remainder';
 }
 
 export interface GraphReport {
   /** Each cycle once, in cycle order, starting at a changed rule. */
   readonly loops: string[][];
+  /** The source path of every rule a loop names, by id: what the refusal shows the operator. */
+  readonly sources: Readonly<Record<string, string>>;
   readonly chains: GraphChain[];
   /** A pattern target whose sentinel substitution matches a rule: the concrete values are unknown. */
   readonly warnings: { readonly ruleId: string; readonly code: 'PATTERN_TARGET_MAY_CHAIN' }[];
@@ -111,6 +119,14 @@ export interface GraphCheckInput {
    * disabled draft is a rule leaving the graph.
    */
   readonly changed: readonly GraphRule[];
+  /**
+   * The stored state of each updated, disabled or deleted rule (research R-12 amendment N1): every
+   * stored rule whose target a previous state answered is walked against the graph after the change,
+   * for the loop the write exposes by taking that match away.
+   */
+  readonly previous?: readonly GraphRule[];
+  /** Ids of the rules being deleted: they leave the graph. */
+  readonly removed?: readonly string[];
   readonly store: GraphRuleStore;
   readonly channels: readonly GraphChannel[];
   /** Every host an absolute target may name (research R-6). */
@@ -156,9 +172,10 @@ type Status = 301 | 302 | 307 | 308 | 410;
 export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphReport> {
   const drafts = new Map(input.changed.map((rule) => [rule.id, rule]));
   const changed = new Set(drafts.keys());
+  const removed = new Set(input.removed ?? []);
   /** Stored rules with the drafts applied; `channelId === null` reads the absolute-target set. */
   const overlay = (stored: readonly GraphRule[], channelId: string | null): GraphRule[] => {
-    const out = stored.filter((rule) => !drafts.has(rule.id));
+    const out = stored.filter((rule) => !drafts.has(rule.id) && !removed.has(rule.id));
     for (const draft of drafts.values()) {
       if (!draft.enabled) continue;
       const belongs =
@@ -193,16 +210,17 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   const contextsOf = (rule: GraphRule) =>
     rule.salesChannelId === null ? input.channels : input.channels.filter((c) => c.id === rule.salesChannelId);
 
-  // What to walk: each changed rule on its channels, and each stored rule feeding a changed rule's source.
-  const starts = new Map<string, { rule: GraphRule; context: GraphChannel }>();
+  // What to walk: each changed rule on its channels, and each stored rule feeding a changed rule's
+  // source. An `exposure` start feeds only a previous state (amendment N1): it is walked for loops.
+  const starts = new Map<string, { rule: GraphRule; context: GraphChannel; exposure: boolean }>();
   for (const rule of drafts.values()) {
     if (!rule.enabled) continue;
-    for (const context of contextsOf(rule)) starts.set(`${rule.id}@${context.id}`, { rule, context });
+    for (const context of contextsOf(rule)) starts.set(`${rule.id}@${context.id}`, { rule, context, exposure: false });
   }
-  for (const rule of drafts.values()) {
-    if (!rule.enabled) continue;
-    for (const context of contextsOf(rule)) {
-      const own = mapOf(context.id, [rule]);
+  /** Adds every stored rule whose static target `source`'s state answers on its channels. */
+  const addFeeders = async (source: GraphRule, exposure: boolean): Promise<void> => {
+    for (const context of contextsOf(source)) {
+      const own = mapOf(context.id, [source]);
       const candidates = [...(await channelRules(context.id)).rules, ...(await absoluteTargets())];
       for (const candidate of candidates) {
         if (changed.has(candidate.id)) continue;
@@ -215,23 +233,35 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
           const reaches = hopLanguages(step.path, step.channel).some(
             (language) => matchRedirect(own, { rawPath: step.path, search: step.search, language }) !== null,
           );
-          if (reaches) starts.set(`${candidate.id}@${from.id}`, { rule: candidate, context: from });
+          const key = `${candidate.id}@${from.id}`;
+          if (reaches && !(exposure && starts.has(key))) starts.set(key, { rule: candidate, context: from, exposure });
         }
       }
     }
+  };
+  for (const rule of drafts.values()) if (rule.enabled) await addFeeders(rule, false);
+  for (const before of input.previous ?? []) {
+    // A stored rule that was off answered nothing; one whose matching state is unchanged takes nothing away.
+    if (!before.enabled) continue;
+    const after = drafts.get(before.id);
+    if (after !== undefined && after.enabled && !removed.has(before.id) && sameMatch(before, after)) continue;
+    await addFeeders(before, true);
   }
 
   const loops = new Map<string, string[]>();
+  const sources: Record<string, string> = {};
   const chains = new Map<string, GraphChain>();
   const warnings: GraphReport['warnings'] = [];
 
-  const addLoop = (cycle: readonly string[]) => {
+  const addLoop = (walk: Walk) => {
+    const cycle = walk.cycle ?? [];
+    for (const hop of walk.hops) if (cycle.includes(hop.id)) sources[hop.id] = hop.sourcePath;
     const rotated = rotateToChanged(cycle, changed);
     const key = canonicalCycle(rotated);
     if (!loops.has(key)) loops.set(key, rotated);
   };
 
-  for (const { rule, context } of starts.values()) {
+  for (const { rule, context, exposure } of starts.values()) {
     const target = staticTarget(rule);
     if (target === null) continue;
     if (highestCaptureReference(target) > 0) {
@@ -240,7 +270,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
       if (probe === null) continue;
       const walks = await follow(rule, probe, context);
       const selfLoops = walks.filter((walk) => walk.cycle !== null && walk.cycle.includes(rule.id));
-      for (const walk of selfLoops) addLoop(walk.cycle ?? []);
+      for (const walk of selfLoops) addLoop(walk);
       if (selfLoops.length === 0 && walks.some((walk) => walk.hops.length > 1)) {
         if (!warnings.some((w) => w.ruleId === rule.id)) warnings.push({ ruleId: rule.id, code: 'PATTERN_TARGET_MAY_CHAIN' });
       }
@@ -250,19 +280,22 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     if (first === null) continue;
     const every = await follow(rule, first, context);
     const walks = every.filter((walk) => walk.hops.some((hop) => changed.has(hop.id)));
-    if (walks.length === 0) continue;
-    const looping = walks.filter((walk) => walk.cycle !== null);
+    // An exposure walk keeps its loops though no hop is a changed rule; it reports no chain (amendment N1).
+    const looping = (exposure ? every : walks).filter((walk) => walk.cycle !== null);
     if (looping.length > 0) {
-      for (const walk of looping) addLoop(walk.cycle ?? []);
+      for (const walk of looping) addLoop(walk);
       continue;
     }
+    if (exposure || walks.length === 0) continue;
     const chainKey = `${rule.id}@${context.id}`;
     const version = rule.version === undefined ? {} : { version: rule.version };
+    const bare = await answersOwnBareSource(rule, context);
     // Every branch counts towards agreement, the ones that never reach a changed rule included.
-    const found = every.map((walk) => chainOf(rule, walk, context));
+    const found = every.map((walk) => chainOf(rule, walk, context, bare));
     const reported = found.find((chain) => chain !== null && chain.counting.some((hop) => changed.has(hop.id)));
     if (reported !== undefined && reported !== null) {
-      const flattened = found.every((chain) => chain !== null && sameChain(chain, reported)) ? reported.flattened : null;
+      const agreed = found.every((chain) => chain !== null && sameChain(chain, reported));
+      const flattened = agreed ? reported.flattened : null;
       chains.set(chainKey, {
         ruleId: rule.id,
         ...version,
@@ -270,6 +303,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
         channelId: context.id,
         formerKey: false,
         flattened,
+        ...(reported.unflattenable === undefined ? {} : { unflattenable: reported.unflattenable }),
       });
       continue;
     }
@@ -289,7 +323,22 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
       chains.set(chainKey, { ruleId: rule.id, ...version, via: [], channelId: context.id, formerKey: true, flattened: null });
     }
   }
-  return { loops: [...loops.values()], chains: [...chains.values()], warnings };
+  return { loops: [...loops.values()], sources, chains: [...chains.values()], warnings };
+
+  /**
+   * Whether a keep-the-rest prefix rule answers its own bare source on `context` — under its
+   * language's prefix for a language rule — in any language the address parses to (amendment N2).
+   * A more specific rule intercepting it means no visitor takes the two hops.
+   */
+  async function answersOwnBareSource(rule: GraphRule, context: GraphChannel): Promise<boolean> {
+    if (rule.matchType !== 'prefix' || !rule.keepRemainder) return false;
+    const location = firstLocation(rule, rule.sourcePath, context);
+    if (location === null) return false;
+    const { map } = await channelRules(context.id);
+    return hopLanguages(location, context).some(
+      (language) => matchRedirect(map, { rawPath: location, search: '', language })?.ruleId === rule.id,
+    );
+  }
 
   /** Where a rule's target is first requested on `context`: under its language's prefix for a language rule. */
   function firstLocation(rule: GraphRule, target: string, context: GraphChannel): string | null {
@@ -361,8 +410,17 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     }
   }
 
-  /** The chain a walk makes, counted as far as the keep-the-rest rule allows; `null` when none. */
-  function chainOf(rule: GraphRule, walk: Walk, context: GraphChannel): { counting: readonly GraphRule[]; flattened: GraphChain['flattened'] } | null {
+  /**
+   * The chain a walk makes, counted as far as the keep-the-rest rule allows; `null` when none. A
+   * keep-the-rest prefix whose first hop is not a prefix rule is a chain only for its bare source,
+   * and only while it answers that source itself (`bare`): nothing can flatten it (amendment N2).
+   */
+  function chainOf(
+    rule: GraphRule,
+    walk: Walk,
+    context: GraphChannel,
+    bare: boolean,
+  ): { counting: readonly GraphRule[]; flattened: GraphChain['flattened']; unflattenable?: 'keep_remainder' } | null {
     if (walk.hops.length <= 1) return null;
     // A keep-the-rest prefix: only prefix hops answer every address it sends (review item 4).
     let carry = rule.matchType === 'prefix' && rule.keepRemainder;
@@ -372,7 +430,10 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
       counted++;
       carry = carry && hop.keepRemainder;
     }
-    if (counted === 0) return null;
+    if (counted === 0) {
+      if (!bare) return null;
+      return { counting: walk.hops.slice(0, 2), flattened: null, unflattenable: 'keep_remainder' };
+    }
     return { counting: walk.hops.slice(0, counted + 1), flattened: flatten(rule, walk, counted, carry, context) };
   }
 
@@ -398,11 +459,25 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   }
 }
 
+/** Whether two states of a rule answer the same requests: source, query, match type, language and scope. */
+function sameMatch(a: GraphRule, b: GraphRule): boolean {
+  return (
+    a.salesChannelId === b.salesChannelId &&
+    a.languageCode === b.languageCode &&
+    a.matchType === b.matchType &&
+    a.sourcePath === b.sourcePath &&
+    a.sourcePathFolded === b.sourcePathFolded &&
+    a.queryHandling === b.queryHandling &&
+    JSON.stringify(a.sourceQuery) === JSON.stringify(b.sourceQuery)
+  );
+}
+
 function sameChain(
-  a: { counting: readonly GraphRule[]; flattened: GraphChain['flattened'] },
-  b: { counting: readonly GraphRule[]; flattened: GraphChain['flattened'] },
+  a: { counting: readonly GraphRule[]; flattened: GraphChain['flattened']; unflattenable?: 'keep_remainder' },
+  b: { counting: readonly GraphRule[]; flattened: GraphChain['flattened']; unflattenable?: 'keep_remainder' },
 ): boolean {
   return (
+    a.unflattenable === b.unflattenable &&
     a.counting.length === b.counting.length &&
     a.counting.every((hop, i) => hop.id === b.counting[i]?.id) &&
     JSON.stringify(a.flattened) === JSON.stringify(b.flattened)
