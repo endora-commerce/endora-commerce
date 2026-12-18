@@ -13,8 +13,8 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 | `GET /rules/:id` | `url_redirects:read` | — | includes `health`, `resolvedTarget` per language (from the last compile) |
 | `POST /rules` | `url_redirects:write` | `url_redirect.create` | body `urlRedirectRuleInputSchema`; optional `confirmShadowing: true`, `flattenChains: true`, `notFoundEntryId`; `statusCode` omitted ⇒ `301` (FR-004) |
 | `PATCH /rules/:id` | `url_redirects:write` | `url_redirect.update` | `expectedVersion` required; same options |
-| `DELETE /rules/:id` | `url_redirects:write` | `url_redirect.delete` | not operator-undoable (amended 2026-12-17, research R-15); bulk delete gets an operator undo per owner ruling OD-1, specified in a separate amendment |
-| `POST /rules/bulk` | `url_redirects:write` | `url_redirect.bulk_update` | `{ ids: uuid[≤1000], action: 'enable' \| 'disable' \| 'delete' }` |
+| `DELETE /rules/:id` | `url_redirects:write` | `url_redirect.delete` | not operator-undoable (amended 2026-12-17, research R-15); bulk delete gets an operator undo per owner ruling OD-1, specified in a separate amendment; refused `URL_REDIRECT_LOOP` when removing the rule would expose a loop (research R-12 amendment N1) |
+| `POST /rules/bulk` | `url_redirects:write` | `url_redirect.bulk_update` | `{ ids: uuid[≤1000], action: 'enable' \| 'disable' \| 'delete' }`; `enable` meets a save's graph check, `disable` and `delete` the exposure walk of research R-12 amendment N1 — the whole batch refused, naming the cycle |
 | `POST /rules/validate` | `url_redirects:read` | — | the form's live check: body as `POST /rules` (+ `id` when editing); answers `{ refusals: Issue[], warnings: Issue[], normalizedSource, resolvedTarget }`; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | — | `{ channelId, url }` → which rule (if any) matches, the redirect it gives, product/blog former-key matches, and whether the address is live |
 
@@ -204,17 +204,19 @@ The two routes are separate so each `requireAdmin` is a literal the permission i
 
 | Code | Status | When |
 | --- | --- | --- |
-| `URL_REDIRECT_NOT_FOUND` | 404 | unknown rule id |
+| `URL_REDIRECT_RULE_NOT_FOUND` | 404 | unknown rule id, or an id that is not a UUID (`details.ruleId`) |
 | `URL_REDIRECT_SOURCE_INVALID` | 422 | empty, `/`, not a path, too long, `.`/`..` segments, invalid encoding |
 | `URL_REDIRECT_SOURCE_PROTECTED` | 422 | technical address or reserved storefront area (`details.segment`) |
 | `URL_REDIRECT_SOURCE_TAKEN` | 409 | same natural key exists (`details.ruleId`) |
+| `URL_REDIRECT_SOURCE_CASE_VARIANT` | 422 | another rule in force — stored, or saved or enabled in the same write — differs only in the case of its source, and a channel the rule covers is case-insensitive (owner ruling OD-2) (`details.ruleId`, `details.sourcePath` of that rule, `details.salesChannelIds` the case-insensitive channels) |
+| `URL_REDIRECT_CASE_VARIANTS_EXIST` | 422 | a settings write would turn `url_redirects.case_sensitive` off on a channel whose rules in force differ only in case (owner ruling OD-2); answered by the settings route through the module's setting validator (`details.settingCode`, `details.salesChannelIds`, `details.groups`: `[{ salesChannelId, languageCode, matchType, sourcePathFolded, rules: [{ id, sourcePath }] }]`) |
 | `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED` | 422 | the source looks like a regular expression (research R-4; Ruling OQ-2); the sentence names `*` and `**` and percent-encoding for literal characters (`details.token`) |
 | `URL_REDIRECT_PATTERN_INVALID` | 422 | bad wildcard placement, > 8 wildcards, no leading literal |
 | `URL_REDIRECT_TARGET_INVALID` | 422 | malformed path/URL, `$n` beyond the pattern's captures, missing target for non-410 |
 | `URL_REDIRECT_TARGET_OFFSITE` | 422 | protocol-relative, backslash, non-https, host not allowed (`details.host`) |
 | `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND` | 422 | entity type not registered or entity missing |
-| `URL_REDIRECT_LOOP` | 409 | `details.ruleIds` in cycle order |
-| `URL_REDIRECT_CHAIN` | 409 | `details.chain`; resend with `flattenChains: true` |
+| `URL_REDIRECT_LOOP` | 409 | `details.ruleIds` in cycle order; also on an update, a disable or a delete (single or bulk) that would expose a loop by taking a match away (research R-12, amendment N1) |
+| `URL_REDIRECT_CHAIN` | 409 | `details.chain`; resend with `flattenChains: true` — except when `details.unflattenable` is set (`'keep_remainder'`: a keep-the-rest prefix followed by a non-prefix rule, research R-12 amendment N2) or the language branches disagree, which no flattening lifts |
 | `URL_REDIRECT_SHADOWS_LIVE_PAGE` | 409 | `always` over a live address, unconfirmed; resend with `confirmShadowing: true` |
 | `URL_REDIRECT_LIMIT_REACHED` | 422 | `details.limit` (`rules` 100 000 \| `patterns` 1 000) |
 | `URL_REDIRECT_LANGUAGE_NOT_SERVED` | 422 | language not offered by the channel |
