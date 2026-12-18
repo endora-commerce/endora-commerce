@@ -119,7 +119,7 @@ describe.skipIf(!shouldRun)('url_redirects compile — one channel at the budget
       expect(result?.counts).toMatchObject({ rules: exactCount + patternCount, exact: exactCount, pattern: patternCount });
       const map = await service.publicMap(channelId);
       expect(map.rules.id.length).toBe(exactCount + patternCount);
-      console.log(
+      console.warn(
         `[213 T044] compile of ${exactCount} exact (${entityCount} entity) + ${patternCount} pattern rules: ` +
           `cold ${timings[0]!.toFixed(0)} ms, warm ${timings[1]!.toFixed(0)} ms, public map ${(result!.byteSize / 1024 / 1024).toFixed(2)} MiB`,
       );

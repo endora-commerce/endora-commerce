@@ -158,7 +158,7 @@ describe.skipIf(!shouldRun)('url_redirects visibleAddress — p99 per source (21
       expect(answered).toBe(iterations);
       const p50 = percentile(samples, 50);
       const p99 = percentile(samples, 99);
-      console.log(`[213 T040b] ${entityType}: p50 ${p50.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms over ${iterations} calls, corpus ${corpusSize}`);
+      console.warn(`[213 T040b] ${entityType}: p50 ${p50.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms over ${iterations} calls, corpus ${corpusSize}`);
       expect(p99).toBeLessThanOrEqual(p99BudgetMs);
     },
     120_000,
