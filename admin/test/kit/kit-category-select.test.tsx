@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
-import { AppLanguageContext } from '@endora-commerce/admin-kit/i18n';
+import { AppLanguageContext, TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import type { SupportedAdminLanguage } from '@endora-commerce/admin-kit/i18n';
 import { renderWithI18n } from '../helpers/render-with-i18n';
 import { shippedCoreBundle } from '../helpers/core-bundle';
@@ -118,6 +118,29 @@ describe('CategorySelect', () => {
     await open('Wybierz kategorię');
     const options = await screen.findAllByRole('option');
     expect(options.map((o) => o.textContent)).toEqual(['Krzesłachairs', 'Biurkadesks', 'miscmisc']);
+  });
+
+  it('labels the categories for an admin language other than English or Polish (#2597)', async () => {
+    // A German admin used to be read as an English one: `de-DE` was never tried.
+    getSpy.mockResolvedValue({
+      data: [
+        { id: 'cat-1', slug: 'chairs', parentCategoryId: null, name: { 'en-US': 'Chairs', 'de-DE': 'Stühle' } },
+        { id: 'cat-2', slug: 'desks', parentCategoryId: null, name: { 'pl-PL': 'Biurka' } },
+        { id: 'cat-3', slug: 'misc', parentCategoryId: null, name: {} },
+      ],
+    });
+    const bundle = shippedCoreBundle('en');
+    render(
+      <TranslationProvider language="de" initialBundle={bundle} initialFallbackBundle={bundle}>
+        <AppLanguageContext.Provider value={{ language: 'de', setLanguage: (): void => {} }}>
+          <CategorySelect value={null} onChange={vi.fn()} />
+        </AppLanguageContext.Provider>
+      </TranslationProvider>,
+    );
+
+    await open();
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['Stühlechairs', 'Biurkadesks', 'miscmisc']);
   });
 
   it('shows the server message when the list fails to load', async () => {

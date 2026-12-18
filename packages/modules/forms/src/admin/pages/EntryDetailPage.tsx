@@ -2,9 +2,9 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
 import { FORM_ENTRY_STATUSES, type FormEntryDetail, type FormEntryStatus } from '@endora-commerce/contracts';
-import { ModalDialog, adminLanguageToLocale, listScopeSalesChannels } from '@endora-commerce/admin-kit/components';
+import { ModalDialog, listScopeSalesChannels } from '@endora-commerce/admin-kit/components';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import { entriesApi } from '../api.js';
 import { EntryAnswers, EntryConsents, EntryContext } from '../components/EntryAnswers.js';
@@ -38,6 +38,7 @@ const ENTRIES_PATH = '/forms/entries';
 export function EntryDetailPage(): ReactNode {
   const t = useTranslation('forms');
   const { language } = useAppLanguage();
+  const adminName = useAdminName();
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
@@ -71,18 +72,17 @@ export function EntryDetailPage(): ReactNode {
   useEffect(() => {
     if (!channelId) return;
     let alive = true;
-    const locale = adminLanguageToLocale(language);
     listScopeSalesChannels()
       .then((list) => {
         const channel = list.items.find((candidate) => candidate.id === channelId);
-        if (alive && channel) setChannelName(channel.name[locale] ?? channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code);
+        if (alive && channel) setChannelName(adminName(channel.name, channel.code));
       })
       // Without the channel read the id stands in for the name.
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [channelId, language]);
+  }, [adminName, channelId]);
 
   if (load.kind === 'loading') return <p className="text-sm text-muted-foreground">{t('entry.loading')}</p>;
   if (load.kind === 'missing' || load.kind === 'error') {

@@ -10,9 +10,8 @@ import type { SalesChannelListResponse } from '@endora-commerce/contracts';
 // have no tests. Nothing else changes: it is the same module record either way,
 // which `admin/test/kit/admin-kit-identity.test.ts` asserts by reference.
 import { ApiError, apiClient } from '../../lib/index.js';
-import { useAppLanguage } from '../../i18n/app-language-context.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
-import { adminLanguageToLocale } from '../category-tree-picker/category-tree-utils.js';
+import { useAdminName } from '../../lib/admin-name.js';
 import { Combobox, type ComboboxOption } from '../../ui/combobox.js';
 
 /**
@@ -21,9 +20,9 @@ import { Combobox, type ComboboxOption } from '../../ui/combobox.js';
  * Channels are few and unpaged in practice, so the first (large) page is
  * fetched on mount and the <Combobox> filters client-side. The committed
  * value is the channel `id` (UUID) — the identifier persisted on
- * channel-scoped records. Labels are in the admin language's locale (`pl` →
- * `pl-PL`), then `en-US`, then any name, then the code; the channel `code` is
- * shown as the secondary line.
+ * channel-scoped records. Labels are in the admin language, as
+ * `useAdminName()` picks a name (#2597: any admin language, then English, then
+ * any name, then the code); the channel `code` is shown as the secondary line.
  *
  * **The request is built here** (feature 091, P2). Until this component moved
  * into the kit it called `sales_channels`' own admin API client, which is a
@@ -86,7 +85,7 @@ export interface SalesChannelPickerProps {
 }
 
 export function SalesChannelPicker(props: SalesChannelPickerProps): ReactNode {
-  const { language } = useAppLanguage();
+  const adminName = useAdminName();
   const t = useTranslation('core');
   const [channels, setChannels] = useState<readonly SalesChannelPickerChannel[]>([]);
   const [loading, setLoading] = useState(true);
@@ -127,21 +126,19 @@ export function SalesChannelPicker(props: SalesChannelPickerProps): ReactNode {
   }, []);
 
   const options = useMemo<ComboboxOption<string>[]>(() => {
-    // Names are keyed by locale (`pl-PL`), the admin language by its short
-    // code (`pl`): map one to the other rather than index by the wrong key
-    // (#562 — the same miss `CategorySelect` had).
-    const locale = adminLanguageToLocale(language);
+    // Names are keyed by tag (`pl-PL`), the admin language by its primary
+    // subtag (`pl`): `useAdminName` matches one to the other (#562, #2597).
     return (
       channels
         // A value already stored stays selectable, active or not.
         .filter((ch) => !activeOnly || ch.active || ch.id === value)
         .map((ch) => ({
           value: ch.id,
-          label: ch.name[locale] ?? ch.name['en-US'] ?? Object.values(ch.name)[0] ?? ch.code,
+          label: adminName(ch.name, ch.code),
           description: ch.active ? ch.code : t('salesChannelPicker.inactive', { code: ch.code }),
         }))
     );
-  }, [activeOnly, channels, language, t, value]);
+  }, [activeOnly, adminName, channels, t, value]);
 
   // A failure outranks the caller's empty message: otherwise it reads as
   // "there are no channels".
