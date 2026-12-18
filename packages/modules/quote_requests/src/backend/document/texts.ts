@@ -1,13 +1,20 @@
 /**
  * Every text the quote PDF prints on its own — the line field catalogue's
- * names, the totals' names, the built-in layout and the blocks' default labels
- * — in the two languages the platform ships
- * (`specs/153-quote-request-pdf-template/research.md` R-20).
+ * names, the totals' names, the statuses, the built-in layout, the blocks'
+ * default labels and the editor's sample — in the two languages the platform
+ * ships (`specs/153-quote-request-pdf-template/research.md` R-20).
+ *
+ * Issue #2582: a document reads them from this module's bundle in its own
+ * language (`texts-in.ts`), so every language enabled on the Languages screen
+ * and the wording set on the Translations screen reach the PDF; each text's
+ * bundle key is {@link quoteDocumentTextKey}. This table is their built-in
+ * answer, for when the bundle cannot give one, and the editor's canvas draws
+ * it until the edited language's bundle has arrived. It is pure and imports
+ * nothing, so the canvas reads the very same words.
  *
  * The one place Polish prose sits in this module's backend code
- * (Constitution VIII: user-facing strings ship in Polish and English). Any
- * other language reads English; an operator's own labels in a template's
- * language layout replace these.
+ * (Constitution VIII: user-facing strings ship in Polish and English). An
+ * operator's own labels in a template's language layout replace these.
  */
 
 export type QuoteDocumentLanguage = 'en-US' | 'pl-PL';
@@ -195,9 +202,70 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
 
 /** The texts of a language: exact, else the same primary language, else English. */
 export function quoteDocumentTexts(language: string): QuoteDocumentTexts {
-  if (language === 'pl-PL' || language.split('-')[0]?.toLowerCase() === 'pl') return QUOTE_DOCUMENT_TEXTS['pl-PL'];
-  return QUOTE_DOCUMENT_TEXTS['en-US'];
+  return isPolish(language) ? QUOTE_DOCUMENT_TEXTS['pl-PL'] : QUOTE_DOCUMENT_TEXTS['en-US'];
 }
+
+function isPolish(language: string): boolean {
+  return language === 'pl-PL' || language.split('-')[0]?.toLowerCase() === 'pl';
+}
+
+/** A boolean attribute or custom-field value as printed: yes, then no. */
+export type QuoteBooleanTexts = readonly [yes: string, no: string];
+
+/** The built-in yes and no of a language (bundle keys `documentTexts.booleans.yes` / `.no`). */
+export function quoteBooleanTexts(language: string): QuoteBooleanTexts {
+  return isPolish(language) ? ['Tak', 'Nie'] : ['Yes', 'No'];
+}
+
+/**
+ * The bundle key a text is read from, by its path in {@link QuoteDocumentTexts}
+ * (`header.title`, `status.Approved`, `fields.unitPrice`). The blocks' labels
+ * are the keys the editor already labelled them with; every other text is
+ * `documentTexts.<path>`, a status by a key of its own.
+ */
+export function quoteDocumentTextKey(path: string): string {
+  const block = BLOCK_KEYS[path];
+  if (block) return block;
+  if (path.startsWith('status.')) {
+    const status = path.slice('status.'.length);
+    return `documentTexts.status.${STATUS_KEYS[status] ?? status}`;
+  }
+  return `documentTexts.${path}`;
+}
+
+/** The built-in text at `path` for `language`, or `''` for a path the table does not hold. */
+export function quoteBuiltInText(path: string, language: string): string {
+  let node: unknown = quoteDocumentTexts(language);
+  for (const segment of path.startsWith('status.') ? ['status', path.slice('status.'.length)] : path.split('.')) {
+    node = node && typeof node === 'object' ? (node as Record<string, unknown>)[segment] : undefined;
+  }
+  return typeof node === 'string' ? node : '';
+}
+
+const BLOCK_KEYS: Readonly<Record<string, string>> = {
+  'header.title': 'documentBlocks.header.title',
+  'header.number': 'documentBlocks.header.number',
+  'header.issueDate': 'documentBlocks.header.issueDate',
+  'header.validUntil': 'documentBlocks.header.validUntil',
+  'header.revision': 'documentBlocks.header.revision',
+  'parties.payer': 'documentBlocks.parties.payer',
+  'parties.buyer': 'documentBlocks.parties.buyer',
+  'parties.taxId': 'documentBlocks.parties.taxId',
+  'parties.customer': 'documentBlocks.parties.customer',
+  'parties.salesRep': 'documentBlocks.parties.salesRep',
+  notes: 'documentBlocks.notes.label',
+  details: 'documentBlocks.details.heading',
+};
+
+/** A status's key: the stored status names are not key segments (`Created from admin`). */
+const STATUS_KEYS: Readonly<Record<string, string>> = {
+  'Created from admin': 'createdFromAdmin',
+  Pending: 'pending',
+  Approved: 'approved',
+  Canceled: 'canceled',
+  Completed: 'completed',
+  Expired: 'expired',
+};
 
 /**
  * A per-locale label (an attribute's, a custom field's): exact language, then

@@ -23,7 +23,8 @@ import type {
   DocumentValueKind,
   QuoteRequestDocumentData,
 } from '@endora-commerce/contracts';
-import { localized, quoteDocumentTexts } from './texts.js';
+import { localized } from './texts.js';
+import { quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 
 /**
  * The quote's **line collection** `lines` — the field catalogue a Line items
@@ -297,6 +298,8 @@ export function quoteLineDividers(data: QuoteRequestDocumentData): DocumentItemD
 export interface QuoteLinesCollectionDeps {
   /** The attributes shown on the product page — read once per catalogue request. */
   readonly attributes: () => Promise<readonly CatalogAttributeView[]>;
+  /** Issue #2582 — this module's bundle, for the names in the document's language. Absent: English/Polish. */
+  readonly translate?: QuoteDocumentTranslate;
 }
 
 /** The `lines` collection the *Quote request* document type declares. */
@@ -307,7 +310,7 @@ export function createQuoteLinesCollection(
     key: QUOTE_LINES_COLLECTION,
     labelKey: 'documentTypes.quoteRequest.collections.lines',
     async fields(language) {
-      const texts = quoteDocumentTexts(language);
+      const texts = await quoteDocumentTextsIn(deps.translate, language);
       const out: DocumentFieldDefinition[] = LINE_FIELDS.map((field) =>
         definitionOf(field, texts.fields[field.path] ?? field.path),
       );
@@ -325,7 +328,7 @@ export function createQuoteLinesCollection(
     },
     items: quoteLineItems,
     async summaryFields(language) {
-      const texts = quoteDocumentTexts(language);
+      const texts = await quoteDocumentTextsIn(deps.translate, language);
       return SUMMARY_FIELDS.map((field) => definitionOf(field, texts.totals[field.path] ?? field.path));
     },
     summary: quoteSummary,

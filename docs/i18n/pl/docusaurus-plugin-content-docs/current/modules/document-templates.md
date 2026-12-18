@@ -89,6 +89,10 @@ jeszcze nie ma, pozwala zacząć go od kopii edytowanego języka. Faktury są dr
 polsku, dlatego edytor faktury nie oferuje wyboru języka. Pusta etykieta bloku faktury jest
 drukowana po polsku, podobnie jak stopka z pustą treścią; układ wbudowany pozostawia je wszystkie
 puste. Etykieta, którą wpiszesz, jest drukowana dokładnie tak, jak ją wpisano, w dowolnym języku.
+Własne słowa zapytania ofertowego — pusta etykieta bloku, status, nazwy kolumn i sum, tak i nie —
+działają w każdym języku włączonym na ekranie Języki: obowiązuje brzmienie ustawione dla modułu
+zapytań ofertowych na ekranie Tłumaczenia, w kanale sprzedaży oferty, a to, czego nie
+przetłumaczono, uzupełnia angielski.
 
 **Zapis** jest odrzucany, jeśli ktoś inny zapisał szablon po jego otwarciu; wczytaj go ponownie, aby
 zobaczyć zmiany. Blok, którego moduł jest wyłączony, zostaje w szablonie, jest pokazywany jako

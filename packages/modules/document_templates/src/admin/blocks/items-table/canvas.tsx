@@ -59,12 +59,16 @@ const flagOf = (value: unknown, fallback: boolean): boolean =>
 
 /**
  * The section heading and item count as the PDF prints them for `language`:
- * the bundle's wording through {@link useTranslationIn}, the built-in
- * English/Polish table where no bundle answers. The count is written as the
- * layout's language writes a number, as the renderer does.
+ * the bundle's wording through {@link useTranslationIn} once that language's
+ * bundle answers, the built-in English/Polish table until then — and where the
+ * bundle has no word. The table is the PDF's own last answer too, so a bundle
+ * the editor cannot read never leaves the canvas in another language than the
+ * PDF. The count is written as the layout's language writes a number, as the
+ * renderer does.
  */
 function layoutSectionTexts(inLayout: TranslateIn, language: string): DocumentSectionTexts {
   const builtIn = documentSectionTexts(language);
+  if (!inLayout.ready) return builtIn;
   const otherItems = inLayout('itemsTable.otherItems');
   return {
     otherItems: otherItems === 'document_templates.itemsTable.otherItems' ? builtIn.otherItems : otherItems,

@@ -50,15 +50,22 @@ export function registerModule(ctx: ModuleContext): void {
   // the document's language (issue #2582). Resolved per call, so the gate stays
   // live; `_i18n` is non-deactivatable.
   const translator: DocumentTemplatesTranslator = {
-    translate: (key, language) =>
-      lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('document_templates', key, language),
-    translatePlural: (baseKey, count, language, params) =>
+    translate: (key, language, options) =>
+      lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
+        'document_templates',
+        key,
+        language,
+        undefined,
+        options,
+      ),
+    translatePlural: (baseKey, count, language, params, options) =>
       lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translatePlural(
         'document_templates',
         baseKey,
         count,
         language,
         params,
+        options,
       ),
   };
   ctx.di.register({

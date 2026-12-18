@@ -18,11 +18,20 @@ import type { Bundle, TranslationLanguage } from './types.js';
  * arrives, when it cannot be read, and for a key it lacks, English stands in;
  * a key no bundle has answers the administrator's `t()`, whose last answer is
  * the `scope.key` placeholder.
+ *
+ * `answering` says whose bundle answers now, and `ready` whether it is the
+ * target's. A canvas that must print what the PDF prints draws its built-in
+ * wording of the target language until `ready`, so a bundle that cannot be
+ * read never leaves it in English while the PDF prints another language.
  */
 export interface TranslateIn {
   (key: string, params?: Record<string, string | number>): string;
   /** A counted sentence from the plural group `key.<category>`, by the rules of the language that answers. */
   plural(key: string, count: number, params?: Record<string, string | number>): string;
+  /** The language whose bundle answers now: the target's, or English while it loads or when it cannot be read; `null` with no bundle at all. */
+  readonly answering: TranslationLanguage | null;
+  /** Whether the target language's own bundle answers. */
+  readonly ready: boolean;
 }
 
 /** One read per language per session; a failed read is not remembered, so the next caller tries again. */
@@ -95,6 +104,7 @@ export function useTranslationIn(scope: string, language: string | null | undefi
       }
       return tPlural(scope, key, count, params);
     };
-    return Object.assign(lookup, { plural });
+    const answering = reading?.language ?? null;
+    return Object.assign(lookup, { plural, answering, ready: answering === target });
   }, [own, target, english, scope, t, tPlural]);
 }
