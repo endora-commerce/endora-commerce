@@ -216,12 +216,17 @@ describe('the backend sitemap omits redirected addresses (213 T059)', () => {
     [URL_REDIRECTS_RULES_CHANGED_EVENT, () => ({ salesChannelIds: [channel.id] })],
     [URL_REDIRECTS_MAP_COMPILED_EVENT, () => ({ salesChannelId: channel.id })],
   ])('%s marks every cached sitemap stale (FR-039)', async (event, payload) => {
-    // Two cached documents: the fixture channel's and the seeded retail channel's.
-    await sitemap();
-    const retail = await h.app.inject({ method: 'GET', url: '/api/v1/catalog/sitemap.xml', headers: { 'x-sales-channel': 'pl_retail' } });
-    expect(retail.statusCode).toBe(200);
-    const fresh = (await sql(`select count(*)::int as n from sitemap_cache where generated_at > to_timestamp(0)`)) as Array<{ n: number }>;
-    expect(fresh[0]!.n).toBeGreaterThanOrEqual(2);
+    // Two fresh cached documents: the fixture channel's and the seeded retail channel's. Serving one
+    // may compile a channel's map first, whose own event marks them stale again — so until both stay fresh.
+    await vi.waitFor(async () => {
+      await sitemap();
+      const retail = await h.app.inject({ method: 'GET', url: '/api/v1/catalog/sitemap.xml', headers: { 'x-sales-channel': 'pl_retail' } });
+      expect(retail.statusCode).toBe(200);
+      const fresh = (await sql(`select count(*)::int as n from sitemap_cache where key in (?, 'pl_retail') and generated_at > to_timestamp(0)`, [
+        channel.code,
+      ])) as Array<{ n: number }>;
+      expect(fresh[0]!.n).toBe(2);
+    });
 
     h.eventBus.emit(event as never, { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...payload() } as never);
 

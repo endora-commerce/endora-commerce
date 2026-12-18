@@ -28,6 +28,21 @@ export const manifest = defineModuleManifest({
   // answer. Meta tags likewise describe a page a customer can reach, which a
   // switched-off `catalog` or `cms` no longer serves.
   dependencies: ['auth', 'catalog', 'cms'],
+  nonBindingDependencies: [
+    {
+      moduleId: 'url_redirects',
+      name: 'urlRedirectMapPort',
+      kind: 'degrades-without',
+      // `specs/213-url-redirects/contracts/events-and-ports.md` §5.
+      whenAbsent: 'Sitemaps list every address as before; nothing redirects while URL redirects is off.',
+      reason:
+        'Spec 213 (FR-038, research R-11). The sitemap omits the addresses a public URL redirect ' +
+        'rule would redirect, asking the map port once per generation in booleans. Presence is ' +
+        'asked before the port is resolved, so with URL redirects absent nothing is omitted — ' +
+        'which is right, because nothing redirects. Not `dependencies`: the two modules are ' +
+        'independent switches (ruling OQ-1).',
+    },
+  ],
   settings: {
     moduleCode: 'seo',
     groups: [{ code: 'seo', name: 'SEO' }],
