@@ -68,6 +68,44 @@ async function keyRows(em: EntityManager, channelId: string, categoryIds: readon
   return out;
 }
 
+/**
+ * The effective key at one (channel, language) of each category given — what the storefront reads
+ * (`CategoryNode.urlKey`, a product's `categories[].urlKey`) carry. One statement: the channel's key
+ * rows of those categories, or of the whole channel when `scope` is `'channel'` (the tree reads every
+ * category, so a filter on the ids would only be longer). Applies no reachability: the caller has
+ * already chosen what it shows.
+ */
+export async function effectiveCategoryKeysAt(
+  em: EntityManager,
+  categories: ReadonlyArray<{ id: string; slug: string }>,
+  channelId: string,
+  languageCode: string,
+  scope: 'ids' | 'channel' = 'ids',
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (categories.length === 0) return out;
+  const rows =
+    scope === 'channel'
+      ? await channelKeyRows(em, channelId)
+      : await keyRows(em, channelId, [...new Set(categories.map((category) => category.id))]);
+  for (const category of categories) out.set(category.id, effectiveKeyAt(rows.get(category.id) ?? [], category.slug, channelId, languageCode));
+  return out;
+}
+
+async function channelKeyRows(em: EntityManager, channelId: string): Promise<Map<string, KeyRowLike[]>> {
+  const out = new Map<string, KeyRowLike[]>();
+  const rows = await em.execute<Array<{ category_id: string; language_code: string | null; key: string }>>(
+    `select "category_id"::text as "category_id", "language_code", "key" from "category_url_keys" where "sales_channel_id" = ?`,
+    [channelId],
+  );
+  for (const row of rows) {
+    const list = out.get(row.category_id) ?? [];
+    list.push({ salesChannelId: channelId, languageCode: row.language_code, key: row.key });
+    out.set(row.category_id, list);
+  }
+  return out;
+}
+
 function pathsOf(rows: readonly KeyRowLike[], slug: string, channel: CategoryPathsChannel): Map<string, string> {
   const languages = toScopeChannel(channel).languages;
   return new Map(languages.map((languageCode) => [languageCode, categoryLogicalPath(effectiveKeyAt(rows, slug, channel.id, languageCode))]));

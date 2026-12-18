@@ -51,12 +51,14 @@ import {
 } from './product-availability.service.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
 import { findCurrentKeyHolder, loadEffectiveKeys } from './url-key-resolution.service.js';
+import { effectiveCategoryKeysAt } from './category-storefront-paths.js';
 import {
   ANONYMOUS_PRODUCT_AUDIENCE,
   ERROR_CODES,
   type DisplayMode,
   compareDecimal,
   productDefaultPath,
+  categoryLogicalPath,
   productPath,
   decimalText,
   formatUnits,
@@ -2367,6 +2369,15 @@ export class CatalogQueryService {
         fallback: derivedSeo,
       })) ?? derivedSeo;
 
+    // Feature 214 (FR-011) — each category's effective key at this request's (C, L); `slug` stays
+    // the Global key.
+    const categoryKeys = await effectiveCategoryKeysAt(
+      em,
+      categories,
+      channel.id,
+      this.#availabilityScope(ctx).languageCode,
+    );
+
     const detail: ProductDetail = {
       ...summary,
       description: descriptionText,
@@ -2383,11 +2394,16 @@ export class CatalogQueryService {
         variantAttributeValues: v.variantAttributeValues,
         stockLevel: v.stockLevel ?? null,
       })),
-      categories: categories.map((c) => ({
-        id: c.id,
-        name: this.pickLang(c.name, ctx.preferredLanguage, channel),
-        slug: c.slug,
-      })),
+      categories: categories.map((c) => {
+        const urlKey = categoryKeys.get(c.id) ?? c.slug;
+        return {
+          id: c.id,
+          name: this.pickLang(c.name, ctx.preferredLanguage, channel),
+          slug: c.slug,
+          urlKey,
+          path: categoryLogicalPath(urlKey),
+        };
+      }),
       paths: this.#pagePaths(product, scopeRows, ctx, keysByLanguage),
       seo: {
         metaTitle: seoMeta.title,
@@ -2710,16 +2726,31 @@ export class CatalogQueryService {
     };
     for (const root of byParent.get(null) ?? []) collectSubtree(root.id);
 
+    // Feature 214 (research R-14) — one more statement per tree read: the channel's key rows, so
+    // each node carries its effective key at (C, L) and the path built from it.
+    const urlKeys = await effectiveCategoryKeysAt(
+      em,
+      rows,
+      channel.id,
+      this.#availabilityScope(ctx).languageCode,
+      'channel',
+    );
+
     const build = (parentId: string | null): CategoryNode[] => {
       const children = byParent.get(parentId) ?? [];
-      return children.map((c) => ({
-        id: c.id,
-        name: this.pickLang(c.name, ctx.preferredLanguage, channel),
-        slug: c.slug,
-        sortOrder: c.sortOrder,
-        productCount: subtreeCounts.get(c.id) ?? 0,
-        children: build(c.id),
-      }));
+      return children.map((c) => {
+        const urlKey = urlKeys.get(c.id) ?? c.slug;
+        return {
+          id: c.id,
+          name: this.pickLang(c.name, ctx.preferredLanguage, channel),
+          slug: c.slug,
+          urlKey,
+          path: categoryLogicalPath(urlKey),
+          sortOrder: c.sortOrder,
+          productCount: subtreeCounts.get(c.id) ?? 0,
+          children: build(c.id),
+        };
+      });
     };
     return build(null);
   }
