@@ -9,6 +9,7 @@ import {
   highestCaptureReference,
   httpsTargetHost,
   normalizeSource,
+  pathHasDotSegment,
   percentDecode,
   type AddressClass,
   type QueryPair,
@@ -402,6 +403,13 @@ export class RuleValidator {
       const path = target.path.trim();
       if (path.startsWith('//') || path.startsWith('/\\') || path.includes('\\')) {
         refusals.push(issue('URL_REDIRECT_TARGET_OFFSITE', { reason: 'protocol_relative' }));
+        out.ok = false;
+        return out;
+      }
+      // A `.` or `..` segment resolves against the visitor's URL, and can turn the path into one
+      // that names another site (`/..//host` is `//host`): the matcher never sends one either.
+      if (pathHasDotSegment(path)) {
+        refusals.push(issue('URL_REDIRECT_TARGET_INVALID', { reason: 'dot_segment' }));
         out.ok = false;
         return out;
       }

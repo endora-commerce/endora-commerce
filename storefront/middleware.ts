@@ -156,7 +156,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     ]);
     const directive = robotsDirective(policy);
     // Spec 213 §4.1 — a legacy image or download address, on its raw path only.
-    const rule = ruleDecision(redirectMap, { rawPath: path, search, language: null });
+    const rule = ruleDecision(request, redirectMap, { rawPath: path, search, language: null });
     if (rule !== null) return ruleAnswer(request, requestHeaders, rule, channelCode, directive, null);
     if (slash !== null) return trailingSlashAnswer(request, slash);
     forwardRobotsDefault(requestHeaders, directive);
@@ -211,7 +211,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
 
   // Spec 213 §4.1 — the channel's rules, raw and in the path's language. A language
   // redirect's target is re-parsed, so a language rule answers in one hop.
-  const rule = ruleDecision(redirectMap, {
+  const rule = ruleDecision(request, redirectMap, {
     rawPath: path,
     search,
     language: ruleLanguage(parsed, urlLanguages, identity?.urlLanguageAliases ?? []),
@@ -337,15 +337,40 @@ function noStore(response: NextResponse): NextResponse {
 /**
  * Spec 213 §4.1 — the decision of the channel's public map for this request, or
  * `null`: no map, an empty map (the step is skipped — SC-007), or no rule. Only a
- * redirect or a gone is acted on; the public map holds nothing else.
+ * redirect or a gone is acted on; the public map holds nothing else. A redirect
+ * whose location {@link staysOnSite} refuses is no rule answer either: the request
+ * goes on as if no rule had matched.
  */
 function ruleDecision(
+  request: NextRequest,
   map: CompiledRedirectMap | null,
   redirectRequest: RedirectRequest,
 ): Exclude<RedirectDecision, { kind: 'entity' }> | null {
   if (map === null || map.rules.id.length === 0) return null;
   const decision = matchRedirect(map, redirectRequest);
-  return decision === null || decision.kind === 'entity' ? null : decision;
+  if (decision === null || decision.kind === 'entity') return null;
+  if (decision.kind === 'redirect' && !staysOnSite(request, decision.location)) return null;
+  return decision;
+}
+
+/**
+ * Whether a location, resolved against the request's URL the way a browser
+ * resolves it, may be sent: on this origin, a path that does not start with `//`
+ * (which a browser reads as another host); a path location never resolves to
+ * another origin. The matcher refuses a target with a `.` or `..` segment
+ * already; this holds the resolved form here too. Another origin named by an
+ * absolute location is the matcher's to judge against the channel's hosts.
+ */
+function staysOnSite(request: NextRequest, location: string): boolean {
+  let resolved: URL;
+  try {
+    resolved = new URL(location, request.url);
+  } catch {
+    return false;
+  }
+  // Next sends a location on this origin as its bare path (see `locationResponse`).
+  if (resolved.origin === new URL(request.url).origin) return !resolved.pathname.startsWith('//');
+  return !location.startsWith('/');
 }
 
 /** The language a rule is matched in: the parse's, or a language redirect's target's. */

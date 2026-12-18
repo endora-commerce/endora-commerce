@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { notFound, permanentRedirect, redirect } from 'next/navigation';
-import { normalizeRequestPath, joinSegments } from '@endora-commerce/contracts/url-redirect-matcher';
+import {
+  httpsTargetHost,
+  joinSegments,
+  normalizeRequestPath,
+} from '@endora-commerce/contracts/url-redirect-matcher';
 import { backendBaseUrl } from '../env.mjs';
 import { SALES_CHANNEL_REQUEST_HEADER, channelHeaders } from '../channel/channel-header';
 import { LANGUAGE_PREFIX_REQUEST_HEADER, LANGUAGE_REQUEST_HEADER } from '../i18n/locale-path';
@@ -82,13 +86,17 @@ export interface LazyResolver {
 const NOT_FOUND: LazyOutcome = { kind: 'not-found' };
 
 /**
- * A location the helper may send a visitor to: a root-relative path that is not protocol-relative
- * (`//…`, `/\…`), or an `https://` address. The backend has already checked it against the
- * channel's hosts (`validateTarget`); this is the second door.
+ * A location the helper may send a visitor to: a root-relative path the matcher would send
+ * (`httpsTargetHost` — not `//…` or `/\…`, no `.` or `..` segment), or an `https://` address. The
+ * backend has already checked it against the channel's hosts (`validateTarget`); this is the
+ * second door. Either way the path, resolved as a browser resolves it, must not start with `//`,
+ * which names another site.
  */
 function safeLocation(location: unknown): location is string {
   if (typeof location !== 'string' || location.length === 0 || location.length > 4096) return false;
-  if (location.startsWith('/')) return !location.startsWith('//') && !location.startsWith('/\\');
+  if (location.startsWith('/')) {
+    return httpsTargetHost(location, []) === null && !new URL(location, 'https://storefront.invalid').pathname.startsWith('//');
+  }
   try {
     return new URL(location).protocol === 'https:';
   } catch {
