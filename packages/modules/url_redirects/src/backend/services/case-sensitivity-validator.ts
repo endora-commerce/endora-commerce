@@ -28,8 +28,9 @@ export interface CaseSensitivityValidatorDeps {
  * precedent). Every channel the write leaves case-insensitive is checked, and the refusal lists
  * each group of variants so the operator can change or delete them first.
  *
- * `settings` runs it inside the write's transaction and hands that over as `input.em`; the
- * validator takes the rules' lock there before reading (T136, review N6), and the lock is held
+ * It opts in (`transactional: true`), so `settings` runs it inside the write's transaction and
+ * hands that over as `input.em`; the validator takes the rules' lock there before reading (T136,
+ * review N6, review of #2726 finding 2), and the lock is held
  * until the setting commits. A rule save holding the lock is waited for, so its rule is seen; a
  * rule save arriving later waits, then reads the committed setting.
  */
@@ -38,6 +39,7 @@ export function createCaseSensitivityValidator(deps: CaseSensitivityValidatorDep
   return {
     contributorModuleId: 'url_redirects',
     codes: [code],
+    transactional: true,
     async validate(input) {
       const targeted = new Set(input.targetedChannelIds);
       const turnedOff = input.projection

@@ -2,6 +2,6 @@
 '@endora-commerce/mod-settings': patch
 ---
 
-Contributed setting write validators now run inside the Command that stores the value, on its transaction, which they receive as `em` (`SettingWriteValidationInput.em`). A refusal still writes nothing and records no audit entry, and it still comes before the version check. What changes is that a transaction-scoped lock a validator takes is now held until the value commits. `url_redirects.case_sensitive` relies on this, so that turning case sensitivity off cannot race a redirect saved with a case variant.
+A contributed setting write validator that declares `transactional: true` (`SettingWriteValidator.transactional`) now runs inside the Command that stores the value, on its transaction, which it receives as `em` (`SettingWriteValidationInput.em`). A transaction-scoped lock it takes is then held until the value commits. `url_redirects.case_sensitive` relies on this, so that turning case sensitivity off cannot race a redirect saved with a case variant.
 
-For a `secret` setting that also has a validator, a missing encryption key is now reported before the validator's refusal. No shipped validator answers for a `secret` setting.
+Every other validator runs as before: ahead of the Command, with no transaction open and no `em`. In both cases a refusal writes nothing and records no audit entry, and it comes before the version check. For a `secret` setting whose validator is transactional, a missing encryption key is reported before that validator's refusal. No shipped validator of a `secret` setting is transactional.

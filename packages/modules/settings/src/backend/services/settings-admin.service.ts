@@ -457,13 +457,17 @@ export class SettingsAdminService {
     // it is deliberate: a stale-version write that is *also* illegal should
     // say so, because the operator will refetch and re-submit the same value.
     //
-    // It runs as the Command's guard, on the write's own transaction, which the
-    // validators receive as `em` (`specs/213-url-redirects/` T136): a
-    // transaction-scoped lock a validator takes there is held until the value
-    // commits, so a concurrent write the validator's rule depends on cannot
-    // slip between its check and this commit.
+    // A validator runs here, on the service's own entity manager and with no
+    // transaction, unless it declares `transactional: true`: one of those runs
+    // as the Command's guard, on the write's own transaction, which it receives
+    // as `em` (`specs/213-url-redirects/` T136), so a transaction-scoped lock it
+    // takes is held until the value commits. Opt-in, because a validator inside
+    // the guard holds the transaction and its connection for as long as it runs
+    // (review of #2726, finding 2): a DNS lookup or a read on another connection
+    // must not.
     const validated = parsed.data;
-    const guard = (tx: EntityManager): Promise<void> => this.runWriteValidators(tx, setting, validated, target);
+    await this.runWriteValidators(em, setting, validated, target, false);
+    const guard = (tx: EntityManager): Promise<void> => this.runWriteValidators(tx, setting, validated, target, true);
 
     // Secret settings (feature 043, FR-021): persist a ciphertext envelope,
     // never the plaintext. An empty string clears the value (stored as '' so
@@ -553,11 +557,15 @@ export class SettingsAdminService {
     loaded: Setting,
     proposed: unknown,
     target: { scope: 'all' } | { scope: 'subset'; channelCodes: string[] },
+    /** `true`: the Command's guard, on its transaction — the validators that opt in, given `em`. */
+    transactional: boolean,
   ): Promise<void> {
-    const validators = this.writeValidators?.forCode(loaded.code) ?? [];
+    const validators = (this.writeValidators?.forCode(loaded.code) ?? []).filter(
+      (validator) => (validator.transactional === true) === transactional,
+    );
     if (validators.length === 0) return;
-    // Read again on the write's transaction: the values in force are the ones it sees.
-    const setting = (await em.findOne(Setting, { id: loaded.id })) ?? loaded;
+    // Inside the transaction, read again: the values in force are the ones it sees.
+    const setting = transactional ? ((await em.findOne(Setting, { id: loaded.id })) ?? loaded) : loaded;
 
     const channels = await em.find(SalesChannel, {});
     const currentValues = await em.find(
@@ -603,7 +611,7 @@ export class SettingsAdminService {
         currentValues: [setting.globalValue ?? setting.defaultValue, ...currentValues.map((value) => value.value)],
         projection,
         targetedChannelIds,
-        em,
+        ...(transactional ? { em } : {}),
       });
     }
   }

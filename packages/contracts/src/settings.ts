@@ -926,12 +926,13 @@ export interface SettingWriteValidationInput {
   /** Channel ids the write targets; empty for a platform-wide (`scope: 'all'`) write. */
   readonly targetedChannelIds: readonly string[];
   /**
-   * The write's own transaction: a MikroORM `EntityManager`, typed `unknown` here because contracts
-   * take no ORM dependency. `settings` runs its validators inside the Command that stores the value
-   * and hands that transaction over, so a transaction-scoped lock a validator takes on it
-   * (`pg_advisory_xact_lock`) is held until the value commits, and the validator's reads see what
-   * the write sees (`specs/213-url-redirects/` T136, review N6: `url_redirects.case_sensitive`
-   * against a concurrent rule save). Optional and additive: absent, a validator reads on its own.
+   * The write's own transaction, handed **only** to a validator that declares
+   * `transactional: true`: a MikroORM `EntityManager`, typed `unknown` here because contracts take
+   * no ORM dependency. Such a validator runs inside the Command that stores the value, so a
+   * transaction-scoped lock it takes on `em` (`pg_advisory_xact_lock`) is held until the value
+   * commits, and its reads see what the write sees (`specs/213-url-redirects/` T136, review N6:
+   * `url_redirects.case_sensitive` against a concurrent rule save). Absent for every other
+   * validator, which runs before the Command and reads on its own.
    */
   readonly em?: unknown;
 }
@@ -946,6 +947,14 @@ export interface SettingWriteValidator {
    * every future debugging session ask.
    */
   readonly codes: readonly string[];
+  /**
+   * Opt in to running inside the write's transaction (`SettingWriteValidationInput.em`). Leave it
+   * unset unless the rule needs a lock held until the value commits: a transactional validator
+   * holds the write's transaction and its connection for as long as it runs, so one that resolves
+   * a host or reads on another connection must not set it. Unset, the validator runs before the
+   * Command, as it always has.
+   */
+  readonly transactional?: boolean;
   /** Throws an `HttpError` to refuse. Resolving is acceptance. */
   validate(input: SettingWriteValidationInput): Promise<void>;
 }
