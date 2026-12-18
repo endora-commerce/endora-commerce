@@ -60,7 +60,9 @@ aktywnego adaptera:
   (file-type); plik jest odrzucany, gdy którykolwiek z nich nie pasuje.
 - `assets.max_file_size_mb` — limit rozmiaru w MB (liczba całkowita). `0` (domyślnie) wyłącza limit.
   Limit jest odczytywany przy każdym żądaniu i dotyczy faktycznie odebranych bajtów, więc
-  zaostrzony limit działa bez restartu.
+  zaostrzony, podniesiony lub zniesiony limit działa bez restartu. Plik większy niż limit jest
+  odrzucany z `413 ASSET_UPLOAD_TOO_LARGE` i nic z niego nie zostaje zapisane: nie powstaje żaden
+  zasób, a podmiana pozostawia plik zasobu bez zmian.
 
 Niezależnie od `assets.allowed_file_types` dokumenty, które przeglądarka wykonałaby — HTML, XHTML,
 XML (w tym arkusze XSL) i JavaScript — są odrzucane odpowiedzią `415 ASSET_UPLOAD_TYPE_NOT_ALLOWED`;

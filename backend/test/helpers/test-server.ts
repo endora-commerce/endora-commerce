@@ -390,6 +390,18 @@ export interface BackendServerOptions {
    * and not this option's.
    */
   anonymousAsComposed?: boolean;
+  /**
+   * Issue #2515 — platform-wide setting values (`settings.global_value`, by
+   * code) written before any module boots, so a module that reads a setting
+   * once at registration reads these. A test that then changes the same
+   * setting through `overrideAssetSetting` sees what an operator sees after
+   * changing it without a restart.
+   *
+   * Every write is undone by the next composition's setting reset, like any
+   * other operator write a test makes; a file that wants it gone sooner writes
+   * the previous value back itself.
+   */
+  bootSettings?: Readonly<Record<string, unknown>>;
 }
 
 export interface BackendServerHandle {
@@ -2783,6 +2795,21 @@ export async function setupBackendServer(
       // the setting row the reconcile above has just written.
       if ((options.seed ?? 'us1-catalog') === 'us1-catalog') {
         await seedUs1CatalogSettings(em());
+      }
+      // Issue #2515 — after the reconcile, so the rows exist; before any module
+      // registers, so a value read once at registration is this one.
+      for (const [code, value] of Object.entries(options.bootSettings ?? {})) {
+        const updated = await em()
+          .getConnection()
+          .execute<{ affectedRows?: number }>(
+            'update "settings" set "global_value" = ?::jsonb where "code" = ?',
+            [JSON.stringify(value), code],
+            'run',
+          );
+        if (updated.affectedRows !== 1) {
+          throw new Error(`bootSettings: no setting is registered as "${code}"`);
+        }
+        await settings.cache.invalidate(code);
       }
     },
     afterReady: async () => {
