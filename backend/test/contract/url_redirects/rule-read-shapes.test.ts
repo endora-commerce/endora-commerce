@@ -17,6 +17,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  *   for every value.
  * - T155: `origin=product|blog` lists the former keys their owners keep, read-only, through the
  *   address-source registry's `formerAddresses`.
+ * - T156: an entity target is shown by its address (`resolvedTarget`) on list rows, hidden from the
+ *   caller or not; `targetLabel` is never an address, and never there for a hidden entity.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -27,6 +29,8 @@ const ENTITY_TYPE = 'ur5a_page';
 const RESTRICTED = randomUUID();
 const MISSING_LATER = randomUUID();
 const BLOG_TYPE = 'ur5a_blog_entry';
+const VISIBLE = randomUUID();
+const HIDDEN = randomUUID();
 const BLOG_ENTITY = randomUUID();
 
 describe('url_redirects rule read shapes (213 PR-5a)', () => {
@@ -68,7 +72,7 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
           items.filter((i) => live.has(i.logicalPath)).map((i) => [addressClassKey(i.languageCode, i.logicalPath), 'live']),
         ),
       resolveKeys: async () => new Map(),
-      visibleToAdmin: async (ids) => new Set(ids),
+      visibleToAdmin: async (ids) => new Set(ids.filter((id) => id !== HIDDEN)),
       missing: async (ids) => new Set(ids.filter((id) => gone.has(id))),
       formerAddresses: async () => ({ items: [], next: null }),
     };
@@ -286,6 +290,54 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
       expect(await list(`origin=blog&channelId=${channelX}&q=${tag}&health=kept_by_owner&targetEntityId=${BLOG_ENTITY}`)).toHaveLength(3);
       // A stored rule is never kept by an owner.
       expect(await list(`channelId=${channelX}&q=-${tag}&health=kept_by_owner`)).toEqual([]);
+    });
+  });
+
+  describe('entity targets shown by address (T156)', () => {
+    const address = (id: string) => `/page-${id.slice(0, 8)}`;
+    let visibleId: string;
+    let hiddenId: string;
+
+    beforeAll(async () => {
+      visibleId = (await create(`/ent-v-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: VISIBLE })).id;
+      hiddenId = (await create(`/ent-h-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: HIDDEN })).id;
+    });
+
+    const locations = (row: UrlRedirectRule | undefined) => (row?.resolvedTarget ?? []).map((t) => t.location);
+
+    it('gives every entity row its address per language, the hidden entity included, and no name of the hidden one', async () => {
+      const rows = new Map((await list(`channelId=${channelX}&q=ent-&targetEntityType=${ENTITY_TYPE}&limit=200`)).map((r) => [r.id, r]));
+      for (const id of [visibleId, hiddenId]) {
+        const row = rows.get(id);
+        expect(row?.resolvedTarget?.map((t) => t.languageCode)).toEqual([LANGUAGE]);
+        const [location] = locations(row);
+        expect(location).toMatch(new RegExp(`${address(id === visibleId ? VISIBLE : HIDDEN)}$`));
+      }
+      expect(rows.get(hiddenId)).not.toHaveProperty('targetLabel');
+    });
+
+    it('never puts an address in targetLabel', async () => {
+      const rows = await list(`channelId=${channelX}&q=ent-&targetEntityType=${ENTITY_TYPE}&limit=200`);
+      for (const row of rows) {
+        if (row.targetLabel !== undefined) expect(row.targetLabel).not.toContain('/page-');
+      }
+    });
+
+    it('answers a single entity rule its address per language, and a path rule its path', async () => {
+      const single = urlRedirectRuleSchema.parse((await h.app.inject({ method: 'GET', url: `${BASE}/rules/${hiddenId}`, cookies: ADMIN })).json().data);
+      expect(single.resolvedTarget?.[0]?.location).toMatch(new RegExp(`${address(HIDDEN)}$`));
+      expect(single).not.toHaveProperty('targetLabel');
+      const [path] = await list(`channelId=${channelX}&q=pub-${tag}`);
+      // A path or URL row shows its target itself; resolvedTarget is the single read's and the entity rows'.
+      expect(path).not.toHaveProperty('resolvedTarget');
+    });
+
+    it('gives a read-only former-key row the address of its entity in its language, or null where it has none', async () => {
+      const [row] = await list(`origin=product&channelId=${channelX}&q=old-key-${tag}`);
+      expect(row?.resolvedTarget).toHaveLength(1);
+      expect(row?.resolvedTarget?.[0]?.languageCode).toBe(LANGUAGE);
+      const location = row?.resolvedTarget?.[0]?.location ?? null;
+      if (location !== null) expect(location).toMatch(new RegExp(`/p/now-key-${tag}$`));
     });
   });
 });

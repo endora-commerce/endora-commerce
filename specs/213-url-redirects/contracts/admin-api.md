@@ -10,7 +10,7 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 | Method & path | Permission | Command | Notes |
 | --- | --- | --- | --- |
 | `GET /rules` | `url_redirects:read` | — | filters: `channelId` (uuid \| `all`), `languageCode`, `matchType`, `origin` (incl. `product`, `blog` for the read-only former keys), `statusCode`, `enabled`, `health`, `q` (source/target substring), `targetEntityType` + `targetEntityId`; sort `source`, `hits`, `lastHitAt`, `createdAt`; cursor pagination, 50 per page (max 200) |
-| `GET /rules/:id` | `url_redirects:read` | — | includes `health`, `resolvedTarget` per language (from the last compile) |
+| `GET /rules/:id` | `url_redirects:read` | — | includes `health` (from the last compile) and `resolvedTarget` per language |
 | `POST /rules` | `url_redirects:write` | `url_redirect.create` | body `urlRedirectRuleInputSchema`; optional `confirmShadowing: true`, `flattenChains: true`, `notFoundEntryId`; `statusCode` omitted ⇒ `301` (FR-004) |
 | `PATCH /rules/:id` | `url_redirects:write` | `url_redirect.update` | `expectedVersion` required; same options |
 | `DELETE /rules/:id` | `url_redirects:write` | `url_redirect.delete` | not operator-undoable (amended 2026-12-17, research R-15); bulk delete gets an operator undo per owner ruling OD-1, specified in a separate amendment; refused `URL_REDIRECT_LOOP` when removing the rule would expose a loop (research R-12 amendment N1) |
@@ -45,6 +45,21 @@ public map, in the backend-only lazy set answered on a would-be 404, or in neith
 `importId`, `hitCount`, `lastHitAt`, `version`, `createdAt`, `updatedAt`, `health` (below), and for entity
 targets `targetLabel` — the entity's name from its owner's admin read **only when the caller may see
 it** (product visibility rules; otherwise absent, the address is shown instead).
+
+**The address of a target** (PR-5a, T156) is `resolvedTarget`: `[{ languageCode, location }]`.
+`GET /rules/:id` carries it for every rule; a list row carries it for an **entity** target only — a
+path or URL target is its own address — on rule rows and read-only former-key rows alike, whether
+the caller may see the entity or not. For a path or URL target it is the target as stored. For an
+entity target it is the entity's current storefront address on the rule's channel (an all-channels
+rule: the list's channel, else the system-default channel), as its owner's address source answers
+it: one entry for a language rule, in that language; one per language the entity has an address in
+for a raw-path rule; each a browser path with the language's prefix. `location` is `null` where the
+entity has no address on the channel (missing, unavailable, or its owner off).
+
+`targetLabel` is never an address. The address sources have no name to give (research R-19:
+`UrlAddressSource` carries addresses, not names), so `targetLabel` is absent on every row until an
+owner-supplied name read exists — an open design question of PR-5a, not decided here. A row whose
+entity the caller may not see never carries the entity's name, whichever way that is settled.
 
 **Tier and health** (PR-5a, T154) are read from the last compile of the rule's channel: the tier from
 the rule ids of the two compiled maps, the health from the warnings stored on
