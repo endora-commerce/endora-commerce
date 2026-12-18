@@ -159,6 +159,11 @@ export interface GraphCheckInput {
   /** Every host an absolute target may name (research R-6). */
   readonly allowedHosts: readonly string[];
   readonly classify?: PathClassifier;
+  /**
+   * Called on each step a walk takes: `step` counts from 1 within the walk, `walk` numbers the walks
+   * of one check from 0. A probe for tests of the step bound; the check does not depend on it.
+   */
+  readonly onWalkStep?: (step: number, walk: number) => void;
 }
 
 const MAX_HOPS = 20;
@@ -168,6 +173,8 @@ const MAX_HOPS = 20;
  * reaching {@link MAX_HOPS} does — a loop, so the check stays fail-closed.
  */
 const MAX_STEPS = 1000;
+/** {@link MAX_STEPS}, for the tests that assert the bound through {@link GraphCheckInput.onWalkStep}. */
+export const GRAPH_WALK_MAX_STEPS = MAX_STEPS;
 const CAPTURE_SENTINEL = 'url-redirect-capture';
 const PERMANENT = new Set([301, 308]);
 
@@ -204,6 +211,8 @@ type Status = 301 | 302 | 307 | 308 | 410;
  * its branches; reaching that is a loop.
  */
 export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphReport> {
+  /** Numbers the walks of this check for {@link GraphCheckInput.onWalkStep}. */
+  let walksStarted = 0;
   const drafts = new Map(input.changed.map((rule) => [rule.id, rule]));
   const changed = new Set(drafts.keys());
   const removed = new Set(input.removed ?? []);
@@ -507,6 +516,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     const walks: Walk[] = [];
     let stepsLeft = MAX_STEPS;
     let exhausted = false;
+    const walkNumber = walksStarted++;
     const seen = new Map<string, number>(start === null ? [] : [[`${start.id}@${context.id}`, 0]]);
     await go(start === null ? [] : [start], start === null ? [] : [null], [{ location: target, channel: context }], seen, target, context);
     return walks;
@@ -521,6 +531,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
       channel: GraphChannel,
     ): Promise<void> {
       if (exhausted) return;
+      if (stepsLeft > 0) input.onWalkStep?.(MAX_STEPS - stepsLeft + 1, walkNumber);
       if (--stepsLeft < 0) {
         // One walk stands for every branch cut off: refused as a loop through the rules it took.
         exhausted = true;
