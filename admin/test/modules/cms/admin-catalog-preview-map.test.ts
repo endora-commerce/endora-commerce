@@ -3,16 +3,48 @@ import { PRODUCT_SUMMARY_MAX_LENGTH, productSummaryText } from '@endora-commerce
 import {
   mapAdminProductToCmsSummary,
   pickAdminLocalizedName,
+  pickEmbedTree,
 } from '../../../../packages/modules/cms/src/admin/components/admin-catalog-preview-map';
 
 describe('pickAdminLocalizedName', () => {
   it('returns string names as-is', () => {
-    expect(pickAdminLocalizedName('Widget', 'fallback')).toBe('Widget');
+    expect(pickAdminLocalizedName('Widget', 'fallback', 'en-US')).toBe('Widget');
   });
 
-  it('prefers pl-PL then en-US', () => {
-    expect(pickAdminLocalizedName({ 'en-US': 'En', 'pl-PL': 'Pl' }, 'x')).toBe('Pl');
-    expect(pickAdminLocalizedName({ 'en-US': 'En' }, 'x')).toBe('En');
+  // Issue #2602 — the canvas names a category or a post in the language being edited,
+  // not Polish first: exact tag, same primary language, English, then any name.
+  it('names the record in the edited language', () => {
+    const name = { 'en-US': 'Tools', 'pl-PL': 'Narzędzia', 'de-DE': 'Werkzeuge' };
+    expect(pickAdminLocalizedName(name, 'x', 'en-US')).toBe('Tools');
+    expect(pickAdminLocalizedName(name, 'x', 'pl-PL')).toBe('Narzędzia');
+    expect(pickAdminLocalizedName(name, 'x', 'de')).toBe('Werkzeuge');
+  });
+
+  it('falls back to English, then to any name, then to the fallback', () => {
+    expect(pickAdminLocalizedName({ 'en-US': 'Tools', 'pl-PL': 'Narzędzia' }, 'x', 'de-DE')).toBe('Tools');
+    expect(pickAdminLocalizedName({ 'pl-PL': 'Narzędzia' }, 'x', 'de-DE')).toBe('Narzędzia');
+    expect(pickAdminLocalizedName({}, 'tools', 'de-DE')).toBe('tools');
+  });
+});
+
+// Issue #2602 — an embedded block's or template's canvas preview draws the tree of the
+// language being edited, not the Polish one.
+describe('pickEmbedTree', () => {
+  const en = { content: [{ type: 'Heading', props: { text: 'Hello' } }] };
+  const pl = { content: [{ type: 'Heading', props: { text: 'Cześć' } }] };
+  const de = { content: [{ type: 'Heading', props: { text: 'Hallo' } }] };
+
+  it('draws the tree of the edited language', () => {
+    expect(pickEmbedTree({ 'pl-PL': pl, 'en-US': en, 'de-DE': de }, 'en-US')).toBe(en);
+    expect(pickEmbedTree({ 'pl-PL': pl, 'en-US': en, 'de-DE': de }, 'de')).toBe(de);
+    expect(pickEmbedTree({ 'pl-PL': pl, 'en-US': en }, 'pl-PL')).toBe(pl);
+  });
+
+  it('falls back to English, then to any tree, then to none', () => {
+    expect(pickEmbedTree({ 'pl-PL': pl, 'en-US': en }, 'de-DE')).toBe(en);
+    expect(pickEmbedTree({ 'pl-PL': pl }, 'de-DE')).toBe(pl);
+    expect(pickEmbedTree({ 'de-DE': null, 'pl-PL': pl }, 'de-DE')).toBe(pl);
+    expect(pickEmbedTree({}, 'de-DE')).toBeNull();
   });
 });
 
