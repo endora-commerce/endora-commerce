@@ -135,6 +135,16 @@ describe('without a rule, the middleware sends Next’s own redirect', () => {
     expect(await answer(path)).toEqual(nextTrailingSlashAnswer(location));
   });
 
+  it('sends the path itself as Location, never an absolute URL on the middleware’s own origin', async () => {
+    // Measured on the standalone server: the middleware's `request.url` is
+    // `http://localhost:<port>`, whatever host the visitor used, and Next keeps an absolute
+    // Location it cannot relate to the visitor's host — Next's own redirect sent the path.
+    const response = await middleware(request('/x/?q=1'));
+    expect(response.headers.get('location')).toBe('/x?q=1');
+    state.map = mapOf([rule('/old', { target: { kind: 'path', path: '/new' } })]);
+    expect((await middleware(request('/old/'))).headers.get('location')).toBe('/new');
+  });
+
   it('leaves / alone', async () => {
     const got = await answer('/', { 'accept-language': 'pl' });
     expect(got.status).toBe(307);
