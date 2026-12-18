@@ -74,9 +74,13 @@ redirects.
 
 ### Targets
 
-- A **path** starts with `/` followed by a character other than `/` or `\`.
+- A **path** starts with `/` followed by a character other than `/` or `\`, and has no `.` or `..`
+  segment, written plainly or percent-encoded (`%2e`, `%2E`): `/a/../b` is refused, `/a/..b` is
+  not. A browser resolves such a segment against the address the visitor asked for, so
+  `/..//example.com` would lead to another site.
 - An **absolute address** must be `https://`, on port 443, without user information or an IP
-  address, and its host must be the storefront host of one of the sales channels
+  address, with no `.` or `..` segment in its path and a path that does not start with `//`, and
+  its host must be the storefront host of one of the sales channels
   (`sales_channels.storefront_url`) or listed in `url_redirects.allowed_external_hosts`. Host names
   are compared in their ASCII (IDNA) spelling, so a look-alike spelling never matches an allowed
   host.
@@ -131,7 +135,16 @@ channel's map is compiled. A rule answers before anything else the storefront do
 address takes one redirect to its target.
 
 - **Redirects.** A `301`, `302`, `307` or `308` rule answers with that status and the target as
-  `Location`. A permanent answer may be kept by a cache for an hour; a temporary one is not kept.
+  `Location`. A permanent answer may be kept by a cache for an hour, per channel
+  (`Vary: X-Sales-Channel`); a temporary one is not kept. Nor is any answer to an address the
+  storefront would first send to a language chosen by the visitor's `Accept-Language` or language
+  cookie, when the channel has a language rule: another visitor's language can meet another rule,
+  so such an answer carries `Vary: Accept-Language, Cookie` and `Cache-Control: private, no-store`,
+  as the language redirect itself does.
+- **A target that leaves the site.** If a target, resolved against the address the visitor asked
+  for, would be a path starting with `//`, no rule answers and the storefront serves the address as
+  if no rule matched. Saving such a target is refused (see *Targets*); this covers rules saved
+  before that refusal.
 - **`410`.** A `410` rule answers *This page no longer exists*, with links to the home page and to
   search, in the visitor's language, with status `410` and `X-Robots-Tag: noindex`. The page lives
   at `/gone`, which only a `410` rule reaches: asking for `/gone` itself answers the ordinary
@@ -163,7 +176,14 @@ follow. On such a channel:
 When the storefront asks about a signed-in buyer's address, it forwards the visitor's address
 (`X-Forwarded-For`) as it received it. List the storefront server in the backend's
 `TRUSTED_PROXY_ADDRESSES` or `TRUSTED_PROXY_HOPS`, so the limit of 60 questions a minute is counted
-per visitor as well as per session.
+per visitor as well as per session. The proxy in front of the storefront must overwrite
+`X-Forwarded-For` with the address it received the request from, or append that address to it:
+the backend counts the address its trusted hops name, and a value the visitor sent that reaches it
+unchanged would be counted in their place.
+
+A proxy that serves several channels from one storefront names the channel in `X-Sales-Channel`.
+Permanent rule answers vary on that header, so a cache in front of the storefront keeps one answer
+per channel.
 
 A redirect's `Location` is an absolute address on the origin of the request the storefront received. Start the storefront with `HOSTNAME=0.0.0.0`, as the reference image does: with a loopback `HOSTNAME` such as `127.0.0.1`, Next.js gives the storefront `localhost` as that origin, and redirects then send visitors to `http://localhost:<port>/…`. The language redirects did so before this module as well.
 
@@ -204,8 +224,8 @@ An entity target carries `targetLabel` only when the administrator may see that 
 | `URL_REDIRECT_CASE_VARIANTS_EXIST` | 422 | `url_redirects.case_sensitive` cannot be switched off: rules differing only in case apply there |
 | `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED` | 422 | The source looks like a regular expression (`details.token`) |
 | `URL_REDIRECT_PATTERN_INVALID` | 422 | A wildcard where it is not allowed, more than eight, or no leading literal segment |
-| `URL_REDIRECT_TARGET_INVALID` | 422 | A malformed path or address, a `$n` the pattern does not produce, or a target on a `410` |
-| `URL_REDIRECT_TARGET_OFFSITE` | 422 | Protocol-relative, a backslash, not `https`, or a host that is not allowed (`details.host`) |
+| `URL_REDIRECT_TARGET_INVALID` | 422 | A malformed path or address, a `.` or `..` segment in its path (`details.reason`: `dot_segment`), a `$n` the pattern does not produce, or a target on a `410` |
+| `URL_REDIRECT_TARGET_OFFSITE` | 422 | Protocol-relative, a backslash, not `https`, an address whose path starts with `//`, or a host that is not allowed (`details.host`) |
 | `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND` | 422 | No module registers that entity type, or the entity does not exist |
 | `URL_REDIRECT_LOOP` | 409 | The rule would close a loop (`details.ruleIds`) |
 | `URL_REDIRECT_CHAIN` | 409 | The rule would make a chain (`details.chain`); resend with `flattenChains` |

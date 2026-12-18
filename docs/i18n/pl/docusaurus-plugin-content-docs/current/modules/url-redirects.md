@@ -77,9 +77,13 @@ przekierowuje.
 
 ### Cele {#targets}
 
-- **Ścieżka** zaczyna się od `/`, po którym następuje znak inny niż `/` lub `\`.
+- **Ścieżka** zaczyna się od `/`, po którym następuje znak inny niż `/` lub `\`, i nie ma segmentu
+  `.` ani `..`, zapisanego wprost ani zakodowanego procentowo (`%2e`, `%2E`): `/a/../b` jest
+  odrzucana, `/a/..b` nie. Przeglądarka rozwiązuje taki segment względem adresu, o który prosił
+  odwiedzający, więc `/..//example.com` prowadziłoby do innej witryny.
 - **Adres bezwzględny** musi używać `https://`, portu 443, nie może zawierać danych użytkownika ani
-  adresu IP, a jego host musi być hostem sklepu jednego z kanałów sprzedaży
+  adresu IP, jego ścieżka nie może mieć segmentu `.` ani `..` ani zaczynać się od `//`, a jego host
+  musi być hostem sklepu jednego z kanałów sprzedaży
   (`sales_channels.storefront_url`) albo być wymieniony w `url_redirects.allowed_external_hosts`.
   Nazwy hostów są porównywane w zapisie ASCII (IDNA), więc łudząco podobny zapis nigdy nie pasuje
   do dozwolonego hosta.
@@ -136,8 +140,16 @@ innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, wła
 — więc stary adres prowadzi do celu jednym przekierowaniem.
 
 - **Przekierowania.** Reguła `301`, `302`, `307` albo `308` odpowiada tym statusem i celem jako
-  `Location`. Odpowiedź stałą pamięć podręczna może przechowywać przez godzinę; tymczasowej nie
-  przechowuje.
+  `Location`. Odpowiedź stałą pamięć podręczna może przechowywać przez godzinę, osobno dla każdego
+  kanału (`Vary: X-Sales-Channel`); tymczasowej nie przechowuje. Nie przechowuje też żadnej
+  odpowiedzi dla adresu, który sklep najpierw skierowałby na język wybrany przez `Accept-Language`
+  albo ciasteczko języka odwiedzającego, gdy kanał ma regułę językową: język innego odwiedzającego
+  może trafić na inną regułę, więc taka odpowiedź ma `Vary: Accept-Language, Cookie` i
+  `Cache-Control: private, no-store`, tak jak samo przekierowanie językowe.
+- **Cel prowadzący poza witrynę.** Jeśli cel, rozwiązany względem adresu, o który prosił
+  odwiedzający, byłby ścieżką zaczynającą się od `//`, żadna reguła nie odpowiada, a sklep obsługuje
+  adres tak, jakby żadna reguła nie pasowała. Zapisanie takiego celu jest odrzucane (zob. *Cele*);
+  to zachowanie obejmuje reguły zapisane przed wprowadzeniem tej odmowy.
 - **`410`.** Reguła `410` odpowiada stroną *Ta strona już nie istnieje* z odnośnikami do strony
   głównej i wyszukiwania, w języku odwiedzającego, ze statusem `410` i `X-Robots-Tag: noindex`.
   Strona mieści się pod `/gone`, do którego prowadzi tylko reguła `410`: zapytanie o samo `/gone`
@@ -171,7 +183,14 @@ pójść tylko niektórzy kupujący. W takim kanale:
 Pytając o adres zalogowanego kupującego, sklep przekazuje adres odwiedzającego
 (`X-Forwarded-For`) w postaci, w jakiej go otrzymał. Wpisz serwer sklepu do
 `TRUSTED_PROXY_ADDRESSES` albo `TRUSTED_PROXY_HOPS` backendu, aby limit 60 zapytań na minutę był
-liczony na odwiedzającego, a nie tylko na sesję.
+liczony na odwiedzającego, a nie tylko na sesję. Serwer pośredniczący przed sklepem musi nadpisać
+`X-Forwarded-For` adresem, z którego otrzymał żądanie, albo dopisać ten adres na końcu: backend
+liczy adres wskazany przez zaufane przeskoki, a wartość wysłana przez odwiedzającego, która dotrze
+do niego bez zmian, zostałaby policzona zamiast niego.
+
+Serwer pośredniczący, który obsługuje kilka kanałów z jednego sklepu, podaje kanał w
+`X-Sales-Channel`. Stałe odpowiedzi reguł zależą od tego nagłówka (`Vary`), więc pamięć podręczna
+przed sklepem przechowuje jedną odpowiedź na kanał.
 
 `Location` przekierowania to adres bezwzględny w źródle (origin) żądania, które otrzymał sklep. Uruchamiaj sklep z `HOSTNAME=0.0.0.0`, tak jak robi to obraz referencyjny: przy `HOSTNAME` wskazującym pętlę zwrotną, np. `127.0.0.1`, Next.js podaje sklepowi `localhost` jako to źródło i przekierowania kierują wtedy odwiedzających pod `http://localhost:<port>/…`. Przekierowania językowe zachowywały się tak również przed tym modułem.
 
@@ -212,8 +231,8 @@ Cel będący encją ma `targetLabel` tylko wtedy, gdy administrator może widzie
 | `URL_REDIRECT_CASE_VARIANTS_EXIST` | 422 | Nie można wyłączyć `url_redirects.case_sensitive`: obowiązują tam reguły różniące się tylko wielkością liter |
 | `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED` | 422 | Źródło wygląda jak wyrażenie regularne (`details.token`) |
 | `URL_REDIRECT_PATTERN_INVALID` | 422 | Symbol wieloznaczny w niedozwolonym miejscu, więcej niż osiem albo brak początkowego dosłownego segmentu |
-| `URL_REDIRECT_TARGET_INVALID` | 422 | Błędna ścieżka lub adres, `$n`, którego wzorzec nie dostarcza, albo cel przy `410` |
-| `URL_REDIRECT_TARGET_OFFSITE` | 422 | Adres względny względem protokołu, ukośnik wsteczny, inny protokół niż `https` albo niedozwolony host (`details.host`) |
+| `URL_REDIRECT_TARGET_INVALID` | 422 | Błędna ścieżka lub adres, segment `.` albo `..` w ścieżce (`details.reason`: `dot_segment`), `$n`, którego wzorzec nie dostarcza, albo cel przy `410` |
+| `URL_REDIRECT_TARGET_OFFSITE` | 422 | Adres względny względem protokołu, ukośnik wsteczny, inny protokół niż `https`, adres, którego ścieżka zaczyna się od `//`, albo niedozwolony host (`details.host`) |
 | `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND` | 422 | Żaden moduł nie rejestruje tego typu encji albo encja nie istnieje |
 | `URL_REDIRECT_LOOP` | 409 | Reguła zamknęłaby pętlę (`details.ruleIds`) |
 | `URL_REDIRECT_CHAIN` | 409 | Reguła utworzyłaby łańcuch (`details.chain`); wyślij ponownie z `flattenChains` |
