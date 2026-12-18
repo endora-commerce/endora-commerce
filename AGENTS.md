@@ -294,5 +294,5 @@ See "Repo map" above.
 
 ## Recent Changes
 - 218-filter-landing-pages
-- 214-category-url-keys
-- 216-seo-metadata-import-export
+- 217-sitemap-index
+- 215-product-reviews

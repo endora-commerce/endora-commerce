@@ -111,7 +111,17 @@ export function seoMetaAddress(request: SeoMetaScopeRequest): SeoMetaOverrideAdd
   };
 }
 
-/** The override rows that apply at (channel, language), most specific first. */
+/**
+ * The override rows that apply at (channel, language), most specific first.
+ *
+ * - A channel names a product read: channel × language → channel → Global. A Language-only row
+ *   is never read there (feature 174, FR-010).
+ * - No channel and a language is a category or CMS page read (`seoMetaAddress` gives them their
+ *   language, `en-US` when none is named), whose rows always carry one: the row at that language,
+ *   then a row with neither half. Issue #2687 — this step was missing from feature 174 to the fix,
+ *   so every category and CMS page override was walked past. A product never arrives here: its
+ *   addresses with no channel name no language either (`seoMetaAddress` refuses the pair).
+ */
 function scopeChain(
   rows: readonly SeoMetaOverride[],
   channelId: string | null,
@@ -125,10 +135,14 @@ function scopeChain(
     }
     const c = rows.find((r) => r.salesChannelId === channelId && (r.locale ?? null) === null);
     if (c) chain.push({ row: c, source: languageCode === null ? 'set' : 'inherited_channel' });
+  } else if (languageCode !== null) {
+    const l = rows.find((r) => (r.salesChannelId ?? null) === null && sameLanguage(r.locale ?? null, languageCode));
+    if (l) chain.push({ row: l, source: 'set' });
   }
-  // Feature 174 (FR-010) — the Global row, never a Language-only one.
+  // Feature 174 (FR-010) — the Global row; for a product never a Language-only one.
   const g = rows.find((r) => (r.salesChannelId ?? null) === null && (r.locale ?? null) === null);
-  if (g) chain.push({ row: g, source: channelId === null ? 'set' : 'inherited_global' });
+  const specific = channelId !== null || languageCode !== null;
+  if (g) chain.push({ row: g, source: specific ? 'inherited_global' : 'set' });
   return chain;
 }
 
