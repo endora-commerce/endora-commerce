@@ -199,4 +199,24 @@ describe('url_redirects compile triggers and entity targets (213 T036)', () => {
     expect(second).toEqual({ revision: first!.revision, public_hash: first!.public_hash });
     expect(first!.warnings).toContainEqual(expect.objectContaining({ code: 'target_unavailable' }));
   });
+
+  it('answers the empty map at revision 0 for an unknown channel and an inactive one', async () => {
+    const inactive = randomUUID();
+    await sql(
+      `insert into sales_channels (id, code, name, default_language, languages, currencies, default_currency, active, created_at, updated_at)
+       values (?, ?, '{"en-US":"213 inactive"}'::jsonb, 'en-US', '["en-US"]'::jsonb, '["PLN"]'::jsonb, 'PLN', false, now(), now())`,
+      [inactive, `urk-off-${tag}`],
+    );
+    try {
+      await createRule({ salesChannelId: null, languageCode: null, matchType: 'exact', source: `/rule-inactive-${tag}`, target: { kind: 'path', path: `/to-${tag}` } });
+      for (const channelId of [randomUUID(), inactive]) {
+        for (const map of [await service().publicMap(channelId), await service().lazySet(channelId)]) {
+          expect(map).toMatchObject({ channelId, revision: 0, targets: [], exact: {}, patterns: {}, prefixes: {} });
+          expect(map.rules.id).toEqual([]);
+        }
+      }
+    } finally {
+      await sql(`delete from sales_channels where id = ?`, [inactive]);
+    }
+  });
 });
