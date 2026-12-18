@@ -1,10 +1,10 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { RotateCw } from 'lucide-react';
+import { RotateCw, Signpost } from 'lucide-react';
 import type { UrlRedirectChannelStatus } from '@endora-commerce/contracts';
 import { ApiError, formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, PageHeader } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, Card, CardContent, EmptyState, PageHeader, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { adminLanguageToLocale, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import { SectionTabs } from '../components/SectionTabs.js';
 import { listChannelStatus } from '../lib/api.js';
@@ -12,6 +12,13 @@ import { channelWarningLabels, healthLabels } from '../lib/labels.js';
 
 /** The warnings listed per channel; the rest are counted, as the compile counts what it did not keep. */
 const WARNINGS_SHOWN = 50;
+
+/** From this share of a limit used, the limit is marked as near (designer review S13). */
+const NEAR_LIMIT = 0.9;
+
+function nearLimit({ used, max }: { readonly used: number; readonly max: number }): boolean {
+  return max > 0 && used / max >= NEAR_LIMIT;
+}
 
 type Load = { kind: 'loading' } | { kind: 'ready'; channels: UrlRedirectChannelStatus[] } | { kind: 'error'; message: string | null };
 
@@ -47,7 +54,7 @@ export function ChannelStatus(): ReactNode {
     <>
       <PageHeader title={t('pages.status.title')} />
       <SectionTabs />
-      {load.kind === 'loading' ? <DetailSkeleton /> : null}
+      {load.kind === 'loading' ? <StatusSkeleton label={tc('common.state.loading')} /> : null}
       {load.kind === 'error' ? (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
@@ -61,7 +68,7 @@ export function ChannelStatus(): ReactNode {
       ) : null}
       {load.kind === 'ready' ? (
         load.channels.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('status.noChannels')}</p>
+          <EmptyState icon={<Signpost size={20} />} title={t('status.noChannels')} />
         ) : (
           <div className="space-y-4">
             {load.channels.map((channel) => (
@@ -127,12 +134,14 @@ function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }
               <dd className="tabular-nums" data-testid="limit-rules">
                 {`${number.format(channel.limits.rules.used)} / ${number.format(channel.limits.rules.max)}`}
               </dd>
+              {nearLimit(channel.limits.rules) ? <Badge variant="warning">{t('status.limitNear')}</Badge> : null}
             </div>
             <div>
               <dt className="text-muted-foreground">{t('status.limit.patterns')}</dt>
               <dd className="tabular-nums" data-testid="limit-patterns">
                 {`${number.format(channel.limits.patterns.used)} / ${number.format(channel.limits.patterns.max)}`}
               </dd>
+              {nearLimit(channel.limits.patterns) ? <Badge variant="warning">{t('status.limitNear')}</Badge> : null}
             </div>
           </dl>
 
@@ -164,5 +173,30 @@ function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }
         </section>
       </CardContent>
     </Card>
+  );
+}
+
+/** The first load, shaped like the channel cards that replace it. */
+function StatusSkeleton({ label }: { readonly label: string }): ReactNode {
+  return (
+    <div role="status" aria-busy="true" className="space-y-4">
+      <span className="sr-only">{label}</span>
+      {[0, 1].map((card) => (
+        <Card key={card}>
+          <CardContent className="space-y-4 p-4">
+            <Skeleton className="h-5 w-32" />
+            <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+              {[0, 1, 2, 3].map((cell) => (
+                <div key={cell} className="space-y-2">
+                  <Skeleton className="h-3 w-24" />
+                  <Skeleton className="h-4 w-16" />
+                </div>
+              ))}
+            </div>
+            <Skeleton className="h-4 w-48" />
+          </CardContent>
+        </Card>
+      ))}
+    </div>
   );
 }
