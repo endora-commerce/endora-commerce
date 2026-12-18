@@ -76,7 +76,12 @@ export const manifest = defineModuleManifest({
   // image by its asset id through `assetReadPort` rather than fetching its
   // storage URL. The module is non-deactivatable, so the edge owes no degrade
   // classification.
+  //
+  // `_i18n` joined with issue #2605: the document editor's sample comparison
+  // names its products and rows from this module's bundle in the preview
+  // language, through `adminI18nService`. It is non-deactivatable too.
   dependencies: [
+    '_i18n',
     'assets_library',
     'catalog',
     'customer_accounts',

@@ -31,7 +31,7 @@ import type {
   ComparisonDisplayMode,
   ComparisonProductSummary,
 } from '@endora-commerce/contracts';
-import { unitPriceDisplayText } from '@endora-commerce/contracts';
+import { pickLocalized, unitPriceDisplayText } from '@endora-commerce/contracts';
 import { AssetByteFetcher } from './asset-byte-fetcher.js';
 import { filterRowsByMode, imageDataUri, pickOrientation } from './comparison-pdf-shared.js';
 
@@ -90,14 +90,15 @@ export class ComparisonPdfRenderer {
   /**
    * Render the supplied view to a PDF Buffer. Uses a fresh
    * {@link AssetByteFetcher} per call so per-request caches do not
-   * leak across exports.
+   * leak across exports. `language` is the export's channel content
+   * language, the one the attribute rows are named in (issue #2605).
    */
   async render(
     view: ComparisonOwnerView,
-    opts: { fetcher?: AssetByteFetcher } = {},
+    opts: { fetcher?: AssetByteFetcher; language?: string } = {},
   ): Promise<Buffer> {
     const fetcher = opts.fetcher ?? this.newFetcher();
-    const def = await this.buildDocumentDefinition(view, fetcher);
+    const def = await this.buildDocumentDefinition(view, fetcher, opts.language);
     return this.bufferiseDocument(def);
   }
 
@@ -109,6 +110,7 @@ export class ComparisonPdfRenderer {
   async buildDocumentDefinition(
     view: ComparisonOwnerView,
     fetcher: AssetByteFetcher,
+    language?: string,
   ): Promise<TDocumentDefinitions> {
     const visibleRows = filterRowsByMode(view.comparableAttributes, view.displayMode);
     const productImages = await Promise.all(
@@ -120,7 +122,7 @@ export class ComparisonPdfRenderer {
     );
 
     const headerRow = buildHeaderRow(view.products, productImages);
-    const bodyRows = visibleRows.map((row) => buildBodyRow(row));
+    const bodyRows = visibleRows.map((row) => buildBodyRow(row, language ?? null));
 
     const tableBody: TableCell[][] = [headerRow, ...bodyRows];
     const columnWidths = ['*', ...view.products.map(() => '*')] as Array<string | number>;
@@ -213,9 +215,11 @@ function buildHeaderRow(
   return [head, ...cells];
 }
 
-function buildBodyRow(row: ComparisonAttributeRow): TableCell[] {
+function buildBodyRow(row: ComparisonAttributeRow, language: string | null): TableCell[] {
+  // Issue #2605 — the row's label in the export language: the exact tag, its primary language,
+  // English, then any label the row has (`pickLocalized`); English first without a language.
   const labelCell: TableCell = {
-    text: localised(row.label),
+    text: pickLocalized(row.label, language),
     style: ['attrLabel', row.rowClass],
   };
   const cells: TableCell[] = row.values.map((v) => ({
@@ -223,10 +227,6 @@ function buildBodyRow(row: ComparisonAttributeRow): TableCell[] {
     style: ['attrValue', row.rowClass],
   }));
   return [labelCell, ...cells];
-}
-
-function localised(value: Record<string, string>): string {
-  return value['en-US'] ?? value['en'] ?? Object.values(value)[0] ?? '';
 }
 
 

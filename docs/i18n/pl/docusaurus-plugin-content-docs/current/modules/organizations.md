@@ -1596,7 +1596,10 @@ nie mieszają.
   ponownie.
 - **Role własne** — do 50 w organizacji, każda z nazwą niepowtarzalną w obrębie
   organizacji (porównywaną bez względu na wielkość liter i nigdy równą nazwie
-  roli predefiniowanej w żadnym z dostarczanych języków) i opcjonalnym opisem.
+  roli predefiniowanej w żadnym języku włączonym na ekranie Języki, w
+  tłumaczeniu z ekranu Tłumaczenia) i opcjonalnym opisem. Nazwa jest
+  sprawdzana przy tworzeniu roli i przy zmianie nazwy; rola zapisana z
+  niezmienioną nazwą zachowuje ją.
 
 Obie role predefiniowane powstają razem z organizacją, niezależnie od tego,
 która ścieżka ją tworzy (wyzwalacz w bazie danych). Organizacja osobista (B2C)
