@@ -755,12 +755,11 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     // Issue #505 — due dates and relative reminders re-derived once the zone has changed.
     tasksTimeZoneRederiveService: ctx
-      .asFunction(({ emFactory, commandBus, auditLogService }: TasksCradle) => {
+      .asFunction(({ emFactory, commandBus }: TasksCradle) => {
         const settings = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
         return new TaskTimeZoneRederiveService({
           emFactory,
           commandBus,
-          auditLog: auditLogService,
           timeZone: () => settings.get('tasks.time_zone', null, TaskTimeZoneSchema.shape.timeZone),
         });
       })
