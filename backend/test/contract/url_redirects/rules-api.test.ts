@@ -386,6 +386,34 @@ describe('url_redirects rules API (213 T019)', () => {
       expect(await h.em().count(AuditLogEntry, { action: { $like: 'url_redirect.%' } })).toBe(auditsBefore);
     });
 
+    it('refuses a DELETE that leaves a narrower rule C was answering for in a loop (review of #2726 delta, D1)', async () => {
+      const p = `${tag}-d1`;
+      // C channel prefix /b → /c answers /b/x ahead of G, an all-channels exact /b/x → /a/x;
+      // P pattern /a/* → /b/$1. Without C, /a/x → P → /b/x → G → /a/x.
+      const ids: Record<'c' | 'g' | 'p', string> = { c: '', g: '', p: '' };
+      for (const [key, source, target, extra] of [
+        ['c', `/db-${p}`, `/dc-${p}`, { matchType: 'prefix' }],
+        ['g', `/db-${p}/x`, `/da-${p}/x`, { salesChannelId: null }],
+        ['p', `/da-${p}/*`, `/db-${p}/$1`, { matchType: 'pattern' }],
+      ] as const) {
+        const res = await create(body(source, { kind: 'path', path: target }, { ...extra, enabled: false }));
+        expect(res.statusCode, res.body).toBe(201);
+        ids[key] = (res.json() as { data: { id: string } }).data.id;
+      }
+      await h.em().getConnection().execute('update url_redirect_rules set enabled = true where id in (?, ?, ?)', [ids.c, ids.g, ids.p]);
+      try {
+        const res = await h.app.inject({ method: 'DELETE', url: `${BASE}/rules/${ids.c}`, cookies: ADMIN });
+        expect(res.statusCode, res.body).toBe(409);
+        const error = (res.json() as { error: { code: string; details: { ruleIds: string[] } } }).error;
+        expect(error.code).toBe('URL_REDIRECT_LOOP');
+        expect([...error.details.ruleIds].sort()).toEqual([ids.g, ids.p].sort());
+        expect((await h.app.inject({ method: 'GET', url: `${BASE}/rules/${ids.c}`, cookies: ADMIN })).statusCode).toBe(200);
+      } finally {
+        // G is all-channels: leave no loop behind for the other tests.
+        await h.em().getConnection().execute('delete from url_redirect_rules where id in (?, ?, ?)', [ids.c, ids.g, ids.p]);
+      }
+    });
+
     it.each(['x', 'y'] as const)('lets a bulk delete of C with the cycle’s own rule %s through', async (other) => {
       const ids = await seed(`with-${other}`);
       const res = await h.app.inject({ method: 'POST', url: `${BASE}/rules/bulk`, cookies: ADMIN, payload: { ids: [ids.c, ids[other]], action: 'delete' } });

@@ -432,6 +432,47 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
       expect(report.chains).toEqual([]);
     });
 
+    describe('a narrower rule the removed rule was answering for (review of #2726 delta, D1)', () => {
+      // C channel prefix /b → /c answers /b/x on A ahead of G, an all-channels exact /b/x → /a/x.
+      // P pattern /a/* → /b/$1. Without C, /a/x → P → /b/x → G → /a/x.
+      const shadowing = (g: GraphRule, p: GraphRule = rule('P', '/a/*', '/b/$1', { matchType: 'pattern' })) => [
+        rule('C', '/b', '/c', { matchType: 'prefix' }),
+        g,
+        p,
+      ];
+
+      it.each(['move', 'disable', 'delete'] as const)('finds the loop G and P close once C is %s-d', async (change) => {
+        const rules = shadowing(rule('G', '/b/x', '/a/x', { salesChannelId: null }));
+        expect(sorted((await exposing(rules, change)).loops)).toEqual([['G', 'P']]);
+      });
+
+      it('finds it with G a pattern narrower than C’s placeholder address', async () => {
+        const rules = shadowing(
+          rule('G', '/b/x/*', '/a/$1', { matchType: 'pattern', salesChannelId: null }),
+          rule('P', '/a/*', '/b/x/$1', { matchType: 'pattern' }),
+        );
+        expect(sorted((await exposing(rules, 'delete')).loops)).toEqual([['G', 'P']]);
+      });
+
+      it('finds it with G a language rule, walked under its language prefix', async () => {
+        const c = channel(A, 'a.example', ['en', 'de'], 'en', true);
+        const rules = [
+          rule('C', '/en/b', '/c', { matchType: 'prefix' }),
+          rule('G', '/b/x', '/a/x', { languageCode: 'en' }),
+          rule('P', '/en/a/*', '/en/b/$1', { matchType: 'pattern' }),
+        ];
+        expect(sorted((await exposing(rules, 'delete', [c])).loops)).toEqual([['G', 'P']]);
+      });
+
+      it('reports nothing when G’s target ends somewhere, or when C never answered G’s address', async () => {
+        const ends = shadowing(rule('G', '/b/x', '/d', { salesChannelId: null }));
+        expect((await exposing(ends, 'delete')).loops).toEqual([]);
+        // C exact /b leaves /b/x to G before and after: whatever G does there, the delete changes nothing.
+        const apart = [rule('C', '/b', '/c'), rule('G', '/b/x', '/a/x', { salesChannelId: null }), rule('P', '/a/*', '/b/$1', { matchType: 'pattern' })];
+        expect((await exposing(apart, 'delete')).loops).toEqual([]);
+      });
+    });
+
     it('starts no walk for a change to C’s target alone', async () => {
       const rules = [
         rule('P', '/a/*', '/b/$1', { matchType: 'pattern' }),
