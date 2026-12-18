@@ -109,8 +109,42 @@ class FakeEm {
     for (const row of doomed) rows.splice(rows.indexOf(row), 1);
     return doomed.length;
   }
-  async execute(sql: string): Promise<Array<{ value: number }>> {
-    return sql.includes('nextval') ? [{ value: (this.#sequence += 1) }] : [];
+  /**
+   * The raw statements the Commands under test run: the Task number sequence,
+   * and the relative reminders `followDueMoment` reads, moves and removes —
+   * rows kept under their column names in `task_reminders` and
+   * `task_reminder_deliveries`.
+   */
+  async execute(sql: string, params: unknown[] = []): Promise<Row[]> {
+    const text = sql.replace(/\s+/g, ' ').trim();
+    if (text.includes('nextval')) return [{ value: (this.#sequence += 1) }];
+    const reminders = this.table('task_reminders');
+    const relativeOf = (taskId: unknown) =>
+      reminders.filter((row) => row['task_id'] === taskId && row['mode'] === 'relative');
+    if (/^select .* from "task_reminders"/.test(text)) return relativeOf(params[0]).map((row) => ({ ...row }));
+    if (text.startsWith('update "task_reminders"')) {
+      const [remindAt, id, previous] = params as [Date, string, Date];
+      const row = reminders.find(
+        (candidate) => candidate['id'] === id && (candidate['remind_at'] as Date).getTime() === new Date(previous).getTime(),
+      );
+      if (!row) return [];
+      row['remind_at'] = new Date(remindAt);
+      return [{ id }];
+    }
+    if (text.startsWith('delete from "task_reminder_deliveries"')) {
+      const deliveries = this.table('task_reminder_deliveries');
+      const doomed = deliveries.filter((row) => row['reminder_id'] === params[0]);
+      for (const row of doomed) deliveries.splice(deliveries.indexOf(row), 1);
+      return [];
+    }
+    if (text.startsWith('delete from "task_reminders"')) {
+      const doomed = text.includes('"task_id" = ?')
+        ? relativeOf(params[0])
+        : reminders.filter((row) => row['id'] === params[0] && row['mode'] === 'relative');
+      for (const row of doomed) reminders.splice(reminders.indexOf(row), 1);
+      return doomed.map((row) => ({ ...row }));
+    }
+    return [];
   }
   async flush(): Promise<void> {}
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
@@ -196,10 +230,7 @@ describe('tasks audit state carries names, never values (#470)', () => {
     const h = harness();
     seedTask(h.em);
     await asAdmin(() =>
-      h.commandBus.run(updateTaskCommand('00000000-0000-4000-8000-0000000004b1', { title: S.titleNew }, {
-        timeZone: 'Europe/Warsaw',
-        auditLog: h.auditLog as never,
-      })),
+      h.commandBus.run(updateTaskCommand('00000000-0000-4000-8000-0000000004b1', { title: S.titleNew }, { timeZone: 'Europe/Warsaw' })),
     );
     expectNoAuditValues(h.entries, SENTINELS);
     expect(h.entries[0]?.stateAfter).toMatchObject({ changedFields: ['title'] });
@@ -257,29 +288,27 @@ describe('tasks audit state carries names, never values (#470)', () => {
     expect(storedFor(h, h.entries[0]!)).toMatchObject({ before: null, after: { fileName: S.file } });
   });
 
-  it('tasks.task.update for a changed time zone (#505) — the dates and a count, never a value', async () => {
+  it('tasks.task.update for a changed time zone (#505) — the dates and the reason, never a value', async () => {
     const h = harness();
     const task = seedTask(h.em);
     task.dueAt = new Date('2032-03-12T03:30:00.000Z');
     task.dueOn = '2032-03-12';
     await asAdmin(() =>
       h.commandBus.run(
-        rederiveTaskDueCommand(
-          task.id,
-          { seen: { dueOn: '2032-03-12', dueAt: '2032-03-12T03:30:00.000Z' }, dueOn: '2032-03-11', moment: null },
-          h.auditLog as never,
-        ),
+        rederiveTaskDueCommand(task.id, {
+          seen: { dueOn: '2032-03-12', dueAt: '2032-03-12T03:30:00.000Z' },
+          dueOn: '2032-03-11',
+          moment: null,
+        }),
       ),
     );
     expectNoAuditValues(h.entries, SENTINELS);
     expect(task.dueOn).toBe('2032-03-11');
     expect(h.entries).toHaveLength(1);
-    expect(h.entries[0]).toMatchObject({
-      action: 'tasks.task.update',
-      objectId: task.id,
-      stateBefore: { dueOn: '2032-03-12' },
-      stateAfter: { dueOn: '2032-03-11', remindersMoved: 0, reason: 'time_zone_changed' },
-    });
+    expect(h.entries[0]).toMatchObject({ action: 'tasks.task.update', objectId: task.id });
+    // #2535 — no count of reminders: it would tell every reader that hidden reminders moved.
+    expect(h.entries[0]?.stateBefore).toEqual({ dueOn: '2032-03-12' });
+    expect(h.entries[0]?.stateAfter).toEqual({ dueOn: '2032-03-11', reason: 'time_zone_changed' });
     const { TASKS_AUDIT_KEYS } = await import('./task-audit-state.js');
     const keys = [...Object.keys(h.entries[0]!.stateBefore ?? {}), ...Object.keys(h.entries[0]!.stateAfter ?? {})];
     expect(keys.filter((key) => !TASKS_AUDIT_KEYS.has(key))).toEqual([]);
@@ -292,11 +321,11 @@ describe('tasks audit state carries names, never values (#470)', () => {
     task.dueOn = '2032-03-12';
     await asAdmin(() =>
       h.commandBus.run(
-        rederiveTaskDueCommand(
-          task.id,
-          { seen: { dueOn: '2032-03-12', dueAt: '2032-03-12T09:00:00.000Z' }, dueOn: '2032-03-11', moment: null },
-          h.auditLog as never,
-        ),
+        rederiveTaskDueCommand(task.id, {
+          seen: { dueOn: '2032-03-12', dueAt: '2032-03-12T09:00:00.000Z' },
+          dueOn: '2032-03-11',
+          moment: null,
+        }),
       ),
     );
     expect(task.dueOn).toBe('2032-03-12');
@@ -319,3 +348,164 @@ describe('tasks audit state carries names, never values (#470)', () => {
   });
 });
 
+
+/**
+ * Issue #2535 — a relative reminder that follows a changed due moment is
+ * recorded as its own entry, `tasks.reminder.moved_with_due`, filed under the
+ * Task: a child Command of the one that moved the due moment, naming the
+ * reminder's setter and recipients, so the history's per-reader reminder filter
+ * keeps it from anyone else. Whichever Command moved it — an operator's due-date
+ * edit or the time-zone pass — the entry is the same but for its `reason`.
+ */
+describe('relative reminders that follow the due moment are recorded per reminder (#2535)', () => {
+  const TASK_ID = '00000000-0000-4000-8000-0000000004b1';
+  const SETTER = '00000000-0000-4000-8000-0000000025a1';
+  const NAMED = '00000000-0000-4000-8000-0000000025a2';
+  const FIRST = '00000000-0000-4000-8000-0000000025b1';
+  const SECOND = '00000000-0000-4000-8000-0000000025b2';
+  const ABSOLUTE = '00000000-0000-4000-8000-0000000025b3';
+
+  function seedReminder(h: ReturnType<typeof harness>, row: { id: string; mode: 'relative' | 'absolute'; offset: number | null; at: string }) {
+    h.em.table('task_reminders').push({
+      id: row.id,
+      task_id: TASK_ID,
+      mode: row.mode,
+      offset_minutes: row.offset,
+      remind_at: new Date(row.at),
+      recipient_admin_user_ids: [SETTER, NAMED],
+      created_by_admin_user_id: SETTER,
+    });
+    h.em.table('task_reminder_deliveries').push({ reminder_id: row.id, admin_user_id: SETTER, outcome: 'delivered' });
+  }
+
+  const reminderEntries = (h: ReturnType<typeof harness>, action: string) =>
+    h.entries.filter((entry) => entry.action === action);
+
+  async function expectReminderKeys(entries: readonly RecordAuditInput[]): Promise<void> {
+    const { TASK_REMINDER_AUDIT_KEYS } = (await import('./task-audit-state.js')) as unknown as {
+      TASK_REMINDER_AUDIT_KEYS: ReadonlySet<string>;
+    };
+    expect(TASK_REMINDER_AUDIT_KEYS, 'task-audit-state.ts exports TASK_REMINDER_AUDIT_KEYS').toBeInstanceOf(Set);
+    const keys = entries.flatMap((entry) => [...Object.keys(entry.stateBefore ?? {}), ...Object.keys(entry.stateAfter ?? {})]);
+    expect(keys.filter((key) => !TASK_REMINDER_AUDIT_KEYS.has(key))).toEqual([]);
+  }
+
+  it('an operator’s due-date edit records the parent entry and one moved_with_due per moved reminder', async () => {
+    const h = harness();
+    const task = seedTask(h.em);
+    task.dueAt = new Date('2032-03-10T10:00:00.000Z');
+    task.dueOn = '2032-03-10';
+    seedReminder(h, { id: FIRST, mode: 'relative', offset: 60, at: '2032-03-10T09:00:00.000Z' });
+    seedReminder(h, { id: SECOND, mode: 'relative', offset: 1440, at: '2032-03-09T10:00:00.000Z' });
+    seedReminder(h, { id: ABSOLUTE, mode: 'absolute', offset: null, at: '2032-03-08T08:00:00.000Z' });
+
+    await asAdmin(() =>
+      h.commandBus.run(updateTaskCommand(TASK_ID, { dueAt: new Date('2032-03-11T15:30:00.000Z') }, { timeZone: 'Europe/Warsaw' })),
+    );
+
+    expectNoAuditValues(h.entries, SENTINELS);
+    const moved = reminderEntries(h, 'tasks.reminder.moved_with_due');
+    expect(moved).toHaveLength(2);
+    const byId = new Map(moved.map((entry) => [entry.stateBefore?.['reminderId'], entry]));
+    expect(byId.get(FIRST)).toMatchObject({
+      objectType: 'task',
+      objectId: TASK_ID,
+      actorAdminUserId: ADMIN,
+      stateBefore: {
+        reminderId: FIRST,
+        mode: 'relative',
+        offsetMinutes: 60,
+        remindAt: '2032-03-10T09:00:00.000Z',
+        recipientIds: [SETTER, NAMED],
+        createdById: SETTER,
+      },
+      stateAfter: {
+        reminderId: FIRST,
+        mode: 'relative',
+        offsetMinutes: 60,
+        remindAt: '2032-03-11T14:30:00.000Z',
+        recipientIds: [SETTER, NAMED],
+        createdById: SETTER,
+        reason: 'due_changed',
+      },
+    });
+    expect(byId.get(SECOND)?.stateAfter).toMatchObject({ remindAt: '2032-03-10T15:30:00.000Z', reason: 'due_changed' });
+    // Each moved reminder fires again; the absolute one is neither moved nor re-armed.
+    expect(h.em.table('task_reminder_deliveries').map((row) => row['reminder_id'])).toEqual([ABSOLUTE]);
+
+    const parent = reminderEntries(h, 'tasks.task.update');
+    expect(parent).toHaveLength(1);
+    expect(parent[0]?.stateAfter).not.toHaveProperty('remindersMoved');
+    await expectReminderKeys(moved);
+  });
+
+  it('records nothing for a reminder already at its moment', async () => {
+    const h = harness();
+    const task = seedTask(h.em);
+    task.dueAt = new Date('2032-03-10T10:00:00.000Z');
+    seedReminder(h, { id: FIRST, mode: 'relative', offset: 60, at: '2032-03-11T14:30:00.000Z' });
+
+    await asAdmin(() =>
+      h.commandBus.run(updateTaskCommand(TASK_ID, { dueAt: new Date('2032-03-11T15:30:00.000Z') }, { timeZone: 'Europe/Warsaw' })),
+    );
+
+    expect(reminderEntries(h, 'tasks.reminder.moved_with_due')).toEqual([]);
+    expect(h.em.table('task_reminder_deliveries')).toHaveLength(1);
+  });
+
+  it('the time-zone pass on a date-only Task records no Task entry, and one moved_with_due per reminder', async () => {
+    const h = harness();
+    const task = seedTask(h.em);
+    task.dueOn = '2032-03-12';
+    seedReminder(h, { id: FIRST, mode: 'relative', offset: 60, at: '2032-03-12T07:00:00.000Z' });
+
+    const changed = await asAdmin(() =>
+      h.commandBus.run(
+        rederiveTaskDueCommand(TASK_ID, {
+          seen: { dueOn: '2032-03-12', dueAt: null },
+          dueOn: null,
+          moment: new Date('2032-03-12T13:00:00.000Z'),
+        }),
+      ),
+    );
+
+    expect(changed).toBe(true);
+    expectNoAuditValues(h.entries, SENTINELS);
+    expect(reminderEntries(h, 'tasks.task.update')).toEqual([]);
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({
+      action: 'tasks.reminder.moved_with_due',
+      objectType: 'task',
+      objectId: TASK_ID,
+      stateBefore: { reminderId: FIRST, remindAt: '2032-03-12T07:00:00.000Z', createdById: SETTER, recipientIds: [SETTER, NAMED] },
+      stateAfter: { reminderId: FIRST, remindAt: '2032-03-12T12:00:00.000Z', reason: 'time_zone_changed' },
+    });
+    await expectReminderKeys(h.entries);
+  });
+
+  it('a cleared due date removes each relative reminder with the state it recorded before (#2535)', async () => {
+    const h = harness();
+    const task = seedTask(h.em);
+    task.dueOn = '2032-03-12';
+    seedReminder(h, { id: FIRST, mode: 'relative', offset: 60, at: '2032-03-12T07:00:00.000Z' });
+    seedReminder(h, { id: ABSOLUTE, mode: 'absolute', offset: null, at: '2032-03-08T08:00:00.000Z' });
+
+    await asAdmin(() => h.commandBus.run(updateTaskCommand(TASK_ID, { dueOn: null }, { timeZone: 'Europe/Warsaw' })));
+
+    expectNoAuditValues(h.entries, SENTINELS);
+    const removed = reminderEntries(h, 'tasks.reminder.removed_with_due');
+    expect(removed).toHaveLength(1);
+    expect(removed[0]).toMatchObject({ objectType: 'task', objectId: TASK_ID, actorAdminUserId: ADMIN, stateAfter: null });
+    expect(removed[0]?.stateBefore).toEqual({
+      reminderId: FIRST,
+      mode: 'relative',
+      offsetMinutes: 60,
+      remindAt: '2032-03-12T07:00:00.000Z',
+      recipientIds: [SETTER, NAMED],
+      createdById: SETTER,
+    });
+    expect(h.em.table('task_reminders').map((row) => row['id'])).toEqual([ABSOLUTE]);
+    expect(reminderEntries(h, 'tasks.task.update')).toHaveLength(1);
+    await expectReminderKeys(removed);
+  });
+});

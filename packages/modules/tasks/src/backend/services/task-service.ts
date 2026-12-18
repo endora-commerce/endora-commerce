@@ -941,7 +941,7 @@ export class TaskService {
     if (body.startOn !== undefined && body.startOn !== row.start_on) fields.startOn = body.startOn;
     if (body.context !== undefined && !sameContext(body.context, row)) fields.context = body.context;
     if (Object.keys(fields).length === 0) return [];
-    const reminders = { timeZone: await this.deps.timeZone(), auditLog: this.deps.auditLog };
+    const reminders = { timeZone: await this.deps.timeZone() };
     return (await this.#run(caller, updateTaskCommand(row.id, fields, reminders))).mentioned;
   }
 
