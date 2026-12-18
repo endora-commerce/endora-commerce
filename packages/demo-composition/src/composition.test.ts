@@ -76,6 +76,14 @@ describe('a composition over an instance with none of its modules', () => {
   });
 });
 
+/** One group of attachment files the count before the return-case deletes reports. */
+interface StoredFiles {
+  readonly backend: string;
+  readonly prefix: string;
+  readonly files: number;
+  readonly unclaimed: number;
+}
+
 describe('what using the demo left behind (issue #143)', () => {
   const identity = { organizationTaxId: 'PL0000000001', buyerEmail: 'buyer@example.test' };
 
@@ -83,7 +91,13 @@ describe('what using the demo left behind (issue #143)', () => {
    * An EntityManager over a database that holds `tables`, recording what it is
    * sent. `holds` is how many rows each delete or update reports it affected.
    */
-  function fakeDatabase(tables: readonly string[], holds = 0, branches = 0, financial = 0) {
+  function fakeDatabase(
+    tables: readonly string[],
+    holds = 0,
+    branches = 0,
+    financial = 0,
+    stored: readonly StoredFiles[] = [],
+  ) {
     const executed: string[] = [];
     let transactions = 0;
     let rolledBack = 0;
@@ -102,6 +116,7 @@ describe('what using the demo left behind (issue #143)', () => {
         executed.push(statement);
         if (statement.includes('parent_id')) return [{ n: String(branches) }];
         if (statement.includes('count(*)::text as n')) return [{ n: String(financial) }];
+        if (/^\s*select\b[\s\S]*\bstorage_locator\b/.test(statement)) return stored;
         expect(method).toBeUndefined();
         return { affectedRows: holds };
       },
@@ -236,6 +251,85 @@ describe('what using the demo left behind (issue #143)', () => {
     const last = DEMO_USAGE_SECTIONS.at(-1)!;
     expect(last.name).toBe('accounts that joined the demo organisation');
     expect(last.statements.join('\n')).toContain('email <> :buyer_email');
+  });
+
+  describe('return-case attachment files (issue #2700)', () => {
+    const RETURNS = 'return cases of the demo organisation';
+    const returns = () => DEMO_USAGE_SECTIONS.find((section) => section.name === RETURNS)!;
+    const ORG = '0b9a5c1e-0000-4000-8000-000000000001';
+
+    it('counts the stored files before their rows are deleted, grouped by backend and key prefix', async () => {
+      const database = fakeDatabase(everyTable, 0, 0, 0, [
+        { backend: 'local', prefix: `returns/${ORG}/`, files: 3, unclaimed: 1 },
+        { backend: 's3', prefix: 'returns/guest/', files: 1, unclaimed: 0 },
+      ]);
+      await withdrawDemoUsage({ em: database.em, ...identity });
+      const counted = database.executed.findIndex((statement) =>
+        /^\s*select\b[\s\S]*\bstorage_locator\b/.test(statement),
+      );
+      const deleted = database.executed.findIndex((statement) =>
+        statement.startsWith('delete from return_case_attachments'),
+      );
+      expect(counted).toBeGreaterThanOrEqual(0);
+      expect(deleted).toBeGreaterThan(counted);
+      const count = database.executed[counted]!;
+      expect(count).toContain('group by');
+      expect(count).toContain('storage_backend');
+      // A row with no stored file, and a legacy row linked to a media-library
+      // asset, have no file of this module's to leave behind.
+      expect(count).toContain('storage_locator is not null');
+      expect(count).toContain('asset_id is null');
+      // Found through the demo organisation, like every statement here.
+      expect(count).toContain('from organizations where tax_id = ?');
+    });
+
+    it('reports the files left in storage in the section it withdrew, naming backend, prefix and count', async () => {
+      const database = fakeDatabase(everyTable, 0, 0, 0, [
+        { backend: 'local', prefix: `returns/${ORG}/`, files: 3, unclaimed: 1 },
+        { backend: 's3', prefix: 'returns/guest/', files: 1, unclaimed: 0 },
+      ]);
+      const result = await withdrawDemoUsage({ em: database.em, ...identity });
+      const reported = result.applied.find((step) => step.startsWith(RETURNS));
+      expect(reported).toBe(
+        `${RETURNS}; 4 attachment files left in storage, not deleted: ` +
+          `local returns/${ORG}/ 3 (1 unclaimed upload), s3 returns/guest/ 1`,
+      );
+      // Every other section is reported by its name, in its place.
+      expect(result.applied.map((step) => (step.startsWith(RETURNS) ? RETURNS : step))).toEqual([
+        ...DEMO_USAGE_SECTION_NAMES,
+      ]);
+    });
+
+    it('reports a section that left no file behind by its name alone', async () => {
+      const result = await withdrawDemoUsage({ em: fakeDatabase(everyTable).em, ...identity });
+      expect(result.applied).toContain(RETURNS);
+    });
+
+    it("deletes the demo organisation's unclaimed uploads with its cases, and nobody else's", () => {
+      const statements = returns().statements.map((statement) => statement.replace(/\s+/g, ' '));
+      const unclaimed = statements.find(
+        (statement) =>
+          statement.startsWith('delete from return_case_attachments') &&
+          statement.includes('return_case_id is null'),
+      );
+      expect(unclaimed).toBe(
+        'delete from return_case_attachments where return_case_id is null ' +
+          'and expires_at is not null and organization_id in ' +
+          '(select id from organizations where tax_id = ?)',
+      );
+      // Before the cases, whose rows the attachments' restricting foreign key
+      // protects (#2715), and in the order the section already used.
+      const order = statements.map((statement) => /^delete from ([a-z_]+)/.exec(statement)![1]);
+      expect(order).toEqual([
+        'refunds',
+        'return_case_attachments',
+        'return_case_attachments',
+        'return_case_comments',
+        'return_shipments',
+        'return_case_items',
+        'return_cases',
+      ]);
+    });
   });
 
   describe('financial records', () => {
