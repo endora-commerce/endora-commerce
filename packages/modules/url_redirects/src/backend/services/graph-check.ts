@@ -142,7 +142,8 @@ export interface GraphCheckInput {
   /**
    * The stored state of each updated, disabled or deleted rule (research R-12 amendment N1): every
    * stored rule whose target a previous state answered is walked against the graph after the change,
-   * for the loop the write exposes by taking that match away.
+   * for the loop the write exposes by taking that match away. So are the addresses the previous
+   * state answered, and those of other stored rules that the graph before the change sent to it.
    */
   readonly previous?: readonly GraphRule[];
   /** Ids of the rules being deleted: they leave the graph. */
@@ -230,6 +231,48 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   const contextsOf = (rule: GraphRule) =>
     rule.salesChannelId === null ? input.channels : input.channels.filter((c) => c.id === rule.salesChannelId);
 
+  /** The graph before the change on a channel: the stored rules, each previous state in place of its rule. */
+  const previousById = new Map((input.previous ?? []).map((rule) => [rule.id, rule]));
+  const loadedBefore = new Map<string, { rules: GraphRule[]; map: CompiledRedirectMap }>();
+  const rulesBefore = async (channelId: string) => {
+    let entry = loadedBefore.get(channelId);
+    if (entry === undefined) {
+      const stored = (await input.store.inForce(channelId)).filter((rule) => !previousById.has(rule.id));
+      for (const rule of previousById.values()) {
+        if (rule.enabled && (rule.salesChannelId === null || rule.salesChannelId === channelId)) stored.push(rule);
+      }
+      entry = { rules: stored, map: mapOf(channelId, stored) };
+      loadedBefore.set(channelId, entry);
+    }
+    return entry;
+  };
+  /**
+   * The addresses of other stored rules that the graph before the change sent to `before` on
+   * `context` — a narrower rule `before` was answering for (review of #2726 delta, D1). Once
+   * `before` no longer answers them they reach their own rule, which may close a loop no address
+   * of `before` itself leads to. Put under the rule's language prefix, as {@link firstLocation} does.
+   */
+  async function shadowedAddresses(before: GraphRule, context: GraphChannel): Promise<string[]> {
+    const own = mapOf(context.id, [before]);
+    const { rules, map } = await rulesBefore(context.id);
+    const out: string[] = [];
+    for (const candidate of rules) {
+      if (previousById.has(candidate.id) || changed.has(candidate.id) || removed.has(candidate.id)) continue;
+      for (const address of answeredAddresses(candidate)) {
+        const location = firstLocation(candidate, address, context);
+        const step = location === null ? null : locate(location, context, channelByHost);
+        if (location === null || step === null) continue;
+        const routed = hopLanguages(step.path, context).some((language) => {
+          const request = { rawPath: step.path, search: step.search, language };
+          // The rule alone first: only an address it can answer is matched against the whole graph.
+          return matchRedirect(own, request) !== null && matchRedirect(map, request)?.ruleId === before.id;
+        });
+        if (routed) out.push(location);
+      }
+    }
+    return out;
+  }
+
   // What to walk: each changed rule on its channels, and each stored rule feeding a changed rule's
   // source. An `exposure` start feeds only a previous state (amendment N1): it is walked for loops.
   const starts = new Map<string, { rule: GraphRule; context: GraphChannel; exposure: boolean }>();
@@ -265,7 +308,11 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
    * (review of #2726, finding 1): a loop through a capture target or a keep-the-rest prefix has no
    * feeder the search above can find, but it starts at the address the previous state gave up.
    */
-  const addressStarts: { address: string; context: GraphChannel }[] = [];
+  const addressStarts = new Map<string, { address: string; context: GraphChannel }>();
+  const addAddressStart = (address: string, context: GraphChannel) => {
+    const key = `${address}@${context.id}`;
+    if (!addressStarts.has(key)) addressStarts.set(key, { address, context });
+  };
   for (const before of input.previous ?? []) {
     // A stored rule that was off answered nothing; one whose matching state is unchanged takes nothing away.
     if (!before.enabled) continue;
@@ -275,8 +322,9 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     for (const context of contextsOf(before)) {
       for (const address of answeredAddresses(before)) {
         const location = firstLocation(before, address, context);
-        if (location !== null) addressStarts.push({ address: location, context });
+        if (location !== null) addAddressStart(location, context);
       }
+      for (const location of await shadowedAddresses(before, context)) addAddressStart(location, context);
     }
   }
 
@@ -365,7 +413,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     }
   }
   // After the rule starts, so a loop they find keeps the order they give it.
-  for (const { address, context } of addressStarts) {
+  for (const { address, context } of addressStarts.values()) {
     // Only loops: whatever else the address now reaches, the operator meant to take it away.
     for (const walk of await follow(null, address, context)) {
       if (walk.cycle !== null) addLoop(walk);
