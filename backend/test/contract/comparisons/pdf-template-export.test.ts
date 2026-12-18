@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
@@ -9,8 +10,9 @@ import {
 } from '../../helpers/test-server.js';
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID, findAttributeExtensionByKey } from '../../helpers/seed-catalog.js';
 import { freshCompareToken, freshShareToken } from '../../helpers/comparison-fixtures.js';
-import { Comparison } from '../../helpers/package-entities.js';
+import { AdminRole, AdminUser, Comparison } from '../../helpers/package-entities.js';
 import { withModuleOff } from '../../helpers/off-state.js';
+import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 
 /**
  * `specs/152-compare-pdf-template/` T034, T045 — `GET /api/v1/comparisons/me/pdf`
@@ -225,7 +227,83 @@ describe('comparison PDF through document templates (spec 152)', () => {
       expect(res.statusCode).toBe(200);
       expect(res.rawPayload.subarray(0, 5).toString('ascii')).toBe('%PDF-');
       expect(built).toBeUndefined();
-      expect(res.headers['content-language']).toBeUndefined();
+      expect(res.headers['content-language']).toBe('pl-PL');
     });
+  });
+
+  it('applies saved channel translations to the actual fixed PDF title and mode caption', async () => {
+    const cookie = await mint();
+    const channel = await h.em().findOneOrFail(SalesChannel, { code: 'pl_retail' });
+    const session = `stub-comparison-pdf-translations-${randomUUID()}`;
+    const role = h.em().create(AdminRole, {
+      code: `comparison_pdf_translations_${randomUUID().slice(0, 8)}`,
+      name: 'Comparison PDF translations writer',
+      permissions: ['translations:read', 'translations:write'],
+    });
+    await h.em().persist(role).flush();
+    const admin = h.em().create(AdminUser, {
+      email: `comparison-pdf-${randomUUID()}@audit.local`,
+      passwordHash: 'x'.repeat(60),
+      firstName: 'PDF',
+      lastName: 'Translator',
+      adminRoleId: role.id,
+    });
+    await h.em().persist(admin).flush();
+    ADMIN_COOKIES[session] = { adminUserId: admin.id };
+
+    const overrides = [
+      { key: 'pdf.title', text: 'Tytuł wybrany dla kanału' },
+      { key: 'pdf.mode.all', text: 'Tryb wybrany dla kanału' },
+    ];
+    const saved: Array<{ key: string; revision: number }> = [];
+    try {
+      for (const { key, text } of overrides) {
+        const res = await h.app.inject({
+          method: 'PUT',
+          url: '/api/v1/admin/i18n/translations/override',
+          cookies: { b2b_session: session },
+          payload: {
+            surface: 'platform', namespace: 'comparisons', key, language: 'pl',
+            salesChannelId: channel.id, forms: { other: text },
+          },
+        });
+        expect(res.statusCode, res.body).toBe(200);
+        const body = res.json() as { data: { row: { perLanguage: { pl: { override: { revision: number } } } } } };
+        saved.push({ key, revision: body.data.row.perLanguage.pl.override.revision });
+      }
+
+      await withModuleOff('document_templates', 'deactivated', async () => {
+        // Observe the definition at pdfmake's boundary while the real renderer produces the bytes.
+        const pdfMake = createRequire(import.meta.url)('pdfmake') as { createPdf(definition: unknown): unknown };
+        const spy = vi.spyOn(pdfMake, 'createPdf');
+        const res = await h.app.inject({
+          method: 'GET',
+          url: '/api/v1/comparisons/me/pdf',
+          headers: { ...CHANNEL, cookie, 'accept-language': 'pl-PL' },
+        });
+        expect(res.statusCode).toBe(200);
+        expect(res.rawPayload.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+        expect(res.headers['content-language']).toBe('pl-PL');
+        expect(spy).toHaveBeenCalledTimes(1);
+        const definition = spy.mock.calls[0]![0] as {
+          info?: { title?: string };
+          content: Array<{ text?: string }>;
+        };
+        expect(definition.info?.title).toBe('Tytuł wybrany dla kanału');
+        expect(definition.content[0]?.text).toBe('Tytuł wybrany dla kanału');
+        expect(definition.content[1]?.text).toBe('Tryb wybrany dla kanału');
+      });
+    } finally {
+      for (const { key, revision } of saved) {
+        const res = await h.app.inject({
+          method: 'DELETE',
+          url: '/api/v1/admin/i18n/translations/override',
+          cookies: { b2b_session: session },
+          payload: { surface: 'platform', namespace: 'comparisons', key, language: 'pl', salesChannelId: channel.id, revision },
+        });
+        expect(res.statusCode, res.body).toBe(204);
+      }
+      delete ADMIN_COOKIES[session];
+    }
   });
 });

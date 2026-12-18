@@ -26,12 +26,14 @@ interface PdfMakeSingleton {
 const requireFromHere = createRequire(import.meta.url);
 const pdfMake = requireFromHere('pdfmake') as PdfMakeSingleton;
 import type {
+  AdminI18nTranslatePort,
   ComparisonOwnerView,
   ComparisonAttributeRow,
   ComparisonDisplayMode,
   ComparisonProductSummary,
 } from '@endora-commerce/contracts';
 import { pickLocalized, unitPriceDisplayText } from '@endora-commerce/contracts';
+import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { AssetByteFetcher } from './asset-byte-fetcher.js';
 import { filterRowsByMode, imageDataUri, pickOrientation } from './comparison-pdf-shared.js';
 
@@ -74,7 +76,10 @@ export class ComparisonPdfRenderer {
    * holding the assets library's read port, so a library image is read by its
    * id. The default reads URLs only.
    */
-  constructor(private readonly newFetcher: () => AssetByteFetcher = () => new AssetByteFetcher()) {
+  constructor(
+    private readonly i18n: Pick<AdminI18nTranslatePort, 'translate'>,
+    private readonly newFetcher: () => AssetByteFetcher = () => new AssetByteFetcher(),
+  ) {
     if (!ComparisonPdfRenderer.fontsRegistered) {
       pdfMake.setFonts(buildFontDictionary());
       // Refuse every URL pdfmake might want to fetch directly. Image
@@ -95,10 +100,10 @@ export class ComparisonPdfRenderer {
    */
   async render(
     view: ComparisonOwnerView,
-    opts: { fetcher?: AssetByteFetcher; language?: string } = {},
+    opts: { fetcher?: AssetByteFetcher; language?: string; channelId?: string } = {},
   ): Promise<Buffer> {
     const fetcher = opts.fetcher ?? this.newFetcher();
-    const def = await this.buildDocumentDefinition(view, fetcher, opts.language);
+    const def = await this.buildDocumentDefinition(view, fetcher, opts.language, opts.channelId);
     return this.bufferiseDocument(def);
   }
 
@@ -111,7 +116,17 @@ export class ComparisonPdfRenderer {
     view: ComparisonOwnerView,
     fetcher: AssetByteFetcher,
     language?: string,
+    channelId?: string,
   ): Promise<TDocumentDefinitions> {
+    const bundleLanguage = messageLanguageOf(language);
+    const translate = (key: string) => this.i18n.translate(
+      'comparisons', key, bundleLanguage, undefined,
+      channelId === undefined ? undefined : { channel: channelId },
+    );
+    const [title, modeCaption] = await Promise.all([
+      translate('pdf.title'),
+      translate(MODE_CAPTION_KEYS[view.displayMode]),
+    ]);
     const visibleRows = filterRowsByMode(view.comparableAttributes, view.displayMode);
     const productImages = await Promise.all(
       view.products.map(async (p) => {
@@ -129,7 +144,7 @@ export class ComparisonPdfRenderer {
 
     const orientation = pickOrientation(view.products.length);
     const info: TDocumentInformation = {
-      title: 'Product comparison',
+      title,
       creator: 'B2B Platform',
       producer: 'pdfmake',
     };
@@ -142,11 +157,11 @@ export class ComparisonPdfRenderer {
       defaultStyle: { fontSize: 10, font: 'Roboto' },
       content: [
         {
-          text: 'Product comparison',
+          text: title,
           style: 'h1',
         },
         {
-          text: `Mode: ${MODE_LABELS[view.displayMode]}`,
+          text: modeCaption,
           style: 'caption',
           margin: [0, 0, 0, 12],
         },
@@ -181,10 +196,10 @@ export class ComparisonPdfRenderer {
 // Pure helpers — exported for unit testing.
 // ---------------------------------------------------------------------------
 
-const MODE_LABELS: Record<ComparisonDisplayMode, string> = {
-  all: 'All attributes',
-  common: 'Common attributes only',
-  differences: 'Differences only',
+const MODE_CAPTION_KEYS: Record<ComparisonDisplayMode, string> = {
+  all: 'pdf.mode.all',
+  common: 'pdf.mode.common',
+  differences: 'pdf.mode.differences',
 };
 
 // `pickOrientation` and `filterRowsByMode` live in `comparison-pdf-shared.ts`

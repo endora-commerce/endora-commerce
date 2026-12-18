@@ -306,7 +306,7 @@ export async function registerComparisonsPublicRoutes(
         }
       } else {
         try {
-          bytes = await pdfRenderer.render(view, { language });
+          bytes = await pdfRenderer.render(view, { language, channelId: channel.id });
         } catch {
           throw new HttpError(
             503,
@@ -314,6 +314,7 @@ export async function registerComparisonsPublicRoutes(
             'PDF generation failed.',
           );
         }
+        reply.header('content-language', language);
       }
       const shortToken = comparison.shareToken.slice(0, 8);
       reply.header('content-type', 'application/pdf');

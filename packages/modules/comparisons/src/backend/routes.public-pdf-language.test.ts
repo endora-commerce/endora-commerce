@@ -35,15 +35,21 @@ afterEach(async () => {
   app = null;
 });
 
-async function exportLanguage(acceptLanguage?: string): Promise<Array<string | undefined>> {
-  const asked: Array<string | undefined> = [];
+async function exportLanguage(acceptLanguage?: string, failRender = false): Promise<{
+  asked: Array<{ language?: string; channelId?: string }>;
+  contentLanguage: string | undefined;
+  statusCode: number;
+  errorMessage?: string;
+}> {
+  const asked: Array<{ language?: string; channelId?: string }> = [];
   const comparisonService = {
     getForOwner: async () => ({ id: 'cmp-1', shareToken: 'sharetoken0' }),
     buildOwnerView: async () => ({ products: [{ id: 'p1' }], comparableAttributes: [], displayMode: 'all' }),
   } as unknown as ComparisonService;
   const pdfRenderer = {
-    render: async (_view: unknown, opts: { language?: string } = {}) => {
-      asked.push(opts.language);
+    render: async (_view: unknown, opts: { language?: string; channelId?: string } = {}) => {
+      asked.push(opts);
+      if (failRender) throw new Error('PDF renderer failed');
       return Buffer.from('%PDF');
     },
   } as unknown as ComparisonPdfRenderer;
@@ -58,16 +64,89 @@ async function exportLanguage(acceptLanguage?: string): Promise<Array<string | u
     url: '/api/v1/comparisons/me/pdf',
     headers: acceptLanguage ? { 'accept-language': acceptLanguage } : {},
   });
-  expect(res.statusCode).toBe(200);
-  return asked;
+  if (!failRender) expect(res.statusCode).toBe(200);
+  const contentLanguage = res.headers['content-language'];
+  return {
+    asked,
+    contentLanguage: typeof contentLanguage === 'string' ? contentLanguage : undefined,
+    statusCode: res.statusCode,
+    ...(failRender ? { errorMessage: (res.json() as { message: string }).message } : {}),
+  };
 }
 
 describe('the fixed-layout comparison PDF — the language it is rendered in', () => {
   it('renders in the channel language the reader asks for', async () => {
-    expect(await exportLanguage('de-DE,de;q=0.9')).toEqual(['de-DE']);
+    expect((await exportLanguage('de-DE,de;q=0.9')).asked).toEqual([{ language: 'de-DE', channelId: 'channel-de' }]);
   });
 
   it("renders in the channel's default language without the header", async () => {
-    expect(await exportLanguage()).toEqual(['en-US']);
+    expect((await exportLanguage()).asked).toEqual([{ language: 'en-US', channelId: 'channel-de' }]);
+  });
+
+  it.each([
+    ['en;q=0.2, pl;q=0.9', 'pl-PL'],
+    [undefined, 'en-US'],
+    ['fr-FR', 'en-US'],
+  ])('sets Content-Language to the selected export language for %s', async (header, expected) => {
+    const { asked, contentLanguage } = await exportLanguage(header);
+    expect(asked).toEqual([{ language: expected, channelId: 'channel-de' }]);
+    expect(contentLanguage).toBe(expected);
+  });
+
+  it('keeps the existing generation error without a success language header', async () => {
+    const res = await exportLanguage('pl-PL', true);
+    expect(res.statusCode).toBe(503);
+    expect(res.errorMessage).toBe('PDF generation failed.');
+    expect(res.contentLanguage).toBeUndefined();
+  });
+
+  it('keeps the template result language when it differs from the requested language', async () => {
+    const asked: string[] = [];
+    const comparisonService = {
+      getForOwner: async () => ({ id: 'cmp-1', shareToken: 'sharetoken0' }),
+      buildOwnerView: async () => ({ products: [{ id: 'p1' }], comparableAttributes: [], displayMode: 'all' }),
+    } as unknown as ComparisonService;
+    const pdfRenderer = {
+      render: async () => {
+        throw new Error('fixed renderer must not run when templates are present');
+      },
+    } as unknown as ComparisonPdfRenderer;
+    app = Fastify();
+    app.addHook('onRequest', async (request) => {
+      (request as unknown as { cookies: Record<string, string> }).cookies = { [COMPARE_TOKEN_COOKIE]: 'anon-1' };
+    });
+    await registerComparisonsPublicRoutes(app, {
+      comparisonService,
+      tokens: {} as never,
+      pdfRenderer,
+      documentTemplates: {
+        isPresent: () => true,
+        render: async (input) => {
+          asked.push(input.language);
+          return {
+            bytes: Buffer.from('%PDF'),
+            source: 'built_in',
+            templateId: null,
+            templateVersion: null,
+            language: 'en-US',
+            requestedTemplateMissing: false,
+          };
+        },
+      },
+      documentContext: {
+        customerAccounts: { findById: async () => null } as never,
+        organizations: { findById: async () => null } as never,
+        settings: { get: async () => null } as never,
+      },
+    });
+    await app.ready();
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/comparisons/me/pdf',
+      headers: { 'accept-language': 'pl-PL' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(asked).toEqual(['pl-PL']);
+    expect(res.headers['content-language']).toBe('en-US');
   });
 });

@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type {
+  AdminI18nTranslatePort,
   ComparisonOwnerView,
   ComparisonAttributeRow,
   ComparisonDisplayMode,
@@ -13,6 +15,16 @@ import {
   filterRowsByMode,
   pickOrientation,
 } from './comparison-pdf-renderer.js';
+
+const bundles = Object.fromEntries(
+  (['en', 'pl'] as const).map((language) => [
+    language,
+    JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>,
+  ]),
+) as Record<string, Record<string, string>>;
+const i18n: Pick<AdminI18nTranslatePort, 'translate'> = {
+  translate: async (moduleId, key, language) => bundles[language]?.[key] ?? `${moduleId}.${key}`,
+};
 
 /**
  * T051 — Unit test for the PDF document-definition. Asserts on the
@@ -135,7 +147,7 @@ function productSummary(
 }
 
 describe('ComparisonPdfRenderer.buildDocumentDefinition', () => {
-  const renderer = new ComparisonPdfRenderer();
+  const renderer = new ComparisonPdfRenderer(i18n);
 
   it('emits one column per product plus the label column', async () => {
     const view = fixtureView();
@@ -198,7 +210,7 @@ describe('ComparisonPdfRenderer — the price is written by the unit-price rule'
     [1900, '1900.00 PLN'],
   ])('%s is written as %s', async (amount, text) => {
     const view = fixtureView({ products: [productSummary('p1', 'Red Widget', null, amount)] });
-    const def = await new ComparisonPdfRenderer().buildDocumentDefinition(view, new StubAssetFetcher());
+    const def = await new ComparisonPdfRenderer(i18n).buildDocumentDefinition(view, new StubAssetFetcher());
     expect(JSON.stringify(def.content)).toContain(JSON.stringify(text));
   });
 });
@@ -229,7 +241,7 @@ describe('ComparisonPdfRenderer — attribute labels in the export language', ()
     ],
   });
   const labels = async (language?: string): Promise<string[]> => {
-    const def = await new ComparisonPdfRenderer().buildDocumentDefinition(labelled, new StubAssetFetcher(), language);
+    const def = await new ComparisonPdfRenderer(i18n).buildDocumentDefinition(labelled, new StubAssetFetcher(), language);
     const table = (def.content as Array<{ table?: { body: Array<Array<{ text?: unknown }>> } }>).find((c) => c.table);
     return table!.table!.body.slice(1).map((row) => String(row[0]!.text));
   };
@@ -245,5 +257,45 @@ describe('ComparisonPdfRenderer — attribute labels in the export language', ()
   it('reads English for a language the row has no label in, and with no language', async () => {
     expect(await labels('fr-FR')).toEqual(['Colour', 'Materiał']);
     expect(await labels()).toEqual(['Colour', 'Materiał']);
+  });
+});
+
+/** Issue #2734 — the fixed PDF's own copy follows the export language, not just its attribute rows. */
+describe('ComparisonPdfRenderer — fixed-layout title and mode caption', () => {
+  async function headingAndCaption(mode: ComparisonDisplayMode, language: string) {
+    const def = await new ComparisonPdfRenderer(i18n).buildDocumentDefinition(
+      fixtureView({ displayMode: mode }),
+      new StubAssetFetcher(),
+      language,
+    );
+    const content = def.content as Array<{ text?: string }>;
+    return { title: def.info?.title, heading: content[0]?.text, caption: content[1]?.text };
+  }
+
+  it('prints the Polish title in the PDF metadata', async () => {
+    const { title } = await headingAndCaption('all', 'pl-PL');
+    expect(title).toBe('Porównanie produktów');
+  });
+
+  it('prints the Polish title in the visible heading', async () => {
+    const { heading } = await headingAndCaption('all', 'pl-PL');
+    expect(heading).toBe('Porównanie produktów');
+  });
+
+  it.each([
+    ['all', /wszystkie atrybuty/i],
+    ['common', /wspólne atrybuty/i],
+    ['differences', /różnice/i],
+  ] as const)('prints the Polish %s-mode caption', async (mode, label) => {
+    const { caption } = await headingAndCaption(mode, 'pl-PL');
+    expect(caption).toMatch(label);
+    expect(caption).not.toContain('Mode:');
+  });
+
+  it('falls back to the English title and caption for an untranslated export language', async () => {
+    const { title, heading, caption } = await headingAndCaption('common', 'de-DE');
+    expect(title).toBe('Product comparison');
+    expect(heading).toBe(title);
+    expect(caption).toBe('Mode: Common attributes only');
   });
 });
