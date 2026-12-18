@@ -101,4 +101,35 @@ describe('url_redirects concurrent case-variant creates (OD-2, R-22 §3 step 1)'
       }
     }
   });
+
+  /**
+   * Review of #2726, finding 3: `settings` drops its cache only after the write commits, so for a
+   * moment — across processes, as long as the drop takes to arrive — the cache still answers the
+   * value from before. A rule save holding `url_redirects:rules` must read `case_sensitive` past
+   * the cache, on its own transaction. The window is reproduced by changing the stored value
+   * underneath the cache.
+   */
+  it('reads case sensitivity past the cache under the rules\' lock (review of #2726, finding 3)', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const on = await setCaseSensitive(true);
+    expect(on.statusCode, on.body).toBe(200);
+    // Saved while case counts; the save also leaves `true` in the cache.
+    const stored = await create(`/Stale-${tag}`, `/stored-${tag}`);
+    expect(stored.statusCode, stored.body).toBe(201);
+    try {
+      await h.em().getConnection().execute(
+        `update setting_values set value = 'false'::jsonb
+          where sales_channel_id = ? and setting_id = (select id from settings where code = ?)`,
+        [channelId, SETTING],
+      );
+      const variant = await create(`/stale-${tag}`, `/variant-${tag}`);
+      expect(variant.statusCode, variant.body).toBe(422);
+      expect((variant.json() as { error: { code: string } }).error.code).toBe('URL_REDIRECT_SOURCE_CASE_VARIANT');
+    } finally {
+      // Through the API, so the cache is dropped again; the stored rule leaves with the round.
+      const id = (stored.json() as { data: { id: string } }).data.id;
+      await h.app.inject({ method: 'DELETE', url: `${BASE}/rules/${id}`, cookies: ADMIN });
+      await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/settings/${SETTING}/values?salesChannelCodes=${channelCode}`, cookies: ADMIN });
+    }
+  });
 });
