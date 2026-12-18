@@ -20,8 +20,22 @@ vi.mock('../../lib/api/catalog', () => ({
   listProducts: async () => ({ data: products, pagination: { cursor: null, hasMore: false } }),
   getFilters: async () => [],
   getCategoryTree: async () => [
-    { id: 'c1', slug: 'bolts', name: 'Bolts', productCount: 3, children: [] },
+    { id: 'c1', slug: 'bolts', urlKey: 'bolts', name: 'Bolts', productCount: 3, children: [] },
   ],
+  // Feature 214 — the category page resolves its key first.
+  resolveCategoryKey: async (key: string) => {
+    if (key !== 'bolts') {
+      const { StorefrontApiError } = await import('../../lib/api/client');
+      throw new StorefrontApiError(404, 'CATEGORY_NOT_FOUND', 'Category not found.');
+    }
+    return {
+      kind: 'category',
+      categoryId: 'c1',
+      key: 'bolts',
+      globalKey: 'bolts',
+      paths: { canonical: '/c/bolts', alternates: [], xDefault: '/c/bolts' },
+    };
+  },
   getCategoryPageContent: async () => null,
   getProductBySlug: async () => {
     throw new Error('not found');

@@ -278,6 +278,25 @@ export function registerModule(ctx: ModuleContext): void {
     await ctx.cradle<MegamenuCradle>().megamenuServices.invalidator.invalidateAll();
   });
 
+  /**
+   * Feature 214 (FR-011) — a menu payload inlines the catalogue's tree: a category link's name and
+   * its URL on the category's effective key at the menu's channel and language. A created or
+   * deleted category, a Global key or activation change (`category.updated.v1`, which also carries
+   * the upgrade announcement) and a Channel or Channel × language key change
+   * (`category.url_keys.updated.v1`) each drop every menu: nothing records which menu shows which
+   * category through a `category-tree`.
+   */
+  for (const event of [
+    'category.created.v1',
+    'category.updated.v1',
+    'category.deleted.v1',
+    'category.url_keys.updated.v1',
+  ] as const) {
+    ctx.subscribe(event, async () => {
+      await ctx.cradle<MegamenuCradle>().megamenuServices.invalidator.invalidateAll();
+    });
+  }
+
   ctx.routes(async (app) => {
     const { megamenuServices, megamenuStorefrontRevalidator, requireAdmin } =
       ctx.cradle<MegamenuCradle>();

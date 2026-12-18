@@ -437,7 +437,13 @@ export const productDetailSchema = productSummarySchema.extend({
     z.object({
       id: uuidSchema,
       name: z.string(),
+      /** The Global key — an identifier (`filter[category]`, search, stored links). */
       slug: z.string(),
+      /**
+       * Feature 214 — the effective URL key at the request's sales channel and language. The
+       * category's link is `categoryLogicalPath(urlKey)`, which the storefront localises.
+       */
+      urlKey: z.string(),
     }),
   ),
   seo: seoMetaSchema,
@@ -698,7 +704,17 @@ export type CatalogBulkPriceResponse = z.infer<typeof catalogBulkPriceResponseSc
 export interface CategoryNode {
   id: string;
   name: string;
+  /**
+   * The Global key (`categories.slug`) — an identifier: `filter[category]`, search's
+   * `categorySlugs` and stored page-builder links name a category by it (feature 214, FR-012).
+   */
   slug: string;
+  /**
+   * Feature 214 — the effective URL key at the request's sales channel and language: the one field
+   * a category link is built from, with `categoryLogicalPath(urlKey)` (`/c/<key>`, no language
+   * prefix — the storefront localises it).
+   */
+  urlKey: string;
   sortOrder: number;
   productCount: number;
   children: CategoryNode[];
@@ -709,6 +725,7 @@ export const categoryNodeSchema: z.ZodType<CategoryNode> = z.lazy(() =>
     id: uuidSchema,
     name: z.string(),
     slug: z.string(),
+    urlKey: z.string(),
     sortOrder: z.number().int(),
     productCount: z.number().int().nonnegative(),
     children: z.array(categoryNodeSchema),
