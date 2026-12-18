@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, useAdminName } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, EditorSection } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 
 interface MethodOption {
   id: string;
-  /** display name — falls back to code when the locale-keyed name is missing. */
-  label: string;
+  code: string;
+  /** The stored per-language name, named in the admin's language when drawn (issue #2602). */
+  name: Record<string, string> | undefined;
 }
 
 interface WarehouseOption {
@@ -69,6 +70,7 @@ export interface RestrictionsPanelProps {
  */
 export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
   const t = useTranslation('core');
+  const adminName = useAdminName();
   const { organizationId, value, onChange, onLoaded, reloadKey, disabled = false } = props;
 
   const [paymentMethods, setPaymentMethods] = useState<MethodOption[]>([]);
@@ -101,10 +103,10 @@ export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
         ),
       ]);
       setPaymentMethods(
-        (pms.data ?? []).map((m) => ({ id: m.id, label: pickLabel(m.name, m.code) })),
+        (pms.data ?? []).map((m) => ({ id: m.id, code: m.code, name: m.name })),
       );
       setDeliveryMethods(
-        (dms.data ?? []).map((m) => ({ id: m.id, label: pickLabel(m.name, m.code) })),
+        (dms.data ?? []).map((m) => ({ id: m.id, code: m.code, name: m.name })),
       );
       setWarehouses(
         (whs.items ?? []).map((w) => ({ id: w.id, label: w.name || w.code })),
@@ -157,7 +159,7 @@ export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
             <Section
               title={t('organizations.restrictions.paymentMethods.title')}
               emptyHint={t('organizations.restrictions.emptyHint')}
-              options={paymentMethods}
+              options={paymentMethods.map((m) => ({ id: m.id, label: adminName(m.name, m.code) }))}
               selected={shown.paymentMethodIds}
               disabled={disabled}
               onToggle={(id): void => toggle('paymentMethodIds', id)}
@@ -165,7 +167,7 @@ export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
             <Section
               title={t('organizations.restrictions.deliveryMethods.title')}
               emptyHint={t('organizations.restrictions.emptyHint')}
-              options={deliveryMethods}
+              options={deliveryMethods.map((m) => ({ id: m.id, label: adminName(m.name, m.code) }))}
               selected={shown.deliveryMethodIds}
               disabled={disabled}
               onToggle={(id): void => toggle('deliveryMethodIds', id)}
@@ -220,9 +222,4 @@ function Section(props: SectionProps): ReactNode {
       ) : null}
     </div>
   );
-}
-
-function pickLabel(name: Record<string, string> | undefined, fallback: string): string {
-  if (!name) return fallback;
-  return name['en'] ?? name['pl'] ?? Object.values(name)[0] ?? fallback;
 }
