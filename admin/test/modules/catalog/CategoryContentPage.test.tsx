@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { AdminZoneProps } from '@endora-commerce/contracts';
+import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import { passthroughBundle } from '../../helpers/render-with-i18n';
 import {
   adminSession,
@@ -121,13 +122,24 @@ function renderPage(options: {
   readonly contributions?: readonly (typeof EDITOR_CONTRIBUTION)[];
   readonly permissions?: readonly string[];
   readonly absent?: readonly string[];
+  /** The admin language; any other than English is nested under the session's English provider. */
+  readonly language?: string;
 }): void {
-  renderWithSession(
+  const page = (
     <MemoryRouter initialEntries={[`/catalog/categories/${CATEGORY_ID}/content`]}>
       <Routes>
         <Route path="/catalog/categories/:id/content" element={<CategoryContentPage />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
+  );
+  renderWithSession(
+    options.language && options.language !== 'en' ? (
+      <TranslationProvider language={options.language} initialBundle={BUNDLE} initialFallbackBundle={BUNDLE}>
+        {page}
+      </TranslationProvider>
+    ) : (
+      page
+    ),
     {
       session: adminSession({ permissions: [...(options.permissions ?? ['*'])] }),
       presence: modulePresence({
@@ -151,7 +163,7 @@ function stubApi(content: { languages: Record<string, unknown> } | null): void {
           {
             id: CATEGORY_ID,
             parentCategoryId: null,
-            name: { 'en-US': 'Hand tools', 'pl-PL': 'Narzędzia ręczne' },
+            name: { 'en-US': 'Hand tools', 'pl-PL': 'Narzędzia ręczne', 'de-DE': 'Handwerkzeuge' },
             slug: 'hand-tools',
             sortOrder: 0,
             isActive: true,
@@ -348,6 +360,27 @@ describe('CategoryContentPage', () => {
     expect(putSpy.mock.calls[0]?.[1]).toEqual({
       content: { languages: { 'pl-PL': tree('edited-pl-PL'), 'fr-FR': tree('stored-fr') } },
     });
+  });
+
+  // #2597 — the tab a screen opens on is the admin's language when a channel offers it,
+  // and the heading names the category in that language, for any admin language.
+  it('opens on the channel language of a German admin and names the category in German', async () => {
+    stubApi({ languages: { 'en-US': tree('stored-en'), 'de-DE': tree('stored-de') } });
+    stubChannels(['en-US', 'de-DE', 'pl-PL']);
+    renderPage({ language: 'de' });
+
+    await waitFor(() => expect(screen.getByTestId('editor-language').textContent).toBe('de-DE'));
+    expect(screen.getByTestId('editor-data').textContent).toContain('stored-de');
+    expect(screen.getByText('Content of Handwerkzeuge')).toBeTruthy();
+  });
+
+  it('opens on the English tab for an English admin even when another language sorts first', async () => {
+    stubApi({ languages: { 'en-US': tree('stored-en'), 'de-DE': tree('stored-de') } });
+    stubChannels(['de-DE', 'en-US']);
+    renderPage({});
+
+    await waitFor(() => expect(screen.getByTestId('editor-language').textContent).toBe('en-US'));
+    expect(screen.getByText('Content of Hand tools')).toBeTruthy();
   });
 
   it('names no Page Builder owner in its own source', async () => {

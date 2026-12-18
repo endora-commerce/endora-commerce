@@ -438,10 +438,8 @@ export function isValidSectionPartition(sections: readonly DocumentItemSection[]
 
 /**
  * The facility's own texts around sections — the default *Other items* heading
- * and the item count — in the document's language (contract §3). Here rather
- * than in the facility's backend so the editor canvas prints what the PDF
- * prints (153 FR-036). Polish and English ship; any other language reads
- * English. The count's form is chosen by `Intl.PluralRules`.
+ * and the item count — in the document's language (contract §3). The shape is
+ * shared so the editor canvas prints what the PDF prints (153 FR-036).
  */
 export interface DocumentSectionTexts {
   readonly otherItems: string;
@@ -458,6 +456,19 @@ const SECTION_TEXTS: Readonly<
   },
 };
 
+/**
+ * The built-in English and Polish wording of {@link DocumentSectionTexts}; any
+ * other language reads English. The count's form is chosen by
+ * `Intl.PluralRules`.
+ *
+ * The facility reads these texts from the `document_templates` bundle in the
+ * document's language, so every enabled language and the Translations screen's
+ * wording reach the PDF and the canvas (issue #2582). This table stays as their
+ * last-resort answer, for when the bundle cannot give one; nothing outside the
+ * facility should call it.
+ *
+ * @deprecated since 0.116.0; no replacement: the facility's own texts come from its bundle, and this table is only their English/Polish fallback.
+ */
 export function documentSectionTexts(language: string): DocumentSectionTexts {
   const texts = language.toLowerCase().split('-')[0] === 'pl' ? SECTION_TEXTS.pl : SECTION_TEXTS.en;
   const locale = language || 'en-US';
@@ -709,9 +720,16 @@ export interface DocumentTypeRegistration<TData = unknown, TPrepared = unknown> 
   readonly languages?: readonly string[];
 
   readonly variables?: readonly { readonly key: string; readonly labelKey: string }[];
+  /**
+   * The merge fields' values. `prepared` is what {@link prepareRender} answered
+   * for this render — always run first — so a value needing an asynchronous
+   * read (a translated status name) is read there and picked up here; it is
+   * `undefined` for a type without `prepareRender` (issue #2582).
+   */
   resolveVariables?(
     data: TData,
     context: DocumentRenderContext,
+    prepared?: TPrepared,
   ): Readonly<Record<string, string | null>>;
 
   /** The built-in layout, per language. A fresh object per call. */
@@ -722,14 +740,27 @@ export interface DocumentTypeRegistration<TData = unknown, TPrepared = unknown> 
   readonly pageDefaults?: DocumentPageDefaults;
   suggestOrientation?(data: TData): 'portrait' | 'landscape';
 
-  /** Per-render precomputation handed to every block. */
+  /**
+   * Per-render precomputation handed to every block, and to
+   * {@link resolveVariables}. `language` is the language the document prints in
+   * — the chosen tree's — so wording a block draws synchronously can be read
+   * here, once, from the type's bundle in any enabled language (issue #2582).
+   */
   prepareRender?(
     data: TData,
-    input: { readonly placedBlocks: ReadonlySet<string> | null; readonly preview: boolean },
+    input: {
+      readonly placedBlocks: ReadonlySet<string> | null;
+      readonly preview: boolean;
+      readonly language: string;
+    },
   ): Promise<TPrepared>;
 
-  /** Fictitious, JSON-serialisable sample for the editor and the preview. */
-  sampleData(language: string): TData;
+  /**
+   * Fictitious, JSON-serialisable sample for the editor and the preview. It
+   * may be built asynchronously — to read its sample wording from the type's
+   * bundle — and is awaited either way.
+   */
+  sampleData(language: string): TData | Promise<TData>;
 
   /**
    * The line collections a Line items table can print (feature 153). A type

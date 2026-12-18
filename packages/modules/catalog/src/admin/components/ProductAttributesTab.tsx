@@ -1,14 +1,15 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import type { AdminProductContentList } from '@endora-commerce/contracts';
-import { apiClient, effectiveTextOf } from '@endora-commerce/admin-kit/lib';
+import { apiClient, effectiveTextOf, preferredContentLanguage } from '@endora-commerce/admin-kit/lib';
 import { EditorSection, MultiSelect } from '@endora-commerce/admin-kit/ui';
-import { ScopedFieldGrid, adminLanguageToLocale, offerContentLanguages, useChannelLanguages, type ScopedFieldControlProps } from '@endora-commerce/admin-kit/components';
+import { ScopedFieldGrid, offerContentLanguages, useChannelLanguages, type ScopedFieldControlProps } from '@endora-commerce/admin-kit/components';
 import { AppLanguageContext, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
 import { useProductContentForm } from './editor/content-form.js';
 import { EditorField, useProductEditor } from './editor/editor-context.js';
 import { attributeMemberKey } from '../lib/product-form-members.js';
 import { ProductContentCard, type ProductContentCardBlocker } from './ProductContentCard.js';
+import { contentLanguageFallback } from './ContentLanguageNotes.js';
 import { pickAttributeLabel as pickLabel } from '../lib/variant-axes.js';
 import { BooleanControl, NumberControl, SelectControl, TextControl, type SelectOption } from './editor/scoped-controls.js';
 
@@ -292,11 +293,11 @@ function ProductContentCards({
   blocker: ProductContentCardBlocker;
 }): ReactNode {
   const channelLanguages = useChannelLanguages();
-  const locale = adminLanguageToLocale(adminLanguage);
   return (
     <>
       {content.map((attr) => {
-        const offer = offerContentLanguages(channelLanguages, attr.languages.map((status) => status.language), [locale]);
+        const stored = attr.languages.map((status) => status.language);
+        const offer = offerContentLanguages(channelLanguages, stored, contentLanguageFallback(stored, adminLanguage));
         return (
           <ProductContentCard
             key={attr.attributeId}
@@ -305,7 +306,7 @@ function ProductContentCards({
             label={pickLabel(attr.label, attr.labelDefault || attr.key, adminLanguage)}
             languages={[...offer.editable, ...offer.outside]}
             stored={attr.languages}
-            preferredLanguage={locale}
+            preferredLanguage={preferredContentLanguage(stored, adminLanguage) ?? ''}
             blocker={blocker}
           />
         );

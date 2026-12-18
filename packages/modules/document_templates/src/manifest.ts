@@ -42,11 +42,12 @@ export const manifest = defineModuleManifest({
   description:
     'Design the PDF documents the platform produces — such as the product comparison, the invoice and the quote request — in the Page Builder, per document type, language and sales channel.',
   version: '1.0.0',
-  // `settings` stores the activation control, `auth` owns `requireAdmin`, and
+  // `settings` stores the activation control, `auth` owns `requireAdmin`,
   // `assets_library` serves the bytes of the images an operator places in a
-  // template. All three are non-deactivatable, so this module holds no other
-  // module's switch.
-  dependencies: ['settings', 'auth', 'assets_library'],
+  // template, and `_i18n` owns `adminI18nService`, from which the Line items
+  // table's own texts are read in the document's language (issue #2582). All
+  // four are non-deactivatable, so this module holds no other module's switch.
+  dependencies: ['settings', 'auth', 'assets_library', '_i18n'],
   settings,
   activation: { settingCode: 'document_templates.enabled', default: true },
   // FR-060 — viewing (list, editor, preview) and editing are separately
