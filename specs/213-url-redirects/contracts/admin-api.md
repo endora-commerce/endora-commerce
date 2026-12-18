@@ -42,9 +42,31 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 Response row (`urlRedirectRuleSchema`): the input fields plus `id`, `sourceDisplay`, `origin`,
 `tier` (`public` \| `lazy` \| `none` — whether the last compile put the rule in the storefront's
 public map, in the backend-only lazy set answered on a would-be 404, or in neither; research R-20),
-`importId`, `hitCount`, `lastHitAt`, `version`, `createdAt`, `updatedAt`, `health`, and for entity
+`importId`, `hitCount`, `lastHitAt`, `version`, `createdAt`, `updatedAt`, `health` (below), and for entity
 targets `targetLabel` — the entity's name from its owner's admin read **only when the caller may see
 it** (product visibility rules; otherwise absent, the address is shown instead).
+
+**Tier and health** (PR-5a, T154) are read from the last compile of the rule's channel: the tier from
+the rule ids of the two compiled maps, the health from the warnings stored on
+`url_redirect_channel_states` (data-model.md §1). A channel rule is read on its own channel; an
+all-channels rule on the channel the list is filtered by (`channelId=<uuid>`), else on the
+system-default channel. In this order:
+
+1. a disabled rule is `disabled` (tier `none`), compiled or not;
+2. an inactive channel answers `channel_inactive` (tier `none`);
+3. a channel that never compiled, or a rule changed (`updatedAt`) after the compile read the rules,
+   answers `not_compiled` (tier `none`) — a save's own response is therefore always `not_compiled`;
+4. a rule in neither map answers the reason the compile dropped it (`language_not_served`,
+   `unsafe_target`, `shadowed_by_live_page`, `dropped_loop`), else `not_compiled` — the stored
+   warnings stop at 1 000 per channel;
+5. a rule in a map answers its flag, the first of `target_missing`, `target_unavailable`,
+   `shadows_live_page`, `lazy_only_when_not_found`, `target_moved`, else `in_force` (public map) or
+   `in_force_lazy` (lazy set).
+
+Reading the maps compiles a channel whose serving copy is missing, as the map route does
+(data-model.md §6). The `health` filter accepts every value of `URL_REDIRECT_HEALTH`: `disabled` is a
+column filter; any other value is computed over the rows the other filters leave, in the requested
+order, and the cursor pages through what is left.
 
 ## 2. Imports (undo)
 

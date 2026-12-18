@@ -1,0 +1,183 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  addressClassKey,
+  urlRedirectListResponseSchema,
+  urlRedirectRuleSchema,
+  type AddressClass,
+  type UrlAddressSource,
+  type UrlRedirectRule,
+} from '@endora-commerce/contracts';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+
+/**
+ * `specs/213-url-redirects/` PR-5a — the read shapes the admin screens build on
+ * (`contracts/admin-api.md` §1):
+ * - T154: each rule's `tier` and `health` from its channel's last compile, and the `health` filter
+ *   for every value.
+ */
+
+const ADMIN = { b2b_session: 'stub-admin-session' };
+const BASE = '/api/v1/admin/url-redirects';
+const LANGUAGE = 'en-US';
+
+const ENTITY_TYPE = 'ur5a_page';
+const RESTRICTED = randomUUID();
+const MISSING_LATER = randomUUID();
+
+describe('url_redirects rule read shapes (213 PR-5a)', () => {
+  let h: BackendServerHandle;
+  const tag = randomUUID().slice(0, 8);
+  const channelX = randomUUID();
+  const live = new Set<string>();
+  const gone = new Set<string>();
+  const queue = { add: async () => ({}), close: async () => undefined };
+  const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
+  const compile = (channelId: string) =>
+    h.container.resolve<{ compile(channelId: string): Promise<unknown> }>('urlRedirectCompileService').compile(channelId);
+
+  beforeAll(async () => {
+    h = await setupBackendServer({ moduleOverrides: { urlRedirectCompileQueue: queue } });
+    await sql(
+      `insert into sales_channels (id, code, name, default_language, languages, currencies, default_currency, active, created_at, updated_at)
+       values (?, ?, '{"en-US":"213 PR-5a"}'::jsonb, 'en-US', '["en-US"]'::jsonb, '["PLN"]'::jsonb, 'PLN', true, now(), now())`,
+      [channelX, `ur5a-${tag}`],
+    );
+    const source: UrlAddressSource = {
+      entityType: ENTITY_TYPE,
+      changeEvents: [],
+      tracksMoves: false,
+      compileAddresses: async (_channel, ids) =>
+        new Map(
+          ids
+            .filter((id) => !gone.has(id))
+            .map((id) => [
+              id,
+              { visibility: id === RESTRICTED ? ('restricted' as const) : ('public' as const), paths: new Map([[LANGUAGE, `/page-${id.slice(0, 8)}`]]) },
+            ]),
+        ),
+      visibleAddress: async () => null,
+      classifyPaths: async (_channel, items) =>
+        new Map<string, AddressClass>(
+          items.filter((i) => live.has(i.logicalPath)).map((i) => [addressClassKey(i.languageCode, i.logicalPath), 'live']),
+        ),
+      resolveKeys: async () => new Map(),
+      visibleToAdmin: async (ids) => new Set(ids),
+      missing: async (ids) => new Set(ids.filter((id) => gone.has(id))),
+      formerAddresses: async () => ({ items: [], next: null }),
+    };
+    h.container.resolve<{ register(s: UrlAddressSource, m: string): void }>('urlAddressSourceRegistry').register(source, 'catalog');
+  });
+
+  afterAll(async () => {
+    if (h) {
+      await sql(`delete from url_redirect_rules where source_display like ?`, [`%${tag}%`]);
+      await sql(`delete from url_redirect_channel_states where sales_channel_id = ?`, [channelX]);
+      await sql(`delete from sales_channels where id = ?`, [channelX]);
+      await teardownBackendServer(h);
+    }
+  });
+
+  const create = async (source: string, target: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `${BASE}/rules`,
+      cookies: ADMIN,
+      payload: { salesChannelId: channelX, languageCode: LANGUAGE, matchType: 'exact', source, target, ...extra },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    return urlRedirectRuleSchema.parse(res.json().data);
+  };
+
+  const list = async (query: string): Promise<UrlRedirectRule[]> => {
+    const res = await h.app.inject({ method: 'GET', url: `${BASE}/rules?${query}`, cookies: ADMIN });
+    expect(res.statusCode, res.body).toBe(200);
+    return urlRedirectListResponseSchema.parse(res.json()).data;
+  };
+
+  describe('tier and health from the last compile (T154)', () => {
+    const ids: Record<string, string> = {};
+    const path = { kind: 'path', path: `/to-${tag}` };
+
+    beforeAll(async () => {
+      live.add(`/live-a-${tag}`).add(`/live-b-${tag}`).add(`/live-c-${tag}`);
+      ids['pub'] = (await create(`/pub-${tag}`, path)).id;
+      ids['stale'] = (await create(`/stale-${tag}`, path)).id;
+      ids['lazy'] = (await create(`/lazy-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: RESTRICTED })).id;
+      ids['off'] = (await create(`/off-${tag}`, path, { enabled: false })).id;
+      ids['shadowed'] = (await create(`/live-a-${tag}`, path, { applies: 'if_not_found' })).id;
+      ids['shadows'] = (await create(`/live-b-${tag}`, path, { confirmShadowing: true })).id;
+      ids['lazyOver'] = (await create(`/live-c-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: RESTRICTED })).id;
+      ids['missing'] = (await create(`/miss-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: MISSING_LATER })).id;
+      ids['all'] = (await create(`/all-${tag}`, path, { salesChannelId: null })).id;
+      gone.add(MISSING_LATER);
+    });
+
+    const expected: Record<string, Pick<UrlRedirectRule, 'tier' | 'health'>> = {
+      pub: { tier: 'public', health: 'in_force' },
+      stale: { tier: 'public', health: 'in_force' },
+      lazy: { tier: 'lazy', health: 'in_force_lazy' },
+      off: { tier: 'none', health: 'disabled' },
+      shadowed: { tier: 'none', health: 'shadowed_by_live_page' },
+      shadows: { tier: 'public', health: 'shadows_live_page' },
+      lazyOver: { tier: 'lazy', health: 'lazy_only_when_not_found' },
+      missing: { tier: 'lazy', health: 'target_missing' },
+      all: { tier: 'public', health: 'in_force' },
+    };
+
+    it('answers not_compiled before the channel compiles', async () => {
+      const rows = await list(`channelId=${channelX}&q=-${tag}&limit=200`);
+      for (const row of rows.filter((r) => r.id !== ids['off'])) expect(row, row.sourceDisplay).toMatchObject({ tier: 'none', health: 'not_compiled' });
+    });
+
+    it('answers each rule its tier and health from the last compile', async () => {
+      await compile(channelX);
+      const rows = new Map((await list(`channelId=${channelX}&q=-${tag}&limit=200`)).map((row) => [row.id, row]));
+      for (const [key, standing] of Object.entries(expected)) {
+        expect(rows.get(ids[key] as string), key).toMatchObject(standing);
+      }
+      const single = await h.app.inject({ method: 'GET', url: `${BASE}/rules/${ids['lazy']}`, cookies: ADMIN });
+      expect(single.json().data).toMatchObject(expected['lazy'] as object);
+    });
+
+    it('reads a channel rule on its own channel when no channel is asked for', async () => {
+      const rows = new Map((await list(`q=-${tag}&limit=200`)).map((row) => [row.id, row]));
+      expect(rows.get(ids['pub'] as string)).toMatchObject(expected['pub'] as object);
+      expect(rows.get(ids['shadowed'] as string)).toMatchObject(expected['shadowed'] as object);
+    });
+
+    it('filters by every health value, paging within the filter', async () => {
+      const byHealth = new Map<string, string[]>();
+      for (const [key, standing] of Object.entries(expected)) {
+        byHealth.set(standing.health, [...(byHealth.get(standing.health) ?? []), ids[key] as string]);
+      }
+      for (const [health, want] of byHealth) {
+        const got = await list(`channelId=${channelX}&q=-${tag}&health=${health}&limit=200`);
+        expect(got.map((r) => r.id).sort(), health).toEqual([...want].sort());
+      }
+      const first = await h.app.inject({ method: 'GET', url: `${BASE}/rules?channelId=${channelX}&q=-${tag}&health=in_force&limit=2&sort=source&order=asc`, cookies: ADMIN });
+      const page1 = urlRedirectListResponseSchema.parse(first.json());
+      expect(page1.data.map((r) => r.sourceDisplay)).toEqual([`/all-${tag}`, `/pub-${tag}`]);
+      expect(page1.nextCursor).not.toBeNull();
+      const page2 = await list(
+        `channelId=${channelX}&q=-${tag}&health=in_force&limit=2&sort=source&order=asc&cursor=${encodeURIComponent(page1.nextCursor as string)}`,
+      );
+      expect(page2.map((r) => r.sourceDisplay)).toEqual([`/stale-${tag}`]);
+      expect(await list(`channelId=${channelX}&q=-${tag}&health=dropped_loop`)).toEqual([]);
+    });
+
+    it('answers not_compiled for a rule changed since the last compile, until the next compile', async () => {
+      const res = await h.app.inject({
+        method: 'PATCH',
+        url: `${BASE}/rules/${ids['stale']}`,
+        cookies: ADMIN,
+        payload: { salesChannelId: channelX, languageCode: LANGUAGE, matchType: 'exact', source: `/stale-${tag}`, target: { kind: 'path', path: `/to2-${tag}` }, expectedVersion: 1 },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json().data).toMatchObject({ tier: 'none', health: 'not_compiled' });
+      expect((await list(`channelId=${channelX}&q=-${tag}&health=not_compiled`)).map((r) => r.id)).toEqual([ids['stale']]);
+      await compile(channelX);
+      expect((await list(`channelId=${channelX}&q=stale-${tag}`))[0]).toMatchObject({ tier: 'public', health: 'in_force' });
+    });
+  });
+});
