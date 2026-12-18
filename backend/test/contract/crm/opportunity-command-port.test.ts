@@ -343,11 +343,22 @@ describe('opportunityCommandPort — the admin routes’ Commands (#1827)', () =
     it('records source beside the actor', async () => {
       const opportunity = await fresh();
       await asAdmin(() => port.update(opportunity.id, { title: 'From the ERP' }, { source: 'erp.sync' }));
+      // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
       expect((await entries(opportunity.id)).at(-1)).toMatchObject({
         action: 'crm.opportunity.update',
         actorAdminUserId: TEST_ADMIN_ID,
-        stateAfter: expect.objectContaining({ source: 'erp.sync' }),
+        callerSource: 'erp.sync',
       });
+      expect((await entries(opportunity.id)).at(-1)!.stateAfter).not.toHaveProperty('source');
+    });
+
+    it('keeps the Opportunity’s own origin on a create through the port, beside the caller’s code (issue #2672)', async () => {
+      const created = await asAdmin(() =>
+        port.create({ title: `From the ERP ${randomUUID()}`, organizationId: TEST_ORGANIZATION_ID, currency: 'PLN' }, { source: 'erp' }),
+      );
+      const [entry] = await entries(created.id);
+      expect(entry).toMatchObject({ action: 'crm.opportunity.create', callerSource: 'erp' });
+      expect(entry!.stateAfter).toMatchObject({ source: 'manual' });
     });
 
     it('refuses a malformed source and any extension key before anything is read — guards included', async () => {

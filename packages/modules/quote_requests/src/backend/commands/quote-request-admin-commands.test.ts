@@ -232,8 +232,11 @@ describe('quote_request.approve', () => {
     expect(h.entries[0]).toMatchObject({
       actorAdminUserId: null,
       stateBefore: { status: 'Pending' },
-      stateAfter: { status: 'Approved', source: 'erp.sync' },
+      // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+      callerSource: 'erp.sync',
+      stateAfter: { status: 'Approved' },
     });
+    expect(h.entries[0]!.stateAfter).not.toHaveProperty('source');
     expect(quote.assignedAdminUserId).toBe(OTHER_ADMIN);
     expect(h.appended[0]).toMatchObject({ eventType: 'approved', actor: { adminUserId: null, roleLabel: 'System' } });
     expect(onlyAllowedKeys(h.entries)).toEqual([]);
@@ -418,7 +421,8 @@ describe('quote_request.custom_fields.update', () => {
     expect(h.entries[0]).toMatchObject({
       action: 'quote_request.custom_fields.update',
       stateBefore: null,
-      stateAfter: { changedCustomFields: ['tender'], source: 'pim' },
+      callerSource: 'pim',
+      stateAfter: { changedCustomFields: ['tender'] },
     });
     expect(JSON.stringify(h.entries)).not.toContain('S1824-CF');
     expect(h.recorded).toEqual([]);

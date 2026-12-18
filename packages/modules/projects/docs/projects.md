@@ -551,9 +551,9 @@ off the origin is ignored, and nothing is linked when it is back on.
 
 **What is recorded.** The link is made by the same action as a link added by
 hand: one `projects.project.link_add` entry in the audit trail with the creating
-administrator as actor and `source: "quote_request_origin"` in its after-state,
-the record-linked event, and one entry in the project's history, *linked by*
-that administrator. Only the audit entry's `source` tells it apart from a
+administrator as actor and `callerSource: "quote_request_origin"`, the
+record-linked event, and one entry in the project's history, *linked by* that
+administrator. Only the audit entry's `callerSource` tells it apart from a
 manual link.
 
 **When it is not made**, the operator's log has one warning,
@@ -1357,7 +1357,7 @@ change of the values registers once.
 **Options**, the last argument of every method:
 
 - `source` — a code naming your integration (`^[a-z][a-z0-9_.-]{0,63}$`),
-  recorded on each audit entry beside the actor. Anything else is refused
+  recorded as each audit entry's own `callerSource`, beside the actor. Anything else is refused
   `422` `VALIDATION_FAILED` before anything is read.
 - `expectedVersion` — the token you read: `version` of the record on `update`,
   `setCustomFieldValues`, `moveToStage`, `close` and `reopen`, and

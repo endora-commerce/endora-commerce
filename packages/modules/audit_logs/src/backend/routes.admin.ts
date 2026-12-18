@@ -156,6 +156,7 @@ function serialize(
     ipAddress: e.ipAddress ?? null,
     userAgent: e.userAgent ?? null,
     requestId: e.requestId ?? null,
+    callerSource: e.callerSource ?? null,
   };
 }
 

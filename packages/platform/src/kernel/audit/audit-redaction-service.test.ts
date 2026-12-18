@@ -167,6 +167,24 @@ describe('AuditRedactionService — guards', () => {
 });
 
 describe('AuditRedactionService — the rewrite', () => {
+  // Issue #2672 — a port caller's code is the entry's own `caller_source` column, a code like
+  // `request_id`: redaction leaves it alone, and keeps a record's own `source` code in the state.
+  it('leaves the caller_source column alone, and keeps a `source` code in the state', async () => {
+    const mine = row({
+      object_type: 'customer_account',
+      object_id: SUBJECT,
+      state_after: { email: 'new@example.com', source: 'self_service' },
+    });
+    const h = harness([mine]);
+
+    await h.service.redact(input());
+
+    const updates = h.execute.mock.calls.map(([sql]) => sql as string).filter((sql) => sql.startsWith('update'));
+    expect(updates.length).toBeGreaterThan(0);
+    for (const sql of updates) expect(sql).not.toContain('caller_source');
+    expect(h.rows.find((r) => r.id === mine.id)!.state_after).toEqual({ email: ERASED, source: 'self_service' });
+  });
+
   it('rewrites every in-scope row and leaves the rest alone', async () => {
     const mine = row({ object_type: 'customer_account', object_id: SUBJECT });
     const org = row({ object_type: 'organization', object_id: ORG, state_after: { blockSource: 'staff', blockReason: 'Fraud' } });

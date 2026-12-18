@@ -11,11 +11,10 @@ import {
   type PermissionReadPort,
   type TaskReminder,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { randomUUID } from 'crypto';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { lockedTask } from './task-commands.js';
 import type { TaskAudience } from './mention-service.js';
 import { dueMomentOf } from './reminder-schedule.js';

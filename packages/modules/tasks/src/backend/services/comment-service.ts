@@ -4,9 +4,8 @@ import {
   type AdminUserReadPort,
   type TaskComment as TaskCommentView,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { TaskComment } from '../entities/task-comment.entity.js';
 import { TaskReference } from '../entities/task-reference.entity.js';
 import { TASK_AUDIT_OBJECT_TYPE } from './task-history-service.js';

@@ -12,13 +12,12 @@ import {
   type OrderReadPort,
   type OrderRecord,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { randomUUID } from 'crypto';
 import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { CrmOpportunityLink } from '../entities/crm-opportunity-link.entity.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import type { CrmQuoteRequestDocument, CrmQuoteRequests } from './crm-quote-requests.js';
 import type { QuoteLedGuard } from './quote-led-guard.js';
 import { isQuoteLedSystem, type QuoteLedSystem } from './quote-led-system.js';

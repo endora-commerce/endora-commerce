@@ -572,6 +572,12 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
   /** Row 5's second-largest symbol (51 reaches), plus its input shape. */
   'audit-from-context.js': ['recordAuditFromContext', 'AuditFromContextInput'],
   /**
+   * Issues #1961, #2672 — the aggregate ports' caller options: the helper every
+   * owner module applies, its options shape and the `source` refusal, which
+   * seven modules kept a copy of each.
+   */
+  'caller-options.js': ['withCallerOptions', 'assertCallerSource', 'CallerOptions'],
+  /**
    * Rows 5 and 33 — the class 75 module files name — plus `FieldRuleProbe`, the
    * argument of its `checkFieldRules` (`specs/193-admin-form-extensions/`
    * D-300.95, issue #2156): an argument shape of a published symbol.

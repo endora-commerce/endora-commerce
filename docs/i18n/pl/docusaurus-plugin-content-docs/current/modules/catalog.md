@@ -585,7 +585,7 @@ dla trasy dostępnej dla klienta.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod z małych liter nazywający integrację (`pim_akeneo`, `erp.sync`, co najwyżej
-  64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. Każda inna wartość jest
+  64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. Każda inna wartość jest
   odrzucana z `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane.
 - `expectedVersion` — odczytana wersja edytora produktu (`version` z
   `GET …/products/:id/scoped-values`); `update` i `setCustomFieldValues` odrzucają produkt, który
