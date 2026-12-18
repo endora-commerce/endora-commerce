@@ -65,7 +65,10 @@ adapter:
   the magic-number-sniffed MIME (file-type) and rejects when either fails.
 - `assets.max_file_size_mb` — integer cap in MB. `0` (default) disables
   the cap. The cap is read on every request and applies to the bytes
-  actually received, so a tightened limit takes effect without a restart.
+  actually received, so a tightened, raised or removed limit takes effect
+  without a restart. A file over the cap is refused with
+  `413 ASSET_UPLOAD_TOO_LARGE` and nothing of it is stored: no asset is
+  created, and a replace leaves the asset's file as it was.
 
 Independently of `assets.allowed_file_types`, documents a browser would run
 — HTML, XHTML, XML (including XSL stylesheets) and JavaScript — are refused

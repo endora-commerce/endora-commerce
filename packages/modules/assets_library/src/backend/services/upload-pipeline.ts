@@ -203,6 +203,32 @@ class SizeCapExceeded extends Error {
   override readonly name = 'SizeCapExceeded';
 }
 
+/**
+ * The most a multipart file part may carry when `assets.max_file_size_mb` is
+ * `0` ("no cap"): the parser always needs a figure, and without one
+ * `@fastify/multipart` falls back to the server's body limit.
+ */
+export const NO_CAP_PARSER_FILE_SIZE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GiB
+
+/**
+ * Issue #2515 — the multipart parser's `limits.fileSize` for one request,
+ * from the upload policy as it is when the request arrives. The routes pass
+ * it to `req.parts()` on every request, so a cap raised or removed after the
+ * backend started applies to the next upload without a restart.
+ */
+export function multipartFileSizeLimit(policy: Pick<UploadPolicy, 'maxFileSizeMb'>): number {
+  return policy.maxFileSizeMb > 0 ? policy.maxFileSizeMb * MIB : NO_CAP_PARSER_FILE_SIZE_BYTES;
+}
+
+/**
+ * Whether a source is a multipart file part the parser stopped at its
+ * `limits.fileSize`. Busboy does not fail such a stream: it ends it early and
+ * sets `truncated`, so the bytes that arrived look like a whole file.
+ */
+function isCutShort(source: NodeJS.ReadableStream): boolean {
+  return (source as { truncated?: unknown }).truncated === true;
+}
+
 export class UploadPipeline {
   constructor(private readonly deps: UploadPipelineDeps) {}
 
@@ -283,6 +309,7 @@ export class UploadPipeline {
     const cap = usePolicyCap ? policyCapBytes : input.sizeCapBytes;
     let observedSize = 0;
     let capExceeded = false;
+    let cutShort = false;
     const countingStream = new Transform({
       transform(chunk: Buffer, _enc, cb): void {
         observedSize += chunk.length;
@@ -292,6 +319,20 @@ export class UploadPipeline {
           return;
         }
         cb(null, chunk);
+      },
+      // Issue #2515 — a part the multipart parser stopped at its own limit
+      // ends like a whole file. Failing the stream here, before it ends, fails
+      // the adapter's `put`, so the first bytes of a larger file are never
+      // stored as the file. The parser's limit is set per request from the
+      // live policy, but a cap changed while a request is under way can still
+      // leave the two apart.
+      flush(cb): void {
+        if (isCutShort(input.stream)) {
+          cutShort = true;
+          cb(new SizeCapExceeded(`cut short at ${observedSize} bytes`));
+          return;
+        }
+        cb();
       },
     });
     // `pipeline`, not `.pipe` (issue #1423): an error on either side destroys
@@ -316,6 +357,12 @@ export class UploadPipeline {
         contentDisposition: cloudContentDisposition(sniffedMime, input.filename),
       });
     } catch (err) {
+      if (cutShort) {
+        // The parser's limit is a whole number of megabytes (or the no-cap
+        // ceiling), and a cut-short part carries exactly that many bytes.
+        const limitMb = Math.floor(observedSize / MIB);
+        throw tooLarge(limitMb, `File exceeds the configured maximum of ${limitMb} MB.`);
+      }
       if (capExceeded) {
         throw usePolicyCap
           ? tooLarge(
