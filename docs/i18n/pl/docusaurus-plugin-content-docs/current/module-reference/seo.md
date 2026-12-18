@@ -32,6 +32,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `catalog` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `cms` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `url_redirects` | nie | degrades-without `urlRedirectMapPort` — mapy witryny zawierają wszystkie adresy, jak dotąd; gdy Przekierowania URL są wyłączone, nic nie jest przekierowywane. |
 
 ## Uprawnienia
 

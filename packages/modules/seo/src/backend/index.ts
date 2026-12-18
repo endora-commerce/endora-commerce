@@ -1,17 +1,20 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type {
-  CatalogCategoryReadPort,
-  CatalogProductAvailabilityPort,
-  CatalogProductReadPort,
-  CatalogProductUrlKeyReadPort,
-  CmsPageReadPort,
-  SeoProductMetaPort,
-  SeoProductMetaWritePort,
-  SettingWriteValidatorRegistryPort,
+import {
+  URL_REDIRECTS_MAP_COMPILED_EVENT,
+  URL_REDIRECTS_RULES_CHANGED_EVENT,
+  type CatalogCategoryReadPort,
+  type CatalogProductAvailabilityPort,
+  type CatalogProductReadPort,
+  type CatalogProductUrlKeyReadPort,
+  type CmsPageReadPort,
+  type SeoProductMetaPort,
+  type SeoProductMetaWritePort,
+  type SettingWriteValidatorRegistryPort,
+  type UrlRedirectMapPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { MetaTagResolverService } from './services/meta-tag-resolver.service.js';
@@ -33,6 +36,7 @@ import { createCrawlerTextValidator } from './services/crawler-text-validator.js
 import { SeoMetaOverride } from './entities/seo-meta-override.entity.js';
 import { SitemapCache } from './entities/sitemap-cache.entity.js';
 import { marksSitemapStale } from './services/sitemap-staleness.js';
+import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
 
 /**
@@ -146,6 +150,13 @@ export function registerModule(ctx: ModuleContext): void {
             // Feature 163 — each product's URL key per channel language.
             lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
             sitemapOptions,
+            // Spec 213 (FR-038, research R-11) — `degrades-without`: presence is asked first and
+            // the port, resolved per call, only when URL redirects is present. Absent, nothing
+            // redirects, so every address is listed.
+            createSitemapRedirectFilter({
+              isPresent: () => effectiveState.isPresent('url_redirects'),
+              redirects: lazyPort<UrlRedirectMapPort>(ctx, 'urlRedirectMapPort'),
+            }),
           ),
       )
       .singleton(),
@@ -198,6 +209,14 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe('product.archived.v1', async () => {
     await ctx.cradle<SeoCradle>().seoSitemapService.markAllStale();
   });
+  // Spec 213 (FR-039) — a redirect rule changed, or a channel's compiled map did: the addresses a
+  // sitemap may list moved. The map event carries no revision and names no tier, and the
+  // regeneration is lazy and per channel, so every cached document is marked stale.
+  for (const event of [URL_REDIRECTS_RULES_CHANGED_EVENT, URL_REDIRECTS_MAP_COMPILED_EVENT]) {
+    ctx.subscribe(event, async () => {
+      await ctx.cradle<SeoCradle>().seoSitemapService.markAllStale();
+    });
+  }
 
   ctx.routes(async (app) => {
     const { seoMetaResolver, seoSitemapService, seoCrawlerFilePreview, requireAdmin } =
