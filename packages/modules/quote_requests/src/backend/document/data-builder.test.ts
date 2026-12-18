@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CatalogAttributeView, CustomFieldDefinitionWithOptions, QuoteRequestParties } from '@endora-commerce/contracts';
+import type {
+  CatalogAttributeView,
+  CatalogProductAvailabilityPort,
+  CustomFieldDefinitionWithOptions,
+  QuoteRequestParties,
+} from '@endora-commerce/contracts';
 import { QuoteDocumentDataBuilder, type QuoteDocumentDataBuilderDeps, type QuoteDocumentLine, type QuoteDocumentQuote } from './data-builder.js';
 import { resolveCustomerStorefrontUrl } from '../services/notifications/storefront-url.js';
 
@@ -133,6 +138,7 @@ function deps(over: Partial<QuoteDocumentDataBuilderDeps> = {}) {
         const names = NAMES[scope.languageCode ?? 'pl-PL'] ?? {};
         return new Map(ids.filter((id) => names[id] !== undefined).map((id) => [id, { name: names[id]!, description: null }]));
       }),
+      filterAvailable: vi.fn(async (ids: readonly string[]) => new Set(ids)),
     },
     catalogUrlKeys: {
       effectiveKeys: vi.fn(async (ids: readonly string[]) => new Map(ids.filter((id) => KEYS.has(id)).map((id) => [id, KEYS.get(id)!]))),
@@ -491,6 +497,53 @@ describe('QuoteDocumentDataBuilder', () => {
       const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [line()], language: 'pl-PL' });
       expect(data.lines[0]!.productUrl).toBeNull();
       expect(d.catalogUrlKeys.effectiveKeys).not.toHaveBeenCalled();
+    });
+
+    describe('issue #1932 — a page is linked only for a product the Organization can open', () => {
+      const availability = (d: ReturnType<typeof deps>) =>
+        vi.mocked((d.catalogTexts as unknown as Pick<CatalogProductAvailabilityPort, 'filterAvailable'>).filterAvailable);
+      it('asks availability at the channel, the scope language and the quote Organization’s audience', async () => {
+        const d = deps();
+        await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+        expect(availability(d)).toHaveBeenCalledTimes(1);
+        expect(availability(d)).toHaveBeenCalledWith(['p1', 'p2'], {
+          channelId: 'ch-a',
+          languageCode: 'en-US',
+          audience: { organizationId: 'org-1', authenticated: true },
+        });
+      });
+
+      it('asks in the language the channel resolves the layout’s to', async () => {
+        const d = deps();
+        await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'pl' });
+        expect(availability(d)).toHaveBeenCalledWith(['p1', 'p2'], expect.objectContaining({ languageCode: 'pl-PL' }));
+      });
+
+      it('a product it does not answer keeps its name, SKU and attributes and prints no page', async () => {
+        const d = deps();
+        availability(d).mockResolvedValueOnce(new Set(['p1']));
+        const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+        expect(data.lines[0]).toMatchObject({ productName: 'Catalogue bolt', sku: 'BOLT-1', productUrl: 'https://shop.example.com/en/p/bolt' });
+        expect(data.lines[1]).toMatchObject({ productName: 'Nut', sku: 'NUT-1-M8', attributes: { size: 'M8, M10', heavy: 'Yes' }, productUrl: null });
+        expect(d.catalogUrlKeys.effectiveKeys).toHaveBeenCalledWith(['p1'], 'ch-a');
+      });
+
+      it('nothing available: no page, and the URL keys are not read', async () => {
+        const d = deps();
+        availability(d).mockResolvedValueOnce(new Set());
+        const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+        expect(data.lines.map((l) => [l.productName, l.productUrl])).toEqual([
+          ['Catalogue bolt', null],
+          ['Nut', null],
+        ]);
+        expect(d.catalogUrlKeys.effectiveKeys).not.toHaveBeenCalled();
+      });
+
+      it('no storefront address: availability is not asked', async () => {
+        const d = deps({ storefrontUrl: vi.fn(async () => null) } as never);
+        await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+        expect(availability(d)).not.toHaveBeenCalled();
+      });
     });
 
     it('a quote with no channel reads names and pages at the system default channel', async () => {
