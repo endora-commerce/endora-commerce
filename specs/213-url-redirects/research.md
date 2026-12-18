@@ -807,6 +807,18 @@ the concrete values are unknown — here the hop is concrete. *Alternative rejec
 (`PREFIX_MAY_CHAIN`) — the only chain a save would let through knowingly, and the walk already holds
 the evidence to refuse it.
 
+**Reviewer rulings on the amendments above (2026-12-18).** *N1*: a delete that exposes a loop answers
+`409 URL_REDIRECT_LOOP`. A delete of the cycle's own rules in the same bulk action clears it. The
+refusal carries every rule of the cycle as `details.ruleIds`, `details.sources` (each source, in
+cycle order) and `details.sourceList` (the same joined). `errors.URL_REDIRECT_LOOP` names them through
+`{sourceList}`, so the operator knows what to delete alongside. *N2*: refused as
+`URL_REDIRECT_CHAIN` with `details.unflattenable: 'keep_remainder'`. The refusal also carries
+`details.code: 'keep_remainder'`, the token that selects the three-ways-out sentence
+`errors.URL_REDIRECT_CHAIN.keep_remainder`. *N6* (T136): the preferred fix, with no fallback.
+`settings` runs its write validators inside the Command that stores the value and hands them its
+transaction as the optional `SettingWriteValidationInput.em`. The `case_sensitive` validator takes
+`url_redirects:rules` there.
+
 ## R-13 — Statuses
 
 **Decision**: 301 (default manual/import), 302, 307, 308 (automatic), 410. Permanent answers carry

@@ -12,8 +12,13 @@ export interface CaseVariantGroup {
 }
 
 export interface CaseSensitivityValidatorDeps {
-  /** The case-variant groups among the enabled rules a channel holds (its own and the all-channels rules). */
-  variantGroups(salesChannelId: string): Promise<readonly CaseVariantGroup[]>;
+  /**
+   * The case-variant groups among the enabled rules a channel holds (its own and the all-channels
+   * rules), read on `em` — the settings write's transaction — when there is one.
+   */
+  variantGroups(salesChannelId: string, em?: unknown): Promise<readonly CaseVariantGroup[]>;
+  /** Takes the rules' transaction-scoped lock on `em` (`lockRules`). */
+  lockRules?(em: unknown): Promise<void>;
 }
 
 /**
@@ -22,6 +27,11 @@ export interface CaseSensitivityValidatorDeps {
  * apart. Contributed to the `settings` module's validator registry (research R-17, the `seo`
  * precedent). Every channel the write leaves case-insensitive is checked, and the refusal lists
  * each group of variants so the operator can change or delete them first.
+ *
+ * `settings` runs it inside the write's transaction and hands that over as `input.em`; the
+ * validator takes the rules' lock there before reading (T136, review N6), and the lock is held
+ * until the setting commits. A rule save holding the lock is waited for, so its rule is seen; a
+ * rule save arriving later waits, then reads the committed setting.
  */
 export function createCaseSensitivityValidator(deps: CaseSensitivityValidatorDeps): SettingWriteValidator {
   const code = URL_REDIRECT_SETTING_CODES.CASE_SENSITIVE;
@@ -36,8 +46,10 @@ export function createCaseSensitivityValidator(deps: CaseSensitivityValidatorDep
         .map((channel) => channel.salesChannelId);
       const salesChannelIds: string[] = [];
       const groups: CaseVariantGroup[] = [];
+      if (turnedOff.length === 0) return;
+      if (input.em !== undefined) await deps.lockRules?.(input.em);
       for (const channelId of turnedOff) {
-        const found = await deps.variantGroups(channelId);
+        const found = await deps.variantGroups(channelId, input.em);
         if (found.length === 0) continue;
         salesChannelIds.push(channelId);
         for (const group of found) {

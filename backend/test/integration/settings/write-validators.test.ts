@@ -15,6 +15,7 @@ import { settingsManifest } from '../../../../packages/modules/settings/src/mani
 import { SettingsAdminService } from '../../../../packages/modules/settings/src/backend/services/settings-admin.service.js';
 import { SettingWriteValidatorRegistry } from '../../../../packages/modules/settings/src/backend/services/setting-write-validators.js';
 import { settingsTransactionBoundCommandBus } from '../../helpers/settings-command-bus.js';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 
 /**
  * Feature 078, D-95.2 — the seam, exercised with a **fake** validator.
@@ -256,6 +257,39 @@ describe('settings — contributed write validators', () => {
 
       const [input] = seenAll.seen;
       expect([...(input!.currentValues ?? [])].sort()).toEqual(['its own', 'stored globally']);
+    } finally {
+      await db.rollbackTx();
+    }
+  });
+
+  it('runs inside the write\'s own Command and hands its transaction over as `em` (213 T136, review N6)', async () => {
+    try {
+      await seed();
+      const commandEms: unknown[] = [];
+      const inner = settingsTransactionBoundCommandBus(() => db.em());
+      const bus: Pick<CommandBus, 'run'> = {
+        run: (command) =>
+          inner.run({
+            ...command,
+            run: async (ctx) => {
+              commandEms.push(ctx.em);
+              return command.run(ctx);
+            },
+          }),
+      };
+      const seenAll = recorder();
+      const registry = new SettingWriteValidatorRegistry();
+      registry.register(seenAll.validator);
+      const service = new SettingsAdminService(() => db.em(), new EventBus(), noCache, bus, undefined, undefined, registry);
+
+      await service.setValueForAllChannels(CODE, 'global', null, ACTOR);
+      const channel = await db.em().findOneOrFail(SalesChannel, { systemDefault: true });
+      await service.setValueForSubset(CODE, [channel.code], 'own', null, ACTOR);
+
+      expect(seenAll.seen).toHaveLength(2);
+      expect(commandEms).toHaveLength(2);
+      expect(seenAll.seen.map((input) => input.em)).toEqual(commandEms);
+      expect(seenAll.seen.every((input) => input.em !== undefined && input.em !== db.em())).toBe(true);
     } finally {
       await db.rollbackTx();
     }

@@ -22,6 +22,7 @@ const SETTING = 'url_redirects.case_sensitive';
 describe('url_redirects concurrent case-variant creates (OD-2, R-22 §3 step 1)', () => {
   let h: BackendServerHandle;
   let channelId: string;
+  let channelCode: string;
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -29,10 +30,12 @@ describe('url_redirects concurrent case-variant creates (OD-2, R-22 §3 step 1)'
     const channels = await h.em().find(SalesChannel, { systemDefault: false }, { orderBy: { code: 'asc' } });
     const channel = channels[0] ?? (await h.em().findOneOrFail(SalesChannel, { systemDefault: true }));
     channelId = channel.id;
+    channelCode = channel.code;
     await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/settings/${SETTING}/values?salesChannelCodes=${channel.code}`, cookies: ADMIN });
   });
 
   afterAll(async () => {
+    await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/settings/${SETTING}/values?salesChannelCodes=${channelCode}`, cookies: ADMIN });
     await teardownBackendServer(h);
   });
 
@@ -59,5 +62,43 @@ describe('url_redirects concurrent case-variant creates (OD-2, R-22 §3 step 1)'
 
   it('does the same in the other order', async () => {
     await race('/race', '/Race');
+  });
+
+  /**
+   * `specs/213-url-redirects/` T136 (review N6): a save of `/mix` beside a stored `/Mix` races a
+   * write turning case sensitivity off. The settings write runs its validator inside its own
+   * transaction, and the validator takes the rules' lock there, so exactly one of the two passes.
+   */
+  const setCaseSensitive = (value: boolean) =>
+    h.app.inject({
+      method: 'PUT',
+      url: `/api/v1/admin/settings/${SETTING}/value`,
+      cookies: ADMIN,
+      payload: { scope: 'subset', salesChannelCodes: [channelCode], value },
+    });
+
+  it('lets exactly one of a case-variant save and turning case sensitivity off through (T136)', async () => {
+    for (let round = 0; round < 4; round++) {
+      const tag = randomUUID().slice(0, 8);
+      const on = await setCaseSensitive(true);
+      expect(on.statusCode, on.body).toBe(200);
+      const stored = await create(`/Mix-${tag}`, `/stored-${tag}`);
+      expect(stored.statusCode, stored.body).toBe(201);
+      const [save, off] = round % 2 === 0
+        ? await Promise.all([create(`/mix-${tag}`, `/variant-${tag}`), setCaseSensitive(false)])
+        : await Promise.all([setCaseSensitive(false), create(`/mix-${tag}`, `/variant-${tag}`)]).then(([o, s]) => [s, o] as const);
+      const outcome = `${save.statusCode} ${off.statusCode}\n${save.body}\n${off.body}`;
+      if (save.statusCode === 201) {
+        expect(off.statusCode, outcome).toBe(422);
+        expect((off.json() as { error: { code: string } }).error.code).toBe('URL_REDIRECT_CASE_VARIANTS_EXIST');
+        // Clear the variant so the next round starts from a channel that can be switched.
+        const id = (save.json() as { data: { id: string } }).data.id;
+        expect((await h.app.inject({ method: 'DELETE', url: `${BASE}/rules/${id}`, cookies: ADMIN })).statusCode).toBe(204);
+      } else {
+        expect(save.statusCode, outcome).toBe(422);
+        expect((save.json() as { error: { code: string } }).error.code).toBe('URL_REDIRECT_SOURCE_CASE_VARIANT');
+        expect(off.statusCode, outcome).toBe(200);
+      }
+    }
   });
 });

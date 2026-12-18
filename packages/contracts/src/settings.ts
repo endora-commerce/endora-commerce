@@ -925,6 +925,15 @@ export interface SettingWriteValidationInput {
   readonly projection: readonly SettingWriteChannelProjection[];
   /** Channel ids the write targets; empty for a platform-wide (`scope: 'all'`) write. */
   readonly targetedChannelIds: readonly string[];
+  /**
+   * The write's own transaction: a MikroORM `EntityManager`, typed `unknown` here because contracts
+   * take no ORM dependency. `settings` runs its validators inside the Command that stores the value
+   * and hands that transaction over, so a transaction-scoped lock a validator takes on it
+   * (`pg_advisory_xact_lock`) is held until the value commits, and the validator's reads see what
+   * the write sees (`specs/213-url-redirects/` T136, review N6: `url_redirects.case_sensitive`
+   * against a concurrent rule save). Optional and additive: absent, a validator reads on its own.
+   */
+  readonly em?: unknown;
 }
 
 export interface SettingWriteValidator {

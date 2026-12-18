@@ -1,0 +1,9 @@
+---
+'@endora-commerce/mod-url-redirects': patch
+---
+
+Redirect rules: three fixes from the review of the rule core.
+
+- **A loop a change would expose is refused.** If moving a rule's old address, switching a rule off or deleting it would hand an address to another rule that closes a loop, the change is refused with `409 URL_REDIRECT_LOOP`. This applies to `PATCH`, bulk disable, bulk delete and `DELETE`. `details.ruleIds` and `details.sources` name every rule of the loop, and the sentence lists their old addresses. Deleting or switching off the loop's own rules in the same bulk action clears it.
+- **A keep-the-rest prefix followed by an exact or pattern rule is refused** as `409 URL_REDIRECT_CHAIN` with `details.unflattenable: 'keep_remainder'` (and `details.code: 'keep_remainder'`, which selects its own sentence), even with `flattenChains: true`. Its bare old address would take two redirects, and flattening would break every longer address. Nothing is reported when a more specific rule answers the bare address.
+- **Turning `url_redirects.case_sensitive` off** now takes the rules' lock inside the settings write, so it can no longer race a redirect saved with a case variant.
