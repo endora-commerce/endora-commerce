@@ -32,6 +32,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `catalog` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `cms` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `url_redirects` | no | degrades-without `urlRedirectMapPort` — Sitemaps list every address as before; nothing redirects while URL redirects is off. |
 
 ## Permissions
 

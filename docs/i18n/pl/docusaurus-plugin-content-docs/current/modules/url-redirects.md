@@ -114,6 +114,19 @@ Reguła `if_not_found` nad działającą stroną zostaje zapisana z ostrzeżenie
 Kanał sprzedaży mieści najwyżej 100 000 reguł, z czego najwyżej 1 000 to reguły typu prefix lub
 pattern. Reguła dla wszystkich kanałów liczy się do limitu każdego kanału.
 
+## Mapy witryny {#sitemaps}
+
+Ani mapa witryny backendu (`seo`), ani własna `/sitemap.xml` sklepu nie zawiera adresu, który
+reguła obowiązująca w kanale by przekierowała albo dla którego odpowiedziałaby `410` — tylko w tym
+języku: reguła na `/en/old` pomija adres angielski, nie polski. Obie mapy pytają ten sam mechanizm
+dopasowania co sklep, na publicznych regułach kanału. Reguła, której cel widzą tylko niektórzy
+zalogowani kupujący, do nich nie należy: nigdy nie działa na działającej stronie, więc działająca
+strona będąca źródłem takiej reguły zostaje w obu mapach, a zapis tej reguły zwraca ostrzeżenie
+`LAZY_RULE_OVER_LIVE_PAGE`. Zmiana reguły i każda zmiana skompilowanej mapy przekierowań kanału
+oznacza wszystkie mapy witryny backendu w pamięci podręcznej jako nieaktualne; sklep pobiera mapę
+przekierowań od nowa przy każdym budowaniu swojej mapy witryny. Gdy Przekierowania URL są
+wyłączone, obie mapy zawierają wszystkie adresy, jak dotąd.
+
 ## Przekierowania produktów i bloga są osobne {#product-and-blog-redirects-are-separate}
 
 Przekierowania, które produkt lub wpis na blogu zachowuje ze swoich dawnych adresów, należą do

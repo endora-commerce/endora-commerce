@@ -621,6 +621,13 @@ sitemap stale, so the next request rebuilds it. A
 `Cache-Control: public, max-age=3600` header is set on the
 response so well-behaved CDNs hold the payload for an hour.
 
+With URL redirects (`url_redirects`) present, an address that a public redirect rule in force on the
+channel would redirect is left out, in that language; the sitemap asks
+`urlRedirectMapPort.redirectSources` once per generation. A rule change
+(`url_redirects.rules.changed.v1`) or a recompiled redirect map (`url_redirects.map.compiled.v1`)
+marks every channel's cached sitemap stale. While URL redirects is off, every address is listed as
+before.
+
 ## Anonymous-only filtering
 
 A product is listed in a channel's sitemap only where it is available there to an anonymous

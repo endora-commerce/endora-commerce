@@ -110,6 +110,18 @@ only once the page is gone.
 A sales channel holds at most 100 000 rules, of which at most 1 000 are prefix or pattern rules.
 A rule for all channels counts against every channel.
 
+## Sitemaps
+
+Neither the backend sitemap (`seo`) nor the storefront's own `/sitemap.xml` lists an address that a
+rule in force on the channel would redirect or answer `410` for — in that language only: a rule on
+`/en/old` leaves out the English address, not the Polish one. Both sitemaps ask the same matcher as
+the storefront, over the channel's public rules. A rule whose target only some signed-in buyers may
+see is not one of them: it never applies to a live page, so a live page that is such a rule's
+source stays listed in both sitemaps, and saving the rule answers the warning
+`LAZY_RULE_OVER_LIVE_PAGE`. A rule change, and every change to a channel's compiled map, marks every
+cached backend sitemap stale; the storefront reads the map afresh each time it builds its sitemap.
+While URL redirects is off, both sitemaps list every address as before.
+
 ## Product and blog redirects are separate
 
 The redirects a product or blog post keeps from its own old addresses belong to `catalog` and
