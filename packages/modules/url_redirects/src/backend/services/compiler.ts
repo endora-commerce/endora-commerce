@@ -118,8 +118,6 @@ export interface CompileResult {
 export const MAX_WARNINGS = 1_000;
 /** Ids per `compileAddresses` / `missing` call, and items per `classifyPaths` call. */
 const BATCH = 1_000;
-/** The most loop-dropping passes: each removes at least one rule, and a dropped rule exposes few loops. */
-const MAX_LOOP_PASSES = 16;
 
 type Tier = 'public' | 'lazy';
 
@@ -253,7 +251,8 @@ export async function compileChannel(input: CompileInput): Promise<CompileResult
     languages: channel.languages,
   };
   let inForce = placed;
-  for (let pass = 0; pass < MAX_LOOP_PASSES; pass++) {
+  // Until none is left: each pass drops at least one rule, so it ends within the rule count.
+  for (;;) {
     const loopMembers = findLoops(inForce, header, languages);
     if (loopMembers.size === 0) break;
     for (const id of loopMembers) warn(id, 'dropped_loop');
