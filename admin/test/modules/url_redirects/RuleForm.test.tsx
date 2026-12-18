@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { UrlRedirectRule, UrlRedirectValidateResponse } from '@endora-commerce/contracts';
 import { BreadcrumbTrailContext, type PageCrumbTrail } from '@endora-commerce/admin-kit/components';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
@@ -161,6 +161,18 @@ const { RuleForm } = await import('../../../../packages/modules/url_redirects/sr
 
 const WRITE = ['url_redirects:read', 'url_redirects:write', 'catalog:read'];
 
+/** The list the form returns to: its address and what the form handed it. */
+function ListProbe() {
+  const location = useLocation();
+  return (
+    <>
+      <p>LIST</p>
+      <output data-testid="list-search">{location.search}</output>
+      <output data-testid="list-state">{JSON.stringify(location.state ?? null)}</output>
+    </>
+  );
+}
+
 let trail: PageCrumbTrail | null = null;
 const trails: (PageCrumbTrail | null)[] = [];
 const setTrail = (update: (now: PageCrumbTrail | null) => PageCrumbTrail | null): void => {
@@ -174,7 +186,7 @@ function render(path: string, permissions: readonly string[] = WRITE) {
       <MemoryRouter initialEntries={[path]}>
         <BreadcrumbTrailContext.Provider value={setTrail}>
           <Routes>
-            <Route path="/url-redirects" element={<p>LIST</p>} />
+            <Route path="/url-redirects" element={<ListProbe />} />
             <Route path="/url-redirects/new" element={<RuleForm validateDebounceMs={0} />} />
             <Route path="/url-redirects/:id" element={<RuleForm validateDebounceMs={0} />} />
           </Routes>
@@ -685,6 +697,39 @@ describe('RuleForm (T065)', () => {
       for (const entry of trails) {
         if (entry !== null) expect(entry.crumbs.every((crumb) => crumb.label !== '')).toBe(true);
       }
+    });
+  
+    it('S4: hands the saved address to the list, at the address it was opened from', async () => {
+      const back = `/url-redirects?sort=hits&channelId=${CHANNEL_A}`;
+      render(`/url-redirects/${RULE_ID}?returnTo=${encodeURIComponent(back)}`);
+      await waitFor(() => expect((field('form.field.source') as HTMLInputElement).value).toBe('/old-drill.html'));
+      expect(screen.getByRole('link', { name: /common\.action\.cancel/ })).toHaveAttribute('href', back);
+      fireEvent.change(field('form.field.targetPath'), { target: { value: '/drills-new' } });
+      clickSave();
+      await screen.findByText('LIST');
+      expect(screen.getByTestId('list-search').textContent).toBe(`?sort=hits&channelId=${CHANNEL_A}`);
+      expect(JSON.parse(screen.getByTestId('list-state').textContent ?? 'null')).toEqual({
+        urlRedirectNotice: { kind: 'saved', source: '/old-drill.html' },
+      });
+    });
+
+    it('S4: hands the deleted address to the list', async () => {
+      const user = userEvent.setup();
+      render(`/url-redirects/${RULE_ID}`);
+      await waitFor(() => expect((field('form.field.source') as HTMLInputElement).value).toBe('/old-drill.html'));
+      await user.click(screen.getByRole('button', { name: /common\.action\.more/ }));
+      await user.click(await screen.findByRole('menuitem', { name: k('form.delete.action') }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: k('form.delete.action') }));
+      await screen.findByText('LIST');
+      expect(JSON.parse(screen.getByTestId('list-state').textContent ?? 'null')).toEqual({
+        urlRedirectNotice: { kind: 'deleted', source: '/old-drill.html' },
+      });
+    });
+
+    it('S4: ignores a way back that leaves the application', async () => {
+      render(`/url-redirects/new?returnTo=${encodeURIComponent('//elsewhere.example/x')}`);
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      expect(screen.getByRole('link', { name: /common\.action\.cancel/ })).toHaveAttribute('href', '/url-redirects');
     });
   });
 });

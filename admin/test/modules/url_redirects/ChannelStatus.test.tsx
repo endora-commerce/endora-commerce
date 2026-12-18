@@ -160,4 +160,13 @@ describe('ChannelStatus (T066)', () => {
     expect(within(retail).getAllByText(k('status.limitNear'))).toHaveLength(1);
     expect(within(within(retail).getByTestId('limit-rules').parentElement as HTMLElement).getByText(k('status.limitNear'))).toBeInTheDocument();
   });
+
+  it('S4: links the uncounted warnings to the rules list filtered by the channel', async () => {
+    render();
+    const retail = await channelSection('retail');
+    expect(within(retail).getByRole('link', { name: k('status.truncatedWarnings') })).toHaveAttribute(
+      'href',
+      `/url-redirects?channelId=${CHANNEL_A}`,
+    );
+  });
 });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation, type InitialEntry } from 'react-router-dom';
 import type { UrlRedirectRule } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, withSession } from '../../helpers/render-with-session';
@@ -131,11 +131,18 @@ const { RulesList } = await import('../../../../packages/modules/url_redirects/s
 
 const WRITE = ['url_redirects:read', 'url_redirects:write'];
 
-function render(permissions: readonly string[] = WRITE) {
+/** The address the list is at, as the browser would show it. */
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
+}
+
+function render(permissions: readonly string[] = WRITE, entry: InitialEntry = '/url-redirects') {
   return renderWithI18n(
     withSession(
-      <MemoryRouter initialEntries={['/url-redirects']}>
+      <MemoryRouter initialEntries={[entry]}>
         <RulesList />
+        <LocationProbe />
       </MemoryRouter>,
       { session: adminSession({ permissions }) },
     ),
@@ -168,10 +175,8 @@ describe('RulesList (T064)', () => {
     const first = rowOf('/old-drill.html');
     expect(within(first).getByText(k('statusCode.short.301'))).toBeInTheDocument();
     expect(within(first).getByText(k('health.in_force'))).toBeInTheDocument();
-    expect(within(first).getByText(k('tier.public'))).toBeInTheDocument();
     expect(within(first).getByText('12')).toBeInTheDocument();
     const lazy = rowOf('/restricted');
-    expect(within(lazy).getByText(k('tier.lazy'))).toBeInTheDocument();
     expect(within(lazy).getByText(k('health.in_force_lazy'))).toBeInTheDocument();
     expect(within(rowOf('/drill')).getByText(k('health.disabled'))).toBeInTheDocument();
   });
@@ -383,6 +388,55 @@ describe('RulesList (T064)', () => {
       state.holdBulk = null;
       release();
       expect(await screen.findByText(k('bulk.done.disable'))).toBeInTheDocument();
+    });
+  
+    it('S3: names the tier only for a rule served to some signed-in buyers, in a short label', async () => {
+      render();
+      await screen.findByText('/old-drill.html');
+      const first = rowOf('/old-drill.html');
+      expect(within(first).queryByText(k('tier.public'))).toBeNull();
+      const lazy = rowOf('/restricted');
+      expect(within(lazy).getByText(k('list.tier.lazy'))).toBeInTheDocument();
+      expect(within(lazy).queryByText(k('tier.lazy'))).toBeNull();
+    });
+
+    it('S4: reads the filters, the search and the sort from the address', async () => {
+      render(WRITE, `/url-redirects?channelId=${CHANNEL_B}&origin=import&statusCode=410&q=drill&sort=hits`);
+      await waitFor(() => expect(ruleGets()).not.toHaveLength(0));
+      const query = new URLSearchParams(ruleGets()[0]?.split('?')[1] ?? '');
+      expect(query.get('channelId')).toBe(CHANNEL_B);
+      expect(query.get('origin')).toBe('import');
+      expect(query.get('statusCode')).toBe('410');
+      expect(query.get('q')).toBe('drill');
+      expect(query.get('sort')).toBe('hits');
+      expect(screen.getByLabelText(k('list.search'))).toHaveValue('drill');
+      expect(screen.getByLabelText(k('list.sort.label'))).toHaveValue('hits');
+    });
+
+    it('S4: writes a changed filter and sort to the address, and the way back into each rule link', async () => {
+      render();
+      await screen.findByText('/old-drill.html');
+      fireEvent.change(screen.getByLabelText(k('list.filter.origin')), { target: { value: 'import' } });
+      fireEvent.change(screen.getByLabelText(k('list.sort.label')), { target: { value: 'hits' } });
+      await waitFor(() => {
+        const search = new URLSearchParams(screen.getByTestId('location').textContent?.split('?')[1] ?? '');
+        expect(search.get('origin')).toBe('import');
+        expect(search.get('sort')).toBe('hits');
+      });
+      await waitFor(() => expect(lastRuleQuery().get('sort')).toBe('hits'));
+      const href = within(rowOf('/old-drill.html')).getByRole('link', { name: '/old-drill.html' }).getAttribute('href') ?? '';
+      const returnTo = new URLSearchParams(href.split('?')[1] ?? '').get('returnTo') ?? '';
+      expect(href.startsWith(`/url-redirects/${RULE_1}?`)).toBe(true);
+      expect(returnTo.startsWith('/url-redirects?')).toBe(true);
+      expect(new URLSearchParams(returnTo.split('?')[1]).get('origin')).toBe('import');
+    });
+
+    it('S4: says what the form saved or deleted, handed over with the navigation', async () => {
+      render(WRITE, { pathname: '/url-redirects', state: { urlRedirectNotice: { kind: 'saved', source: '/old-drill.html' } } });
+      expect(await screen.findByText(k('form.saved'))).toBeInTheDocument();
+      cleanup();
+      render(WRITE, { pathname: '/url-redirects', state: { urlRedirectNotice: { kind: 'deleted', source: '/gone' } } });
+      expect(await screen.findByText(k('form.deleted'))).toBeInTheDocument();
     });
   });
 });
