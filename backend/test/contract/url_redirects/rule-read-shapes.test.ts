@@ -97,19 +97,20 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
 
   describe('tier and health from the last compile (T154)', () => {
     const ids: Record<string, string> = {};
+    const saved: Record<string, UrlRedirectRule> = {};
     const path = { kind: 'path', path: `/to-${tag}` };
 
     beforeAll(async () => {
       live.add(`/live-a-${tag}`).add(`/live-b-${tag}`).add(`/live-c-${tag}`);
-      ids['pub'] = (await create(`/pub-${tag}`, path)).id;
-      ids['stale'] = (await create(`/stale-${tag}`, path)).id;
-      ids['lazy'] = (await create(`/lazy-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: RESTRICTED })).id;
-      ids['off'] = (await create(`/off-${tag}`, path, { enabled: false })).id;
-      ids['shadowed'] = (await create(`/live-a-${tag}`, path, { applies: 'if_not_found' })).id;
-      ids['shadows'] = (await create(`/live-b-${tag}`, path, { confirmShadowing: true })).id;
-      ids['lazyOver'] = (await create(`/live-c-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: RESTRICTED })).id;
-      ids['missing'] = (await create(`/miss-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: MISSING_LATER })).id;
-      ids['all'] = (await create(`/all-${tag}`, path, { salesChannelId: null })).id;
+      ids['pub'] = (saved['pub'] = await create(`/pub-${tag}`, path)).id;
+      ids['stale'] = (saved['stale'] = await create(`/stale-${tag}`, path)).id;
+      ids['lazy'] = (saved['lazy'] = await create(`/lazy-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: RESTRICTED })).id;
+      ids['off'] = (saved['off'] = await create(`/off-${tag}`, path, { enabled: false })).id;
+      ids['shadowed'] = (saved['shadowed'] = await create(`/live-a-${tag}`, path, { applies: 'if_not_found' })).id;
+      ids['shadows'] = (saved['shadows'] = await create(`/live-b-${tag}`, path, { confirmShadowing: true })).id;
+      ids['lazyOver'] = (saved['lazyOver'] = await create(`/live-c-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: RESTRICTED })).id;
+      ids['missing'] = (saved['missing'] = await create(`/miss-${tag}`, { kind: 'entity', entityType: ENTITY_TYPE, entityId: MISSING_LATER })).id;
+      ids['all'] = (saved['all'] = await create(`/all-${tag}`, path, { salesChannelId: null })).id;
       gone.add(MISSING_LATER);
     });
 
@@ -125,9 +126,10 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
       all: { tier: 'public', health: 'in_force' },
     };
 
-    it('answers not_compiled before the channel compiles', async () => {
-      const rows = await list(`channelId=${channelX}&q=-${tag}&limit=200`);
-      for (const row of rows.filter((r) => r.id !== ids['off'])) expect(row, row.sourceDisplay).toMatchObject({ tier: 'none', health: 'not_compiled' });
+    it('answers a save not_compiled: no compile has seen the rule yet', () => {
+      for (const [key, row] of Object.entries(saved)) {
+        expect(row, key).toMatchObject(key === 'off' ? { tier: 'none', health: 'disabled' } : { tier: 'none', health: 'not_compiled' });
+      }
     });
 
     it('answers each rule its tier and health from the last compile', async () => {

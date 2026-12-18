@@ -120,6 +120,9 @@ export class RedirectCompileService {
       // One compile of a channel at a time across processes, so two never bump one revision twice
       // and the serving copy is written in lock order.
       await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`url_redirects:compile:${channelId}`]);
+      // Taken before the rules are read: a rule changed after it is one this compile may not have
+      // seen, which a rule's health answers as `not_compiled` (T154).
+      const compiledAt = new Date();
       const rules = await tx.find(UrlRedirectRule, { $or: [{ salesChannelId: channelId }, { salesChannelId: null }] });
       const state = await tx.findOne(UrlRedirectChannelState, { salesChannelId: channelId });
       const compiled = await compileChannel({
@@ -135,11 +138,11 @@ export class RedirectCompileService {
       });
       // command-coverage-ignore: derived compile state (revision, hashes, counts, warnings), rewritten
       // on every compile from the rules, which are written only through the rule Commands.
-      const row = state ?? tx.create(UrlRedirectChannelState, { salesChannelId: channelId, publicHash: compiled.publicHash, lazyHash: compiled.lazyHash, compiledAt: new Date() });
+      const row = state ?? tx.create(UrlRedirectChannelState, { salesChannelId: channelId, publicHash: compiled.publicHash, lazyHash: compiled.lazyHash, compiledAt });
       row.revision = String(compiled.revision);
       row.publicHash = compiled.publicHash;
       row.lazyHash = compiled.lazyHash;
-      row.compiledAt = new Date();
+      row.compiledAt = compiledAt;
       row.ruleCount = compiled.counts.rules;
       row.exactCount = compiled.counts.exact;
       row.patternCount = compiled.counts.pattern;
