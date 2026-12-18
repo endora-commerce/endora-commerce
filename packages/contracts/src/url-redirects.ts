@@ -28,8 +28,24 @@ export const urlRedirectAppliesSchema = z.enum(URL_REDIRECT_APPLIES);
 export const URL_REDIRECT_STATUS_CODES = [301, 302, 307, 308, 410] as const;
 export const urlRedirectStatusCodeSchema = z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308), z.literal(410)]);
 
+/** The origins a stored rule has (`url_redirect_rules.origin`). */
 export const URL_REDIRECT_ORIGINS = ['manual', 'import', 'automatic', 'not_found_log'] as const;
 export const urlRedirectOriginSchema = z.enum(URL_REDIRECT_ORIGINS);
+
+/**
+ * The origins a row of the rule list carries: a stored rule's, or `product` / `blog` for a former
+ * key its owner keeps, listed read-only (`contracts/admin-api.md` §1, research R-3).
+ */
+export const URL_REDIRECT_LISTED_ORIGINS = [...URL_REDIRECT_ORIGINS, 'product', 'blog'] as const;
+/** The values of {@link UrlRedirectListedOrigin}. */
+export const urlRedirectListedOriginSchema = z.enum(URL_REDIRECT_LISTED_ORIGINS);
+/**
+ * Where a listed row comes from. A value other than the stored origins is a row this module does
+ * not own.
+ *
+ * @extensible unknown values: show the row read-only.
+ */
+export type UrlRedirectListedOrigin = z.infer<typeof urlRedirectListedOriginSchema>;
 
 /**
  * An address-source entity type: an **open**, validated string — `product`, `category`,
@@ -96,8 +112,17 @@ export const URL_REDIRECT_HEALTH = [
   'unsafe_target',
   'disabled',
   'not_compiled',
+  /** A former key its owner keeps, listed read-only (`origin` `product` or `blog`); no compile of this module holds it. */
+  'kept_by_owner',
 ] as const;
+/** The values of {@link UrlRedirectHealth}. */
 export const urlRedirectHealthSchema = z.enum(URL_REDIRECT_HEALTH);
+/**
+ * A listed row's health (`contracts/admin-api.md` §1 *Tier and health*).
+ *
+ * @extensible unknown values: show it as neither in force nor a problem.
+ */
+export type UrlRedirectHealth = z.infer<typeof urlRedirectHealthSchema>;
 
 /** Which tier the last compile put a rule in (research R-20). */
 export const urlRedirectTierSchema = z.enum(['public', 'lazy', 'none']);
@@ -236,7 +261,8 @@ export const urlRedirectRuleSchema = z.object({
   target: urlRedirectTargetSchema,
   enabled: z.boolean(),
   note: z.string().nullable(),
-  origin: urlRedirectOriginSchema,
+  /** `product` and `blog`: a former key its owner keeps, read-only (T155). */
+  origin: urlRedirectListedOriginSchema,
   tier: urlRedirectTierSchema,
   importId: uuidSchema.nullable(),
   hitCount: z.number().int().min(0),
@@ -259,7 +285,7 @@ export const urlRedirectListQuerySchema = z
     channelId: z.union([uuidSchema, z.literal('all')]).optional(),
     languageCode: z.string().min(1).max(16).optional(),
     matchType: urlRedirectMatchTypeSchema.optional(),
-    origin: z.enum([...URL_REDIRECT_ORIGINS, 'product', 'blog']).optional(),
+    origin: urlRedirectListedOriginSchema.optional(),
     statusCode: z.coerce.number().pipe(urlRedirectStatusCodeSchema).optional(),
     enabled: booleanQuery.optional(),
     health: urlRedirectHealthSchema.optional(),
@@ -326,7 +352,7 @@ export const urlRedirectCsvRowSchema = z
     enabled: csvBoolean.default('true'),
     note: z.string().max(URL_REDIRECT_NOTE_MAX).default(''),
     /** Export only; ignored on import. */
-    origin: z.enum([...URL_REDIRECT_ORIGINS, 'product', 'blog']).optional(),
+    origin: urlRedirectListedOriginSchema.optional(),
     /** Export only; ignored on import. */
     id: z.string().optional(),
   })
@@ -342,7 +368,7 @@ export type UrlRedirectCsvRow = z.infer<typeof urlRedirectCsvRowSchema>;
 export interface UrlRedirectExportFilter {
   readonly channelId?: string | 'all';
   readonly languageCode?: string;
-  readonly origin?: (typeof URL_REDIRECT_ORIGINS)[number] | 'product' | 'blog';
+  readonly origin?: UrlRedirectListedOrigin;
   readonly enabled?: boolean;
 }
 
@@ -532,6 +558,8 @@ export interface FormerAddress {
   readonly salesChannelId: string | null;
   readonly languageCode: string | null;
   readonly logicalPath: string;
+  /** When the owner recorded the former key (ISO 8601): the read-only row's `createdAt` (T155). */
+  readonly createdAt: string;
 }
 
 export interface FormerAddressPage {

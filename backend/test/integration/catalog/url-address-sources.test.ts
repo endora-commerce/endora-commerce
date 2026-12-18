@@ -158,6 +158,7 @@ describe('catalog product address source (213 T035)', () => {
       salesChannelId: channelX,
       languageCode: 'en-US',
       logicalPath: `/p/${slug('old-key')}`,
+      createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     });
     expect((await source.formerAddresses(channelY, null, 100)).items.some((item) => item.entityId === ids.keyed)).toBe(false);
     const first = await source.formerAddresses(null, null, 1);

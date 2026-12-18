@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { EntityManager, FilterQuery } from '@mikro-orm/postgresql';
 import {
   addressClassKey,
@@ -9,6 +9,7 @@ import {
   matchRedirect,
   normalizeRequestPath,
   type AdminViewerContext,
+  type FormerAddress,
   type UrlRedirectBulkBody,
   type UrlRedirectCheckUrlBody,
   type UrlRedirectCheckUrlResponse,
@@ -187,6 +188,73 @@ function decodeCursor(cursor: string | undefined): number {
   }
 }
 
+/** Which module's sources keep the former keys of each read-only origin (research R-3). */
+const FORMER_KEY_OWNERS = { product: 'catalog', blog: 'blog' } as const;
+/** How the owners answer a former key: permanently (`permanentRedirect`), only when it is not a live key. */
+const FORMER_KEY_STATUS = 308;
+/** Items asked of a source per call; fixed, so a cursor into a page finds the same page again. */
+const FORMER_PAGE = 200;
+
+/** A position in the read-only list: the source, its own cursor, and how many items of that page were used. */
+interface FormerCursor {
+  readonly s: number;
+  readonly c: string | null;
+  readonly k: number;
+}
+
+function encodeFormerCursor(cursor: FormerCursor): string {
+  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
+}
+
+function decodeFormerCursor(cursor: string | undefined): FormerCursor {
+  const start = { s: 0, c: null, k: 0 };
+  if (cursor === undefined) return start;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as { s?: unknown; c?: unknown; k?: unknown };
+    const index = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+    if (!index(parsed.s) || !index(parsed.k) || !(parsed.c === null || typeof parsed.c === 'string')) return start;
+    return { s: parsed.s as number, c: parsed.c, k: parsed.k as number };
+  } catch {
+    return start;
+  }
+}
+
+/** A stable id for a former key, shaped as a UUID (version 8) so the row parses as a rule's; never a rule's id. */
+function formerKeyId(item: FormerAddress): string {
+  const hex = createHash('sha256')
+    .update(['url_redirects:former', item.entityType, item.salesChannelId ?? '', item.languageCode ?? '', item.logicalPath].join('\n'))
+    .digest('hex');
+  const variant = ((Number.parseInt(hex[16] as string, 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** A former key as a read-only row of the rule list (`contracts/admin-api.md` §1, T155). */
+function formerKeyRow(item: FormerAddress, origin: 'product' | 'blog'): UrlRedirectRuleResponse {
+  return {
+    id: formerKeyId(item),
+    salesChannelId: item.salesChannelId,
+    languageCode: item.languageCode,
+    matchType: 'exact',
+    source: item.logicalPath,
+    sourceDisplay: item.logicalPath,
+    queryHandling: 'ignore',
+    applies: 'if_not_found',
+    statusCode: FORMER_KEY_STATUS,
+    target: { kind: 'entity', entityType: item.entityType, entityId: item.entityId },
+    enabled: true,
+    note: null,
+    origin,
+    tier: 'none',
+    importId: null,
+    hitCount: 0,
+    lastHitAt: null,
+    version: 1,
+    createdAt: item.createdAt,
+    updatedAt: item.createdAt,
+    health: 'kept_by_owner',
+  };
+}
+
 const SORT_COLUMN: Record<UrlRedirectListQuery['sort'], keyof UrlRedirectRule> = {
   source: 'sourcePath',
   hits: 'hitCount',
@@ -206,8 +274,7 @@ export class RuleService {
   constructor(private readonly deps: RuleServiceDeps) {}
 
   async list(query: UrlRedirectListQuery, viewer: AdminViewerContext): Promise<{ data: UrlRedirectRuleResponse[]; nextCursor: string | null }> {
-    // Product and blog former keys are listed by their owners' sources; none is registered yet.
-    if (query.origin === 'product' || query.origin === 'blog') return { data: [], nextCursor: null };
+    if (query.origin === 'product' || query.origin === 'blog') return this.listFormer(query, query.origin);
     const where: Record<string, unknown> = {};
     const and: Array<FilterQuery<UrlRedirectRule>> = [];
     if (query.channelId === 'all') where['salesChannelId'] = null;
@@ -230,6 +297,8 @@ export class RuleService {
     const em = this.deps.emFactory();
     const orderBy = { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' } as const;
     const scope: RespondScope = { standing: true, channelId: query.channelId === 'all' ? undefined : query.channelId };
+    // A stored rule is never kept by an owner.
+    if (query.health === 'kept_by_owner') return { data: [], nextCursor: null };
     if (query.health !== undefined && query.health !== 'disabled') {
       // The health is the last compile's, not a column: computed over every row the other filters
       // leave, in the requested order, then paged (T154).
@@ -252,6 +321,54 @@ export class RuleService {
     const page = rows.slice(0, query.limit);
     const data = await this.respond(page, viewer, scope);
     return { data, nextCursor: rows.length > query.limit ? encodeCursor(offset + query.limit) : null };
+  }
+
+  /**
+   * The former keys an owner keeps, read-only (T155, research R-3): read page by page from the
+   * `formerAddresses` of the sources the owner contributes, filtered here, in the owners' order. The
+   * cursor names the source, that source's own cursor and how many items of its page were used.
+   */
+  private async listFormer(query: UrlRedirectListQuery, origin: 'product' | 'blog'): Promise<{ data: UrlRedirectRuleResponse[]; nextCursor: string | null }> {
+    const none = { data: [], nextCursor: null };
+    // Every former key belongs to a channel, is exact, answers 308 and is on: no other value lists one.
+    if (query.channelId === 'all') return none;
+    if (query.matchType !== undefined && query.matchType !== 'exact') return none;
+    if (query.statusCode !== undefined && query.statusCode !== FORMER_KEY_STATUS) return none;
+    if (query.enabled === false) return none;
+    if (query.health !== undefined && query.health !== 'kept_by_owner') return none;
+    const channelId = query.channelId ?? null;
+    const q = query.q?.toLowerCase();
+    const matches = (item: FormerAddress): boolean =>
+      (channelId === null || item.salesChannelId === null || item.salesChannelId === channelId) &&
+      (query.languageCode === undefined || item.languageCode?.toLowerCase() === query.languageCode.toLowerCase()) &&
+      (query.targetEntityType === undefined || item.entityType === query.targetEntityType) &&
+      (query.targetEntityId === undefined || item.entityId === query.targetEntityId) &&
+      (q === undefined || item.logicalPath.toLowerCase().includes(q));
+    const sources = this.deps.registry.list().filter((entry) => entry.contributorModuleId === FORMER_KEY_OWNERS[origin]);
+    let { s: at, c: cursor, k: skip } = decodeFormerCursor(query.cursor);
+    const found: FormerAddress[] = [];
+    let next: FormerCursor | null = null;
+    while (at < sources.length && next === null) {
+      const page = await (sources[at] as (typeof sources)[number]).source.formerAddresses(channelId, cursor, FORMER_PAGE);
+      for (let i = skip; i < page.items.length; i++) {
+        if (found.length === query.limit) {
+          next = { s: at, c: cursor, k: i };
+          break;
+        }
+        const item = page.items[i] as FormerAddress;
+        if (matches(item)) found.push(item);
+      }
+      if (next !== null) break;
+      if (page.next === null) {
+        at += 1;
+        cursor = null;
+      } else {
+        cursor = page.next;
+      }
+      skip = 0;
+      if (found.length === query.limit && at < sources.length) next = { s: at, c: cursor, k: 0 };
+    }
+    return { data: found.map((item) => formerKeyRow(item, origin)), nextCursor: next === null ? null : encodeFormerCursor(next) };
   }
 
   async get(id: string, viewer: AdminViewerContext): Promise<UrlRedirectRuleResponse> {
