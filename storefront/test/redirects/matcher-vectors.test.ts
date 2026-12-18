@@ -34,7 +34,7 @@ describe('what the middleware bundle reaches through the redirect step', () => {
     expect(code).not.toMatch(/['"]zod['"]/);
   });
 
-  it.each(['lib/redirects/map-answer.ts', 'lib/redirects/redirect-map.ts'])(
+  it.each(['lib/redirects/map-answer.ts', 'lib/redirects/redirect-map.ts', 'lib/redirects/telemetry.ts'])(
     '%s imports no validation library and no contracts barrel',
     (file) => {
       const code = readFileSync(fileURLToPath(new URL(`../../${file}`, import.meta.url)), 'utf8');
