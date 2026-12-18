@@ -121,7 +121,6 @@
   "entityType.blog_post": "Blog post",
   "entityType.blog_category": "Blog category",
   "target.hidden": "Not visible to you",
-  "target.gone": "Gone (410)",
   "target.keepRemainder": "keeps the rest",
   "channel.unknown": "Unknown channel",
   "refusal.generic": "The redirect was refused.",

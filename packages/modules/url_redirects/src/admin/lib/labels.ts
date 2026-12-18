@@ -53,6 +53,15 @@ export const statusCodeLabels = defineEnumLabels<StatusCodeValue>({
   '410': 'statusCode.410',
 });
 
+/** The short redirect type the list shows over the new address: the code and what it means. */
+export const statusCodeShortLabels = defineEnumLabels<StatusCodeValue>({
+  '301': 'statusCode.short.301',
+  '302': 'statusCode.short.302',
+  '307': 'statusCode.short.307',
+  '308': 'statusCode.short.308',
+  '410': 'statusCode.short.410',
+});
+
 /** One line under the status field: what the visitor and search engines are told. */
 export const statusCodeHints = defineEnumLabels<StatusCodeValue>({
   '301': 'form.hint.statusCode.301',

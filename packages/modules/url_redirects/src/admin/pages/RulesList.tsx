@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, CheckCircle2, Plus, Signpost, Trash2, X } from 'lucide-react';
 import type { UrlRedirectIssue, UrlRedirectRule } from '@endora-commerce/contracts';
@@ -6,6 +6,7 @@ import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/li
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, InlineStatus, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import {
+  adminLanguageToLocale,
   ListPage,
   ListToolbar,
   ListToolbarSearch,
@@ -29,6 +30,7 @@ import {
   matchTypeLabels,
   originLabels,
   statusCodeLabels,
+  statusCodeShortLabels,
   tierLabels,
   type StatusCodeValue,
 } from '../lib/labels.js';
@@ -54,7 +56,9 @@ interface Filters {
 
 const NO_FILTERS: Filters = { channelId: '', origin: '', matchType: '', statusCode: '', enabled: '', health: '', languageCode: '' };
 const STATUS_CODES: readonly StatusCodeValue[] = ['301', '302', '307', '308', '410'];
-const BULK_DONE: Record<'enable' | 'disable' | 'delete', string> = {
+type BulkAction = 'enable' | 'disable' | 'delete';
+
+const BULK_DONE: Record<BulkAction, string> = {
   enable: 'bulk.done.enable',
   disable: 'bulk.done.disable',
   delete: 'bulk.done.delete',
@@ -67,10 +71,17 @@ const BULK_DONE: Record<'enable' | 'disable' | 'delete', string> = {
  *
  * The *Kept by products and blog* origins list the former keys those modules keep themselves.
  * They are read-only here: their rows can be neither selected nor opened.
+ *
+ * Designer review (T067): six columns — the redirect type heads the new address and the last hit
+ * sits under the hits (S2); the bulk delete asks through the kit dialog, which shows a refusal in
+ * place, and every bulk action returns focus to the results (M3); the pressed bulk button says it
+ * is busy (S14).
  */
 export function RulesList(): ReactNode {
   const t = useTranslation('url_redirects');
+  const tc = useTranslation('core');
   const { language } = useTranslationContext();
+  const number = useMemo(() => new Intl.NumberFormat(adminLanguageToLocale(language)), [language]);
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('url_redirects:write');
   const pager = useCursorPagination({ scope: 'url_redirects.rules', maxPageSize: MAX_PAGE_SIZE });
@@ -88,9 +99,11 @@ export function RulesList(): ReactNode {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<SortChoice>('createdAt');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [acting, setActing] = useState(false);
+  const [acting, setActing] = useState<BulkAction | null>(null);
   const [refusal, setRefusal] = useState<UrlRedirectIssue | null>(null);
   const [channels, setChannels] = useState<Array<{ id: string; code: string }>>([]);
+  const [channelsRead, setChannelsRead] = useState(false);
+  const resultsRef = useRef<HTMLDivElement>(null);
   const channelLanguages = useChannelLanguages(filters.languageCode === '' ? undefined : filters.languageCode);
   const firstFilterRef = useRef<HTMLInputElement>(null);
 
@@ -106,6 +119,9 @@ export function RulesList(): ReactNode {
       })
       .catch(() => {
         if (live) setChannels([]);
+      })
+      .finally(() => {
+        if (live) setChannelsRead(true);
       });
     return () => {
       live = false;
@@ -169,34 +185,54 @@ export function RulesList(): ReactNode {
   const someSelected = rows.some((row) => selected.has(row.id)) && !allSelected;
   const toggleAll = (): void => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
 
-  const runBulk = async (action: 'enable' | 'disable' | 'delete'): Promise<void> => {
+  const bulkDone = (action: BulkAction, affected: number): void => {
+    setSelected(new Set());
+    status.show(t(BULK_DONE[action], { count: affected }), 'success');
+    setReloadKey((key) => key + 1);
+  };
+
+  const runBulk = async (action: BulkAction): Promise<void> => {
     const ids = rows.filter((row) => selected.has(row.id)).map((row) => row.id);
-    if (ids.length === 0 || acting) return;
+    if (ids.length === 0 || acting !== null) return;
+    setRefusal(null);
+    status.clear();
     if (action === 'delete') {
+      // The kit dialog runs the delete, keeps a refusal in place, and hands focus to the results.
+      let affected = 0;
       const ok = await confirm({
         title: t('bulk.deleteTitle'),
         message: t('bulk.deleteConfirm', { count: ids.length }),
         confirmLabel: t('bulk.delete'),
         destructive: true,
+        action: async () => {
+          affected = (await bulkRules({ ids, action })).affected;
+        },
+        describeError: (error) => {
+          const issue = issueOfError(error);
+          return issue === null ? t('bulk.failed') : <RefusalItem issue={issue} />;
+        },
+        returnFocusTo: resultsRef,
       });
-      if (!ok) return;
+      if (ok) bulkDone(action, affected);
+      return;
     }
-    setActing(true);
-    setRefusal(null);
-    status.clear();
+    setActing(action);
     try {
       const { affected } = await bulkRules({ ids, action });
-      setSelected(new Set());
-      status.show(t(BULK_DONE[action], { count: affected }), 'success');
-      setReloadKey((key) => key + 1);
+      bulkDone(action, affected);
+      // The bar and the button that was pressed go with the selection: focus stays on the results.
+      resultsRef.current?.focus();
     } catch (error: unknown) {
       const issue = issueOfError(error);
       if (issue === null) status.show(t('bulk.failed'), 'error');
       else setRefusal(issue);
     } finally {
-      setActing(false);
+      setActing(null);
     }
   };
+
+  const channelName = (id: string): string | null =>
+    channels.find((c) => c.id === id)?.code ?? (channelsRead ? t('channel.unknown') : null);
 
   const columns = ((): ResponsiveColumn<UrlRedirectRule>[] => {
     const list: ResponsiveColumn<UrlRedirectRule>[] = [];
@@ -238,10 +274,17 @@ export function RulesList(): ReactNode {
                 {row.sourceDisplay}
               </Link>
             )}
-            <div className="mt-0.5 flex flex-wrap gap-1 text-xs text-muted-foreground">
-              <span>{matchTypeLabels.label(t, row.matchType)}</span>
-              {row.languageCode === null ? null : <span>· {contentLanguageName(row.languageCode, language)}</span>}
-            </div>
+            {row.matchType === 'exact' && row.languageCode === null ? null : (
+              <div className="mt-0.5 flex flex-wrap gap-1 text-xs text-muted-foreground">
+                {row.matchType === 'exact' ? null : <span>{matchTypeLabels.label(t, row.matchType)}</span>}
+                {row.languageCode === null ? null : (
+                  <span>
+                    {row.matchType === 'exact' ? null : '· '}
+                    {contentLanguageName(row.languageCode, language)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         ),
       },
@@ -252,12 +295,13 @@ export function RulesList(): ReactNode {
         render: (row) =>
           row.salesChannelId === null ? (
             <span className="text-muted-foreground">{t('form.channel.all')}</span>
+          ) : channels.some((c) => c.id === row.salesChannelId) ? (
+            <code className="font-mono text-xs">{channelName(row.salesChannelId)}</code>
           ) : (
-            <code className="font-mono text-xs">{channels.find((c) => c.id === row.salesChannelId)?.code ?? row.salesChannelId}</code>
+            <span className="text-muted-foreground">{channelName(row.salesChannelId)}</span>
           ),
       },
       { id: 'target', header: t('list.column.target'), render: (row) => <TargetCell rule={row} /> },
-      { id: 'status', header: t('list.column.status'), render: (row) => statusCodeLabels.label(t, String(row.statusCode)) },
       {
         id: 'state',
         header: t('list.column.state'),
@@ -268,12 +312,19 @@ export function RulesList(): ReactNode {
           </div>
         ),
       },
-      { id: 'hits', header: t('list.column.hits'), className: 'text-right tabular-nums', render: (row) => row.hitCount },
       {
-        id: 'lastHit',
-        header: t('list.column.lastHit'),
-        hideOnMobile: true,
-        render: (row) => <span className="text-muted-foreground">{formatDateTime(row.lastHitAt, language)}</span>,
+        id: 'hits',
+        header: t('list.column.hits'),
+        className: 'text-right tabular-nums',
+        render: (row) => (
+          <div className="flex flex-col items-end">
+            <span>{number.format(row.hitCount)}</span>
+            <span className="text-xs text-muted-foreground" data-testid="last-hit">
+              <span className="sr-only">{`${t('list.column.lastHit')}: `}</span>
+              {formatDateTime(row.lastHitAt, language)}
+            </span>
+          </div>
+        ),
       },
     );
     return list;
@@ -383,6 +434,7 @@ export function RulesList(): ReactNode {
         tabs={<SectionTabs />}
         toolbar={toolbar}
         load={load}
+        resultsRef={resultsRef}
         busy={busy && load.kind === 'ready'}
         onRetry={() => setReloadKey((key) => key + 1)}
         pagination={pager.footer(rows.length)}
@@ -404,18 +456,32 @@ export function RulesList(): ReactNode {
               >
                 <span className="font-medium">{t('bulk.selected', { count: selectedCount })}</span>
                 <div className="ml-auto flex flex-wrap gap-1.5">
-                  <Button type="button" size="sm" variant="outline" disabled={acting} onClick={() => void runBulk('enable')}>
-                    <CheckCircle2 aria-hidden="true" /> {t('bulk.enable')}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={acting !== null}
+                    aria-busy={acting === 'enable' || undefined}
+                    onClick={() => void runBulk('enable')}
+                  >
+                    <CheckCircle2 aria-hidden="true" /> {acting === 'enable' ? tc('common.state.saving') : t('bulk.enable')}
                   </Button>
-                  <Button type="button" size="sm" variant="outline" disabled={acting} onClick={() => void runBulk('disable')}>
-                    <Ban aria-hidden="true" /> {t('bulk.disable')}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={acting !== null}
+                    aria-busy={acting === 'disable' || undefined}
+                    onClick={() => void runBulk('disable')}
+                  >
+                    <Ban aria-hidden="true" /> {acting === 'disable' ? tc('common.state.saving') : t('bulk.disable')}
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     className="text-destructive hover:text-destructive"
-                    disabled={acting}
+                    disabled={acting !== null}
                     onClick={() => void runBulk('delete')}
                   >
                     <Trash2 aria-hidden="true" /> {t('bulk.delete')}
@@ -474,6 +540,17 @@ export function RulesList(): ReactNode {
  */
 function TargetCell({ rule }: { readonly rule: UrlRedirectRule }): ReactNode {
   const t = useTranslation('url_redirects');
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-xs font-medium text-muted-foreground">{statusCodeShortLabels.label(t, String(rule.statusCode))}</span>
+      {/* A 410 has no new address; its short type already says it is gone. */}
+      {rule.target.kind === 'none' ? null : <TargetLine rule={rule} />}
+    </div>
+  );
+}
+
+function TargetLine({ rule }: { readonly rule: UrlRedirectRule }): ReactNode {
+  const t = useTranslation('url_redirects');
   const target = rule.target;
   switch (target.kind) {
     case 'path':
@@ -497,6 +574,6 @@ function TargetCell({ rule }: { readonly rule: UrlRedirectRule }): ReactNode {
         </span>
       );
     default:
-      return <span className="text-muted-foreground">{t('target.gone')}</span>;
+      return null;
   }
 }
