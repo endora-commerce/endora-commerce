@@ -268,7 +268,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
         const location = firstLocation(candidate, address, context);
         const step = location === null ? null : locate(location, context, channelByHost);
         if (location === null || step === null) continue;
-        const routed = hopLanguages(step.path, context).some((language) => {
+        const routed = hopLanguages(step.path, context, step.search).some((language) => {
           const request = { rawPath: step.path, search: step.search, language };
           // The rule alone first: only an address it can answer is matched against the whole graph.
           return matchRedirect(own, request) !== null && matchRedirect(map, request)?.ruleId === before.id;
@@ -299,7 +299,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
           const first = firstLocation(candidate, target, from);
           const step = first === null ? null : locate(first, from, channelByHost);
           if (step === null || step.channel.id !== context.id) continue;
-          const reaches = hopLanguages(step.path, step.channel).some(
+          const reaches = hopLanguages(step.path, step.channel, step.search).some(
             (language) => matchRedirect(own, { rawPath: step.path, search: step.search, language }) !== null,
           );
           const key = `${candidate.id}@${from.id}`;
@@ -522,7 +522,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
       }
       const rules = await channelRules(step.channel.id);
       const taken = new Set<string>();
-      for (const language of hopLanguages(step.path, step.channel)) {
+      for (const language of hopLanguages(step.path, step.channel, step.search)) {
         const decision: RedirectDecision | null = matchRedirect(rules.map, { rawPath: step.path, search: step.search, language });
         if (decision === null) {
           const absolute = step.channel.id !== context.id;

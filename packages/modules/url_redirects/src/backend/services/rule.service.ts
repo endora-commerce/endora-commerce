@@ -407,7 +407,7 @@ export class RuleService {
     );
     // Parsed as the graph check parses a hop (ruling Q1); where the storefront would choose by cookie
     // or Accept-Language, its own fallback is the answer.
-    const language = hopLanguages(path, languagesOf(channel))[0] ?? null;
+    const language = hopLanguages(path, languagesOf(channel), search)[0] ?? null;
     const decision = matchRedirect(map, { rawPath: path, search, language });
     const matched = decision === null ? null : (rows.find((row) => row.id === decision.ruleId) ?? null);
     const live = await this.isLive(channel, language, caseSensitive);
