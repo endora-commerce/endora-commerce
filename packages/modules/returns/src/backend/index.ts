@@ -5,7 +5,6 @@ import { z } from 'zod';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   RETURN_CASE_CREATED_EVENT,
-  supportedLanguageOf,
   type CustomerAccountAnonymizedEventV1,
 } from '@endora-commerce/contracts';
 import { RETURNS_ERASE_PERSONAL_DATA_ACTION, ReturnErasureService } from './services/return-erasure-service.js';
@@ -47,6 +46,7 @@ import {
   effectiveState,
   lazyPort,
   deferRequireAdmin,
+  messageLanguageOf,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
@@ -327,12 +327,13 @@ export function registerModule(ctx: ModuleContext): void {
             erasure: cradle().returnsGuestDataErasure,
           },
           // The CSV export's wording, from this module's own bundle in the
-          // request's language (`_i18n`, non-deactivatable).
+          // request's language, any enabled one (`_i18n`, non-deactivatable;
+          // issue #2557).
           translate: (key, language) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
               'returns',
               key,
-              supportedLanguageOf(language),
+              messageLanguageOf(language),
             ),
         });
       })
@@ -385,12 +386,13 @@ export function registerModule(ctx: ModuleContext): void {
             tenantScope: lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort'),
           }),
           guestLinks: returnsGuestLinks,
-          // 181 FR-050 — "{name} (guest)" in the e-mail's language.
+          // 181 FR-050 — "{name} (guest)" in the e-mail's language, any enabled
+          // one (issue #2605); a language that is not enabled reads English.
           translate: (key, language, params) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
               'returns',
               key,
-              supportedLanguageOf(language),
+              messageLanguageOf(language),
               params,
             ),
           // Issue #2457 — the kind label in any enabled language; `messages.ts`

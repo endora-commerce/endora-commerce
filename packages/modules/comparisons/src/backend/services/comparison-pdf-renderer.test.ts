@@ -203,3 +203,47 @@ describe('ComparisonPdfRenderer — the price is written by the unit-price rule'
   });
 });
 
+
+/**
+ * Issue #2605 — the fallback PDF (document templates off) names each attribute row in the
+ * export's language, any channel language, instead of English first: the exact tag, then the
+ * same primary language, then English, then any label the row has.
+ */
+describe('ComparisonPdfRenderer — attribute labels in the export language', () => {
+  const labelled = fixtureView({
+    comparableAttributes: [
+      {
+        key: 'color',
+        label: { 'en-US': 'Colour', 'de-DE': 'Farbe', 'pl-PL': 'Kolor' },
+        valueType: 'string',
+        values: ['red', 'blue', 'green'],
+        rowClass: 'different',
+      },
+      {
+        key: 'material',
+        label: { 'pl-PL': 'Materiał' },
+        valueType: 'string',
+        values: ['steel', 'steel', 'steel'],
+        rowClass: 'common',
+      },
+    ],
+  });
+  const labels = async (language?: string): Promise<string[]> => {
+    const def = await new ComparisonPdfRenderer().buildDocumentDefinition(labelled, new StubAssetFetcher(), language);
+    const table = (def.content as Array<{ table?: { body: Array<Array<{ text?: unknown }>> } }>).find((c) => c.table);
+    return table!.table!.body.slice(1).map((row) => String(row[0]!.text));
+  };
+
+  it('reads the German label for a German export', async () => {
+    expect(await labels('de-DE')).toEqual(['Farbe', 'Materiał']);
+  });
+
+  it('reads a label of the same primary language', async () => {
+    expect(await labels('de')).toEqual(['Farbe', 'Materiał']);
+  });
+
+  it('reads English for a language the row has no label in, and with no language', async () => {
+    expect(await labels('fr-FR')).toEqual(['Colour', 'Materiał']);
+    expect(await labels()).toEqual(['Colour', 'Materiał']);
+  });
+});

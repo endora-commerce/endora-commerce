@@ -506,6 +506,9 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // sets it is the platform's, so the barrel published `withCallerOptions`
     // and `assertCallerSource`; `CallerOptions` is a type and carries no
     // identity. Measured, not computed.
+    // **139 -> 140 is the same event, on `./kernel`:** issue #2605 — reserved
+    // organization role names cover every enabled language, so the barrel
+    // published `enabledTranslationLanguages`. Measured, not computed.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -516,7 +519,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(139);
+    expect(total).toBe(140);
   });
 
   /**
