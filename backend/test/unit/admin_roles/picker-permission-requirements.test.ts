@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { missingPermissionRequirements } from '@endora-commerce/contracts';
@@ -8,13 +8,15 @@ import { resolvedManifestEntries } from '../../../src/lifecycle/registered-manif
 import {
   PICKER_HOSTS,
   SHARED_PICKER_GATES,
+  pickersRequiringAdvice,
   renderedPickers,
   withDeclaredRequirements,
 } from '../../helpers/picker-hosts.js';
 
 /**
  * Issue #177 — a role built from the permission behind one screen, plus what
- * the role editor advises for it, can use every shared picker on that screen.
+ * the role editor advises for it, can use every shared picker that the screen
+ * does not hide based on the picker's permission (issue #2722).
  *
  * The advice is `missingPermissionRequirements` over the real catalogue the
  * role editor renders (`PermissionCatalogueService.listAssignable()` over the
@@ -63,7 +65,7 @@ function scanRenderedPickers(): Map<string, string[]> {
   for (const root of SOURCE_ROOTS) {
     for (const file of sources(root)) {
       const pickers = renderedPickers(readFileSync(file, 'utf8'));
-      if (pickers.length > 0) found.set(relative(REPO_ROOT, file), pickers);
+      if (pickers.length > 0) found.set(relative(REPO_ROOT, file).split(sep).join('/'), pickers);
     }
   }
   return found;
@@ -77,6 +79,20 @@ describe('picker hosts — the table covers every screen rendering a shared pick
     expect(scanned.size).toBeGreaterThanOrEqual(PICKER_HOSTS.length);
   });
 
+  it('registers the CMS page list permission and detects all four hosts', () => {
+    expect(SHARED_PICKER_GATES).toHaveProperty('CmsPagePicker', {
+      probe: '/api/v1/admin/cms/pages?limit=20',
+      anyOf: ['cms.read'],
+    });
+    const hosts = [...scanned].filter(([, pickers]) => pickers.includes('CmsPagePicker')).map(([file]) => file);
+    expect(hosts).toEqual(expect.arrayContaining([
+      'packages/modules/cms/src/admin/editors/PageEditor.tsx',
+      'packages/modules/forms/src/admin/components/FormSettingsPanel.tsx',
+      'packages/modules/megamenu/src/admin/components/MenuItemConfigPanel.tsx',
+      'packages/modules/seo/src/admin/pages/SeoPage.tsx',
+    ]));
+  });
+
   it('every file rendering a shared picker is a host row, with the pickers it renders', () => {
     const table = new Map(PICKER_HOSTS.map((host) => [host.file, [...host.pickers].sort()]));
     const drift = [...scanned]
@@ -86,6 +102,15 @@ describe('picker hosts — the table covers every screen rendering a shared pick
       (host) => `${host.file}: in the table, renders no shared picker`,
     );
     expect([...drift, ...stale]).toEqual([]);
+  });
+
+  it('marks only pickers that the host actually renders as permission-gated', () => {
+    const stale = PICKER_HOSTS.flatMap((host) =>
+      (host.permissionGatedPickers ?? [])
+        .filter((picker) => !scanned.get(host.file)?.includes(picker))
+        .map((picker) => `${host.file}: marks unrendered ${picker} as permission-gated`),
+    );
+    expect(stale).toEqual([]);
   });
 });
 
@@ -115,11 +140,11 @@ describe('picker hosts — what the role editor advises covers every picker (iss
     ]);
   });
 
-  it("a role holding one screen's permission plus its declared requirements can use every picker on it", () => {
+  it("a role holding one screen's permission plus its declared requirements can use every ungated picker on it", () => {
     const short = PICKER_HOSTS.flatMap((host) =>
       host.codes.flatMap((screen) => {
         const role = withDeclaredRequirements([screen], advise);
-        return host.pickers
+        return pickersRequiringAdvice(host)
           .filter((picker) => !SHARED_PICKER_GATES[picker].anyOf.some((code) => role.includes(code)))
           .map(
             (picker) =>
@@ -129,6 +154,12 @@ describe('picker hosts — what the role editor advises covers every picker (iss
       }),
     );
     expect(short).toEqual([]);
+  });
+
+  it('still requires advice for both Catalog pickers on the SEO screen', () => {
+    const seo = PICKER_HOSTS.find((host) => host.file === 'packages/modules/seo/src/admin/pages/SeoPage.tsx');
+    expect(seo).toBeDefined();
+    expect([...pickersRequiringAdvice(seo!)].sort()).toEqual(['CategorySelect', 'ProductPicker']);
   });
 
   it('the role editor names the picker permissions a quote-request handler is missing', () => {
@@ -151,5 +182,14 @@ describe('picker hosts — what the role editor advises covers every picker (iss
     const advised = advise(['audit_log:read']);
     expect(advised).toEqual(expect.arrayContaining(['admin_users:read', 'customers:read']));
     expect(advised).not.toContain('admin_users:manage');
+  });
+
+  it.each(['megamenu.write', 'cms.write'])('the role editor advises CMS read for %s unless already held', (code) => {
+    expect(advise([code])).toContain('cms.read');
+    expect(advise([code, 'cms.read'])).not.toContain('cms.read');
+  });
+
+  it.each(['forms:write', 'catalog:write'])('the role editor does not advise CMS read for %s', (code) => {
+    expect(advise([code])).not.toContain('cms.read');
   });
 });

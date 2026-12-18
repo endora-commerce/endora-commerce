@@ -74,9 +74,9 @@ function transfer(): DataTransfer {
   } as unknown as DataTransfer;
 }
 
-function renderBuilder(form: FormDetail = detail()) {
+function renderBuilder(form: FormDetail = detail(), present: readonly string[] = []) {
   current = form;
-  return renderForms(<FormBuilderPage />, { path: `/forms/${FORM_ID}`, pattern: '/forms/:id' });
+  return renderForms(<FormBuilderPage />, { path: `/forms/${FORM_ID}`, pattern: '/forms/:id', present });
 }
 
 /** The fields of a section as the canvas lists them, by their labels. */
@@ -333,6 +333,35 @@ describe('FormBuilderPage — settings (User Story 6, T099)', () => {
     await userEvent.click(screen.getByRole('button', { name: en('builder.save') }));
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
     expect(savedDefinition().restrictions.signedInOnly).toBe(true);
+  });
+
+  it('keeps the stored CMS page in an unrelated save without cms.read', async () => {
+    const form = detail();
+    const confirmation = { type: 'page', cmsPageId: '00000000-0000-4000-8000-00000000c0de' } as const;
+    renderBuilder(detail({
+      definition: { ...form.definition, behaviour: { ...form.definition.behaviour, confirmation } },
+    }), ['cms']);
+
+    await screen.findByLabelText(en('builder.name'));
+    await userEvent.click(screen.getByRole('tab', { name: en('builder.tabs.settings') }));
+    const settings = within(screen.getByRole('tabpanel', { name: en('builder.tabs.settings') }));
+    await userEvent.click(settings.getByLabelText(en('settings.restrictions.signedInOnly')));
+    await userEvent.click(screen.getByRole('button', { name: en('builder.save') }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    expect(putSpy).toHaveBeenCalledWith(API, expect.objectContaining({
+      expectedRevision: form.revision,
+      definition: expect.objectContaining({
+        behaviour: expect.objectContaining({ confirmation }),
+        restrictions: expect.objectContaining({ signedInOnly: true }),
+      }),
+    }));
+    expect(settings.queryByRole('combobox', { name: en('settings.confirmation.pageLabel') })).toBeNull();
+    expect(settings.getByLabelText(en('settings.confirmation.page'))).toBeChecked();
+    expect(settings.getByLabelText(en('settings.confirmation.message'))).toBeEnabled();
+    expect(settings.getByLabelText(en('settings.confirmation.redirect'))).toBeEnabled();
+    expect(settings.getByText(en('settings.confirmation.cmsReadRequired'))).toBeInTheDocument();
+    expect(settings.queryByText(en('settings.confirmation.cmsAbsent'))).toBeNull();
+    expect(getSpy.mock.calls.some(([path]) => String(path).startsWith('/api/v1/admin/cms/pages'))).toBe(false);
   });
 });
 

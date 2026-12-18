@@ -229,4 +229,17 @@ describe('the SEO meta card — CMS pages follow the cms module (issue #2703, FR
     renderScreen({ permissions: ['catalog:read', 'catalog:write'] });
     expect(offeredTypes()).toEqual(['product', 'category']);
   });
+
+  it('ignores a CMS page link with CMS present but without cms.read', async () => {
+    renderScreen({
+      url: `/seo?entityType=cms_page&entityId=${PAGE_ID}`,
+      permissions: ['catalog:read', 'catalog:write'],
+    });
+    await waitFor(() => expect(requested('/api/v1/admin/seo/sitemap')).toBe(true));
+    expect(offeredTypes()).toEqual(['product', 'category']);
+    expect(typeSelect().value).toBe('product');
+    expect(screen.queryByRole('combobox', { name: coreEn['cmsPicker.pages.label'] })).toBeNull();
+    expect(requested('/api/v1/admin/cms/pages')).toBe(false);
+    expect(requested('/api/v1/admin/seo/meta/cms_page/')).toBe(false);
+  });
 });

@@ -44,7 +44,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | Code | Label | Also needs |
 | --- | --- | --- |
 | `megamenu.read` | View megamenu configuration | — |
-| `megamenu.write` | Edit megamenu configuration | `catalog:read`, `assets.read` |
+| `megamenu.write` | Edit megamenu configuration | `catalog:read`, `assets.read`, `cms.read` |
 
 ## Command palette
 
