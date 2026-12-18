@@ -399,6 +399,36 @@ zatrzymuje tego usunięcia. Wstrzymać je może tylko reguła, która wymienia
 `return_case.erase_personal_data` dokładnie, np. z powodu blokady prawnej; dane zostają wtedy, dopóki
 reguła ich nie przepuści.
 
+## Reset danych demo {#demo-reset}
+
+`demo reset` usuwa sprawy zwrotów organizacji demo razem z wierszami ich załączników, a także
+nieprzypisane przesłane pliki organizacji demo (pliki wysłane, ale nigdy niedołączone do sprawy).
+**Pliki, na które wskazują te wiersze, zostają w magazynie obiektów: reset nie usuwa żadnego z
+nich.** Zanim wiersze zostaną usunięte, reset liczy te pliki, a jego raport podaje je w wierszu
+dotyczącym spraw zwrotów: backend magazynu, prefiks klucza i liczbę plików, wraz z tym, ile z nich
+to nieprzypisane przesłane pliki. Na przykład:
+
+```text
+return cases of the demo organisation; 3 attachment files left in storage, not deleted: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+```
+
+Plik klienta jest zapisany jako `returns/<organizationId>/<attachmentId>`, plik gościa jako
+`returns/guest/<attachmentId>`. Wiersze bez zapisanego pliku oraz stare wiersze wskazujące na zasób
+biblioteki mediów nie są liczone. Gdy demo nie zostawiło żadnego pliku, wiersz raportu zawiera samą
+nazwę sekcji.
+
+Pliki usuń ręcznie po zakończeniu resetu, w backendzie i pod prefiksem klucza, które podaje wiersz
+raportu:
+
+- `local` — katalog `returns/` w katalogu bazowym biblioteki mediów (ustawienie
+  `assets.local.base_dir`).
+- `s3` — obiekty pod prefiksem klucza `returns/` w buckecie ustawionym w `assets.s3.bucket`.
+- `gcs` — obiekty pod prefiksem klucza `returns/` w buckecie ustawionym w `assets.gcs.bucket`.
+
+Ustawienia `assets.s3.prefix` i `assets.gcs.prefix` nie dotyczą tych kluczy. Usuwaj tylko prefiksy
+podane w raporcie: pod `returns/guest/` są też pliki spraw prawdziwych gości, więc usuń stamtąd
+tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
+
 ## Najważniejsze zachowania
 
 - **Uprawnienie do zwrotu i okres bezpłatnego zwrotu** — sprawę można otworzyć, gdy zamówienie
