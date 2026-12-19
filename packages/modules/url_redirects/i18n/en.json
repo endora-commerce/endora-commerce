@@ -255,7 +255,6 @@
   "status.limitNear": "Near the limit",
   "status.warnings": "Warnings",
   "status.noWarnings": "No warnings.",
-  "status.openRule": "Open the redirect",
   "status.truncatedWarnings": "And {count} more warnings. Show them in the rules list",
   "status.warning.automatic_overflow": "Some moved addresses got no automatic redirect: the channel is at its rule limit."
 }

@@ -5,7 +5,7 @@ import type { UrlRedirectChannelStatus } from '@endora-commerce/contracts';
 import { ApiError, formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, EmptyState, PageHeader, Skeleton } from '@endora-commerce/admin-kit/ui';
-import { adminLanguageToLocale, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
+import { adminLanguageToLocale, contentLanguageName, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import { SectionTabs } from '../components/SectionTabs.js';
 import { listChannelStatus } from '../lib/api.js';
 import { channelWarningLabels, healthLabels } from '../lib/labels.js';
@@ -26,6 +26,10 @@ type Load = { kind: 'loading' } | { kind: 'ready'; channels: UrlRedirectChannelS
  * The channel status (`specs/213-url-redirects/` T068, US1; `contracts/admin-api.md` §4): per
  * sales channel, the last compile's revision and time, how many rules of each kind it put in force
  * against the per-channel limits, and the warnings it recorded — each linking to the rule it names.
+ *
+ * Designer review S12: a warning's link is the rule's source as written, in mono, and its language,
+ * followed by the warning (T158 gives both). A channel-level warning, and one whose rule was deleted
+ * since the compile, name no rule and have no link.
  */
 export function ChannelStatus(): ReactNode {
   const t = useTranslation('url_redirects');
@@ -153,17 +157,8 @@ function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }
               <ul aria-label={t('status.warnings')} className="divide-y text-sm">
                 {shown.map((warning, index) => (
                   // A rule may carry several warnings, so the position keys the entry.
-                  <li key={`${index}:${warning.ruleId ?? ''}:${warning.code}`} className="flex flex-wrap items-center gap-2 py-1.5">
-                    <span>
-                      {healthLabels.has(warning.code)
-                        ? healthLabels.label(t, warning.code)
-                        : channelWarningLabels.label(t, warning.code)}
-                    </span>
-                    {warning.ruleId === null ? null : (
-                      <Link to={`/url-redirects/${warning.ruleId}`} className="text-primary hover:underline">
-                        {t('status.openRule')}
-                      </Link>
-                    )}
+                  <li key={`${index}:${warning.ruleId ?? ''}:${warning.code}`} className="py-1.5">
+                    <WarningEntry warning={warning} />
                   </li>
                 ))}
               </ul>
@@ -180,6 +175,27 @@ function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }
         </section>
       </CardContent>
     </Card>
+  );
+}
+
+type Warning = UrlRedirectChannelStatus['warnings'][number];
+
+function WarningEntry({ warning }: { readonly warning: Warning }): ReactNode {
+  const t = useTranslation('url_redirects');
+  const { language } = useTranslationContext();
+  const label = healthLabels.has(warning.code) ? healthLabels.label(t, warning.code) : channelWarningLabels.label(t, warning.code);
+  if (warning.ruleId === null || warning.sourceDisplay === null) return <span>{label}</span>;
+  return (
+    <Link to={`/url-redirects/${warning.ruleId}`} className="inline-flex flex-wrap items-baseline gap-x-2 text-primary hover:underline">
+      {/* The spaces keep the three parts apart in the link's accessible name. */}
+      <code className="break-all font-mono text-xs">{warning.sourceDisplay}</code>{' '}
+      {warning.languageCode === null ? null : (
+        <>
+          <span className="text-xs text-muted-foreground">{contentLanguageName(warning.languageCode, language)}</span>{' '}
+        </>
+      )}
+      <span>{label}</span>
+    </Link>
   );
 }
 

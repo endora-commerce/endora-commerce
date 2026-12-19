@@ -255,7 +255,6 @@
   "status.limitNear": "Blisko limitu",
   "status.warnings": "Ostrzeżenia",
   "status.noWarnings": "Brak ostrzeżeń.",
-  "status.openRule": "Otwórz przekierowanie",
   "status.truncatedWarnings": "I jeszcze ostrzeżenia: {count}. Pokaż je na liście reguł",
   "status.warning.automatic_overflow": "Część przeniesionych adresów nie dostała automatycznego przekierowania: kanał osiągnął limit reguł."
 }
