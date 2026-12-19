@@ -210,6 +210,13 @@ const FORMER_KEY_OWNERS = { product: 'catalog', blog: 'blog' } as const;
 const FORMER_KEY_STATUS = 308;
 /** Items asked of a source per call; fixed, so a cursor into a page finds the same page again. */
 const FORMER_PAGE = 200;
+/**
+ * The pages of former keys one list request asks the owners' sources for (review of #2755, nit 2):
+ * 2 000 keys. `q` and `targetEntityId` are applied here, so a selective one would otherwise read
+ * every page of an owner in one request. A request that reaches the cap answers what it found —
+ * fewer than `limit`, or none — with a `nextCursor` at the next page (`admin-api.md` §1).
+ */
+export const FORMER_PAGES_PER_REQUEST = 10;
 
 /** A position in the read-only list: the source, its own cursor, and how many items of that page were used. */
 interface FormerCursor {
@@ -360,6 +367,7 @@ export class RuleService {
    * The former keys an owner keeps, read-only (T155, research R-3): read page by page from the
    * `formerAddresses` of the sources the owner contributes, filtered here, in the owners' order. The
    * cursor names the source, that source's own cursor and how many items of its page were used.
+   * One request asks for at most {@link FORMER_PAGES_PER_REQUEST} pages.
    */
   private async listFormer(query: UrlRedirectListQuery, origin: 'product' | 'blog'): Promise<{ data: UrlRedirectRuleResponse[]; nextCursor: string | null }> {
     const none = { data: [], nextCursor: null };
@@ -381,8 +389,10 @@ export class RuleService {
     let { s: at, c: cursor, k: skip } = decodeFormerCursor(query.cursor);
     const found: FormerAddress[] = [];
     let next: FormerCursor | null = null;
+    let asked = 0;
     while (at < sources.length && next === null) {
       const page = await (sources[at] as (typeof sources)[number]).source.formerAddresses(channelId, cursor, FORMER_PAGE);
+      asked += 1;
       for (let i = skip; i < page.items.length; i++) {
         if (found.length === query.limit) {
           next = { s: at, c: cursor, k: i };
@@ -399,7 +409,8 @@ export class RuleService {
         cursor = page.next;
       }
       skip = 0;
-      if (found.length === query.limit && at < sources.length) next = { s: at, c: cursor, k: 0 };
+      // A full page, or the pages one request may ask for: the caller goes on from the next page.
+      if ((found.length === query.limit || asked >= FORMER_PAGES_PER_REQUEST) && at < sources.length) next = { s: at, c: cursor, k: 0 };
     }
     const keyed = found.map((item) => ({ item, row: formerKeyRow(item, origin) }));
     const addresses = await this.entityAddresses(
