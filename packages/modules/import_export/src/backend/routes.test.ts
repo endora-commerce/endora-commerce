@@ -161,3 +161,24 @@ describe('import body limit', () => {
     expect(other?.bodyLimit).toBeUndefined();
   });
 });
+
+/**
+ * `specs/213-url-redirects/` T081a — the URL redirects import answers its rows' sentences in the
+ * language the error envelope would answer this request in (`request.responseLanguage()`, feature
+ * 155's one resolution per request), so the route hands that language on.
+ */
+describe('url-redirects import language (213 T081a)', () => {
+  it('passes the request\'s resolved language to the import', async () => {
+    const { routes, service } = await harness(['url_redirects:write']);
+    const seen: Array<Record<string, unknown>> = [];
+    vi.spyOn(service, 'importFromCsv').mockImplementation(async (_entity, _csv, options) => {
+      seen.push({ ...(options ?? {}) });
+      return { imported: 0, errors: [] } as Awaited<ReturnType<typeof service.importFromCsv>>;
+    });
+    const route = routes.get('POST /api/v1/admin/import/url-redirects');
+    if (!route) throw new Error('no url-redirects import route');
+    const request = { body: 'source\n/a\n', query: { dryRun: 'true' }, params: {}, responseLanguage: async () => 'pl' } as unknown as FastifyRequest;
+    await route.handler(request, {} as FastifyReply);
+    expect(seen[0]).toMatchObject({ dryRun: true, language: 'pl' });
+  });
+});

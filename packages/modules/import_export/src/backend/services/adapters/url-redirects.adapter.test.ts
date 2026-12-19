@@ -232,6 +232,40 @@ describe('url-redirects adapter — import (213 T077)', () => {
     expect(h.importCalls[0]?.options).toEqual({ dryRun: false, flattenChains: true, fileName: 'moves.csv' });
   });
 
+  it('hands the request\'s language to the owner, which words its sentences in it (213 T081a)', async () => {
+    const h = harness();
+    await new ImportExportService(h.ports).importFromCsv('url-redirects', `source,target_type,target\n/a,path,/b\n`, { fileName: 'f.csv', language: 'pl' });
+    expect(h.importCalls[0]?.options).toEqual({ dryRun: false, flattenChains: false, fileName: 'f.csv', language: 'pl' });
+  });
+
+  it('carries each warning\'s code and sentence beside the codes (213 T081a)', async () => {
+    const h = harness(() => ({
+      created: 1,
+      updated: 0,
+      unchanged: 0,
+      deleted: 0,
+      skipped: 0,
+      refused: 0,
+      rows: [
+        {
+          line: 1,
+          outcome: 'created',
+          warnings: ['CHAIN_FLATTENED'],
+          warningMessages: [{ code: 'CHAIN_FLATTENED', message: 'Przekierowanie łączyło się w łańcuch z innym.' }],
+        },
+      ],
+    }));
+    const report = await new ImportExportService(h.ports).importFromCsv('url-redirects', `source,target_type,target\n/a,path,/b\n`, { fileName: 'f.csv', language: 'pl' });
+    expect(report.rows).toEqual([
+      {
+        rowNumber: 2,
+        outcome: 'created',
+        warnings: ['CHAIN_FLATTENED'],
+        warningMessages: [{ code: 'CHAIN_FLATTENED', message: 'Przekierowanie łączyło się w łańcuch z innym.' }],
+      },
+    ]);
+  });
+
   it('numbers the owner\'s rows as a spreadsheet does and carries their code, details and sentence', async () => {
     const csv = `source,target_type,target\n/a,path,/b\n/hidden,product,HIDDEN-1\n`;
     const report = await new ImportExportService(harness().ports).importFromCsv('url-redirects', csv, { fileName: 'f.csv' });

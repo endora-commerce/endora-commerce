@@ -10,16 +10,16 @@ import { adminSession, renderWithSession } from '../../helpers/render-with-sessi
  * `specs/213-url-redirects/` T081 (US2; `contracts/csv-format.md`) — the URL redirects file in the
  * import/export centre. The import checks the file first (a dry run) and shows what would happen
  * to it — the counts, and every refused, skipped, warned, updated or deleted row by its row number,
- * its code labelled in `url_redirects`' words — before "Apply" posts the same file for real. A
+ * with the sentence `url_redirects` returned in the request's language and its code beside it
+ * (T081a; `specs/conventions/module-i18n.md`, case 1) — before "Apply" posts the same file for real. A
  * refused row does not stop the run, so the report is never "rolled back". Flattening chains is
  * the operator's choice, sent with both requests. An applied import points to the Imports screen,
  * where it is undone.
  *
- * `import_export`'s keys resolve to themselves; `url_redirects`' bundle is not loaded, so its
- * keys render as their `url_redirects.<key>` placeholders.
+ * `import_export`'s keys resolve to themselves. `url_redirects`' bundle is not loaded and must not
+ * be needed: the screen labels only the outcomes, the counts and the column refusal, in its own
+ * namespace, and shows the owner's sentences as they came.
  */
-
-const UR = (key: string): string => `url_redirects.${key}`;
 
 const entities = [
   {
@@ -42,14 +42,19 @@ const dryRunReport = {
       outcome: 'refused',
       code: 'URL_REDIRECT_LOOP',
       details: { sources: [{ source: '/loop/a', languageCode: null }, { source: '/loop/b', languageCode: null }], sourceList: '/loop/a, /loop/b' },
-      message: 'This change would send visitors in a loop.',
+      message: 'Ta zmiana odsyłałaby odwiedzających w pętli przez przekierowania z adresów /loop/a, /loop/b.',
     },
-    { rowNumber: 3, outcome: 'refused', code: 'DUPLICATE_IN_FILE', details: { line: 1 }, message: 'Another row of the file has the same old address.' },
+    { rowNumber: 3, outcome: 'refused', code: 'DUPLICATE_IN_FILE', details: { line: 1 }, message: 'Inny wiersz pliku ma ten sam stary adres.' },
     { rowNumber: 4, outcome: 'refused', code: 'VALIDATION_FAILED', details: { column: 'match' }, message: 'The value in the "match" column is not one this file format accepts.' },
-    { rowNumber: 5, outcome: 'created', warnings: ['URL_REDIRECT_SHADOWS_LIVE_PAGE'] },
+    {
+      rowNumber: 5,
+      outcome: 'created',
+      warnings: ['URL_REDIRECT_SHADOWS_LIVE_PAGE'],
+      warningMessages: [{ code: 'URL_REDIRECT_SHADOWS_LIVE_PAGE', message: 'Pod tym adresem jest strona; importowane przekierowanie ją zasłania.' }],
+    },
     { rowNumber: 6, outcome: 'updated' },
     { rowNumber: 7, outcome: 'skipped_read_only' },
-    { rowNumber: 8, outcome: 'refused', code: 'URL_REDIRECT_CHAIN', details: { code: 'keep_remainder' }, message: 'Chain.' },
+    { rowNumber: 8, outcome: 'refused', code: 'URL_REDIRECT_CHAIN', details: { code: 'keep_remainder' }, message: 'Sam stary adres przechodziłby przez dwa przekierowania.' },
   ],
 };
 
@@ -126,7 +131,7 @@ describe('URL redirects import in the import centre (213 T081)', () => {
     expect(api.post.mock.calls[0]?.[0]).toBe('/api/v1/admin/import/url-redirects?dryRun=true&flattenChains=true&fileName=redirects.csv');
   });
 
-  it('shows the counts and each listed row by its row number, labelled in url_redirects\' words', async () => {
+  it('shows the counts and each listed row by its row number, with the owner\'s sentence and its code', async () => {
     renderPage();
     const c = await card();
     fireEvent.change(c.getByLabelText('urlRedirects.checkFile'), { target: { files: [csvFile()] } });
@@ -138,16 +143,26 @@ describe('URL redirects import in the import centre (213 T081)', () => {
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((row) => within(row).getAllByRole('cell')[0]?.textContent)).toEqual(['2', '3', '4', '5', '6', '7', '8']);
     expect(within(rows[0]!).getByText('urlRedirects.outcome.refused')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText(UR('errors.URL_REDIRECT_LOOP'))).toBeInTheDocument();
-    expect(within(rows[1]!).getByText(UR('import.refusal.DUPLICATE_IN_FILE'))).toBeInTheDocument();
+    expect(within(rows[0]!).getByText(dryRunReport.rows[0]!.message as string)).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('URL_REDIRECT_LOOP')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Inny wiersz pliku ma ten sam stary adres.')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('DUPLICATE_IN_FILE')).toBeInTheDocument();
+    // The column refusal is the file's, labelled in this module's own words.
     expect(within(rows[2]!).getByText('urlRedirects.columnRefused')).toBeInTheDocument();
     expect(within(rows[3]!).getByText('urlRedirects.outcome.created')).toBeInTheDocument();
-    expect(within(rows[3]!).getByText(UR('warnings.URL_REDIRECT_SHADOWS_LIVE_PAGE'))).toBeInTheDocument();
+    expect(within(rows[3]!).getByText('Pod tym adresem jest strona; importowane przekierowanie ją zasłania.')).toBeInTheDocument();
+    expect(within(rows[3]!).getByText('URL_REDIRECT_SHADOWS_LIVE_PAGE')).toBeInTheDocument();
     expect(within(rows[5]!).getByText('urlRedirects.outcome.skipped_read_only')).toBeInTheDocument();
-    // A token in the details picks the code's own sentence.
-    expect(within(rows[6]!).getByText(UR('errors.URL_REDIRECT_CHAIN.keep_remainder'))).toBeInTheDocument();
+    expect(within(rows[6]!).getByText('Sam stary adres przechodziłby przez dwa przekierowania.')).toBeInTheDocument();
+    // Nothing is labelled from url_redirects' namespace: no placeholder of its keys is rendered.
+    expect(within(table).queryByText(/^url_redirects\./)).toBeNull();
     // Refused rows do not stop the run: nothing says the file was rolled back.
     expect(screen.queryByText('rolledBack')).toBeNull();
+  });
+
+  it('does not read url_redirects\' namespace (213 T081a)', () => {
+    const source = readFileSync(resolve(process.cwd(), '../packages/modules/import_export/src/admin/components/UrlRedirectsImport.tsx'), 'utf8');
+    expect(source).not.toMatch(/useTranslation\(\s*['"]url_redirects['"]/);
   });
 
   it('applies the checked file, then points to the Imports screen to undo it', async () => {

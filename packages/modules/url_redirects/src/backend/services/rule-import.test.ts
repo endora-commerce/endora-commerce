@@ -12,6 +12,7 @@ import {
   type CompiledEntityAddresses,
   type UrlAddressSource,
   type UrlRedirectCsvRow,
+  type TranslationLanguage,
   type UrlRedirectImportReport,
 } from '@endora-commerce/contracts';
 import { CommandBus } from '@endora-commerce/platform/commands';
@@ -22,6 +23,7 @@ import { UrlRedirectImport } from '../entities/url-redirect-import.entity.js';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import { UrlAddressSourceRegistry } from './address-source-registry.js';
 import { naturalKeyHash } from './natural-key.js';
+import type { RuleMessageTranslate } from './issues.js';
 import { RuleImportService, type RuleImportChannel } from './rule-import.js';
 import { RuleService } from './rule.service.js';
 import { createRuleValidatorStore, RuleValidator } from './rule-validator.js';
@@ -323,7 +325,26 @@ function fakeSource(
   };
 }
 
-function world(seed: { rules?: UrlRedirectRule[] } = { rules: seedRules() }) {
+/** The module's own bundles, as `_i18n` serves them; `{name}` filled from the params. */
+const BUNDLES: Record<string, Record<string, string>> = {
+  en: JSON.parse(readFileSync(new URL('../../../i18n/en.json', import.meta.url), 'utf8')) as Record<string, string>,
+  pl: JSON.parse(readFileSync(new URL('../../../i18n/pl.json', import.meta.url), 'utf8')) as Record<string, string>,
+};
+
+function fill(text: string, params: Readonly<Record<string, string | number>> = {}): string {
+  return text.replace(/\{(\w+)\}/g, (whole, name: string) => (params[name] === undefined ? whole : String(params[name])));
+}
+
+/** A translator over {@link BUNDLES}, recording the languages it was asked for. */
+function bundleTranslate(asked: string[] = []): RuleMessageTranslate {
+  return async (key, language, params) => {
+    asked.push(language);
+    const text = BUNDLES[language]?.[key];
+    return text === undefined ? null : fill(text, params);
+  };
+}
+
+function world(seed: { rules?: UrlRedirectRule[] } = { rules: seedRules() }, translate: RuleMessageTranslate | undefined = bundleTranslate()) {
   const db = memoryOrm(seed);
   const calls: SourceCalls = { resolveKeys: [] };
   const registry = new UrlAddressSourceRegistry();
@@ -391,6 +412,7 @@ function world(seed: { rules?: UrlRedirectRule[] } = { rules: seedRules() }) {
     registry,
     channels,
     graph: (drafts, em, removal, locked, classifyRegistry) => rules.checkGraph(drafts, em, removal, locked, classifyRegistry),
+    ...(translate === undefined ? {} : { translate }),
   });
   return { db, imports, calls, validator };
 }
@@ -423,15 +445,27 @@ function comparable(report: UrlRedirectImportReport) {
     deleted,
     skipped,
     refused,
-    rows: report.rows.map(({ message: _message, ...row }) => row),
+    rows: report.rows.map(({ message: _message, warningMessages: _warningMessages, ...row }) => row),
   };
 }
 
 const asAdmin = <T>(adminUserId: string, fn: () => Promise<T>): Promise<T> =>
   withSystemScopeActingFor(adminUserId, 'url_redirects unit test: rule import', fn);
 
-const run = (w: ReturnType<typeof world>, rows: readonly UrlRedirectCsvRow[], options: { dryRun: boolean; flattenChains?: boolean }, admin = ADMIN_RESTRICTED) =>
-  asAdmin(admin, () => w.imports.importRules(rows, { dryRun: options.dryRun, flattenChains: options.flattenChains ?? false, fileName: 'migration-sample.csv' }));
+const run = (
+  w: ReturnType<typeof world>,
+  rows: readonly UrlRedirectCsvRow[],
+  options: { dryRun: boolean; flattenChains?: boolean; language?: TranslationLanguage },
+  admin = ADMIN_RESTRICTED,
+) =>
+  asAdmin(admin, () =>
+    w.imports.importRules(rows, {
+      dryRun: options.dryRun,
+      flattenChains: options.flattenChains ?? false,
+      fileName: 'migration-sample.csv',
+      ...(options.language === undefined ? {} : { language: options.language }),
+    }),
+  );
 
 const lineOf = (rows: readonly UrlRedirectCsvRow[], source: string, from = 0): number => rows.findIndex((row, i) => i >= from && row.source === source) + 1;
 
@@ -617,5 +651,58 @@ describe('exportRows → importRules (213 T075, US2 scenario 9)', () => {
     const restricted = await asAdmin(ADMIN_RESTRICTED, () => w.imports.exportRows({}, null, 1000));
     expect(restricted.rows.some((row) => row.target === P_HIDDEN)).toBe(false);
     expect(restricted.omittedNotVisible).toBe(1);
+  });
+});
+
+/**
+ * `specs/213-url-redirects/` T081a (FR-029; `specs/conventions/module-i18n.md`, case 1) — each
+ * refused row and each warning carries its code and a sentence in the language of the request,
+ * read from this module's own bundle (`issues.test.ts` covers the keys a refusal is read from).
+ * English when
+ * no language is given; the English of `issues.ts` when the bundle has no sentence. The codes do
+ * not change with the language: integrators branch on them, not on the text.
+ */
+describe('importRules — sentences in the request\'s language (213 T081a)', () => {
+  const pick = (report: UrlRedirectImportReport, line: number) => report.rows.find((row) => row.line === line);
+
+  it('words every refusal and every warning from the Polish bundle when asked for Polish', async () => {
+    const asked: string[] = [];
+    const report = await run(world(undefined, bundleTranslate(asked)), fixtureRows(), { dryRun: true, language: 'pl' });
+    const pl = BUNDLES['pl'] as Record<string, string>;
+    expect(pick(report, 1)?.message).toBe(fill(pl['errors.URL_REDIRECT_LOOP'] as string, { sourceList: '/loop/a, /loop/b' }));
+    expect(pick(report, 15)?.message).toBe(pl['import.refusal.DUPLICATE_IN_FILE']);
+    expect(pick(report, 17)?.message).toBe(pl['errors.URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED']);
+    expect(pick(report, 36)?.message).toBe(pl['import.refusal.UNKNOWN_SALES_CHANNEL']);
+    expect(pick(report, 8)?.warningMessages).toEqual([{ code: 'URL_REDIRECT_SHADOWS_LIVE_PAGE', message: pl['warnings.URL_REDIRECT_SHADOWS_LIVE_PAGE'] }]);
+    expect(pick(report, 9)?.warningMessages).toEqual([{ code: 'SHADOWED_BY_LIVE_PAGE', message: pl['warnings.SHADOWED_BY_LIVE_PAGE'] }]);
+    expect(pick(report, 5)?.message).toBe(pl['errors.URL_REDIRECT_TARGET_OFFSITE']);
+    expect(pick(report, 32)?.message).toBe(pl['errors.URL_REDIRECT_RULE_NOT_FOUND']);
+    expect(new Set(asked)).toEqual(new Set(['pl']));
+  });
+
+  it('keeps the codes and the warnings as they are, whatever the language', async () => {
+    const polish = await run(world(), fixtureRows(), { dryRun: true, language: 'pl' });
+    const english = await run(world(), fixtureRows(), { dryRun: true });
+    expect(comparable(polish)).toEqual(expectedReport());
+    expect(comparable(english)).toEqual(expectedReport());
+    expect(polish.rows.map((row) => row.warningMessages?.map((w) => w.code))).toEqual(polish.rows.map((row) => row.warnings));
+  });
+
+  it('answers in English when no language is given', async () => {
+    const asked: string[] = [];
+    const report = await run(world(undefined, bundleTranslate(asked)), fixtureRows(), { dryRun: true });
+    const en = BUNDLES['en'] as Record<string, string>;
+    expect(pick(report, 17)?.message).toBe(en['errors.URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED']);
+    expect(pick(report, 15)?.message).toBe(en['import.refusal.DUPLICATE_IN_FILE']);
+    expect(pick(report, 8)?.warningMessages).toEqual([{ code: 'URL_REDIRECT_SHADOWS_LIVE_PAGE', message: en['warnings.URL_REDIRECT_SHADOWS_LIVE_PAGE'] }]);
+    expect(new Set(asked)).toEqual(new Set(['en']));
+  });
+
+  it('falls back to the English of issues.ts when the bundle has no sentence', async () => {
+    const report = await run(world(undefined, async () => null), fixtureRows(), { dryRun: true, language: 'pl' });
+    expect(pick(report, 17)?.message).toContain('Regular expressions are not supported.');
+    expect(pick(report, 15)?.message).toBe('Another row of the file has the same old address; only the first one is used.');
+    expect(pick(report, 8)?.warningMessages?.[0]?.code).toBe('URL_REDIRECT_SHADOWS_LIVE_PAGE');
+    expect(pick(report, 8)?.warningMessages?.[0]?.message).toEqual(expect.any(String));
   });
 });
