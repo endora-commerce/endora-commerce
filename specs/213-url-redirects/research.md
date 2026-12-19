@@ -92,7 +92,7 @@ so the middleware bundle stays small — the same reason `crawler-policy.ts` res
 - **Triggers**: any rule Command (`url_redirects.rules.changed.v1`, after commit); an automatic
   rule recorded by the reconcile (R-8); entity change events the registry's sources name (each source lists the event names
   that change its addresses — e.g. `product.updated.v1` with `urlKeys`/availability fields,
-  `category.updated.v1`, `cms_page.*`), so an entity target follows its entity; channel setting
+  `category.updated.v1`, `cms.content_changed.v1`), so an entity target follows its entity; channel setting
   changes (prefix switch, languages); and module activation.
 - **Endpoint**: `GET /api/v1/storefront/url-redirects/map` for the request's resolved channel,
   answered from the API process's in-process copy (Redis on miss), with
@@ -382,8 +382,8 @@ source's current answer, so it is detected whether or not any event reached the 
 - **Fast path**: the source's existing `changeEvents` are already subscribed for recompiles (R-2) —
   for categories `category.updated.v1` **and** `category.url_keys.updated.v1` (a Channel or
   Channel × language key change under spec 214 emits only the second), plus `category.created.v1`
-  and `category.deleted.v1`; for CMS pages the `cms_page.*` events. The same subscription adds each
-  named entity id to a Redis set per entity type (`url_redirects:reconcile-pending:<entityType>`) and
+  and `category.deleted.v1`; for CMS pages `cms.content_changed.v1`. The same subscription adds each
+  id the source's optional `changedIds(event, payload)` answers (T089a; absent, `'*'`: the whole type) to a Redis set per entity type (`url_redirects:reconcile-pending:<entityType>`) and
   enqueues one de-duplicated `url_redirects.reconcile` job for that type (2 s delay). The job drains
   the set and reconciles those ids on every active channel. **Ids accumulate; none is dropped**: an
   event arriving while a job waits or runs adds its ids to the set, and the job — or the next one —

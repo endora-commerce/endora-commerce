@@ -118,6 +118,34 @@ Reguła `if_not_found` nad działającą stroną zostaje zapisana z ostrzeżenie
 Kanał sprzedaży mieści najwyżej 100 000 reguł, z czego najwyżej 1 000 to reguły typu prefix lub
 pattern. Reguła dla wszystkich kanałów liczy się do limitu każdego kanału.
 
+## Przekierowania automatyczne {#automatic-redirects}
+
+Gdy strona CMS dostaje nowy adres — zmienia się jej slug albo zostaje przeniesiona pod innego
+rodzica — moduł zostawia regułę z poprzedniego adresu, w każdym kanale sprzedaży i języku, w którym
+strona była serwowana. Strona podrzędna, której adres zawiera adres rodzica, przenosi się razem z
+nim i dostaje własną regułę. Kategorie nie są jeszcze śledzone.
+
+Reguła automatyczna to reguła dokładna `308` stosowana `if_not_found`; jej celem jest sama strona,
+a lista pokazuje ją z pochodzeniem *Automatyczne (strona przeniesiona)*. Ponieważ celem jest strona, reguła podąża za nią
+przy kolejnych przeniesieniach; jeśli poprzedni adres zajmie później druga strona i również się
+przeniesie, reguła zostaje skierowana na tę drugą stronę.
+
+- **Kiedy** — zmiana zostaje przechwycona kilka sekund po zapisie, a przebieg co 15 minut porównuje
+  każdy śledzony adres z zapamiętanym, więc przeniesienie wykonane, gdy moduł był wyłączony albo
+  worker zatrzymany, i tak zostaje zapisane. Gdy moduł albo moduł będący właścicielem stron zostaje
+  ponownie włączony, następny przebieg najpierw zapamiętuje bieżące adresy i nie zostawia reguł dla
+  przeniesień wykonanych w czasie wyłączenia.
+- **Brak reguły** — gdy poprzedni adres zajmuje już reguła ręczna w tym kanale lub dla wszystkich
+  kanałów, albo gdy `url_redirects.automatic_enabled` jest wyłączone dla kanału. Nowy adres i tak
+  zostaje zapamiętany, więc ponowne włączenie ustawienia nie tworzy reguł dla starszych przeniesień.
+- **Limit reguł** — przeniesienie, które przekroczyłoby limit reguł kanału, nie zostaje zapisane, a
+  stan kanału pokazuje ostrzeżenie `automatic_overflow`; przeniesienie jest ponawiane w każdym
+  przebiegu, a ostrzeżenie znika, gdy przebieg zapisze reguły bez osiągnięcia limitu.
+- **Trwający import pliku** — przebieg czeka na niego do 5 sekund, a w przeciwnym razie ponawia te
+  same strony 30 sekund później; żadne przeniesienie nie ginie.
+- **Usunięta strona** — raz dziennie moduł usuwa reguły automatyczne wskazujące na stronę, która już
+  nie istnieje, razem z jej zapamiętanymi adresami. Reguły ręczne pozostają nietknięte.
+
 ## Mapy witryny {#sitemaps}
 
 Ani mapa witryny backendu (`seo`), ani własna `/sitemap.xml` sklepu nie zawiera adresu, który
@@ -394,7 +422,7 @@ odczytu, z informacją o tym.
 | --- | --- | --- |
 | `url_redirects.enabled` | włączone | Przełącznik modułu |
 | `url_redirects.case_sensitive` | wyłączone | Porównywanie liter z rozróżnieniem wielkości |
-| `url_redirects.automatic_enabled` | włączone | Pozostawianie przekierowania, gdy kategoria lub strona CMS dostaje nowy adres |
+| `url_redirects.automatic_enabled` | włączone | Pozostawianie przekierowania, gdy śledzona strona dostaje nowy adres — zob. *Przekierowania automatyczne* |
 | `url_redirects.allowed_external_hosts` | puste | Hosty spoza platformy, które może wskazywać cel, po jednym w wierszu; tylko dokładne nazwy hostów, bez symboli wieloznacznych i adresów IP |
 | `url_redirects.not_found_log_enabled` | włączone | Zapisywanie adresów, których nie znaleziono |
 | `url_redirects.not_found_retention_days` | 90 | Jak długo przechowywany jest nieznaleziony adres, od 7 do 365 dni |

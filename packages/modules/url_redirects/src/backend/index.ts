@@ -51,6 +51,28 @@ import { forgetMapsOnReactivation } from './services/reactivation.js';
 import { ResolveLimiter } from './services/resolve-limiter.js';
 import { createResolveHitCounter, RedirectResolveService } from './services/resolve.service.js';
 import { createRuleValidatorStore, RuleValidator } from './services/rule-validator.js';
+import { makePurgeAutomaticCommand, makeRecordAutomaticCommand } from './commands/automatic.commands.js';
+import {
+  AddressReconcileService,
+  ReconcileBaselineTracker,
+  RedisReconcileState,
+  type ReconcileState,
+} from './services/address-reconcile.js';
+import { createKnownAddressStore } from './services/known-addresses.js';
+import {
+  createReconcileQueue,
+  ReconcileScheduler,
+  runReconcileJob,
+  startReconcileWorker,
+  type ReconcileQueue,
+} from './workers/reconcile.worker.js';
+import {
+  createMaintenanceQueue,
+  startMaintenanceWorker,
+  trackedEntityIds,
+  UrlRedirectMaintenanceService,
+  type MaintenanceQueue,
+} from './workers/maintenance.worker.js';
 
 /**
  * `url_redirects` — composition root (`specs/213-url-redirects/`).
@@ -79,6 +101,14 @@ export interface UrlRedirectsCradle {
   readonly urlRedirectCompileService: RedirectCompileService;
   readonly urlRedirectCompileScheduler: CompileScheduler;
   readonly urlRedirectResolveService: RedirectResolveService;
+  readonly urlRedirectReconcileKeyPrefix: string;
+  readonly urlRedirectReconcileState: ReconcileState;
+  readonly urlRedirectReconcileQueue: ReconcileQueue | null;
+  readonly urlRedirectReconcileScheduler: ReconcileScheduler;
+  readonly urlRedirectBaselineTracker: ReconcileBaselineTracker;
+  readonly urlRedirectReconcileService: AddressReconcileService;
+  readonly urlRedirectMaintenanceQueue: MaintenanceQueue | null;
+  readonly urlRedirectMaintenanceService: UrlRedirectMaintenanceService;
 }
 
 /** The settings whose change moves a compiled map (`url_redirects`' own and what the compile reads). */
@@ -112,15 +142,24 @@ export function registerModule(ctx: ModuleContext): void {
 
   /**
    * Each source's `changeEvents` ask for a compile of every channel — the event does not say
-   * which channels the entity is on. Subscribed as each source registers, once per event name;
-   * `ctx.subscribe` gates the handler on this module's presence.
+   * which channels the entity is on — and, for every present source that tracks moves and names
+   * the event, the reconcile's fast path (research R-8). Subscribed as each source registers, once
+   * per event name; `ctx.subscribe` gates the handler on this module's presence, and the sources
+   * are listed when the event arrives, so an absent owner's type is not reconciled.
    */
   const subscribedEvents = new Set<string>();
   const subscribeToSource = (entry: AddressSourceEntry): void => {
     for (const event of entry.source.changeEvents) {
       if (subscribedEvents.has(event)) continue;
       subscribedEvents.add(event);
-      ctx.subscribe(event, () => schedule(null));
+      ctx.subscribe(event, async () => {
+        const cradle = ctx.cradle<UrlRedirectsCradle>();
+        const tracking = cradle.urlAddressSourceRegistry
+          .list()
+          .filter((e) => e.source.tracksMoves && e.source.changeEvents.includes(event));
+        for (const { source } of tracking) await cradle.urlRedirectReconcileScheduler.changed(source.entityType);
+        await schedule(null);
+      });
     }
   };
 
@@ -187,6 +226,83 @@ export function registerModule(ctx: ModuleContext): void {
             channels,
             limiter: new ResolveLimiter({ redis, log: { error: (obj, msg) => ctx.log.error(obj, msg) } }),
             hits: createResolveHitCounter(redis),
+            log: { error: (obj, msg) => ctx.log.error(obj, msg) },
+          }),
+      )
+      .singleton(),
+
+    // The automatic redirects (research R-8, T089): the reconcile, its queue and Redis state, the
+    // baseline marks on a return to present, and the daily maintenance with the purge.
+    urlRedirectReconcileKeyPrefix: ctx.asValue('url_redirects:'),
+    urlRedirectReconcileState: ctx
+      .asFunction(({ redis, urlRedirectReconcileKeyPrefix }: UrlRedirectsCradle) => new RedisReconcileState(redis, urlRedirectReconcileKeyPrefix))
+      .singleton(),
+    urlRedirectReconcileQueue: ctx
+      .asFunction(({ moduleQueueRedis }: UrlRedirectsCradle): ReconcileQueue | null =>
+        moduleQueueRedis === undefined ? null : createReconcileQueue(moduleQueueRedis),
+      )
+      .singleton(),
+    urlRedirectReconcileScheduler: ctx
+      .asFunction(
+        ({ urlRedirectReconcileState }: UrlRedirectsCradle) =>
+          new ReconcileScheduler({
+            queue: () => ctx.cradle<UrlRedirectsCradle>().urlRedirectReconcileQueue,
+            state: urlRedirectReconcileState,
+            log: { warn: (obj, msg) => ctx.log.warn(obj, msg) },
+          }),
+      )
+      .singleton(),
+    urlRedirectBaselineTracker: ctx
+      .asFunction(
+        ({ urlAddressSourceRegistry, urlRedirectReconcileState }: UrlRedirectsCradle) =>
+          new ReconcileBaselineTracker({
+            isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+            tracking: () =>
+              urlAddressSourceRegistry
+                .registered()
+                .filter((entry) => entry.source.tracksMoves)
+                .map((entry) => ({ entityType: entry.source.entityType, contributorModuleId: entry.contributorModuleId })),
+            mark: (types) => urlRedirectReconcileState.markBaseline(types),
+          }),
+      )
+      .singleton(),
+    urlRedirectReconcileService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, urlAddressSourceRegistry, urlRedirectReconcileState, urlRedirectReconcileScheduler, urlRedirectBaselineTracker }: UrlRedirectsCradle) =>
+          new AddressReconcileService({
+            registry: urlAddressSourceRegistry,
+            channels,
+            automaticEnabled: async (channelIds) => {
+              const settings = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
+              const out = new Map<string, boolean>();
+              for (const channelId of channelIds) {
+                const value = (await settings.getMany([URL_REDIRECT_SETTING_CODES.AUTOMATIC_ENABLED], channelId)).get(URL_REDIRECT_SETTING_CODES.AUTOMATIC_ENABLED);
+                // On by default (manifest); only a stored `false` switches it off.
+                out.set(channelId, !(value !== undefined && value.ok && value.value === false));
+              }
+              return out;
+            },
+            known: createKnownAddressStore(emFactory),
+            record: (input) => commandBus.run(makeRecordAutomaticCommand(input)),
+            state: urlRedirectReconcileState,
+            retry: (entityType) => urlRedirectReconcileScheduler.retry(entityType),
+            beforeRun: () => urlRedirectBaselineTracker.check(),
+            log: { warn: (obj, msg) => ctx.log.warn(obj, msg) },
+          }),
+      )
+      .singleton(),
+    urlRedirectMaintenanceQueue: ctx
+      .asFunction(({ moduleQueueRedis }: UrlRedirectsCradle): MaintenanceQueue | null =>
+        moduleQueueRedis === undefined ? null : createMaintenanceQueue(moduleQueueRedis),
+      )
+      .singleton(),
+    urlRedirectMaintenanceService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, urlAddressSourceRegistry }: UrlRedirectsCradle) =>
+          new UrlRedirectMaintenanceService({
+            registry: urlAddressSourceRegistry,
+            trackedIds: (entityType, after, limit) => trackedEntityIds(emFactory(), entityType, after, limit),
+            purge: (input) => commandBus.run(makePurgeAutomaticCommand(input)),
             log: { error: (obj, msg) => ctx.log.error(obj, msg) },
           }),
       )
@@ -354,6 +470,42 @@ export function registerModule(ctx: ModuleContext): void {
     app.addHook('onClose', async () => {
       await cradle.urlRedirectCompileQueue?.close();
     });
+
+    // The automatic redirects' consumers (research R-8): the reconcile — a type's drain after a
+    // change event and the 15-minute pass — and the daily maintenance with the purge.
+    const reconcileQueue = cradle.urlRedirectReconcileQueue;
+    const maintenanceQueue = cradle.urlRedirectMaintenanceQueue;
+    if (cradle.processRunsWorkers && cradle.moduleQueueRedis !== undefined && reconcileQueue !== null && maintenanceQueue !== null) {
+      await startReconcileWorker({
+        connection: cradle.moduleQueueRedis,
+        queue: reconcileQueue,
+        run: (job) => runReconcileJob(cradle.urlRedirectReconcileService, job),
+        attach: (worker) => ctx.worker(worker, { logger: app.log }),
+        log: { error: (obj, msg) => ctx.log.error(obj, msg) },
+      });
+      await startMaintenanceWorker({
+        connection: cradle.moduleQueueRedis,
+        queue: maintenanceQueue,
+        run: () => cradle.urlRedirectMaintenanceService.run(),
+        attach: (worker) => ctx.worker(worker, { logger: app.log }),
+        log: { error: (obj, msg) => ctx.log.error(obj, msg) },
+      });
+    }
+    app.addHook('onClose', async () => {
+      await reconcileQueue?.close();
+      await maintenanceQueue?.close();
+    });
+
+    // A return to present — this module's or a tracking owner's — marks the next reconcile of the
+    // affected types as a baseline (Story 4 scenario 6). Registered whatever the presence, like the
+    // map drop below; the tracker is built now so it holds the presence of this moment.
+    const tracker = cradle.urlRedirectBaselineTracker;
+    const stopTracking = effectiveState.onPresenceInstalled(() => {
+      tracker.check().catch((err: unknown) => {
+        ctx.log.warn({ err }, 'url_redirects: could not mark the automatic redirects for a baseline after a return to present');
+      });
+    });
+    app.addHook('onClose', async () => stopTracking());
 
     // Off → on (review S3): the subscribers were silent meanwhile, so the serving maps are dropped
     // and the next read compiles. Registered whatever the presence, on purpose.

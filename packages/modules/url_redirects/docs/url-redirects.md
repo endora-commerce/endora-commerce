@@ -114,6 +114,34 @@ only once the page is gone.
 A sales channel holds at most 100 000 rules, of which at most 1 000 are prefix or pattern rules.
 A rule for all channels counts against every channel.
 
+## Automatic redirects
+
+When a CMS page gets a new address — its slug is renamed, or it is moved under another parent — the
+module leaves a rule from the former address, in every sales channel and language the page was
+served in. A child page whose address includes its parent's moves with it and gets its own rule.
+Categories are not tracked yet.
+
+An automatic rule is an exact `308` rule that applies `if_not_found`, its target is the page
+itself, and the list shows it with the origin *Automatic (page moved)*. Because the target is the page, the rule
+follows the page through later moves; if a second page later takes the former address and moves
+away too, the rule is pointed at that second page.
+
+- **When** — a change is picked up a few seconds after it is saved, and a pass every 15 minutes
+  compares every tracked address with the one stored, so a move made while the module was off or
+  a worker was stopped is still recorded. When the module, or the module that owns the pages, is
+  switched back on, the next pass first records the current addresses and leaves no rule for
+  moves made while it was off.
+- **No rule** — when a manual rule already holds the former address on that channel or for all
+  channels, or when `url_redirects.automatic_enabled` is off for the channel. The new address is
+  still recorded, so switching the setting back on does not create rules for older moves.
+- **Rule limit** — a move that would take the channel past its rule limit is not recorded and the
+  channel status shows the warning `automatic_overflow`; the move is retried on every pass and the
+  warning goes once a pass records without reaching the limit.
+- **A file import in progress** — the pass waits up to 5 seconds for it and otherwise tries the same
+  pages again 30 seconds later; no move is lost.
+- **A deleted page** — once a day the module removes the automatic rules that point at a page that
+  no longer exists, together with its recorded addresses. Manual rules are left alone.
+
 ## Sitemaps
 
 Neither the backend sitemap (`seo`) nor the storefront's own `/sitemap.xml` lists an address that a
@@ -379,7 +407,7 @@ notice saying so.
 | --- | --- | --- |
 | `url_redirects.enabled` | on | The module's switch |
 | `url_redirects.case_sensitive` | off | Compare letters with their case |
-| `url_redirects.automatic_enabled` | on | Leave a redirect when a category or CMS page gets a new address |
+| `url_redirects.automatic_enabled` | on | Leave a redirect when a tracked page gets a new address — see *Automatic redirects* |
 | `url_redirects.allowed_external_hosts` | empty | Hosts outside the platform a target may name, one per line; exact host names only, no wildcard and no IP address |
 | `url_redirects.not_found_log_enabled` | on | Log addresses that were not found |
 | `url_redirects.not_found_retention_days` | 90 | How long a not-found address is kept, from 7 to 365 days |
