@@ -132,3 +132,63 @@ export function rulesLockHarness(h: BackendServerHandle): RulesLockHarness {
     },
   };
 }
+
+/**
+ * CMS pages for the automatic-redirect tests (213 T086a, T088): published, active, carrying content
+ * in each of their languages, bound to the given channels at their slug. Renamed by SQL, as a save
+ * whose change event was lost would leave them.
+ */
+export interface CmsPageSeeder {
+  page(
+    id: string,
+    slug: string,
+    options?: { languages?: string[]; channels?: string[]; translations?: Record<string, { slug: string }>; parent?: string },
+  ): Promise<void>;
+  /** The page's slug on every channel it is bound to, and its own. */
+  rename(id: string, slug: string): Promise<void>;
+  /** Removes the given pages and their bindings. */
+  remove(ids: readonly string[]): Promise<void>;
+}
+
+export function cmsPageSeeder(h: BackendServerHandle, defaultChannels: readonly string[]): CmsPageSeeder {
+  const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
+  return {
+    async page(id, slug, options = {}) {
+      const languages = options.languages ?? ['en-US'];
+      const content = { languages: Object.fromEntries(languages.map((l) => [l, { root: { props: {} }, content: [] }])) };
+      await sql(
+        `insert into cms_pages
+          (id, path, status, title, body, published_at, archived_at, created_at, updated_at,
+           name, slug, active, description, meta_title, meta_description, meta_keywords, content, languages, translations, version,
+           parent_page_id, parent_path_in_url)
+         values (?, ?, 'published', '{"en-US":"t"}'::jsonb, '{"en-US":""}'::jsonb, now(), null, now(), now(), ?, ?, true, null,
+                 '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, 1, ?, ?)`,
+        [
+          id,
+          `${slug}-${id.slice(0, 8)}`,
+          `Page ${slug}`,
+          slug,
+          JSON.stringify(content),
+          JSON.stringify(languages),
+          JSON.stringify(options.translations ?? {}),
+          options.parent ?? null,
+          options.parent !== undefined,
+        ],
+      );
+      for (const channel of options.channels ?? defaultChannels) {
+        await sql(`insert into cms_page_sales_channels (page_id, sales_channel_id, slug) values (?, ?, ?)`, [id, channel, slug]);
+      }
+    },
+    async rename(id, slug) {
+      await sql(`update cms_page_sales_channels set slug = ? where page_id = ?`, [slug, id]);
+      await sql(`update cms_pages set slug = ?, updated_at = now() where id = ?`, [slug, id]);
+    },
+    async remove(ids) {
+      if (ids.length === 0) return;
+      const list = ids.map(() => '?').join(',');
+      await sql(`delete from cms_page_sales_channels where page_id in (${list})`, [...ids]);
+      await sql(`update cms_pages set parent_page_id = null where id in (${list})`, [...ids]);
+      await sql(`delete from cms_pages where id in (${list})`, [...ids]);
+    },
+  };
+}

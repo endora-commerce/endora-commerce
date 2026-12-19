@@ -68,8 +68,8 @@ describe('cms page address source (213 T035)', () => {
     }
   });
 
-  it('declares itself: no move tracking yet, the CMS change event', () => {
-    expect(source.tracksMoves).toBe(false);
+  it('declares itself: move tracking (T085, T091), the CMS change event', () => {
+    expect(source.tracksMoves).toBe(true);
     expect(source.changeEvents).toEqual([CMS_CONTENT_CHANGED_EVENT]);
   });
 
