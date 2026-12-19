@@ -318,7 +318,6 @@ export class RuleService {
     if (and.length > 0) where['$and'] = and;
     const offset = decodeCursor(query.cursor);
     const em = this.deps.emFactory();
-    const orderBy = { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' } as const;
     const scope: RespondScope = { standing: true, addresses: true, channelId: query.channelId === 'all' ? undefined : query.channelId };
     // A stored rule is never kept by an owner.
     if (query.health === 'kept_by_owner') return { data: [], nextCursor: null };
@@ -329,7 +328,8 @@ export class RuleService {
       if (where['enabled'] === false) return { data: [], nextCursor: null };
       where['enabled'] = true;
       const candidates = await em.find(UrlRedirectRule, where as FilterQuery<UrlRedirectRule>, {
-        orderBy,
+        // Literal at the call site: a paged read ends its order on `id` (issue #1760).
+        orderBy: { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' },
         fields: ['id', 'salesChannelId', 'enabled', 'updatedAt'],
         limit: HEALTH_SCAN_WINDOW + 1,
         offset,
