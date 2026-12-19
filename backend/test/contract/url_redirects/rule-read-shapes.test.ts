@@ -344,6 +344,93 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
     });
   });
 
+  describe('entity target names from their owner (T159)', () => {
+    // A type whose owner names its entities (contributed as `cms`, so switching `cms` off takes it
+    // away), and one whose owner does not (no `labels`).
+    const NAMED = 'ur159_named';
+    const UNNAMED = 'ur159_unnamed';
+    const named = { a: randomUUID(), b: randomUUID(), hidden: randomUUID(), unnamed: randomUUID() };
+    const nameOf = (id: string) => `Entity ${id.slice(0, 8)}`;
+    const calls: Array<{ ids: readonly string[]; viewer: { adminUserId: string | null }; languageCode: string }> = [];
+    const ruleIds: Record<string, string> = {};
+
+    beforeAll(async () => {
+      const base: UrlAddressSource = {
+        entityType: NAMED,
+        changeEvents: [],
+        tracksMoves: false,
+        compileAddresses: async (_channel, ids) => new Map(ids.map((id) => [id, { visibility: 'public' as const, paths: new Map([[LANGUAGE, `/named-${id.slice(0, 8)}`]]) }])),
+        visibleAddress: async () => null,
+        classifyPaths: async () => new Map(),
+        resolveKeys: async () => new Map(),
+        visibleToAdmin: async (ids) => new Set(ids.filter((id) => id !== named.hidden)),
+        missing: async () => new Set(),
+        formerAddresses: async () => ({ items: [], next: null }),
+      };
+      const registry = h.container.resolve<{ register(s: UrlAddressSource, m: string): void }>('urlAddressSourceRegistry');
+      registry.register(
+        {
+          ...base,
+          // Names only for ids the viewer may see.
+          labels: async (ids: readonly string[], viewer: { adminUserId: string | null }, languageCode: string) => {
+            calls.push({ ids: [...ids], viewer, languageCode });
+            return new Map(ids.filter((id) => id !== named.hidden).map((id) => [id, nameOf(id)]));
+          },
+        } as UrlAddressSource,
+        'cms',
+      );
+      registry.register({ ...base, entityType: UNNAMED }, 'catalog');
+      for (const key of ['a', 'b', 'hidden'] as const) {
+        ruleIds[key] = (await create(`/n159-${key}-${tag}`, { kind: 'entity', entityType: NAMED, entityId: named[key] })).id;
+      }
+      ruleIds['unnamed'] = (await create(`/n159-unnamed-${tag}`, { kind: 'entity', entityType: UNNAMED, entityId: named.unnamed })).id;
+      ruleIds['path'] = (await create(`/n159-path-${tag}`, { kind: 'path', path: `/to-${tag}` })).id;
+    });
+
+    const byId = (rows: UrlRedirectRule[]) => new Map(rows.map((row) => [row.id, row]));
+
+    it('names each visible entity of a list page from one call per entity type, and no hidden one', async () => {
+      calls.length = 0;
+      const rows = byId(await list(`channelId=${channelX}&q=n159-&limit=50`));
+      expect(rows.get(ruleIds['a'] as string)?.targetLabel).toBe(nameOf(named.a));
+      expect(rows.get(ruleIds['b'] as string)?.targetLabel).toBe(nameOf(named.b));
+      expect(rows.get(ruleIds['hidden'] as string)).not.toHaveProperty('targetLabel');
+      // The address is shown all the same, and the name is never it.
+      expect(rows.get(ruleIds['hidden'] as string)?.resolvedTarget?.[0]?.location).toMatch(/\/named-/);
+      expect(calls).toHaveLength(1);
+      expect([...(calls[0]?.ids ?? [])].sort()).toEqual([named.a, named.b, named.hidden].sort());
+      expect(calls[0]?.viewer.adminUserId).toEqual(expect.any(String));
+      expect(calls[0]?.languageCode).toBe(LANGUAGE);
+    });
+
+    it('gives no name where the owner supplies none, and none to a path target', async () => {
+      const rows = byId(await list(`channelId=${channelX}&q=n159-&limit=50`));
+      expect(rows.get(ruleIds['unnamed'] as string)).not.toHaveProperty('targetLabel');
+      expect(rows.get(ruleIds['path'] as string)).not.toHaveProperty('targetLabel');
+    });
+
+    it('names the entity of a single rule, and not a hidden one', async () => {
+      calls.length = 0;
+      const one = async (id: string) =>
+        urlRedirectRuleSchema.parse((await h.app.inject({ method: 'GET', url: `${BASE}/rules/${id}`, cookies: ADMIN })).json().data);
+      expect((await one(ruleIds['a'] as string)).targetLabel).toBe(nameOf(named.a));
+      expect(await one(ruleIds['hidden'] as string)).not.toHaveProperty('targetLabel');
+      expect(calls).toHaveLength(2);
+      expect(calls.every((call) => call.languageCode === LANGUAGE)).toBe(true);
+    });
+
+    it('gives no name while the owner is switched off, and does not ask it', async () => {
+      calls.length = 0;
+      const [rows, single] = await withModuleOff('cms', 'deactivated', async () => [
+        byId(await list(`channelId=${channelX}&q=n159-&limit=50`)),
+        (await h.app.inject({ method: 'GET', url: `${BASE}/rules/${ruleIds['a']}`, cookies: ADMIN })).json().data,
+      ]);
+      expect(rows.get(ruleIds['a'] as string)).not.toHaveProperty('targetLabel');
+      expect(single).not.toHaveProperty('targetLabel');
+      expect(calls).toHaveLength(0);
+    });
+  });
+
   describe('the entity target types (T157)', () => {
     const types = async () => {
       const res = await h.app.inject({ method: 'GET', url: `${BASE}/target-entity-types`, cookies: ADMIN });

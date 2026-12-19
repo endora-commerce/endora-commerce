@@ -44,8 +44,8 @@ Response row (`urlRedirectRuleSchema`): the input fields plus `id`, `sourceDispl
 `tier` (`public` \| `lazy` \| `none` — whether the last compile put the rule in the storefront's
 public map, in the backend-only lazy set answered on a would-be 404, or in neither; research R-20),
 `importId`, `hitCount`, `lastHitAt`, `version`, `createdAt`, `updatedAt`, `health` (below), and for entity
-targets `targetLabel` — the entity's name from its owner's admin read **only when the caller may see
-it** (product visibility rules; otherwise absent, the address is shown instead).
+targets `targetLabel` — the entity's name from its owner, **only when the caller may see it** (the
+owner's admin read rule; otherwise absent, the address is shown instead; T159, below).
 
 **The address of a target** (PR-5a, T156) is `resolvedTarget`: `[{ languageCode, location }]`.
 `GET /rules/:id` carries it for every rule; a list row carries it for an **entity** target only — a
@@ -57,10 +57,21 @@ it: one entry for a language rule, in that language; one per language the entity
 for a raw-path rule; each a browser path with the language's prefix. `location` is `null` where the
 entity has no address on the channel (missing, unavailable, or its owner off).
 
-`targetLabel` is never an address. The address sources have no name to give (research R-19:
-`UrlAddressSource` carries addresses, not names), so `targetLabel` is absent on every row until an
-owner-supplied name read exists — an open design question of PR-5a, not decided here. A row whose
-entity the caller may not see never carries the entity's name, whichever way that is settled.
+`targetLabel` (T159, ruling 2026-12-19) is the entity's **name**, never an address, from its owner's
+address source: the optional `UrlAddressSource.labels(ids, viewer, languageCode)` (research R-19)
+answers names only for the ids the calling administrator may see under the owner's own admin read
+rule — `catalog:read` and the product visibility rules for a product, `cms.read` for a CMS page,
+`blog.read` for a blog post or category; the same rule the source's `visibleToAdmin` applies. The
+service asks it **once per entity type present on a page**, in chunks of at most 100 ids (a page of
+more than 100 rows of one type asks once per chunk), for list rows — rule rows and read-only
+former-key rows — and for `GET /rules/:id`; a save's answer and the tester's matched rule carry no
+name. The language asked for is, for `GET /rules/:id`, the rule's language, else the default language
+of its channel (an all-channels rule: the system-default channel's); for a list page, the
+`languageCode` filter, else the default language of the list's channel, else the system-default
+channel's. The owner falls back to a name it has where it has none in that language; a product has
+one Global name. `targetLabel` is **absent** when the owner is switched off (its source is not
+listed), when its source has no `labels`, and when the id is hidden from the caller or missing.
+`resolvedTarget` is unchanged by it.
 
 **Tier and health** (PR-5a, T154) are read from the last compile of the rule's channel: the tier from
 the rule ids of the two compiled maps, the health from the warnings stored on
@@ -309,7 +320,8 @@ consulted only on a would-be 404 and cannot hide the live page, research R-20 §
 (a path target equal to an automatic rule's source: served in one hop, better pointed at the entity,
 research R-12 step 6).
 
-**Restricted administrators**: `targetLabel` is present only when the caller may see the entity;
+**Restricted administrators**: `targetLabel` is present only when the caller may see the entity
+under its owner's admin read rule (§1, T159);
 an entity picker lists only entities the caller may see; `GET /rules` shows a hidden entity target
 as its address only. Import and export: `contracts/csv-format.md`.
 
