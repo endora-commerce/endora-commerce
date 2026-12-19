@@ -132,8 +132,10 @@ away too, the rule is pointed at that second page.
   switched back on, the next pass first records the current addresses and leaves no rule for
   moves made while it was off.
 - **No rule** — when a manual rule already holds the former address on that channel or for all
-  channels, or when `url_redirects.automatic_enabled` is off for the channel. The new address is
-  still recorded, so switching the setting back on does not create rules for older moves.
+  channels, or when `url_redirects.automatic_enabled` is off for the channel. A manual rule without
+  a language blocks an automatic redirect when it sits at the same browser address, which is the
+  old path under the language's prefix when the language has one. The new address is still
+  recorded, so switching the setting back on does not create rules for older moves.
 - **Rule limit** — a move that would take the channel past its rule limit is not recorded and the
   channel status shows the warning `automatic_overflow`; the move is retried on every pass and the
   warning goes once a pass records without reaching the limit.

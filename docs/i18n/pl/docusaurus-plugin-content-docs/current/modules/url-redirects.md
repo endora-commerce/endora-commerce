@@ -136,8 +136,10 @@ przeniesie, reguła zostaje skierowana na tę drugą stronę.
   ponownie włączony, następny przebieg najpierw zapamiętuje bieżące adresy i nie zostawia reguł dla
   przeniesień wykonanych w czasie wyłączenia.
 - **Brak reguły** — gdy poprzedni adres zajmuje już reguła ręczna w tym kanale lub dla wszystkich
-  kanałów, albo gdy `url_redirects.automatic_enabled` jest wyłączone dla kanału. Nowy adres i tak
-  zostaje zapamiętany, więc ponowne włączenie ustawienia nie tworzy reguł dla starszych przeniesień.
+  kanałów, albo gdy `url_redirects.automatic_enabled` jest wyłączone dla kanału. Reguła ręczna bez
+  języka blokuje przekierowanie automatyczne, gdy leży pod tym samym adresem w przeglądarce, czyli
+  pod starą ścieżką poprzedzoną prefiksem języka, jeśli język go ma. Nowy adres i tak zostaje
+  zapamiętany, więc ponowne włączenie ustawienia nie tworzy reguł dla starszych przeniesień.
 - **Limit reguł** — przeniesienie, które przekroczyłoby limit reguł kanału, nie zostaje zapisane, a
   stan kanału pokazuje ostrzeżenie `automatic_overflow`; przeniesienie jest ponawiane w każdym
   przebiegu, a ostrzeżenie znika, gdy przebieg zapisze reguły bez osiągnięcia limitu.
