@@ -1797,9 +1797,9 @@ export type ProductListQuery = z.infer<typeof productListQuerySchema>;
  * care, and a control that offers an ordering the API refuses is a worse defect
  * than no control.
  *
- * It is **not** on the filter-definitions endpoint, which is anonymous and
- * shared (FR-010): a per-viewer answer may not travel on a response whose cache
- * key omits the viewer.
+ * It is **not** on the filter-definitions endpoint, which is shared for
+ * anonymous callers (FR-010): a per-viewer answer may not travel on a response
+ * whose cache key omits the viewer.
  */
 export const productListCapabilitiesSchema = z.object({
   /** May this page be ordered by price, and narrowed to a price range? */

@@ -131,8 +131,9 @@ Admin routes are gated by `catalog:read` (list / get) /
 
 Filter sidebar reads consume `GET /api/v1/catalog/filters` (defined on
 the [Catalog](../catalog.md) page) — that endpoint resolves the
-currently visible filterable attributes per Sales Channel and orders
-them by `filterPosition`.
+currently visible filterable attributes per Sales Channel, orders
+them by `filterPosition` and counts their options over the listing
+the sidebar sits beside ([Facet counts](../catalog.md#facet-counts)).
 
 ## Deleting an attribute
 
@@ -198,10 +199,26 @@ names — stays `400 VALIDATION_FAILED`.
 ### Filter sidebar
 
 Category and search pages render a chip per `isFilterable` attribute
-that has at least one value across the currently visible products.
-Chips appear ordered by `filterPosition` ascending, ties broken
-alphabetically by the resolved per-locale label. Attributes with no
-values across the current page are omitted (no empty filter).
+that has at least one value across the products the listing shows —
+the category (with its subcategories where PostgreSQL answers; see
+[Facet counts](../catalog.md#facet-counts) for the search index), the
+search text and the filters the shopper has selected on the other
+attributes. Chips appear ordered
+by `filterPosition` ascending, ties broken alphabetically by the
+resolved per-locale label. Attributes with no values across the listing
+are omitted (no empty filter), unless one of their values is selected:
+a selected value the attribute can take stays checked, with a count of
+0 when no product carries it any more, so the shopper can clear it.
+Options are listed by value, numbers in numeric order.
+
+Each option shows how many products carry it among those matching the
+page's category, its search text and every selected filter except the
+ones on the option's own attribute. Values of
+one attribute are alternatives, so selecting one leaves the other
+values' counts unchanged; selecting a value of one attribute narrows
+the counts of every other attribute. The price range does not
+change the counts. The rules are on the Catalog page, under
+[Facet counts](../catalog.md#facet-counts).
 
 ### PDP "Parametry produktu" tab
 
