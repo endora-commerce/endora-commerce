@@ -105,6 +105,7 @@ export type { GatedSurface, PermissionRequirement } from './surface-visibility.j
 export { normalize } from './text-normalization.js';
 export { usePageSizePreference } from './use-page-size-preference.js';
 export { useUnsavedChangesPrompt } from './use-unsaved-changes-prompt.js';
+export { useFocusFirstInvalid } from './use-focus-first-invalid.js';
 // Issue #1447 (UX audit DS-14) — a detail screen's record, first load kept apart from a refresh.
 export { useDetailResource } from './use-detail-resource.js';
 export type { DetailResource } from './use-detail-resource.js';

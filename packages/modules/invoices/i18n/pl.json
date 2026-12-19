@@ -90,6 +90,8 @@
   "lines.discount": "Rabat",
   "lines.priceReduction": "Obniżka ceny (reklamacja {rma}): {product}",
   "lines.priceReductionUnreferenced": "Obniżka ceny (reklamacja): {product}",
+  "lines.priceReductionAgreed": "Obniżka ceny (reklamacja {rma}, uzgodniona {date}): {product}",
+  "lines.priceReductionAgreedUnreferenced": "Obniżka ceny (reklamacja, uzgodniona {date}): {product}",
   "lines.retainedOnReturn": "Kwota zatrzymana przy zwrocie: {product}",
   "actions.openInvoices.keywords": "faktury",
   "settingGroups.invoices.name": "Faktury",

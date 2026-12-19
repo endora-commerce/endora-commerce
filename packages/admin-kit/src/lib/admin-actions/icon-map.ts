@@ -29,6 +29,7 @@ import {
   LayoutDashboard,
   LineChart,
   ListChecks,
+  Megaphone,
   Menu,
   Newspaper,
   Package,
@@ -175,6 +176,9 @@ const ICON_MAP: Record<KnownIconName, LucideIcon> = {
   // `specs/193-admin-form-extensions/` (issue #2113) — `_lifecycle`'s *Form
   // extensions* entry and action, distinct from *Form layout*'s `ClipboardList`.
   Puzzle,
+  // `specs/212-staff-announcements/` — `staff_announcements`' sidebar entries and
+  // palette actions. No glyph on the list says "announcement".
+  Megaphone,
 };
 
 export function resolveIcon(name: string): LucideIcon {

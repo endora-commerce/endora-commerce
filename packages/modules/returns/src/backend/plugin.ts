@@ -19,14 +19,15 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { PlatformLogger, SettingsReadPort } from '@endora-commerce/platform/kernel';
-import { RETURNS_SETTING_CODES, RETURNS_DEFAULT_TIME_ZONE } from '../manifest.js';
-import { isKnownTimeZone } from './services/time-zone-validator.js';
+import { RETURNS_SETTING_CODES } from '../manifest.js';
+import { createReturnsTimeZoneResolver } from './services/time-zone-validator.js';
 import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { ReturnCaseService, organizationWasConsumerAt } from './services/return-case-service.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
+import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
 import { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
 import { ReturnShipmentService } from './services/return-shipment-service.js';
@@ -95,6 +96,13 @@ export interface ReturnsModuleOptions {
   paymentRefund: PaymentRefundPort;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
+  /**
+   * Whether the order still waits for its first VAT invoice (issue #2754): a
+   * complaint settled with money before it must have its correction, issued
+   * straight after that invoice. `false` while `invoices` is off — nothing can
+   * say then, and the correction is not mandatory.
+   */
+  awaitingFirstInvoice: (orderId: string) => Promise<boolean>;
   /** Best-effort customer notifications on authorize/reject. */
   notifier?: ReturnNotifier;
   /**
@@ -183,14 +191,7 @@ export function returnsModule(
   // Issue #905 — the zone the windows count calendar days in. A value the
   // runtime does not know (written around the validator, straight into the
   // table) falls back to the manifest default rather than refusing every return.
-  const resolveTimeZone = async (salesChannelId: string): Promise<string> => {
-    try {
-      const value = await settingsService.get(RETURNS_SETTING_CODES.TIME_ZONE, salesChannelId, z.string());
-      return isKnownTimeZone(value) ? value : RETURNS_DEFAULT_TIME_ZONE;
-    } catch {
-      return RETURNS_DEFAULT_TIME_ZONE;
-    }
-  };
+  const resolveTimeZone = createReturnsTimeZoneResolver(settingsService);
 
   // 180 FR-B01, FR-B21 — the channel's no-order toggles; off when unreadable.
   const readFlag = async (code: string, salesChannelId: string): Promise<boolean> => {
@@ -299,12 +300,19 @@ export function returnsModule(
     paymentRefund: options.paymentRefund,
     correctiveInvoice: options.correctiveInvoice,
     creditTopup: options.creditTopup,
+    awaitingFirstInvoice: options.awaitingFirstInvoice,
     orderContext,
     isPersonalOrganization,
     resolveTimeZone,
     commandBus: options.commandBus,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
+  const correctiveInvoiceService = new ReturnCorrectiveInvoiceService({
+    emFactory,
+    commandBus: options.commandBus,
+    correctiveInvoice: options.correctiveInvoice,
+    resolveTimeZone,
+  });
 
   // 180 §C1 (research R-21): the toggles, whether the confirmation is on (D-11), the
   // shop's day (D-12), the clauses `filing` will expect (D-1) and the limits.
@@ -371,6 +379,7 @@ export function returnsModule(
     commentService,
     settlementService,
     consentService,
+    correctiveInvoiceService,
     deliveryMethodService,
     shipmentService,
     reasonService,

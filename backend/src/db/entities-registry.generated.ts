@@ -109,6 +109,7 @@ import { entities as seoEntities } from '@endora-commerce/mod-seo/backend';
 import { entities as authEntities } from '@endora-commerce/mod-auth/backend';
 import { entities as shipmentsEntities } from '@endora-commerce/mod-shipments/backend';
 import { entities as shoppingListsEntities } from '@endora-commerce/mod-shopping-lists/backend';
+import { entities as staffAnnouncementsEntities } from '@endora-commerce/mod-staff-announcements/backend';
 import { entities as tasksEntities } from '@endora-commerce/mod-tasks/backend';
 import { entities as taxesEntities } from '@endora-commerce/mod-taxes/backend';
 import { entities as i18nEntities } from '@endora-commerce/mod-i18n/backend';
@@ -186,6 +187,7 @@ export const ALL_ENTITIES = [
   ...(authEntities as readonly EntityClassLike[]),
   ...(shipmentsEntities as readonly EntityClassLike[]),
   ...(shoppingListsEntities as readonly EntityClassLike[]),
+  ...(staffAnnouncementsEntities as readonly EntityClassLike[]),
   ...(tasksEntities as readonly EntityClassLike[]),
   ...(taxesEntities as readonly EntityClassLike[]),
   ...(i18nEntities as readonly EntityClassLike[]),
@@ -258,6 +260,7 @@ export const ENTITY_OWNERS: ReadonlyArray<readonly [moduleId: string, entities: 
   ['auth', authEntities as readonly EntityClassLike[]],
   ['shipments', shipmentsEntities as readonly EntityClassLike[]],
   ['shopping_lists', shoppingListsEntities as readonly EntityClassLike[]],
+  ['staff_announcements', staffAnnouncementsEntities as readonly EntityClassLike[]],
   ['tasks', tasksEntities as readonly EntityClassLike[]],
   ['taxes', taxesEntities as readonly EntityClassLike[]],
   ['_i18n', i18nEntities as readonly EntityClassLike[]],
