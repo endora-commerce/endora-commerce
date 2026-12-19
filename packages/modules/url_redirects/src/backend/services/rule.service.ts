@@ -705,6 +705,10 @@ export class RuleService {
         const variant = await this.deps.validator.caseVariantIssue(foldedKeyOf(final), id, undefined, [], tx);
         if (variant !== null) throw refusalError(variant);
       }
+      // The per-channel limits, counted on this transaction: a save, or an import, committed while
+      // this one waited for the lock may have taken the last place (213 T082a).
+      const limit = await this.deps.validator.limitIssue(final, id, existing, undefined, tx);
+      if (limit !== null) throw refusalError(limit);
       const drafts: GraphRule[] = [draftOf(final, ownId, createdAt, stored?.version)];
       for (const rewrite of rewrites) {
         const row = rewritten.find((r) => r.id === rewrite.ruleId) ?? null;
