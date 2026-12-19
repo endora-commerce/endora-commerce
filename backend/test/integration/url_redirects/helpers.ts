@@ -82,10 +82,10 @@ export function rulesLockHarness(h: BackendServerHandle): RulesLockHarness {
   }
 
   return {
-    async whileHeld(change, write, whenWaiting) {
+    async whileHeld<T>(change: (holder: EntityManager) => Promise<void>, write: () => Promise<T>, whenWaiting?: () => Promise<void>): Promise<T> {
       const holder = h.em().fork();
       await holder.begin();
-      let pending: Promise<Awaited<ReturnType<typeof write>>> | undefined;
+      let pending: Promise<T> | undefined;
       try {
         await holder.execute(LOCK_SQL, [RULES_LOCK_KEY]);
         await change(holder);
@@ -106,7 +106,7 @@ export function rulesLockHarness(h: BackendServerHandle): RulesLockHarness {
       return pending;
     },
 
-    async heldThroughout(write, withinMs) {
+    async heldThroughout<T>(write: () => Promise<T>, withinMs: number): Promise<T | 'still waiting'> {
       const holder = h.em().fork();
       await holder.begin();
       try {
