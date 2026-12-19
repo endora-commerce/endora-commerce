@@ -24,6 +24,13 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { listProductProfiles } from '../components/import-profiles-api.js';
 import { ImportProfilesSection, type ImportProfilesSectionHandle } from '../components/ImportProfilesSection.js';
 import { ProductsImport, type ProductsImportProps } from '../components/ProductsImport.js';
+import { UrlRedirectsImport } from '../components/UrlRedirectsImport.js';
+
+/**
+ * Entities whose import is a step flow of its own — a dry run first, then "Apply" — rather than
+ * the one-step upload: products (feature 174) and URL redirects (spec 213).
+ */
+const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects']);
 
 /**
  * The import/export centre — the first admin screen that lives in the module
@@ -259,7 +266,7 @@ function EntityCard({
             <span className="text-xs text-muted-foreground">
               {t('importNotSupported')}
             </span>
-          ) : entity.canImport && entity.name !== 'products' ? (
+          ) : entity.canImport && !STEPPED_IMPORTS.has(entity.name) ? (
             <Button
               asChild
               size="sm"
@@ -289,6 +296,9 @@ function EntityCard({
         {entity.name === 'products' && entity.importHeader && entity.canImport ? (
           <ProductsImport profiles={profiles} profilesLoading={profilesLoading} {...profileLinks} />
         ) : null}
+
+        {/* Spec 213 — URL redirects: checked first; a refused row does not stop the run. */}
+        {entity.name === 'url-redirects' && entity.importHeader && entity.canImport ? <UrlRedirectsImport /> : null}
 
         {entity.importHeader && entity.canImport ? (
           <p className="text-xs text-muted-foreground">
