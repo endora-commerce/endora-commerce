@@ -456,6 +456,44 @@ describe('address reconcile — rules already at the source (213 T086, FR-024)',
     }
   });
 
+  it('creates no rule over a language-less manual rule for all channels at the prefixed former address of a prefixed language', async () => {
+    const h = harness();
+    h.db.rules.push(manualRule('raw-pl', '/PL/Old', null, null));
+    h.move(E1, address(E1, '/old', A, 'pl-PL'));
+    await h.service.periodic();
+    h.move(E1, address(E1, '/new', A, 'pl-PL'));
+    await h.service.periodic();
+    expect(h.automaticRules()).toEqual([]);
+    expect(h.db.rules.find((r) => r.id === 'raw-pl')).toMatchObject({ targetKind: 'path', version: 1 });
+    expect(h.db.known.get(dbKey(TYPE, address(E1, '/x', A, 'pl-PL')))).toBe('/new');
+    expect(h.recorded()).toEqual([]);
+  });
+
+  it('creates no rule over a language-less manual rule on the channel at the prefixed former address of a prefixed language', async () => {
+    for (const [prefixDefaultLanguage, language, raw] of [[false, 'pl-PL', '/pl/old'], [true, 'en-US', '/en/old']] as const) {
+      const h = harness({ prefixDefaultLanguage });
+      h.db.rules.push(manualRule('raw-chan', raw, A, null));
+      h.move(E1, address(E1, '/old', A, language));
+      await h.service.periodic();
+      h.move(E1, address(E1, '/new', A, language));
+      await h.service.periodic();
+      expect(h.automaticRules()).toEqual([]);
+      expect(h.db.known.get(dbKey(TYPE, address(E1, '/x', A, language)))).toBe('/new');
+      expect(h.recorded()).toEqual([]);
+    }
+  });
+
+  it('counts a move in a language its channel does not list as held: no automatic rule, the known row written', async () => {
+    const h = harness();
+    h.move(E1, address(E1, '/old', A, 'de-DE'));
+    await h.service.periodic();
+    h.move(E1, address(E1, '/new', A, 'de-DE'));
+    await h.service.periodic();
+    expect(h.automaticRules()).toEqual([]);
+    expect(h.db.known.get(dbKey(TYPE, address(E1, '/x', A, 'de-DE')))).toBe('/new');
+    expect(h.recorded()).toEqual([]);
+  });
+
   it('re-points an automatic rule at the same source to the entity that left it, and a repeated reconcile creates nothing more', async () => {
     const h = harness();
     h.move(E1, address(E1, '/shared'));
