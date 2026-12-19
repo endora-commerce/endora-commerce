@@ -32,6 +32,11 @@ const FILENAME_RE = /^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$/;
 const profileParams = z.object({ id: z.string() });
 /** The largest CSV an import accepts (`import-profiles-and-csv.md` §2: 10 MiB). */
 const IMPORT_BODY_LIMIT = 10 * 1024 * 1024;
+/**
+ * Spec 213 — the largest URL redirects file: up to 100 000 rows (`contracts/csv-format.md`) of
+ * about 200 bytes each. The server default (1 MiB) holds some 15 000 rows.
+ */
+const URL_REDIRECTS_BODY_LIMIT = 20 * 1024 * 1024;
 /** A profile body: at most 100 entries x 16 targets of short strings fit well under this. */
 const PROFILE_BODY_LIMIT = 256 * 1024;
 
@@ -203,6 +208,16 @@ export async function registerImportExportRoutes(
       bodyLimit: IMPORT_BODY_LIMIT,
     },
     async (request, reply) => importCsv('products', request, reply),
+  );
+
+  // Spec 213 — the URL redirects file has its own cap, on the same static-route footing.
+  app.post<{ Body: string }>(
+    '/api/v1/admin/import/url-redirects',
+    {
+      preHandler: [anyImportExportCode, entityGate((entity) => service.importPermissionFor(entity), 'url-redirects')],
+      bodyLimit: URL_REDIRECTS_BODY_LIMIT,
+    },
+    async (request, reply) => importCsv('url-redirects', request, reply),
   );
 
   app.post<{ Params: { entity: string }; Body: string }>(

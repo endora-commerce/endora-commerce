@@ -131,8 +131,10 @@ describe('import_export routes — gates', () => {
     const reader = await harness(['url_redirects:read']);
     expect(await reader.gate(EXPORT, 'url-redirects')).toBe(200);
     expect(await reader.gate(IMPORT, 'url-redirects')).toBe(403);
+    expect(await reader.gate('POST /api/v1/admin/import/url-redirects', 'url-redirects')).toBe(403);
     const writer = await harness(['url_redirects:write']);
     expect(await writer.gate(IMPORT, 'url-redirects')).toBe(200);
+    expect(await writer.gate('POST /api/v1/admin/import/url-redirects', 'url-redirects')).toBe(200);
     expect(await writer.gate(EXPORT, 'url-redirects')).toBe(403);
     expect(await writer.gate(EXPORT, 'products')).toBe(403);
   });
@@ -150,9 +152,10 @@ describe('import_export routes — gates', () => {
  * as before 174.
  */
 describe('import body limit', () => {
-  it('is 10 MiB on the products import and the server default on every other entity', async () => {
+  it('is 10 MiB on the products import, 20 MiB on the URL redirects import and the server default on every other entity', async () => {
     const { routes } = await harness(['catalog:write']);
     expect(routes.get('POST /api/v1/admin/import/products')?.bodyLimit).toBe(10 * 1024 * 1024);
+    expect(routes.get('POST /api/v1/admin/import/url-redirects')?.bodyLimit).toBe(20 * 1024 * 1024);
     const other = routes.get('POST /api/v1/admin/import/:entity');
     expect(other).toBeDefined();
     expect(other?.bodyLimit).toBeUndefined();

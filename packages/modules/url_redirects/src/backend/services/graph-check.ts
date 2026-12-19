@@ -1,5 +1,6 @@
 import {
   addressClassKey,
+  answeringRuleIds,
   buildRedirectMap,
   highestCaptureReference,
   httpsTargetHost,
@@ -302,10 +303,17 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     if (!rule.enabled) continue;
     for (const context of contextsOf(rule)) starts.set(`${rule.id}@${context.id}`, { rule, context, exposure: false });
   }
-  /** Adds every stored rule whose static target `source`'s state answers on its channels. */
-  const addFeeders = async (source: GraphRule, exposure: boolean): Promise<void> => {
-    for (const context of contextsOf(source)) {
-      const own = mapOf(context.id, [source]);
+  /**
+   * Adds every stored rule whose static target one of `sources`' states answers on its channels:
+   * a feeder of any of them. Asked of one map of all the sources per channel, never one map per
+   * source — `answeringRuleIds` names each rule that alone would answer, so the answer is the same,
+   * and an import of 50 000 rows is not 50 000 scans of the channel's rules (T082, SC-003).
+   */
+  const addFeeders = async (sources: readonly GraphRule[], exposure: boolean): Promise<void> => {
+    for (const context of input.channels) {
+      const own = sources.filter((source) => source.salesChannelId === null || source.salesChannelId === context.id);
+      if (own.length === 0) continue;
+      const map = mapOf(context.id, own);
       const candidates = [...(await channelRules(context.id)).rules, ...(await absoluteTargets())];
       for (const candidate of candidates) {
         if (changed.has(candidate.id)) continue;
@@ -316,7 +324,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
           const step = first === null ? null : locate(first, from, channelByHost);
           if (step === null || step.channel.id !== context.id) continue;
           const reaches = hopLanguages(step.path, step.channel, step.search).some(
-            (language) => matchRedirect(own, { rawPath: step.path, search: step.search, language }) !== null,
+            (language) => answeringRuleIds(map, { rawPath: step.path, search: step.search, language }).length > 0,
           );
           const key = `${candidate.id}@${from.id}`;
           if (reaches && !(exposure && starts.has(key))) starts.set(key, { rule: candidate, context: from, exposure });
@@ -324,7 +332,10 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
       }
     }
   };
-  for (const rule of drafts.values()) if (rule.enabled) await addFeeders(rule, false);
+  await addFeeders(
+    [...drafts.values()].filter((rule) => rule.enabled),
+    false,
+  );
   /**
    * The addresses a previous state answered, walked as requests on the graph after the change
    * (review of #2726, finding 1): a loop through a capture target or a keep-the-rest prefix has no
@@ -335,12 +346,14 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     const key = `${address}@${context.id}`;
     if (!addressStarts.has(key)) addressStarts.set(key, { address, context });
   };
-  for (const before of input.previous ?? []) {
-    // A stored rule that was off answered nothing; one whose matching state is unchanged takes nothing away.
-    if (!before.enabled) continue;
+  // A stored rule that was off answered nothing; one whose matching state is unchanged takes nothing away.
+  const exposed = (input.previous ?? []).filter((before) => {
+    if (!before.enabled) return false;
     const after = drafts.get(before.id);
-    if (after !== undefined && after.enabled && !removed.has(before.id) && sameMatch(before, after)) continue;
-    await addFeeders(before, true);
+    return !(after !== undefined && after.enabled && !removed.has(before.id) && sameMatch(before, after));
+  });
+  await addFeeders(exposed, true);
+  for (const before of exposed) {
     for (const context of contextsOf(before)) {
       for (const address of answeredAddresses(before)) {
         const location = firstLocation(before, address, context);
