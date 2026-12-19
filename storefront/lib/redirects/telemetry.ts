@@ -215,10 +215,9 @@ export function telemetryPosts(hits: readonly RedirectHitBatch[], notFound: read
     let size = frame;
     let first = true;
     const close = () => {
-      posts.push({
-        channelCode: entry.channelCode,
-        body: `{"hits":[${hitParts.join(',')}],"notFound":[${pathParts.join(',')}]${first ? dropped : ''}}`,
-      });
+      // Built from the serialised entries, so the size counted is the size sent.
+      const json = `{"hits":[${hitParts.join(',')}],"notFound":[${pathParts.join(',')}]${first ? dropped : ''}}`;
+      posts.push({ channelCode: entry.channelCode, body: json });
       first = false;
       hitParts = [];
       pathParts = [];
