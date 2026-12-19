@@ -42,10 +42,15 @@ export function naturalKeyLockKey(parts: FoldedNaturalKeyParts): bigint {
 
 /**
  * Takes one transaction-scoped advisory lock per distinct folded natural key, in ascending order of
- * the lock key so two writers never deadlock (research R-22 §3 step 1). Every path that writes a
- * rule's natural key calls it inside its write transaction, before its own duplicate check: the
+ * the lock key so two writers never deadlock (research R-22 §3 step 1). The single-rule paths —
+ * a save, a bulk enable — call it inside their write transaction, before {@link lockRules}: the
  * unique index is on the case-preserved key (owner ruling OD-2), so it cannot see two case
- * variants racing on a channel that ignores case. PR-10's undo and the import reuse it.
+ * variants racing on a channel that ignores case.
+ *
+ * **The import and its revert do not** (T082 ruling): a file of 50 000 keys exceeds a default
+ * `max_locks_per_transaction`, and every writer runs its duplicate, case-variant, limit and graph
+ * re-checks under `url_redirects:rules`, which is what serialises them. These locks carry nothing
+ * the import relies on.
  */
 export async function lockNaturalKeys(
   em: { execute(sql: string, params: unknown[]): Promise<unknown> },

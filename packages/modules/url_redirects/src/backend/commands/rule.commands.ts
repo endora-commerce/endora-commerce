@@ -421,23 +421,8 @@ function restorableEqual(current: Record<string, unknown>, before: Record<string
   return RESTORABLE.every((key) => JSON.stringify(current[key] ?? null) === JSON.stringify(before[key] ?? null));
 }
 
-/**
- * The undo of the rule Commands, for the platform's `applyUndo`: a record compares the rule's
- * current `version` with the one the operation wrote, and restores only when it is unchanged
- * since. Create undone removes the rule; update undone writes its values back with a new version;
- * delete undone re-creates it.
- */
-export const ruleRevertHandlers: RevertHandlers = {
-  async readCurrent(em, rec) {
-    const row = await em.findOne(UrlRedirectRule, { id: rec.recordId });
-    if (row !== null) return ruleAuditState(row);
-    // Re-creating a rule whose natural key another rule has taken since would answer two rules
-    // for one address: that record is a conflict, never a write (review nit).
-    const before = rec.before['row'] as Record<string, unknown> | null;
-    const hash = before === null ? null : (before['naturalKeyHash'] as string);
-    const holder = hash === null ? null : await em.findOne(UrlRedirectRule, { naturalKeyHash: hash });
-    return holder === null ? { version: null } : { version: null, naturalKeyHeldBy: holder.id };
-  },
+/** What every rule revert shares but its read: the version comparison and the restore. */
+const RULE_REVERT_HANDLERS: Required<Pick<RevertHandlers, 'equals' | 'matchesBefore' | 'restore'>> = {
   equals(current, expected) {
     return (current['version'] ?? null) === (expected['version'] ?? null) && current['naturalKeyHeldBy'] === undefined;
   },
@@ -481,3 +466,35 @@ export const ruleRevertHandlers: RevertHandlers = {
     }
   },
 };
+
+/**
+ * The undo of the rule Commands, for the platform's `applyUndo`: a record compares the rule's
+ * current `version` with the one the operation wrote, and restores only when it is unchanged
+ * since. Create undone removes the rule; update undone writes its values back with a new version;
+ * delete undone re-creates it.
+ *
+ * `variantHolders` names, by record, a rule committed since that the restore would put a folded
+ * variant beside — the same old address in other capital letters, enabled, on a channel that
+ * ignores case (owner ruling OD-2). Such a record is a conflict, never a write (T082a); the
+ * caller reads them under `url_redirects:rules`.
+ */
+export function revertHandlersWith(variantHolders: ReadonlyMap<string, string> = new Map()): RevertHandlers {
+  return {
+    async readCurrent(em, rec) {
+      const variant = variantHolders.get(rec.recordId);
+      const row = await em.findOne(UrlRedirectRule, { id: rec.recordId });
+      if (row !== null) return variant === undefined ? ruleAuditState(row) : { ...ruleAuditState(row), naturalKeyHeldBy: variant };
+      if (variant !== undefined) return { version: null, naturalKeyHeldBy: variant };
+      // Re-creating a rule whose natural key another rule has taken since would answer two rules
+      // for one address: that record is a conflict, never a write (review nit).
+      const before = rec.before['row'] as Record<string, unknown> | null;
+      const hash = before === null ? null : (before['naturalKeyHash'] as string);
+      const holder = hash === null ? null : await em.findOne(UrlRedirectRule, { naturalKeyHash: hash });
+      return holder === null ? { version: null } : { version: null, naturalKeyHeldBy: holder.id };
+    },
+    ...RULE_REVERT_HANDLERS,
+  };
+}
+
+/** {@link revertHandlersWith} with no variant holders. */
+export const ruleRevertHandlers: RevertHandlers = revertHandlersWith();

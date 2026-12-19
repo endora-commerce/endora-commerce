@@ -29,13 +29,13 @@ import {
 import { resolveCommandActor, type CommandBus } from '@endora-commerce/platform/commands';
 import { UrlRedirectImport } from '../entities/url-redirect-import.entity.js';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
-import { makeImportRulesCommand, makeRevertImportCommand } from '../commands/import.commands.js';
+import { makeImportRulesCommand, makeRevertImportCommand, type ImportRecheck } from '../commands/import.commands.js';
 import type { RuleRewrite, RuleWriteGuard } from '../commands/rule.commands.js';
 import type { AddressSourceEntry, UrlAddressSourceRegistry } from './address-source-registry.js';
 import type { FlattenedTarget, GraphReport, GraphRule } from './graph-check.js';
 import { hopLanguages } from './hop-language.js';
 import { loopRefusal, refusalError, refusalSentence } from './issues.js';
-import { lockNaturalKeys, lockRules } from './natural-key.js';
+import { lockRules } from './natural-key.js';
 import { draftOf, formerKeyId, graphRule, languagesOf, type GraphRemoval } from './rule.service.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel, RuleValidatorDeps, RuleValidatorStore } from './rule-validator.js';
 
@@ -506,18 +506,9 @@ export class RuleImportService {
       removed: deletes.map((s) => s.id),
     });
     const guard: RuleWriteGuard = async (tx) => {
-      // Every natural key the import writes, folded, then the rules' lock (research R-22 §3 step 1);
-      // under them, what a concurrent save committed meanwhile refuses the import, never merges into it.
-      await lockNaturalKeys(
-        tx,
-        [...creates, ...updates, ...deletes].map((s) => ({
-          salesChannelId: s.salesChannelId,
-          languageCode: s.languageCode,
-          matchType: s.row.match,
-          sourcePathFolded: (s.key as NonNullable<RowState['key']>).sourcePathFolded,
-          sourceQueryKey: (s.key as NonNullable<RowState['key']>).sourceQueryKey,
-        })),
-      );
+      // `url_redirects:rules` alone, never a lock per natural key (T082 ruling): every writer runs
+      // its re-checks under it, so under it what a concurrent save committed meanwhile refuses the
+      // import, never merges into it — the graph here, the keys, case variants and limits in the Command.
       await lockRules(tx);
       const recheck = await this.deps.graph(finalDrafts(), tx, removal(), true, registry);
       const loop = recheck.loops[0];
@@ -535,6 +526,7 @@ export class RuleImportService {
         rewrites,
         unchanged: report.unchanged,
         guard,
+        recheck: this.recheck(channels),
       }),
     );
     return { ...report, importId: result.importId };
@@ -970,9 +962,18 @@ export class RuleImportService {
     }));
   }
 
-  /** One `url_redirect.import.revert` Command, under the rules' lock. */
+  /** One `url_redirect.import.revert` Command, under `url_redirects:rules` alone (T082 ruling). */
   async revert(importId: string): Promise<UrlRedirectImportRevertResult> {
-    return this.deps.commandBus.run(makeRevertImportCommand({ importId, guard: (em) => lockRules(em) }));
+    const recheck = this.recheck(await this.deps.channels());
+    return this.deps.commandBus.run(makeRevertImportCommand({ importId, guard: (em) => lockRules(em), recheck }));
+  }
+
+  /** The channels and their case sensitivity — read on the write transaction — for the Commands' re-checks (T082a). */
+  private recheck(channels: readonly RuleImportChannel[]): ImportRecheck {
+    return {
+      channels: channels.map((channel) => ({ id: channel.id, active: channel.active })),
+      caseSensitivity: (em, channelIds) => this.deps.validator.caseSensitivity(channelIds, em),
+    };
   }
 }
 

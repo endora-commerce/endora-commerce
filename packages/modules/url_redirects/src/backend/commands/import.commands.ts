@@ -1,5 +1,10 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, type UrlRedirectImportRevertResult } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  URL_REDIRECT_PATTERNS_PER_CHANNEL,
+  URL_REDIRECT_RULES_PER_CHANNEL,
+  type UrlRedirectImportRevertResult,
+} from '@endora-commerce/contracts';
 import { applyUndo, type Command, type RevertRecord } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { UrlRedirectImport } from '../entities/url-redirect-import.entity.js';
@@ -14,6 +19,7 @@ import {
   channelsOf,
   flushRules,
   revertRecord,
+  revertHandlersWith,
   ruleAuditState,
   ruleRevertHandlers,
   type RuleRewrite,
@@ -33,8 +39,13 @@ import {
  * whose only change since is its hit count is restored like any other.
  *
  * Validation, the graph check and the flattening are the import service's, before the Command;
- * the Command re-checks only what a concurrent writer can change under it — the natural keys and
- * the versions — after the guard has taken the rules' locks.
+ * the Command re-checks what a concurrent writer can change under it — the natural keys, the
+ * versions, the case variants and the per-channel limits — after the guard has taken
+ * `url_redirects:rules`. **Both Commands take that lock alone, never the per-key locks of
+ * `lockNaturalKeys`** (T082 ruling): a file of 50 000 keys would exceed a default
+ * `max_locks_per_transaction`, and every writer runs its re-checks under `url_redirects:rules`,
+ * which is what serialises them. Every re-check reads the committed rows in chunks of
+ * {@link READ_CHUNK}.
  */
 
 /** The rows one query reads or matches by id or natural key. */
@@ -50,8 +61,18 @@ export interface ImportRulesInput {
   readonly rewrites: readonly RuleRewrite[];
   /** Rows that matched a stored rule as it is: counted, not written. */
   readonly unchanged: number;
-  /** Runs first on the Command's transaction: the locks, and the re-check under them. */
+  /** Runs first on the Command's transaction: `url_redirects:rules`, and the graph re-check under it. */
   readonly guard?: RuleWriteGuard;
+  /** What the case-variant and limit re-checks need beside the rules (T082a); without it they are not run. */
+  readonly recheck?: ImportRecheck;
+}
+
+/** The channels and their case sensitivity, for the re-checks under `url_redirects:rules` (T082a). */
+export interface ImportRecheck {
+  /** Every sales channel; an all-channels rule counts against the limits of the active ones. */
+  readonly channels: ReadonlyArray<{ readonly id: string; readonly active: boolean }>;
+  /** Each channel's `url_redirects.case_sensitive`, read on the write transaction, past any cache. */
+  caseSensitivity(em: EntityManager, channelIds: readonly string[]): Promise<ReadonlyMap<string, boolean>>;
 }
 
 export interface ImportRulesResult {
@@ -83,6 +104,128 @@ function current(rows: ReadonlyMap<string, UrlRedirectRule>, id: string, expecte
   return row;
 }
 
+/** The scope a case variant shares: the natural key with the source folded (owner ruling OD-2). */
+interface FoldedRule {
+  readonly id: string;
+  readonly salesChannelId: string | null;
+  readonly languageCode: string | null;
+  readonly matchType: string;
+  readonly sourcePath: string;
+  readonly sourcePathFolded: string;
+  readonly sourceQueryKey: string;
+}
+
+function foldedScope(rule: Omit<FoldedRule, 'id' | 'sourcePath'>): string {
+  return [rule.salesChannelId ?? '*', rule.languageCode ?? '', rule.matchType, rule.sourcePathFolded, rule.sourceQueryKey].join('\n');
+}
+
+/**
+ * For each of `rules`, an enabled committed rule of the same scope whose source differs only in
+ * case, on a channel the rule covers that ignores case — read in chunks, on the write transaction.
+ * Rules in `excluded` (the ones the write itself changes) are not counted.
+ */
+async function committedCaseVariants(
+  em: EntityManager,
+  rules: readonly FoldedRule[],
+  excluded: ReadonlySet<string>,
+  recheck: ImportRecheck,
+): Promise<Map<string, { holder: UrlRedirectRule; salesChannelIds: string[] }>> {
+  const out = new Map<string, { holder: UrlRedirectRule; salesChannelIds: string[] }>();
+  if (rules.length === 0) return out;
+  const byScope = new Map<string, UrlRedirectRule[]>();
+  for (const part of chunks([...new Set(rules.map((rule) => rule.sourcePathFolded))])) {
+    for (const row of await em.find(UrlRedirectRule, { enabled: true, sourcePathFolded: { $in: part } })) {
+      if (excluded.has(row.id)) continue;
+      const scope = foldedScope({
+        salesChannelId: row.salesChannelId ?? null,
+        languageCode: row.languageCode ?? null,
+        matchType: row.matchType,
+        sourcePathFolded: row.sourcePathFolded,
+        sourceQueryKey: row.sourceQueryKey,
+      });
+      byScope.set(scope, [...(byScope.get(scope) ?? []), row]);
+    }
+  }
+  const found = rules
+    .map((rule) => ({ rule, holder: (byScope.get(foldedScope(rule)) ?? []).find((row) => row.id !== rule.id && row.sourcePath !== rule.sourcePath) }))
+    .filter((entry): entry is { rule: FoldedRule; holder: UrlRedirectRule } => entry.holder !== undefined);
+  if (found.length === 0) return out;
+  const sensitivity = await recheck.caseSensitivity(em, recheck.channels.map((channel) => channel.id));
+  for (const { rule, holder } of found) {
+    const covered = rule.salesChannelId === null ? recheck.channels : recheck.channels.filter((channel) => channel.id === rule.salesChannelId);
+    const insensitive = covered.filter((channel) => sensitivity.get(channel.id) !== true).map((channel) => channel.id);
+    if (insensitive.length > 0) out.set(rule.id, { holder, salesChannelIds: insensitive });
+  }
+  return out;
+}
+
+/** The import's created rules against each channel's limits, over the rules committed now. */
+async function refuseOverLimits(em: EntityManager, creates: ImportRulesInput['creates'], recheck: ImportRecheck): Promise<void> {
+  const added = new Map<string, { rules: number; patterns: number }>();
+  for (const { rule } of creates) {
+    const covered = rule.salesChannelId === null ? recheck.channels.filter((c) => c.active) : recheck.channels.filter((c) => c.id === rule.salesChannelId);
+    for (const channel of covered) {
+      const count = added.get(channel.id) ?? { rules: 0, patterns: 0 };
+      count.rules += 1;
+      if (rule.matchType !== 'exact') count.patterns += 1;
+      added.set(channel.id, count);
+    }
+  }
+  for (const [channelId, count] of added) {
+    const scope = { $or: [{ salesChannelId: channelId }, { salesChannelId: null }] };
+    if ((await em.count(UrlRedirectRule, scope)) + count.rules > URL_REDIRECT_RULES_PER_CHANNEL) {
+      throw refusalError({ code: 'URL_REDIRECT_LIMIT_REACHED', details: { limit: 'rules', max: URL_REDIRECT_RULES_PER_CHANNEL } });
+    }
+    if (count.patterns > 0 && (await em.count(UrlRedirectRule, { ...scope, matchType: { $ne: 'exact' as const } })) + count.patterns > URL_REDIRECT_PATTERNS_PER_CHANNEL) {
+      throw refusalError({ code: 'URL_REDIRECT_LIMIT_REACHED', details: { limit: 'patterns', max: URL_REDIRECT_PATTERNS_PER_CHANNEL } });
+    }
+  }
+}
+
+/**
+ * What a writer committed since the file was validated, re-checked under `url_redirects:rules`
+ * (T082a): a case variant of a rule the import enables, and the per-channel limits.
+ */
+async function recheckCommitted(em: EntityManager, input: ImportRulesInput, recheck: ImportRecheck): Promise<void> {
+  const touched = new Set([...input.creates, ...input.updates, ...input.deletes].map((entry) => entry.id));
+  for (const rewrite of input.rewrites) touched.add(rewrite.ruleId);
+  const enabled = [...input.creates, ...input.updates].filter((entry) => entry.rule.enabled).map((entry) => ({ ...entry.rule, id: entry.id }));
+  const variants = await committedCaseVariants(em, enabled, touched, recheck);
+  const first = variants.values().next();
+  if (!first.done) {
+    const { holder, salesChannelIds } = first.value;
+    throw refusalError({ code: 'URL_REDIRECT_SOURCE_CASE_VARIANT', details: { ruleId: holder.id, sourcePath: holder.sourcePath, salesChannelIds } });
+  }
+  await refuseOverLimits(em, input.creates, recheck);
+}
+
+/**
+ * The records of a revert that would put a folded variant beside a rule committed since: a rule
+ * restored enabled that is gone or switched off now (T082a). Read after the import's own created
+ * rules are deleted, so they are not counted.
+ */
+async function revertVariantHolders(em: EntityManager, records: readonly RevertRecord[], recheck: ImportRecheck): Promise<Map<string, string>> {
+  const enabledBefore = records.filter((rec) => (rec.before['row'] as Record<string, unknown> | null)?.['enabled'] === true);
+  const now = await rulesById(em, enabledBefore.map((rec) => rec.recordId));
+  const restoring: FoldedRule[] = [];
+  for (const rec of enabledBefore) {
+    const current = now.get(rec.recordId);
+    if (current !== undefined && current.enabled) continue;
+    const before = rec.before['row'] as Record<string, unknown>;
+    restoring.push({
+      id: rec.recordId,
+      salesChannelId: (before['salesChannelId'] as string | null) ?? null,
+      languageCode: (before['languageCode'] as string | null) ?? null,
+      matchType: before['matchType'] as string,
+      sourcePath: before['sourcePath'] as string,
+      sourcePathFolded: before['sourcePathFolded'] as string,
+      sourceQueryKey: (before['sourceQueryKey'] as string | null) ?? '',
+    });
+  }
+  const variants = await committedCaseVariants(em, restoring, new Set(), recheck);
+  return new Map([...variants].map(([id, { holder }]) => [id, holder.id]));
+}
+
 export function makeImportRulesCommand(input: ImportRulesInput): Command<ImportRulesResult> {
   return {
     action: 'url_redirect.import',
@@ -90,6 +233,7 @@ export function makeImportRulesCommand(input: ImportRulesInput): Command<ImportR
     objectId: input.importId,
     run: async ({ em }) => {
       await input.guard?.(em);
+      if (input.recheck !== undefined) await recheckCommitted(em, input, input.recheck);
       // The import row first: every rule it writes references it.
       const record = em.create(UrlRedirectImport, {
         id: input.importId,
@@ -191,8 +335,10 @@ export function makeImportRulesCommand(input: ImportRulesInput): Command<ImportR
 
 export interface RevertImportInput {
   readonly importId: string;
-  /** Runs first on the Command's transaction: the rules' lock. */
+  /** Runs first on the Command's transaction: `url_redirects:rules`, and nothing else. */
   readonly guard?: RuleWriteGuard;
+  /** What the case-variant re-check needs (T082a); without it, it is not run. */
+  readonly recheck?: ImportRecheck;
 }
 
 /** The undo state an import kept, or `null` once it was purged. */
@@ -204,7 +350,9 @@ function revertRecordsOf(record: UrlRedirectImport): RevertRecord[] | null {
 /**
  * Undoes a whole import: its created rules are deleted first, so the natural keys they hold are
  * free again, then its updated, deleted and flattened rules are restored. A rule changed since is
- * returned as a conflict and left as it is. An import is reverted once.
+ * returned as a conflict and left as it is, and so is a rule whose restore would put a folded
+ * variant beside a rule committed since, on a channel that ignores case (T082a). An import is
+ * reverted once.
  */
 export function makeRevertImportCommand(input: RevertImportInput): Command<UrlRedirectImportRevertResult> {
   return {
@@ -223,7 +371,8 @@ export function makeRevertImportCommand(input: RevertImportInput): Command<UrlRe
       const restored = records.filter((rec) => rec.before['row'] != null);
       const first = await applyUndo(em, created, ruleRevertHandlers);
       await em.flush();
-      const second = await applyUndo(em, restored, ruleRevertHandlers);
+      const holders = input.recheck === undefined ? new Map<string, string>() : await revertVariantHolders(em, restored, input.recheck);
+      const second = await applyUndo(em, restored, revertHandlersWith(holders));
       await flushRules(em);
       record.revertedAt = new Date();
       await em.flush();
