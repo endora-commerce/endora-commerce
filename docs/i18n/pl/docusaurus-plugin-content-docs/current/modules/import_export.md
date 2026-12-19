@@ -64,7 +64,7 @@ przewidywalny wynik.
 
 ## Import przekierowań URL
 
-Plik i jego wiersze opisuje strona [Przekierowania URL](./url-redirects.md). Dwie rzeczy różnią się
+Plik i jego wiersze opisuje strona modułu *Przekierowania URL*. Dwie rzeczy różnią się
 tu od pozostałych encji. Ekran zawsze najpierw sprawdza plik
 (`POST /api/v1/admin/import/url-redirects?dryRun=true`) i pokazuje raport, zanim *Zastosuj* wyśle
 ten sam plik ponownie; *Kieruj łańcuchy na stronę docelową* wysyła z oboma `flattenChains=true`, a

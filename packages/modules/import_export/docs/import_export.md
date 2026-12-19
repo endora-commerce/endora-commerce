@@ -63,7 +63,7 @@ matches what spreadsheet apps display. This makes re-uploads after a fix determi
 
 ## The URL redirects import
 
-The file and its rows are described on the [URL redirects](./url-redirects.md) page. Two things
+The file and its rows are described on the *URL redirects* module page. Two things
 differ from the other entities here. The screen always checks the file first
 (`POST /api/v1/admin/import/url-redirects?dryRun=true`) and shows the report before *Apply* posts
 the same file again; *Point chains at their final page* sends `flattenChains=true` with both, and

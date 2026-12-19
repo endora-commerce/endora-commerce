@@ -1,4 +1,4 @@
-// perf-weight: slow — not yet measured on the CI runner; see the T082 note in specs/213-url-redirects/tasks.md for the dev-box times.
+// perf-weight: heavy — not yet measured on the CI runner; 92 s on a dev box (seeding 5 000 products and two 50 000-row imports, 2026-12-19); see the T082 note in specs/213-url-redirects/tasks.md.
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
