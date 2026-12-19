@@ -310,7 +310,7 @@ describe('ComparisonPdfRenderer — explicitly marked placeholder columns', () =
     );
     const table = (def.content as Array<{ table?: { body: Array<Array<{ stack?: Array<{ text?: string }> }>> } }>).find((c) => c.table)!.table!;
     expect(table.body[0]!.slice(1).map((cell) => cell.stack?.find((part) => part.text !== undefined)?.text)).toEqual([
-      '(removed product)', 'Usunięty produkt', 'Historical product', 'Usunięty produkt',
+      '(removed product)', '(usunięty produkt)', 'Historical product', '(usunięty produkt)',
     ]);
     expect(translate.mock.calls.filter((call) => call[1] === 'pdf.removedProduct')).toHaveLength(1);
   });

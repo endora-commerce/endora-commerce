@@ -128,8 +128,9 @@ export class ComparisonPdfRenderer {
       translate('pdf.title'),
       translate(MODE_CAPTION_KEYS[view.displayMode]),
     ]);
-    const placeholderName = placeholderIndices.length > 0 ? await translate('pdf.removedProduct') : undefined;
-    const placeholderColumns = new Set(placeholderIndices);
+    const placeholder = placeholderIndices.length > 0
+      ? { columns: new Set(placeholderIndices), name: await translate('pdf.removedProduct') }
+      : undefined;
     const visibleRows = filterRowsByMode(view.comparableAttributes, view.displayMode);
     const productImages = await Promise.all(
       view.products.map(async (p) => {
@@ -139,7 +140,7 @@ export class ComparisonPdfRenderer {
       }),
     );
 
-    const headerRow = buildHeaderRow(view.products, productImages, placeholderColumns, placeholderName);
+    const headerRow = buildHeaderRow(view.products, productImages, placeholder);
     const bodyRows = visibleRows.map((row) => buildBodyRow(row, language ?? null));
 
     const tableBody: TableCell[][] = [headerRow, ...bodyRows];
@@ -213,8 +214,7 @@ export { filterRowsByMode, pickOrientation };
 function buildHeaderRow(
   products: ComparisonProductSummary[],
   images: Array<string | null>,
-  placeholderColumns: ReadonlySet<number>,
-  placeholderName?: string,
+  placeholder?: { columns: ReadonlySet<number>; name: string },
 ): TableCell[] {
   const head: TableCell = { text: '', style: 'attrLabel' };
   const cells: TableCell[] = products.map((p, idx) => {
@@ -223,7 +223,7 @@ function buildHeaderRow(
     if (dataUri) {
       stack.push({ image: dataUri, fit: [120, 120], alignment: 'center' });
     }
-    stack.push({ text: placeholderColumns.has(idx) ? placeholderName! : p.name, style: 'productName', alignment: 'center' });
+    stack.push({ text: placeholder?.columns.has(idx) ? placeholder.name : p.name, style: 'productName', alignment: 'center' });
     stack.push({
       // A unit price: its significant places, up to four (owner ruling of 2026-10-25).
       text: p.price ? `${unitPriceDisplayText(p.price.amount)} ${p.price.currency}` : '—',

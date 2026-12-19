@@ -128,7 +128,7 @@ describe('fixed comparison PDF removed-product translation through the real reso
       return table.body[0]![1]!.stack![0]!.text;
     };
     expect(await renderName(translator(), CHANNEL_A)).toBe('Usunięty w kanale A');
-    expect(await renderName(translator())).toBe('Usunięty produkt');
+    expect(await renderName(translator())).toBe('(usunięty produkt)');
     expect(await renderName(translator({ missingPolish: true }))).toBe('English removed-product fallback');
   });
 });
