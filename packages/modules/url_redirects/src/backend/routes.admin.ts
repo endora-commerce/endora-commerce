@@ -98,6 +98,11 @@ export async function registerUrlRedirectAdminRoutes(app: FastifyInstance, deps:
     return { data: await rules.validate(body) };
   });
 
+  // The entity types a rule's target may name, so the form lists what is registered now (T157).
+  app.get(`${BASE}/target-entity-types`, { preHandler: requireAdmin('url_redirects:read') }, async () => {
+    return { data: rules.targetEntityTypes() };
+  });
+
   app.post(`${BASE}/rules/check-url`, { preHandler: requireAdmin('url_redirects:read') }, async (request) => {
     const body = parseBody(urlRedirectCheckUrlBodySchema, request.body);
     return { data: await rules.checkUrl(body, viewer(request)) };

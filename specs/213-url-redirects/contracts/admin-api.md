@@ -10,13 +10,14 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 | Method & path | Permission | Command | Notes |
 | --- | --- | --- | --- |
 | `GET /rules` | `url_redirects:read` | — | filters: `channelId` (uuid \| `all`), `languageCode`, `matchType`, `origin` (incl. `product`, `blog` for the read-only former keys), `statusCode`, `enabled`, `health`, `q` (source/target substring), `targetEntityType` + `targetEntityId`; sort `source`, `hits`, `lastHitAt`, `createdAt`; cursor pagination, 50 per page (max 200) |
-| `GET /rules/:id` | `url_redirects:read` | — | includes `health`, `resolvedTarget` per language (from the last compile) |
+| `GET /rules/:id` | `url_redirects:read` | — | includes `health` (from the last compile) and `resolvedTarget` per language |
 | `POST /rules` | `url_redirects:write` | `url_redirect.create` | body `urlRedirectRuleInputSchema`; optional `confirmShadowing: true`, `flattenChains: true`, `notFoundEntryId`; `statusCode` omitted ⇒ `301` (FR-004) |
 | `PATCH /rules/:id` | `url_redirects:write` | `url_redirect.update` | `expectedVersion` required; same options |
 | `DELETE /rules/:id` | `url_redirects:write` | `url_redirect.delete` | not operator-undoable (amended 2026-12-17, research R-15); bulk delete gets an operator undo per owner ruling OD-1, specified in a separate amendment; refused `URL_REDIRECT_LOOP` when removing the rule would expose a loop (research R-12 amendment N1) |
 | `POST /rules/bulk` | `url_redirects:write` | `url_redirect.bulk_update` | `{ ids: uuid[≤1000], action: 'enable' \| 'disable' \| 'delete' }`; `enable` meets a save's graph check, `disable` and `delete` the exposure walk of research R-12 amendment N1 — the whole batch refused, naming the cycle |
 | `POST /rules/validate` | `url_redirects:read` | — | the form's live check: body as `POST /rules` (+ `id` when editing); answers `{ refusals: Issue[], warnings: Issue[], normalizedSource, resolvedTarget }`; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | — | `{ channelId, url }` → which rule (if any) matches, the redirect it gives, product/blog former-key matches, and whether the address is live |
+| `GET /target-entity-types` | `url_redirects:read` | — | the entity types a rule's entity target may name (PR-5a, T157): `urlRedirectTargetEntityTypeListResponseSchema`, `{ data: [{ entityType }] }`, ordered by `entityType` — every type registered in the address-source registry whose contributing module is effectively present, so a type whose owner is switched off is not offered, and one a later module registers (spec 214's categories, landing pages) is, with no change here. The form reads it rather than listing types itself. Off ⇒ `503 MODULE_DISABLED` |
 
 `urlRedirectRuleInputSchema` (summary):
 
@@ -42,9 +43,69 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 Response row (`urlRedirectRuleSchema`): the input fields plus `id`, `sourceDisplay`, `origin`,
 `tier` (`public` \| `lazy` \| `none` — whether the last compile put the rule in the storefront's
 public map, in the backend-only lazy set answered on a would-be 404, or in neither; research R-20),
-`importId`, `hitCount`, `lastHitAt`, `version`, `createdAt`, `updatedAt`, `health`, and for entity
+`importId`, `hitCount`, `lastHitAt`, `version`, `createdAt`, `updatedAt`, `health` (below), and for entity
 targets `targetLabel` — the entity's name from its owner's admin read **only when the caller may see
 it** (product visibility rules; otherwise absent, the address is shown instead).
+
+**The address of a target** (PR-5a, T156) is `resolvedTarget`: `[{ languageCode, location }]`.
+`GET /rules/:id` carries it for every rule; a list row carries it for an **entity** target only — a
+path or URL target is its own address — on rule rows and read-only former-key rows alike, whether
+the caller may see the entity or not. For a path or URL target it is the target as stored. For an
+entity target it is the entity's current storefront address on the rule's channel (an all-channels
+rule: the list's channel, else the system-default channel), as its owner's address source answers
+it: one entry for a language rule, in that language; one per language the entity has an address in
+for a raw-path rule; each a browser path with the language's prefix. `location` is `null` where the
+entity has no address on the channel (missing, unavailable, or its owner off).
+
+`targetLabel` is never an address. The address sources have no name to give (research R-19:
+`UrlAddressSource` carries addresses, not names), so `targetLabel` is absent on every row until an
+owner-supplied name read exists — an open design question of PR-5a, not decided here. A row whose
+entity the caller may not see never carries the entity's name, whichever way that is settled.
+
+**Tier and health** (PR-5a, T154) are read from the last compile of the rule's channel: the tier from
+the rule ids of the two compiled maps, the health from the warnings stored on
+`url_redirect_channel_states` (data-model.md §1). A channel rule is read on its own channel; an
+all-channels rule on the channel the list is filtered by (`channelId=<uuid>`), else on the
+system-default channel. In this order:
+
+1. a disabled rule is `disabled` (tier `none`), compiled or not;
+2. an inactive channel answers `channel_inactive` (tier `none`);
+3. a channel that never compiled, or a rule changed (`updatedAt`) after the compile read the rules,
+   answers `not_compiled` (tier `none`) — a save's own response is therefore always `not_compiled`;
+4. a rule in neither map answers the reason the compile dropped it (`language_not_served`,
+   `unsafe_target`, `shadowed_by_live_page`, `dropped_loop`), else `not_compiled` — the stored
+   warnings stop at 1 000 per channel;
+5. a rule in a map answers its flag, the first of `target_missing`, `target_unavailable`,
+   `shadows_live_page`, `lazy_only_when_not_found`, `target_moved`, else `in_force` (public map) or
+   `in_force_lazy` (lazy set).
+
+Reading the maps compiles a channel whose serving copy is missing, as the map route does
+(data-model.md §6). The `health` filter accepts every value of `URL_REDIRECT_HEALTH`: `disabled` is a
+column filter; any other value is computed over the rows the other filters leave, in the requested
+order, and the cursor pages through what is left.
+
+**Read-only former keys** (PR-5a, T155; research R-3). `origin=product` and `origin=blog` list the
+former keys their owners keep, read through the address-source registry's `formerAddresses` of the
+sources `catalog` (`product`) and `blog` contribute — never their tables — and nothing else; no other
+origin value lists them. The response's `origin` is `urlRedirectListedOriginSchema` — the stored
+origins (`URL_REDIRECT_ORIGINS`, unchanged) plus `product` and `blog`, marked `@extensible` — and each
+row is shaped as a rule:
+
+| Field | Value |
+| --- | --- |
+| `id` | a stable UUID derived from the entity type, channel, language and path — no rule's: `GET`, `PATCH` and `DELETE /rules/:id` answer `404 URL_REDIRECT_RULE_NOT_FOUND` |
+| `salesChannelId`, `languageCode` | the former key's |
+| `matchType`, `queryHandling`, `applies`, `statusCode` | `exact`, `ignore`, `if_not_found`, `308` — how the owner answers a former key: only when it is not a live key, with a permanent redirect |
+| `source`, `sourceDisplay` | the logical path (`/p/<key>`, `/<blog prefix>/<key>`) |
+| `target` | `{ kind: 'entity', entityType, entityId }` of the entity that keeps it |
+| `enabled` | `true`; `note`, `importId`, `lastHitAt` `null`; `hitCount` `0`; `version` `1` |
+| `tier`, `health` | `none` (no compile of this module holds it) and `kept_by_owner` (a value added to `URL_REDIRECT_HEALTH` for these rows only, marked `@extensible`) |
+| `createdAt`, `updatedAt` | when the owner recorded the former key (`FormerAddress.createdAt`) |
+
+The other filters apply to these rows as to rules (`channelId=all` lists none: every former key
+belongs to a channel); the `sort` is not applied — the rows come in the owners' order, source by
+source. The cursor carries the source and that source's own cursor. Entity rows carry
+`resolvedTarget` as rule rows do.
 
 ## 2. Imports (undo)
 
@@ -196,7 +257,7 @@ Promotion is `POST /rules` with `notFoundEntryId` (research R-10).
 | `POST /test-runs/live` | `url_redirects:write` | `url_redirect.test_run.create` — body `{ channelId, baseUrl, rows }`; answers `202` with the run id |
 | `GET /test-runs`, `GET /test-runs/:id`, `GET /test-runs/:id/results.csv` | `url_redirects:read` | — live runs only; every cell of `results.csv` through `csvCell` (remote `final_url` and hop URLs included) |
 | `POST /test-runs/:id/cancel` | `url_redirects:write` | `url_redirect.test_run.cancel` |
-| `GET /channels` | `url_redirects:read` | — per channel: revision, compiled at, counts, warnings (the compile warnings of data-model.md, `automatic_overflow` included), limits used |
+| `GET /channels` | `url_redirects:read` | — per channel: revision, compiled at, counts, warnings (the compile warnings of data-model.md, `automatic_overflow` included), limits used. Each warning is `{ ruleId, code, sourceDisplay, languageCode }`: the rule's source as written and its language (`null` for a raw-path rule), read from the rule as stored now, so the screen names the rule without a second request (designer review S12); all three are `null` on a channel-level warning, and `sourceDisplay` and `languageCode` are `null` for a rule deleted since the compile |
 
 The two routes are separate so each `requireAdmin` is a literal the permission inventory reads.
 

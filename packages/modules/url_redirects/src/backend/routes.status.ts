@@ -7,6 +7,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { RequireAdminFactory, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { UrlRedirectChannelState } from './entities/url-redirect-channel-state.entity.js';
+import { UrlRedirectRule } from './entities/url-redirect-rule.entity.js';
 
 export interface UrlRedirectStatusRoutesDeps {
   readonly emFactory: () => EntityManager;
@@ -22,7 +23,8 @@ type StoredWarning = { ruleId?: unknown; code?: unknown; truncated?: unknown };
 /**
  * `GET /api/v1/admin/url-redirects/channels` (`contracts/admin-api.md` §4) — per channel: the last
  * compile's revision, time, counts and warnings, and how much of the per-channel limits its rules
- * use (an all-channels rule counts against every channel).
+ * use (an all-channels rule counts against every channel). Each rule warning names its rule by the
+ * source as written and its language, read from the rule as stored now (designer review S12).
  */
 export async function registerUrlRedirectStatusRoutes(app: FastifyInstance, deps: UrlRedirectStatusRoutesDeps): Promise<void> {
   app.get(`${BASE}/channels`, { preHandler: deps.requireAdmin('url_redirects:read') }, async () => {
@@ -35,13 +37,27 @@ export async function registerUrlRedirectStatusRoutes(app: FastifyInstance, deps
          from url_redirect_rules group by sales_channel_id`,
     );
     const shared = usage.find((row) => row.channel_id === null);
+    const warnedIds = new Set<string>();
+    for (const state of states.values()) {
+      for (const w of state.warnings as StoredWarning[]) if (typeof w.ruleId === 'string') warnedIds.add(w.ruleId);
+    }
+    // At most 1 000 warnings per channel are stored; read their rules in batches of that size.
+    const warned = new Map<string, UrlRedirectRule>();
+    const ids = [...warnedIds];
+    for (let i = 0; i < ids.length; i += 1_000) {
+      for (const rule of await em.find(UrlRedirectRule, { id: { $in: ids.slice(i, i + 1_000) } })) warned.set(rule.id, rule);
+    }
     const data: UrlRedirectChannelStatus[] = channels.map((channel) => {
       const state = states.get(channel.id);
       const own = usage.find((row) => row.channel_id === channel.id);
       const stored = (state?.warnings ?? []) as StoredWarning[];
       const warnings = stored
         .filter((w) => typeof w.code === 'string')
-        .map((w) => ({ ruleId: typeof w.ruleId === 'string' ? w.ruleId : null, code: w.code as string }));
+        .map((w) => {
+          const ruleId = typeof w.ruleId === 'string' ? w.ruleId : null;
+          const rule = ruleId === null ? undefined : warned.get(ruleId);
+          return { ruleId, code: w.code as string, sourceDisplay: rule?.sourceDisplay ?? null, languageCode: rule?.languageCode ?? null };
+        });
       const truncated = stored.find((w) => typeof w.truncated === 'number')?.truncated as number | undefined;
       return {
         salesChannelId: channel.id,

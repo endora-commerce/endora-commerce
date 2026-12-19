@@ -137,6 +137,33 @@ describe('url_redirects storefront map (213 T037)', () => {
     expect(anonymous.statusCode).toBe(401);
   });
 
+  it('names each rule warning by its source as written and its language (designer review S12)', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `${BASE}/rules`,
+      cookies: ADMIN,
+      payload: {
+        salesChannelId: open.id,
+        languageCode: 'en-US',
+        matchType: 'exact',
+        source: `/Warned-${tag}/`,
+        target: { kind: 'path', path: `/to-${tag}` },
+        enabled: false,
+      },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const ruleId = (res.json() as { data: { id: string } }).data.id;
+    await h.container.resolve<{ compile(channelId: string): Promise<unknown> }>('urlRedirectCompileService').compile(open.id);
+    const status = await h.app.inject({ method: 'GET', url: `${BASE}/channels`, cookies: ADMIN });
+    expect(status.statusCode, status.body).toBe(200);
+    const row = urlRedirectChannelStatusListResponseSchema.parse(status.json()).data.find((r) => r.salesChannelId === open.id);
+    expect(row?.warnings).toContainEqual({ ruleId, code: 'disabled', sourceDisplay: `/Warned-${tag}/`, languageCode: 'en-US' });
+    for (const warning of row?.warnings ?? []) {
+      expect(warning).toHaveProperty('sourceDisplay');
+      expect(warning).toHaveProperty('languageCode');
+    }
+  });
+
   it('answers 503 MODULE_DISABLED while the module is off', async () => {
     await withModuleOff('url_redirects', 'deactivated', async () => {
       const res = await getMap(open.code);

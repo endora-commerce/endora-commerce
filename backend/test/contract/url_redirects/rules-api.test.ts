@@ -297,7 +297,8 @@ describe('url_redirects rules API (213 T019)', () => {
   it('labels an entity target only for a caller who may see the entity', async () => {
     const visible = await create(body(`/ent-v-${tag}`, { kind: 'entity', entityType: TEST_ENTITY_TYPE, entityId: VISIBLE_ENTITY }));
     expect(visible.statusCode, visible.body).toBe(201);
-    expect(visible.json().data.targetLabel).toBe(`/page-${VISIBLE_ENTITY.slice(0, 8)}`);
+    // The entity's name, never its address (T156); the address is in `resolvedTarget`.
+    expect(visible.json().data.targetLabel).not.toBe(`/page-${VISIBLE_ENTITY.slice(0, 8)}`);
     const hidden = await create(body(`/ent-h-${tag}`, { kind: 'entity', entityType: TEST_ENTITY_TYPE, entityId: HIDDEN_ENTITY }));
     expect(hidden.statusCode).toBe(201);
     expect(hidden.json().data).not.toHaveProperty('targetLabel');

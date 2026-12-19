@@ -59,6 +59,7 @@ describe('url_redirects off-state (213 T020)', () => {
         { method: 'POST', url: `${BASE}/rules/validate`, cookies: admin, payload: { junk: true } },
         { method: 'POST', url: `${BASE}/rules/check-url`, cookies: admin, payload: { junk: true } },
         { url: `${BASE}/channels`, cookies: admin },
+        { url: `${BASE}/target-entity-types`, cookies: admin },
         { url: '/api/v1/storefront/url-redirects/map' },
         { method: 'POST', url: '/api/v1/storefront/url-redirects/resolve', payload: { path: '/x', search: '', language: null } },
       ],

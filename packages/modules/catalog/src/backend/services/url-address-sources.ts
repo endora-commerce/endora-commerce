@@ -211,9 +211,10 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
       }
       params.push(limit + 1);
       const rows = await deps.emFactory().execute<
-        Array<{ id: string; product_id: string; sales_channel_id: string; language_code: string; key: string }>
+        Array<{ id: string; product_id: string; sales_channel_id: string; language_code: string; key: string; created_at: Date | string }>
       >(
-        `select r.id::text as id, r.product_id::text as product_id, r.sales_channel_id::text as sales_channel_id, r.language_code, r.key
+        `select r.id::text as id, r.product_id::text as product_id, r.sales_channel_id::text as sales_channel_id, r.language_code, r.key,
+                r.created_at
            from product_url_redirects r join products p on p.id = r.product_id
           where ${where} order by r.id asc limit ?`,
         params,
@@ -225,6 +226,7 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
         salesChannelId: row.sales_channel_id,
         languageCode: row.language_code,
         logicalPath: productDefaultPath(row.key),
+        createdAt: new Date(row.created_at).toISOString(),
       }));
       return { items, next: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null };
     },

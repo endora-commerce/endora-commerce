@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { EntityManager, FilterQuery } from '@mikro-orm/postgresql';
 import {
   addressClassKey,
@@ -8,7 +8,10 @@ import {
   joinSegments,
   matchRedirect,
   normalizeRequestPath,
+  storefrontPagePath,
   type AdminViewerContext,
+  type CompiledEntityAddresses,
+  type FormerAddress,
   type UrlRedirectBulkBody,
   type UrlRedirectCheckUrlBody,
   type UrlRedirectCheckUrlResponse,
@@ -38,6 +41,7 @@ import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-
 import { checkRuleGraph, type GraphChannel, type GraphReport, type GraphRule, type GraphRuleStore } from './graph-check.js';
 import { loopRefusal, refusalError, throwFirstRefusal } from './issues.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel } from './rule-validator.js';
+import { ruleStanding, type CompileSnapshot, type RuleHealth, type RuleTier } from './rule-standing.js';
 
 export interface RuleServiceDeps {
   readonly emFactory: () => EntityManager;
@@ -45,6 +49,20 @@ export interface RuleServiceDeps {
   readonly validator: RuleValidator;
   readonly registry: Pick<UrlAddressSourceRegistry, 'lookup' | 'list'>;
   readonly channels: () => Promise<readonly RuleValidatorChannel[]>;
+  /** The last compile of each channel asked for (T154); an unknown channel is left out. */
+  readonly snapshots: (channelIds: readonly string[]) => Promise<ReadonlyMap<string, CompileSnapshot>>;
+  /** The system-default channel, on which an all-channels rule is read when no channel is asked for. */
+  readonly defaultChannelId: () => Promise<string | null>;
+}
+
+/** Where a response row's tier and health are read: from the compile, or not at all (a save's own answer). */
+interface RespondScope {
+  /** `false` for a save: the rule just changed, so no compile has seen it. */
+  readonly standing: boolean;
+  /** The channel the list is filtered by, on which an all-channels rule is read. */
+  readonly channelId?: string | undefined;
+  /** Give an entity target its address (`resolvedTarget`, T156): list rows and the single read. */
+  readonly addresses?: boolean;
 }
 
 /** The rule fields a create, update or validate body carries. */
@@ -174,6 +192,73 @@ function decodeCursor(cursor: string | undefined): number {
   }
 }
 
+/** Which module's sources keep the former keys of each read-only origin (research R-3). */
+const FORMER_KEY_OWNERS = { product: 'catalog', blog: 'blog' } as const;
+/** How the owners answer a former key: permanently (`permanentRedirect`), only when it is not a live key. */
+const FORMER_KEY_STATUS = 308;
+/** Items asked of a source per call; fixed, so a cursor into a page finds the same page again. */
+const FORMER_PAGE = 200;
+
+/** A position in the read-only list: the source, its own cursor, and how many items of that page were used. */
+interface FormerCursor {
+  readonly s: number;
+  readonly c: string | null;
+  readonly k: number;
+}
+
+function encodeFormerCursor(cursor: FormerCursor): string {
+  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
+}
+
+function decodeFormerCursor(cursor: string | undefined): FormerCursor {
+  const start = { s: 0, c: null, k: 0 };
+  if (cursor === undefined) return start;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as { s?: unknown; c?: unknown; k?: unknown };
+    const index = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+    if (!index(parsed.s) || !index(parsed.k) || !(parsed.c === null || typeof parsed.c === 'string')) return start;
+    return { s: parsed.s as number, c: parsed.c, k: parsed.k as number };
+  } catch {
+    return start;
+  }
+}
+
+/** A stable id for a former key, shaped as a UUID (version 8) so the row parses as a rule's; never a rule's id. */
+function formerKeyId(item: FormerAddress): string {
+  const hex = createHash('sha256')
+    .update(['url_redirects:former', item.entityType, item.salesChannelId ?? '', item.languageCode ?? '', item.logicalPath].join('\n'))
+    .digest('hex');
+  const variant = ((Number.parseInt(hex[16] as string, 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** A former key as a read-only row of the rule list (`contracts/admin-api.md` §1, T155). */
+function formerKeyRow(item: FormerAddress, origin: 'product' | 'blog'): UrlRedirectRuleResponse {
+  return {
+    id: formerKeyId(item),
+    salesChannelId: item.salesChannelId,
+    languageCode: item.languageCode,
+    matchType: 'exact',
+    source: item.logicalPath,
+    sourceDisplay: item.logicalPath,
+    queryHandling: 'ignore',
+    applies: 'if_not_found',
+    statusCode: FORMER_KEY_STATUS,
+    target: { kind: 'entity', entityType: item.entityType, entityId: item.entityId },
+    enabled: true,
+    note: null,
+    origin,
+    tier: 'none',
+    importId: null,
+    hitCount: 0,
+    lastHitAt: null,
+    version: 1,
+    createdAt: item.createdAt,
+    updatedAt: item.createdAt,
+    health: 'kept_by_owner',
+  };
+}
+
 const SORT_COLUMN: Record<UrlRedirectListQuery['sort'], keyof UrlRedirectRule> = {
   source: 'sourcePath',
   hits: 'hitCount',
@@ -186,15 +271,14 @@ const SORT_COLUMN: Record<UrlRedirectListQuery['sort'], keyof UrlRedirectRule> =
  * reads, the live check, and the saves — each save validated, graph-checked (research R-12) and
  * then written by exactly one Command (research R-15).
  *
- * `tier` and `health` come from the last compile, which arrives with the compiler (PR-2); until a
- * channel has compiled, an enabled rule answers `not_compiled` and tier `none`.
+ * `tier` and `health` are read from the last compile of the rule's channel (T154,
+ * `rule-standing.ts`); a save answers `not_compiled`, since no compile has seen it yet.
  */
 export class RuleService {
   constructor(private readonly deps: RuleServiceDeps) {}
 
   async list(query: UrlRedirectListQuery, viewer: AdminViewerContext): Promise<{ data: UrlRedirectRuleResponse[]; nextCursor: string | null }> {
-    // Product and blog former keys are listed by their owners' sources; none is registered yet.
-    if (query.origin === 'product' || query.origin === 'blog') return { data: [], nextCursor: null };
+    if (query.origin === 'product' || query.origin === 'blog') return this.listFormer(query, query.origin);
     const where: Record<string, unknown> = {};
     const and: Array<FilterQuery<UrlRedirectRule>> = [];
     if (query.channelId === 'all') where['salesChannelId'] = null;
@@ -205,11 +289,7 @@ export class RuleService {
     if (query.origin !== undefined) where['origin'] = query.origin;
     if (query.statusCode !== undefined) where['statusCode'] = query.statusCode;
     if (query.enabled !== undefined) where['enabled'] = query.enabled;
-    if (query.health !== undefined) {
-      if (query.health === 'disabled') where['enabled'] = false;
-      else if (query.health === 'not_compiled') where['enabled'] = true;
-      else return { data: [], nextCursor: null };
-    }
+    if (query.health === 'disabled') where['enabled'] = false;
     if (query.targetEntityType !== undefined) where['targetEntityType'] = query.targetEntityType;
     if (query.targetEntityId !== undefined) where['targetEntityId'] = query.targetEntityId;
     if (query.q !== undefined) {
@@ -219,21 +299,132 @@ export class RuleService {
     if (and.length > 0) where['$and'] = and;
     const offset = decodeCursor(query.cursor);
     const em = this.deps.emFactory();
+    const orderBy = { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' } as const;
+    const scope: RespondScope = { standing: true, addresses: true, channelId: query.channelId === 'all' ? undefined : query.channelId };
+    // A stored rule is never kept by an owner.
+    if (query.health === 'kept_by_owner') return { data: [], nextCursor: null };
+    if (query.health !== undefined && query.health !== 'disabled') {
+      // The health is the last compile's, not a column: computed over every row the other filters
+      // leave, in the requested order, then paged (T154).
+      if (where['enabled'] === false) return { data: [], nextCursor: null };
+      where['enabled'] = true;
+      const candidates = await em.find(UrlRedirectRule, where as FilterQuery<UrlRedirectRule>, {
+        orderBy,
+        fields: ['id', 'salesChannelId', 'enabled', 'updatedAt'],
+        disableIdentityMap: true,
+      });
+      const standings = await this.standings(candidates, scope);
+      const ids = candidates.filter((row) => standings.get(row.id)?.health === query.health).map((row) => row.id);
+      const pageIds = ids.slice(offset, offset + query.limit);
+      const rows = pageIds.length === 0 ? [] : await this.deps.emFactory().find(UrlRedirectRule, { id: { $in: pageIds } });
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      const page = pageIds.map((id) => byId.get(id)).filter((row): row is UrlRedirectRule => row !== undefined);
+      return { data: await this.respond(page, viewer, scope), nextCursor: ids.length > offset + query.limit ? encodeCursor(offset + query.limit) : null };
+    }
     const rows = await em.find(UrlRedirectRule, where as FilterQuery<UrlRedirectRule>, {
       orderBy: { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' },
       limit: query.limit + 1,
       offset,
     });
     const page = rows.slice(0, query.limit);
-    const data = await this.respond(page, viewer);
+    const data = await this.respond(page, viewer, scope);
     return { data, nextCursor: rows.length > query.limit ? encodeCursor(offset + query.limit) : null };
+  }
+
+  /**
+   * The former keys an owner keeps, read-only (T155, research R-3): read page by page from the
+   * `formerAddresses` of the sources the owner contributes, filtered here, in the owners' order. The
+   * cursor names the source, that source's own cursor and how many items of its page were used.
+   */
+  private async listFormer(query: UrlRedirectListQuery, origin: 'product' | 'blog'): Promise<{ data: UrlRedirectRuleResponse[]; nextCursor: string | null }> {
+    const none = { data: [], nextCursor: null };
+    // Every former key belongs to a channel, is exact, answers 308 and is on: no other value lists one.
+    if (query.channelId === 'all') return none;
+    if (query.matchType !== undefined && query.matchType !== 'exact') return none;
+    if (query.statusCode !== undefined && query.statusCode !== FORMER_KEY_STATUS) return none;
+    if (query.enabled === false) return none;
+    if (query.health !== undefined && query.health !== 'kept_by_owner') return none;
+    const channelId = query.channelId ?? null;
+    const q = query.q?.toLowerCase();
+    const matches = (item: FormerAddress): boolean =>
+      (channelId === null || item.salesChannelId === null || item.salesChannelId === channelId) &&
+      (query.languageCode === undefined || item.languageCode?.toLowerCase() === query.languageCode.toLowerCase()) &&
+      (query.targetEntityType === undefined || item.entityType === query.targetEntityType) &&
+      (query.targetEntityId === undefined || item.entityId === query.targetEntityId) &&
+      (q === undefined || item.logicalPath.toLowerCase().includes(q));
+    const sources = this.deps.registry.list().filter((entry) => entry.contributorModuleId === FORMER_KEY_OWNERS[origin]);
+    let { s: at, c: cursor, k: skip } = decodeFormerCursor(query.cursor);
+    const found: FormerAddress[] = [];
+    let next: FormerCursor | null = null;
+    while (at < sources.length && next === null) {
+      const page = await (sources[at] as (typeof sources)[number]).source.formerAddresses(channelId, cursor, FORMER_PAGE);
+      for (let i = skip; i < page.items.length; i++) {
+        if (found.length === query.limit) {
+          next = { s: at, c: cursor, k: i };
+          break;
+        }
+        const item = page.items[i] as FormerAddress;
+        if (matches(item)) found.push(item);
+      }
+      if (next !== null) break;
+      if (page.next === null) {
+        at += 1;
+        cursor = null;
+      } else {
+        cursor = page.next;
+      }
+      skip = 0;
+      if (found.length === query.limit && at < sources.length) next = { s: at, c: cursor, k: 0 };
+    }
+    const keyed = found.map((item) => ({ item, row: formerKeyRow(item, origin) }));
+    const addresses = await this.entityAddresses(
+      keyed.map(({ item, row }) => ({ key: row.id, entityType: item.entityType, entityId: item.entityId, salesChannelId: item.salesChannelId, languageCode: item.languageCode })),
+      channelId ?? undefined,
+    );
+    return {
+      data: keyed.map(({ row }) => {
+        const resolved = addresses.get(row.id);
+        return resolved === undefined ? row : { ...row, resolvedTarget: resolved };
+      }),
+      nextCursor: next === null ? null : encodeFormerCursor(next),
+    };
   }
 
   async get(id: string, viewer: AdminViewerContext): Promise<UrlRedirectRuleResponse> {
     const row = await this.deps.emFactory().findOne(UrlRedirectRule, { id });
     if (row === null) throw refusalError({ code: 'URL_REDIRECT_RULE_NOT_FOUND', details: { ruleId: id } });
-    const [rule] = await this.respond([row], viewer);
-    return { ...(rule as UrlRedirectRuleResponse), resolvedTarget: resolvedTarget(row) };
+    const [rule] = await this.respond([row], viewer, { standing: true, addresses: true });
+    return { ...(rule as UrlRedirectRuleResponse), resolvedTarget: rule?.resolvedTarget ?? resolvedTarget(row) };
+  }
+
+  /**
+   * Each row's tier and health on the channel it is read on: its own, else the list's channel,
+   * else the system-default channel (T154, `contracts/admin-api.md` §1).
+   */
+  private async standings(
+    rows: readonly Pick<UrlRedirectRule, 'id' | 'salesChannelId' | 'enabled' | 'updatedAt'>[],
+    scope: RespondScope,
+  ): Promise<Map<string, { tier: RuleTier; health: RuleHealth }>> {
+    const out = new Map<string, { tier: RuleTier; health: RuleHealth }>();
+    if (rows.length === 0) return out;
+    const shared = rows.some((row) => row.salesChannelId == null && row.enabled) ? (scope.channelId ?? (await this.deps.defaultChannelId())) : null;
+    const channelOf = (row: Pick<UrlRedirectRule, 'salesChannelId'>) => row.salesChannelId ?? shared;
+    const wanted = new Set<string>();
+    for (const row of rows) {
+      const channelId = channelOf(row);
+      if (row.enabled && channelId !== null) wanted.add(channelId);
+    }
+    const snapshots = await this.deps.snapshots([...wanted]);
+    for (const row of rows) {
+      const channelId = channelOf(row);
+      out.set(row.id, ruleStanding(row, channelId === null ? null : (snapshots.get(channelId) ?? null)));
+    }
+    return out;
+  }
+
+  /** The entity types a rule's entity target may name: the present sources' (T157), ordered by name. */
+  targetEntityTypes(): { entityType: string }[] {
+    return this.deps.registry.list().map((entry) => ({ entityType: entry.source.entityType }));
   }
 
   /** The form's live check: every refusal and warning a save would meet; writes nothing. */
@@ -278,7 +469,7 @@ export class RuleService {
         guard: prepared.guard,
       }),
     );
-    const [rule] = await this.respond([result.rule as UrlRedirectRule], viewer);
+    const [rule] = await this.respond([result.rule as UrlRedirectRule], viewer, { standing: false });
     return rule as UrlRedirectRuleResponse;
   }
 
@@ -292,7 +483,7 @@ export class RuleService {
     const result = await this.deps.commandBus.run(
       makeUpdateRuleCommand({ id, rule: prepared.rule, expectedVersion: body.expectedVersion, rewrites: prepared.rewrites, guard: prepared.guard }),
     );
-    const [rule] = await this.respond([result.rule as UrlRedirectRule], viewer);
+    const [rule] = await this.respond([result.rule as UrlRedirectRule], viewer, { standing: false });
     return rule as UrlRedirectRuleResponse;
   }
 
@@ -412,7 +603,7 @@ export class RuleService {
     const matched = decision === null ? null : (rows.find((row) => row.id === decision.ruleId) ?? null);
     const live = await this.isLive(channel, language, caseSensitive);
     return {
-      rule: matched === null ? null : ((await this.respond([matched], viewer))[0] ?? null),
+      rule: matched === null ? null : ((await this.respond([matched], viewer, { standing: true, channelId: channel.id }))[0] ?? null),
       decision:
         decision === null
           ? null
@@ -577,45 +768,102 @@ export class RuleService {
   }
 
   /**
-   * Response rows. `targetLabel` is present only when the caller may see the entity — asked of the
-   * entity's own source through `visibleToAdmin` — and carries the entity's storefront address in
-   * the channel's default language until owners contribute a display name.
+   * Response rows: tier and health from the last compile (T154) unless the row was just saved, and
+   * on a list row with an entity target its address (`resolvedTarget`, T156).
+   *
+   * `targetLabel` is the entity's **name**, never its address, and only for a caller who may see
+   * the entity. The address sources carry no name (research R-19), so it is absent until an
+   * owner-supplied name read exists; the viewer is kept for that check.
    */
-  private async respond(rows: readonly UrlRedirectRule[], viewer: AdminViewerContext): Promise<UrlRedirectRuleResponse[]> {
-    const visible = new Map<string, ReadonlySet<string>>();
-    const byType = new Map<string, string[]>();
-    for (const row of rows) {
-      if (row.targetKind !== 'entity' || row.targetEntityType === null || row.targetEntityId === null) continue;
-      const ids = byType.get(row.targetEntityType) ?? [];
-      ids.push(row.targetEntityId);
-      byType.set(row.targetEntityType, ids);
+  private async respond(rows: readonly UrlRedirectRule[], _viewer: AdminViewerContext, scope: RespondScope): Promise<UrlRedirectRuleResponse[]> {
+    const standings = scope.standing ? await this.standings(rows, scope) : new Map<string, { tier: RuleTier; health: RuleHealth }>();
+    const addresses =
+      scope.addresses === true
+        ? await this.entityAddresses(
+            rows.filter((row) => row.targetKind === 'entity').map((row) => entityTargetOf(row)),
+            scope.channelId,
+          )
+        : new Map<string, ResolvedTarget[]>();
+    return rows.map((row) => {
+      const response = toResponse(row, standings.get(row.id));
+      const resolved = addresses.get(row.id);
+      return resolved === undefined ? response : { ...response, resolvedTarget: resolved };
+    });
+  }
+
+  /**
+   * The storefront address of each entity target per language (T156), keyed by the item's key,
+   * asked of the entity's own address source on the channel the row is read on — whether the
+   * caller may see the entity or not (`contracts/admin-api.md` §1: a hidden target is shown by its
+   * address). `null` where the entity has no address there.
+   */
+  private async entityAddresses(items: readonly EntityTargetItem[], listChannelId: string | undefined): Promise<Map<string, ResolvedTarget[]>> {
+    const out = new Map<string, ResolvedTarget[]>();
+    if (items.length === 0) return out;
+    const channels = await this.deps.channels();
+    const shared = items.some((item) => item.salesChannelId === null) ? (listChannelId ?? (await this.deps.defaultChannelId())) : null;
+    const channelOf = (item: EntityTargetItem) => channels.find((c) => c.id === (item.salesChannelId ?? shared)) ?? null;
+    const asked = new Map<string, Set<string>>();
+    for (const item of items) {
+      const channel = channelOf(item);
+      if (channel === null) continue;
+      const key = `${item.entityType}\n${channel.id}`;
+      asked.set(key, (asked.get(key) ?? new Set()).add(item.entityId));
     }
-    for (const [entityType, ids] of byType) {
+    const found = new Map<string, ReadonlyMap<string, CompiledEntityAddresses>>();
+    for (const [key, ids] of asked) {
+      const [entityType, channelId] = key.split('\n') as [string, string];
       const entry = this.deps.registry.lookup(entityType);
-      visible.set(entityType, entry === null ? new Set() : await entry.source.visibleToAdmin(ids, viewer));
+      found.set(key, entry === null ? new Map() : await entry.source.compileAddresses(channelId, [...ids]));
     }
-    const channels = byType.size === 0 ? [] : await this.deps.channels();
-    const out: UrlRedirectRuleResponse[] = [];
-    for (const row of rows) {
-      let targetLabel: string | undefined;
-      if (row.targetKind === 'entity' && row.targetEntityType !== null && row.targetEntityId !== null) {
-        if (visible.get(row.targetEntityType)?.has(row.targetEntityId) === true) {
-          targetLabel = await this.labelFor(row, channels);
-        }
-      }
-      out.push(toResponse(row, targetLabel));
+    for (const item of items) {
+      const channel = channelOf(item);
+      const paths = channel === null ? undefined : found.get(`${item.entityType}\n${channel.id}`)?.get(item.entityId)?.paths;
+      out.set(item.key, channel === null || paths === undefined ? [{ languageCode: item.languageCode, location: null }] : addressesIn(paths, item.languageCode, channel));
     }
     return out;
   }
+}
 
-  private async labelFor(row: UrlRedirectRule, channels: readonly RuleValidatorChannel[]): Promise<string> {
-    const entry = this.deps.registry.lookup(row.targetEntityType as string);
-    const channel = channels.find((c) => c.id === row.salesChannelId) ?? channels.find((c) => c.active);
-    if (entry === null || channel === undefined) return row.targetEntityId as string;
-    const addresses = await entry.source.compileAddresses(channel.id, [row.targetEntityId as string]);
-    const found = addresses.get(row.targetEntityId as string);
-    return found?.paths.get(row.languageCode ?? channel.defaultLanguage) ?? [...(found?.paths.values() ?? [])][0] ?? (row.targetEntityId as string);
+/** A row's entity target, as {@link RuleService.entityAddresses} reads it. */
+interface EntityTargetItem {
+  readonly key: string;
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly salesChannelId: string | null;
+  readonly languageCode: string | null;
+}
+
+type ResolvedTarget = { languageCode: string | null; location: string | null };
+
+function entityTargetOf(row: UrlRedirectRule): EntityTargetItem {
+  return {
+    key: row.id,
+    entityType: row.targetEntityType ?? '',
+    entityId: row.targetEntityId ?? '',
+    salesChannelId: row.salesChannelId ?? null,
+    languageCode: row.languageCode ?? null,
+  };
+}
+
+/**
+ * An entity's browser paths on a channel: the rule's own language only for a language rule, every
+ * language the entity has an address in for a raw-path rule, each under its language's prefix.
+ */
+function addressesIn(paths: ReadonlyMap<string, string>, languageCode: string | null, channel: RuleValidatorChannel): ResolvedTarget[] {
+  const browserPath = (path: string, code: string): string | null => {
+    try {
+      return storefrontPagePath({ path, languageCode: code, channel });
+    } catch {
+      return null;
+    }
+  };
+  if (languageCode !== null) {
+    const match = [...paths].find(([code]) => code.toLowerCase() === languageCode.toLowerCase());
+    return [{ languageCode, location: match === undefined ? null : browserPath(match[1], match[0]) }];
   }
+  if (paths.size === 0) return [{ languageCode: null, location: null }];
+  return [...paths].map(([code, path]) => ({ languageCode: code, location: browserPath(path, code) }));
 }
 
 function splitUrl(url: string): { path: string; search: string } {
@@ -634,7 +882,7 @@ function resolvedTarget(row: UrlRedirectRule): Array<{ languageCode: string | nu
 }
 
 /** A stored rule as the admin API answers it (`urlRedirectRuleSchema`). */
-export function toResponse(row: UrlRedirectRule, targetLabel?: string): UrlRedirectRuleResponse {
+export function toResponse(row: UrlRedirectRule, standing?: { tier: RuleTier; health: RuleHealth }): UrlRedirectRuleResponse {
   const target: UrlRedirectRuleResponse['target'] =
     row.targetKind === 'path'
       ? { kind: 'path', path: row.targetPath ?? '/', ...(row.keepRemainder ? { keepRemainder: true } : {}) }
@@ -657,15 +905,15 @@ export function toResponse(row: UrlRedirectRule, targetLabel?: string): UrlRedir
     enabled: row.enabled,
     note: row.note ?? null,
     origin: row.origin,
-    tier: 'none',
+    // A save's own answer: no compile has seen the rule yet (T154).
+    tier: standing?.tier ?? 'none',
     importId: row.importId ?? null,
     hitCount: Number(row.hitCount),
     lastHitAt: row.lastHitAt == null ? null : row.lastHitAt.toISOString(),
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-    health: row.enabled ? 'not_compiled' : 'disabled',
-    ...(targetLabel === undefined ? {} : { targetLabel }),
+    health: standing?.health ?? (row.enabled ? 'not_compiled' : 'disabled'),
   };
 }
 

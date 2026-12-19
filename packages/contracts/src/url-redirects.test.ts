@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   URL_REDIRECT_ERROR_CODES,
+  URL_REDIRECT_LISTED_ORIGINS,
+  URL_REDIRECT_ORIGINS,
   URL_REDIRECTS_MAP_COMPILED_EVENT,
   URL_REDIRECTS_RULES_CHANGED_EVENT,
   compiledRedirectMapSchema,
@@ -8,6 +10,10 @@ import {
   parseUrlAddressSource,
   urlRedirectCsvRowSchema,
   urlRedirectEntityTypeSchema,
+  urlRedirectHealthSchema,
+  urlRedirectListQuerySchema,
+  urlRedirectRuleSchema,
+  urlRedirectTargetEntityTypeListResponseSchema,
   urlRedirectMapCompiledEventSchema,
   urlRedirectResolveAnswerSchema,
   urlRedirectResolveRequestSchema,
@@ -203,5 +209,52 @@ describe('error codes', () => {
     expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_RULE_NOT_FOUND');
     expect(URL_REDIRECT_ERROR_CODES).not.toContain('URL_REDIRECT_TEST_HOST_NOT_ALLOWED');
     expect(URL_REDIRECT_ERROR_CODES).toHaveLength(17);
+  });
+});
+
+describe('read-only former keys in the rule list (213 T155, admin-api.md §1)', () => {
+  const row = (origin: string, health = 'kept_by_owner') => ({
+    id: ENTITY,
+    salesChannelId: CHANNEL,
+    languageCode: 'en',
+    matchType: 'exact',
+    source: '/p/old',
+    sourceDisplay: '/p/old',
+    queryHandling: 'ignore',
+    applies: 'if_not_found',
+    statusCode: 308,
+    target: { kind: 'entity', entityType: 'product', entityId: ENTITY },
+    enabled: true,
+    note: null,
+    origin,
+    tier: 'none',
+    importId: null,
+    hitCount: 0,
+    lastHitAt: null,
+    version: 1,
+    createdAt: '2026-12-18T10:00:00.000Z',
+    updatedAt: '2026-12-18T10:00:00.000Z',
+    health,
+  });
+
+  it('keeps the stored origins as they are and lists product and blog besides them', () => {
+    expect(URL_REDIRECT_ORIGINS).toEqual(['manual', 'import', 'automatic', 'not_found_log']);
+    expect(URL_REDIRECT_LISTED_ORIGINS).toEqual([...URL_REDIRECT_ORIGINS, 'product', 'blog']);
+  });
+
+  it('answers a former key as a rule row with origin product or blog and health kept_by_owner', () => {
+    for (const origin of ['product', 'blog']) expect(urlRedirectRuleSchema.safeParse(row(origin)).success).toBe(true);
+    expect(urlRedirectRuleSchema.safeParse(row('catalog')).success).toBe(false);
+    expect(urlRedirectHealthSchema.parse('kept_by_owner')).toBe('kept_by_owner');
+    expect(urlRedirectListQuerySchema.parse({ origin: 'blog', health: 'kept_by_owner' })).toMatchObject({ origin: 'blog', health: 'kept_by_owner' });
+  });
+});
+
+describe('the entity target types (213 T157, admin-api.md §1)', () => {
+  it('answers each registered type by its open, validated name', () => {
+    const answer = { data: [{ entityType: 'blog_post' }, { entityType: 'landing_page' }] };
+    expect(urlRedirectTargetEntityTypeListResponseSchema.parse(answer)).toEqual(answer);
+    expect(urlRedirectTargetEntityTypeListResponseSchema.safeParse({ data: [{ entityType: 'Blog Post' }] }).success).toBe(false);
+    expect(urlRedirectTargetEntityTypeListResponseSchema.safeParse({ data: [{ entityType: 'cms_page', extra: 1 }] }).success).toBe(false);
   });
 });

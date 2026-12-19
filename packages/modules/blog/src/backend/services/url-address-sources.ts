@@ -197,9 +197,9 @@ function createBlogAddressSource(kind: BlogUrlKeyEntityKind, deps: BlogAddressSo
       }
       params.push(limit + 1, offset);
       const rows = await deps.emFactory().execute<
-        Array<{ entity_id: string; sales_channel_id: string; language_code: string; key: string }>
+        Array<{ entity_id: string; sales_channel_id: string; language_code: string; key: string; created_at: Date | string }>
       >(
-        `select r.entity_id::text as entity_id, s.sales_channel_id::text as sales_channel_id, r.language_code, r.key
+        `select r.entity_id::text as entity_id, s.sales_channel_id::text as sales_channel_id, r.language_code, r.key, r.created_at
            from blog_url_redirects r
            join ${k.table} e on e.id = r.entity_id and e.deleted_at is null
            join ${k.channels} s on s.${k.channelFk} = e.id and s.deleted_at is null
@@ -222,6 +222,7 @@ function createBlogAddressSource(kind: BlogUrlKeyEntityKind, deps: BlogAddressSo
           salesChannelId: row.sales_channel_id,
           languageCode: row.language_code,
           logicalPath: pathOf(prefixFor(settings, row.language_code), row.key),
+          createdAt: new Date(row.created_at).toISOString(),
         });
       }
       return { items, next: rows.length > limit ? String(offset + limit) : null };
