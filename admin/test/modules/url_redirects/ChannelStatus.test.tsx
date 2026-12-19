@@ -10,7 +10,9 @@ import { setMobileViewport } from '../../setup';
  * `specs/213-url-redirects/` T066 (US1; `contracts/admin-api.md` §4) — the channel status screen
  * at `/url-redirects/status`: per channel the last compile's revision and time, its counts against
  * the per-channel limits, and its warnings, each linking to the rule it names. A channel that has
- * never compiled says so. The bundle is empty, so every string renders as its
+ * never compiled says so. S12 (with PR-5a's T158): the link is the rule's source as written, in
+ * mono, and its language, followed by the warning; a channel-level warning and one whose rule was
+ * deleted since the compile have no link. The bundle is empty, so every string renders as its
  * `url_redirects.<key>` placeholder.
  *
  * T067 (designer review, S13): no channel is the kit's empty state, and a limit used to 90 % or
@@ -23,6 +25,8 @@ const k = (key: string): string => `${MODULE}.${key}`;
 const CHANNEL_A = '00000000-0000-4000-8000-0000000000c1';
 const CHANNEL_B = '00000000-0000-4000-8000-0000000000c2';
 const RULE_ID = '00000000-0000-4000-8000-0000000000a1';
+const RULE_RAW = '00000000-0000-4000-8000-0000000000a2';
+const RULE_DELETED = '00000000-0000-4000-8000-0000000000a3';
 
 const CHANNELS: UrlRedirectChannelStatus[] = [
   {
@@ -38,8 +42,11 @@ const CHANNELS: UrlRedirectChannelStatus[] = [
     prefixCount: 20,
     byteSize: 81920,
     warnings: [
-      { ruleId: RULE_ID, code: 'target_missing' },
-      { ruleId: null, code: 'automatic_overflow' },
+      { ruleId: RULE_ID, code: 'target_missing', sourceDisplay: '/old-drill.html', languageCode: 'de' },
+      { ruleId: null, code: 'automatic_overflow', sourceDisplay: null, languageCode: null },
+      { ruleId: RULE_RAW, code: 'dropped_loop', sourceDisplay: '/shop/*', languageCode: null },
+      // A rule deleted since the compile: the warning stays, the rule has no name to give.
+      { ruleId: RULE_DELETED, code: 'shadows_live_page', sourceDisplay: null, languageCode: null },
     ],
     truncatedWarnings: 3,
     limits: { rules: { used: 1250, max: 100000 }, patterns: { used: 50, max: 1000 } },
@@ -133,6 +140,31 @@ describe('ChannelStatus (T066)', () => {
     expect(within(items[1]!).getByText(k('status.warning.automatic_overflow'))).toBeInTheDocument();
     expect(within(items[1]!).queryByRole('link')).toBeNull();
     expect(within(retail).getByText(k('status.truncatedWarnings'))).toBeInTheDocument();
+  });
+
+  it('S12: names each warning\'s rule by its source, in mono, and its language, followed by the warning', async () => {
+    render();
+    const retail = await channelSection('retail');
+    const items = within(within(retail).getByRole('list', { name: k('status.warnings') })).getAllByRole('listitem');
+    const link = within(items[0]!).getByRole('link');
+    expect(link).toHaveAccessibleName(`/old-drill.html German ${k('health.target_missing')}`);
+    expect(within(link).getByText('/old-drill.html').tagName).toBe('CODE');
+    expect(link.textContent).not.toContain(k('status.openRule'));
+    // A rule with no language is named by its source alone.
+    const raw = within(items[2]!).getByRole('link');
+    expect(raw).toHaveAttribute('href', `/url-redirects/${RULE_RAW}`);
+    expect(raw).toHaveAccessibleName(`/shop/* ${k('health.dropped_loop')}`);
+    expect(screen.queryByText(k('status.openRule'))).toBeNull();
+  });
+
+  it('S12: gives a channel-level warning and one whose rule is gone no link', async () => {
+    render();
+    const retail = await channelSection('retail');
+    const items = within(within(retail).getByRole('list', { name: k('status.warnings') })).getAllByRole('listitem');
+    expect(within(items[1]!).queryByRole('link')).toBeNull();
+    expect(within(items[3]!).getByText(k('health.shadows_live_page'))).toBeInTheDocument();
+    expect(within(items[3]!).queryByRole('link')).toBeNull();
+    expect(items[3]!.textContent).not.toContain(RULE_DELETED);
   });
 
   it('says a channel has not compiled yet, and marks it inactive and closed to anonymous visitors', async () => {
