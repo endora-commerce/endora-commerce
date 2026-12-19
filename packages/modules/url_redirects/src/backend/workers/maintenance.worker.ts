@@ -1,6 +1,7 @@
 import { Queue, Worker } from 'bullmq';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
+import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import type { PurgeAutomaticInput, PurgeAutomaticResult } from '../commands/automatic.commands.js';
 import type { AddressSourceEntry } from '../services/address-source-registry.js';
 
@@ -17,6 +18,7 @@ import type { AddressSourceEntry } from '../services/address-source-registry.js'
 export const URL_REDIRECTS_MAINTENANCE_QUEUE = 'url_redirects.maintenance';
 export const MAINTENANCE_DAILY_JOB = 'daily';
 const DAILY_SCHEDULER_ID = 'url_redirects.maintenance.daily';
+const MAINTENANCE_SCOPE_REASON = 'url_redirects: daily maintenance of platform-global redirect state';
 /** 03:17 every day, off the hour other schedules crowd. */
 export const MAINTENANCE_DAILY_PATTERN = '17 3 * * *';
 
@@ -137,7 +139,8 @@ export async function startMaintenanceWorker(input: {
   readonly attach: (worker: Worker) => void;
   readonly log: { error(obj: object, msg: string): void };
 }): Promise<void> {
-  const worker = new Worker(URL_REDIRECTS_MAINTENANCE_QUEUE, () => input.run(), { connection: input.connection, concurrency: 1 });
+  // A job runs with no caller: the scope is opened here, on the platform-global state it clears.
+  const worker = new Worker(URL_REDIRECTS_MAINTENANCE_QUEUE, () => enterSystemScope(MAINTENANCE_SCOPE_REASON, () => input.run()), { connection: input.connection, concurrency: 1 });
   worker.on('failed', (job, err) => {
     input.log.error({ err, job: job?.name }, 'url_redirects: the daily maintenance failed; it is retried');
   });

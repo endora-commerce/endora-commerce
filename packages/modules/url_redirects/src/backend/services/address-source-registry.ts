@@ -61,7 +61,7 @@ export class UrlAddressSourceRegistry implements UrlAddressSourceRegistryPort {
 
   /**
    * Every registered source, whatever its contributor's presence — only for noticing an owner's
-   * return (the reconcile's baseline, research R-8); everything else enumerates through {@link list}.
+   * return (the reconcile's baseline, research R-8); everything else goes through {@link list}.
    */
   registered(): AddressSourceEntry[] {
     return [...this.#entries.values()];

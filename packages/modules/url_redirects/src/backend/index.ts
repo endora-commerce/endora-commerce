@@ -123,8 +123,6 @@ const COMPILE_SETTING_CODES: ReadonlySet<string> = new Set([
 ]);
 
 const COMPILE_SCOPE_REASON = 'url_redirects: compile a channel map from platform-global rules';
-const RECONCILE_SCOPE_REASON = 'url_redirects: reconcile tracked storefront addresses into automatic redirects';
-const MAINTENANCE_SCOPE_REASON = 'url_redirects: daily maintenance of platform-global redirect state';
 
 export function registerModule(ctx: ModuleContext): void {
   /** Every channel, as the validator reads it and with the code a file names it by; resolved per call through the kernel's port. */
@@ -481,14 +479,14 @@ export function registerModule(ctx: ModuleContext): void {
       await startReconcileWorker({
         connection: cradle.moduleQueueRedis,
         queue: reconcileQueue,
-        run: (job) => enterSystemScope(RECONCILE_SCOPE_REASON, () => runReconcileJob(cradle.urlRedirectReconcileService, job)),
+        run: (job) => runReconcileJob(cradle.urlRedirectReconcileService, job),
         attach: (worker) => ctx.worker(worker, { logger: app.log }),
         log: { error: (obj, msg) => ctx.log.error(obj, msg) },
       });
       await startMaintenanceWorker({
         connection: cradle.moduleQueueRedis,
         queue: maintenanceQueue,
-        run: () => enterSystemScope(MAINTENANCE_SCOPE_REASON, () => cradle.urlRedirectMaintenanceService.run()),
+        run: () => cradle.urlRedirectMaintenanceService.run(),
         attach: (worker) => ctx.worker(worker, { logger: app.log }),
         log: { error: (obj, msg) => ctx.log.error(obj, msg) },
       });

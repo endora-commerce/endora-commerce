@@ -1,5 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
+import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import { PENDING_ALL, type AddressReconcileService, type ReconcileState } from '../services/address-reconcile.js';
 
 /**
@@ -28,6 +29,7 @@ export const RECONCILE_RETRY_DELAY_MS = 30_000;
 /** The periodic pass (research R-8: 15 minutes; lengthened, not dropped, if a pass outgrows it). */
 export const RECONCILE_EVERY_MS = 15 * 60 * 1_000;
 const PERIODIC_SCHEDULER_ID = 'url_redirects.reconcile.periodic';
+const RECONCILE_SCOPE_REASON = 'url_redirects: reconcile tracked storefront addresses into automatic redirects';
 
 export interface ReconcileJobData {
   readonly entityType?: string;
@@ -98,7 +100,8 @@ export async function startReconcileWorker(input: {
   readonly attach: (worker: Worker<ReconcileJobData>) => void;
   readonly log: { error(obj: object, msg: string): void };
 }): Promise<void> {
-  const worker = new Worker<ReconcileJobData>(URL_REDIRECTS_RECONCILE_QUEUE, (job) => input.run(job), {
+  // A job runs with no caller: the scope is opened here, on the platform-global rules it writes.
+  const worker = new Worker<ReconcileJobData>(URL_REDIRECTS_RECONCILE_QUEUE, (job) => enterSystemScope(RECONCILE_SCOPE_REASON, () => input.run(job)), {
     connection: input.connection,
     concurrency: 1,
   });
