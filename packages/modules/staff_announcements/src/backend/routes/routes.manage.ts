@@ -1,14 +1,26 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { isUuidShape } from '@endora-commerce/contracts';
+import { announcementNotFound } from '../commands/shared.js';
 import {
   staffAnnouncementCreateBodySchema,
   staffAnnouncementDeleteQuerySchema,
-  staffAnnouncementIdParamsSchema,
   staffAnnouncementListQuerySchema,
   staffAnnouncementPublishBodySchema,
   staffAnnouncementUpdateBodySchema,
   staffAnnouncementWithdrawBodySchema,
 } from '@endora-commerce/contracts';
 import type { StaffAnnouncementsRouteDeps } from './deps.js';
+
+const rawIdParamsSchema = z.object({ id: z.string() }).strict();
+
+function requireAnnouncementId(params: unknown): string {
+  const { id } = rawIdParamsSchema.parse(params);
+  if (!isUuidShape(id)) {
+    throw announcementNotFound();
+  }
+  return id;
+}
 
 const API = '/api/v1/admin/staff-announcements';
 
@@ -58,19 +70,19 @@ export async function registerStaffAnnouncementsManageRoutes(
 
   app.get(
     `${API}/:id`,
-    { preHandler: requireAdmin('staff_announcements:manage'), schema: { params: staffAnnouncementIdParamsSchema } },
-    async (request) => announcements().get(staffAnnouncementIdParamsSchema.parse(request.params).id),
+    { preHandler: requireAdmin('staff_announcements:manage'), schema: { params: rawIdParamsSchema } },
+    async (request) => announcements().get(requireAnnouncementId(request.params)),
   );
 
   app.patch(
     `${API}/:id`,
     {
       preHandler: requireAdmin('staff_announcements:manage'),
-      schema: { params: staffAnnouncementIdParamsSchema, body: staffAnnouncementUpdateBodySchema },
+      schema: { params: body: staffAnnouncementUpdateBodySchema },
     },
     async (request) =>
       announcements().update(
-        staffAnnouncementIdParamsSchema.parse(request.params).id,
+        requireAnnouncementId(request.params),
         staffAnnouncementUpdateBodySchema.parse(request.body),
       ),
   );
@@ -79,11 +91,11 @@ export async function registerStaffAnnouncementsManageRoutes(
     `${API}/:id/publish`,
     {
       preHandler: requireAdmin('staff_announcements:manage'),
-      schema: { params: staffAnnouncementIdParamsSchema, body: staffAnnouncementPublishBodySchema },
+      schema: { params: body: staffAnnouncementPublishBodySchema },
     },
     async (request) =>
       announcements().publish(
-        staffAnnouncementIdParamsSchema.parse(request.params).id,
+        requireAnnouncementId(request.params),
         staffAnnouncementPublishBodySchema.parse(request.body),
       ),
   );
@@ -93,10 +105,10 @@ export async function registerStaffAnnouncementsManageRoutes(
     `${API}/:id`,
     {
       preHandler: requireAdmin('staff_announcements:manage'),
-      schema: { params: staffAnnouncementIdParamsSchema, querystring: staffAnnouncementDeleteQuerySchema },
+      schema: { params: querystring: staffAnnouncementDeleteQuerySchema },
     },
     async (request, reply) => {
-      const { id } = staffAnnouncementIdParamsSchema.parse(request.params);
+      const id = requireAnnouncementId(request.params);
       const { expectedVersion } = staffAnnouncementDeleteQuerySchema.parse(request.query ?? {});
       await announcements().delete(id, expectedVersion);
       reply.code(204);
@@ -109,8 +121,8 @@ export async function registerStaffAnnouncementsManageRoutes(
     `${API}/:id/withdraw`,
     {
       preHandler: requireAdmin('staff_announcements:manage'),
-      schema: { params: staffAnnouncementIdParamsSchema, body: staffAnnouncementWithdrawBodySchema },
+      schema: { params: body: staffAnnouncementWithdrawBodySchema },
     },
-    async (request) => announcements().withdraw(staffAnnouncementIdParamsSchema.parse(request.params).id),
+    async (request) => announcements().withdraw(requireAnnouncementId(request.params)),
   );
 }
