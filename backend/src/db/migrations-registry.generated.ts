@@ -483,6 +483,7 @@ import { Migration20261113T155433ReturnsOffPlatformComplaints } from '@endora-co
 import { Migration20261116T104415ReturnsGuestComplaints } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261217T180428ReturnsChildForeignKeys } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261218T200247ReturnsLineForeignKeys } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
@@ -981,6 +982,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261116T104415ReturnsGuestComplaints),
   migration('returns', Migration20261217T180428ReturnsChildForeignKeys),
   migration('returns', Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys),
+  migration('returns', Migration20261218T200247ReturnsLineForeignKeys),
   migration('returns', Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting),
 
   // ── search ──────────────────────────────────────────────────────────────────

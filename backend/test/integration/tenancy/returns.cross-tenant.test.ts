@@ -11,7 +11,7 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { runWithTenantContext, type TenantContext } from '../../../src/tenancy/tenant-context.js';
 import { Refund, ReturnCase, ReturnCaseItem } from '../../helpers/package-entities.js';
 import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
-import { insertOrderRow } from '../../helpers/order-rows.js';
+import { insertOrderItemRow, insertOrderRow } from '../../helpers/order-rows.js';
 import type { ReturnRefundReadPort } from '@endora-commerce/contracts';
 
 /**
@@ -104,8 +104,10 @@ describe('Returns — cross-tenant scoping (feature 050 US1)', () => {
         await em2.persist(rc).flush();
         settled[side].id = rc.id;
         await em2.persist([
+          // `return_case_items.order_item_id` references `order_items(id)` (#2702): each line names a real one.
           em2.create(ReturnCaseItem, {
-            returnCaseId: rc.id, orderItemId: randomUUID(), productId: randomUUID(),
+            returnCaseId: rc.id, orderItemId: await insertOrderItemRow(em2, { order_id: settled[side].orderId }),
+            productId: randomUUID(),
             productName: settled[side].productName, quantity: 1, defaultRefundAmount: '10.00', approvedRefundAmount: '10.00',
           }),
           em2.create(Refund, {
@@ -125,13 +127,15 @@ describe('Returns — cross-tenant scoping (feature 050 US1)', () => {
       await em2.persist(complaintB).flush();
       await em2.persist(
         em2.create(ReturnCaseItem, {
-          returnCaseId: complaintB.id, orderItemId: randomUUID(), productId: randomUUID(),
+          returnCaseId: complaintB.id, orderItemId: await insertOrderItemRow(em2, { order_id: settled.B.orderId }),
+          productId: randomUUID(),
           productName: settled.B.productName, quantity: 1, defaultRefundAmount: '4.00', approvedRefundAmount: '4.00',
         }),
       ).flush();
 
+      const buyerOrderId = await insertOrderRow(em2, { organization_id: TEST_ORGANIZATION_ID });
       const buyerCase = em2.create(ReturnCase, {
-        kind: 'return', orderId: await insertOrderRow(em2, { organization_id: TEST_ORGANIZATION_ID }), salesChannelId: randomUUID(),
+        kind: 'return', orderId: buyerOrderId, salesChannelId: randomUUID(),
         customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID, statusCode: 'requested',
         currency: 'PLN', submittedAt: new Date(),
       });
@@ -139,7 +143,8 @@ describe('Returns — cross-tenant scoping (feature 050 US1)', () => {
       buyerCaseId = buyerCase.id;
       await em2.persist(
         em2.create(ReturnCaseItem, {
-          returnCaseId: buyerCase.id, orderItemId: randomUUID(), productId: randomUUID(),
+          returnCaseId: buyerCase.id, orderItemId: await insertOrderItemRow(em2, { order_id: buyerOrderId }),
+          productId: randomUUID(),
           productName: buyerProductName, quantity: 1, defaultRefundAmount: '10.00',
         }),
       ).flush();
