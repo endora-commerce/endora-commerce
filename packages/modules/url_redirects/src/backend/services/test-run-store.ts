@@ -6,7 +6,7 @@ import type { TestRunRecord, TestRunStore } from '../workers/test-run.worker.js'
  * The live tester run's progress, as its worker writes it (`specs/213-url-redirects/` T105,
  * data-model.md §5): the move to `running`, the rows and their counts, the finish.
  *
- * These are a run's results, not an operator's decision: the run was started by the audited
+ * These are a run's results, not an operator's decision: the run was started by
  * `url_redirect.test_run.create`, and its cancel is `url_redirect.test_run.cancel`. Each statement
  * leaves a cancelled run cancelled.
  */
@@ -21,7 +21,7 @@ const clip = (value: string | null): string | null => (value === null ? null : v
 export function createTestRunStore(emFactory: () => EntityManager): TestRunStore {
   return {
     async begin(runId) {
-      // command-coverage-ignore: a live tester run's own progress, started by the audited
+      // command-coverage-ignore: a live tester run's own progress, started by
       // `url_redirect.test_run.create`; it records no operator decision.
       const rows = await emFactory().execute<Array<{ id: string; sales_channel_id: string; base_url: string; base_kind: TestRunRecord['baseKind']; status: TestRunRecord['status'] }>>(
         `update url_redirect_test_runs set status = 'running'
@@ -52,7 +52,7 @@ export function createTestRunStore(emFactory: () => EntityManager): TestRunStore
       const errored = results.filter((row) => row.outcome === 'error').length;
       await em.transactional(async (tx) => {
         // command-coverage-ignore: a live tester run's rows, written by its worker; the run was
-        // started by the audited `url_redirect.test_run.create`.
+        // started by `url_redirect.test_run.create`, which has its audit entry.
         await tx.execute(
           `insert into url_redirect_test_results
              (run_id, row_number, input_url, expected_url, first_status, hops, final_url, final_status, outcome, error_code, chain)

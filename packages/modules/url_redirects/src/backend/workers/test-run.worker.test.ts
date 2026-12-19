@@ -15,7 +15,7 @@ import {
 
 /**
  * `specs/213-url-redirects/` T103 (ruling OQ-5 limits; research R-9) — a live run in its worker:
- * manual redirects followed by the tester's HTTP client (proved by `tester-live-guard.test.ts`),
+ * manual redirects followed by the tester's requests (proved by `tester-live-guard.test.ts`),
  * four rows at a time, at most 50 000 requests per run, one request every 200 ms per host across
  * every run, cancel, a lazy-tier address reported `restricted_not_checked` without a request, the
  * rows and their CSV, and the 14-day expiry in the daily maintenance.

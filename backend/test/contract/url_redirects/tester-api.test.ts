@@ -23,7 +23,7 @@ import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
  *
  * - `POST /test-runs/simulate` needs `url_redirects:read`, answers inline, writes no row and
  *   records no audit entry;
- * - `POST /test-runs/live` needs `url_redirects:write`, answers `202` with the run, and is audited
+ * - `POST /test-runs/live` needs `url_redirects:write`, answers `202` with the run, and leaves an audit entry
  *   as `url_redirect.test_run.create`; `POST /test-runs/:id/cancel` likewise, as
  *   `url_redirect.test_run.cancel`;
  * - the list, a run with its rows, and `results.csv`, every cell of which goes through `csvCell`;
@@ -217,7 +217,7 @@ describe('url_redirects tester API (213 T104)', () => {
     expect(elsewhere.json().error.code).toBe('URL_REDIRECT_TEST_HOST_NOT_ALLOWED');
   });
 
-  it('runs live against the channel’s own storefront with no setup, audited, and lists the run and its rows', async () => {
+  it('runs live against the channel’s own storefront with no setup, with an audit entry, and lists the run and its rows', async () => {
     const started = await live({
       channelId,
       baseUrl: `${origin}/whatever`,
@@ -297,7 +297,7 @@ describe('url_redirects tester API (213 T104)', () => {
     await setting('url_redirects.tester_basic_auth', { scope: 'all', value: '' });
   });
 
-  it('holds one live run per administrator and two on the instance, and cancels a run, audited', async () => {
+  it('holds one live run per administrator and two on the instance, and cancels a run with an audit entry', async () => {
     const slow = { channelId, baseUrl: origin, rows: [{ url: '/slow-1' }, { url: '/slow-2' }] };
     const first = await live(slow, WRITER);
     expect(first.statusCode, first.body).toBe(202);

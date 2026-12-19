@@ -110,7 +110,7 @@ export const TEST_RUN_EXPIRY_BATCH = 500;
 /**
  * The expiry of live tester runs (data-model.md §5): runs past their `expires_at` — 14 days after
  * they were started — go with their rows, by a raw statement in batches, repeated until a batch is
- * short. No audit entry: a run's start was audited, and its expiry is retention, not an operator's
+ * short. No audit entry: a run's start has one, and its expiry is retention, not an operator's
  * change.
  */
 export async function runTestRunExpiry(deps: { readonly deleteExpired: (limit: number) => Promise<number> }): Promise<number> {
@@ -125,7 +125,7 @@ export async function runTestRunExpiry(deps: { readonly deleteExpired: (limit: n
 /** One batch of expired runs; their rows go with them (`on delete cascade`). */
 export async function deleteExpiredTestRuns(em: EntityManager, limit: number): Promise<number> {
   // command-coverage-ignore: retention of live tester runs past their 14 days (data-model.md §5);
-  // each run was started by the audited `url_redirect.test_run.create`.
+  // each run was started by `url_redirect.test_run.create`, which has its audit entry.
   const rows = await em.execute<Array<{ id: string }>>(
     `delete from url_redirect_test_runs
       where id in (select id from url_redirect_test_runs where expires_at < now() order by expires_at limit ?)
