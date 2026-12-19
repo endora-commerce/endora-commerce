@@ -222,6 +222,12 @@ list is filtered by, otherwise on the default channel.
 they answer with a permanent redirect when the key is no longer a live one, cannot be edited here,
 and have the health `kept_by_owner`.
 
+A `health` filter, and `origin=product` or `origin=blog`, are applied after the rows are read, so
+one request reads a bounded part of them: at most 5 000 rules, or 10 pages of 200 former keys. A
+page may then hold fewer rows than `limit`, or none, while `nextCursor` is set; follow the cursor
+until it is `null`. The rules screen follows it itself, up to 20 further requests at a time, and
+then offers *Search further* rather than saying nothing matches.
+
 A rule whose target is an entity shows the entity's address in each language (`resolvedTarget`),
 also when the administrator may not see that entity. `targetLabel` is meant for the entity's name and
 is present only when the administrator may see the entity; no module supplies names yet, so it is
@@ -258,6 +264,35 @@ absent for now.
 
 The **URL redirects** entry sits in the sidebar beside SEO. The command palette (⌘K / CTRL+K)
 offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect tester*.
+
+- **Rules** lists the redirects with filters for channel, origin, language, match type, redirect
+  type, on or off, and health, a search over old and new addresses, and a sort by hits or most
+  recently hit. The filters, search and sort stay in the page address, so a link or a return from
+  a rule keeps them. Each row shows its health; a rule the last compile serves only to signed-in
+  buyers who may see the target, where the page would be not found, is marked *Signed-in buyers
+  only*. An entity target shows its address in each language, also when the operator may not see
+  the entity. Selected rules can be turned on, turned off or deleted together. The rows *Kept by
+  products and blog* are read-only and cannot be opened or selected: those modules keep their
+  former addresses themselves.
+- **The rule form** checks the rule as it is typed and says while it checks, when it finds no
+  problem, and when the check could not run. A refusal about one field, such as an old address
+  another rule already has, shows at that field; the rest are listed under the form, each marked
+  as blocking the save or as a warning. A rule that would hide a live page, or chain with another
+  redirect, asks to confirm the page or to flatten the chain; changing the rule withdraws the
+  confirmation. A loop is named by the old addresses of its rules, with their languages. The
+  entity types offered are those the modules switched on register. A product, category or CMS
+  page target is picked from its list; any other type by its id, and a saved target shows the
+  address it leads to. Query
+  string and *Applies* sit under *Advanced matching*. After a save or a delete the list says
+  what was done.
+- **Status per channel** shows each channel's last compile: its revision and time, its rules
+  against the per-channel limits, marked *Near the limit* from 90 %, and its warnings, each
+  linking to its rule by the rule's old address and language. A warning about the whole channel,
+  or about a rule deleted since, has no link. Warnings beyond those listed link to the rules list
+  for that channel.
+
+A user with `url_redirects:read` alone sees every screen; a stored rule opens read-only, with a
+notice saying so.
 
 ## Settings
 

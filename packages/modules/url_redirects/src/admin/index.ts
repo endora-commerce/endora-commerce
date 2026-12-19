@@ -1,14 +1,17 @@
 /**
- * `url_redirects`' admin surface (`specs/213-url-redirects/`): four routes and one sidebar entry.
+ * `url_redirects`' admin surface (`specs/213-url-redirects/`): the rule list, the rule form (new
+ * and stored), the channel status, and one sidebar entry beside SEO.
  *
  * Every palette action of the manifest (`open-url-redirects`, `new-url-redirect`,
- * `open-not-found-log`, `open-redirect-tester`) lands on one of these routes. Until the editors
- * of Phase 7 arrive the routes render placeholder pages (T031); the paths, permissions and nav
- * entry are the final ones.
+ * `open-not-found-log`, `open-redirect-tester`) lands on one of these routes. The not-found log and
+ * the tester still render placeholder pages (T031); their screens arrive with their phases.
  *
- * Each route requires the read code: a read-only operator may open every screen, and the write
- * code is enforced by the API on save (the `megamenu` precedent; `check:action-route-permissions`
- * asks for sufficiency, not equality).
+ * Each route but the create form requires the read code: a read-only operator may open every
+ * screen, a stored rule read-only, and the write code is enforced by the API on save (the
+ * `megamenu` precedent; `check:action-route-permissions` asks for sufficiency, not equality).
+ *
+ * The breadcrumb trail derives from the sidebar entry; the rule form adds the rule's old address
+ * and the status screen its title (`useBreadcrumbTrail`).
  */
 import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
 
@@ -18,14 +21,19 @@ export const contributions: AdminContributions = {
   routes: [
     {
       path: LIST_ROUTE,
-      component: () => import('./pages/PlaceholderPage.js').then((m) => ({ default: m.RulesPage })),
+      component: () => import('./pages/RulesList.js').then((m) => ({ default: m.RulesList })),
       requiredPermission: 'url_redirects:read',
       index: true,
     },
     {
       path: '/url-redirects/new',
-      component: () => import('./pages/PlaceholderPage.js').then((m) => ({ default: m.NewRulePage })),
+      component: () => import('./pages/RuleForm.js').then((m) => ({ default: m.RuleForm })),
       requiredPermission: 'url_redirects:write',
+    },
+    {
+      path: '/url-redirects/status',
+      component: () => import('./pages/ChannelStatus.js').then((m) => ({ default: m.ChannelStatus })),
+      requiredPermission: 'url_redirects:read',
     },
     {
       path: '/url-redirects/not-found',
@@ -35,6 +43,11 @@ export const contributions: AdminContributions = {
     {
       path: '/url-redirects/tester',
       component: () => import('./pages/PlaceholderPage.js').then((m) => ({ default: m.TesterPage })),
+      requiredPermission: 'url_redirects:read',
+    },
+    {
+      path: '/url-redirects/:id',
+      component: () => import('./pages/RuleForm.js').then((m) => ({ default: m.RuleForm })),
       requiredPermission: 'url_redirects:read',
     },
   ],

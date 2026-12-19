@@ -59,6 +59,8 @@ export interface RuleServiceDeps {
 interface RespondScope {
   /** `false` for a save: the rule just changed, so no compile has seen it. */
   readonly standing: boolean;
+  /** Standings already read in this request — the health filter's — so the compile is read once. */
+  readonly standings?: ReadonlyMap<string, { tier: RuleTier; health: RuleHealth }>;
   /** The channel the list is filtered by, on which an all-channels rule is read. */
   readonly channelId?: string | undefined;
   /** Give an entity target its address (`resolvedTarget`, T156): list rows and the single read. */
@@ -177,6 +179,16 @@ interface GraphRemoval {
 
 const LIKE_ESCAPE = /[\\%_]/g;
 
+/**
+ * The candidate rows one `health`-filtered list request reads (review of #2755, nit 1). The health
+ * is the last compile's, not a column, so the rows the other filters leave are read in the requested
+ * order and kept when their health matches. 5 000 rows of four narrow columns is 25 pages of the
+ * largest page size, so a common health fills its page in one request, and a channel at its limit
+ * of 100 000 rules is scanned in at most 20. A request answers the matches of its window — fewer
+ * than `limit`, or none — with a `nextCursor` while candidates are left (`admin-api.md` §1).
+ */
+export const HEALTH_SCAN_WINDOW = 5_000;
+
 /** The list cursor: opaque to the caller, an offset into the ordered result here. */
 function encodeCursor(offset: number): string {
   return Buffer.from(JSON.stringify({ o: offset }), 'utf8').toString('base64url');
@@ -198,6 +210,13 @@ const FORMER_KEY_OWNERS = { product: 'catalog', blog: 'blog' } as const;
 const FORMER_KEY_STATUS = 308;
 /** Items asked of a source per call; fixed, so a cursor into a page finds the same page again. */
 const FORMER_PAGE = 200;
+/**
+ * The pages of former keys one list request asks the owners' sources for (review of #2755, nit 2):
+ * 2 000 keys. `q` and `targetEntityId` are applied here, so a selective one would otherwise read
+ * every page of an owner in one request. A request that reaches the cap answers what it found —
+ * fewer than `limit`, or none — with a `nextCursor` at the next page (`admin-api.md` §1).
+ */
+export const FORMER_PAGES_PER_REQUEST = 10;
 
 /** A position in the read-only list: the source, its own cursor, and how many items of that page were used. */
 interface FormerCursor {
@@ -299,27 +318,40 @@ export class RuleService {
     if (and.length > 0) where['$and'] = and;
     const offset = decodeCursor(query.cursor);
     const em = this.deps.emFactory();
-    const orderBy = { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' } as const;
     const scope: RespondScope = { standing: true, addresses: true, channelId: query.channelId === 'all' ? undefined : query.channelId };
     // A stored rule is never kept by an owner.
     if (query.health === 'kept_by_owner') return { data: [], nextCursor: null };
     if (query.health !== undefined && query.health !== 'disabled') {
-      // The health is the last compile's, not a column: computed over every row the other filters
-      // leave, in the requested order, then paged (T154).
+      // The health is the last compile's, not a column: read from one window of the rows the other
+      // filters leave, in the requested order, with the compile read once for the filter and the
+      // answer alike (T154; review of #2755, nit 1). The cursor is a position among those rows.
       if (where['enabled'] === false) return { data: [], nextCursor: null };
       where['enabled'] = true;
       const candidates = await em.find(UrlRedirectRule, where as FilterQuery<UrlRedirectRule>, {
-        orderBy,
+        // Literal at the call site: a paged read ends its order on `id` (issue #1760).
+        orderBy: { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' },
         fields: ['id', 'salesChannelId', 'enabled', 'updatedAt'],
+        limit: HEALTH_SCAN_WINDOW + 1,
+        offset,
         disableIdentityMap: true,
       });
-      const standings = await this.standings(candidates, scope);
-      const ids = candidates.filter((row) => standings.get(row.id)?.health === query.health).map((row) => row.id);
-      const pageIds = ids.slice(offset, offset + query.limit);
+      const scanned = candidates.slice(0, HEALTH_SCAN_WINDOW);
+      const standings = await this.standings(scanned, scope);
+      const pageIds: string[] = [];
+      let next: number | null = null;
+      for (const [index, row] of scanned.entries()) {
+        if (standings.get(row.id)?.health !== query.health) continue;
+        if (pageIds.length === query.limit) {
+          next = offset + index;
+          break;
+        }
+        pageIds.push(row.id);
+      }
+      if (next === null && candidates.length > HEALTH_SCAN_WINDOW) next = offset + HEALTH_SCAN_WINDOW;
       const rows = pageIds.length === 0 ? [] : await this.deps.emFactory().find(UrlRedirectRule, { id: { $in: pageIds } });
       const byId = new Map(rows.map((row) => [row.id, row]));
       const page = pageIds.map((id) => byId.get(id)).filter((row): row is UrlRedirectRule => row !== undefined);
-      return { data: await this.respond(page, viewer, scope), nextCursor: ids.length > offset + query.limit ? encodeCursor(offset + query.limit) : null };
+      return { data: await this.respond(page, viewer, { ...scope, standings }), nextCursor: next === null ? null : encodeCursor(next) };
     }
     const rows = await em.find(UrlRedirectRule, where as FilterQuery<UrlRedirectRule>, {
       orderBy: { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' },
@@ -335,6 +367,7 @@ export class RuleService {
    * The former keys an owner keeps, read-only (T155, research R-3): read page by page from the
    * `formerAddresses` of the sources the owner contributes, filtered here, in the owners' order. The
    * cursor names the source, that source's own cursor and how many items of its page were used.
+   * One request asks for at most {@link FORMER_PAGES_PER_REQUEST} pages.
    */
   private async listFormer(query: UrlRedirectListQuery, origin: 'product' | 'blog'): Promise<{ data: UrlRedirectRuleResponse[]; nextCursor: string | null }> {
     const none = { data: [], nextCursor: null };
@@ -356,8 +389,10 @@ export class RuleService {
     let { s: at, c: cursor, k: skip } = decodeFormerCursor(query.cursor);
     const found: FormerAddress[] = [];
     let next: FormerCursor | null = null;
+    let asked = 0;
     while (at < sources.length && next === null) {
       const page = await (sources[at] as (typeof sources)[number]).source.formerAddresses(channelId, cursor, FORMER_PAGE);
+      asked += 1;
       for (let i = skip; i < page.items.length; i++) {
         if (found.length === query.limit) {
           next = { s: at, c: cursor, k: i };
@@ -374,7 +409,8 @@ export class RuleService {
         cursor = page.next;
       }
       skip = 0;
-      if (found.length === query.limit && at < sources.length) next = { s: at, c: cursor, k: 0 };
+      // A full page, or the pages one request may ask for: the caller goes on from the next page.
+      if ((found.length === query.limit || asked >= FORMER_PAGES_PER_REQUEST) && at < sources.length) next = { s: at, c: cursor, k: 0 };
     }
     const keyed = found.map((item) => ({ item, row: formerKeyRow(item, origin) }));
     const addresses = await this.entityAddresses(
@@ -776,7 +812,7 @@ export class RuleService {
    * owner-supplied name read exists; the viewer is kept for that check.
    */
   private async respond(rows: readonly UrlRedirectRule[], _viewer: AdminViewerContext, scope: RespondScope): Promise<UrlRedirectRuleResponse[]> {
-    const standings = scope.standing ? await this.standings(rows, scope) : new Map<string, { tier: RuleTier; health: RuleHealth }>();
+    const standings = scope.standings ?? (scope.standing ? await this.standings(rows, scope) : new Map<string, { tier: RuleTier; health: RuleHealth }>());
     const addresses =
       scope.addresses === true
         ? await this.entityAddresses(

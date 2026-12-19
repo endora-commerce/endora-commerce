@@ -373,7 +373,7 @@ describe('registered module i18n bundles — real filesystem shape', () => {
    */
   it('every manifest action keyword is English — a word the English bundles use, or allowlisted', () => {
     const KEYWORD_TOKENS_OUTSIDE_THE_ENGLISH_BUNDLES = new Set([
-      '2fa', '301', 'article', 'balance', 'clients', 'config', 'enquiries', 'fragments',
+      '2fa', 'article', 'balance', 'clients', 'config', 'enquiries', 'fragments',
       'kanban', 'location', 'multimedia', 'nofollow', 'orgs', 'pipeline',
       'purge', 'responses', 'sgtm', 'swagger', 'timezone', 'todo', 'urgency',
     ]);
