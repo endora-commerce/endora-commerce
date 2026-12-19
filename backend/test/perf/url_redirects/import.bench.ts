@@ -123,12 +123,12 @@ describe.skipIf(!shouldRun)('url_redirects import — 50 000 rows (213 T082, SC-
         const [row] = (await em
           .getConnection()
           .execute(
-            `select count(*)::int as n from pg_locks l
+            `select exists(select 1 from pg_locks l
               where l.locktype = 'advisory' and l.granted and l.objsubid = 1
                 and l.database = (select oid from pg_database where datname = current_database())
-                and ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('url_redirects:rules', 0)`,
-          )) as Array<{ n: number }>;
-        if ((row?.n ?? 0) > 0) {
+                and ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('url_redirects:rules', 0)) as held`,
+          )) as Array<{ held: boolean }>;
+        if (row?.held === true) {
           const now = performance.now();
           first ??= now;
           last = now;
