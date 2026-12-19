@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
+import type { NextFetchEvent, NextRequest } from 'next/server';
 import {
   matchRedirect,
   trailingSlashRedirect,
@@ -41,7 +41,7 @@ import {
   type RobotsDirective,
 } from './lib/seo/robots-directive';
 import { readRedirectMap } from './lib/redirects/redirect-map';
-import { recordRedirectHit } from './lib/redirects/telemetry';
+import { recordRedirectHit, scheduleTelemetryFlush } from './lib/redirects/telemetry';
 import {
   GONE_REQUEST_HEADER,
   NOT_FOUND_LOG_REQUEST_HEADER,
@@ -133,7 +133,9 @@ import {
  * nothing of this function's on it (research R-21). That runs whatever the
  * module's state, because the configuration change is static.
  */
-export async function middleware(request: NextRequest): Promise<NextResponse> {
+export async function middleware(request: NextRequest, event?: NextFetchEvent): Promise<NextResponse> {
+  // Spec 213 §5 — this runtime's rule-hit counts, flushed after the answer when a minute has passed.
+  scheduleTelemetryFlush(event);
   const pathname = request.nextUrl.pathname;
   const search = request.nextUrl.search;
   const channelCode = request.headers.get(SALES_CHANNEL_REQUEST_HEADER) || undefined;
