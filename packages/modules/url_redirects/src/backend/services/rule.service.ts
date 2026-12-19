@@ -34,7 +34,7 @@ import {
   type RuleRewrite,
   type RuleWriteGuard,
 } from '../commands/rule.commands.js';
-import { UrlRedirectNotFoundPath } from '../entities/url-redirect-not-found-path.entity.js';
+import { findNotFoundEntry } from '../commands/not-found.commands.js';
 import type { UrlAddressSourceRegistry } from './address-source-registry.js';
 import { lockNaturalKeys, lockRules } from './natural-key.js';
 import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
@@ -540,6 +540,7 @@ export class RuleService {
         id,
         rule: prepared.rule,
         origin: body.notFoundEntryId === undefined ? 'manual' : 'not_found_log',
+        ...(body.notFoundEntryId === undefined ? {} : { notFoundEntryId: body.notFoundEntryId }),
         rewrites: prepared.rewrites,
         guard: prepared.guard,
       }),
@@ -831,12 +832,12 @@ export class RuleService {
     );
   }
 
-  /** A rule made from the not-found log names an entry that exists, on a channel the rule covers (review nit). */
+  /**
+   * A rule made from the not-found log names an entry that exists, on a channel the rule covers
+   * (review nit): checked before the validation runs, and again in the Command that resolves it.
+   */
   private async assertNotFoundEntry(entryId: string, salesChannelId: string | null): Promise<void> {
-    const entry = await this.deps.emFactory().findOne(UrlRedirectNotFoundPath, { id: entryId });
-    if (entry === null || (salesChannelId !== null && entry.salesChannelId !== salesChannelId)) {
-      throw refusalError({ code: 'VALIDATION_FAILED', details: { field: 'notFoundEntryId', notFoundEntryId: entryId } });
-    }
+    await findNotFoundEntry(this.deps.emFactory(), entryId, salesChannelId);
   }
 
   /** Whether the address, in the language it parses to, is a live page; a file or neutral path never is. */

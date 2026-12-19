@@ -68,7 +68,7 @@ describe('url_redirects off-state (213 T020)', () => {
         { method: 'POST', url: `${BASE}/not-found/${randomUUID()}/dismiss`, cookies: admin },
         { url: '/api/v1/storefront/url-redirects/map' },
         { method: 'POST', url: '/api/v1/storefront/url-redirects/resolve', payload: { path: '/x', search: '', language: null } },
-        { method: 'POST', url: '/api/v1/storefront/url-redirects/telemetry', payload: { notFound: [] } },
+        { method: 'POST', url: '/api/v1/storefront/url-redirects/telemetry', payload: { junk: true } },
       ],
       adminPresence: { cookies: admin },
       settingWrite: { code: 'url_redirects.case_sensitive', value: true, cookies: admin },

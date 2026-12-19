@@ -7,6 +7,7 @@ import {
   urlRedirectCheckUrlBodySchema,
   urlRedirectCreateBodySchema,
   urlRedirectListQuerySchema,
+  urlRedirectNotFoundQuerySchema,
   urlRedirectUpdateBodySchema,
   urlRedirectValidateBodySchema,
   type AdminViewerContext,
@@ -16,10 +17,12 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { refusalError } from './services/issues.js';
 import type { RuleService } from './services/rule.service.js';
 import type { RuleImportService } from './services/rule-import.js';
+import type { NotFoundLogService } from './services/not-found-log.js';
 
 export interface UrlRedirectAdminRoutesDeps {
   readonly rules: RuleService;
   readonly imports: Pick<RuleImportService, 'listImports' | 'revert'>;
+  readonly notFound: NotFoundLogService;
   readonly requireAdmin: RequireAdminFactory;
   readonly resolveAdminContext: (request: FastifyRequest) => { adminUserId: string };
 }
@@ -53,6 +56,11 @@ function importId(raw: string): string {
   return raw;
 }
 
+function notFoundEntryId(raw: string): string {
+  if (!isUuidShape(raw)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This not-found entry does not exist.', { notFoundEntryId: raw });
+  return raw;
+}
+
 function ruleId(raw: string): string {
   if (!isUuidShape(raw)) throw refusalError({ code: 'URL_REDIRECT_RULE_NOT_FOUND', details: { ruleId: raw } });
   return raw;
@@ -65,7 +73,7 @@ function ruleId(raw: string): string {
  * caller without the permission learns nothing about what it sent. Every write is one Command.
  */
 export async function registerUrlRedirectAdminRoutes(app: FastifyInstance, deps: UrlRedirectAdminRoutesDeps): Promise<void> {
-  const { rules, imports, requireAdmin, resolveAdminContext } = deps;
+  const { rules, imports, notFound, requireAdmin, resolveAdminContext } = deps;
   const viewer = (request: FastifyRequest): AdminViewerContext => ({ adminUserId: resolveAdminContext(request).adminUserId });
 
   app.get(`${BASE}/rules`, { preHandler: requireAdmin('url_redirects:read') }, async (request) => {
@@ -124,5 +132,15 @@ export async function registerUrlRedirectAdminRoutes(app: FastifyInstance, deps:
 
   app.post<{ Params: { id: string } }>(`${BASE}/imports/:id/revert`, { preHandler: requireAdmin('url_redirects:write') }, async (request) => {
     return { data: await imports.revert(importId(request.params.id)) };
+  });
+
+  // The not-found log (`contracts/admin-api.md` §3): a channel's paths, and the dismissal. A rule is
+  // made from an entry through `POST /rules` with `notFoundEntryId`.
+  app.get(`${BASE}/not-found`, { preHandler: requireAdmin('url_redirects:read') }, async (request) => {
+    return notFound.list(urlRedirectNotFoundQuerySchema.parse(request.query ?? {}));
+  });
+
+  app.post<{ Params: { id: string } }>(`${BASE}/not-found/:id/dismiss`, { preHandler: requireAdmin('url_redirects:write') }, async (request) => {
+    return { data: await notFound.dismiss(notFoundEntryId(request.params.id)) };
   });
 }

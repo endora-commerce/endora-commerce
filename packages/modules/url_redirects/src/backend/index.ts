@@ -59,6 +59,8 @@ import {
   type ReconcileState,
 } from './services/address-reconcile.js';
 import { createKnownAddressStore } from './services/known-addresses.js';
+import { createNotFoundTable, NotFoundLogService } from './services/not-found-log.js';
+import { RedisTelemetryStore, TelemetryService } from './services/telemetry.service.js';
 import {
   createReconcileQueue,
   ReconcileScheduler,
@@ -66,6 +68,7 @@ import {
   startReconcileWorker,
   type ReconcileQueue,
 } from './workers/reconcile.worker.js';
+import type { Job } from 'bullmq';
 import {
   createMaintenanceQueue,
   startMaintenanceWorker,
@@ -109,6 +112,11 @@ export interface UrlRedirectsCradle {
   readonly urlRedirectReconcileService: AddressReconcileService;
   readonly urlRedirectMaintenanceQueue: MaintenanceQueue | null;
   readonly urlRedirectMaintenanceService: UrlRedirectMaintenanceService;
+  /** One maintenance job, by its name: what the queue's consumer runs. */
+  readonly urlRedirectMaintenanceProcessor: (job: Pick<Job, 'name'>) => Promise<void>;
+  readonly urlRedirectTelemetryStore: RedisTelemetryStore;
+  readonly urlRedirectTelemetryService: TelemetryService;
+  readonly urlRedirectNotFoundLogService: NotFoundLogService;
 }
 
 /** The settings whose change moves a compiled map (`url_redirects`' own and what the compile reads). */
@@ -297,13 +305,53 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
     urlRedirectMaintenanceService: ctx
+      .asFunction(({ emFactory, commandBus, urlAddressSourceRegistry, urlRedirectTelemetryStore }: UrlRedirectsCradle) => {
+        const table = createNotFoundTable(emFactory);
+        const channelIds = async () => (await channels()).map((channel) => channel.id);
+        return new UrlRedirectMaintenanceService({
+          registry: urlAddressSourceRegistry,
+          trackedIds: (entityType, after, limit) => trackedEntityIds(emFactory(), entityType, after, limit),
+          purge: (input) => commandBus.run(makePurgeAutomaticCommand(input)),
+          log: { error: (obj, msg) => ctx.log.error(obj, msg) },
+          // The storefront's telemetry, every five minutes, and the not-found log's expiry (T095).
+          telemetry: { channelIds, aggregates: urlRedirectTelemetryStore, table },
+          expiry: {
+            channelIds,
+            table,
+            retentionDays: async (channelId) => {
+              const code = URL_REDIRECT_SETTING_CODES.NOT_FOUND_RETENTION_DAYS;
+              const value = (await lazyPort<SettingsReadPort>(ctx, 'settingsReadPort').getMany([code], channelId)).get(code);
+              return value !== undefined && value.ok && typeof value.value === 'number' && value.value > 0 ? value.value : null;
+            },
+          },
+        });
+      })
+      .singleton(),
+    urlRedirectMaintenanceProcessor: ctx
+      .asFunction(({ urlRedirectMaintenanceService }: UrlRedirectsCradle) => (job: Pick<Job, 'name'>) => urlRedirectMaintenanceService.process(job))
+      .singleton(),
+
+    // The storefront's telemetry (T097): the Redis writers and the route's ingest, and the not-found
+    // log the admin reads.
+    urlRedirectTelemetryStore: ctx.asFunction(({ redis }: UrlRedirectsCradle) => new RedisTelemetryStore(redis)).singleton(),
+    urlRedirectTelemetryService: ctx
       .asFunction(
-        ({ emFactory, commandBus, urlAddressSourceRegistry }: UrlRedirectsCradle) =>
-          new UrlRedirectMaintenanceService({
-            registry: urlAddressSourceRegistry,
-            trackedIds: (entityType, after, limit) => trackedEntityIds(emFactory(), entityType, after, limit),
-            purge: (input) => commandBus.run(makePurgeAutomaticCommand(input)),
-            log: { error: (obj, msg) => ctx.log.error(obj, msg) },
+        ({ urlRedirectTelemetryStore, urlRedirectCompileService, urlRedirectRuleValidator }: UrlRedirectsCradle) =>
+          new TelemetryService({
+            store: urlRedirectTelemetryStore,
+            publicMap: (channelId) => urlRedirectCompileService.publicMap(channelId),
+            channels,
+            reservedSegments: () => urlRedirectRuleValidator.reservedStorefrontSegments(),
+          }),
+      )
+      .singleton(),
+    urlRedirectNotFoundLogService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, urlRedirectTelemetryStore }: UrlRedirectsCradle) =>
+          new NotFoundLogService({
+            emFactory,
+            commandBus,
+            droppedLastDay: (channelId, now) => urlRedirectTelemetryStore.droppedLastDay(channelId, now),
           }),
       )
       .singleton(),
@@ -440,6 +488,7 @@ export function registerModule(ctx: ModuleContext): void {
     await registerUrlRedirectAdminRoutes(app, {
       rules: urlRedirectRuleService,
       imports: ctx.cradle<UrlRedirectsCradle>().urlRedirectImportService,
+      notFound: ctx.cradle<UrlRedirectsCradle>().urlRedirectNotFoundLogService,
       requireAdmin,
       resolveAdminContext: adminContextResolver,
     });
@@ -451,6 +500,7 @@ export function registerModule(ctx: ModuleContext): void {
     await registerUrlRedirectStorefrontRoutes(app, {
       compile: ctx.cradle<UrlRedirectsCradle>().urlRedirectCompileService,
       resolve: ctx.cradle<UrlRedirectsCradle>().urlRedirectResolveService,
+      telemetry: ctx.cradle<UrlRedirectsCradle>().urlRedirectTelemetryService,
     });
 
     // The compile consumer, where the host says this process consumes queues; `ctx.worker` stops
@@ -472,7 +522,8 @@ export function registerModule(ctx: ModuleContext): void {
     });
 
     // The automatic redirects' consumers (research R-8): the reconcile — a type's drain after a
-    // change event and the 15-minute pass — and the daily maintenance with the purge.
+    // change event and the 15-minute pass — and the maintenance: the daily purge and expiry, and the
+    // five-minute telemetry persistence (research R-10).
     const reconcileQueue = cradle.urlRedirectReconcileQueue;
     const maintenanceQueue = cradle.urlRedirectMaintenanceQueue;
     if (cradle.processRunsWorkers && cradle.moduleQueueRedis !== undefined && reconcileQueue !== null && maintenanceQueue !== null) {
@@ -486,7 +537,7 @@ export function registerModule(ctx: ModuleContext): void {
       await startMaintenanceWorker({
         connection: cradle.moduleQueueRedis,
         queue: maintenanceQueue,
-        run: () => cradle.urlRedirectMaintenanceService.run(),
+        process: cradle.urlRedirectMaintenanceProcessor,
         attach: (worker) => ctx.worker(worker, { logger: app.log }),
         log: { error: (obj, msg) => ctx.log.error(obj, msg) },
       });
