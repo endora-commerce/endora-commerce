@@ -5,6 +5,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { UrlRedirectChannelState } from '../entities/url-redirect-channel-state.entity.js';
 import { UrlRedirectKnownAddress } from '../entities/url-redirect-known-address.entity.js';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
+import { underLanguage, type HopChannelLanguages } from '../services/hop-language.js';
 import { entityTypeLockKey, knownKey, readKnown, writeKnown } from '../services/known-addresses.js';
 import { lockNaturalKeys, lockRules, naturalKeyHash, type FoldedNaturalKeyParts } from '../services/natural-key.js';
 import { bump, changedEvent, flushRules } from './rule.commands.js';
@@ -94,6 +95,11 @@ export interface RecordAutomaticInput {
   readonly observed: readonly TrackedAddress[];
   /** `url_redirects.automatic_enabled` per channel of the page; a channel absent here records no rule. */
   readonly automaticEnabled: ReadonlyMap<string, boolean>;
+  /**
+   * The URL languages of each channel of the page (`languagesOf`): where a move's language has no
+   * prefix, a language-less manual rule at the former address holds it too.
+   */
+  readonly channelLanguages: ReadonlyMap<string, HopChannelLanguages>;
   /** The per-channel rule cap; `URL_REDIRECT_RULES_PER_CHANNEL` unless a test asks for less. */
   readonly ruleCap?: number;
   /** The store over the Command's transaction; the SQL one unless a test hands its own. */
@@ -126,6 +132,19 @@ function sourceOf(move: Move): { sourcePath: string; sourcePathFolded: string } 
 }
 
 const holderKey = (channelId: string | null, languageCode: string | null, folded: string) => `${channelId ?? '*'}\n${languageCode ?? ''}\n${folded}`;
+
+/**
+ * Whether a language rule at `sourcePath` answers the same browser address as a language-less rule
+ * at that path: its language carries no prefix on the channel. The mapping is the compile's
+ * (`underLanguage` over `channelUrlLanguages`). A channel or language not known here is taken to
+ * have none, so a manual rule is never overtaken by an automatic one.
+ */
+function unprefixed(address: TrackedAddress, sourcePath: string, channelLanguages: ReadonlyMap<string, HopChannelLanguages>): boolean {
+  const languages = channelLanguages.get(address.salesChannelId);
+  if (languages === undefined) return true;
+  const browserPath = underLanguage(sourcePath, address.languageCode, languages);
+  return browserPath === null || browserPath === sourcePath;
+}
 
 export function makeRecordAutomaticCommand(input: RecordAutomaticInput): Command<RecordAutomaticResult> {
   const operationId = input.operationId ?? randomUUID();
@@ -188,8 +207,13 @@ export function makeRecordAutomaticCommand(input: RecordAutomaticInput): Command
       for (const { address, former, source } of moves) {
         const own = holders.get(holderKey(address.salesChannelId, address.languageCode, source.sourcePathFolded)) ?? [];
         const shared = holders.get(holderKey(null, address.languageCode, source.sourcePathFolded)) ?? [];
+        // A language-less rule at the same browser address (review of #2769): only where the
+        // language has no prefix, since `/old` and `/<prefix>/old` are different addresses.
+        const raw = unprefixed(address, source.sourcePath, input.channelLanguages)
+          ? [...(holders.get(holderKey(address.salesChannelId, null, source.sourcePathFolded)) ?? []), ...(holders.get(holderKey(null, null, source.sourcePathFolded)) ?? [])]
+          : [];
         // FR-024: a manual (or imported) rule at that source, on the channel or for every channel, keeps it.
-        if ([...own, ...shared].some((holder) => holder.origin !== 'automatic')) {
+        if ([...own, ...shared, ...raw].some((holder) => holder.origin !== 'automatic')) {
           skipped += 1;
           write.push(address);
           continue;

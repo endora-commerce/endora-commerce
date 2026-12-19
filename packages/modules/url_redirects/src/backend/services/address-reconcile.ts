@@ -2,6 +2,7 @@ import type { TrackedAddress, UrlAddressSource } from '@endora-commerce/contract
 import type { Redis } from 'ioredis';
 import { RECONCILE_PAGE_SIZE, type RecordAutomaticInput, type RecordAutomaticResult } from '../commands/automatic.commands.js';
 import type { AddressSourceEntry } from './address-source-registry.js';
+import { languagesOf } from './rule.service.js';
 import { knownKey, type KnownAddressStore } from './known-addresses.js';
 
 export { knownKey, type KnownAddressStore } from './known-addresses.js';
@@ -47,7 +48,15 @@ export interface ReconcileState {
 export interface AddressReconcileDeps {
   /** Present sources only (the registry's `list`). */
   readonly registry: { list(): readonly AddressSourceEntry[] };
-  readonly channels: () => Promise<ReadonlyArray<{ readonly id: string; readonly active: boolean }>>;
+  readonly channels: () => Promise<
+    ReadonlyArray<{
+      readonly id: string;
+      readonly active: boolean;
+      readonly defaultLanguage: string;
+      readonly prefixDefaultLanguage: boolean;
+      readonly languages: readonly string[];
+    }>
+  >;
   /** `url_redirects.automatic_enabled` per channel. */
   readonly automaticEnabled: (channelIds: readonly string[]) => Promise<ReadonlyMap<string, boolean>>;
   readonly known: KnownAddressStore;
@@ -140,6 +149,12 @@ export class AddressReconcileService {
     return this.deps.registry.list().filter((entry) => entry.source.tracksMoves);
   }
 
+  /** The URL languages of these channels, which the record Command reads holders with. */
+  private async channelLanguages(channelIds: readonly string[]): Promise<Map<string, ReturnType<typeof languagesOf>>> {
+    const wanted = new Set(channelIds);
+    return new Map((await this.deps.channels()).filter((c) => wanted.has(c.id)).map((c) => [c.id, languagesOf(c)]));
+  }
+
   private async activeChannels(): Promise<Set<string>> {
     return new Set((await this.deps.channels()).filter((c) => c.active).map((c) => c.id));
   }
@@ -190,6 +205,7 @@ export class AddressReconcileService {
         entityType,
         observed,
         automaticEnabled: enabled,
+        channelLanguages: await this.channelLanguages(channels),
         ...(this.deps.ruleCap === undefined ? {} : { ruleCap: this.deps.ruleCap }),
       });
       report.recorded += 1;
