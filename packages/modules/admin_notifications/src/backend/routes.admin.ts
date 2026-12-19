@@ -41,6 +41,13 @@ export interface AdminNotificationsRoutesDeps {
   requireAdmin: RequireAdminFactory;
   /** Whether this admin holds `code` — `admin_roles`' capability check. */
   hasPermission: (adminUserId: string, code: string) => Promise<boolean>;
+  /**
+   * The ids of the modules effectively present now, asked per request
+   * (`specs/212-staff-announcements/` R-7): an entry whose `sourceModuleId` is
+   * not among them is hidden. Required — no default — so a caller that forgot
+   * to ask is not answered with hidden rows.
+   */
+  presentModuleIds: () => readonly string[];
 }
 
 /**
@@ -61,16 +68,20 @@ export async function registerAdminNotificationsRoutes(
   app: FastifyInstance,
   deps: AdminNotificationsRoutesDeps,
 ): Promise<void> {
-  const { adminNotificationService, requireAdmin, hasPermission } = deps;
+  const { adminNotificationService, requireAdmin, hasPermission, presentModuleIds } = deps;
   const includeBroadcasts = (adminUserId: string): Promise<boolean> =>
     hasPermission(adminUserId, BROADCAST_READ_PERMISSION);
+  const access = async (adminUserId: string) => ({
+    includeBroadcasts: await includeBroadcasts(adminUserId),
+    presentModuleIds: presentModuleIds(),
+  });
 
   app.get('/api/v1/admin/notifications', { preHandler: requireAdmin() }, async (request) => {
     const adminUserId = resolveAdminUserId(request);
     const query = listQuerySchema.parse(request.query);
     const page = await adminNotificationService.listForAdmin({
       adminUserId,
-      includeBroadcasts: await includeBroadcasts(adminUserId),
+      ...(await access(adminUserId)),
       unread: query.unread,
       limit: query.limit,
       cursor: query.cursor ?? null,
@@ -104,9 +115,11 @@ export async function registerAdminNotificationsRoutes(
     async (request, reply) => {
       const adminUserId = resolveAdminUserId(request);
       try {
-        await adminNotificationService.markRead(request.params.id, adminUserId, {
-          includeBroadcasts: await includeBroadcasts(adminUserId),
-        });
+        await adminNotificationService.markRead(
+          request.params.id,
+          adminUserId,
+          await access(adminUserId),
+        );
       } catch (err) {
         if (err instanceof NotificationNotFoundError) {
           throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Notification not found.');
@@ -119,9 +132,10 @@ export async function registerAdminNotificationsRoutes(
 
   app.post('/api/v1/admin/notifications/mark-all-read', { preHandler: requireAdmin() }, async (request) => {
     const adminUserId = resolveAdminUserId(request);
-    const markedCount = await adminNotificationService.markAllRead(adminUserId, {
-      includeBroadcasts: await includeBroadcasts(adminUserId),
-    });
+    const markedCount = await adminNotificationService.markAllRead(
+      adminUserId,
+      await access(adminUserId),
+    );
     return { markedCount };
   });
 }

@@ -5,12 +5,11 @@ import {
   type TaskPriorityConfig,
   type UpdateTaskPriorityBody,
 } from '@endora-commerce/contracts';
-import { ApiError, useDerivedKey } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useDerivedKey, useFocusFirstInvalid } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, ColorPicker, Input, Label } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { errorMessage, workflowStatusName } from '../../lib/labels.js';
-import { useFocusFirstInvalid } from '../../lib/use-focus-first-invalid.js';
 
 /** The two Admin UI languages; a priority is named in both (FR-024). */
 const NAME_LANGUAGES = ['en', 'pl'] as const;

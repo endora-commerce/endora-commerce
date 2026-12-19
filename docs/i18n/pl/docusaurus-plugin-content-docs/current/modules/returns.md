@@ -399,6 +399,36 @@ zatrzymuje tego usunięcia. Wstrzymać je może tylko reguła, która wymienia
 `return_case.erase_personal_data` dokładnie, np. z powodu blokady prawnej; dane zostają wtedy, dopóki
 reguła ich nie przepuści.
 
+## Reset danych demo {#demo-reset}
+
+`demo reset` usuwa sprawy zwrotów organizacji demo razem z wierszami ich załączników, a także
+nieprzypisane przesłane pliki organizacji demo (pliki wysłane, ale nigdy niedołączone do sprawy).
+**Pliki, na które wskazują te wiersze, zostają w magazynie obiektów: reset nie usuwa żadnego z
+nich.** Zanim wiersze zostaną usunięte, reset liczy te pliki, a jego raport podaje je w wierszu
+dotyczącym spraw zwrotów: backend magazynu, prefiks klucza i liczbę plików, wraz z tym, ile z nich
+to nieprzypisane przesłane pliki. Na przykład:
+
+```text
+return cases of the demo organisation; 3 attachment files left in storage, not deleted: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+```
+
+Plik klienta jest zapisany jako `returns/<organizationId>/<attachmentId>`, plik gościa jako
+`returns/guest/<attachmentId>`. Wiersze bez zapisanego pliku oraz stare wiersze wskazujące na zasób
+biblioteki mediów nie są liczone. Gdy demo nie zostawiło żadnego pliku, wiersz raportu zawiera samą
+nazwę sekcji.
+
+Pliki usuń ręcznie po zakończeniu resetu, w backendzie i pod prefiksem klucza, które podaje wiersz
+raportu:
+
+- `local` — katalog `returns/` w katalogu bazowym biblioteki mediów (ustawienie
+  `assets.local.base_dir`).
+- `s3` — obiekty pod prefiksem klucza `returns/` w buckecie ustawionym w `assets.s3.bucket`.
+- `gcs` — obiekty pod prefiksem klucza `returns/` w buckecie ustawionym w `assets.gcs.bucket`.
+
+Ustawienia `assets.s3.prefix` i `assets.gcs.prefix` nie dotyczą tych kluczy. Usuwaj tylko prefiksy
+podane w raporcie: pod `returns/guest/` są też pliki spraw prawdziwych gości, więc usuń stamtąd
+tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
+
 ## Najważniejsze zachowania
 
 - **Uprawnienie do zwrotu i okres bezpłatnego zwrotu** — sprawę można otworzyć, gdy zamówienie
@@ -424,8 +454,9 @@ reguła ich nie przepuści.
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,
   które nigdy nie zostało zafakturowane, nie ma dokumentu VAT do skorygowania, więc korekta nie
   powstaje: rozliczenie się udaje, zwrot jest zapisany w sprawie i w rekordzie płatności, a wynik
-  zawiera `correctiveInvoice: { issued: false, reason: "order_not_invoiced" }`. Faktura wystawiona
-  później obejmuje tylko to, co kupujący zatrzymał: zwrot rozliczony zwrotem pieniędzy albo
+  zawiera `correctiveInvoice: { issued: false, reason: "order_not_invoiced" }`. Korekta reklamacji
+  nie przepada: czeka na pierwszą fakturę VAT zamówienia (zob. *Zwrot pieniędzy z reklamacji jest
+  obniżką ceny*). Faktura wystawiona później obejmuje tylko to, co kupujący zatrzymał: zwrot rozliczony zwrotem pieniędzy albo
   środkami na koncie zmniejsza ilość w pozycji zamówienia, pozycja zwrócona w całości jest
   pomijana, a rabat, który niosły zwrócone towary, zmniejsza pozycję rabatu na fakturze. To, co
   zatrzymano — kwota domyślna pomniejszona o kwotę zatwierdzoną — jest fakturowane jako część ceny towarów według stawki VAT pozycji (zob.
@@ -439,11 +470,22 @@ reguła ich nie przepuści.
   środkami na koncie zostawia towary u kupującego, więc na zafakturowanym zamówieniu jej korekta
   uznaje zatwierdzoną kwotę według stawki VAT pozycji jako obniżkę ceny: ilość 0, bez części rabatu
   zamówienia i bez wpływu na ilość, od której liczony jest późniejszy zwrot tej pozycji. Reklamacja
-  rozwiązana wymianą albo naprawą nie powoduje korekty. Reklamacja rozliczona zwrotem pieniędzy albo
-  środkami na koncie przed wystawieniem faktury, niezależnie od tego, czy pieniądze zostały już
-  wypłacone, jest pokazywana na fakturze wystawionej później i na fakturze proforma jako obniżka ceny
-  pozycji według jej stawki VAT (ilość 0, bez rabatu), rozliczona z tym, co zatrzymał zwrot tej samej
-  pozycji (zob. *Faktury*).
+  rozwiązana wymianą albo naprawą nie powoduje korekty. Pozycja korekty wskazuje sprawę i dzień
+  kalendarzowy rozliczenia reklamacji w strefie czasowej sklepu (`returns.time_zone`). Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
+  wystawieniem faktury, niezależnie od tego, czy pieniądze zostały już wypłacone, dostaje taką samą
+  korektę, wystawianą zaraz po pierwszej fakturze VAT zamówienia, która nalicza towary w pełnej
+  wartości; do tego czasu sprawa pokazuje, że faktura korygująca czeka na fakturę. Dla takiej
+  reklamacji korekta jest obowiązkowa: rozliczenie pokazuje *Wystaw fakturę korygującą* jako
+  zaznaczone i wyłączone, z podpowiedzią wyjaśniającą dlaczego. Faktura proforma
+  wystawiona wcześniej pokazuje reklamację jako obniżkę ceny pozycji według jej stawki VAT (ilość 0,
+  bez rabatu), rozliczoną z tym, co zatrzymał zwrot tej samej pozycji (zob. *Faktury*). Korekta,
+  której nie da się wystawić po fakturze, nie cofa faktury i jest pokazywana w sprawie jako nieudana.
+  Operator z uprawnieniem `returns:write` wystawia oczekującą albo nieudaną korektę przyciskiem
+  *Wystaw fakturę korygującą*; dopóki zamówienie nie ma faktury VAT, sprawa to podaje i korekta dalej
+  czeka, a jedna sprawa nigdy nie dostaje dwóch korekt. Reklamacja rozliczona pieniędzmi przed
+  pierwszą fakturą VAT zamówienia w wersji 0.115.0, której sprawa podaje, że faktura korygująca nie
+  była wymagana, jest traktowana jak oczekująca: korygowana po pierwszej fakturze VAT zamówienia albo
+  ze sprawy, gdy zamówienie już ją ma. Zwrot z taką odpowiedzią jest ostateczny.
 - **Domyślna kwota zwrotu jest przeliczana przy rozliczeniu** — kwota, którą sprawa pokazuje po
   otwarciu, jest wstępna. Rozliczenie przelicza ją, jedno rozliczenie zamówienia naraz, na podstawie
   spraw rozliczonych do tej chwili. Towary z tego, co kupujący zatrzymuje, zdejmuje tylko zwrot
@@ -710,7 +752,10 @@ Sprawa zwrotu to rekord organizacji, a dziennik audytu całej platformy czyta ka
 `audit_log:read`, bez względu na to, które organizacje widzi. Dlatego wpisy sprawy nazywają i
 liczą, a nie zawierają żadnej kwoty ani wolnego tekstu: `return.settled` zapisuje sposób
 rozliczenia, walutę, stan rozliczenia i wynik korekty, a pozycje i opłaty, których dotyczy, przez
-identyfikator albo rodzaj; `return.status_changed` zapisuje status i to, czy podano powód. Kwoty
+identyfikator albo rodzaj; `return.status_changed` zapisuje status i to, czy podano powód;
+`return_case.corrective_invoice.record` zapisuje wynik, do którego przeszła oczekująca, nieudana albo
+pozostawiona przez 0.115.0 jako `not_due` korekta reklamacji, zwrot pieniędzy i korektę przez identyfikator oraz to, czy wystawiła ją faktura
+zamówienia, czy operator. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
 ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Wybór metody dostawy zwrotu
 (`return_case.select_delivery_method`) zapisuje identyfikator metody i to, kto ponosi koszt, nigdy
@@ -781,6 +826,33 @@ importy wnętrza innych modułów:
   organizacji, od czego zależy, kto dostaje wpis w dzwonku dla sprawy gościa.
 - Pieczęć kursora platformy — podpisuje linki potwierdzające i linki do śledzenia gości sekretem
   sesji, więc platforma nie przechowuje żadnego linku.
+
+## Odinstalowanie {#uninstalling}
+
+Miękkie odinstalowanie (`module:uninstall returns`) zachowuje wszystkie tabele, więc
+załączniki i ich pliki zostają i wracają po ponownej instalacji.
+
+Twarde odinstalowanie (`module:uninstall returns --hard`) cofa migracje modułu i usuwa tabelę
+`return_case_attachments`. **Pliki, na które wskazywały te wiersze, zostają w magazynie
+obiektów: odinstalowanie nie usuwa żadnego z nich.** Zanim tabele zostaną usunięte, zapisuje w
+logu, dla każdego backendu magazynu, który je przechowuje, ile plików zostaje pod prefiksem
+klucza `returns/`, ile z nich to nieprzypisane przesłane pliki, oraz kilka przykładowych
+kluczy. Plik klienta jest zapisany jako `returns/<organizationId>/<attachmentId>`, a plik
+gościa jako `returns/guest/<attachmentId>`.
+
+Pliki usuń ręcznie i **dopiero po zakończeniu twardego odinstalowania**. Do tego czasu wiersze
+nadal wskazują na pliki, a pliki modułu odinstalowanego miękko wracają razem z nim. Każdy wiersz
+logu podaje backend, w którym należy ich szukać:
+
+- `local` — katalog `returns/` w katalogu bazowym biblioteki mediów (ustawienie
+  `assets.local.base_dir`, domyślnie `var/assets`, względem katalogu roboczego backendu).
+- `s3` — obiekty, których klucz zaczyna się od `returns/`, w buckecie ustawionym w
+  `assets.s3.bucket`. Ustawienie `assets.s3.prefix` nie dotyczy tych kluczy.
+- `gcs` — obiekty, których nazwa zaczyna się od `returns/`, w buckecie ustawionym w
+  `assets.gcs.bucket`. Ustawienie `assets.gcs.prefix` nie dotyczy tych nazw.
+
+Własne pliki biblioteki mediów nigdy nie są zapisywane pod `returns/`, więc usunięcie tego
+prefiksu nie usuwa niczego innego.
 
 ## Schemat
 

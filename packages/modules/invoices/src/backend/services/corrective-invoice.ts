@@ -107,12 +107,12 @@ export interface CorrectionCharge {
 }
 
 /**
- * On any document, a line naming an order item stored with quantity 0 is a
- * price reduction: its value changed, not its quantity. A correction writes one
- * for a complaint refunded after the invoice (issue #885); an invoice or a
- * proforma for a complaint refunded before it (issue #1364). Corrections
- * written before #885 and invoices issued before #1364 never stored a goods
- * line with quantity 0, so the rule holds for the whole history.
+ * On a correction, a goods line (one naming an order item) stored with
+ * quantity 0 is a price reduction (issue #885): its value changed, not its
+ * quantity. Corrections written before #885 never stored a goods line with
+ * quantity 0, so the rule holds for the whole history. A VAT invoice never
+ * stores one (issue #2754): a complaint refunded before it is corrected
+ * straight after it.
  */
 export function isPriceReductionLine(l: { orderItemId?: string | null; quantity: string | number }): boolean {
   return !!l.orderItemId && Number(l.quantity) === 0;
@@ -330,23 +330,14 @@ export function correctionAmounts(input: CorrectionInput): {
   });
 
   // What the invoice invoiced and earlier corrections credited, per order item.
-  // An invoice issued after a complaint also carries the complaint's price
-  // reduction on the item (issue #1364): its net is part of what the line
-  // still charges, its quantity 0 adds no unit, and the unit price the kept
-  // units are valued at is the goods line's, whichever is read first.
-  const invoiced = new Map<string, { quantity: number; net: string[]; unitNetPrice: string; fromGoods: boolean }>();
+  const invoiced = new Map<string, { quantity: number; net: string[]; unitNetPrice: string }>();
   for (const o of input.originalLines) {
-    const goods = !isPriceReductionLine(o);
     const cur = invoiced.get(o.orderItemId);
     if (cur) {
       cur.quantity += o.quantity;
       cur.net.push(o.net);
-      if (goods && !cur.fromGoods) {
-        cur.unitNetPrice = o.unitNetPrice;
-        cur.fromGoods = true;
-      }
     } else {
-      invoiced.set(o.orderItemId, { quantity: o.quantity, net: [o.net], unitNetPrice: o.unitNetPrice, fromGoods: goods });
+      invoiced.set(o.orderItemId, { quantity: o.quantity, net: [o.net], unitNetPrice: o.unitNetPrice });
     }
   }
   const creditedBeforeOf = (orderItemId: string) => {
@@ -432,9 +423,7 @@ export function correctionAmounts(input: CorrectionInput): {
     } else {
       const before = input.earlierLines.filter((e) => e.orderItemId === group);
       const cumulativeGross = moneySum([...before.map((e) => e.gross), gross]);
-      const original =
-        input.originalLines.find((o) => o.orderItemId === group && !isPriceReductionLine(o)) ??
-        input.originalLines.find((o) => o.orderItemId === group);
+      const original = input.originalLines.find((o) => o.orderItemId === group);
       const cumulativeNet =
         original && compareDecimals(original.gross, 0) > 0
           ? quotientHalfUp(decimalProduct(original.net, cumulativeGross), original.gross)
@@ -667,11 +656,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const mirrorByOrderItem = new Map<string, MirroredLine>();
     const originalLines = await em.find(InvoiceLine, { invoiceId: original.id }, { orderBy: { ordinal: 'asc' } });
     for (const l of originalLines) {
-      if (!l.orderItemId) continue;
-      // A price reduction on the invoice (issue #1364) names the item too, at
-      // the goods' rate; the goods line is the one mirrored.
-      if (isPriceReductionLine(l) && mirrorByOrderItem.has(l.orderItemId)) continue;
-      mirrorByOrderItem.set(l.orderItemId, { rate: l.taxRate, unit: l.unit });
+      if (l.orderItemId) mirrorByOrderItem.set(l.orderItemId, { rate: l.taxRate, unit: l.unit });
     }
     // Resolve every line before the transaction opens, so a line that cannot
     // be mirrored refuses without having drawn a correction number.
@@ -803,7 +788,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     }
     // One at a time, as `invoicesProseTable` reads the bundle.
     const names: string[] = [];
-    for (const l of input.lines) names.push(await this.#lineName(l, input.caseReference));
+    for (const l of input.lines) names.push(await this.#lineName(l, input));
     const snapshots = input.lines.map((l, index) => ({
       ordinal: index + 1,
       orderItemId: l.orderItemId,
@@ -826,19 +811,25 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
   /**
    * A returned-goods line is named after its product. A price reduction is
    * named as one, in the document's language, with the case it settles
-   * (issue #885): "Obniżka ceny (reklamacja RMA-…): Widget".
+   * (issue #885) and the day the reduction was agreed (issue #2754):
+   * "Obniżka ceny (reklamacja RMA-…, uzgodniona 2026-12-10): Widget".
    */
-  async #lineName(line: CorrectiveInvoiceInput['lines'][number], caseReference: string | undefined): Promise<string> {
+  async #lineName(line: CorrectiveInvoiceInput['lines'][number], input: CorrectiveInvoiceInput): Promise<string> {
     if (line.basis !== 'price_reduction') return line.productName;
     const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
-    const name = caseReference
-      ? await invoicesProse(this.lineProse.translate, 'lines.priceReduction', language, {
-          rma: caseReference,
-          product: line.productName,
-        })
-      : await invoicesProse(this.lineProse.translate, 'lines.priceReductionUnreferenced', language, {
-          product: line.productName,
-        });
+    const product = line.productName;
+    const date = input.reductionAgreedOn;
+    const rma = input.caseReference;
+    let name: string;
+    if (date) {
+      name = rma
+        ? await invoicesProse(this.lineProse.translate, 'lines.priceReductionAgreed', language, { rma, date, product })
+        : await invoicesProse(this.lineProse.translate, 'lines.priceReductionAgreedUnreferenced', language, { date, product });
+    } else {
+      name = rma
+        ? await invoicesProse(this.lineProse.translate, 'lines.priceReduction', language, { rma, product })
+        : await invoicesProse(this.lineProse.translate, 'lines.priceReductionUnreferenced', language, { product });
+    }
     // The column's width.
     return name.slice(0, 512);
   }

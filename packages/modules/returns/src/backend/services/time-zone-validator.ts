@@ -1,6 +1,8 @@
+import { z } from 'zod';
 import { ERROR_CODES, isIanaTimeZone, type SettingWriteValidator } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { RETURNS_SETTING_CODES } from '../../manifest.js';
+import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { RETURNS_DEFAULT_TIME_ZONE, RETURNS_SETTING_CODES } from '../../manifest.js';
 
 /**
  * `returns.time_zone` must be a time zone the runtime knows (`isIanaTimeZone`,
@@ -28,5 +30,24 @@ export function createReturnsTimeZoneValidator(): SettingWriteValidator {
         );
       }
     },
+  };
+}
+
+/**
+ * `returns.time_zone` for a sales channel: an unknown or unreadable value
+ * falls back to the manifest default, as the return windows count it. One
+ * reader for the plugin's services and for `returnCaseCommandPort`, which
+ * names a complaint's agreed day in it (issue #2754).
+ */
+export function createReturnsTimeZoneResolver(
+  settings: Pick<SettingsReadPort, 'get'>,
+): (salesChannelId: string) => Promise<string> {
+  return async (salesChannelId) => {
+    try {
+      const value = await settings.get(RETURNS_SETTING_CODES.TIME_ZONE, salesChannelId, z.string());
+      return isKnownTimeZone(value) ? value : RETURNS_DEFAULT_TIME_ZONE;
+    } catch {
+      return RETURNS_DEFAULT_TIME_ZONE;
+    }
   };
 }

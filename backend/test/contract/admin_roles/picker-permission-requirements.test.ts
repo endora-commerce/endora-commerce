@@ -15,13 +15,14 @@ import {
   PICKER_HOSTS,
   SHARED_PICKER_GATES,
   SHARED_PICKER_NAMES,
+  pickersRequiringAdvice,
   withDeclaredRequirements,
 } from '../../helpers/picker-hosts.js';
 
 /**
  * Issue #177 — a role built from the permission behind one screen plus what
- * the role editor advises for it can use every shared picker on that screen,
- * against the running routes.
+ * the role editor advises for it can use every shared picker not hidden by the
+ * screen when the permission is missing. The admin UI tests cover hiding.
  *
  * The advice comes off `GET /api/v1/admin/permissions` — the rows the role
  * editor renders — through `missingPermissionRequirements`, the function the
@@ -109,14 +110,16 @@ describe('shared pickers — what a role built from one screen can list (issue #
 
   describe('a screen permission plus its declared requirements', () => {
     for (const host of PICKER_HOSTS) {
+      const pickers = pickersRequiringAdvice(host);
+      if (pickers.length === 0) continue;
       for (const screen of host.codes) {
-        it(`'${screen}' can use every picker in ${host.file}`, async () => {
+        it(`'${screen}' plus its requirements can use every ungated picker in ${host.file}`, async () => {
           const role = withDeclaredRequirements([screen], (held) =>
             missingPermissionRequirements(held, catalogue),
           );
           await grant(role);
           const answers = await Promise.all(
-            host.pickers.map(async (picker) => ({
+            pickers.map(async (picker) => ({
               picker,
               statusCode: (await status(SHARED_PICKER_GATES[picker].probe)).statusCode,
             })),
