@@ -6,7 +6,10 @@ import type {
   UrlRedirectImportRevertResult,
   UrlRedirectImportSummary,
   UrlRedirectRule,
+  UrlRedirectSimulateResponse,
   UrlRedirectTargetEntityTypeListResponse,
+  UrlRedirectTestRun,
+  UrlRedirectTestRunDetail,
   UrlRedirectUpdateBody,
   UrlRedirectValidateBody,
   UrlRedirectValidateResponse,
@@ -91,4 +94,35 @@ export async function listImports(): Promise<UrlRedirectImportSummary[]> {
 /** Undoes an applied import: one `url_redirect.import.revert` Command. */
 export async function revertImport(id: string): Promise<UrlRedirectImportRevertResult> {
   return (await apiClient.post<{ data: UrlRedirectImportRevertResult }>(`${BASE}/imports/${encodeURIComponent(id)}/revert`, {})).data;
+}
+
+/** The tester's list as the operator gave it: pasted lines or a CSV text, parsed by the server. */
+export interface TesterListBody {
+  readonly channelId: string;
+  readonly csv: string;
+}
+
+/** Checks the list against the channel's rules: a read, answered inline (`contracts/admin-api.md` §4). */
+export async function simulateTest(body: TesterListBody): Promise<UrlRedirectSimulateResponse['data']> {
+  return (await apiClient.post<UrlRedirectSimulateResponse>(`${BASE}/test-runs/simulate`, body)).data;
+}
+
+/** Starts a live run against a storefront: one `url_redirect.test_run.create` Command. */
+export async function startLiveTest(body: TesterListBody & { readonly baseUrl: string }): Promise<UrlRedirectTestRun> {
+  return (await apiClient.post<{ data: UrlRedirectTestRun }>(`${BASE}/test-runs/live`, body)).data;
+}
+
+/** A live run and the first `limit` of its rows. */
+export async function getTestRun(id: string, limit: number): Promise<UrlRedirectTestRunDetail> {
+  return (await apiClient.get<{ data: UrlRedirectTestRunDetail }>(`${BASE}/test-runs/${encodeURIComponent(id)}?limit=${limit}`)).data;
+}
+
+/** Cancels a live run: one `url_redirect.test_run.cancel` Command. */
+export async function cancelTestRun(id: string): Promise<UrlRedirectTestRun> {
+  return (await apiClient.post<{ data: UrlRedirectTestRun }>(`${BASE}/test-runs/${encodeURIComponent(id)}/cancel`, {})).data;
+}
+
+/** The address of a live run's results file, every cell written through `csvCell` by the server. */
+export function testRunResultsPath(id: string): string {
+  return `${BASE}/test-runs/${encodeURIComponent(id)}/results.csv`;
 }

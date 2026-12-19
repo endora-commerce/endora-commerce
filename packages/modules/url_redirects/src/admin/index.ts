@@ -4,8 +4,8 @@
  * beside SEO.
  *
  * Every palette action of the manifest (`open-url-redirects`, `new-url-redirect`,
- * `open-not-found-log`, `open-redirect-tester`) lands on one of these routes. The not-found log and
- * the tester still render placeholder pages (T031); their screens arrive with their phases.
+ * `open-not-found-log`, `open-redirect-tester`) lands on one of these routes. The not-found log
+ * still renders a placeholder page (T031); the tester is its own screen (T106).
  *
  * Each route but the create form requires the read code: a read-only operator may open every
  * screen, a stored rule read-only, and the write code is enforced by the API on save (the
@@ -48,7 +48,7 @@ export const contributions: AdminContributions = {
     },
     {
       path: '/url-redirects/tester',
-      component: () => import('./pages/PlaceholderPage.js').then((m) => ({ default: m.TesterPage })),
+      component: () => import('./pages/Tester.js').then((m) => ({ default: m.Tester })),
       requiredPermission: 'url_redirects:read',
     },
     {
