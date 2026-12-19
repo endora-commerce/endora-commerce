@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { Queue, Worker } from 'bullmq';
+import { Queue } from 'bullmq';
 import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import {
@@ -61,6 +61,7 @@ import {
   type ReconcileState,
 } from './services/address-reconcile.js';
 import { createKnownAddressStore } from './services/known-addresses.js';
+import { startCompileWorker } from './workers/compile.worker.js';
 import { createTestRunStore } from './services/test-run-store.js';
 import { TesterHttp } from './services/tester-http.js';
 import { TesterService } from './services/tester.service.js';
@@ -142,7 +143,6 @@ const COMPILE_SETTING_CODES: ReadonlySet<string> = new Set([
   'blog.enabled',
 ]);
 
-const COMPILE_SCOPE_REASON = 'url_redirects: compile a channel map from platform-global rules';
 const TEST_RUN_SCOPE_REASON = 'url_redirects: carry out a live tester run, platform-global';
 /** Owners are asked about this many addresses per `classifyPaths` call. */
 const CLASSIFY_CHUNK = 1_000;
@@ -546,15 +546,12 @@ export function registerModule(ctx: ModuleContext): void {
     // it with the module. One job at a time: two compiles of one channel wait on each other anyway.
     const cradle = ctx.cradle<UrlRedirectsCradle>();
     if (cradle.processRunsWorkers && cradle.moduleQueueRedis !== undefined) {
-      const worker = new Worker<{ channelId: string }>(
-        URL_REDIRECTS_COMPILE_QUEUE,
-        (job) => enterSystemScope(COMPILE_SCOPE_REASON, () => cradle.urlRedirectCompileService.compile(job.data.channelId)),
-        { connection: cradle.moduleQueueRedis, concurrency: 1 },
-      );
-      worker.on('failed', (job, err) => {
-        ctx.log.error({ err, channelId: job?.data.channelId }, 'url_redirects: a channel compile failed; the previous map keeps serving');
+      startCompileWorker({
+        connection: cradle.moduleQueueRedis,
+        run: (channelId) => cradle.urlRedirectCompileService.compile(channelId),
+        attach: (worker) => ctx.worker(worker, { logger: app.log }),
+        log: { error: (obj, msg) => ctx.log.error(obj, msg) },
       });
-      ctx.worker(worker, { logger: app.log });
     }
     app.addHook('onClose', async () => {
       await cradle.urlRedirectCompileQueue?.close();

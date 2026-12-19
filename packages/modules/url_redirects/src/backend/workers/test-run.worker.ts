@@ -266,11 +266,14 @@ export function startTestRunWorker(input: {
   readonly run: (job: TestRunJobData) => Promise<void>;
   readonly attach: (worker: Worker<TestRunJobData>) => void;
   readonly log: { error(obj: object, msg: string): void };
+  /** BullMQ's key prefix; a test's own, so a shared Redis keeps runs apart. */
+  readonly prefix?: string;
 }): void {
   // A job runs with no caller: the scope is opened here, on the platform-global run it writes.
   const worker = new Worker<TestRunJobData>(URL_REDIRECTS_TEST_RUN_QUEUE, (job) => enterSystemScope(TEST_RUN_SCOPE_REASON, () => input.run(job.data)), {
     connection: input.connection,
     concurrency: 2,
+    ...(input.prefix === undefined ? {} : { prefix: input.prefix }),
   });
   worker.on('failed', (job, err) => {
     input.log.error({ err, runId: job?.data.runId }, 'url_redirects: a live tester run failed');

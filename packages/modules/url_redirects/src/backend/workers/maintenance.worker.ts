@@ -179,9 +179,15 @@ export async function startMaintenanceWorker(input: {
   readonly run: () => Promise<void>;
   readonly attach: (worker: Worker) => void;
   readonly log: { error(obj: object, msg: string): void };
+  /** BullMQ's key prefix; a test's own, so a shared Redis keeps runs apart. */
+  readonly prefix?: string;
 }): Promise<void> {
   // A job runs with no caller: the scope is opened here, on the platform-global state it clears.
-  const worker = new Worker(URL_REDIRECTS_MAINTENANCE_QUEUE, () => enterSystemScope(MAINTENANCE_SCOPE_REASON, () => input.run()), { connection: input.connection, concurrency: 1 });
+  const worker = new Worker(URL_REDIRECTS_MAINTENANCE_QUEUE, () => enterSystemScope(MAINTENANCE_SCOPE_REASON, () => input.run()), {
+    connection: input.connection,
+    concurrency: 1,
+    ...(input.prefix === undefined ? {} : { prefix: input.prefix }),
+  });
   worker.on('failed', (job, err) => {
     input.log.error({ err, job: job?.name }, 'url_redirects: the daily maintenance failed; it is retried');
   });
