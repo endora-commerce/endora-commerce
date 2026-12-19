@@ -4,9 +4,12 @@ import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import {
   URL_REDIRECTS_RULES_CHANGED_EVENT,
+  type AdminI18nTranslatePort,
   type SettingWriteValidatorRegistryPort,
   type SettingsValueChangedPayload,
   type UrlRedirectMapPort,
+  type UrlRedirectRuleCommandPort,
+  type UrlRedirectRuleReadPort,
   type UrlRedirectRulesChangedEvent,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -42,11 +45,12 @@ import { createUrlRedirectSettingsValidator, URL_REDIRECT_SETTING_CODES } from '
 import { createCaseSensitivityValidator, type CaseVariantGroup } from './services/case-sensitivity-validator.js';
 import { lockRules } from './services/natural-key.js';
 import { RuleService } from './services/rule.service.js';
+import { RuleImportService, type RuleImportChannel } from './services/rule-import.js';
 import { createSnapshotReader } from './services/rule-standing.js';
 import { forgetMapsOnReactivation } from './services/reactivation.js';
 import { ResolveLimiter } from './services/resolve-limiter.js';
 import { createResolveHitCounter, RedirectResolveService } from './services/resolve.service.js';
-import { RuleValidator, type RuleValidatorChannel } from './services/rule-validator.js';
+import { createRuleValidatorStore, RuleValidator } from './services/rule-validator.js';
 
 /**
  * `url_redirects` — composition root (`specs/213-url-redirects/`).
@@ -64,6 +68,7 @@ export interface UrlRedirectsCradle {
   readonly urlAddressSourceRegistry: UrlAddressSourceRegistry;
   readonly urlRedirectRuleValidator: RuleValidator;
   readonly urlRedirectRuleService: RuleService;
+  readonly urlRedirectImportService: RuleImportService;
   readonly redis: Redis;
   readonly redisSubscriber: Redis;
   readonly eventBus: EventBus;
@@ -90,10 +95,11 @@ const COMPILE_SETTING_CODES: ReadonlySet<string> = new Set([
 const COMPILE_SCOPE_REASON = 'url_redirects: compile a channel map from platform-global rules';
 
 export function registerModule(ctx: ModuleContext): void {
-  /** Every channel, as the validator reads it; resolved per call through the kernel's port. */
-  const channels = async (): Promise<RuleValidatorChannel[]> =>
+  /** Every channel, as the validator reads it and with the code a file names it by; resolved per call through the kernel's port. */
+  const channels = async (): Promise<RuleImportChannel[]> =>
     (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').listAll()).map((channel) => ({
       id: channel.id,
+      code: channel.code,
       active: channel.active,
       anonymousAccess: channel.anonymousAccess,
       defaultLanguage: channel.defaultLanguage,
@@ -194,34 +200,7 @@ export function registerModule(ctx: ModuleContext): void {
             // The host's contribution, resolved per call, never captured.
             settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
             registry: urlAddressSourceRegistry,
-            store: {
-              findIdByNaturalKeyHash: async (hash) =>
-                (await emFactory().findOne(UrlRedirectRule, { naturalKeyHash: hash }))?.id ?? null,
-              countInForce: async (channelIds) => {
-                const em = emFactory();
-                const out = new Map<string, { rules: number; patterns: number }>();
-                for (const channelId of channelIds) {
-                  const scope = { $or: [{ salesChannelId: channelId }, { salesChannelId: null }] };
-                  const rules = await em.count(UrlRedirectRule, scope);
-                  const patterns = await em.count(UrlRedirectRule, { ...scope, matchType: { $ne: 'exact' as const } });
-                  out.set(channelId, { rules, patterns });
-                }
-                return out;
-              },
-              findCaseVariants: async (key, excludeId, em) => {
-                const rows = await (em ?? emFactory()).find(UrlRedirectRule, {
-                  enabled: true,
-                  salesChannelId: key.salesChannelId,
-                  languageCode: key.languageCode,
-                  matchType: key.matchType,
-                  sourceQueryKey: key.sourceQueryKey,
-                  sourcePathFolded: key.sourcePathFolded,
-                  sourcePath: { $ne: key.sourcePath },
-                  ...(excludeId === null ? {} : { id: { $ne: excludeId } }),
-                });
-                return rows.map((row) => ({ id: row.id, sourcePath: row.sourcePath }));
-              },
-            },
+            store: createRuleValidatorStore(emFactory),
           }),
       )
       .singleton(),
@@ -245,7 +224,62 @@ export function registerModule(ctx: ModuleContext): void {
           }),
       )
       .singleton(),
+
+    // The file (T079): import, export, and the undo of an applied import.
+    urlRedirectImportService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, urlRedirectRuleValidator, urlAddressSourceRegistry, urlRedirectRuleService }: UrlRedirectsCradle) =>
+          new RuleImportService({
+            emFactory,
+            commandBus,
+            validator: urlRedirectRuleValidator,
+            registry: urlAddressSourceRegistry,
+            channels,
+            graph: (drafts, em, removal, locked, registry) => urlRedirectRuleService.checkGraph(drafts, em, removal, locked, registry),
+            // T081a — the report's sentences in the request's language, from this module's own
+            // bundle (`specs/conventions/module-i18n.md`, case 1). Resolved per call; a key the
+            // bundle lacks comes back as `url_redirects.<key>` and reads as a miss.
+            translate: async (key, language, params) => {
+              const sentence = await lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
+                'url_redirects',
+                key,
+                language,
+                params === undefined ? undefined : { ...params },
+              );
+              return sentence === `url_redirects.${key}` ? null : sentence;
+            },
+          }),
+      )
+      .singleton(),
   });
+
+  /**
+   * `urlRedirectRuleReadPort` (`contracts/events-and-ports.md` §2) — the export the import/export
+   * centre pages through. The ambient administrator is the viewer: a rule whose entity target they
+   * may not see is left out and counted. Gated: with this module off it answers `MODULE_DISABLED`.
+   */
+  ctx.di.providePort<UrlRedirectRuleReadPort>(
+    'urlRedirectRuleReadPort',
+    ctx
+      .asFunction(({ urlRedirectImportService }: UrlRedirectsCradle): UrlRedirectRuleReadPort => ({
+        exportRows: (filter, cursor, limit) => urlRedirectImportService.exportRows(filter, cursor, limit),
+      }))
+      .singleton(),
+  );
+
+  /**
+   * `urlRedirectRuleCommandPort` (composition item 2a) — one `url_redirect.import` Command per
+   * apply, the ambient actor, no permission check: the import/export centre's route gate is the
+   * caller's. Gated: with this module off it answers `MODULE_DISABLED`.
+   */
+  ctx.di.providePort<UrlRedirectRuleCommandPort>(
+    'urlRedirectRuleCommandPort',
+    ctx
+      .asFunction(({ urlRedirectImportService }: UrlRedirectsCradle): UrlRedirectRuleCommandPort => ({
+        importRules: (rows, options) => urlRedirectImportService.importRules(rows, options),
+      }))
+      .singleton(),
+  );
 
   /**
    * `urlRedirectMapPort` (`contracts/events-and-ports.md` §2) — the public tier only, for `seo`'s
@@ -289,6 +323,7 @@ export function registerModule(ctx: ModuleContext): void {
     const { urlRedirectRuleService, requireAdmin, adminContextResolver } = ctx.cradle<UrlRedirectsCradle>();
     await registerUrlRedirectAdminRoutes(app, {
       rules: urlRedirectRuleService,
+      imports: ctx.cradle<UrlRedirectsCradle>().urlRedirectImportService,
       requireAdmin,
       resolveAdminContext: adminContextResolver,
     });

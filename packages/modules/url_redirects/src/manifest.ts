@@ -20,12 +20,14 @@ export const manifest = defineModuleManifest({
   // `auth` owns the `requireAdmin` port the admin routes are gated by. `settings` owns
   // `settingWriteValidatorRegistry`, into which the host-list validators are pushed at boot, and
   // cannot be switched off — so the edge binds nothing an operator could flip (the `analytics`
-  // precedent). `settingsReadPort` is the host's contribution, not a module port.
+  // precedent). `settingsReadPort` is the host's contribution, not a module port. `_i18n` owns
+  // `adminI18nService`, through which an import report's sentences are worded in the request's
+  // language (T081a); it cannot be switched off either.
   //
   // **Not** `seo` (ruling OQ-1: the two are independent switches) and **not** `catalog`, `cms` or
   // `blog`: entity targets and automatic moves go through `urlAddressSourceRegistry`, which those
   // modules push into (`contracts/events-and-ports.md` §3–§4, research R-8).
-  dependencies: ['auth', 'settings'],
+  dependencies: ['_i18n', 'auth', 'settings'],
   settings: {
     moduleCode: 'url_redirects',
     groups: [{ code: 'url_redirects', name: 'URL redirects' }],
@@ -131,6 +133,8 @@ export const manifest = defineModuleManifest({
     { code: 'URL_REDIRECT_VERSION_CONFLICT' },
     { code: 'URL_REDIRECT_SOURCE_CASE_VARIANT' },
     { code: 'URL_REDIRECT_CASE_VARIANTS_EXIST' },
+    { code: 'URL_REDIRECT_IMPORT_NOT_REVERTIBLE' },
+    { code: 'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

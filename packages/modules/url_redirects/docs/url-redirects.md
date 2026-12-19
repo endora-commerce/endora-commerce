@@ -194,6 +194,65 @@ The redirects a product or blog post keeps from its own old addresses belong to 
 module, and switching this module off does not stop product and blog redirects: the two switches
 are independent.
 
+## Importing and exporting a file
+
+Redirects travel as a CSV file through the **import/export centre**, as the *URL redirects*
+entity: `url_redirects:read` exports, `url_redirects:write` imports. One row is one rule.
+
+| Column | Values | Default |
+| --- | --- | --- |
+| `action` | `upsert` or `delete` | `upsert` |
+| `channel` | a sales channel **code**; empty for all channels | empty |
+| `language` | a language of the channel; empty for the address as the browser sends it | empty |
+| `match` | `exact`, `prefix` or `pattern` | `exact` |
+| `source` | the old address (required) | — |
+| `query` | `ignore`, `pass` or `match` | `ignore` |
+| `applies` | `always` or `if_not_found` | `always` |
+| `status` | `301`, `302`, `307`, `308` or `410` | `301` |
+| `target_type` | `path`, `url`, or an entity type such as `product`, `category`, `cms_page`, `blog_post` | — |
+| `target` | a path, an `https://` address, or the entity's id or business key | — |
+| `keep_remainder` | `true` or `false` (prefix rules) | `false` |
+| `enabled` | `true` or `false` | `true` |
+| `note` | up to 500 characters | empty |
+| `origin`, `id` | written by the export, ignored by the import | — |
+
+`target` and `target_type` are required unless the status is `410`. An entity target may be its
+id or its business key: a product SKU, a category slug path such as `tools/drills` or a bare
+category key such as `drills`, a CMS page or blog slug. A key is looked up only among the
+entities the importing administrator may see, so one they may not see is refused as one that does
+not exist. A column the format does not have refuses the whole file; a file holds at most
+100 000 rows.
+
+A row is matched to a stored rule by its channel, language, match type and old address: a match
+updates that rule, no match creates one, and `action=delete` deletes it. Every row is checked as a
+save is, and loops and chains are checked over the whole file together with the stored rules. A
+refused row is reported with its reason and the other rows go ahead; a row whose old address
+appears earlier in the file is refused too. An `always` row over a live page is imported with a
+warning. Rows the export marks `product` or `blog` are the products' and the blog's own former
+addresses: they are skipped. Choosing *Point chains at their final page* points a row that would
+chain with another redirect at the final page instead of refusing it.
+
+**Check first.** The centre always checks the file first and writes nothing: it shows how many
+rules would be created, changed, left as they are, deleted, skipped and refused, and lists each
+row that is not a plain create by its row number, with its reason and warnings in the language the
+administrator works in and their codes beside them. *Apply* then imports the same file. The export
+writes every rule with its entity target as an id, leaves out a rule whose target the exporting
+administrator may not see and says how many it left out, and writes a note beginning with `=`,
+`+`, `-` or `@` so a spreadsheet shows it as text; an exported file imports back unchanged.
+
+**While a file is applied.** Other changes to redirects wait until the apply is done. A change
+that would wait more than a few seconds is refused with `URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` and
+can be made again once the import is done. A redirect saved between the check and the apply that
+the file conflicts with — the same old address in other capital letters on a channel that ignores
+case, or one rule too many for the channel — makes the apply refuse the whole file, and nothing is
+written.
+
+**Undo.** Each applied file is one change in the audit log and is listed under **Imports**, where
+it can be undone: the rules it created are deleted and the ones it changed or deleted are put
+back. A rule changed since the import is left as it is and listed, and so is a rule whose old
+address another redirect now uses in other capital letters on a channel that ignores case. An
+import can be undone once.
+
 ## Admin API
 
 Base path `/api/v1/admin/url-redirects`. Every write is one audited change with the rule's full
@@ -211,6 +270,14 @@ values before and after.
 | `POST /rules/check-url` | `url_redirects:read` | Which rule answers an address on a channel, what it does, and whether the address is a live page |
 | `GET /target-entity-types` | `url_redirects:read` | The entity types a rule's target may name: those registered by modules that are switched on |
 | `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, and its warnings, each naming the rule by its source and language |
+| `GET /imports` | `url_redirects:read` | The applied imports, newest first: file name, time, counts, and whether each can still be undone |
+| `POST /imports/:id/revert` | `url_redirects:write` | Undo an import: `{ reverted, conflicts: [{ ruleId, reason }] }` |
+
+The file itself is imported and exported through the import/export centre:
+`GET /api/v1/admin/export/url-redirects.csv` (with the rule list's `channelId`, `languageCode`,
+`origin` and `enabled` filters; the `X-Export-Omitted-Not-Visible` header counts the rules left
+out) and `POST /api/v1/admin/import/url-redirects` (with `dryRun`, `flattenChains` and
+`fileName`; up to 20 MiB).
 
 Each rule carries its `tier` and `health` as the channel's last compile left them: `tier` is
 `public` (served to everyone), `lazy` (answered only on a would-be not-found page to a signed-in
@@ -254,6 +321,8 @@ absent for now.
 | `URL_REDIRECT_LIMIT_REACHED` | 422 | The channel's limit is reached (`details.limit`: `rules` or `patterns`) |
 | `URL_REDIRECT_LANGUAGE_NOT_SERVED` | 422 | The channel does not offer the language |
 | `URL_REDIRECT_VERSION_CONFLICT` | 409 | Someone changed the rule since it was read |
+| `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` | 409 | The import was already undone, or can no longer be undone |
+| `URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` | 409 | Redirects are being changed in bulk — an import, or its undo, is being applied; try again in a moment |
 
 ## Permissions and admin screens
 
@@ -290,6 +359,9 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   linking to its rule by the rule's old address and language. A warning about the whole channel,
   or about a rule deleted since, has no link. Warnings beyond those listed link to the rules list
   for that channel.
+- **Imports** lists the applied files, newest first, with their counts, and undoes one after a
+  confirmation. Rules changed since the import are listed, each linking to its rule. The file is
+  checked and applied in the import/export centre, which the screen links to.
 
 A user with `url_redirects:read` alone sees every screen; a stored rule opens read-only, with a
 notice saying so.

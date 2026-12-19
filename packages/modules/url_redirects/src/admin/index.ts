@@ -1,6 +1,7 @@
 /**
  * `url_redirects`' admin surface (`specs/213-url-redirects/`): the rule list, the rule form (new
- * and stored), the channel status, and one sidebar entry beside SEO.
+ * and stored), the channel status, the applied imports with their undo, and one sidebar entry
+ * beside SEO.
  *
  * Every palette action of the manifest (`open-url-redirects`, `new-url-redirect`,
  * `open-not-found-log`, `open-redirect-tester`) lands on one of these routes. The not-found log and
@@ -33,6 +34,11 @@ export const contributions: AdminContributions = {
     {
       path: '/url-redirects/status',
       component: () => import('./pages/ChannelStatus.js').then((m) => ({ default: m.ChannelStatus })),
+      requiredPermission: 'url_redirects:read',
+    },
+    {
+      path: '/url-redirects/imports',
+      component: () => import('./pages/Imports.js').then((m) => ({ default: m.Imports })),
       requiredPermission: 'url_redirects:read',
     },
     {

@@ -201,6 +201,68 @@ modułów `catalog` i `blog` i podlegają przełącznikowi modułu `seo`. Wyłą
 zatrzymuje reguł tego modułu, a wyłączenie tego modułu nie zatrzymuje przekierowań produktów i
 bloga: oba przełączniki są niezależne.
 
+## Import i eksport pliku {#importing-and-exporting-a-file}
+
+Przekierowania przenosi się jako plik CSV przez **centrum importu i eksportu**, jako encję
+*Przekierowania URL*: `url_redirects:read` pozwala eksportować, `url_redirects:write` importować.
+Jeden wiersz to jedna reguła.
+
+| Kolumna | Wartości | Domyślnie |
+| --- | --- | --- |
+| `action` | `upsert` albo `delete` | `upsert` |
+| `channel` | **kod** kanału sprzedaży; pusta dla wszystkich kanałów | pusta |
+| `language` | język kanału; pusta dla adresu w postaci wysłanej przez przeglądarkę | pusta |
+| `match` | `exact`, `prefix` albo `pattern` | `exact` |
+| `source` | stary adres (wymagany) | — |
+| `query` | `ignore`, `pass` albo `match` | `ignore` |
+| `applies` | `always` albo `if_not_found` | `always` |
+| `status` | `301`, `302`, `307`, `308` albo `410` | `301` |
+| `target_type` | `path`, `url` albo typ encji, np. `product`, `category`, `cms_page`, `blog_post` | — |
+| `target` | ścieżka, adres `https://` albo identyfikator lub klucz biznesowy encji | — |
+| `keep_remainder` | `true` albo `false` (reguły prefiksowe) | `false` |
+| `enabled` | `true` albo `false` | `true` |
+| `note` | do 500 znaków | pusta |
+| `origin`, `id` | zapisywane przez eksport, pomijane przez import | — |
+
+`target` i `target_type` są wymagane, chyba że status to `410`. Cel będący encją można podać jej
+identyfikatorem albo kluczem biznesowym: SKU produktu, ścieżką slugów kategorii, np. `tools/drills`,
+samym kluczem kategorii, np. `drills`, slugiem strony CMS albo wpisu na blogu. Klucz jest szukany
+tylko wśród encji, które importujący administrator może zobaczyć, więc encja dla niego niewidoczna
+zostaje odrzucona tak samo jak nieistniejąca. Kolumna, której format nie zna, odrzuca cały plik;
+plik ma najwyżej 100 000 wierszy.
+
+Wiersz jest dopasowywany do zapisanej reguły po kanale, języku, typie dopasowania i starym adresie:
+dopasowanie zmienia tę regułę, brak dopasowania tworzy nową, a `action=delete` ją usuwa. Każdy
+wiersz jest sprawdzany tak jak zapis, a pętle i łańcuchy — dla całego pliku razem z zapisanymi
+regułami. Odrzucony wiersz jest zgłaszany z powodem, a pozostałe wiersze są stosowane; odrzucony
+jest też wiersz, którego stary adres wystąpił wcześniej w pliku. Wiersz `always` nad działającą
+stroną jest importowany z ostrzeżeniem. Wiersze oznaczone przez eksport jako `product` albo `blog`
+to własne dawne adresy produktów i bloga: są pomijane. Opcja *Kieruj łańcuchy na stronę docelową*
+kieruje wiersz, który łączyłby się w łańcuch z innym przekierowaniem, na stronę docelową zamiast go
+odrzucać.
+
+**Najpierw sprawdzenie.** Centrum zawsze najpierw sprawdza plik i niczego nie zapisuje: pokazuje,
+ile reguł zostałoby utworzonych, zmienionych, pozostawionych bez zmian, usuniętych, pominiętych i
+odrzuconych, oraz wymienia po numerze wiersza każdy wiersz, który nie jest zwykłym utworzeniem, z
+powodem i ostrzeżeniami w języku, w którym pracuje administrator, oraz ich kodami obok.
+*Zastosuj* importuje następnie ten sam plik. Eksport zapisuje każdą regułę z celem-encją jako
+identyfikatorem, pomija regułę, której celu eksportujący administrator nie może zobaczyć, i podaje,
+ile ich pominął, a notatkę zaczynającą się od `=`, `+`, `-` lub `@` zapisuje tak, by arkusz
+kalkulacyjny pokazał ją jako tekst; wyeksportowany plik importuje się z powrotem bez zmian.
+
+**W trakcie stosowania pliku.** Inne zmiany przekierowań czekają, aż import się zakończy. Zmiana,
+która czekałaby dłużej niż kilka sekund, jest odrzucana z kodem
+`URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` i można ją powtórzyć po zakończeniu importu. Jeśli między
+sprawdzeniem a zastosowaniem zapisano przekierowanie, z którym plik jest w konflikcie — ten sam
+stary adres zapisany innymi wielkimi literami w kanale, który nie rozróżnia wielkości liter, albo
+o jedną regułę za dużo dla kanału — zastosowanie odrzuca cały plik i niczego nie zapisuje.
+
+**Cofanie.** Każdy zastosowany plik to jedna zmiana w dzienniku audytu i jest widoczny w zakładce
+**Importy**, gdzie można go cofnąć: reguły przez niego utworzone są usuwane, a zmienione lub
+usunięte — przywracane. Reguła zmieniona od czasu importu pozostaje bez zmian i jest wymieniona,
+podobnie jak reguła, której stary adres zajmuje teraz inne przekierowanie zapisane innymi wielkimi
+literami w kanale, który nie rozróżnia wielkości liter. Import można cofnąć raz.
+
 ## API administracyjne {#admin-api}
 
 Ścieżka bazowa `/api/v1/admin/url-redirects`. Każdy zapis to jedna audytowana zmiana z pełnymi
@@ -218,6 +280,13 @@ wartościami reguły przed i po.
 | `POST /rules/check-url` | `url_redirects:read` | Która reguła odpowiada na adres w kanale, co robi i czy adres jest działającą stroną |
 | `GET /target-entity-types` | `url_redirects:read` | Typy encji, które może wskazywać cel reguły: zarejestrowane przez włączone moduły |
 | `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
+| `GET /imports` | `url_redirects:read` | Zastosowane importy, od najnowszego: nazwa pliku, czas, liczby i to, czy każdy można jeszcze cofnąć |
+| `POST /imports/:id/revert` | `url_redirects:write` | Cofnięcie importu: `{ reverted, conflicts: [{ ruleId, reason }] }` |
+
+Sam plik jest importowany i eksportowany przez centrum importu i eksportu:
+`GET /api/v1/admin/export/url-redirects.csv` (z filtrami listy reguł `channelId`, `languageCode`,
+`origin` i `enabled`; nagłówek `X-Export-Omitted-Not-Visible` podaje liczbę pominiętych reguł) oraz
+`POST /api/v1/admin/import/url-redirects` (z `dryRun`, `flattenChains` i `fileName`; do 20 MiB).
 
 Każda reguła ma `tier` i `health` takie, jakie zostawiła ostatnia kompilacja kanału: `tier` to
 `public` (obsługiwana dla wszystkich), `lazy` (odpowiada tylko na stronie, która byłaby „nie
@@ -261,6 +330,8 @@ go nie ma.
 | `URL_REDIRECT_LIMIT_REACHED` | 422 | Osiągnięto limit kanału (`details.limit`: `rules` albo `patterns`) |
 | `URL_REDIRECT_LANGUAGE_NOT_SERVED` | 422 | Kanał nie oferuje tego języka |
 | `URL_REDIRECT_VERSION_CONFLICT` | 409 | Ktoś zmienił regułę, odkąd została odczytana |
+| `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` | 409 | Import został już cofnięty albo nie można go już cofnąć |
+| `URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` | 409 | Przekierowania są właśnie zmieniane hurtowo — trwa import albo jego cofanie; spróbuj ponownie za chwilę |
 
 ## Uprawnienia i ekrany administracyjne {#permissions-and-admin-screens}
 
@@ -299,6 +370,9 @@ przekierowań*.
   odnośnikiem do swojej reguły, opisanym jej starym adresem i językiem. Ostrzeżenie dotyczące całego
   kanału albo reguły usuniętej od tamtej pory nie ma odnośnika. Ostrzeżenia ponad wymienione
   prowadzą do listy reguł tego kanału.
+- **Importy** wymieniają zastosowane pliki, od najnowszego, z ich liczbami, i cofają wybrany po
+  potwierdzeniu. Reguły zmienione od czasu importu są wymienione, każda z odnośnikiem do swojej
+  reguły. Plik sprawdza się i stosuje w centrum importu i eksportu, do którego ekran prowadzi.
 
 Użytkownik z samym `url_redirects:read` widzi każdy ekran; zapisana reguła otwiera się tylko do
 odczytu, z informacją o tym.

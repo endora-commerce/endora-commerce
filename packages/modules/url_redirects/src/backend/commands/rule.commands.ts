@@ -126,7 +126,7 @@ export type RuleWriteGuard = (em: EntityManager) => Promise<void>;
 const NATURAL_KEY_CONSTRAINT = 'url_redirect_rules_natural_key_hash_unique';
 
 /** Flushes, answering a concurrent duplicate natural key as the module's own refusal. */
-async function flushRules(em: EntityManager): Promise<void> {
+export async function flushRules(em: EntityManager): Promise<void> {
   try {
     await em.flush();
   } catch (err) {
@@ -137,7 +137,7 @@ async function flushRules(em: EntityManager): Promise<void> {
   }
 }
 
-function changedEvent(salesChannelIds: string[] | null): CommandEvent<UrlRedirectRulesChangedEvent> {
+export function changedEvent(salesChannelIds: string[] | null): CommandEvent<UrlRedirectRulesChangedEvent> {
   return {
     eventName: URL_REDIRECTS_RULES_CHANGED_EVENT,
     payload: { eventId: randomUUID(), occurredAt: new Date().toISOString(), salesChannelIds },
@@ -145,7 +145,7 @@ function changedEvent(salesChannelIds: string[] | null): CommandEvent<UrlRedirec
 }
 
 /** The channels a set of rule states touches: `null` when one of them is an all-channels rule. */
-function channelsOf(states: ReadonlyArray<{ salesChannelId: string | null } | null>): string[] | null {
+export function channelsOf(states: ReadonlyArray<{ salesChannelId: string | null } | null>): string[] | null {
   const ids = new Set<string>();
   for (const state of states) {
     if (state === null) continue;
@@ -155,7 +155,7 @@ function channelsOf(states: ReadonlyArray<{ salesChannelId: string | null } | nu
   return [...ids].sort();
 }
 
-function assign(row: UrlRedirectRule, rule: NormalizedRule): void {
+export function assignRule(row: UrlRedirectRule, rule: NormalizedRule): void {
   row.salesChannelId = rule.salesChannelId;
   row.languageCode = rule.languageCode;
   row.matchType = rule.matchType;
@@ -191,7 +191,7 @@ async function findRule(em: EntityManager, id: string): Promise<UrlRedirectRule>
   return row;
 }
 
-function bump(row: UrlRedirectRule): void {
+export function bump(row: UrlRedirectRule): void {
   row.version += 1;
   row.updatedAt = new Date();
 }
@@ -201,7 +201,7 @@ function bump(row: UrlRedirectRule): void {
  * must not lose (review nit): its creation time — which decides precedence between equal rules —
  * and its telemetry.
  */
-function revertRecord(id: string, before: Record<string, unknown> | null, after: UrlRedirectRule | null, row?: UrlRedirectRule): RevertRecord {
+export function revertRecord(id: string, before: Record<string, unknown> | null, after: UrlRedirectRule | null, row?: UrlRedirectRule): RevertRecord {
   const kept =
     before === null || row === undefined
       ? {}
@@ -220,7 +220,7 @@ function revertRecord(id: string, before: Record<string, unknown> | null, after:
 }
 
 /** Applies flattening rewrites to upstream rules; answers their before/after audit states and undo records. */
-async function applyRewrites(
+export async function applyRewrites(
   em: EntityManager,
   rewrites: readonly RuleRewrite[],
 ): Promise<{ audit: Array<Record<string, unknown>>; revert: RevertRecord[]; states: Array<{ salesChannelId: string | null }> }> {
@@ -280,7 +280,7 @@ export function makeCreateRuleCommand(input: CreateRuleInput): Command<RuleWrite
         createdAt: now,
         updatedAt: now,
       });
-      assign(row, input.rule);
+      assignRule(row, input.rule);
       em.persist(row);
       const rewrites = await applyRewrites(em, input.rewrites ?? []);
       await flushRules(em);
@@ -321,7 +321,7 @@ export function makeUpdateRuleCommand(input: UpdateRuleInput): Command<RuleWrite
       await assertKeyFree(em, input.rule.naturalKeyHash, row.id);
       const before = ruleAuditState(row);
       const beforeChannel = { salesChannelId: row.salesChannelId };
-      assign(row, input.rule);
+      assignRule(row, input.rule);
       bump(row);
       const rewrites = await applyRewrites(em, input.rewrites ?? []);
       await flushRules(em);
@@ -421,23 +421,8 @@ function restorableEqual(current: Record<string, unknown>, before: Record<string
   return RESTORABLE.every((key) => JSON.stringify(current[key] ?? null) === JSON.stringify(before[key] ?? null));
 }
 
-/**
- * The undo of the rule Commands, for the platform's `applyUndo`: a record compares the rule's
- * current `version` with the one the operation wrote, and restores only when it is unchanged
- * since. Create undone removes the rule; update undone writes its values back with a new version;
- * delete undone re-creates it.
- */
-export const ruleRevertHandlers: RevertHandlers = {
-  async readCurrent(em, rec) {
-    const row = await em.findOne(UrlRedirectRule, { id: rec.recordId });
-    if (row !== null) return ruleAuditState(row);
-    // Re-creating a rule whose natural key another rule has taken since would answer two rules
-    // for one address: that record is a conflict, never a write (review nit).
-    const before = rec.before['row'] as Record<string, unknown> | null;
-    const hash = before === null ? null : (before['naturalKeyHash'] as string);
-    const holder = hash === null ? null : await em.findOne(UrlRedirectRule, { naturalKeyHash: hash });
-    return holder === null ? { version: null } : { version: null, naturalKeyHeldBy: holder.id };
-  },
+/** What every rule revert shares but its read: the version comparison and the restore. */
+const RULE_REVERT_HANDLERS: Required<Pick<RevertHandlers, 'equals' | 'matchesBefore' | 'restore'>> = {
   equals(current, expected) {
     return (current['version'] ?? null) === (expected['version'] ?? null) && current['naturalKeyHeldBy'] === undefined;
   },
@@ -481,3 +466,35 @@ export const ruleRevertHandlers: RevertHandlers = {
     }
   },
 };
+
+/**
+ * The undo of the rule Commands, for the platform's `applyUndo`: a record compares the rule's
+ * current `version` with the one the operation wrote, and restores only when it is unchanged
+ * since. Create undone removes the rule; update undone writes its values back with a new version;
+ * delete undone re-creates it.
+ *
+ * `variantHolders` names, by record, a rule committed since that the restore would put a folded
+ * variant beside — the same old address in other capital letters, enabled, on a channel that
+ * ignores case (owner ruling OD-2). Such a record is a conflict, never a write (T082a); the
+ * caller reads them under `url_redirects:rules`.
+ */
+export function revertHandlersWith(variantHolders: ReadonlyMap<string, string> = new Map()): RevertHandlers {
+  return {
+    async readCurrent(em, rec) {
+      const variant = variantHolders.get(rec.recordId);
+      const row = await em.findOne(UrlRedirectRule, { id: rec.recordId });
+      if (row !== null) return variant === undefined ? ruleAuditState(row) : { ...ruleAuditState(row), naturalKeyHeldBy: variant };
+      if (variant !== undefined) return { version: null, naturalKeyHeldBy: variant };
+      // Re-creating a rule whose natural key another rule has taken since would answer two rules
+      // for one address: that record is a conflict, never a write (review nit).
+      const before = rec.before['row'] as Record<string, unknown> | null;
+      const hash = before === null ? null : (before['naturalKeyHash'] as string);
+      const holder = hash === null ? null : await em.findOne(UrlRedirectRule, { naturalKeyHash: hash });
+      return holder === null ? { version: null } : { version: null, naturalKeyHeldBy: holder.id };
+    },
+    ...RULE_REVERT_HANDLERS,
+  };
+}
+
+/** {@link revertHandlersWith} with no variant holders. */
+export const ruleRevertHandlers: RevertHandlers = revertHandlersWith();

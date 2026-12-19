@@ -15,7 +15,7 @@ których import produktów mapuje języki źródłowe.
 | --- | --- | --- |
 | `GET /api/v1/admin/import-export/entities` | administrator (dowolne uprawnienie encji z tabeli poniżej) | Encje dostępne dla wywołującego, z `canExport` / `canImport` |
 | `GET /api/v1/admin/export/:entity.csv` | administrator (uprawnienie eksportu encji) | Strumieniowe pobranie CSV z nagłówkami załącznika |
-| `POST /api/v1/admin/import/:entity` | administrator (uprawnienie importu encji) | Zastosowanie treści `text/csv` (plik produktów najwyżej 10 MiB; pozostałe encje domyślny limit serwera) |
+| `POST /api/v1/admin/import/:entity` | administrator (uprawnienie importu encji) | Zastosowanie treści `text/csv` (plik produktów najwyżej 10 MiB, plik przekierowań URL najwyżej 20 MiB; pozostałe encje domyślny limit serwera) |
 | `GET /api/v1/admin/import-export/profiles?entity=products` | administrator (`catalog:write`) | Lista profili importu |
 | `GET /api/v1/admin/import-export/profiles/:id` | administrator (`catalog:write`) | Jeden profil importu |
 | `POST /api/v1/admin/import-export/profiles` | administrator (`catalog:write`) | Utworzenie profilu importu |
@@ -37,6 +37,7 @@ do których ma uprawnienie.
 | `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operatorzy zmieniają tylko `on_hand`; rezerwacje są tylko do odczytu |
 | `customers` | ✓ | — | `customers:read` | — | Import celowo nieobsługiwany — masowe tworzenie kont wymaga historii haseł, której nie da się przekazać w pliku CSV |
 | `orders` | ✓ | — | `orders:read` | — | Zamówienia powstają w procesie checkoutu; import historycznych zamówień ominąłby stany magazynowe, płatności i limity kredytowe |
+| `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Dostępna, gdy `url_redirects` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
 
 Import encji, którą można tylko eksportować, daje odpowiedź `405 IMPORT_NOT_SUPPORTED` z
 `details.entity`, a operator czyta komunikat we własnym języku. Uprawnienie jest sprawdzane
@@ -54,12 +55,29 @@ dla ról predefiniowanych *Administrator* i *Member*, własna nazwa roli niestan
 `organization_role_kind` przyjmuje wartość `administrator`, `member` lub `custom`. Zastępują one
 kolumnę `role` (`organization_admin` / `regular_user`) z wcześniejszych wersji.
 
-## Jak działa import (każda encja poza produktami)
+## Jak działa import (każda encja poza produktami i przekierowaniami URL)
 
 Import działa w jednej transakcji. Jeśli którykolwiek wiersz nie przejdzie walidacji, cała paczka
 jest wycofywana, a odpowiedź podaje błędy według numerów wierszy (wiersz nagłówka to wiersz 1),
 tak jak pokazują je arkusze kalkulacyjne. Dzięki temu ponowne wgranie poprawionego pliku daje
 przewidywalny wynik.
+
+## Import przekierowań URL
+
+Plik i jego wiersze opisuje strona modułu *Przekierowania URL*. Dwie rzeczy różnią się
+tu od pozostałych encji. Ekran zawsze najpierw sprawdza plik
+(`POST /api/v1/admin/import/url-redirects?dryRun=true`) i pokazuje raport, zanim *Zastosuj* wyśle
+ten sam plik ponownie; *Kieruj łańcuchy na stronę docelową* wysyła z oboma `flattenChains=true`, a
+nazwa pliku trafia jako `fileName`. Poza tym odrzucony wiersz nie zatrzymuje importu:
+`url_redirects` stosuje przyjęte wiersze jako jedną zmianę, więc `errors` w raporcie pozostaje
+puste, a odpowiedź zawiera `summary` (utworzone, zmienione, bez zmian, usunięte, pominięte,
+odrzucone), `rows` (każdy wiersz, który nie jest zwykłym utworzeniem, po numerze wiersza, z kodem,
+szczegółami i zdaniem, a każde ostrzeżenie z kodem i zdaniem w `warningMessages` — zdania w języku,
+w którym odpowiadane jest żądanie, kody takie same w każdym języku), `rowsTruncated` ponad 5 000
+wymienionych wierszy oraz `importId` dla
+zastosowanego pliku, który cofa się na ekranie *Importy* przekierowań URL. Eksport przyjmuje filtry
+listy reguł `channelId`, `languageCode`, `origin` i `enabled`, a liczbę pominiętych reguł podaje w
+nagłówku `X-Export-Omitted-Not-Visible`.
 
 ## Import produktów
 

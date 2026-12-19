@@ -17,6 +17,7 @@ import {
   type UrlRedirectRuleInput,
 } from '@endora-commerce/contracts';
 import type { SettingsReadResult } from '@endora-commerce/platform/kernel';
+import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import type { UrlAddressSourceRegistry } from './address-source-registry.js';
 import { parseHostList, URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
 import { naturalKeyHash } from './natural-key.js';
@@ -36,7 +37,11 @@ export interface RuleValidatorStore {
   /** The id of the rule holding this natural key, or `null`. */
   findIdByNaturalKeyHash(hash: string): Promise<string | null>;
   /** Per channel: rules in force there (its own and every all-channels rule), and how many are prefix or pattern. */
-  countInForce(channelIds: readonly string[]): Promise<ReadonlyMap<string, { readonly rules: number; readonly patterns: number }>>;
+  countInForce(
+    channelIds: readonly string[],
+    /** The write transaction, for the re-check under `url_redirects:rules`; else a fresh read. */
+    em?: EntityManager,
+  ): Promise<ReadonlyMap<string, { readonly rules: number; readonly patterns: number }>>;
   /**
    * Enabled rules of the same scope (channel, or all channels), language, match type and query
    * key whose case-folded source equals `sourcePathFolded` and whose stored source differs from
@@ -154,6 +159,35 @@ export function storefrontHost(url: unknown): string | null {
 export class RuleValidator {
   constructor(private readonly deps: RuleValidatorDeps) {}
 
+  /**
+   * The same validator over other reads — an import's, which answers the per-row reads from what
+   * it loaded once for the whole file (research R-16). The checks are this class's either way.
+   */
+  withDeps(overrides: Partial<RuleValidatorDeps>): RuleValidator {
+    return new RuleValidator({ ...this.deps, ...overrides });
+  }
+
+  /**
+   * A rule's natural key from its source alone — what an import matches a row to a stored rule by,
+   * a delete row included, which has no target to validate. `null` when the source is refused.
+   */
+  naturalKeyOf(
+    input: Pick<UrlRedirectRuleInput, 'salesChannelId' | 'languageCode' | 'matchType' | 'source' | 'queryHandling'>,
+  ): { hash: string; sourcePath: string; sourcePathFolded: string; sourceQueryKey: string } | null {
+    const source = normalizeSource(input.source, { matchType: input.matchType, queryHandling: input.queryHandling, caseSensitive: true });
+    if (!source.ok) return null;
+    const folded = normalizeSource(input.source, { matchType: input.matchType, queryHandling: input.queryHandling, caseSensitive: false });
+    if (!folded.ok) return null;
+    const hash = naturalKeyHash({
+      salesChannelId: input.salesChannelId,
+      languageCode: input.languageCode,
+      matchType: input.matchType,
+      sourcePath: source.source.path,
+      sourceQueryKey: source.source.queryKey,
+    });
+    return { hash, sourcePath: source.source.path, sourcePathFolded: folded.source.path, sourceQueryKey: source.source.queryKey };
+  }
+
   async validate(input: UrlRedirectRuleInput, options: RuleValidationOptions = {}): Promise<RuleValidation> {
     const refusals: UrlRedirectIssue[] = [];
     const warnings: UrlRedirectIssue[] = [];
@@ -238,26 +272,8 @@ export class RuleValidator {
     // --- The limits: what this save adds on each channel it applies to ------------------------
     // A rule already stored counts where it already applies; an update adds to a channel only what
     // its new scope or match type brings there (review item 5).
-    const existing = (options.id ?? null) === null ? null : (options.existing ?? null);
-    if ((options.id ?? null) === null || existing !== null) {
-      const counts = await this.deps.store.countInForce(scoped.map((c) => c.id));
-      const countsPattern = input.matchType !== 'exact';
-      let limit: UrlRedirectIssue | null = null;
-      for (const channel of scoped) {
-        const count = counts.get(channel.id) ?? { rules: 0, patterns: 0 };
-        const countedHere = existing !== null && (existing.salesChannelId === null || existing.salesChannelId === channel.id);
-        if (!countedHere && count.rules >= URL_REDIRECT_RULES_PER_CHANNEL) {
-          limit = issue('URL_REDIRECT_LIMIT_REACHED', { limit: 'rules', max: URL_REDIRECT_RULES_PER_CHANNEL });
-          break;
-        }
-        const patternHere = countedHere && existing.matchType !== 'exact';
-        if (countsPattern && !patternHere && count.patterns >= URL_REDIRECT_PATTERNS_PER_CHANNEL) {
-          limit = issue('URL_REDIRECT_LIMIT_REACHED', { limit: 'patterns', max: URL_REDIRECT_PATTERNS_PER_CHANNEL });
-          break;
-        }
-      }
-      if (limit !== null) refusals.push(limit);
-    }
+    const limit = await this.limitIssue(input, options.id ?? null, options.existing ?? null, scoped);
+    if (limit !== null) refusals.push(limit);
 
     // --- Live addresses and their warnings --------------------------------------------------
     if (sourcePath !== null && input.matchType === 'exact' && refusals.length === 0) {
@@ -321,6 +337,41 @@ export class RuleValidator {
    * channel the rule covers (owner ruling OD-2): stored variants, and `alongside` — rules enabled
    * in the same write. `null` when every covered channel tells them apart.
    */
+  /**
+   * The per-channel limits a save meets: what it adds on each channel it applies to. A rule
+   * already stored counts where it already applies; an update adds to a channel only what its new
+   * scope or match type brings there (review item 5). `null` when no limit is reached — and for an
+   * update whose stored scope is not given. Given the write transaction (`em`), the counts are read
+   * on it: the save's guard re-runs this under `url_redirects:rules` (213 T082a).
+   */
+  async limitIssue(
+    input: { readonly salesChannelId: string | null; readonly matchType: 'exact' | 'prefix' | 'pattern' },
+    id: string | null,
+    stored: { readonly salesChannelId: string | null; readonly matchType: 'exact' | 'prefix' | 'pattern' } | null,
+    scoped?: readonly RuleValidatorChannel[],
+    em?: EntityManager,
+  ): Promise<UrlRedirectIssue | null> {
+    const existing = id === null ? null : stored;
+    if (id !== null && existing === null) return null;
+    const channels =
+      scoped ??
+      (await this.deps.channels()).filter((c) => (input.salesChannelId === null ? c.active : c.id === input.salesChannelId));
+    const counts = await this.deps.store.countInForce(channels.map((c) => c.id), em);
+    const countsPattern = input.matchType !== 'exact';
+    for (const channel of channels) {
+      const count = counts.get(channel.id) ?? { rules: 0, patterns: 0 };
+      const countedHere = existing !== null && (existing.salesChannelId === null || existing.salesChannelId === channel.id);
+      if (!countedHere && count.rules >= URL_REDIRECT_RULES_PER_CHANNEL) {
+        return issue('URL_REDIRECT_LIMIT_REACHED', { limit: 'rules', max: URL_REDIRECT_RULES_PER_CHANNEL });
+      }
+      const patternHere = countedHere && existing.matchType !== 'exact';
+      if (countsPattern && !patternHere && count.patterns >= URL_REDIRECT_PATTERNS_PER_CHANNEL) {
+        return issue('URL_REDIRECT_LIMIT_REACHED', { limit: 'patterns', max: URL_REDIRECT_PATTERNS_PER_CHANNEL });
+      }
+    }
+    return null;
+  }
+
   async caseVariantIssue(
     key: CaseVariantKey,
     excludeId: string | null,
@@ -536,6 +587,40 @@ export class RuleValidator {
     }
     if (former) warnings.push(issue('OVERRIDES_ENTITY_REDIRECT'));
   }
+}
+
+/**
+ * The validator's reads of the stored rules, over the entity manager each call opens (or the one
+ * a re-check under the write's locks hands it).
+ */
+export function createRuleValidatorStore(emFactory: () => EntityManager): RuleValidatorStore {
+  return {
+    findIdByNaturalKeyHash: async (hash) => (await emFactory().findOne(UrlRedirectRule, { naturalKeyHash: hash }))?.id ?? null,
+    countInForce: async (channelIds, tx) => {
+      const em = tx ?? emFactory();
+      const out = new Map<string, { rules: number; patterns: number }>();
+      for (const channelId of channelIds) {
+        const scope = { $or: [{ salesChannelId: channelId }, { salesChannelId: null }] };
+        const rules = await em.count(UrlRedirectRule, scope);
+        const patterns = await em.count(UrlRedirectRule, { ...scope, matchType: { $ne: 'exact' as const } });
+        out.set(channelId, { rules, patterns });
+      }
+      return out;
+    },
+    findCaseVariants: async (key, excludeId, em) => {
+      const rows = await (em ?? emFactory()).find(UrlRedirectRule, {
+        enabled: true,
+        salesChannelId: key.salesChannelId,
+        languageCode: key.languageCode,
+        matchType: key.matchType,
+        sourceQueryKey: key.sourceQueryKey,
+        sourcePathFolded: key.sourcePathFolded,
+        sourcePath: { $ne: key.sourcePath },
+        ...(excludeId === null ? {} : { id: { $ne: excludeId } }),
+      });
+      return rows.map((row) => ({ id: row.id, sourcePath: row.sourcePath }));
+    },
+  };
 }
 
 /**

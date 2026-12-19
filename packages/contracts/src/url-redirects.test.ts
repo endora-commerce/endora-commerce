@@ -207,8 +207,11 @@ describe('error codes', () => {
   it('lists the rule codes of admin-api.md §5', () => {
     expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED');
     expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_RULE_NOT_FOUND');
+    expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_IMPORT_NOT_REVERTIBLE');
+    // T082 ruling: a writer that cannot take `url_redirects:rules` within its lock timeout.
+    expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_BULK_CHANGE_IN_PROGRESS');
     expect(URL_REDIRECT_ERROR_CODES).not.toContain('URL_REDIRECT_TEST_HOST_NOT_ALLOWED');
-    expect(URL_REDIRECT_ERROR_CODES).toHaveLength(17);
+    expect(URL_REDIRECT_ERROR_CODES).toHaveLength(19);
   });
 });
 

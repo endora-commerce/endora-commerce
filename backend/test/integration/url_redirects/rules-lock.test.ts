@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { EntityManager } from '@mikro-orm/postgresql';
-import type { PoolClient } from 'pg';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { rulesLockHarness, type RulesLockHarness } from './helpers.js';
 
 /**
  * `specs/213-url-redirects/` — the interleavings `url_redirects:rules` exists for, driven rather
@@ -22,22 +21,26 @@ import {
  * - Review of #2726, finding 3: a rule save that waited for a settings write turning
  *   `case_sensitive` off reads the committed value, though the settings cache still holds `true`.
  *
- * The lock key is the one `UR/src/backend/services/natural-key.ts` (`lockRules`) takes.
+ * - T082 ruling: a writer that cannot take the lock within its lock timeout — a single save while
+ *   an import holds it — answers `409 URL_REDIRECT_BULK_CHANGE_IN_PROGRESS`.
+ *
+ * The holder and the polling are `./helpers.ts`'.
  */
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
 const BASE = '/api/v1/admin/url-redirects';
 const SETTING = 'url_redirects.case_sensitive';
-const RULES_LOCK_KEY = 'url_redirects:rules';
-const LOCK_SQL = 'select pg_advisory_xact_lock(hashtextextended(?, 0))';
 
 describe('url_redirects writes wait for url_redirects:rules and re-check what was committed', () => {
   let h: BackendServerHandle;
   let channelId: string;
   let channelCode: string;
+  let whileHeld: RulesLockHarness['whileHeld'];
+  let heldThroughout: RulesLockHarness['heldThroughout'];
 
   beforeAll(async () => {
     h = await setupBackendServer();
+    ({ whileHeld, heldThroughout } = rulesLockHarness(h));
     // Not the default channel, whose setting another suite toggles.
     const channels = await h.em().find(SalesChannel, { systemDefault: false }, { orderBy: { code: 'asc' } });
     const channel = channels[0] ?? (await h.em().findOneOrFail(SalesChannel, { systemDefault: true }));
@@ -73,83 +76,6 @@ describe('url_redirects writes wait for url_redirects:rules and re-check what wa
     });
 
   const idOf = (res: { json(): unknown }) => (res.json() as { data: { id: string } }).data.id;
-
-  /**
-   * Records the backend of every connection this app's own pool hands out from now on — the write
-   * under test's among them. A session of another suite waiting on the same lock is not one of
-   * them (review of #2726 delta, D2).
-   */
-  async function trackAppBackends(): Promise<{ pids: ReadonlySet<number>; stop(): void }> {
-    const pool = await h.em().getConnection().getNativeClient();
-    const pids = new Set<number>();
-    // `processID` is the server process the client is connected to, as `pg_backend_pid()` answers it.
-    const onAcquire = (client: PoolClient) => {
-      const pid = (client as PoolClient & { processID?: number | null }).processID;
-      if (typeof pid === 'number') pids.add(pid);
-    };
-    pool.on('acquire', onAcquire);
-    return { pids, stop: () => void pool.off('acquire', onAcquire) };
-  }
-
-  /** How many of `pids` wait for `url_redirects:rules` in this database. */
-  async function waitingForRulesLock(pids: ReadonlySet<number>): Promise<number> {
-    if (pids.size === 0) return 0;
-    const list = [...pids];
-    const rows = await h
-      .em()
-      .fork()
-      .getConnection()
-      .execute<Array<{ n: number }>>(
-        `select count(*)::int as n from pg_locks l
-          where l.locktype = 'advisory' and not l.granted and l.objsubid = 1
-            and l.database = (select oid from pg_database where datname = current_database())
-            and ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(?, 0)
-            and l.pid in (${list.map(() => '?').join(', ')})`,
-        [RULES_LOCK_KEY, ...list],
-      );
-    return rows[0]!.n;
-  }
-
-  /** Polls until one of this app's backends waits for the lock or `pending` settles; answers whether one waited. */
-  async function waitsForLock(pending: Promise<unknown>, pids: ReadonlySet<number>): Promise<boolean> {
-    let settled = false;
-    void pending.then(
-      () => (settled = true),
-      () => (settled = true),
-    );
-    for (let i = 0; i < 200 && !settled; i += 1) {
-      if ((await waitingForRulesLock(pids)) > 0) return !settled;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    return false;
-  }
-
-  /**
-   * Holds the lock on a second connection in an open transaction, runs `change` there, and commits
-   * once `write()` is seen waiting for the lock. Answers the write's response.
-   */
-  async function whileHeld<T>(change: (holder: EntityManager) => Promise<void>, write: () => Promise<T>): Promise<T> {
-    const holder = h.em().fork();
-    await holder.begin();
-    let pending: Promise<T> | undefined;
-    try {
-      await holder.execute(LOCK_SQL, [RULES_LOCK_KEY]);
-      await change(holder);
-      const app = await trackAppBackends();
-      try {
-        pending = write();
-        expect(await waitsForLock(pending, app.pids), 'the write did not wait for url_redirects:rules').toBe(true);
-      } finally {
-        app.stop();
-      }
-      await holder.commit();
-    } catch (error) {
-      await holder.rollback().catch(() => undefined);
-      if (pending !== undefined) await pending.catch(() => undefined);
-      throw error;
-    }
-    return pending;
-  }
 
   it('refuses a delete when a rule closing a loop is committed while it waits (T130, review N1)', async () => {
     const p = randomUUID().slice(0, 8);
@@ -230,5 +156,25 @@ describe('url_redirects writes wait for url_redirects:rules and re-check what wa
     } finally {
       await resetSetting();
     }
+  });
+  /**
+   * T082 ruling: the import takes `url_redirects:rules` alone and holds it for its whole apply, so a
+   * single save meeting it waits no longer than its lock timeout and is then refused with a code of
+   * its own — retryable, never a generic failure. The holder stands for the import.
+   */
+  it('refuses a single save with 409 URL_REDIRECT_BULK_CHANGE_IN_PROGRESS while the rules lock stays held (T082)', async () => {
+    const p = randomUUID().slice(0, 8);
+    const save = await heldThroughout(() => create(`/busy-${p}`, `/busy-target-${p}`), 15_000);
+    expect(save, 'the save was still waiting for url_redirects:rules after 15 s').not.toBe('still waiting');
+    const res = save as Awaited<ReturnType<typeof create>>;
+    try {
+      expect(res.statusCode, res.body).toBe(409);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('URL_REDIRECT_BULK_CHANGE_IN_PROGRESS');
+    } finally {
+      if (res.statusCode === 201) await h.app.inject({ method: 'DELETE', url: `${BASE}/rules/${idOf(res)}`, cookies: ADMIN });
+    }
+    const listed = await h.app.inject({ method: 'GET', url: `${BASE}/rules?q=${encodeURIComponent(`busy-${p}`)}`, cookies: ADMIN });
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect((listed.json() as { data: unknown[] }).data).toEqual([]);
   });
 });

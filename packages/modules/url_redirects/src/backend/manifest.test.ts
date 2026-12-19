@@ -20,8 +20,9 @@ describe('url_redirects manifest — identity and edges', () => {
     expect(manifest.description).toMatch(/redirect/i);
   });
 
-  it('depends on auth and settings only — not seo (ruling OQ-1), not catalog, cms or blog (R-8)', () => {
-    expect([...manifest.dependencies].sort()).toEqual(['auth', 'settings']);
+  it('depends on _i18n, auth and settings only — not seo (ruling OQ-1), not catalog, cms or blog (R-8)', () => {
+    // `_i18n` words the import report in the request's language (T081a).
+    expect([...manifest.dependencies].sort()).toEqual(['_i18n', 'auth', 'settings']);
   });
 
   it('is on by default (ruling OQ-3)', () => {
@@ -88,6 +89,8 @@ describe('url_redirects manifest — permissions, actions, errors (T028)', () =>
         'URL_REDIRECT_VERSION_CONFLICT',
         'URL_REDIRECT_SOURCE_CASE_VARIANT',
         'URL_REDIRECT_CASE_VARIANTS_EXIST',
+        'URL_REDIRECT_IMPORT_NOT_REVERTIBLE',
+        'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS',
       ].sort(),
     );
   });

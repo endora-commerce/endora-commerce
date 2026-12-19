@@ -1002,8 +1002,14 @@ these steps, in this order, inside the undo Command's transaction (review of #27
    per candidate's **folded natural key** — the natural key with the normalised source case-folded,
    whatever the channel's setting, so case variants share a lock — taken with `pg_advisory_xact_lock` in ascending
    order of the lock key, so two writers never deadlock. Every other path that writes a rule's
-   natural key — `url_redirect.create`, `.update`, `.import`, `.automatic.record` — takes the same
-   locks through one helper (`lockNaturalKeys(em, keys)`) before its own duplicate check. The lock
+   natural key — `url_redirect.create`, `.update`, `.automatic.record` — takes the same
+   locks through one helper (`lockNaturalKeys(em, keys)`) before its own duplicate check. The import
+   and its revert take `url_redirects:rules` alone (T082 ruling): a file of 50 000 keys exceeds a
+   default `max_locks_per_transaction`, and every writer's re-checks run under
+   `url_redirects:rules`, which is what serialises them. A writer waits for `url_redirects:rules` at
+   most 5 s (`lock_timeout`, set for that statement alone); one that cannot take it in that time —
+   a single save while an import holds it for its whole apply — answers
+   `409 URL_REDIRECT_BULK_CHANGE_IN_PROGRESS`, retryable. The lock
    key is the first 8 bytes, as a signed bigint, of `sha256('url_redirects:nk' ‖ '\n' ‖ folded key)`;
    a collision only serialises two unrelated writes. **After** the natural-key locks, the undo takes
    the rules' own transaction-scoped lock `url_redirects:rules`
@@ -1463,7 +1469,7 @@ Decisions taken while implementing, where the plan left a choice open:
   source, query key, newline-separated). Create and update (the new key and the one it leaves),
   the rules a flattening rewrites and bulk enable take it inside the Command's transaction, before
   the `url_redirects:rules` lock and the case-variant re-check on that transaction. PR-10's undo
-  and the import call the same helper; `backend/test/integration/url_redirects/concurrent-case-variants.test.ts`
+  calls the same helper; the import and its revert do not (T082 ruling, R-22 §3 step 1); `backend/test/integration/url_redirects/concurrent-case-variants.test.ts`
   races `/Race` against `/race` in both orders.
 - **Shape refusals** carrying a module code (regex source, pattern, target) answer `422` with that
   code rather than the generic `400 VALIDATION_FAILED`. An unknown sales channel answers

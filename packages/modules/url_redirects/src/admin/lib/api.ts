@@ -3,6 +3,8 @@ import type {
   UrlRedirectBulkBody,
   UrlRedirectChannelStatus,
   UrlRedirectCreateBody,
+  UrlRedirectImportRevertResult,
+  UrlRedirectImportSummary,
   UrlRedirectRule,
   UrlRedirectTargetEntityTypeListResponse,
   UrlRedirectUpdateBody,
@@ -79,4 +81,14 @@ export async function listChannelStatus(): Promise<UrlRedirectChannelStatus[]> {
 /** The entity types a rule's entity target may name: those registered by present modules, ordered (T157). */
 export async function listTargetEntityTypes(): Promise<string[]> {
   return (await apiClient.get<UrlRedirectTargetEntityTypeListResponse>(`${BASE}/target-entity-types`)).data.map((entry) => entry.entityType);
+}
+
+/** The applied imports, newest first (`contracts/admin-api.md` §2). */
+export async function listImports(): Promise<UrlRedirectImportSummary[]> {
+  return (await apiClient.get<{ data: UrlRedirectImportSummary[] }>(`${BASE}/imports`)).data;
+}
+
+/** Undoes an applied import: one `url_redirect.import.revert` Command. */
+export async function revertImport(id: string): Promise<UrlRedirectImportRevertResult> {
+  return (await apiClient.post<{ data: UrlRedirectImportRevertResult }>(`${BASE}/imports/${encodeURIComponent(id)}/revert`, {})).data;
 }

@@ -520,7 +520,8 @@ re-created one is reported as a conflict and left as it is.
   deleted, refused (with reason: invalid source, protected source, regular expression not
   supported, invalid target, off-site target, unknown target, duplicate in file, loop, chain,
   limit) and warnings (shadows a live
-  page, overrides a product or blog redirect, target unavailable on the channel).
+  page, overrides a product or blog redirect, target unavailable on the channel). Each refused row
+  and each warning carries its code and a sentence in the language of the request.
 - **FR-030**: Entity targets in a file MUST be addressable by the entity's id or a business key:
   product SKU, category path of slugs or the category's own address key, CMS page slug, blog entry
   slug — resolved only among the

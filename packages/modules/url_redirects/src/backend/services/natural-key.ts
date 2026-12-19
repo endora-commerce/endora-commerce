@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { refusalError } from './issues.js';
 
 /** The parts of a rule's natural key (`specs/213-url-redirects/data-model.md` §1). */
 export interface NaturalKeyParts {
@@ -42,10 +43,15 @@ export function naturalKeyLockKey(parts: FoldedNaturalKeyParts): bigint {
 
 /**
  * Takes one transaction-scoped advisory lock per distinct folded natural key, in ascending order of
- * the lock key so two writers never deadlock (research R-22 §3 step 1). Every path that writes a
- * rule's natural key calls it inside its write transaction, before its own duplicate check: the
+ * the lock key so two writers never deadlock (research R-22 §3 step 1). The single-rule paths —
+ * a save, a bulk enable — call it inside their write transaction, before {@link lockRules}: the
  * unique index is on the case-preserved key (owner ruling OD-2), so it cannot see two case
- * variants racing on a channel that ignores case. PR-10's undo and the import reuse it.
+ * variants racing on a channel that ignores case.
+ *
+ * **The import and its revert do not** (T082 ruling): a file of 50 000 keys exceeds a default
+ * `max_locks_per_transaction`, and every writer runs its duplicate, case-variant, limit and graph
+ * re-checks under `url_redirects:rules`, which is what serialises them. These locks carry nothing
+ * the import relies on.
  */
 export async function lockNaturalKeys(
   em: { execute(sql: string, params: unknown[]): Promise<unknown> },
@@ -59,11 +65,35 @@ export async function lockNaturalKeys(
 export const RULES_LOCK_KEY = 'url_redirects:rules';
 
 /**
+ * How long a writer waits for {@link RULES_LOCK_KEY} (T082 ruling). An import holds it for its
+ * whole apply; a writer that meets one waits this long and is then refused as retryable.
+ */
+export const RULES_LOCK_TIMEOUT = '5s';
+
+/** PostgreSQL's `lock_not_available`, raised when `lock_timeout` runs out. */
+const LOCK_NOT_AVAILABLE = '55P03';
+
+/**
  * Serialises rule writes for their re-check: a transaction-scoped advisory lock. The
  * `url_redirects.case_sensitive` validator takes it too, on the settings write's transaction
  * (T136, review N6), so a rule save and a setting write turning case sensitivity off cannot both
  * pass on the state before the other.
+ *
+ * The wait is bounded by {@link RULES_LOCK_TIMEOUT}, set for this statement alone and put back
+ * after it, so the rest of the write keeps the transaction's own timeout. A wait that runs out
+ * answers `409 URL_REDIRECT_BULK_CHANGE_IN_PROGRESS`: the holders that keep the lock that long
+ * are the import and its revert, and the lock does not say which one it is, so the code names a
+ * change in bulk rather than an import.
  */
 export async function lockRules(em: { execute(sql: string, params: unknown[]): Promise<unknown> }): Promise<void> {
-  await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [RULES_LOCK_KEY]);
+  const rows = (await em.execute(`select current_setting('lock_timeout') as previous`, [])) as Array<{ previous?: string }> | undefined;
+  const previous = rows?.[0]?.previous ?? '0';
+  await em.execute(`select set_config('lock_timeout', ?, true)`, [RULES_LOCK_TIMEOUT]);
+  try {
+    await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [RULES_LOCK_KEY]);
+  } catch (err) {
+    if ((err as { code?: unknown }).code === LOCK_NOT_AVAILABLE) throw refusalError({ code: 'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS' });
+    throw err;
+  }
+  await em.execute(`select set_config('lock_timeout', ?, true)`, [previous]);
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  answeringRuleIds,
   buildRedirectMap,
   compareRedirectRules,
   looksLikeRegex,
@@ -236,5 +237,63 @@ describe('matcher properties', () => {
         expect([...bucket]).toEqual([...bucket].sort((a, b) => a - b));
       }
     }
+  });
+});
+
+/**
+ * `specs/213-url-redirects/` T082 — `answeringRuleIds`: every rule of a map that, alone in a map of
+ * its own, would answer the request. The graph check asks it of one map of all the rules a change
+ * touches instead of one map per rule (the import of 50 000 rows, SC-003), so it must agree with
+ * that per-rule question exactly — including a rule that matches but whose target the map refuses,
+ * and a rule a more specific one hides.
+ */
+describe('answeringRuleIds', () => {
+  const rules: RedirectRuleDescriptor[] = [
+    vectorRule({ sourcePath: '/a', target: { kind: 'path', path: '/to-a' } }),
+    vectorRule({ sourcePath: '/a', queryHandling: 'match', sourceQuery: [['x', '1']], target: { kind: 'path', path: '/to-a-x' } }),
+    vectorRule({ sourcePath: '/a', languageCode: 'de', target: { kind: 'path', path: '/to-a-de' } }),
+    vectorRule({ matchType: 'prefix', sourcePath: '/a', target: { kind: 'path', path: '/to-prefix-a' } }),
+    vectorRule({ matchType: 'prefix', sourcePath: '/a/b', keepRemainder: true, target: { kind: 'path', path: '/to-ab' } }),
+    vectorRule({ matchType: 'pattern', sourcePath: '/a/*/c', target: { kind: 'path', path: '/to-c/$1' } }),
+    vectorRule({ matchType: 'pattern', sourcePath: '/a/**', target: { kind: 'path', path: '/rest/$1' } }),
+    vectorRule({ sourcePath: '/gone', status: 410, target: { kind: 'none' } }),
+    // Matches, but its off-site target is refused by the map: it answers nothing, alone or not.
+    vectorRule({ sourcePath: '/a/b', target: { kind: 'url', url: 'https://elsewhere.example/x' } }),
+    vectorRule({ sourcePath: '/A-Case', target: { kind: 'path', path: '/to-case' } }),
+  ];
+  const requests = [
+    { rawPath: '/a', search: '', language: null },
+    { rawPath: '/a', search: '?x=1', language: null },
+    { rawPath: '/de/a', search: '', language: { code: 'de', logicalPath: '/a', prefix: '/de' } },
+    { rawPath: '/a/b', search: '', language: null },
+    { rawPath: '/a/b/c', search: '', language: null },
+    { rawPath: '/a/z/c', search: '', language: null },
+    { rawPath: '/a/z/q/r', search: '', language: null },
+    { rawPath: '/gone', search: '', language: null },
+    { rawPath: '/a-case', search: '', language: null },
+    { rawPath: '/nothing', search: '', language: null },
+    { rawPath: '/_next/a', search: '', language: null },
+  ] as const;
+
+  it('is the set of rules each of which, alone, answers the request', () => {
+    for (const caseSensitive of [false, true]) {
+      const map = vectorMap(rules, { caseSensitive, languages: ['de'] });
+      for (const request of requests) {
+        const alone = rules
+          .filter((rule) => matchRedirect(vectorMap([rule], { caseSensitive, languages: ['de'] }), request) !== null)
+          .map((rule) => rule.id)
+          .sort();
+        expect([...answeringRuleIds(map, request)].sort(), `${request.rawPath}${request.search} (case-sensitive: ${caseSensitive})`).toEqual(alone);
+      }
+    }
+  });
+
+  it('names the winner whenever matchRedirect answers, and nothing when no rule matches', () => {
+    const map = vectorMap(rules, { languages: ['de'] });
+    for (const request of requests) {
+      const decision = matchRedirect(map, request);
+      if (decision !== null) expect(answeringRuleIds(map, request)).toContain(decision.ruleId);
+    }
+    expect(answeringRuleIds(map, { rawPath: '/nothing', search: '', language: null })).toEqual([]);
   });
 });

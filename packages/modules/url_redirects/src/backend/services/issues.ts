@@ -1,4 +1,4 @@
-import type { ErrorCode, UrlRedirectIssue } from '@endora-commerce/contracts';
+import { LANGUAGE_FALLBACK, type ErrorCode, type TranslationLanguage, type UrlRedirectIssue } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 
 /** The HTTP status each refusal answers with (`specs/213-url-redirects/contracts/admin-api.md` §5). */
@@ -20,11 +20,16 @@ const REFUSAL_STATUS: Readonly<Record<string, number>> = {
   URL_REDIRECT_VERSION_CONFLICT: 409,
   URL_REDIRECT_SOURCE_CASE_VARIANT: 422,
   URL_REDIRECT_CASE_VARIANTS_EXIST: 422,
+  URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 409,
+  URL_REDIRECT_BULK_CHANGE_IN_PROGRESS: 409,
   UNKNOWN_SALES_CHANNEL: 422,
   VALIDATION_FAILED: 422,
 };
 
-/** The English sentence of each refusal; the admin translates the code (`errors.*`). */
+/**
+ * The English sentence of each refusal: what the error envelope carries before it translates, and
+ * what an import report row falls back to when the bundle has no sentence for its code.
+ */
 const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   URL_REDIRECT_RULE_NOT_FOUND: 'This redirect does not exist.',
   URL_REDIRECT_SOURCE_INVALID: 'The old address is not a valid storefront path.',
@@ -44,7 +49,11 @@ const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   URL_REDIRECT_VERSION_CONFLICT: 'This redirect was changed by someone else. Reload and try again.',
   URL_REDIRECT_SOURCE_CASE_VARIANT: 'Another redirect uses this old address with different capital letters, and this sales channel ignores case.',
   URL_REDIRECT_CASE_VARIANTS_EXIST: 'Case sensitivity cannot be turned off while redirects on this sales channel differ only in capital letters.',
+  URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 'This import was already undone, or it is too old to undo.',
+  URL_REDIRECT_BULK_CHANGE_IN_PROGRESS: 'Redirects are being changed in bulk, for example by an import. Try again in a moment.',
   UNKNOWN_SALES_CHANNEL: 'The sales channel does not exist.',
+  // Import report codes (`contracts/csv-format.md`): never thrown, only reported per row.
+  DUPLICATE_IN_FILE: 'Another row of the file has the same old address; only the first one is used.',
   VALIDATION_FAILED: 'The request is not valid.',
 };
 
@@ -56,6 +65,70 @@ export function refusalStatus(code: string): number {
 /** The refusal as the error envelope carries it. */
 export function refusalError(issue: UrlRedirectIssue): HttpError {
   return new HttpError(refusalStatus(issue.code), issue.code as ErrorCode, refusalMessage(issue), issue.details ?? {});
+}
+
+/**
+ * A sentence of this module's own bundle in `language`, `{name}`s filled from `params`, or `null`
+ * when the bundle has none. Injected by the composition (`_i18n`'s `adminI18nService`), so the
+ * services stay testable with a stub.
+ */
+export type RuleMessageTranslate = (
+  key: string,
+  language: TranslationLanguage,
+  params?: Readonly<Record<string, string | number>>,
+) => Promise<string | null>;
+
+/** The refusals an import report has of its own, read from `import.refusal.<CODE>`. */
+const FILE_REFUSALS: ReadonlySet<string> = new Set(['DUPLICATE_IN_FILE', 'UNKNOWN_SALES_CHANNEL']);
+
+/** A warning with no sentence in the bundle. */
+const WARNING_FALLBACK = 'The row was imported with a warning.';
+
+/**
+ * The bundle keys a refusal's sentence is read from, the most specific first: the file's own
+ * refusals from `import.refusal.<CODE>`; the others from `errors.<CODE>.<token>` when the details
+ * name a token (`details.code`), then `errors.<CODE>` — the keys the admin's own refusal labels use.
+ */
+function refusalKeys(issue: UrlRedirectIssue): string[] {
+  if (FILE_REFUSALS.has(issue.code)) return [`import.refusal.${issue.code}`];
+  const token = issue.details?.['code'];
+  const base = `errors.${issue.code}`;
+  return typeof token === 'string' && /^[a-z_]+$/.test(token) ? [`${base}.${token}`, base] : [base];
+}
+
+/** The details a sentence's `{name}`s may name: the plain strings and numbers. */
+function sentenceParams(details: UrlRedirectIssue['details']): Record<string, string | number> {
+  const params: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(details ?? {})) {
+    if (typeof value === 'string' || typeof value === 'number') params[name] = value;
+  }
+  return params;
+}
+
+/**
+ * A refusal's sentence in `language`, from this module's bundle (`specs/conventions/module-i18n.md`,
+ * case 1): an import report row carries it beside its code (T081a). With no translator, or no
+ * sentence in the bundle, the English of {@link REFUSAL_MESSAGE}.
+ */
+export async function refusalSentence(
+  issue: UrlRedirectIssue,
+  language: TranslationLanguage = LANGUAGE_FALLBACK,
+  translate?: RuleMessageTranslate,
+): Promise<string> {
+  if (translate !== undefined) {
+    const params = sentenceParams(issue.details);
+    for (const key of refusalKeys(issue)) {
+      const sentence = await translate(key, language, params);
+      if (sentence !== null) return sentence;
+    }
+  }
+  return refusalMessage(issue);
+}
+
+/** A warning's sentence in `language`, from `warnings.<CODE>` of this module's bundle (T081a). */
+export async function warningSentence(code: string, language: TranslationLanguage = LANGUAGE_FALLBACK, translate?: RuleMessageTranslate): Promise<string> {
+  const sentence = translate === undefined ? null : await translate(`warnings.${code}`, language);
+  return sentence ?? WARNING_FALLBACK;
 }
 
 /** The English sentence; a loop names the sources of its rules (review N1), a keep-the-rest chain its ways out (N2). */

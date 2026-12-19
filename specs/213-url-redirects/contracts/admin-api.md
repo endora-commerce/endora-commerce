@@ -295,6 +295,7 @@ The two routes are separate so each `requireAdmin` is a literal the permission i
 | `URL_REDIRECT_TEST_HOST_NOT_ALLOWED` | 422 | the tester's base URL is neither the run channel's own configured storefront origin nor a host on `url_redirects.tester_allowed_hosts`, or an allow-listed host resolves to a private address the deployment does not list in `OUTBOUND_ALLOWED_CIDRS` |
 | `URL_REDIRECT_TEST_LIMIT_REACHED` | 429 | a live run is already running for this administrator, two are running on the instance, or the list exceeds 10 000 addresses (`details.limit`) |
 | `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` | 409 | already reverted or pre-state purged |
+| `URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` | 409 | a writer could not take `url_redirects:rules` within its lock timeout (5 s) — an import or its undo holds it for its whole apply (T082 ruling); retryable |
 | `URL_REDIRECT_OPERATION_NOT_FOUND` | 404 | unknown bulk deletion, or past its 180 days (§2a) |
 | `URL_REDIRECT_OPERATION_ALREADY_UNDONE` | 409 | the bulk deletion's `undoStatus` is `reverted` (§2a) |
 

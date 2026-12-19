@@ -907,6 +907,63 @@ export function matchRedirect(map: CompiledRedirectMap, request: RedirectRequest
   return decide(map, request, winner);
 }
 
+/**
+ * Every rule of `map` that, alone in a map of its own, would answer `request` — not only the one
+ * {@link matchRedirect} picks: each rule whose source matches and whose answer the map allows.
+ * The graph check asks this of one map of every rule a change touches, where it would otherwise
+ * build one map per rule (`specs/213-url-redirects/` T082). In map order.
+ */
+export function answeringRuleIds(map: CompiledRedirectMap, request: RedirectRequest): string[] {
+  if (map.formatVersion !== 1 || map.rules.id.length === 0) return [];
+  const caseSensitive = map.caseSensitive;
+  const raw = normalizeRequestPath(request.rawPath, { caseSensitive });
+  if (raw === null || isProtectedPath(raw.folded)) return [];
+  const { pairs } = parseQuery(request.search);
+  const candidates = probeAll(map, null, raw, pairs);
+  if (request.language !== null) {
+    const logical = normalizeRequestPath(request.language.logicalPath, { caseSensitive });
+    if (logical !== null) candidates.push(...probeAll(map, request.language.code, logical, pairs));
+  }
+  // A rule may match both the raw and the logical path; alone, the earlier candidate is its answer.
+  const first = new Map<number, Candidate>();
+  for (const candidate of candidates) if (!first.has(candidate.index)) first.set(candidate.index, candidate);
+  return [...first.values()]
+    .sort((a, b) => a.index - b.index)
+    .filter((candidate) => decide(map, request, candidate) !== null)
+    .map((candidate) => map.rules.id[candidate.index] ?? '');
+}
+
+/** Every rule whose source matches `path`, not only the first (see {@link probe}). */
+function probeAll(map: CompiledRedirectMap, languageCode: string | null, path: NormalizedPath, pairs: readonly QueryPair[]): Candidate[] {
+  const out: Candidate[] = [];
+  const languageRule = languageCode !== null;
+  for (const index of map.exact[redirectMapKey(languageCode, joinSegments(path.folded))] ?? []) {
+    const conditions = map.queryConditions[index];
+    if (conditions !== undefined && !conditionsHold(conditions, pairs)) continue;
+    out.push({ index, captures: [], remainder: [], languageRule });
+  }
+  const head = path.folded[0];
+  if (head !== undefined) {
+    for (const index of map.patterns[redirectMapKey(languageCode, head)] ?? []) {
+      const pattern = map.patternSources[index];
+      if (pattern === undefined) continue;
+      const captures = matchPattern(pattern, path);
+      if (captures !== null) out.push({ index, captures, remainder: [], languageRule });
+    }
+  }
+  const limit = maxPrefixKeyLength(map);
+  if (limit > 0) {
+    let key = '';
+    for (let i = 0; i < path.folded.length; i++) {
+      key += `/${path.folded[i]}`;
+      const full = redirectMapKey(languageCode, key);
+      if (full.length > limit) break;
+      for (const index of map.prefixes[full] ?? []) out.push({ index, captures: [], remainder: path.preserved.slice(i + 1), languageRule });
+    }
+  }
+  return out;
+}
+
 /** Whether `request` would be redirected or answered "gone" by `map` (the sitemap filter). */
 export function isRedirectSource(map: CompiledRedirectMap, request: RedirectRequest): boolean {
   return matchRedirect(map, request) !== null;
