@@ -41,6 +41,7 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     promo: randomUUID(),
     cmsOff: randomUUID(),
     taker: randomUUID(),
+    held: randomUUID(),
   };
   const slug = (name: string) => `${name}-${tag}`;
   const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
@@ -78,6 +79,7 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     await pages.page(ids.whileOff, slug('while-off'));
     await pages.page(ids.promo, slug('promo'));
     await pages.page(ids.cmsOff, slug('cms-off'));
+    await pages.page(ids.held, slug('held'), { languages: ['en-US', 'pl-PL'] });
     await reconcile();
   });
 
@@ -188,6 +190,39 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     const x = await compile(channelX);
     expect(matchRedirect(x.publicMap, en(`/campaign-${tag}`))).toMatchObject({ location: `/${slug('promo-new')}` });
     expect(x.warnings).toContainEqual({ ruleId: manualId, code: 'target_moved' });
+  });
+
+  it('FR-024 — a language-less manual rule for all channels at the former address holds it in the unprefixed language only (review of #2769)', async () => {
+    await pages.rename(ids.held, slug('held-new'));
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/url-redirects/rules',
+      cookies: ADMIN,
+      payload: {
+        salesChannelId: null,
+        languageCode: null,
+        matchType: 'exact',
+        source: `/${slug('held')}`,
+        target: { kind: 'path', path: `/kept-${tag}` },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    await reconcile();
+    // en-US carries no prefix on the channel: `/held` is the manual rule's address, so no automatic rule.
+    // pl-PL does: `/pl/held` is another address, and gets its automatic rule.
+    const automatic = (await sql(`select language_code from url_redirect_rules where origin = 'automatic' and sales_channel_id = ? and source_path = ?`, [
+      channelX,
+      `/${slug('held')}`,
+    ])) as Array<{ language_code: string }>;
+    expect(automatic.map((r) => r.language_code)).toEqual(['pl-PL']);
+    const known = (await sql(`select language_code, logical_path from url_redirect_known_addresses where entity_id = ? and sales_channel_id = ? order by language_code`, [
+      ids.held,
+      channelX,
+    ])) as Array<{ language_code: string; logical_path: string }>;
+    expect(known.map((r) => r.logical_path)).toEqual([`/${slug('held-new')}`, `/${slug('held-new')}`]);
+    const x = await compile(channelX);
+    expect(matchRedirect(x.publicMap, en(`/${slug('held')}`))).toMatchObject({ location: `/kept-${tag}` });
+    expect(matchRedirect(x.publicMap, pl(`/${slug('held')}`))).toMatchObject({ location: `/pl/${slug('held-new')}` });
   });
 
   it('10 — with cms off the daily cleanup removes no automatic rule of a CMS page; back on, it removes a deleted page’s', async () => {

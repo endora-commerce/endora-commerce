@@ -95,10 +95,11 @@ function memoryStore(db: Db, locks: string[]): AutomaticStore {
     },
     known: (entityType, entityIds) => memoryKnown(db).read(entityType, entityIds),
     async rulesAt(keys) {
-      const wanted = new Set(keys.map((k) => `${k.languageCode}\n${k.sourcePathFolded}`));
+      // As the SQL store: every exact rule at the folded source, whatever its language.
+      const wanted = new Set(keys.map((k) => k.sourcePathFolded));
       const channels = new Set(keys.map((k) => k.salesChannelId));
       return db.rules
-        .filter((r) => r.matchType === 'exact' && wanted.has(`${r.languageCode}\n${r.sourcePathFolded}`))
+        .filter((r) => r.matchType === 'exact' && wanted.has(r.sourcePathFolded))
         .filter((r) => r.salesChannelId === null || channels.has(r.salesChannelId))
         .map(
           (r): AutomaticRuleHolder => ({
@@ -216,6 +217,8 @@ interface HarnessOptions {
   readonly ownerPresent?: () => boolean;
   readonly automatic?: (channelId: string) => boolean;
   readonly ruleCap?: number;
+  /** Whether channel A's default language carries its prefix; B's never does. */
+  readonly prefixDefaultLanguage?: boolean;
   readonly record?: (input: RecordAutomaticInput, run: (input: RecordAutomaticInput) => Promise<unknown>) => Promise<unknown>;
 }
 
@@ -258,8 +261,8 @@ function harness(options: HarnessOptions = {}) {
   const service = new AddressReconcileService({
     registry: { list: () => ((options.ownerPresent ?? (() => true))() ? [entry] : []) },
     channels: async () => [
-      { id: A, active: true },
-      { id: B, active: true },
+      { id: A, active: true, defaultLanguage: 'en-US', prefixDefaultLanguage: options.prefixDefaultLanguage ?? false, languages: ['en-US', 'pl-PL'] },
+      { id: B, active: true, defaultLanguage: 'en-US', prefixDefaultLanguage: false, languages: ['en-US'] },
     ],
     automaticEnabled: async (ids) => new Map(ids.map((id) => [id, (options.automatic ?? (() => true))(id)])),
     known: memoryKnown(db),
@@ -409,6 +412,48 @@ describe('address reconcile — rules already at the source (213 T086, FR-024)',
     expect(h.db.known.get(dbKey(TYPE, address(E1, '/x')))).toBe('/moved-1');
     // Nothing was written to a rule: no audit entry.
     expect(h.recorded()).toEqual([]);
+  });
+
+  // Review of #2769: where the move's language has no prefix on its channel, the automatic rule's
+  // browser address is its source as written, so a language-less manual rule there holds it too.
+  it('creates no rule over a language-less manual rule for all channels at the former address of an unprefixed language', async () => {
+    const h = harness();
+    h.db.rules.push(manualRule('raw-all', '/Old', null, null));
+    h.move(E1, address(E1, '/old'));
+    await h.service.periodic();
+    h.move(E1, address(E1, '/new'));
+    await h.service.periodic();
+    expect(h.automaticRules()).toEqual([]);
+    expect(h.db.rules.find((r) => r.id === 'raw-all')).toMatchObject({ targetKind: 'path', version: 1 });
+    expect(h.db.known.get(dbKey(TYPE, address(E1, '/x')))).toBe('/new');
+    expect(h.recorded()).toEqual([]);
+  });
+
+  it('creates no rule over a language-less manual rule on the channel at the former address of an unprefixed language', async () => {
+    const h = harness();
+    h.db.rules.push(manualRule('raw-chan', '/old', A, null));
+    h.move(E1, address(E1, '/old'));
+    await h.service.periodic();
+    h.move(E1, address(E1, '/new'));
+    await h.service.periodic();
+    expect(h.automaticRules()).toEqual([]);
+    expect(h.db.known.get(dbKey(TYPE, address(E1, '/x')))).toBe('/new');
+    expect(h.recorded()).toEqual([]);
+  });
+
+  it('creates the rule beside a language-less manual rule when the language is prefixed on the channel: the two are different addresses', async () => {
+    for (const [prefixDefaultLanguage, language] of [[true, 'en-US'], [false, 'pl-PL']] as const) {
+      const h = harness({ prefixDefaultLanguage });
+      h.db.rules.push(manualRule('raw-all', '/old', null, null), manualRule('raw-chan', '/old', A, null));
+      h.move(E1, address(E1, '/old', A, language));
+      await h.service.periodic();
+      h.move(E1, address(E1, '/new', A, language));
+      await h.service.periodic();
+      expect(h.automaticRules()).toEqual([
+        expect.objectContaining({ salesChannelId: A, languageCode: language, sourcePath: '/old', targetEntityId: E1 }),
+      ]);
+      expect(h.db.known.get(dbKey(TYPE, address(E1, '/x', A, language)))).toBe('/new');
+    }
   });
 
   it('re-points an automatic rule at the same source to the entity that left it, and a repeated reconcile creates nothing more', async () => {
