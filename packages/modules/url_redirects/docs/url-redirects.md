@@ -239,9 +239,18 @@ writes every rule with its entity target as an id, leaves out a rule whose targe
 administrator may not see and says how many it left out, and writes a note beginning with `=`,
 `+`, `-` or `@` so a spreadsheet shows it as text; an exported file imports back unchanged.
 
+**While a file is applied.** Other changes to redirects wait until the apply is done. A change
+that would wait more than a few seconds is refused with `URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` and
+can be made again once the import is done. A redirect saved between the check and the apply that
+the file conflicts with — the same old address in other capital letters on a channel that ignores
+case, or one rule too many for the channel — makes the apply refuse the whole file, and nothing is
+written.
+
 **Undo.** Each applied file is one change in the audit log and is listed under **Imports**, where
 it can be undone: the rules it created are deleted and the ones it changed or deleted are put
-back. A rule changed since the import is left as it is and listed. An import can be undone once.
+back. A rule changed since the import is left as it is and listed, and so is a rule whose old
+address another redirect now uses in other capital letters on a channel that ignores case. An
+import can be undone once.
 
 ## Admin API
 
@@ -312,6 +321,7 @@ absent for now.
 | `URL_REDIRECT_LANGUAGE_NOT_SERVED` | 422 | The channel does not offer the language |
 | `URL_REDIRECT_VERSION_CONFLICT` | 409 | Someone changed the rule since it was read |
 | `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` | 409 | The import was already undone, or can no longer be undone |
+| `URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` | 409 | Redirects are being changed in bulk — an import, or its undo, is being applied; try again in a moment |
 
 ## Permissions and admin screens
 

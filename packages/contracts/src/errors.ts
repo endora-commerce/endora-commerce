@@ -1741,6 +1741,8 @@ export const ERROR_CODES = {
   URL_REDIRECT_CASE_VARIANTS_EXIST: 'URL_REDIRECT_CASE_VARIANTS_EXIST',
   /** 409 — the import was already undone, or its pre-state is no longer kept (`contracts/admin-api.md` §2). */
   URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 'URL_REDIRECT_IMPORT_NOT_REVERTIBLE',
+  /** 409 — a writer could not take `url_redirects:rules` within its lock timeout: an import or its undo holds it (T082 ruling). */
+  URL_REDIRECT_BULK_CHANGE_IN_PROGRESS: 'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS',
 
   // Forms (`specs/170-forms-module/`, research R-25) — the spellings of
   // `FORMS_ERROR_CODES`. Each is declared by the `forms` module's manifest and

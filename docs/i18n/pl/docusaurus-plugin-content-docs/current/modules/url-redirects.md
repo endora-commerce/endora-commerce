@@ -249,10 +249,18 @@ identyfikatorem, pomija regułę, której celu eksportujący administrator nie m
 ile ich pominął, a notatkę zaczynającą się od `=`, `+`, `-` lub `@` zapisuje tak, by arkusz
 kalkulacyjny pokazał ją jako tekst; wyeksportowany plik importuje się z powrotem bez zmian.
 
+**W trakcie stosowania pliku.** Inne zmiany przekierowań czekają, aż import się zakończy. Zmiana,
+która czekałaby dłużej niż kilka sekund, jest odrzucana z kodem
+`URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` i można ją powtórzyć po zakończeniu importu. Jeśli między
+sprawdzeniem a zastosowaniem zapisano przekierowanie, z którym plik jest w konflikcie — ten sam
+stary adres zapisany innymi wielkimi literami w kanale, który nie rozróżnia wielkości liter, albo
+o jedną regułę za dużo dla kanału — zastosowanie odrzuca cały plik i niczego nie zapisuje.
+
 **Cofanie.** Każdy zastosowany plik to jedna zmiana w dzienniku audytu i jest widoczny w zakładce
 **Importy**, gdzie można go cofnąć: reguły przez niego utworzone są usuwane, a zmienione lub
-usunięte — przywracane. Reguła zmieniona od czasu importu pozostaje bez zmian i jest wymieniona.
-Import można cofnąć raz.
+usunięte — przywracane. Reguła zmieniona od czasu importu pozostaje bez zmian i jest wymieniona,
+podobnie jak reguła, której stary adres zajmuje teraz inne przekierowanie zapisane innymi wielkimi
+literami w kanale, który nie rozróżnia wielkości liter. Import można cofnąć raz.
 
 ## API administracyjne {#admin-api}
 
@@ -322,6 +330,7 @@ go nie ma.
 | `URL_REDIRECT_LANGUAGE_NOT_SERVED` | 422 | Kanał nie oferuje tego języka |
 | `URL_REDIRECT_VERSION_CONFLICT` | 409 | Ktoś zmienił regułę, odkąd została odczytana |
 | `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` | 409 | Import został już cofnięty albo nie można go już cofnąć |
+| `URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` | 409 | Przekierowania są właśnie zmieniane hurtowo — trwa import albo jego cofanie; spróbuj ponownie za chwilę |
 
 ## Uprawnienia i ekrany administracyjne {#permissions-and-admin-screens}
 
