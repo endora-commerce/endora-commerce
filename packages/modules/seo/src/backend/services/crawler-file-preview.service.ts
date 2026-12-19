@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   CRAWLER_FILES_CAPABILITY_HEADER,
+  storefrontOriginOf,
   type AdminCrawlerFile,
   type AdminCrawlerFilePreview,
   type AdminCrawlerFilePreviewState,
@@ -385,18 +386,11 @@ export class CrawlerFilePreviewService {
  * "what can the request be made to".
  */
 export function crawlerFileTarget(configuredAddress: string, pathAndQuery: string): URL | null {
-  let configured: URL;
-  try {
-    configured = new URL(configuredAddress.trim());
-  } catch {
-    return null;
-  }
-  if (configured.protocol !== 'http:' && configured.protocol !== 'https:') return null;
-  if (configured.username !== '' || configured.password !== '') return null;
-  if (configured.hostname === '') return null;
-  // `origin` is scheme, host and port: the configured path, query and fragment
-  // do not survive it.
-  return new URL(pathAndQuery, configured.origin);
+  // `storefrontOriginOf` (`@endora-commerce/contracts`, shared with the redirect
+  // tester) answers scheme, host and port: the configured path, query and
+  // fragment do not survive it.
+  const origin = storefrontOriginOf(configuredAddress);
+  return origin === null ? null : new URL(pathAndQuery, origin);
 }
 
 /**

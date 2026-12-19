@@ -309,6 +309,8 @@ export * from './product-scoped-values.js';
 export * from './pim-locale-mapping.js';
 // Feature 167 — the storefront language path prefix (`specs/167-storefront-locale-path/`).
 export * from './storefront-language-path.js';
+// Feature 213 — the storefront address rungs and origin, shared by `seo` and the redirect tester.
+export * from './storefront-address.js';
 export * from './mfa.js';
 export * from './prompt-actions.js';
 export * from './pwa.js';
