@@ -115,6 +115,8 @@ const state = vi.hoisted(() => ({
   refuseBulk: null as null | { status: number; code: string; details?: Record<string, unknown> },
   holdBulk: null as null | Promise<void>,
   channelsFail: false,
+  /** Rule pages answered in order, one per request, before `rows` is used (the capped scans of admin-api.md §1). */
+  pages: [] as Array<{ data: unknown[]; nextCursor: string | null }>,
 }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
@@ -124,7 +126,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     apiClient: {
       get: async (url: string) => {
         state.calls.push({ method: 'GET', url });
-        if (url.startsWith('/api/v1/admin/url-redirects/rules')) return { data: state.rows, nextCursor: null };
+        if (url.startsWith('/api/v1/admin/url-redirects/rules')) {
+          const page = state.pages.shift();
+          return page ?? { data: state.rows, nextCursor: null };
+        }
         if (url.startsWith('/api/v1/admin/url-redirects/channels')) {
           if (state.channelsFail) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
           return {
@@ -197,8 +202,36 @@ describe('RulesList (T064)', () => {
     state.refuseBulk = null;
     state.holdBulk = null;
     state.channelsFail = false;
+    state.pages = [];
   });
   afterEach(() => cleanup());
+
+  it('follows the cursor of an empty capped page on its own until a page holds a match', async () => {
+    state.pages = [
+      { data: [], nextCursor: 'c1' },
+      { data: [ROWS[0]], nextCursor: null },
+    ];
+    render(WRITE, '/url-redirects?health=loop');
+    await screen.findByText('/old-drill.html');
+    expect(ruleGets()).toHaveLength(2);
+    expect(lastRuleQuery().get('cursor')).toBe('c1');
+    expect(screen.queryByText(k('list.empty.filtered'))).not.toBeInTheDocument();
+  });
+
+  it('offers to search further, not "no results", once the automatic follow-ups run out', async () => {
+    state.pages = Array.from({ length: 21 }, (_, index) => ({ data: [], nextCursor: `c${index + 1}` }));
+    render(WRITE, '/url-redirects?health=loop');
+    const further = await screen.findByRole('button', { name: k('list.scan.further') });
+    expect(screen.getByText(k('list.scan.notice'))).toBeInTheDocument();
+    expect(screen.queryByText(k('list.empty.filtered'))).not.toBeInTheDocument();
+    expect(ruleGets()).toHaveLength(21);
+
+    state.pages = [{ data: [ROWS[0]], nextCursor: null }];
+    fireEvent.click(further);
+    await screen.findByText('/old-drill.html');
+    expect(lastRuleQuery().get('cursor')).toBe('c21');
+    expect(screen.queryByRole('button', { name: k('list.scan.further') })).not.toBeInTheDocument();
+  });
 
   it('lists the rules in the kit table with redirect type, health and tier from the enum labels', async () => {
     render();
