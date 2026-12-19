@@ -2,8 +2,13 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   addressClassKey,
   CMS_CONTENT_CHANGED_EVENT,
+  cmsLocalizedPage,
+  permissionsNotHeld,
   type AddressClass,
+  type AdminViewerContext,
+  type CmsPageTranslations,
   type CompiledEntityAddresses,
+  type PermissionReadPort,
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
@@ -17,11 +22,20 @@ import { channelPaths, loadChannelPageNodes } from './page-paths.js';
  *
  * `tracksMoves` stays `false` until the automatic redirects land (tasks T090), which add
  * `addressesOf` and `listAddresses`.
+ *
+ * An administrator sees a page here as on the CMS page list (T159): with `cms.read`.
+ * `visibleToAdmin`, `resolveKeys` and `labels` apply that rule; `labels` answers the page's name in
+ * the language asked for, else its own name (`cmsLocalizedPage`).
  */
+
+/** The permission the CMS page list needs, and with it a page's name or slug here (T159). */
+export const CMS_PAGE_ADMIN_READ_PERMISSION = 'cms.read';
 
 export interface CmsPageAddressSourceDeps {
   readonly emFactory: () => EntityManager;
   readonly channels: Pick<SalesChannelResolutionPort, 'getById'>;
+  /** `admin_roles`' `permissionService`, resolved per call. */
+  readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
 }
 
 /** Per page id: the languages it is served in on the channel (published, active, with content). */
@@ -64,6 +78,11 @@ export function createCmsPageAddressSource(deps: CmsPageAddressSourceDeps): UrlA
     return out;
   };
 
+  /** Whether the administrator may read CMS pages; the system caller may. */
+  const mayRead = async (viewer: AdminViewerContext): Promise<boolean> =>
+    viewer.adminUserId === null ||
+    permissionsNotHeld([CMS_PAGE_ADMIN_READ_PERMISSION], await deps.permissions.listPermissions(viewer.adminUserId)).length === 0;
+
   const existing = async (ids: readonly string[]): Promise<Set<string>> => {
     if (ids.length === 0) return new Set();
     const rows = await deps
@@ -105,9 +124,9 @@ export function createCmsPageAddressSource(deps: CmsPageAddressSourceDeps): UrlA
       return out;
     },
 
-    async resolveKeys(keys) {
+    async resolveKeys(keys, viewer) {
       const out = new Map<string, string>();
-      if (keys.length === 0) return out;
+      if (keys.length === 0 || !(await mayRead(viewer))) return out;
       const rows = await deps
         .emFactory()
         .execute<Array<{ id: string; slug: string }>>(
@@ -118,8 +137,24 @@ export function createCmsPageAddressSource(deps: CmsPageAddressSourceDeps): UrlA
       return out;
     },
 
-    // Every administrator who may manage URL redirects may see every CMS page's address.
-    visibleToAdmin: (ids) => existing(ids),
+    // The CMS page list's rule: every page, for an administrator with `cms.read`.
+    visibleToAdmin: async (ids, viewer) => ((await mayRead(viewer)) ? existing(ids) : new Set()),
+
+    async labels(ids, viewer, languageCode) {
+      const out = new Map<string, string>();
+      if (ids.length === 0 || !(await mayRead(viewer))) return out;
+      const rows = await deps.emFactory().execute<
+        Array<{ id: string; name: string; slug: string; languages: string[] | null; translations: CmsPageTranslations | null }>
+      >(`select id::text as id, name, slug, languages, translations from cms_pages where id::text = any(array[?]::text[])`, [[...new Set(ids)]]);
+      for (const row of rows) {
+        const languages = row.languages ?? [];
+        // The page's own spelling of the language asked for, if it carries it.
+        const language = languages.find((code) => code.toLowerCase() === languageCode.toLowerCase()) ?? languageCode;
+        const name = cmsLocalizedPage({ name: row.name, slug: row.slug, languages, translations: row.translations }, language).name;
+        out.set(row.id, name.trim() === '' ? row.slug : name);
+      }
+      return out;
+    },
 
     async missing(ids) {
       const found = await existing(ids);

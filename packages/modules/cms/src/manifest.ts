@@ -242,7 +242,11 @@ export const manifest = defineModuleManifest({
   // Feature 169 (research R-6): `email` owns `emailMailer`, the transport the contact form
   // sends through, and `_i18n` owns `adminI18nService`, which writes that e-mail in the
   // channel's language. Both are non-deactivatable, so neither edge costs the operator a switch.
-  dependencies: ['assets_library', 'languages', 'sales_channels', 'auth', 'settings', 'email', '_i18n'],
+  // `specs/213-url-redirects/` T159: `admin_roles` owns `permissionService`, which the `cms_page`
+  // address source asks whether an administrator holds `cms.read` before it names a page or
+  // answers it visible. `admin_roles` is non-deactivatable and depends on nothing, so the edge
+  // closes no cycle and costs no operator a switch.
+  dependencies: ['assets_library', 'languages', 'sales_channels', 'auth', 'settings', 'email', '_i18n', 'admin_roles'],
   nonBindingDependencies: [
     {
       moduleId: 'credentials',
