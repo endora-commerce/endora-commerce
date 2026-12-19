@@ -8,7 +8,7 @@ import type {
 import { resolveCommandActor, type CommandBus } from '@endora-commerce/platform/commands';
 import { makeAcknowledgeAnnouncementCommand } from '../commands/acknowledge.command.js';
 import { makeOpenAnnouncementCommand } from '../commands/open.command.js';
-import { actingAdminOf } from '../commands/shared.js';
+import { actingAdminOf, assertAnnouncementId } from '../commands/shared.js';
 import type { StaffAnnouncementsPorts } from '../ports.js';
 import { displayNameOf } from './announcement-service.js';
 import { asDate, decodeListCursor, encodeListCursor } from './cursor.js';
@@ -102,6 +102,7 @@ export class InboxService {
   }
 
   async open(announcementId: string): Promise<MyStaffAnnouncementOpenResponse> {
+    assertAnnouncementId(announcementId);
     const opened = await this.deps.commandBus.run(makeOpenAnnouncementCommand(announcementId, this.deps.ports));
     const { announcement } = opened;
     const [author] = await this.deps.ports.adminUsers.findByIds([announcement.authorAdminUserId]);
@@ -118,6 +119,7 @@ export class InboxService {
   }
 
   async acknowledge(announcementId: string): Promise<StaffAnnouncementAcknowledgeResponse> {
+    assertAnnouncementId(announcementId);
     const acknowledged = await this.deps.commandBus.run(
       makeAcknowledgeAnnouncementCommand(announcementId, this.deps.ports),
     );
