@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, type InitialEntry } from 'react-router-dom';
-import type { UrlRedirectRule } from '@endora-commerce/contracts';
+import { URL_REDIRECT_HEALTH, type UrlRedirectRule } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, withSession } from '../../helpers/render-with-session';
 import { setMobileViewport } from '../../setup';
@@ -11,8 +11,13 @@ import { setMobileViewport } from '../../setup';
  * rule list at `/url-redirects`: the kit's data table, every filter of `GET /rules` (the
  * read-only "Kept by products and blog" origins included, whose rows are not editable), the sort
  * by hits and by last hit, bulk enable / disable / delete, the health badge and the tier marker
- * from the module's enum labels, and an entity target the operator may not see shown without its
- * name. The bundle is empty, so every string renders as its `url_redirects.<key>` placeholder.
+ * from the module's enum labels, and an entity target shown by its address (`resolvedTarget`), the
+ * one the operator may not see included, never by its id. The bundle is empty, so every string
+ * renders as its `url_redirects.<key>` placeholder.
+ *
+ * PR-5a shapes (T154 – T156): a former key kept by products or blog is a row of its own origin
+ * (`product`, `blog`) with the health `kept_by_owner` and an id that is no rule's, so it is neither
+ * selectable nor a link, whatever the origin filter says.
  *
  * T067 (designer review): six columns — the redirect type heads the new address, the last hit
  * sits under the hits; the bulk delete asks through the kit dialog and every bulk action returns
@@ -28,6 +33,8 @@ const RULE_1 = '00000000-0000-4000-8000-0000000000a1';
 const RULE_2 = '00000000-0000-4000-8000-0000000000a2';
 const RULE_3 = '00000000-0000-4000-8000-0000000000a3';
 const HIDDEN_PRODUCT = '00000000-0000-4000-8000-0000000000f9';
+const VISIBLE_PRODUCT = '00000000-0000-4000-8000-0000000000f1';
+const FORMER_KEY_ROW = '3f0c9a7e-5b21-8c4d-9e6f-0a1b2c3d4e5f';
 
 function rule(overrides: Partial<UrlRedirectRule>): UrlRedirectRule {
   return {
@@ -56,6 +63,25 @@ function rule(overrides: Partial<UrlRedirectRule>): UrlRedirectRule {
   };
 }
 
+/** A former key products keep, as `GET /rules?origin=product` lists it (admin-api.md §1, T155). */
+function formerKey(overrides: Partial<UrlRedirectRule> = {}): UrlRedirectRule {
+  return rule({
+    id: FORMER_KEY_ROW,
+    origin: 'product',
+    source: '/p/old-product-key',
+    sourceDisplay: '/p/old-product-key',
+    applies: 'if_not_found',
+    statusCode: 308,
+    target: { kind: 'entity', entityType: 'product', entityId: VISIBLE_PRODUCT },
+    resolvedTarget: [{ languageCode: 'en', location: '/en/p/cordless-drill' }],
+    tier: 'none',
+    health: 'kept_by_owner',
+    hitCount: 0,
+    lastHitAt: null,
+    ...overrides,
+  });
+}
+
 const ROWS: UrlRedirectRule[] = [
   rule({ id: RULE_1 }),
   rule({
@@ -63,6 +89,8 @@ const ROWS: UrlRedirectRule[] = [
     source: '/restricted',
     sourceDisplay: '/restricted',
     target: { kind: 'entity', entityType: 'product', entityId: HIDDEN_PRODUCT },
+    // The operator may not see this product: no `targetLabel`, its address all the same (T156).
+    resolvedTarget: [{ languageCode: 'en', location: '/en/p/secret-drill' }],
     tier: 'lazy',
     health: 'in_force_lazy',
   }),
@@ -70,8 +98,11 @@ const ROWS: UrlRedirectRule[] = [
     id: RULE_3,
     source: '/drill',
     sourceDisplay: '/drill',
-    target: { kind: 'entity', entityType: 'product', entityId: '00000000-0000-4000-8000-0000000000f1' },
-    targetLabel: 'Cordless drill',
+    target: { kind: 'entity', entityType: 'product', entityId: VISIBLE_PRODUCT },
+    resolvedTarget: [
+      { languageCode: 'en', location: '/en/p/cordless-drill' },
+      { languageCode: 'pl', location: '/pl/p/wiertarka' },
+    ],
     statusCode: 410 as UrlRedirectRule['statusCode'],
     health: 'disabled',
     enabled: false,
@@ -181,13 +212,44 @@ describe('RulesList (T064)', () => {
     expect(within(rowOf('/drill')).getByText(k('health.disabled'))).toBeInTheDocument();
   });
 
-  it('shows an entity target the operator may not see without its name or id, and a visible one by its label', async () => {
+  it('shows an entity target by its address, the one the operator may not see included, never by its id', async () => {
+    state.rows = [
+      ROWS[1],
+      rule({
+        id: RULE_3,
+        source: '/drill',
+        sourceDisplay: '/drill',
+        target: { kind: 'entity', entityType: 'product', entityId: VISIBLE_PRODUCT },
+        resolvedTarget: [
+          { languageCode: 'en', location: '/en/p/cordless-drill' },
+          { languageCode: 'pl', location: '/pl/p/wiertarka' },
+        ],
+      }),
+      rule({
+        id: RULE_1,
+        source: '/gone-product',
+        sourceDisplay: '/gone-product',
+        target: { kind: 'entity', entityType: 'landing_page', entityId: HIDDEN_PRODUCT },
+        resolvedTarget: [{ languageCode: null, location: null }],
+        health: 'target_missing',
+      }),
+    ];
     render();
     await screen.findByText('/restricted');
     const hidden = rowOf('/restricted');
-    expect(within(hidden).getByText(k('target.hidden'))).toBeInTheDocument();
+    expect(within(hidden).getByText(k('entityType.product'))).toBeInTheDocument();
+    expect(within(hidden).getByText('/en/p/secret-drill')).toBeInTheDocument();
     expect(hidden.textContent).not.toContain(HIDDEN_PRODUCT);
-    expect(within(rowOf('/drill')).getByText('Cordless drill')).toBeInTheDocument();
+    expect(within(hidden).queryByText(k('target.hidden'))).toBeNull();
+    const visible = rowOf('/drill');
+    expect(within(visible).getByText('/en/p/cordless-drill')).toBeInTheDocument();
+    expect(within(visible).getByText('/pl/p/wiertarka')).toBeInTheDocument();
+    expect(visible.textContent).not.toContain(VISIBLE_PRODUCT);
+    // A type with no label of its own is named as registered; an entity with no address says so.
+    const missing = rowOf('/gone-product');
+    expect(within(missing).getByText('landing_page')).toBeInTheDocument();
+    expect(within(missing).getByText(k('target.noAddress'))).toBeInTheDocument();
+    expect(missing.textContent).not.toContain(HIDDEN_PRODUCT);
   });
 
   it('asks the API with every filter of GET /rules', async () => {
@@ -235,13 +297,39 @@ describe('RulesList (T064)', () => {
     const origin = screen.getByLabelText(k('list.filter.origin'));
     const group = within(origin).getByRole('group', { name: k('origin.group.keptByOwners') });
     expect(within(group).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['product', 'blog']);
-    state.rows = [rule({ id: RULE_1, source: '/old-product-key', sourceDisplay: '/old-product-key' })];
+    state.rows = [formerKey()];
     fireEvent.change(origin, { target: { value: 'product' } });
     await waitFor(() => expect(lastRuleQuery().get('origin')).toBe('product'));
-    const row = rowOf('/old-product-key');
+    const row = await screen.findByText('/p/old-product-key').then((cell) => cell.closest('tr') as HTMLElement);
     expect(within(row).queryByRole('checkbox')).toBeNull();
     expect(within(row).queryByRole('link')).toBeNull();
+    expect(within(row).getByText(k('health.kept_by_owner'))).toBeInTheDocument();
+    expect(within(row).getByText('/en/p/cordless-drill')).toBeInTheDocument();
     expect(screen.getByText(k('list.readOnlyOrigin'))).toBeInTheDocument();
+  });
+
+  it('keeps a row of an owner origin read-only by its own origin, not by the filter', async () => {
+    state.rows = [rule({ id: RULE_1 }), formerKey({ origin: 'blog', source: '/blog/old-post', sourceDisplay: '/blog/old-post' })];
+    render();
+    await screen.findByText('/old-drill.html');
+    const former = rowOf('/blog/old-post');
+    expect(within(former).queryByRole('checkbox')).toBeNull();
+    expect(within(former).queryByRole('link')).toBeNull();
+    expect(screen.getByRole('link', { name: '/old-drill.html' })).toHaveAttribute('href', `/url-redirects/${RULE_1}`);
+    // Selecting the page selects the rules only; a former key's id is no rule's and never reaches a bulk action.
+    fireEvent.click(screen.getByRole('checkbox', { name: k('bulk.selectPage') }));
+    fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.enable') }));
+    await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(1));
+    expect(state.calls.find((c) => c.url.endsWith('/rules/bulk'))?.body).toEqual({ ids: [RULE_1], action: 'enable' });
+  });
+
+  it('offers every health value as a filter, the former keys\' one included', async () => {
+    render();
+    await screen.findByText('/old-drill.html');
+    await openMoreFilters();
+    const health = screen.getByLabelText(k('list.filter.health'));
+    const values = within(health).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
+    expect(values).toEqual(['', ...URL_REDIRECT_HEALTH]);
   });
 
   it('opens a rule from its source', async () => {

@@ -22,6 +22,10 @@ import { setMobileViewport } from '../../setup';
  * in text whether it blocks saving; the live check says when it runs, finds nothing or fails; the
  * confirmations reset when what they confirmed changes; a version conflict reloads in place; the
  * delete sits in the "More" menu; a read-only operator gets a neutral title and a notice.
+ *
+ * PR-5a shapes (T156, T157): the entity types offered are the ones `GET /target-entity-types`
+ * answers, a stored type besides; an entity target's address comes from the stored rule's
+ * `resolvedTarget`, since the live check resolves only path and address targets.
  */
 
 const MODULE = 'url_redirects';
@@ -56,7 +60,12 @@ const STORED: UrlRedirectRule = {
   createdAt: '2026-12-01T10:00:00.000Z',
   updatedAt: '2026-12-01T10:00:00.000Z',
   health: 'in_force',
+  // `GET /rules/:id` carries the target's address for every rule (admin-api.md §1, T156).
+  resolvedTarget: [{ languageCode: null, location: '/drills' }],
 };
+
+/** What `GET /target-entity-types` answers by default: the registered types, ordered; no category until spec 214. */
+const REGISTERED_TYPES = ['blog_category', 'blog_post', 'cms_page', 'product'];
 
 interface Deferred {
   promise: Promise<void>;
@@ -78,6 +87,8 @@ const state = vi.hoisted(() => ({
   /** What the global search offers: `hold` keeps the capability read pending. */
   searchTypes: [] as string[] | 'hold',
   searchFails: false,
+  /** What `GET /target-entity-types` answers; `fail` makes it fail. */
+  entityTypes: [] as string[] | 'fail',
 }));
 
 function deferred(): Deferred {
@@ -105,6 +116,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
         if (url.startsWith('/api/v1/admin/url-redirects/channels')) {
           if (state.channelsFail) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
           return { data: [{ salesChannelId: CHANNEL_A, code: 'retail' }] };
+        }
+        if (url.startsWith('/api/v1/admin/url-redirects/target-entity-types')) {
+          if (state.entityTypes === 'fail') throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
+          return { data: state.entityTypes.map((entityType) => ({ entityType })) };
         }
         if (url.startsWith(`/api/v1/admin/url-redirects/rules/${RULE_ID}`)) {
           if (state.holdRule) await state.holdRule.promise;
@@ -235,6 +250,7 @@ describe('RuleForm (T065)', () => {
     state.channelsFail = false;
     state.languagesFail = false;
     state.searchTypes = [];
+    state.entityTypes = REGISTERED_TYPES;
     state.searchFails = false;
     trail = null;
     trails.length = 0;
@@ -412,19 +428,59 @@ describe('RuleForm (T065)', () => {
     await screen.findByRole('heading', { name: k('pages.newRule.title') });
     fireEvent.change(field('form.field.targetKind'), { target: { value: 'entity' } });
     expect((field('form.field.entityType') as HTMLSelectElement).value).toBe('product');
-    expect(within(field('form.field.entityType')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(
-      expect.arrayContaining(['product', 'category', 'cms_page', 'blog_post', 'blog_category']),
-    );
     expect(screen.getByRole('combobox', { name: k('form.field.entity') })).toBeInTheDocument();
   });
 
-  it('falls back to an id field showing the resolved address for a type the admin has no picker for', async () => {
-    state.stored = { ...STORED, target: { kind: 'entity', entityType: 'landing_page', entityId: LANDING } };
-    state.validate = { ...NO_ISSUES, resolvedTarget: [{ languageCode: 'en', location: '/en/spring-sale' }] };
+  it('offers the entity types GET /target-entity-types answers, not a list of its own', async () => {
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    fireEvent.change(field('form.field.targetKind'), { target: { value: 'entity' } });
+    expect(state.calls.some((c) => c.method === 'GET' && c.url === '/api/v1/admin/url-redirects/target-entity-types')).toBe(true);
+    await waitFor(() =>
+      expect(within(field('form.field.entityType')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(REGISTERED_TYPES),
+    );
+    // A type with a label of its own is named by it; the rest as registered.
+    const product = within(field('form.field.entityType')).getByRole('option', { name: k('entityType.product') });
+    expect((product as HTMLOptionElement).value).toBe('product');
+  });
+
+  it('picks the first registered type for a new entity target when products are not registered', async () => {
+    state.entityTypes = ['cms_page', 'landing_page'];
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    fireEvent.change(field('form.field.targetKind'), { target: { value: 'entity' } });
+    await waitFor(() => expect((field('form.field.entityType') as HTMLSelectElement).value).toBe('cms_page'));
+    expect(within(field('form.field.entityType')).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual([
+      'cms_page',
+      'landing_page',
+    ]);
+    expect(within(field('form.field.entityType')).getByRole('option', { name: 'landing_page' })).toBeInTheDocument();
+  });
+
+  it('keeps a stored type no module registers now, and says when the types cannot be read', async () => {
+    state.entityTypes = 'fail';
+    state.stored = { ...STORED, target: { kind: 'entity', entityType: 'landing_page', entityId: LANDING }, resolvedTarget: [{ languageCode: 'en', location: null }] };
+    render(`/url-redirects/${RULE_ID}`);
+    await waitFor(() => expect((field('form.field.entityType') as HTMLSelectElement).value).toBe('landing_page'));
+    await waitFor(() => expect(descriptionOf(field('form.field.entityType'))).toContain(k('form.entityTypes.failed')));
+  });
+
+  it('falls back to an id field showing the stored address for a type the admin has no picker for', async () => {
+    state.entityTypes = [...REGISTERED_TYPES, 'landing_page'];
+    state.stored = {
+      ...STORED,
+      target: { kind: 'entity', entityType: 'landing_page', entityId: LANDING },
+      resolvedTarget: [{ languageCode: 'en', location: '/en/spring-sale' }],
+    };
+    // The live check resolves path and address targets only: an entity's address is the stored rule's.
+    state.validate = { ...NO_ISSUES, resolvedTarget: [{ languageCode: null, location: null }] };
     render(`/url-redirects/${RULE_ID}`);
     await waitFor(() => expect((field('form.field.entityType') as HTMLSelectElement).value).toBe('landing_page'));
     await waitFor(() => expect((field('form.field.entityId') as HTMLInputElement).value).toBe(LANDING));
     expect(await screen.findByText('/en/spring-sale')).toBeInTheDocument();
+    // Another entity is not the stored one: its address is not known until it is saved.
+    fireEvent.change(field('form.field.entityId'), { target: { value: '00000000-0000-4000-8000-0000000000b8' } });
+    await waitFor(() => expect(screen.queryByText('/en/spring-sale')).toBeNull());
   });
 
   it('prefills from the not-found log and sends the entry with the save', async () => {
