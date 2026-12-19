@@ -1,5 +1,5 @@
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
-import type { UrlRedirectRule } from '@endora-commerce/contracts';
+import { URL_REDIRECT_ORIGINS, type UrlRedirectListedOrigin, type UrlRedirectRule } from '@endora-commerce/contracts';
 
 /**
  * The module's enum labels (`specs/conventions/module-i18n.md`): each value names a key in this
@@ -72,7 +72,7 @@ export const statusCodeHints = defineEnumLabels<StatusCodeValue>({
 });
 
 /** Who created the rule; `product` and `blog` are the former keys their owners keep (read-only). */
-export const originLabels = defineEnumLabels<UrlRedirectRule['origin'] | 'product' | 'blog'>({
+export const originLabels = defineEnumLabels<UrlRedirectListedOrigin>({
   manual: 'origin.manual',
   import: 'origin.import',
   automatic: 'origin.automatic',
@@ -82,8 +82,17 @@ export const originLabels = defineEnumLabels<UrlRedirectRule['origin'] | 'produc
 });
 
 /** The origins a rule of this module has, and the two read-only ones kept by their owners. */
-export const RULE_ORIGINS = ['manual', 'import', 'automatic', 'not_found_log'] as const;
+export const RULE_ORIGINS = URL_REDIRECT_ORIGINS;
 export const OWNER_ORIGINS = ['product', 'blog'] as const;
+
+/**
+ * Whether a listed row is a rule of this module, which may be opened and selected. Any other
+ * origin — a former key its owner keeps, or a value added later (`@extensible`) — is a row with an
+ * id that is no rule's, shown read-only (`contracts/admin-api.md` §1, T155).
+ */
+export function isRuleOrigin(origin: string): boolean {
+  return (RULE_ORIGINS as readonly string[]).includes(origin);
+}
 
 export const healthLabels = defineEnumLabels<UrlRedirectRule['health']>({
   in_force: 'health.in_force',
@@ -100,10 +109,14 @@ export const healthLabels = defineEnumLabels<UrlRedirectRule['health']>({
   unsafe_target: 'health.unsafe_target',
   disabled: 'health.disabled',
   not_compiled: 'health.not_compiled',
+  kept_by_owner: 'health.kept_by_owner',
 });
 
-/** How a health reads at a glance: in force, in force with a caveat, not in force, or off. */
-export function healthTone(health: UrlRedirectRule['health']): 'success' | 'warning' | 'destructive' | 'secondary' {
+/**
+ * How a health reads at a glance: in force, in force with a caveat, not in force, or neither — off,
+ * not applied yet, kept by its owner, or a value added later (`@extensible`).
+ */
+export function healthTone(health: string): 'success' | 'warning' | 'destructive' | 'secondary' {
   switch (health) {
     case 'in_force':
     case 'in_force_lazy':
@@ -113,11 +126,15 @@ export function healthTone(health: UrlRedirectRule['health']): 'success' | 'warn
     case 'target_moved':
     case 'shadowed_by_live_page':
       return 'warning';
-    case 'disabled':
-    case 'not_compiled':
-      return 'secondary';
-    default:
+    case 'target_unavailable':
+    case 'target_missing':
+    case 'language_not_served':
+    case 'channel_inactive':
+    case 'dropped_loop':
+    case 'unsafe_target':
       return 'destructive';
+    default:
+      return 'secondary';
   }
 }
 
@@ -129,8 +146,9 @@ export const targetKindLabels = defineEnumLabels<UrlRedirectRule['target']['kind
 });
 
 /**
- * The entity types the address sources register today (research R-19). The form offers these and
- * any stored type besides; a type with no admin picker is entered by id.
+ * Names for the entity types known today (research R-19). They only name a type: which types are
+ * offered is `GET /target-entity-types`' answer (T157), and a type with no name here — one a later
+ * module registers — is shown as registered.
  */
 export const entityTypeLabels = defineEnumLabels<'product' | 'category' | 'cms_page' | 'blog_post' | 'blog_category'>({
   product: 'entityType.product',

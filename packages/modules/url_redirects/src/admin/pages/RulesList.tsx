@@ -28,6 +28,7 @@ import {
   entityTypeLabels,
   healthLabels,
   healthTone,
+  isRuleOrigin,
   matchTypeLabels,
   originLabels,
   statusCodeLabels,
@@ -92,7 +93,8 @@ const BULK_DONE: Record<BulkAction, string> = {
  * and bulk enable, disable and delete through `POST /rules/bulk`.
  *
  * The *Kept by products and blog* origins list the former keys those modules keep themselves.
- * They are read-only here: their rows can be neither selected nor opened.
+ * Each such row is read-only by its own origin, whatever the filter: its id is no rule's, so it
+ * can be neither selected nor opened (`contracts/admin-api.md` §1, T155).
  *
  * Designer review (T067): six columns — the redirect type heads the new address and the last hit
  * sits under the hits (S2); the bulk delete asks through the kit dialog, which shows a refusal in
@@ -223,9 +225,11 @@ export function RulesList(): ReactNode {
       return next;
     });
   };
-  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
-  const someSelected = rows.some((row) => selected.has(row.id)) && !allSelected;
-  const toggleAll = (): void => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)));
+  // Only a rule of this module is selected: a former key's id would mean nothing to a bulk action.
+  const editableRows = rows.filter((row) => isRuleOrigin(row.origin));
+  const allSelected = editableRows.length > 0 && editableRows.every((row) => selected.has(row.id));
+  const someSelected = editableRows.some((row) => selected.has(row.id)) && !allSelected;
+  const toggleAll = (): void => setSelected(allSelected ? new Set() : new Set(editableRows.map((row) => row.id)));
 
   const bulkDone = (action: BulkAction, affected: number): void => {
     setSelected(new Set());
@@ -234,7 +238,7 @@ export function RulesList(): ReactNode {
   };
 
   const runBulk = async (action: BulkAction): Promise<void> => {
-    const ids = rows.filter((row) => selected.has(row.id)).map((row) => row.id);
+    const ids = editableRows.filter((row) => selected.has(row.id)).map((row) => row.id);
     if (ids.length === 0 || acting !== null) return;
     setRefusal(null);
     status.clear();
@@ -297,13 +301,14 @@ export function RulesList(): ReactNode {
         ),
         primary: true,
         className: 'w-8 pl-3.5',
-        render: (row) => (
-          <Checkbox
-            aria-label={t('bulk.selectRow', { source: row.sourceDisplay })}
-            checked={selected.has(row.id)}
-            onChange={(): void => toggleOne(row.id)}
-          />
-        ),
+        render: (row) =>
+          isRuleOrigin(row.origin) ? (
+            <Checkbox
+              aria-label={t('bulk.selectRow', { source: row.sourceDisplay })}
+              checked={selected.has(row.id)}
+              onChange={(): void => toggleOne(row.id)}
+            />
+          ) : null,
       });
     }
     list.push(
@@ -313,7 +318,7 @@ export function RulesList(): ReactNode {
         primary: true,
         render: (row) => (
           <div className="min-w-0">
-            {readOnlyOrigin ? (
+            {!isRuleOrigin(row.origin) ? (
               <code className="font-mono text-xs">{row.sourceDisplay}</code>
             ) : (
               <Link to={ruleHref(row.id)} className="font-mono text-xs font-medium text-primary hover:underline">
@@ -381,7 +386,7 @@ export function RulesList(): ReactNode {
     return list;
   })();
 
-  const selectedCount = rows.filter((row) => selected.has(row.id)).length;
+  const selectedCount = editableRows.filter((row) => selected.has(row.id)).length;
 
   const toolbar = (
     <ListToolbar
@@ -585,9 +590,9 @@ export function RulesList(): ReactNode {
 }
 
 /**
- * Where the rule sends the visitor. An entity target is named by the label the API answers only
- * when the operator may see the entity; otherwise it shows its type and says the operator may not
- * see it — never its name or id (`contracts/admin-api.md` §5, restricted administrators).
+ * Where the rule sends the visitor. An entity target is named by its type and shown by its address
+ * on the row's channel (`resolvedTarget`), whether or not the operator may see the entity — never by
+ * its id (`contracts/admin-api.md` §1, T156). Its name (`targetLabel`) leads when the API gives one.
  */
 function TargetCell({ rule }: { readonly rule: UrlRedirectRule }): ReactNode {
   const t = useTranslation('url_redirects');
@@ -617,14 +622,29 @@ function TargetLine({ rule }: { readonly rule: UrlRedirectRule }): ReactNode {
       return (
         <span className="flex flex-col">
           <span className="text-xs text-muted-foreground">{entityTypeLabels.label(t, target.entityType)}</span>
-          {rule.targetLabel === undefined ? (
-            <span className="text-muted-foreground">{t('target.hidden')}</span>
-          ) : (
-            <span>{rule.targetLabel}</span>
-          )}
+          {rule.targetLabel === undefined ? null : <span>{rule.targetLabel}</span>}
+          <EntityAddresses rule={rule} />
         </span>
       );
     default:
       return null;
   }
+}
+
+/** An entity target's address per language; with more than one, each is named by its language. */
+function EntityAddresses({ rule }: { readonly rule: UrlRedirectRule }): ReactNode {
+  const t = useTranslation('url_redirects');
+  const { language } = useTranslationContext();
+  const addresses = (rule.resolvedTarget ?? []).filter(
+    (entry): entry is { languageCode: string | null; location: string } => entry.location !== null,
+  );
+  if (addresses.length === 0) return <span className="text-muted-foreground">{t('target.noAddress')}</span>;
+  return addresses.map((entry) => (
+    <span key={`${entry.languageCode ?? ''}:${entry.location}`} className="flex flex-wrap items-baseline gap-1">
+      <code className="break-all font-mono text-xs">{entry.location}</code>
+      {addresses.length > 1 && entry.languageCode !== null ? (
+        <span className="text-xs text-muted-foreground">{contentLanguageName(entry.languageCode, language)}</span>
+      ) : null}
+    </span>
+  ));
 }

@@ -4,6 +4,7 @@ import type {
   UrlRedirectChannelStatus,
   UrlRedirectCreateBody,
   UrlRedirectRule,
+  UrlRedirectTargetEntityTypeListResponse,
   UrlRedirectUpdateBody,
   UrlRedirectValidateBody,
   UrlRedirectValidateResponse,
@@ -73,4 +74,9 @@ export async function validateRule(body: UrlRedirectValidateBody, signal?: Abort
 /** Per channel, the last compile — also the channel list every screen of the module offers. */
 export async function listChannelStatus(): Promise<UrlRedirectChannelStatus[]> {
   return (await apiClient.get<{ data: UrlRedirectChannelStatus[] }>(`${BASE}/channels`)).data;
+}
+
+/** The entity types a rule's entity target may name: those registered by present modules, ordered (T157). */
+export async function listTargetEntityTypes(): Promise<string[]> {
+  return (await apiClient.get<UrlRedirectTargetEntityTypeListResponse>(`${BASE}/target-entity-types`)).data.map((entry) => entry.entityType);
 }

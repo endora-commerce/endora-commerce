@@ -30,7 +30,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { EntityTargetPicker } from '../components/EntityTargetPicker.js';
 import { IssueList, RefusalItem, issueOfError, refusalMessage } from '../components/IssueList.js';
-import { createRule, deleteRule, getRule, listChannelStatus, updateRule, validateRule } from '../lib/api.js';
+import { createRule, deleteRule, getRule, listChannelStatus, listTargetEntityTypes, updateRule, validateRule } from '../lib/api.js';
 import { fieldOfIssue, type IssueField } from '../lib/issue-fields.js';
 import { LIST_PATH, type RuleNoticeState } from '../lib/routes.js';
 import {
@@ -63,6 +63,11 @@ import {
  * once what it confirmed changes (S7); a version conflict re-reads the rule in place (S6). A save
  * or a delete returns to the list at the address it was opened from (`?returnTo=`), telling it
  * what was done (S4).
+ *
+ * The entity types offered are those `GET /target-entity-types` answers — the types present modules
+ * register now (T157) — and a stored type besides. The live check resolves only path and address
+ * targets, so an entity target's address is the stored rule's `resolvedTarget` while the target is
+ * the stored one (T156).
  */
 
 type TargetKind = 'path' | 'url' | 'entity';
@@ -229,6 +234,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const [saveError, setSaveError] = useState<{ issue: UrlRedirectIssue | null; message: string } | null>(null);
   const [focusField, setFocusField] = useState<IssueField | null>(null);
   const [channels, setChannels] = useState<Array<{ id: string; code: string }>>([]);
+  /** `null` while being read; `'failed'` when it could not be. */
+  const [entityTypes, setEntityTypes] = useState<readonly string[] | 'failed' | null>(null);
   const channelLanguages = useChannelLanguages(draft.languageCode === '' ? undefined : draft.languageCode);
 
   const sourceRef = useRef<HTMLInputElement>(null);
@@ -265,6 +272,29 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
       live = false;
     };
   }, []);
+
+  useEffect(() => {
+    let live = true;
+    listTargetEntityTypes()
+      .then((types) => {
+        if (live) setEntityTypes(types);
+      })
+      .catch(() => {
+        if (live) setEntityTypes('failed');
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // An entity target with nothing picked yet takes a registered type when its own is not one.
+  const registeredTypes = Array.isArray(entityTypes) ? (entityTypes as readonly string[]) : null;
+  useEffect(() => {
+    if (registeredTypes === null || registeredTypes.length === 0) return;
+    if (draft.targetKind !== 'entity' || draft.entityId !== null || registeredTypes.includes(draft.entityType)) return;
+    const first = registeredTypes[0] as string;
+    setDraft((current) => ({ ...current, entityType: first }));
+  }, [registeredTypes, draft.targetKind, draft.entityId, draft.entityType]);
 
   const body = useMemo(() => ruleBody(draft), [draft]);
   const ready = !initialLoading && (!editing || syncedFrom !== null) && checkable(draft);
@@ -347,7 +377,18 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
     (issue) =>
       issue.code === 'URL_REDIRECT_CHAIN' && issue.details?.['unflattenable'] === undefined && issue.details?.['formerKey'] !== true,
   );
-  const resolvedAddress = check?.resolvedTarget.find((entry) => entry.location !== null)?.location ?? null;
+  // The live check answers no address for an entity; the stored rule has one for its own target.
+  const storedTarget = stored?.target;
+  const storedAddress =
+    storedTarget?.kind === 'entity' &&
+    draft.targetKind === 'entity' &&
+    draft.entityType === storedTarget.entityType &&
+    draft.entityId === storedTarget.entityId
+      ? (stored?.resolvedTarget?.find((entry) => entry.location !== null)?.location ?? null)
+      : null;
+  const resolvedAddress = check?.resolvedTarget.find((entry) => entry.location !== null)?.location ?? storedAddress;
+  const typeOptions = registeredTypes === null ? [] : [...registeredTypes];
+  if (!typeOptions.includes(draft.entityType)) typeOptions.push(draft.entityType);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   useUnsavedChangesPrompt(canWrite && dirty && !saving);
@@ -673,7 +714,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               ) : null}
               {draft.targetKind === 'entity' ? (
                 <>
-                  <FormField label={t('form.field.entityType')}>
+                  <FormField label={t('form.field.entityType')} hint={entityTypes === 'failed' ? t('form.entityTypes.failed') : undefined}>
                     <Select
                       value={draft.entityType}
                       disabled={disabled}
@@ -682,12 +723,11 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
                         set('entityId', null);
                       }}
                     >
-                      {entityTypeLabels.options(t).map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
+                      {typeOptions.map((type) => (
+                        <option key={type} value={type}>
+                          {entityTypeLabels.label(t, type)}
                         </option>
                       ))}
-                      {entityTypeLabels.has(draft.entityType) ? null : <option value={draft.entityType}>{draft.entityType}</option>}
                     </Select>
                   </FormField>
                   <EntityTargetPicker
