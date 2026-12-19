@@ -522,10 +522,7 @@ describe('the harness reads the order the platform runs', () => {
     expect((options.migrations?.migrationsList ?? []).map((entry) => entry.name)).toEqual(
       MIGRATION_NAMES,
     );
-    // Importing the config imports every module's composition, cold: about 17 s alone on a
-    // developer machine, and past the suite's 30 s under `test:unit:fast`'s parallel load once
-    // spec 213 PR-7 added the reconcile. The assertion is unchanged; only the wait is longer.
-  }, 90_000);
+  });
 
   it('reads the origin each registered migration declared, in that order', async () => {
     // The floor is per origin, so the order alone is not enough input: the
