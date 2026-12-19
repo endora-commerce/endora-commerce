@@ -162,7 +162,7 @@ describe('url_redirects tester API (213 T104)', () => {
 
   it('refuses an anonymous caller with 401 and a reader the writes with 403, before reading the body', async () => {
     const runId = randomUUID();
-    const probes: Array<[string, string]> = [
+    const probes: Array<['GET' | 'POST', string]> = [
       ['POST', `${BASE}/test-runs/simulate`],
       ['POST', `${BASE}/test-runs/live`],
       ['GET', `${BASE}/test-runs`],
@@ -171,15 +171,12 @@ describe('url_redirects tester API (213 T104)', () => {
       ['POST', `${BASE}/test-runs/${runId}/cancel`],
     ];
     for (const [method, url] of probes) {
-      const res = await h.app.inject({ method: method as 'GET', url, payload: method === 'POST' ? { junk: true } : undefined });
+      const res = await h.app.inject(method === 'POST' ? { method, url, payload: { junk: true } } : { method, url });
       expect(res.statusCode, `${method} ${url}`).toBe(401);
     }
-    for (const [method, url] of [
-      ['POST', `${BASE}/test-runs/live`],
-      ['POST', `${BASE}/test-runs/${runId}/cancel`],
-    ]) {
-      const res = await h.app.inject({ method: method as 'POST', url, cookies: READER, payload: { junk: true } });
-      expect(res.statusCode, `${method} ${url}`).toBe(403);
+    for (const url of [`${BASE}/test-runs/live`, `${BASE}/test-runs/${runId}/cancel`]) {
+      const res = await h.app.inject({ method: 'POST', url, cookies: READER, payload: { junk: true } });
+      expect(res.statusCode, `POST ${url}`).toBe(403);
     }
   });
 
