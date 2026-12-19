@@ -229,6 +229,11 @@ odczytywana w kanale, którym filtrowana jest lista, a w przeciwnym razie w kana
 do odczytu: odpowiadają stałym przekierowaniem, gdy klucz nie jest już aktualny, nie można ich tu
 edytować i mają stan `kept_by_owner`.
 
+Filtr `health` oraz `origin=product` i `origin=blog` są stosowane po odczytaniu wierszy, więc jedno
+żądanie odczytuje ograniczoną ich część: najwyżej 5000 reguł albo 10 stron po 200 dawnych kluczy.
+Strona może wtedy zawierać mniej wierszy niż `limit` albo żadnego, a `nextCursor` jest ustawiony;
+podążaj za kursorem, aż będzie `null`.
+
 Reguła, której celem jest encja, pokazuje adres encji w każdym języku (`resolvedTarget`), także gdy
 administrator nie może widzieć tej encji. `targetLabel` jest przeznaczone na nazwę encji i występuje
 tylko wtedy, gdy administrator może ją widzieć; żaden moduł nie dostarcza jeszcze nazw, więc na razie
@@ -273,22 +278,26 @@ przekierowań*.
   adresie strony, więc odnośnik lub powrót z reguły je zachowuje. Każdy wiersz pokazuje stan
   reguły; reguła, którą ostatnia kompilacja podaje tylko zalogowanym kupującym, którzy widzą cel,
   tam gdzie strony by nie znaleziono, jest oznaczona *Tylko zalogowani kupujący*. Zaznaczone
-  reguły można razem włączyć, wyłączyć lub usunąć. Pochodzenia *Utrzymywane przez produkty i blog*
-  są tylko do odczytu: te moduły same utrzymują swoje dawne adresy.
+  reguły można razem włączyć, wyłączyć lub usunąć. Cel będący encją pokazuje swój adres w każdym
+  języku, także gdy użytkownik nie może widzieć encji. Wiersze *Utrzymywane przez produkty i blog*
+  są tylko do odczytu i nie można ich otworzyć ani zaznaczyć: te moduły same utrzymują swoje dawne
+  adresy.
 - **Formularz reguły** sprawdza regułę w trakcie wpisywania i mówi, kiedy sprawdza, kiedy nie
   znalazł problemów i kiedy sprawdzenie się nie udało. Odmowa dotycząca jednego pola, na przykład
   starego adresu, który ma już inna reguła, pojawia się przy tym polu; pozostałe są wymienione pod
   formularzem, każda oznaczona jako blokująca zapis lub jako ostrzeżenie. Reguła, która zasłoniłaby
   działającą stronę albo utworzyłaby łańcuch z innym przekierowaniem, prosi o potwierdzenie
   zasłonięcia lub o spłaszczenie łańcucha; zmiana reguły wycofuje potwierdzenie. Pętla jest
-  nazwana starymi adresami jej reguł wraz z ich językami. Cel będący produktem, kategorią lub
-  stroną CMS wybiera się z listy; każdy inny typ przez identyfikator, z adresem, do którego
-  prowadzi. Cel, którego użytkownik nie może widzieć, jest pokazany bez nazwy. Parametry zapytania
+  nazwana starymi adresami jej reguł wraz z ich językami. Dostępne typy encji to te, które
+  rejestrują włączone moduły. Cel będący produktem, kategorią lub stroną CMS wybiera się z listy;
+  każdy inny typ przez identyfikator, a zapisany cel pokazuje adres, do którego prowadzi. Parametry zapytania
   i *Działa* są w sekcji *Zaawansowane dopasowanie*. Po zapisie lub usunięciu lista mówi, co
   zrobiono.
 - **Stan w kanałach** pokazuje ostatnią kompilację każdego kanału: jej wersję i czas, liczbę reguł
   względem limitów kanału, oznaczoną *Blisko limitu* od 90 %, oraz ostrzeżenia, każde z
-  odnośnikiem do swojej reguły. Ostrzeżenia ponad wymienione prowadzą do listy reguł tego kanału.
+  odnośnikiem do swojej reguły, opisanym jej starym adresem i językiem. Ostrzeżenie dotyczące całego
+  kanału albo reguły usuniętej od tamtej pory nie ma odnośnika. Ostrzeżenia ponad wymienione
+  prowadzą do listy reguł tego kanału.
 
 Użytkownik z samym `url_redirects:read` widzi każdy ekran; zapisana reguła otwiera się tylko do
 odczytu, z informacją o tym.

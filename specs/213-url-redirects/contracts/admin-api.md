@@ -82,7 +82,13 @@ system-default channel. In this order:
 Reading the maps compiles a channel whose serving copy is missing, as the map route does
 (data-model.md §6). The `health` filter accepts every value of `URL_REDIRECT_HEALTH`: `disabled` is a
 column filter; any other value is computed over the rows the other filters leave, in the requested
-order, and the cursor pages through what is left.
+order. One request reads at most **5 000** of those rows (`HEALTH_SCAN_WINDOW`; review of #2755,
+nit 1) and the last compile once, for the filter and the answer alike, so a row always answers the
+health it was filtered by. It answers the matches among the rows it read — `limit` of them, fewer,
+or none — and a `nextCursor`, a position among those rows, while rows are left: a short or empty page
+with a cursor means "keep going", not "no more". 5 000 is 25 pages of the largest page size, so a
+common health fills a page in one request, and a channel at its 100 000-rule limit is read in at
+most 20.
 
 **Read-only former keys** (PR-5a, T155; research R-3). `origin=product` and `origin=blog` list the
 former keys their owners keep, read through the address-source registry's `formerAddresses` of the
@@ -104,7 +110,11 @@ row is shaped as a rule:
 
 The other filters apply to these rows as to rules (`channelId=all` lists none: every former key
 belongs to a channel); the `sort` is not applied — the rows come in the owners' order, source by
-source. The cursor carries the source and that source's own cursor. Entity rows carry
+source. The cursor carries the source and that source's own cursor. One request asks the sources
+for at most **10** pages of 200 former keys (`FORMER_PAGES_PER_REQUEST`; review of #2755, nit 2):
+`q`, `languageCode` and `targetEntityId` are applied to what the owners answer, so a selective one
+would otherwise read every page in one request. A request that reaches the cap answers what it
+found — fewer than `limit`, or none — with a `nextCursor` at the next page. Entity rows carry
 `resolvedTarget` as rule rows do.
 
 ## 2. Imports (undo)
