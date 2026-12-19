@@ -186,3 +186,21 @@ describe('RedirectCompileService ordering (213 T038; PR #2735 review S1, S2)', (
     expect(store.publicMap?.rules.id).toEqual(['newer-rule']);
   });
 });
+
+describe('RedirectCompileService and the reconcile warning (213 T089, S5)', () => {
+  it("keeps the channel's automatic_overflow warning as the record Command left it, and rewrites its own", async () => {
+    const db = new FakeDatabase();
+    db.state = {
+      salesChannelId: CHANNEL,
+      revision: '1',
+      publicHash: '0'.repeat(64),
+      lazyHash: '0'.repeat(64),
+      warnings: [
+        { ruleId: 'gone-rule', code: 'disabled' },
+        { ruleId: null, code: 'automatic_overflow', count: 3 },
+      ],
+    };
+    await service(db, new FakeStore()).compile(CHANNEL);
+    expect(db.state?.['warnings']).toEqual([{ ruleId: null, code: 'automatic_overflow', count: 3 }]);
+  });
+});

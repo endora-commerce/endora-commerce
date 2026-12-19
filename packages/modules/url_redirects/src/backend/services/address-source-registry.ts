@@ -59,6 +59,14 @@ export class UrlAddressSourceRegistry implements UrlAddressSourceRegistryPort {
       .sort((a, b) => (a.source.entityType < b.source.entityType ? -1 : a.source.entityType > b.source.entityType ? 1 : 0));
   }
 
+  /**
+   * Every registered source, whatever its contributor's presence — only for noticing an owner's
+   * return (the reconcile's baseline, research R-8); everything else enumerates through {@link list}.
+   */
+  registered(): AddressSourceEntry[] {
+    return [...this.#entries.values()];
+  }
+
   /** The source of `entityType`, or `null` when none is registered or its owner is absent. */
   lookup(entityType: string): AddressSourceEntry | null {
     const entry = this.#entries.get(entityType);

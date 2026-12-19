@@ -9,10 +9,11 @@ import {
   type CmsPageTranslations,
   type CompiledEntityAddresses,
   type PermissionReadPort,
+  type TrackedAddress,
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
-import { channelPaths, loadChannelPageNodes } from './page-paths.js';
+import { channelPaths, loadChannelPageNodes, type ChannelPageNode } from './page-paths.js';
 
 /**
  * `specs/213-url-redirects/` T042 — the `cms_page` address source for `url_redirects`
@@ -20,8 +21,10 @@ import { channelPaths, loadChannelPageNodes } from './page-paths.js';
  * on a channel in each language it is served in — published, active, declared and carrying content,
  * a language of the channel. CMS pages have no audience, so every address is `public`.
  *
- * `tracksMoves` stays `false` until the automatic redirects land (tasks T090), which add
- * `addressesOf` and `listAddresses`.
+ * It tracks moves (T085, T091; research R-8): `addressesOf` answers named pages' current addresses on
+ * every channel they are bound to, and with `includeDependents` every descendant whose public path
+ * includes a named page — the pages whose address a parent's slug, a language's slug or the
+ * parent-path option moves; `listAddresses` pages a channel's served pages by id.
  *
  * An administrator sees a page here as on the CMS page list (T159): with `cms.read`.
  * `visibleToAdmin`, `resolveKeys` and `labels` apply that rule; `labels` answers the page's name in
@@ -38,30 +41,95 @@ export interface CmsPageAddressSourceDeps {
   readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
 }
 
-/** Per page id: the languages it is served in on the channel (published, active, with content). */
-async function servedLanguages(em: EntityManager, channelId: string, ids: readonly string[] | null): Promise<Map<string, string[]>> {
+/**
+ * Per page id: the languages it is served in on the channel (published, active, with content). With
+ * `page`, only the first `limit` served pages whose id sorts after `after`, in id order.
+ */
+async function servedLanguages(
+  em: EntityManager,
+  channelId: string,
+  ids: readonly string[] | null,
+  page?: { readonly after: string | null; readonly limit: number },
+): Promise<Map<string, string[]>> {
+  const params: unknown[] = [channelId];
+  let filter = '';
+  if (ids !== null) {
+    filter += ' and p.id::text = any(array[?]::text[])';
+    params.push([...ids]);
+  }
+  if (page?.after != null) {
+    filter += ' and p.id::text collate "C" > ?';
+    params.push(page.after);
+  }
+  const order = page === undefined ? '' : ' order by p.id::text collate "C" limit ?';
+  if (page !== undefined) params.push(page.limit);
   const rows = await em.execute<Array<{ id: string; languages: string[] | null }>>(
     `select p.id::text as id,
             coalesce((select jsonb_agg(l.value) from jsonb_array_elements_text(p.languages) as l(value)
                        where jsonb_exists(coalesce(p.content -> 'languages', '{}'::jsonb), l.value)), '[]'::jsonb) as languages
        from cms_pages p
        join cms_page_sales_channels c on c.page_id = p.id and c.sales_channel_id = ?
-      where p.status = 'published' and p.active = true ${ids === null ? '' : 'and p.id::text = any(array[?]::text[])'}`,
-    ids === null ? [channelId] : [channelId, [...ids]],
+      where p.status = 'published' and p.active = true${filter}${order}`,
+    params,
   );
   return new Map(rows.map((row) => [row.id, row.languages ?? []]));
 }
 
+/**
+ * The named pages and, with `includeDependents`, every page of the channel whose public path includes
+ * one of them: a child that includes its parent's path, through every level that does (R19D).
+ */
+function withDependents(nodes: readonly ChannelPageNode[], channelId: string, named: ReadonlySet<string>, includeDependents: boolean): Set<string> {
+  const out = new Set<string>();
+  const onChannel = nodes.filter((node) => node.salesChannelId === channelId);
+  for (const node of onChannel) if (named.has(node.id)) out.add(node.id);
+  if (!includeDependents) return out;
+  const children = new Map<string, ChannelPageNode[]>();
+  for (const node of onChannel) {
+    if (node.parentPageId === null || !node.parentPathInUrl) continue;
+    children.set(node.parentPageId, [...(children.get(node.parentPageId) ?? []), node]);
+  }
+  const queue = [...out];
+  while (queue.length > 0) {
+    const id = queue.shift() as string;
+    for (const child of children.get(id) ?? []) {
+      if (out.has(child.id)) continue;
+      out.add(child.id);
+      queue.push(child.id);
+    }
+  }
+  return out;
+}
+
+/** Page id → language → path, flattened into tracked addresses in the map's order, each page's languages sorted. */
+function tracked(channelId: string, addresses: ReadonlyMap<string, ReadonlyMap<string, string>>): TrackedAddress[] {
+  const out: TrackedAddress[] = [];
+  for (const id of addresses.keys()) {
+    const paths = addresses.get(id) as ReadonlyMap<string, string>;
+    for (const language of [...paths.keys()].sort()) {
+      out.push({ entityType: 'cms_page', entityId: id, salesChannelId: channelId, languageCode: language, logicalPath: paths.get(language) as string });
+    }
+  }
+  return out;
+}
+
 export function createCmsPageAddressSource(deps: CmsPageAddressSourceDeps): UrlAddressSource {
-  /** Page id → language → logical path, for the pages of `ids` (every page when `null`). */
-  const addresses = async (channelId: string, ids: readonly string[] | null): Promise<Map<string, Map<string, string>>> => {
+  /**
+   * Page id → language → logical path, for the pages of `ids` (every page when `null`; the next
+   * page of them in id order with `page`). `nodes`, when the caller has read the channel's tree.
+   */
+  const addresses = async (
+    channelId: string,
+    ids: readonly string[] | null,
+    options: { readonly page?: { readonly after: string | null; readonly limit: number }; readonly nodes?: readonly ChannelPageNode[] } = {},
+  ): Promise<Map<string, Map<string, string>>> => {
     const out = new Map<string, Map<string, string>>();
     const channel = await deps.channels.getById(channelId);
     if (channel === null || channel === undefined || (ids !== null && ids.length === 0)) return out;
     const em = deps.emFactory();
-    const served = await servedLanguages(em, channelId, ids);
+    const served = await servedLanguages(em, channelId, ids, options.page);
     if (served.size === 0) return out;
-    const nodes = await loadChannelPageNodes(em, [channelId]);
+    const nodes = options.nodes ?? (await loadChannelPageNodes(em, [channelId]));
     const channelLanguages = channel.languages.length > 0 ? channel.languages : [channel.defaultLanguage];
     for (const language of channelLanguages) {
       let paths: Map<string, string> | null = null;
@@ -94,7 +162,7 @@ export function createCmsPageAddressSource(deps: CmsPageAddressSourceDeps): UrlA
   return {
     entityType: 'cms_page',
     changeEvents: [CMS_CONTENT_CHANGED_EVENT],
-    tracksMoves: false,
+    tracksMoves: true,
 
     async compileAddresses(channelId, ids) {
       const out = new Map<string, CompiledEntityAddresses>();
@@ -162,5 +230,47 @@ export function createCmsPageAddressSource(deps: CmsPageAddressSourceDeps): UrlA
     },
 
     formerAddresses: async () => ({ items: [], next: null }),
+
+    async addressesOf(ids, options) {
+      if (ids.length === 0) return [];
+      const em = deps.emFactory();
+      const named = new Set(ids);
+      const bound = await em.execute<Array<{ channel_id: string }>>(
+        `select distinct sales_channel_id::text as channel_id from cms_page_sales_channels where page_id::text = any(array[?]::text[]) order by 1`,
+        [[...named]],
+      );
+      const out: TrackedAddress[] = [];
+      for (const { channel_id: channelId } of bound) {
+        const nodes = await loadChannelPageNodes(em, [channelId]);
+        const wanted = withDependents(nodes, channelId, named, options.includeDependents);
+        if (wanted.size === 0) continue;
+        out.push(...tracked(channelId, await addresses(channelId, [...wanted], { nodes })));
+      }
+      return out;
+    },
+
+    async listAddresses(channelId, cursor, limit) {
+      // Whole pages, in id order: a page's languages never split across two answers. At least one
+      // page per answer, so a page served in more languages than `limit` still moves the cursor on.
+      const channel = await deps.channels.getById(channelId);
+      if (channel === null || channel === undefined) return { items: [], next: null };
+      const em = deps.emFactory();
+      const nodes = await loadChannelPageNodes(em, [channelId]);
+      const batch = Math.max(1, limit) + 1;
+      const items: TrackedAddress[] = [];
+      let after = cursor;
+      for (;;) {
+        const served = await servedLanguages(em, channelId, null, { after, limit: batch });
+        if (served.size === 0) return { items, next: null };
+        const paths = await addresses(channelId, [...served.keys()], { nodes });
+        for (const id of served.keys()) {
+          const own = paths.has(id) ? tracked(channelId, new Map([[id, paths.get(id) as Map<string, string>]])) : [];
+          if (items.length > 0 && items.length + own.length > limit) return { items, next: after };
+          items.push(...own);
+          after = id;
+        }
+        if (served.size < batch) return { items, next: null };
+      }
+    },
   };
 }

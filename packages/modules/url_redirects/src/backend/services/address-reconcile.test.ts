@@ -620,7 +620,7 @@ describe('address reconcile — chains cannot form, and moving back forms no loo
     expect(h.automaticRules().map((r) => r.sourcePath).sort()).toEqual(['/a', '/b']);
     const result = await compileA(h);
     expect(matchRedirect(result.publicMap, req('/b'))).toMatchObject({ kind: 'redirect', location: '/a' });
-    expect(matchRedirect(result.publicMap, req('/a')).kind).toBe('none');
+    expect(matchRedirect(result.publicMap, req('/a'))).toBeNull();
     expect(result.warnings.map((w) => w.code)).not.toContain('dropped_loop');
     expect(result.warnings).toContainEqual({ ruleId: h.automaticRules().find((r) => r.sourcePath === '/a')!.id, code: 'shadowed_by_live_page' });
 

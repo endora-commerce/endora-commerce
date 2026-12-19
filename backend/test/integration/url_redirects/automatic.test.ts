@@ -125,7 +125,7 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     await pages.page(ids.taker, slug('drills'));
     await reconcile();
     const x = await compile(channelX);
-    expect(matchRedirect(x.publicMap, en(`/${slug('drills')}`)).kind).toBe('none');
+    expect(matchRedirect(x.publicMap, en(`/${slug('drills')}`))).toBeNull();
     const rule = await ruleOf(channelX, `/${slug('drills')}`);
     expect(x.warnings).toContainEqual({ ruleId: rule!.id, code: 'shadowed_by_live_page' });
     // Not on the channel where the new page is not served.
@@ -139,7 +139,7 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     await pages.remove([ids.deleted]);
     await purge();
     expect(await ruleOf(channelX, `/${slug('deleted')}`)).toBeUndefined();
-    expect(matchRedirect((await compile(channelX)).publicMap, en(`/${slug('deleted')}`)).kind).toBe('none');
+    expect(matchRedirect((await compile(channelX)).publicMap, en(`/${slug('deleted')}`))).toBeNull();
     const known = (await sql(`select count(*)::int as n from url_redirect_known_addresses where entity_id = ?`, [ids.deleted])) as Array<{ n: number }>;
     expect(known[0]!.n).toBe(0);
   });
@@ -163,7 +163,7 @@ describe('url_redirects automatic redirects, end to end (213 T088)', () => {
     await pages.rename(ids.ping, slug('ping'));
     await reconcile();
     const x = await compile(channelX);
-    expect(matchRedirect(x.publicMap, en(`/${slug('ping')}`)).kind).toBe('none');
+    expect(matchRedirect(x.publicMap, en(`/${slug('ping')}`))).toBeNull();
     expect(matchRedirect(x.publicMap, en(`/${slug('pong')}`))).toMatchObject({ location: `/${slug('ping')}` });
     expect(x.warnings.map((w) => w.code)).not.toContain('dropped_loop');
   });

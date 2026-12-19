@@ -6,6 +6,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { SettingsReadResult } from '@endora-commerce/platform/kernel';
 import { randomUUID } from 'node:crypto';
+import { AUTOMATIC_OVERFLOW } from '../commands/automatic.commands.js';
 import { UrlRedirectChannelState } from '../entities/url-redirect-channel-state.entity.js';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import { compileChannel, emptyRedirectMap, type CompilerSources, type CompileResult } from './compiler.js';
@@ -148,7 +149,9 @@ export class RedirectCompileService {
       row.patternCount = compiled.counts.pattern;
       row.prefixCount = compiled.counts.prefix;
       row.byteSize = compiled.byteSize;
-      row.warnings = [...compiled.warnings, ...(compiled.truncatedWarnings > 0 ? [{ truncated: compiled.truncatedWarnings }] : [])];
+      // The reconcile's channel warning is not the compile's: carried over as the record Command left it.
+      const overflow = (state?.warnings ?? []).filter((w) => (w as { code?: unknown }).code === AUTOMATIC_OVERFLOW);
+      row.warnings = [...compiled.warnings, ...overflow, ...(compiled.truncatedWarnings > 0 ? [{ truncated: compiled.truncatedWarnings }] : [])];
       await tx.flush();
       // The serving copy is written while the lock is held, before the commit: a process that
       // waited for the lock reads the rules after this commit and writes after this write, so

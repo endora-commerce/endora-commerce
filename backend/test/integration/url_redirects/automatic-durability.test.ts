@@ -3,7 +3,7 @@ import { performance } from 'node:perf_hooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CMS_CONTENT_CHANGED_EVENT } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { cmsPageSeeder, type CmsPageSeeder } from './helpers.js';
+import { cmsPageSeeder, rulesLockHarness, type CmsPageSeeder } from './helpers.js';
 
 /**
  * `specs/213-url-redirects/` T086a (US4 scenario 7; SC-006; review B3, S4) — automatic redirects
@@ -11,7 +11,10 @@ import { cmsPageSeeder, type CmsPageSeeder } from './helpers.js';
  * rules (and its child's) on the next periodic reconcile; with the subscriber running, the event
  * puts the type in `url_redirects:reconcile-pending:cms_page` and asks for one de-duplicated job
  * 2 s later, which drains it well within 60 s; two events inside that window both reach their rules
- * through the one job; ids a killed job left in the set are drained by the next one.
+ * through the one job; ids a killed job left in the set are drained by the next one. A page whose
+ * record Command cannot take `url_redirects:rules` within 5 s — an import holds it — is deferred:
+ * nothing of it is written, its ids wait in the set, a drain is asked for 30 s later, and the move is
+ * recorded then.
  *
  * A recording queue stands in for BullMQ, and the test runs the job's drain itself, as the worker
  * would. The pending set lives under a key prefix of this file's own, so a parallel file's drain
@@ -39,7 +42,7 @@ describe('url_redirects automatic redirects — a lost event loses no move (213 
   const tag = randomUUID().slice(0, 8);
   const prefix = `url_redirects:test-${tag}:`;
   const channelId = randomUUID();
-  const ids = { parent: randomUUID(), child: randomUUID(), one: randomUUID(), two: randomUUID(), left: randomUUID() };
+  const ids = { parent: randomUUID(), child: randomUUID(), one: randomUUID(), two: randomUUID(), left: randomUUID(), held: randomUUID() };
   const slug = (name: string) => `${name}-${tag}`;
   const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
   const reconcile = () =>
@@ -75,6 +78,7 @@ describe('url_redirects automatic redirects — a lost event loses no move (213 
     await pages.page(ids.one, slug('one'));
     await pages.page(ids.two, slug('two'));
     await pages.page(ids.left, slug('left'));
+    await pages.page(ids.held, slug('held'));
     // The first observation of every page: known rows, no rule.
     await reconcile().periodic();
     expect(await automaticRules()).toEqual([]);
@@ -144,4 +148,19 @@ describe('url_redirects automatic redirects — a lost event loses no move (213 
     expect(await automaticRules()).toContain(`/${slug('left')} -> ${ids.left}`);
     expect(await h.redis.scard(`${prefix}reconcile-pending:cms_page`)).toBe(0);
   });
+
+  it('defers a page while a change in bulk holds the rules, asks for a retry, and records the move on it', async () => {
+    await pages.rename(ids.held, slug('held-new'));
+    const report = (await rulesLockHarness(h).heldThroughout(() => reconcile().periodic(), 20_000)) as { deferred: number } | 'still waiting';
+    expect(report).not.toBe('still waiting');
+    expect((report as { deferred: number }).deferred).toBeGreaterThanOrEqual(1);
+    expect(await automaticRules()).not.toContain(`/${slug('held')} -> ${ids.held}`);
+    expect(await h.redis.smembers(`${prefix}reconcile-pending:cms_page`)).toContain(ids.held);
+    expect(jobs).toContainEqual(
+      expect.objectContaining({ name: 'drain', options: expect.objectContaining({ delay: 30_000, deduplication: expect.objectContaining({ id: 'reconcile:cms_page' }) }) }),
+    );
+    // The retry, once the rules are free.
+    await reconcile().drain('cms_page');
+    expect(await automaticRules()).toContain(`/${slug('held')} -> ${ids.held}`);
+  }, 60_000);
 });
