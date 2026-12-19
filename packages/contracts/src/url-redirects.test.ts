@@ -19,6 +19,19 @@ import {
   urlRedirectResolveRequestSchema,
   urlRedirectRuleInputSchema,
   urlRedirectRulesChangedEventSchema,
+  urlRedirectNotFoundEntrySchema,
+  urlRedirectNotFoundListResponseSchema,
+  urlRedirectNotFoundQuerySchema,
+  urlRedirectTelemetryBodySchema,
+  URL_REDIRECT_NOT_FOUND_DIRECT_PER_IP,
+  URL_REDIRECT_NOT_FOUND_DIRECT_PER_WINDOW,
+  URL_REDIRECT_NOT_FOUND_NEW_PER_WINDOW,
+  URL_REDIRECT_NOT_FOUND_PATH_MAX,
+  URL_REDIRECT_NOT_FOUND_PER_CHANNEL,
+  URL_REDIRECT_TELEMETRY_BODY_LIMIT,
+  URL_REDIRECT_TELEMETRY_HITS_MAX,
+  URL_REDIRECT_TELEMETRY_NOT_FOUND_MAX,
+  URL_REDIRECT_TELEMETRY_WINDOW_MS,
   type UrlAddressSource,
 } from './url-redirects.js';
 import { matcherVectors } from './url-redirect-matcher.vectors.js';
@@ -265,5 +278,75 @@ describe('the entity target types (213 T157, admin-api.md §1)', () => {
     expect(urlRedirectTargetEntityTypeListResponseSchema.parse(answer)).toEqual(answer);
     expect(urlRedirectTargetEntityTypeListResponseSchema.safeParse({ data: [{ entityType: 'Blog Post' }] }).success).toBe(false);
     expect(urlRedirectTargetEntityTypeListResponseSchema.safeParse({ data: [{ entityType: 'cms_page', extra: 1 }] }).success).toBe(false);
+  });
+});
+
+describe('telemetry and the not-found log (213 T093 – T097, storefront-map.md §5, admin-api.md §3)', () => {
+  const AT = '2026-12-19T10:00:00.000Z';
+
+  it('states the bounds of the telemetry route and the log (ruling OQ-4, review 5)', () => {
+    expect(URL_REDIRECT_TELEMETRY_BODY_LIMIT).toBe(64 * 1024);
+    expect(URL_REDIRECT_TELEMETRY_HITS_MAX).toBe(2_000);
+    expect(URL_REDIRECT_TELEMETRY_NOT_FOUND_MAX).toBe(1_000);
+    expect(URL_REDIRECT_TELEMETRY_WINDOW_MS).toBe(5 * 60_000);
+    expect(URL_REDIRECT_NOT_FOUND_NEW_PER_WINDOW).toBe(2_000);
+    expect(URL_REDIRECT_NOT_FOUND_DIRECT_PER_IP).toBe(200);
+    expect(URL_REDIRECT_NOT_FOUND_DIRECT_PER_WINDOW).toBe(500);
+    expect(URL_REDIRECT_NOT_FOUND_PER_CHANNEL).toBe(20_000);
+    expect(URL_REDIRECT_NOT_FOUND_PATH_MAX).toBe(512);
+  });
+
+  it('accepts a flush of rule hits and not-found paths, either part alone', () => {
+    const body = {
+      hits: [{ ruleId: '00000000-0000-4000-8000-0000000000a1', count: 3, lastAt: AT }],
+      notFound: [{ path: '/old-x', count: 40, firstAt: AT, lastAt: AT }],
+      dropped: 2,
+    };
+    expect(urlRedirectTelemetryBodySchema.parse(body)).toEqual(body);
+    expect(urlRedirectTelemetryBodySchema.parse({ hits: body.hits })).toEqual({ hits: body.hits, notFound: [] });
+    expect(urlRedirectTelemetryBodySchema.parse({ notFound: body.notFound })).toEqual({ hits: [], notFound: body.notFound });
+  });
+
+  it('refuses a flush past its bounds, a count below one and anything it does not name', () => {
+    const hit = { ruleId: 'r', count: 1, lastAt: AT };
+    const path = { path: '/x', count: 1, firstAt: AT, lastAt: AT };
+    expect(urlRedirectTelemetryBodySchema.safeParse({ hits: Array.from({ length: 2_001 }, () => hit) }).success).toBe(false);
+    expect(urlRedirectTelemetryBodySchema.safeParse({ notFound: Array.from({ length: 1_001 }, () => path) }).success).toBe(false);
+    expect(urlRedirectTelemetryBodySchema.safeParse({ hits: [{ ...hit, count: 0 }] }).success).toBe(false);
+    expect(urlRedirectTelemetryBodySchema.safeParse({ notFound: [{ ...path, lastAt: 'yesterday' }] }).success).toBe(false);
+    // No visitor data travels: a field the contract does not name is refused.
+    expect(urlRedirectTelemetryBodySchema.safeParse({ notFound: [{ ...path, referrer: 'https://a.test' }] }).success).toBe(false);
+    expect(urlRedirectTelemetryBodySchema.safeParse({ hits: [], ip: '192.0.2.1' }).success).toBe(false);
+  });
+
+  it('lists a channel\'s not-found paths, most requested first by default', () => {
+    expect(urlRedirectNotFoundQuerySchema.parse({ channelId: CHANNEL })).toEqual({ channelId: CHANNEL, includeDismissed: false, sort: 'hits', limit: 50 });
+    expect(urlRedirectNotFoundQuerySchema.parse({ channelId: CHANNEL, includeDismissed: 'true', sort: 'lastSeenAt', q: 'old', limit: '200' })).toMatchObject({
+      includeDismissed: true,
+      sort: 'lastSeenAt',
+      q: 'old',
+      limit: 200,
+    });
+    expect(urlRedirectNotFoundQuerySchema.safeParse({}).success).toBe(false);
+    expect(urlRedirectNotFoundQuerySchema.safeParse({ channelId: 'all' }).success).toBe(false);
+    expect(urlRedirectNotFoundQuerySchema.safeParse({ channelId: CHANNEL, sort: 'path' }).success).toBe(false);
+  });
+
+  it('answers an entry with its path, counts and markers, and the paths dropped in the last day', () => {
+    const entry = {
+      id: '00000000-0000-4000-8000-0000000000e1',
+      salesChannelId: CHANNEL,
+      path: '/old-x',
+      truncated: false,
+      hits: 40,
+      firstSeenAt: AT,
+      lastSeenAt: AT,
+      dismissedAt: null,
+      resolvedRuleId: null,
+    };
+    expect(urlRedirectNotFoundEntrySchema.parse(entry)).toEqual(entry);
+    expect(urlRedirectNotFoundEntrySchema.safeParse({ ...entry, userAgent: 'x' }).success).toBe(false);
+    const page = { data: [entry], nextCursor: null, droppedLastDay: 12 };
+    expect(urlRedirectNotFoundListResponseSchema.parse(page)).toEqual(page);
   });
 });
