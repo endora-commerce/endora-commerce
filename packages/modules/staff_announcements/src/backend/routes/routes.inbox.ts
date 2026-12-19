@@ -1,10 +1,22 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { isUuidShape } from '@endora-commerce/contracts';
+import { announcementNotFound } from '../commands/shared.js';
 import {
   myStaffAnnouncementsListQuerySchema,
-  staffAnnouncementIdParamsSchema,
   staffAnnouncementWithdrawBodySchema,
 } from '@endora-commerce/contracts';
 import type { StaffAnnouncementsRouteDeps } from './deps.js';
+
+const rawIdParamsSchema = z.object({ id: z.string() }).strict();
+
+function requireAnnouncementId(params: unknown): string {
+  const { id } = rawIdParamsSchema.parse(params);
+  if (!isUuidShape(id)) {
+    throw announcementNotFound();
+  }
+  return id;
+}
 
 const API = '/api/v1/admin/my-announcements';
 
@@ -33,13 +45,13 @@ export async function registerStaffAnnouncementsInboxRoutes(
 
   app.post(
     `${API}/:id/open`,
-    { preHandler: requireAdmin(), schema: { params: staffAnnouncementIdParamsSchema, body: emptyBody } },
-    async (request) => inbox().open(staffAnnouncementIdParamsSchema.parse(request.params).id),
+    { preHandler: requireAdmin(), schema: { params: body: emptyBody } },
+    async (request) => inbox().open(requireAnnouncementId(request.params)),
   );
 
   app.post(
     `${API}/:id/acknowledge`,
-    { preHandler: requireAdmin(), schema: { params: staffAnnouncementIdParamsSchema, body: emptyBody } },
-    async (request) => inbox().acknowledge(staffAnnouncementIdParamsSchema.parse(request.params).id),
+    { preHandler: requireAdmin(), schema: { params: body: emptyBody } },
+    async (request) => inbox().acknowledge(requireAnnouncementId(request.params)),
   );
 }
