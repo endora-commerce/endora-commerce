@@ -101,14 +101,14 @@ function hasFreeWindow(days: number): boolean {
   return Number.isFinite(days) && days > 0;
 }
 
-interface CalendarDay {
+export interface CalendarDay {
   readonly year: number;
   readonly month: number;
   readonly day: number;
 }
 
 /** The calendar day `at` falls on in `timeZone`. */
-function calendarDay(at: Date, timeZone: string): CalendarDay {
+export function calendarDay(at: Date, timeZone: string): CalendarDay {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at);
   const part = (type: 'year' | 'month' | 'day') => Number(parts.find((p) => p.type === type)?.value);
   return { year: part('year'), month: part('month'), day: part('day') };

@@ -295,6 +295,22 @@ export const manifest = defineModuleManifest({
         'classification — the operator`s control does.',
     },
     {
+      moduleId: 'invoices',
+      name: 'invoiceReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'a complaint settled with money before the order’s first VAT invoice may skip its ' +
+        'corrective invoice like any other case; nothing else about the settlement changes',
+      reason:
+        'Issue #2754 — the settlement and its form ask whether the order has its VAT invoice, ' +
+        'because a complaint settled before it must have its correction, issued straight after ' +
+        'that invoice. The read is the published `listForOrder`, never the table, and it is ' +
+        'asked only while `effectiveState.isPresent(\'invoices\')`: with the owner off the ' +
+        'answer is "not invoiced, not required", so the operator`s choice stands. ' +
+        '`invoices` declares `orders` and not this module, so no cycle forces this ' +
+        'classification.',
+    },
+    {
       moduleId: 'credit_limits',
       name: 'creditTopupPort',
       kind: 'refuses-without',

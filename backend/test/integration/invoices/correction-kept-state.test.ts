@@ -301,9 +301,18 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       const correction = await h.em().fork().findOneOrFail(Invoice, { id: correctiveInvoiceId! });
       expect(correction.vatSummary).toEqual([{ taxRate: '0.2300', netTotal: '5.00', vatAmount: '1.15', grossTotal: '6.15' }]);
       const lines = await correctionLines(correction.id);
+      // Issue #2754 — the reason names the date the reduction was agreed: the calendar day the
+      // complaint was settled in the shop's `returns.time_zone` (the default, Europe/Warsaw).
+      const settledCase = await withSystemScope('test: read the case', () => h.em().fork().findOneOrFail(ReturnCase, { id: caseId }));
+      const agreedOn = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Warsaw',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(settledCase.resolvedAt as Date);
       expect(lines.map((l) => [l.name, l.quantity, l.unitNetPrice, l.taxRate, l.netValue, l.grossValue])).toEqual([
         // Named in the invoice's language (owner answer N5).
-        [`Obniżka ceny (reklamacja ${rmaNumber}): Bolt`, '0.000', '1.6667', '0.2300', '5.00', '6.15'],
+        [`Obniżka ceny (reklamacja ${rmaNumber}, uzgodniona ${agreedOn}): Bolt`, '0.000', '1.6667', '0.2300', '5.00', '6.15'],
       ]);
       const refund = await withSystemScope('test: read the refund', () => h.em().fork().findOneOrFail(Refund, { returnCaseId: caseId }));
       expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', correction.id]);
@@ -404,14 +413,17 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       for (const step of steps) xCases.push(await settleCase(x.orderId, step.lines(x.items), step.opts));
       const y = await seed();
       for (const step of steps) await settleCase(y.orderId, step.lines(y.items), step.opts);
-      const yInvoice = await issueInvoice(y.orderId);
+      await issueInvoice(y.orderId);
       const xKept = await keptRows(x.orderId);
+      // Issue #2754 — a complaint settled before the invoice is corrected straight
+      // after it, so the invoiced-after path keeps the invoice less that correction.
+      const yKept = await keptRows(y.orderId);
       return {
         x,
         xCases,
         xKept,
-        yRows: rowsOf(yInvoice),
-        yGross: roundHalfUp(yInvoice.total),
+        yRows: yKept.rows,
+        yGross: roundHalfUp(yKept.gross),
         xLeft: await leftPaid(x.orderId, x.total),
         yLeft: await leftPaid(y.orderId, y.total),
       };

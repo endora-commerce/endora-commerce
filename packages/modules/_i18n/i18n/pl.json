@@ -949,6 +949,7 @@
   "errors.INVALID_TRANSITION": "Ta zmiana statusu jest niedozwolona.",
   "errors.INVALID_TRANSITION.case_closed": "Ta sprawa jest zamknięta, więc zgody nie można już zmienić.",
   "errors.INVALID_TRANSITION.consent_frozen": "Zwrot jest rozliczony, więc zgody konsumenta, na podstawie której go rozliczono, nie można już zmienić.",
+  "errors.INVALID_TRANSITION.corrective_invoice_not_pending": "Ta sprawa nie ma faktury korygującej oczekującej na wystawienie.",
   "errors.MODULE_DISABLED": "Moduł \"{module}\" jest wyłączony, więc ta operacja została odrzucona. Sprawdź jego stan na ekranie Moduły.",
   "errors.NOT_FOUND": "Nie znaleziono zasobu.",
   "errors.ORDER_STALE": "Lista została zmieniona przez kogoś innego od czasu jej wczytania. Wczytaj ją ponownie i zmień kolejność jeszcze raz.",
