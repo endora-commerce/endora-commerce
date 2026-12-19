@@ -55,7 +55,7 @@ export interface NotFoundAggregate {
   readonly lastAt: Date;
 }
 
-/** What one persistence takes; `done` forgets it, so a failed run leaves it for the next. */
+/** What one persistence takes; `done` deletes it, so a failed run leaves it for the next. */
 export interface TakenAggregates<T> {
   readonly entries: readonly T[];
   done(): Promise<void>;

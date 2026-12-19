@@ -15,7 +15,7 @@ import { UrlRedirectNotFoundPath } from '../entities/url-redirect-not-found-path
  * so its values may be recorded in the audit entry (`specs/conventions/audit-state.md`).
  */
 
-/** An entry's audit projection: the path and its markers, never the counters. */
+/** An entry's audit state: the path and its markers, never the counters. */
 function entryAuditState(entry: UrlRedirectNotFoundPath): Record<string, unknown> {
   return {
     id: entry.id,
