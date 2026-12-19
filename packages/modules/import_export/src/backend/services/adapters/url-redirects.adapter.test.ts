@@ -291,7 +291,7 @@ describe('url-redirects adapter — import (213 T077)', () => {
 
   it('lists rows past the owner\'s cap as a count', async () => {
     const report = await new ImportExportService(
-      harness(() => ({ created: 0, updated: 0, unchanged: 0, deleted: 0, skipped: 0, refused: 7_000, rows: [], truncated: 2_000 })),
+      harness(() => ({ created: 0, updated: 0, unchanged: 0, deleted: 0, skipped: 0, refused: 7_000, rows: [], truncated: 2_000 })).ports,
     ).importFromCsv('url-redirects', `source,status\n/a,410\n`, { fileName: 'f.csv' });
     expect(report.rowsTruncated).toBe(2_000);
   });

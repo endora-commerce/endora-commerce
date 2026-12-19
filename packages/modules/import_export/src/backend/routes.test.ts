@@ -127,6 +127,16 @@ describe('import_export routes — gates', () => {
     expect(await (await harness(['settings:read'])).gate(EXPORT, 'nonexistent')).toBe(403);
   });
 
+  it('gates the URL redirects file on url_redirects:read to export and url_redirects:write to import (213 T080)', async () => {
+    const reader = await harness(['url_redirects:read']);
+    expect(await reader.gate(EXPORT, 'url-redirects')).toBe(200);
+    expect(await reader.gate(IMPORT, 'url-redirects')).toBe(403);
+    const writer = await harness(['url_redirects:write']);
+    expect(await writer.gate(IMPORT, 'url-redirects')).toBe(200);
+    expect(await writer.gate(EXPORT, 'url-redirects')).toBe(403);
+    expect(await writer.gate(EXPORT, 'products')).toBe(403);
+  });
+
   it('lists only the entities the caller may use', async () => {
     const h = await harness(['orders:read']);
     const body = (await h.listed()) as { data: { entities: Array<{ name: string }> } };

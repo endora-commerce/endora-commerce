@@ -473,6 +473,19 @@ export interface UrlRedirectImportRulesOptions extends AggregateCommandOptions {
   readonly fileName: string;
 }
 
+/**
+ * The query string of `POST /api/v1/admin/import/url-redirects` (the import/export centre;
+ * `contracts/csv-format.md`): a dry run, chain flattening, and the uploaded file's name.
+ */
+export const urlRedirectImportQuerySchema = z
+  .object({
+    dryRun: z.enum(['true', 'false']).optional(),
+    flattenChains: z.enum(['true', 'false']).optional(),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  })
+  .strict();
+export type UrlRedirectImportQuery = z.infer<typeof urlRedirectImportQuerySchema>;
+
 // ---------------------------------------------------------------------------
 // The compiled map and the lazy resolve endpoint (`contracts/storefront-map.md` §2, §7)
 // ---------------------------------------------------------------------------

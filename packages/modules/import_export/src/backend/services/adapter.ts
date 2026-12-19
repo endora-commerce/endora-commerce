@@ -13,6 +13,8 @@ import type {
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  UrlRedirectRuleCommandPort,
+  UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 
@@ -45,6 +47,10 @@ export interface ImportExportPorts {
   readonly salesChannels: SalesChannelResolutionPort;
   /** The role each account holds, named on the customers sheet (`specs/170-organization-roles/`). */
   readonly organizationRoles: Pick<OrganizationRoleReadPort, 'roleRef'>;
+  /** Spec 213 — the URL redirects export, paged in the owner's order. */
+  readonly urlRedirectRules: UrlRedirectRuleReadPort;
+  /** Spec 213 — the URL redirects import: one `url_redirect.import` Command per apply. */
+  readonly urlRedirectRuleCommands: UrlRedirectRuleCommandPort;
 }
 
 /** Feature 174 — what a run hands an adapter besides its records. */
@@ -54,6 +60,27 @@ export interface ImportExportPorts {
  */
 export interface AdapterImportReport extends BulkImportReport {
   truncated?: { errors: number; fieldErrors: number };
+  /**
+   * Spec 213 — an entity whose refused rows do not stop the run (URL redirects) answers what
+   * happened to each row instead of `errors`: the counts, the rows worth listing, and the applied
+   * run's id, for its undo.
+   */
+  summary?: { created: number; updated: number; unchanged: number; deleted: number; skipped: number; refused: number };
+  rows?: AdapterReportRow[];
+  /** Listed rows the owner left out after its cap. */
+  rowsTruncated?: number;
+  importId?: string;
+}
+
+/** One listed row of {@link AdapterImportReport.rows}; `index` is 0-based over the records, as `errors`' is. */
+export interface AdapterReportRow {
+  index: number;
+  outcome: 'created' | 'updated' | 'unchanged' | 'deleted' | 'refused' | 'skipped_read_only';
+  code?: string;
+  details?: Readonly<Record<string, unknown>>;
+  /** The owner's sentence for `code`, in English; the admin labels the code itself. */
+  message?: string;
+  warnings?: string[];
 }
 
 export interface ImportRowsOptions {
@@ -63,6 +90,10 @@ export interface ImportRowsOptions {
   readonly dryRun?: boolean;
   /** The header row as the file spells it, duplicates included. */
   readonly header?: readonly string[];
+  /** Spec 213 — point a chain's head at its final target instead of refusing it (URL redirects). */
+  readonly flattenChains?: boolean;
+  /** Spec 213 — the uploaded file's name, recorded with an applied import (URL redirects). */
+  readonly fileName?: string;
 }
 
 export interface ImportExportAdapter {
@@ -99,8 +130,12 @@ export interface ImportExportAdapter {
    * data — the products file's `status@<channel>` columns (feature 163, FR-092).
    * When present the export uses it instead of {@link exportHeader} and
    * {@link exportRows}; `exportHeader` stays the fixed part the screen lists.
+   *
+   * `query` is the export request's query string, for an entity that takes filters (URL
+   * redirects: the rule list's); `omittedNotVisible` counts rows left out because the caller may
+   * not see what they point at (spec 213, review 11).
    */
-  exportTable?(): Promise<{ header: string[]; rows: string[][] }>;
+  exportTable?(query?: Readonly<Record<string, unknown>>): Promise<{ header: string[]; rows: string[][]; omittedNotVisible?: number }>;
   /**
    * The adapter writes its cells with a spreadsheet guard of its own grammar, which its import
    * undoes — the products file's text columns (FR-118). The export then only quotes them;

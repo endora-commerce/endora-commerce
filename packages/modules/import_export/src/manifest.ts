@@ -145,6 +145,24 @@ export const manifest = defineModuleManifest({
       reason:
         'The customers sheet names the role each account holds, its name and kind (`specs/170-organization-roles/`), and roles are `organizations`\' rows. Read only by that one entity, which is offered only while `organizations` is present.',
     },
+    {
+      moduleId: 'url_redirects',
+      name: 'urlRedirectRuleReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The import/export centre stops offering the URL redirects entity; every other entity is unaffected.',
+      reason:
+        'Spec 213 — the URL redirects export pages through `url_redirects`\' published read port. With the module off the entity is withdrawn from the offered list, and its slug answers the 404 of an unknown one.',
+    },
+    {
+      moduleId: 'url_redirects',
+      name: 'urlRedirectRuleCommandPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The import/export centre stops offering the URL redirects entity; every other entity is unaffected.',
+      reason:
+        'Spec 213 — a URL redirects import is `url_redirects`\' Command and audit entry (`url_redirect.import`), with its undo on that module\'s Imports screen. With the module off the entity is not offered, so the operator never reaches the gate.',
+    },
   ],
   settings: {
     moduleCode: 'import_export',
