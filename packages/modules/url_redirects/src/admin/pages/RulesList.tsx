@@ -641,7 +641,7 @@ function EntityAddresses({ rule }: { readonly rule: UrlRedirectRule }): ReactNod
   if (addresses.length === 0) return <span className="text-muted-foreground">{t('target.noAddress')}</span>;
   return addresses.map((entry) => (
     <span key={`${entry.languageCode ?? ''}:${entry.location}`} className="flex flex-wrap items-baseline gap-1">
-      <code className="break-all font-mono text-xs">{entry.location}</code>
+      <code className="break-all font-mono text-xs">{entry.location}</code>{' '}
       {addresses.length > 1 && entry.languageCode !== null ? (
         <span className="text-xs text-muted-foreground">{contentLanguageName(entry.languageCode, language)}</span>
       ) : null}
