@@ -46,7 +46,7 @@ const publicMap = map([
   rule('/b', path('/c')),
   rule('/l1', path('/l2')),
   rule('/l2', path('/l1')),
-  rule('/gone', { kind: 'none' }, { status: 410 }),
+  rule('/retired', { kind: 'none' }, { status: 410 }),
   rule('/away', { kind: 'url', url: 'https://old.example.com/landing' }),
   rule('/to-hidden', path('/b2b-old')),
   ...chain,
@@ -95,8 +95,8 @@ describe('simulateRows (213 T101)', () => {
   });
 
   it('answers a 410 rule as gone, and an off-site target as the end of the chain', async () => {
-    const out = await simulateRows({ channel, publicMap, lazySet, formerKeys: noFormer, rows: [{ url: '/gone' }, { url: '/away', expected: 'https://old.example.com/landing' }] });
-    expect(out.rows[0]).toMatchObject({ firstStatus: 410, hops: 1, finalUrl: '/gone', finalStatus: 410, outcome: 'pass' });
+    const out = await simulateRows({ channel, publicMap, lazySet, formerKeys: noFormer, rows: [{ url: '/retired' }, { url: '/away', expected: 'https://old.example.com/landing' }] });
+    expect(out.rows[0]).toMatchObject({ firstStatus: 410, hops: 1, finalUrl: '/retired', finalStatus: 410, outcome: 'pass' });
     expect(out.rows[1]).toMatchObject({ hops: 1, finalUrl: 'https://old.example.com/landing', outcome: 'pass' });
   });
 

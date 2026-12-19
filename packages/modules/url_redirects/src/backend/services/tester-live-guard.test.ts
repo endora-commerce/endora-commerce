@@ -43,7 +43,7 @@ interface Recorded {
   readonly options?: OutboundFetchOptions;
 }
 
-type Answer = { status: number; location?: string; body?: BodyInit | null; headers?: Record<string, string> };
+type Answer = { status: number; location?: string; body?: ConstructorParameters<typeof Response>[0]; headers?: Record<string, string> };
 
 /** Stub servers by URL: the answer each address gives, and every request made. */
 function stubs(answers: Record<string, Answer>) {
