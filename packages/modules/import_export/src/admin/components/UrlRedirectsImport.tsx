@@ -28,9 +28,10 @@ import { errorMessage } from './import-profiles-api.js';
  * applies the rows it accepts, so the report says what happened to each row rather than "rolled
  * back". Flattening chains is the operator's choice and is sent with both requests.
  *
- * The codes are `url_redirects`' and are labelled in its words, from its bundle; this module only
- * adds the outcome names and the column refusal, which are the file's. An applied import is undone
- * on `url_redirects`' Imports screen, which the result links to.
+ * Each refused row and each warning comes with the sentence `url_redirects` wrote in the request's
+ * language (T081a; `specs/conventions/module-i18n.md`, case 1), shown with its code beside it. This
+ * module labels only the outcomes, the counts and the column refusal — the file's own — from its own
+ * namespace. An applied import is undone on `url_redirects`' Imports screen, which the result links to.
  */
 
 type Outcome = 'created' | 'updated' | 'unchanged' | 'deleted' | 'refused' | 'skipped_read_only';
@@ -42,6 +43,7 @@ interface ReportRow {
   details?: Record<string, unknown>;
   message?: string;
   warnings?: string[];
+  warningMessages?: Array<{ code: string; message: string }>;
 }
 
 interface UrlRedirectsReport {
@@ -61,29 +63,18 @@ const COUNTS = ['created', 'updated', 'unchanged', 'deleted', 'skipped', 'refuse
 /** Where an applied import is undone. */
 const IMPORTS_SCREEN = '/url-redirects/imports';
 
-/** The refusals the file itself has, beside `url_redirects`' own codes. */
-const FILE_REFUSALS: ReadonlySet<string> = new Set(['DUPLICATE_IN_FILE', 'UNKNOWN_SALES_CHANNEL']);
-
-/**
- * A refusal in `url_redirects`' words: `errors.<CODE>`, or `errors.<CODE>.<token>` when the details
- * name one (the module's own rule, `IssueList.refusalMessage`); a refusal of the file's own
- * (`import.refusal.<CODE>`), or the column the grammar refused here.
- */
-function refusalLabel(row: ReportRow, t: Translate, tRedirects: Translate): string {
-  const code = row.code ?? '';
-  if (code === 'VALIDATION_FAILED') {
+/** A refusal's sentence: the column the grammar refused here, in this module's words, or the owner's sentence as it came. */
+function refusalLabel(row: ReportRow, t: Translate): string {
+  if (row.code === 'VALIDATION_FAILED') {
     const column = row.details?.['column'];
-    return t('urlRedirects.columnRefused', { column: typeof column === 'string' ? column : '' });
+    if (typeof column === 'string') return t('urlRedirects.columnRefused', { column });
   }
-  if (FILE_REFUSALS.has(code)) return tRedirects(`import.refusal.${code}`);
-  if (code.startsWith('URL_REDIRECT_')) {
-    const token = row.details?.['code'];
-    const sourceList = row.details?.['sourceList'];
-    const key = typeof token === 'string' && /^[a-z_]+$/.test(token) ? `errors.${code}.${token}` : `errors.${code}`;
-    return tRedirects(key, { sourceList: typeof sourceList === 'string' ? sourceList : '' });
-  }
-  // A code this screen does not know: the owner's sentence, as it came.
-  return row.message ?? code;
+  return row.message ?? row.code ?? '';
+}
+
+/** A code, as secondary text beside the sentence it stands for. */
+function Code({ code }: { readonly code: string }): ReactNode {
+  return <code className="ml-2 font-mono text-xs text-muted-foreground">{code}</code>;
 }
 
 export function UrlRedirectsImport(): ReactNode {
@@ -249,7 +240,6 @@ export function UrlRedirectsImport(): ReactNode {
 
 function Report({ report }: { readonly report: UrlRedirectsReport }): ReactNode {
   const t = useTranslation('import_export');
-  const tRedirects = useTranslation('url_redirects');
   const summary = report.summary;
   const rows = report.rows ?? [];
   return (
@@ -289,11 +279,19 @@ function Report({ report }: { readonly report: UrlRedirectsReport }): ReactNode 
                 <TableCell className="tabular-nums">{row.rowNumber}</TableCell>
                 <TableCell>{t(`urlRedirects.outcome.${row.outcome}`)}</TableCell>
                 <TableCell>
-                  {row.outcome === 'refused' ? refusalLabel(row, t, tRedirects) : null}
+                  {row.outcome === 'refused' ? (
+                    <p>
+                      {refusalLabel(row, t)}
+                      {row.code !== undefined ? <Code code={row.code} /> : null}
+                    </p>
+                  ) : null}
                   {row.warnings !== undefined && row.warnings.length > 0 ? (
                     <ul className="list-disc space-y-0.5 pl-4">
-                      {row.warnings.map((warning) => (
-                        <li key={warning}>{tRedirects(`warnings.${warning}`)}</li>
+                      {(row.warningMessages ?? row.warnings.map((code) => ({ code, message: code }))).map((warning) => (
+                        <li key={warning.code}>
+                          {warning.message}
+                          {warning.message !== warning.code ? <Code code={warning.code} /> : null}
+                        </li>
                       ))}
                     </ul>
                   ) : null}

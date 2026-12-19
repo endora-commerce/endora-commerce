@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { uuidSchema } from './common.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
+import type { TranslationLanguage } from './platform-language.js';
 import type { CompiledRedirectMap, QueryPair } from './url-redirect-matcher.js';
 
 /**
@@ -420,9 +421,15 @@ export interface UrlRedirectImportReportRow {
   readonly outcome: 'created' | 'updated' | 'unchanged' | 'deleted' | 'refused' | 'skipped_read_only';
   readonly code?: string;
   readonly details?: Readonly<Record<string, unknown>>;
+  /** The warnings' stable codes: an integrator branches on these, never on the text. */
   readonly warnings?: readonly string[];
-  /** A refusal's English sentence (the error envelope's `message` for the same code); the admin labels `code`. */
+  /**
+   * The refusal in the request's language ({@link UrlRedirectImportRulesOptions.language}): the
+   * owner's own sentence for `code`, which stays beside it — an integrator branches on `code`.
+   */
   readonly message?: string;
+  /** Each warning of {@link warnings}, in the same order: its code and its sentence in the request's language. */
+  readonly warningMessages?: ReadonlyArray<{ readonly code: string; readonly message: string }>;
 }
 
 export interface UrlRedirectImportReport {
@@ -472,6 +479,11 @@ export interface UrlRedirectImportRulesOptions extends AggregateCommandOptions {
   readonly flattenChains: boolean;
   /** Kept on the import row, for the list of imports. */
   readonly fileName: string;
+  /**
+   * The language the report's sentences are written in — the request's, as the error envelope
+   * resolves it; English when absent. The codes are the same in every language.
+   */
+  readonly language?: TranslationLanguage;
 }
 
 /**

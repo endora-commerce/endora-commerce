@@ -13,6 +13,7 @@ import type {
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationRoleReadPort,
+  TranslationLanguage,
   UrlRedirectRuleCommandPort,
   UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
@@ -78,9 +79,11 @@ export interface AdapterReportRow {
   outcome: 'created' | 'updated' | 'unchanged' | 'deleted' | 'refused' | 'skipped_read_only';
   code?: string;
   details?: Readonly<Record<string, unknown>>;
-  /** The owner's sentence for `code`, in English; the admin labels the code itself. */
+  /** The owner's sentence for `code`, in the request's language; `code` stays beside it. */
   message?: string;
   warnings?: string[];
+  /** Spec 213 (T081a) — each warning's code and the owner's sentence for it, in the request's language. */
+  warningMessages?: Array<{ code: string; message: string }>;
 }
 
 export interface ImportRowsOptions {
@@ -94,6 +97,11 @@ export interface ImportRowsOptions {
   readonly flattenChains?: boolean;
   /** Spec 213 — the uploaded file's name, recorded with an applied import (URL redirects). */
   readonly fileName?: string;
+  /**
+   * Spec 213 (T081a) — the language the request is answered in, as the error envelope resolves it;
+   * the URL redirects owner words its report's sentences in it.
+   */
+  readonly language?: TranslationLanguage;
 }
 
 export interface ImportExportAdapter {

@@ -20,8 +20,9 @@ describe('url_redirects manifest — identity and edges', () => {
     expect(manifest.description).toMatch(/redirect/i);
   });
 
-  it('depends on auth and settings only — not seo (ruling OQ-1), not catalog, cms or blog (R-8)', () => {
-    expect([...manifest.dependencies].sort()).toEqual(['auth', 'settings']);
+  it('depends on _i18n, auth and settings only — not seo (ruling OQ-1), not catalog, cms or blog (R-8)', () => {
+    // `_i18n` words the import report in the request's language (T081a).
+    expect([...manifest.dependencies].sort()).toEqual(['_i18n', 'auth', 'settings']);
   });
 
   it('is on by default (ruling OQ-3)', () => {

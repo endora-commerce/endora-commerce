@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager, FilterQuery } from '@mikro-orm/postgresql';
 import {
+  LANGUAGE_FALLBACK,
   URL_REDIRECT_IMPORT_REPORT_ROWS_MAX,
   URL_REDIRECT_PATTERNS_PER_CHANNEL,
   URL_REDIRECT_RULES_PER_CHANNEL,
@@ -25,6 +26,7 @@ import {
   type UrlRedirectImportSummary,
   type UrlRedirectIssue,
   type UrlRedirectRuleInput,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { resolveCommandActor, type CommandBus } from '@endora-commerce/platform/commands';
 import { UrlRedirectImport } from '../entities/url-redirect-import.entity.js';
@@ -34,7 +36,7 @@ import type { RuleRewrite, RuleWriteGuard } from '../commands/rule.commands.js';
 import type { AddressSourceEntry, UrlAddressSourceRegistry } from './address-source-registry.js';
 import type { FlattenedTarget, GraphReport, GraphRule } from './graph-check.js';
 import { hopLanguages } from './hop-language.js';
-import { loopRefusal, refusalError, refusalSentence } from './issues.js';
+import { loopRefusal, refusalError, refusalSentence, warningSentence, type RuleMessageTranslate } from './issues.js';
 import { lockRules } from './natural-key.js';
 import { draftOf, formerKeyId, graphRule, languagesOf, type GraphRemoval } from './rule.service.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel, RuleValidatorDeps, RuleValidatorStore } from './rule-validator.js';
@@ -60,6 +62,8 @@ export interface RuleImportDeps {
   readonly registry: Pick<UrlAddressSourceRegistry, 'lookup' | 'list'>;
   readonly channels: () => Promise<readonly RuleImportChannel[]>;
   readonly graph: RuleGraphCheck;
+  /** This module's bundle, for the report's sentences (T081a); without it they are English. */
+  readonly translate?: RuleMessageTranslate;
 }
 
 /** The rows one query reads, or one owner call is asked about. */
@@ -301,8 +305,8 @@ function decodeExportCursor(cursor: string | null): ExportCursor {
  * address sources are read once for the whole file, not once per row, and the validator answers
  * from that copy (`RuleValidator.withDeps`).
  *
- * A refused row is reported with its code, its details and its sentence, and the other rows go
- * ahead; a loop refuses every row in it, a chain its head unless `flattenChains`. Rows are
+ * A refused row is reported with its code, its details and its sentence — in the request's
+ * language (`options.language`), from this module's bundle (T081a) — and the other rows go ahead; a loop refuses every row in it, a chain its head unless `flattenChains`. Rows are
  * matched to stored rules by natural key; `action=delete` removes the rule, and is refused when
  * taking it away would put a loop in force (review N1). Read-only rows — the former keys the
  * products and the blog keep — are skipped. Business keys resolve through the sources'
@@ -493,7 +497,7 @@ export class RuleImportService {
     // --- Loops and chains, over the whole file and the stored rules (research R-12) -------------
     const rewrites = await this.graphPasses(states, channels, registry, em, options.flattenChains);
 
-    const report = this.report(states, rewrites.length);
+    const report = await this.report(states, rewrites.length, options.language);
     const creates = states.filter((s) => s.outcome === 'created');
     const updates = states.filter((s) => s.outcome === 'updated');
     const deletes = states.filter((s) => s.outcome === 'deleted');
@@ -820,8 +824,18 @@ export class RuleImportService {
     for (const [channelId, items] of byChannel) await registry.classifyAhead(channelId, items);
   }
 
-  private report(states: readonly RowState[], flattenedStored: number): UrlRedirectImportReport {
+  private async report(states: readonly RowState[], flattenedStored: number, language: TranslationLanguage = LANGUAGE_FALLBACK): Promise<UrlRedirectImportReport> {
     const count = (outcome: UrlRedirectImportReportRow['outcome']) => states.filter((s) => s.outcome === outcome).length;
+    // One sentence per distinct refusal and warning: a file repeats the same few many times.
+    const sentences = new Map<string, Promise<string>>();
+    const sentence = (key: string, make: () => Promise<string>): Promise<string> => {
+      let found = sentences.get(key);
+      if (found === undefined) {
+        found = make();
+        sentences.set(key, found);
+      }
+      return found;
+    };
     const listed: UrlRedirectImportReportRow[] = [];
     let truncated = 0;
     for (const state of states) {
@@ -833,12 +847,22 @@ export class RuleImportService {
         continue;
       }
       const issue = state.issue;
+      const warned = state.warnings.length > 0 && outcome !== 'refused';
+      const message =
+        issue === null
+          ? null
+          : await sentence(`r\n${JSON.stringify(issue)}`, () => refusalSentence(issue, language, this.deps.translate));
+      const warningMessages = warned
+        ? await Promise.all(
+            state.warnings.map(async (code) => ({ code, message: await sentence(`w\n${code}`, () => warningSentence(code, language, this.deps.translate)) })),
+          )
+        : [];
       listed.push({
         line: state.line,
         outcome,
-        ...(issue !== null ? { code: issue.code, ...(issue.details === undefined ? {} : { details: issue.details }), message: refusalSentence(issue) } : {}),
+        ...(issue !== null ? { code: issue.code, ...(issue.details === undefined ? {} : { details: issue.details }), message: message as string } : {}),
         ...(issue === null && state.details !== null ? { details: state.details } : {}),
-        ...(state.warnings.length > 0 && outcome !== 'refused' ? { warnings: [...state.warnings] } : {}),
+        ...(warned ? { warnings: [...state.warnings], warningMessages } : {}),
       });
     }
     return {

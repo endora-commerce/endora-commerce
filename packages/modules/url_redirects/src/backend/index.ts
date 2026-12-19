@@ -4,6 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import {
   URL_REDIRECTS_RULES_CHANGED_EVENT,
+  type AdminI18nTranslatePort,
   type SettingWriteValidatorRegistryPort,
   type SettingsValueChangedPayload,
   type UrlRedirectMapPort,
@@ -235,6 +236,18 @@ export function registerModule(ctx: ModuleContext): void {
             registry: urlAddressSourceRegistry,
             channels,
             graph: (drafts, em, removal, locked, registry) => urlRedirectRuleService.checkGraph(drafts, em, removal, locked, registry),
+            // T081a — the report's sentences in the request's language, from this module's own
+            // bundle (`specs/conventions/module-i18n.md`, case 1). Resolved per call; a key the
+            // bundle lacks comes back as `url_redirects.<key>` and reads as a miss.
+            translate: async (key, language, params) => {
+              const sentence = await lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
+                'url_redirects',
+                key,
+                language,
+                params === undefined ? undefined : { ...params },
+              );
+              return sentence === `url_redirects.${key}` ? null : sentence;
+            },
           }),
       )
       .singleton(),

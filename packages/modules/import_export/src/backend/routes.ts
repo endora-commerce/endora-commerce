@@ -189,6 +189,9 @@ export async function registerImportExportRoutes(
       dryRun: query.dryRun === 'true',
       flattenChains: query.flattenChains === 'true',
       fileName: query.fileName,
+      // Spec 213 (T081a) — the URL redirects report is worded in the language this response is
+      // answered in, the one the error envelope resolves (feature 155).
+      ...(entity === 'url-redirects' ? { language: await request.responseLanguage() } : {}),
       loadProfile: (id) => profiles.snapshot(id),
     });
     return { data: report };

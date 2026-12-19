@@ -92,7 +92,7 @@ describe('refusalSentence / warningSentence (T081a)', () => {
   it('answers the English of this file when the bundle has no sentence, or no translator is given', async () => {
     expect(await refusalSentence({ code: 'URL_REDIRECT_SOURCE_TAKEN' }, 'pl', translate)).toBe('Another redirect already uses this old address.');
     expect(await refusalSentence({ code: 'URL_REDIRECT_SOURCE_TAKEN' }, 'pl')).toBe('Another redirect already uses this old address.');
-    expect(await refusalSentence({ code: 'URL_REDIRECT_CHAIN', details: { code: 'keep_remainder' } })).toContain('flattening cannot fix it');
+    expect(await refusalSentence({ code: 'URL_REDIRECT_CHAIN', details: { code: 'keep_remainder', unflattenable: 'keep_remainder' } })).toContain('flattening cannot fix it');
   });
 
   it('reads a warning from warnings.<CODE>, in the language asked for', async () => {

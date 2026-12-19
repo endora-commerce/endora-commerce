@@ -39,7 +39,8 @@ function columnSentence(column: string): string {
  * row as a save is validated and applies the rows it accepts (`contracts/csv-format.md`): a row
  * whose cells the column grammar refuses is reported here, by its row number, and the others go
  * to the owner. What a row means — a loop, a hidden entity, a live page under the old address — is
- * the owner's answer.
+ * the owner's answer, and so is its sentence: the owner words each refusal and warning in the
+ * request's language (T081a), beside its stable code.
  *
  * Every cell is read back through `readCsvCell`, so a note the export wrote with an apostrophe in
  * front (a note beginning with `=` is written so a spreadsheet shows it as text) imports as it was
@@ -136,6 +137,7 @@ export function urlRedirectsAdapter(ports: ImportExportPorts): ImportExportAdapt
               dryRun: options.dryRun === true,
               flattenChains: options.flattenChains === true,
               fileName: options.fileName ?? 'url-redirects.csv',
+              ...(options.language !== undefined ? { language: options.language } : {}),
             });
       const owned: AdapterReportRow[] = report.rows.map((row) => ({
         index: indexOf[row.line - 1] ?? row.line - 1,
@@ -144,6 +146,7 @@ export function urlRedirectsAdapter(ports: ImportExportPorts): ImportExportAdapt
         ...(row.details !== undefined ? { details: row.details } : {}),
         ...(row.message !== undefined ? { message: row.message } : {}),
         ...(row.warnings !== undefined ? { warnings: [...row.warnings] } : {}),
+        ...(row.warningMessages !== undefined ? { warningMessages: row.warningMessages.map((warning) => ({ ...warning })) } : {}),
       }));
       return {
         imported: report.created + report.updated + report.deleted,

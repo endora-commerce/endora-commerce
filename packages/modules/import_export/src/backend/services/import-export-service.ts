@@ -7,6 +7,7 @@ import {
   type BulkImportRowErrorDetail,
   type ImportExportEntity,
   type ImportProfile,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { effectiveState } from '@endora-commerce/platform/kernel';
@@ -74,6 +75,8 @@ export interface ImportRunOptions {
   /** Spec 213 — URL redirects only. */
   readonly flattenChains?: boolean | undefined;
   readonly fileName?: string | undefined;
+  /** Spec 213 (T081a) — the request's language, for the URL redirects report's sentences. */
+  readonly language?: TranslationLanguage | undefined;
 }
 
 export class ImportExportService {
@@ -260,6 +263,7 @@ export class ImportExportService {
         header: rawHeader,
         ...(options.flattenChains === true ? { flattenChains: true } : {}),
         ...(options.fileName !== undefined ? { fileName: options.fileName } : {}),
+        ...(options.language !== undefined ? { language: options.language } : {}),
       });
     } catch (err) {
       if (err instanceof ProductsFileError) {
