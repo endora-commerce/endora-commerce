@@ -285,6 +285,31 @@ describe('RulesList (T064)', () => {
     expect(missing.textContent).not.toContain(HIDDEN_PRODUCT);
   });
 
+  it('names an entity target by the name its owner gives (targetLabel, T159) above its address, and a hidden one by its address only', async () => {
+    state.rows = [
+      ROWS[1],
+      rule({
+        id: RULE_3,
+        source: '/drill',
+        sourceDisplay: '/drill',
+        target: { kind: 'entity', entityType: 'product', entityId: VISIBLE_PRODUCT },
+        targetLabel: 'Cordless drill 18 V',
+        resolvedTarget: [{ languageCode: 'en', location: '/en/p/cordless-drill' }],
+      }),
+      formerKey({ targetLabel: 'Cordless drill 18 V' }),
+    ];
+    render();
+    await screen.findByText('/drill');
+    const named = rowOf('/drill');
+    const name = within(named).getByText('Cordless drill 18 V');
+    const address = within(named).getByText('/en/p/cordless-drill');
+    expect(name.compareDocumentPosition(address) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(rowOf('/p/old-product-key')).getByText('Cordless drill 18 V')).toBeInTheDocument();
+    const hidden = rowOf('/restricted');
+    expect(within(hidden).queryByText('Cordless drill 18 V')).toBeNull();
+    expect(within(hidden).getByText('/en/p/secret-drill')).toBeInTheDocument();
+  });
+
   it('asks the API with every filter of GET /rules', async () => {
     render();
     await screen.findByText('/old-drill.html');
