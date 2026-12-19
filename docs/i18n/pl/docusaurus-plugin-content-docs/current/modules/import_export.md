@@ -72,7 +72,9 @@ nazwa pliku trafia jako `fileName`. Poza tym odrzucony wiersz nie zatrzymuje imp
 `url_redirects` stosuje przyjęte wiersze jako jedną zmianę, więc `errors` w raporcie pozostaje
 puste, a odpowiedź zawiera `summary` (utworzone, zmienione, bez zmian, usunięte, pominięte,
 odrzucone), `rows` (każdy wiersz, który nie jest zwykłym utworzeniem, po numerze wiersza, z kodem,
-szczegółami i zdaniem), `rowsTruncated` ponad 5 000 wymienionych wierszy oraz `importId` dla
+szczegółami i zdaniem, a każde ostrzeżenie z kodem i zdaniem w `warningMessages` — zdania w języku,
+w którym odpowiadane jest żądanie, kody takie same w każdym języku), `rowsTruncated` ponad 5 000
+wymienionych wierszy oraz `importId` dla
 zastosowanego pliku, który cofa się na ekranie *Importy* przekierowań URL. Eksport przyjmuje filtry
 listy reguł `channelId`, `languageCode`, `origin` i `enabled`, a liczbę pominiętych reguł podaje w
 nagłówku `X-Export-Omitted-Not-Visible`.

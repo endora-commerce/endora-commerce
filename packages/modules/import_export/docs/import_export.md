@@ -70,7 +70,9 @@ the same file again; *Point chains at their final page* sends `flattenChains=tru
 the file's name travels as `fileName`. And a refused row does not stop the run: `url_redirects`
 applies the rows it accepts as one change, so the report's `errors` stays empty and the answer
 carries `summary` (created, updated, unchanged, deleted, skipped, refused), `rows` (each row that is
-not a plain create, by its row number, with its code, details and sentence), `rowsTruncated` past
+not a plain create, by its row number, with its code, details and sentence, and each warning's code
+with its sentence in `warningMessages` — the sentences in the language the request is answered in,
+the codes the same in every language), `rowsTruncated` past
 5 000 listed rows, and `importId` for an applied file, which is undone on URL redirects' *Imports*
 screen. The export takes the rule list's `channelId`, `languageCode`, `origin` and `enabled`
 filters and answers how many rules it left out in `X-Export-Omitted-Not-Visible`.

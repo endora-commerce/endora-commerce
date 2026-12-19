@@ -234,7 +234,8 @@ chain with another redirect at the final page instead of refusing it.
 
 **Check first.** The centre always checks the file first and writes nothing: it shows how many
 rules would be created, changed, left as they are, deleted, skipped and refused, and lists each
-row that is not a plain create by its row number. *Apply* then imports the same file. The export
+row that is not a plain create by its row number, with its reason and warnings in the language the
+administrator works in and their codes beside them. *Apply* then imports the same file. The export
 writes every rule with its entity target as an id, leaves out a rule whose target the exporting
 administrator may not see and says how many it left out, and writes a note beginning with `=`,
 `+`, `-` or `@` so a spreadsheet shows it as text; an exported file imports back unchanged.

@@ -34,11 +34,22 @@ are skipped on import and counted as `skipped_read_only`.
 
 **Dry-run report** (`UrlRedirectImportReport`): `{ created, updated, unchanged, deleted, skipped,
 refused, rows: [{ line, outcome: 'created' | 'updated' | 'unchanged' | 'deleted' | 'refused' |
-'skipped_read_only', code?, details?, warnings?: string[] }] }` — refusal codes are the error codes
+'skipped_read_only', code?, details?, message?, warnings?: string[], warningMessages?: [{ code,
+message }] }] }` — refusal codes are the error codes
 of `admin-api.md` §5 plus `DUPLICATE_IN_FILE` — a regex-looking source is refused per row with
 `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED` and its sentence (Ruling OQ-2), never imported as a literal; the rows list is truncated after 5 000 refusals and
 warnings with a count, as the products report is. With `flattenChains`, flattened rows report
 `updated` with warning `CHAIN_FLATTENED` and the final target.
+
+**Sentences** (T081a; `specs/conventions/module-i18n.md`, case 1): `message` is the refusal in the
+request's language and `warningMessages` each warning's sentence in it, in the order of `warnings`.
+`importRules` takes the language as `options.language` (`TranslationLanguage`; English when absent);
+the import centre passes the one the error envelope resolves for the request (feature 155,
+`request.responseLanguage()`). `url_redirects` reads them from its own bundle — `errors.<CODE>`, or
+`errors.<CODE>.<token>` when `details.code` names a token the bundle has; `import.refusal.<CODE>`
+for `DUPLICATE_IN_FILE` and `UNKNOWN_SALES_CHANNEL`; `warnings.<CODE>` — and falls back to the
+English of `issues.ts` for a key the bundle lacks. The stable `code` and `warnings` stay beside the
+sentences in every language: an integrator branches on the codes, never on the text.
 
 **Export**: filters as the rule list (`channel`, `language`, `origin`, `enabled`); rows ordered by
 channel, language, match type, source; entity targets exported as `target_type` + entity **id**

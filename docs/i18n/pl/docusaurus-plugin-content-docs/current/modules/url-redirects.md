@@ -243,7 +243,8 @@ odrzucać.
 
 **Najpierw sprawdzenie.** Centrum zawsze najpierw sprawdza plik i niczego nie zapisuje: pokazuje,
 ile reguł zostałoby utworzonych, zmienionych, pozostawionych bez zmian, usuniętych, pominiętych i
-odrzuconych, oraz wymienia po numerze wiersza każdy wiersz, który nie jest zwykłym utworzeniem.
+odrzuconych, oraz wymienia po numerze wiersza każdy wiersz, który nie jest zwykłym utworzeniem, z
+powodem i ostrzeżeniami w języku, w którym pracuje administrator, oraz ich kodami obok.
 *Zastosuj* importuje następnie ten sam plik. Eksport zapisuje każdą regułę z celem-encją jako
 identyfikatorem, pomija regułę, której celu eksportujący administrator nie może zobaczyć, i podaje,
 ile ich pominął, a notatkę zaczynającą się od `=`, `+`, `-` lub `@` zapisuje tak, by arkusz
