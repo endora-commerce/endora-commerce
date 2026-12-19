@@ -36,6 +36,7 @@ import { ORIGIN, channel, mapOf, nextTrailingSlashAnswer, request, wire, type Wi
 const RECORD = process.env['RECORD_OFF_STATE_IDENTITY'] === '1';
 const FIXTURE = fileURLToPath(new URL('./fixtures/off-state-identity.json', import.meta.url));
 const MAP_PATH = '/api/v1/storefront/url-redirects/map';
+const TELEMETRY_PATH = '/api/v1/storefront/url-redirects/telemetry';
 const NOT_FOUND_LOG = 'x-endora-not-found-log';
 
 const state: { identity: ChannelIdentityRead; policy: RobotsPolicyRead } = {
@@ -170,6 +171,19 @@ async function answerAll(): Promise<Record<string, Wire>> {
 }
 
 /**
+ * What the not-found page would report behind each answer that goes on to the render, then one
+ * flush of this runtime's telemetry, due or not — so "no telemetry" covers the reporter as well as
+ * the middleware.
+ */
+async function reportAndFlush(answers: Record<string, Wire>): Promise<void> {
+  const { flushTelemetry, reportNotFound } = await import('../../lib/redirects/telemetry');
+  for (const answer of Object.values(answers)) {
+    if (answer.forwarded !== null) reportNotFound(new Headers(answer.forwarded), () => undefined);
+  }
+  await flushTelemetry();
+}
+
+/**
  * The two internal request headers (`contracts/storefront-map.md` §4.2) are removed from every
  * request whatever the module's state — before this feature a client's copy was handed on, to a
  * render that read neither — so they are compared on their own, not with the rest.
@@ -210,7 +224,9 @@ describe('SC-007 — the module off, or on with no rule, answers as the storefro
       expect(withoutInternal(answers[c.key]!), c.key).toEqual(withoutInternal(recorded.answers[c.key]!));
       for (const name of INTERNAL) expect(answers[c.key]!.forwarded?.[name], `${c.key} ${name}`).toBeUndefined();
     }
-    // Nothing but the map is asked for: no telemetry is sent.
+    // Nothing but the map is asked for: no telemetry is sent, by the middleware or by the
+    // not-found page rendered behind any of these answers (ruling 5 on #2750: module off only).
+    await reportAndFlush(answers);
     expect(backend.calls.filter((path) => path !== MAP_PATH)).toEqual([]);
   });
 
@@ -222,6 +238,9 @@ describe('SC-007 — the module off, or on with no rule, answers as the storefro
       expect(withoutInternal(answers[c.key]!), c.key).toEqual(withoutInternal(recorded.answers[c.key]!));
       for (const name of INTERNAL) expect(answers[c.key]!.forwarded?.[name], `${c.key} ${name}`).toBeUndefined();
     }
+    // The middleware counts no hit with no rule. Whether the not-found page reports is the map's
+    // `notFoundLog` to say (ruling 5 on #2750, OQ-3): this map says no, the next case yes.
+    await reportAndFlush(answers);
     expect(backend.calls.filter((path) => path !== MAP_PATH)).toEqual([]);
   });
 
@@ -233,5 +252,9 @@ describe('SC-007 — the module off, or on with no rule, answers as the storefro
       const stamped = answers[c.key]!.forwarded?.[NOT_FOUND_LOG];
       expect(stamped === undefined || stamped === '1', c.key).toBe(true);
     }
+    // With the module on and an empty map the not-found log runs (ruling 5 on #2750).
+    backend.calls = [];
+    await reportAndFlush(answers);
+    expect(backend.calls).toContain(TELEMETRY_PATH);
   });
 });
