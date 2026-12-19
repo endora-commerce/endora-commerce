@@ -2955,6 +2955,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'not exist when the prefix chain was deleted: a writer could not take url_redirects:rules ' +
       'within its lock timeout while an import or its undo held it.',
   },
+  URL_REDIRECT_TEST_HOST_NOT_ALLOWED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, contracts/admin-api.md ' +
+      '§5, T105), which did not exist when the prefix chain was deleted: the live tester was asked ' +
+      "to test against an origin that is neither the channel's own storefront nor an allowed host.",
+  },
+  URL_REDIRECT_TEST_LIMIT_REACHED: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, contracts/admin-api.md ' +
+      '§5, T105), which did not exist when the prefix chain was deleted: a tester list over 10 000 ' +
+      'addresses, or a live run over the per-administrator or per-instance count.',
+  },
   FORM_NOT_FOUND: {
     to: 'forms',
     reason:

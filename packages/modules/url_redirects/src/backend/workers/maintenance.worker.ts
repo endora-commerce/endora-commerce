@@ -10,9 +10,10 @@ import type { AddressSourceEntry } from '../services/address-source-registry.js'
  * module's daily run. Each daily task runs on its own: one that fails is logged and the others
  * still run; the job then fails, so BullMQ retries it.
  *
- * Today it holds the automatic purge (T087, T089). The purge of expired bulk-deletion operations
- * and the 180-day clear of `url_redirect_imports.pre_state` join {@link MAINTENANCE_DAILY_TASKS}
- * with T121 / T125, and the telemetry persistence with PR-8.
+ * Today it holds the automatic purge (T087, T089) and the expiry of live tester runs after 14 days
+ * (T103, T105). The purge of expired bulk-deletion operations and the 180-day clear of
+ * `url_redirect_imports.pre_state` join {@link MAINTENANCE_DAILY_TASKS} with T121 / T125, and the
+ * telemetry persistence with PR-8.
  */
 
 export const URL_REDIRECTS_MAINTENANCE_QUEUE = 'url_redirects.maintenance';
@@ -23,7 +24,7 @@ const MAINTENANCE_SCOPE_REASON = 'url_redirects: daily maintenance of platform-g
 export const MAINTENANCE_DAILY_PATTERN = '17 3 * * *';
 
 /** The daily tasks, in the order they run. */
-export const MAINTENANCE_DAILY_TASKS = ['automatic_purge'] as const;
+export const MAINTENANCE_DAILY_TASKS = ['automatic_purge', 'test_run_expiry'] as const;
 export type MaintenanceDailyTask = (typeof MAINTENANCE_DAILY_TASKS)[number];
 
 /** Runs every daily task given, each on its own; throws after them if any failed. */
@@ -103,18 +104,58 @@ export async function trackedEntityIds(em: EntityManager, entityType: string, af
   return rows.map((row) => row.id);
 }
 
+/** Live tester runs deleted per statement. */
+export const TEST_RUN_EXPIRY_BATCH = 500;
+
+/**
+ * The expiry of live tester runs (data-model.md §5): runs past their `expires_at` — 14 days after
+ * they were started — go with their rows, by a raw statement in batches, repeated until a batch is
+ * short. No audit entry: a run's start was audited, and its expiry is retention, not an operator's
+ * change.
+ */
+export async function runTestRunExpiry(deps: { readonly deleteExpired: (limit: number) => Promise<number> }): Promise<number> {
+  let deleted = 0;
+  for (;;) {
+    const count = await deps.deleteExpired(TEST_RUN_EXPIRY_BATCH);
+    deleted += count;
+    if (count < TEST_RUN_EXPIRY_BATCH) return deleted;
+  }
+}
+
+/** One batch of expired runs; their rows go with them (`on delete cascade`). */
+export async function deleteExpiredTestRuns(em: EntityManager, limit: number): Promise<number> {
+  // command-coverage-ignore: retention of live tester runs past their 14 days (data-model.md §5);
+  // each run was started by the audited `url_redirect.test_run.create`.
+  const rows = await em.execute<Array<{ id: string }>>(
+    `delete from url_redirect_test_runs
+      where id in (select id from url_redirect_test_runs where expires_at < now() order by expires_at limit ?)
+      returning id`,
+    [limit],
+  );
+  return rows.length;
+}
+
 /** The daily run, as the composition and the tests reach it. */
 export class UrlRedirectMaintenanceService {
   constructor(
-    private readonly deps: AutomaticPurgeDeps & { readonly log: { error(obj: object, msg: string): void } },
+    private readonly deps: AutomaticPurgeDeps & {
+      readonly log: { error(obj: object, msg: string): void };
+      /** One batch of expired live tester runs; answers how many went. */
+      readonly deleteExpiredTestRuns?: (limit: number) => Promise<number>;
+    },
   ) {}
 
   purgeAutomatic(): Promise<{ commands: number; entities: number }> {
     return runAutomaticPurge(this.deps);
   }
 
+  expireTestRuns(): Promise<number> {
+    const deleteExpired = this.deps.deleteExpiredTestRuns;
+    return deleteExpired === undefined ? Promise.resolve(0) : runTestRunExpiry({ deleteExpired });
+  }
+
   run(): Promise<void> {
-    return runMaintenance({ automatic_purge: () => this.purgeAutomatic() }, this.deps.log);
+    return runMaintenance({ automatic_purge: () => this.purgeAutomatic(), test_run_expiry: () => this.expireTestRuns() }, this.deps.log);
   }
 }
 
