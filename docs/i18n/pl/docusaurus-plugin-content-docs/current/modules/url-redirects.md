@@ -208,16 +208,31 @@ wartościami reguły przed i po.
 
 | Metoda i ścieżka | Uprawnienie | Przeznaczenie |
 | --- | --- | --- |
-| `GET /rules` | `url_redirects:read` | Lista reguł. Filtry: `channelId` (identyfikator kanału zwraca reguły tego kanału i reguły dla wszystkich kanałów; `all` zwraca tylko reguły dla wszystkich kanałów), `languageCode`, `matchType`, `origin`, `statusCode`, `enabled`, `q`, `targetEntityType`, `targetEntityId`; sortowanie według `source`, `hits`, `lastHitAt` albo `createdAt`; 50 na stronę, najwyżej 200, z `cursor` |
-| `GET /rules/:id` | `url_redirects:read` | Jedna reguła |
+| `GET /rules` | `url_redirects:read` | Lista reguł. Filtry: `channelId` (identyfikator kanału zwraca reguły tego kanału i reguły dla wszystkich kanałów; `all` zwraca tylko reguły dla wszystkich kanałów), `languageCode`, `matchType`, `origin`, `statusCode`, `enabled`, `health`, `q`, `targetEntityType`, `targetEntityId`; sortowanie według `source`, `hits`, `lastHitAt` albo `createdAt`; 50 na stronę, najwyżej 200, z `cursor` |
+| `GET /rules/:id` | `url_redirects:read` | Jedna reguła wraz z adresem, do którego prowadzi jej cel w każdym języku |
 | `POST /rules` | `url_redirects:write` | Utworzenie reguły; `statusCode` domyślnie `301`; opcjonalnie `confirmShadowing` i `flattenChains` |
 | `PATCH /rules/:id` | `url_redirects:write` | Zmiana reguły; `expectedVersion` jest wymagane |
 | `DELETE /rules/:id` | `url_redirects:write` | Usunięcie reguły |
 | `POST /rules/bulk` | `url_redirects:write` | Włączenie, wyłączenie albo usunięcie do 1 000 reguł według identyfikatorów |
 | `POST /rules/validate` | `url_redirects:read` | Każda odmowa i każde ostrzeżenie, które napotkałby zapis, oraz znormalizowane źródło; niczego nie zapisuje |
 | `POST /rules/check-url` | `url_redirects:read` | Która reguła odpowiada na adres w kanale, co robi i czy adres jest działającą stroną |
+| `GET /target-entity-types` | `url_redirects:read` | Typy encji, które może wskazywać cel reguły: zarejestrowane przez włączone moduły |
+| `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
 
-Cel będący encją ma `targetLabel` tylko wtedy, gdy administrator może widzieć tę encję.
+Każda reguła ma `tier` i `health` takie, jakie zostawiła ostatnia kompilacja kanału: `tier` to
+`public` (obsługiwana dla wszystkich), `lazy` (odpowiada tylko na stronie, która byłaby „nie
+znaleziono”, zalogowanemu odwiedzającemu, który może widzieć cel) albo `none`; reguła zapisana lub
+zmieniona po ostatniej kompilacji ma `not_compiled` do następnej. Reguła dla wszystkich kanałów jest
+odczytywana w kanale, którym filtrowana jest lista, a w przeciwnym razie w kanale domyślnym.
+
+`origin=product` i `origin=blog` wyświetlają dawne klucze, które produkty i blog przechowują same, tylko
+do odczytu: odpowiadają stałym przekierowaniem, gdy klucz nie jest już aktualny, nie można ich tu
+edytować i mają stan `kept_by_owner`.
+
+Reguła, której celem jest encja, pokazuje adres encji w każdym języku (`resolvedTarget`), także gdy
+administrator nie może widzieć tej encji. `targetLabel` jest przeznaczone na nazwę encji i występuje
+tylko wtedy, gdy administrator może ją widzieć; żaden moduł nie dostarcza jeszcze nazw, więc na razie
+go nie ma.
 
 ### Błędy {#errors}
 

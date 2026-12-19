@@ -153,6 +153,7 @@ describe('blog address sources (213 T035)', () => {
       salesChannelId: channelX,
       languageCode: 'en-US',
       logicalPath: `/blog/${key('old-post')}`,
+      createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     });
     expect((await posts.formerAddresses(channelY, null, 100)).items).toEqual([]);
   });

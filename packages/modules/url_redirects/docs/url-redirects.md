@@ -201,16 +201,31 @@ values before and after.
 
 | Verb + Path | Permission | Purpose |
 | --- | --- | --- |
-| `GET /rules` | `url_redirects:read` | List rules. Filters: `channelId` (a channel id lists that channel's rules and the all-channels rules; `all` lists the all-channels rules only), `languageCode`, `matchType`, `origin`, `statusCode`, `enabled`, `q`, `targetEntityType`, `targetEntityId`; sort by `source`, `hits`, `lastHitAt` or `createdAt`; 50 per page, at most 200, with a `cursor` |
-| `GET /rules/:id` | `url_redirects:read` | One rule |
+| `GET /rules` | `url_redirects:read` | List rules. Filters: `channelId` (a channel id lists that channel's rules and the all-channels rules; `all` lists the all-channels rules only), `languageCode`, `matchType`, `origin`, `statusCode`, `enabled`, `health`, `q`, `targetEntityType`, `targetEntityId`; sort by `source`, `hits`, `lastHitAt` or `createdAt`; 50 per page, at most 200, with a `cursor` |
+| `GET /rules/:id` | `url_redirects:read` | One rule, with the address its target leads to in each language |
 | `POST /rules` | `url_redirects:write` | Create a rule; `statusCode` defaults to `301`; optional `confirmShadowing` and `flattenChains` |
 | `PATCH /rules/:id` | `url_redirects:write` | Update a rule; `expectedVersion` is required |
 | `DELETE /rules/:id` | `url_redirects:write` | Delete a rule |
 | `POST /rules/bulk` | `url_redirects:write` | Enable, disable or delete up to 1 000 rules by id |
 | `POST /rules/validate` | `url_redirects:read` | Every refusal and warning a save would meet, and the normalised source; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | Which rule answers an address on a channel, what it does, and whether the address is a live page |
+| `GET /target-entity-types` | `url_redirects:read` | The entity types a rule's target may name: those registered by modules that are switched on |
+| `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, and its warnings, each naming the rule by its source and language |
 
-An entity target carries `targetLabel` only when the administrator may see that entity.
+Each rule carries its `tier` and `health` as the channel's last compile left them: `tier` is
+`public` (served to everyone), `lazy` (answered only on a would-be not-found page to a signed-in
+visitor who may see the target) or `none`; a rule saved or changed since the last compile is
+`not_compiled` until the next one. A rule that applies to all channels is read on the channel the
+list is filtered by, otherwise on the default channel.
+
+`origin=product` and `origin=blog` list the former keys products and blog keep themselves, read-only:
+they answer with a permanent redirect when the key is no longer a live one, cannot be edited here,
+and have the health `kept_by_owner`.
+
+A rule whose target is an entity shows the entity's address in each language (`resolvedTarget`),
+also when the administrator may not see that entity. `targetLabel` is meant for the entity's name and
+is present only when the administrator may see the entity; no module supplies names yet, so it is
+absent for now.
 
 ### Errors
 

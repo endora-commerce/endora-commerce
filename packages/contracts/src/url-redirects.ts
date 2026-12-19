@@ -28,8 +28,24 @@ export const urlRedirectAppliesSchema = z.enum(URL_REDIRECT_APPLIES);
 export const URL_REDIRECT_STATUS_CODES = [301, 302, 307, 308, 410] as const;
 export const urlRedirectStatusCodeSchema = z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308), z.literal(410)]);
 
+/** The origins a stored rule has (`url_redirect_rules.origin`). */
 export const URL_REDIRECT_ORIGINS = ['manual', 'import', 'automatic', 'not_found_log'] as const;
 export const urlRedirectOriginSchema = z.enum(URL_REDIRECT_ORIGINS);
+
+/**
+ * The origins a row of the rule list carries: a stored rule's, or `product` / `blog` for a former
+ * key its owner keeps, listed read-only (`contracts/admin-api.md` §1, research R-3).
+ */
+export const urlRedirectListedOriginSchema = z.enum(['manual', 'import', 'automatic', 'not_found_log', 'product', 'blog']);
+/** The values of {@link UrlRedirectListedOrigin}. */
+export const URL_REDIRECT_LISTED_ORIGINS = urlRedirectListedOriginSchema.options;
+/**
+ * Where a listed row comes from. A value other than the stored origins is a row this module does
+ * not own.
+ *
+ * @extensible unknown values: show the row read-only.
+ */
+export type UrlRedirectListedOrigin = z.infer<typeof urlRedirectListedOriginSchema>;
 
 /**
  * An address-source entity type: an **open**, validated string — `product`, `category`,
@@ -81,7 +97,7 @@ export const URL_REDIRECT_WARNING_CODES = [
 export type UrlRedirectWarningCode = (typeof URL_REDIRECT_WARNING_CODES)[number];
 
 /** The derived health of a rule, read from the last compile (`data-model.md` §1). */
-export const URL_REDIRECT_HEALTH = [
+export const urlRedirectHealthSchema = z.enum([
   'in_force',
   'in_force_lazy',
   'shadowed_by_live_page',
@@ -96,8 +112,17 @@ export const URL_REDIRECT_HEALTH = [
   'unsafe_target',
   'disabled',
   'not_compiled',
-] as const;
-export const urlRedirectHealthSchema = z.enum(URL_REDIRECT_HEALTH);
+  /** A former key its owner keeps, listed read-only (`origin` `product` or `blog`); no compile of this module holds it. */
+  'kept_by_owner',
+]);
+/** The values of {@link UrlRedirectHealth}. */
+export const URL_REDIRECT_HEALTH = urlRedirectHealthSchema.options;
+/**
+ * A listed row's health (`contracts/admin-api.md` §1 *Tier and health*).
+ *
+ * @extensible unknown values: show it as neither in force nor a problem.
+ */
+export type UrlRedirectHealth = z.infer<typeof urlRedirectHealthSchema>;
 
 /** Which tier the last compile put a rule in (research R-20). */
 export const urlRedirectTierSchema = z.enum(['public', 'lazy', 'none']);
@@ -236,7 +261,8 @@ export const urlRedirectRuleSchema = z.object({
   target: urlRedirectTargetSchema,
   enabled: z.boolean(),
   note: z.string().nullable(),
-  origin: urlRedirectOriginSchema,
+  /** `product` and `blog`: a former key its owner keeps, read-only (T155). */
+  origin: urlRedirectListedOriginSchema,
   tier: urlRedirectTierSchema,
   importId: uuidSchema.nullable(),
   hitCount: z.number().int().min(0),
@@ -245,9 +271,12 @@ export const urlRedirectRuleSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   health: urlRedirectHealthSchema,
-  /** Present only when the caller may see the entity (`admin-api.md` §5, restricted administrators). */
+  /**
+   * The entity's name, never its address; present only when the caller may see the entity
+   * (`admin-api.md` §5, restricted administrators).
+   */
   targetLabel: z.string().optional(),
-  /** `GET /rules/:id` only. */
+  /** `GET /rules/:id`, and a list row with an entity target: the target's address per language (`admin-api.md` §1, T156). */
   resolvedTarget: z.array(urlRedirectResolvedTargetSchema).optional(),
 });
 export type UrlRedirectRule = z.infer<typeof urlRedirectRuleSchema>;
@@ -259,7 +288,7 @@ export const urlRedirectListQuerySchema = z
     channelId: z.union([uuidSchema, z.literal('all')]).optional(),
     languageCode: z.string().min(1).max(16).optional(),
     matchType: urlRedirectMatchTypeSchema.optional(),
-    origin: z.enum([...URL_REDIRECT_ORIGINS, 'product', 'blog']).optional(),
+    origin: urlRedirectListedOriginSchema.optional(),
     statusCode: z.coerce.number().pipe(urlRedirectStatusCodeSchema).optional(),
     enabled: booleanQuery.optional(),
     health: urlRedirectHealthSchema.optional(),
@@ -278,6 +307,17 @@ export const urlRedirectListResponseSchema = z.object({
   data: z.array(urlRedirectRuleSchema),
   nextCursor: z.string().nullable(),
 });
+
+/** An entity type a rule's entity target may name: one registered in the address-source registry (T157). */
+export const urlRedirectTargetEntityTypeSchema = z.object({ entityType: urlRedirectEntityTypeSchema }).strict();
+export type UrlRedirectTargetEntityType = z.infer<typeof urlRedirectTargetEntityTypeSchema>;
+
+/**
+ * `GET /api/v1/admin/url-redirects/target-entity-types` (`admin-api.md` §1): every type whose
+ * contributing module is present, ordered by `entityType`.
+ */
+export const urlRedirectTargetEntityTypeListResponseSchema = z.object({ data: z.array(urlRedirectTargetEntityTypeSchema) }).strict();
+export type UrlRedirectTargetEntityTypeListResponse = z.infer<typeof urlRedirectTargetEntityTypeListResponseSchema>;
 
 export const urlRedirectCheckUrlBodySchema = z
   .object({
@@ -326,7 +366,7 @@ export const urlRedirectCsvRowSchema = z
     enabled: csvBoolean.default('true'),
     note: z.string().max(URL_REDIRECT_NOTE_MAX).default(''),
     /** Export only; ignored on import. */
-    origin: z.enum([...URL_REDIRECT_ORIGINS, 'product', 'blog']).optional(),
+    origin: urlRedirectListedOriginSchema.optional(),
     /** Export only; ignored on import. */
     id: z.string().optional(),
   })
@@ -342,7 +382,7 @@ export type UrlRedirectCsvRow = z.infer<typeof urlRedirectCsvRowSchema>;
 export interface UrlRedirectExportFilter {
   readonly channelId?: string | 'all';
   readonly languageCode?: string;
-  readonly origin?: (typeof URL_REDIRECT_ORIGINS)[number] | 'product' | 'blog';
+  readonly origin?: UrlRedirectListedOrigin;
   readonly enabled?: boolean;
 }
 
@@ -461,8 +501,21 @@ export const urlRedirectChannelStatusSchema = z
     patternCount: z.number().int().min(0),
     prefixCount: z.number().int().min(0),
     byteSize: z.number().int().min(0),
-    /** The compile's warnings; a channel-level warning has no rule id. */
-    warnings: z.array(z.object({ ruleId: z.string().nullable(), code: z.string() }).strict()),
+    /**
+     * The compile's warnings; a channel-level warning has no rule id. Each names its rule by the
+     * source as written and its language, read from the rule as stored now — both `null` on a
+     * channel-level warning and for a rule deleted since the compile (designer review S12).
+     */
+    warnings: z.array(
+      z
+        .object({
+          ruleId: z.string().nullable(),
+          code: z.string(),
+          sourceDisplay: z.string().nullable(),
+          languageCode: z.string().nullable(),
+        })
+        .strict(),
+    ),
     truncatedWarnings: z.number().int().min(0),
     limits: z
       .object({
@@ -519,6 +572,8 @@ export interface FormerAddress {
   readonly salesChannelId: string | null;
   readonly languageCode: string | null;
   readonly logicalPath: string;
+  /** When the owner recorded the former key (ISO 8601): the read-only row's `createdAt` (T155). */
+  readonly createdAt: string;
 }
 
 export interface FormerAddressPage {

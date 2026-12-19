@@ -1441,13 +1441,16 @@ Decisions taken while implementing, where the plan left a choice open:
   carries the case-folded form a case-insensitive channel matches (owner ruling OD-2, R-5 —
   corrected 2026-12-17: an earlier version of this note said the source was stored case-folded).
 - **Placeholders until the compiler (PR-2).** A rule's `tier` is `none` and its `health` is
-  `not_compiled` (or `disabled`); the list cursor is an opaque offset. The graph check walks only the
+  `not_compiled` (or `disabled`); the list cursor is an opaque offset. *Superseded by PR-5a (T154):
+  both are read from the last compile.* The graph check walks only the
   changed rules and the rules feeding their sources, loading rules per channel walked, and reads
   `url_redirects.case_sensitive` per channel (ruling Q4).
 - **Entity labels.** `UrlAddressSource` has no "name" method, so `targetLabel` is the entity's
-  current storefront address, given only when `visibleToAdmin` admits the id.
+  current storefront address, given only when `visibleToAdmin` admits the id. *Superseded by PR-5a (T156): the address is
+  `resolvedTarget`, and `targetLabel` is absent until a name read exists.*
 - **`check-url`** reports `formerKey: null` — `classifyPaths` returns a classification, not an
-  entity id. The product/blog `origin` filter lists nothing until those sources exist.
+  entity id. The product/blog `origin` filter lists nothing until those sources exist. *Superseded by
+  PR-5a (T155): it lists the owners' former keys.*
 - **Undo.** The rule Commands return `RevertRecord`s and the module exports `ruleRevertHandlers`;
   no undo route is added in PR-1, and the Commands are not marked `reversible` (R-15 amendment,
   ruling Q3).

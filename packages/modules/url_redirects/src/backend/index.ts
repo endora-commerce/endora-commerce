@@ -42,6 +42,7 @@ import { createUrlRedirectSettingsValidator, URL_REDIRECT_SETTING_CODES } from '
 import { createCaseSensitivityValidator, type CaseVariantGroup } from './services/case-sensitivity-validator.js';
 import { lockRules } from './services/natural-key.js';
 import { RuleService } from './services/rule.service.js';
+import { createSnapshotReader } from './services/rule-standing.js';
 import { forgetMapsOnReactivation } from './services/reactivation.js';
 import { ResolveLimiter } from './services/resolve-limiter.js';
 import { createResolveHitCounter, RedirectResolveService } from './services/resolve.service.js';
@@ -227,13 +228,20 @@ export function registerModule(ctx: ModuleContext): void {
 
     urlRedirectRuleService: ctx
       .asFunction(
-        ({ emFactory, commandBus, urlRedirectRuleValidator, urlAddressSourceRegistry }: UrlRedirectsCradle) =>
+        ({ emFactory, commandBus, urlRedirectRuleValidator, urlAddressSourceRegistry, urlRedirectCompileService }: UrlRedirectsCradle) =>
           new RuleService({
             emFactory,
             commandBus,
             validator: urlRedirectRuleValidator,
             registry: urlAddressSourceRegistry,
             channels,
+            // A rule's tier and health, from the last compile (T154).
+            snapshots: createSnapshotReader({
+              channels,
+              maps: urlRedirectCompileService,
+              state: (channelId) => emFactory().findOne(UrlRedirectChannelState, { salesChannelId: channelId }),
+            }),
+            defaultChannelId: async () => (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getSystemDefault()).id,
           }),
       )
       .singleton(),
