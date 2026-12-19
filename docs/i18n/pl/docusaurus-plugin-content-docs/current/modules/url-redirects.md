@@ -264,7 +264,13 @@ o jedną regułę za dużo dla kanału — zastosowanie odrzuca cały plik i nic
 **Importy**, gdzie można go cofnąć: reguły przez niego utworzone są usuwane, a zmienione lub
 usunięte — przywracane. Reguła zmieniona od czasu importu pozostaje bez zmian i jest wymieniona,
 podobnie jak reguła, której stary adres zajmuje teraz inne przekierowanie zapisane innymi wielkimi
-literami w kanale, który nie rozróżnia wielkości liter. Import można cofnąć raz.
+literami w kanale, który nie rozróżnia wielkości liter. Import można cofnąć raz. Cofanie nie
+sprawdza ani pętli, ani limitów kanału: przywrócona reguła może zamknąć pętlę z przekierowaniem
+zapisanym po imporcie — import zmienił `/a` → `/b` na `/a` → `/c`, późniejszy zapis dodał
+`/b` → `/a`, a cofnięcie przywraca `/a` → `/b` — i wtedy następna kompilacja pomija wszystkie reguły
+tej pętli i wymienia je jako ostrzeżenia w zakładce **Stan w kanałach**. Przywrócone reguły mogą też
+przekroczyć limit kanału, jeśli w międzyczasie go zapełniono; wszystkie reguły nadal działają, a
+nowe przekierowanie w tym kanale jest odrzucane, dopóki odpowiednio wielu się nie usunie.
 
 ## API administracyjne {#admin-api}
 

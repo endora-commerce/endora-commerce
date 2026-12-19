@@ -253,7 +253,12 @@ written.
 it can be undone: the rules it created are deleted and the ones it changed or deleted are put
 back. A rule changed since the import is left as it is and listed, and so is a rule whose old
 address another redirect now uses in other capital letters on a channel that ignores case. An
-import can be undone once.
+import can be undone once. The undo checks neither loops nor the per-channel limits: a rule it puts
+back may close a loop with a redirect saved after the import — the import changed `/a` → `/b` to
+`/a` → `/c`, a later save added `/b` → `/a`, and the undo puts `/a` → `/b` back — and then the next
+compile leaves every rule of that loop out and lists them as warnings under **Status per channel**.
+Rules it puts back may also take a channel past its limit when it was filled meanwhile; every rule
+is still served, and a new redirect on that channel is refused until enough are deleted.
 
 ## Admin API
 
