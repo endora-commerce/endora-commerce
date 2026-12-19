@@ -148,6 +148,40 @@ przeniesie, reguła zostaje skierowana na tę drugą stronę.
 - **Usunięta strona** — raz dziennie moduł usuwa reguły automatyczne wskazujące na stronę, która już
   nie istnieje, razem z jej zapamiętanymi adresami. Reguły ręczne pozostają nietknięte.
 
+## Dziennik nieznalezionych adresów {#the-not-found-log}
+
+Sklep zgłasza adresy, o które pytali odwiedzający i na które odpowiedziała strona „nie znaleziono”,
+osobno dla każdego kanału sprzedaży, dopóki `url_redirects.not_found_log_enabled` jest włączone dla
+kanału. Zachowywana jest tylko ścieżka, bez parametrów zapytania, z liczbą zapytań oraz czasem
+pierwszego i ostatniego: adres odwiedzającego, przeglądarka ani strona odsyłająca nie są wysyłane
+ani przechowywane. Sklep wysyła to, co policzył, najwyżej raz na minutę, a backend zapisuje to co
+pięć minut, więc adres pojawia się w dzienniku w ciągu około sześciu minut. Wyłączenie ustawienia
+sprawia, że nic nowego nie jest zapisywane; to, co już zapisano, zostaje do wygaśnięcia.
+
+- **Nigdy nie trafiają do dziennika** — adres w obszarze sklepu, który nie jest stroną katalogu, CMS
+  ani bloga (obszary z `cms.reserved_slug_segments`, takie jak konto, logowanie czy śledzenie
+  zwrotu; adresy produktów `p/…`, kategorii `c/…` i bloga trafiają do dziennika), adres z `@` oraz
+  adres z częścią wyglądającą na token albo klucz: długi ciąg cyfr szesnastkowych, identyfikator
+  w rodzaju `0b7c6f1e-…` albo długa mieszanka liter i cyfr. Prefiks języka jest usuwany przed tymi
+  sprawdzeniami. Backend sprawdza każdy adres ponownie, zanim go zachowa.
+- **Ograniczenia** — ścieżka jest zachowywana do 512 znaków; dłuższa zostaje w tym miejscu ucięta i
+  oznaczona jako *Skrócony*. Każde pięciominutowe okno zachowuje najwyżej 2 000 nowych ścieżek na
+  kanał. Kanał przechowuje najwyżej 20 000 ścieżek: ponad tę liczbę najpierw znikają ścieżki, o które
+  zapytano raz, potem te widziane najdawniej. Ścieżki niezachowane z powodu ograniczeń są liczone, a
+  ekran pokazuje, ile ich było w ciągu ostatniej doby.
+- **Wygaśnięcie** — ścieżka, o którą nikt nie zapytał ponownie w ciągu
+  `url_redirects.not_found_retention_days` (domyślnie 90 dni), jest usuwana przez codzienne
+  porządkowanie.
+- **Naprawa wpisu** — *Utwórz przekierowanie* otwiera formularz reguły z wypełnioną ścieżką i
+  kanałem; zapisanie reguły zdejmuje wpis z listy otwartych. *Odrzuć* zdejmuje wpis z listy bez
+  reguły. Oba rodzaje są widoczne ponownie po zaznaczeniu *Pokaż też odrzucone i przekierowane*;
+  odrzucona ścieżka, o którą ktoś zapyta ponownie, pozostaje odrzucona.
+
+Liczba trafień i ostatnie trafienie każdej reguły pochodzą z tych samych zgłoszeń: sklep liczy
+udzielone przekierowania i odpowiedzi `410`, a backend sumuje je co pięć minut. Liczby są
+przybliżone — zatrzymany proces sklepu traci to, czego nie zdążył wysłać — a ich aktualizacja nie
+zmienia wersji reguły, więc reguła otwarta do edycji przed aktualizacją nadal się zapisze.
+
 ## Mapy witryny {#sitemaps}
 
 Ani mapa witryny backendu (`seo`), ani własna `/sitemap.xml` sklepu nie zawiera adresu, który
@@ -217,6 +251,13 @@ liczony na odwiedzającego, a nie tylko na sesję. Serwer pośredniczący przed 
 `X-Forwarded-For` adresem, z którego otrzymał żądanie, albo dopisać ten adres na końcu: backend
 liczy adres wskazany przez zaufane przeskoki, a wartość wysłana przez odwiedzającego, która dotrze
 do niego bez zmian, zostałaby policzona zamiast niego.
+
+Ten sam wpis sprawia, że zgłoszenia sklepu do dziennika nieznalezionych adresów liczą się jako
+zgłoszenia sklepu: do 2 000 nowych ścieżek na kanał co pięć minut. Zgłoszenie z każdego innego
+adresu, albo takie, które dociera do backendu z adresu sklepu, ale z własnym przekazanym adresem,
+zachowuje najwyżej 200 nowych ścieżek na adres nadawcy i 500 dla wszystkich takich nadawców razem,
+na kanał co pięć minut. Bez serwera sklepu w `TRUSTED_PROXY_ADDRESSES` albo `TRUSTED_PROXY_HOPS`
+te same limity obejmują również zgłoszenia samego sklepu.
 
 Serwer pośredniczący, który obsługuje kilka kanałów z jednego sklepu, podaje kanał w
 `X-Sales-Channel`. Stałe odpowiedzi reguł zależą od tego nagłówka (`Vary`), więc pamięć podręczna
@@ -311,7 +352,7 @@ wartościami reguły przed i po.
 | --- | --- | --- |
 | `GET /rules` | `url_redirects:read` | Lista reguł. Filtry: `channelId` (identyfikator kanału zwraca reguły tego kanału i reguły dla wszystkich kanałów; `all` zwraca tylko reguły dla wszystkich kanałów), `languageCode`, `matchType`, `origin`, `statusCode`, `enabled`, `health`, `q`, `targetEntityType`, `targetEntityId`; sortowanie według `source`, `hits`, `lastHitAt` albo `createdAt`; 50 na stronę, najwyżej 200, z `cursor` |
 | `GET /rules/:id` | `url_redirects:read` | Jedna reguła wraz z adresem, do którego prowadzi jej cel w każdym języku |
-| `POST /rules` | `url_redirects:write` | Utworzenie reguły; `statusCode` domyślnie `301`; opcjonalnie `confirmShadowing` i `flattenChains` |
+| `POST /rules` | `url_redirects:write` | Utworzenie reguły; `statusCode` domyślnie `301`; opcjonalnie `confirmShadowing` i `flattenChains`; opcjonalny `notFoundEntryId` zdejmuje ten wpis dziennika nieznalezionych adresów z listy otwartych; wpis, który nie istnieje albo należy do kanału, którego reguła nie obejmuje, jest odrzucany z `400` |
 | `PATCH /rules/:id` | `url_redirects:write` | Zmiana reguły; `expectedVersion` jest wymagane |
 | `DELETE /rules/:id` | `url_redirects:write` | Usunięcie reguły |
 | `POST /rules/bulk` | `url_redirects:write` | Włączenie, wyłączenie albo usunięcie do 1 000 reguł według identyfikatorów |
@@ -321,6 +362,14 @@ wartościami reguły przed i po.
 | `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
 | `GET /imports` | `url_redirects:read` | Zastosowane importy, od najnowszego: nazwa pliku, czas, liczby i to, czy każdy można jeszcze cofnąć |
 | `POST /imports/:id/revert` | `url_redirects:write` | Cofnięcie importu: `{ reverted, conflicts: [{ ruleId, reason }] }` |
+| `GET /not-found` | `url_redirects:read` | Dziennik nieznalezionych adresów jednego kanału: `channelId` jest wymagany; `q`, `includeDismissed`; sortowanie według `hits` albo `lastSeenAt`; 50 na stronę, najwyżej 200, z `cursor`; `droppedLastDay` podaje liczbę ścieżek niezachowanych w ciągu ostatniej doby |
+| `POST /not-found/:id/dismiss` | `url_redirects:write` | Odrzucenie wpisu; ponowne odrzucenie niczego nie zmienia |
+
+Sklep wysyła zgłoszenia do `POST /api/v1/storefront/url-redirects/telemetry`, dla kanału żądania:
+`{ hits: [{ ruleId, count, lastAt }], notFound: [{ path, count, firstAt, lastAt }], dropped }`,
+najwyżej 2 000 trafień i 1 000 ścieżek, najwyżej 64 KB, z odpowiedzią `202` bez treści. Trafienie
+reguły, której nie ma wśród publicznych reguł kanału, jest pomijane. Trasa przyjmuje 120 żądań na
+minutę z jednego adresu.
 
 Sam plik jest importowany i eksportowany przez centrum importu i eksportu:
 `GET /api/v1/admin/export/url-redirects.csv` (z filtrami listy reguł `channelId`, `languageCode`,
@@ -414,6 +463,11 @@ przekierowań*.
 - **Importy** wymieniają zastosowane pliki, od najnowszego, z ich liczbami, i cofają wybrany po
   potwierdzeniu. Reguły zmienione od czasu importu są wymienione, każda z odnośnikiem do swojej
   reguły. Plik sprawdza się i stosuje w centrum importu i eksportu, do którego ekran prowadzi.
+- **Nieznalezione** wymieniają dziennik nieznalezionych adresów jednego kanału, od najczęściej
+  odwiedzanych albo od ostatnio odwiedzanych, z czasem pierwszego i ostatniego wystąpienia oraz
+  akcjami *Utwórz przekierowanie* i *Odrzuć* — zob. *Dziennik nieznalezionych adresów*. Kanał,
+  sortowanie i filtr zostają w adresie strony, a reguła zapisana z wpisu wraca do tego samego
+  widoku.
 
 Użytkownik z samym `url_redirects:read` widzi każdy ekran; zapisana reguła otwiera się tylko do
 odczytu, z informacją o tym.
@@ -436,5 +490,6 @@ odczytu, z informacją o tym.
 Gdy Przekierowania URL są wyłączone, ich API odpowiada `503 MODULE_DISABLED`, pozycja na pasku
 bocznym, akcje palety i ustawienia znikają z panelu administracyjnego, a żadna reguła
 przekierowania nie działa: w ciągu 15 sekund sklep odpowiada na każdy adres tak, jak bez modułu.
-Nic nie jest usuwane: reguły znów działają po ponownym włączeniu
-modułu.
+Sklep przestaje wysyłać zgłoszenia do dziennika nieznalezionych adresów, a zgłoszenie, które mimo
+to dotrze, jest odrzucane. Nic nie jest usuwane: po ponownym włączeniu modułu reguły znów działają,
+a dziennik i liczby trafień są prowadzone dalej.

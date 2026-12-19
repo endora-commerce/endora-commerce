@@ -144,6 +144,39 @@ away too, the rule is pointed at that second page.
 - **A deleted page** — once a day the module removes the automatic rules that point at a page that
   no longer exists, together with its recorded addresses. Manual rules are left alone.
 
+## The not-found log
+
+The storefront reports the addresses visitors asked for that answered the not-found page, per
+sales channel, while `url_redirects.not_found_log_enabled` is on for the channel. Only the path is
+kept, without its query, with how many times it was asked for and when first and last: no visitor
+address, browser or referring page is sent or stored. The storefront sends what it counted at most
+once a minute and the backend writes it every five minutes, so an address shows in the log within
+about six minutes. Switching the setting off records nothing new; what is already recorded stays
+until it expires.
+
+- **Never logged** — an address under a storefront area that is not a page of the catalogue, CMS or
+  blog (the areas of `cms.reserved_slug_segments`, such as the account, sign-in or return tracking;
+  product `p/…` and category `c/…` addresses and the blog are logged), an address with `@`, and an
+  address with a part that looks like a token or a key: a long string of hexadecimal digits, an id
+  such as `0b7c6f1e-…`, or a long mix of letters and digits. The language prefix is removed before
+  these checks. The backend checks every address again before it keeps it.
+- **Bounds** — a path is kept up to 512 characters; a longer one is cut there and shown as
+  *Shortened*. Each five-minute window keeps at most 2 000 new paths per channel. A channel keeps
+  at most 20 000 paths: beyond that, the paths asked for once go first, then those seen least
+  recently. Paths not kept over a bound are counted, and the screen shows how many over the last
+  day.
+- **Expiry** — a path nobody asked for again within `url_redirects.not_found_retention_days`
+  (90 days by default) is removed by the daily cleanup.
+- **Fixing an entry** — *Create redirect* opens the rule form with the path and the channel filled
+  in; saving the rule takes the entry off the open list. *Dismiss* takes an entry off the list
+  without a rule. Both are shown again with *Include dismissed and resolved*; a dismissed path that
+  is asked for again stays dismissed.
+
+Each rule's hit count and last hit come from the same reports: the storefront counts the redirects
+and `410` answers it gives, and the backend adds them up every five minutes. The counts are
+approximate — a storefront process that stops loses what it had not sent — and updating them does
+not change the rule's version, so a rule opened for editing before an update still saves.
+
 ## Sitemaps
 
 Neither the backend sitemap (`seo`) nor the storefront's own `/sitemap.xml` lists an address that a
@@ -210,6 +243,13 @@ per visitor as well as per session. The proxy in front of the storefront must ov
 `X-Forwarded-For` with the address it received the request from, or append that address to it:
 the backend counts the address its trusted hops name, and a value the visitor sent that reaches it
 unchanged would be counted in their place.
+
+The same listing lets the storefront's reports to the not-found log count as the storefront's: up
+to 2 000 new paths per channel every five minutes. A report from any other address, or one that
+reaches the backend through the storefront's address with a forwarded address of its own, keeps at
+most 200 new paths per sending address and 500 for all such senders together, per channel every
+five minutes. Without the storefront in `TRUSTED_PROXY_ADDRESSES` or `TRUSTED_PROXY_HOPS`, its own
+reports get those limits too.
 
 A proxy that serves several channels from one storefront names the channel in `X-Sales-Channel`.
 Permanent rule answers vary on that header, so a cache in front of the storefront keeps one answer
@@ -299,7 +339,7 @@ values before and after.
 | --- | --- | --- |
 | `GET /rules` | `url_redirects:read` | List rules. Filters: `channelId` (a channel id lists that channel's rules and the all-channels rules; `all` lists the all-channels rules only), `languageCode`, `matchType`, `origin`, `statusCode`, `enabled`, `health`, `q`, `targetEntityType`, `targetEntityId`; sort by `source`, `hits`, `lastHitAt` or `createdAt`; 50 per page, at most 200, with a `cursor` |
 | `GET /rules/:id` | `url_redirects:read` | One rule, with the address its target leads to in each language |
-| `POST /rules` | `url_redirects:write` | Create a rule; `statusCode` defaults to `301`; optional `confirmShadowing` and `flattenChains` |
+| `POST /rules` | `url_redirects:write` | Create a rule; `statusCode` defaults to `301`; optional `confirmShadowing` and `flattenChains`; optional `notFoundEntryId` takes that entry of the not-found log off the open list; an entry that does not exist, or belongs to a channel the rule does not apply to, is refused with `400` |
 | `PATCH /rules/:id` | `url_redirects:write` | Update a rule; `expectedVersion` is required |
 | `DELETE /rules/:id` | `url_redirects:write` | Delete a rule |
 | `POST /rules/bulk` | `url_redirects:write` | Enable, disable or delete up to 1 000 rules by id |
@@ -309,6 +349,14 @@ values before and after.
 | `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, and its warnings, each naming the rule by its source and language |
 | `GET /imports` | `url_redirects:read` | The applied imports, newest first: file name, time, counts, and whether each can still be undone |
 | `POST /imports/:id/revert` | `url_redirects:write` | Undo an import: `{ reverted, conflicts: [{ ruleId, reason }] }` |
+| `GET /not-found` | `url_redirects:read` | One channel's not-found log: `channelId` is required; `q`, `includeDismissed`; sort by `hits` or `lastSeenAt`; 50 per page, at most 200, with a `cursor`; `droppedLastDay` counts the paths not kept over the last day |
+| `POST /not-found/:id/dismiss` | `url_redirects:write` | Dismiss an entry; dismissing it again changes nothing |
+
+The storefront reports to `POST /api/v1/storefront/url-redirects/telemetry`, for the channel of
+the request: `{ hits: [{ ruleId, count, lastAt }], notFound: [{ path, count, firstAt, lastAt }],
+dropped }`, at most 2 000 hits and 1 000 paths, at most 64 KB, answered `202` with no body. A hit on
+a rule that is not in the channel's public rules is ignored. The route takes 120 requests a minute
+per address.
 
 The file itself is imported and exported through the import/export centre:
 `GET /api/v1/admin/export/url-redirects.csv` (with the rule list's `channelId`, `languageCode`,
@@ -399,6 +447,10 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
 - **Imports** lists the applied files, newest first, with their counts, and undoes one after a
   confirmation. Rules changed since the import are listed, each linking to its rule. The file is
   checked and applied in the import/export centre, which the screen links to.
+- **Not found** lists one channel's not-found log, most asked-for first or most recently seen
+  first, with the first and last time, *Create redirect* and *Dismiss* — see *The not-found log*.
+  The channel, the sort and the filter stay in the page address, and a rule saved from an entry
+  comes back to the same view.
 
 A user with `url_redirects:read` alone sees every screen; a stored rule opens read-only, with a
 notice saying so.
@@ -420,5 +472,6 @@ notice saying so.
 
 While URL redirects is off, its API answers `503 MODULE_DISABLED`, the sidebar entry, palette
 actions and settings disappear from the admin, and no redirect rule applies: the storefront answers
-every address as it did without the module, within 15 seconds. Nothing is deleted:
-the rules apply again when the module is switched back on.
+every address as it did without the module, within 15 seconds. The storefront stops reporting to
+the not-found log, and a report that still arrives is refused. Nothing is deleted: the rules apply
+again, and the log and the hit counts carry on, when the module is switched back on.
