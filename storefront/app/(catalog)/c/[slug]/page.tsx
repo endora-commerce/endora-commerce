@@ -88,23 +88,35 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   const t = tForLocale(locale);
   const sp = await searchParams;
 
-  const [tree, filters] = await Promise.all([getCategoryTree(ctx), getFilters(ctx)]);
-  const node = findCategory(tree, slug);
-  if (!node) notFound();
-
   const parsed = parseChromeQuery(sp);
   const priceQuery = parseCatalogPriceQuery(sp);
   const attributeFilters = collectAttributeFilters(sp);
+  const hasAttributeFilters = Object.keys(attributeFilters).length > 0;
+
+  // Issue #1380 — the counts of this category's listing under the selected
+  // filters, not the whole catalogue's. Started before the tree is read: the
+  // read needs the slug, not the node. The no-op `catch` only keeps a page
+  // that ends early (`notFound()`) from leaving it unhandled; it is awaited
+  // with the listing below, where a failure still fails the page.
+  const filtersRead = getFilters(ctx, {
+    categorySlug: slug,
+    ...(hasAttributeFilters ? { attributeFilters } : {}),
+  });
+  filtersRead.catch(() => undefined);
+
+  const tree = await getCategoryTree(ctx);
+  const node = findCategory(tree, slug);
+  if (!node) notFound();
 
   // The operator's content belongs to the category's landing view — the first
   // page of the listing. Past it, the visitor is paging through products and
   // the same introduction above every page is what pushes the grid out of
   // sight, so a request carrying a cursor does not read it at all.
-  const [products, pageContent] = await Promise.all([
+  const [products, pageContent, filters] = await Promise.all([
     listProducts(
       {
         categorySlug: slug,
-        ...(Object.keys(attributeFilters).length > 0 ? { attributeFilters } : {}),
+        ...(hasAttributeFilters ? { attributeFilters } : {}),
         ...(parsed.sort ? { sort: parsed.sort } : {}),
         ...(parsed.limit ? { limit: parsed.limit } : {}),
         ...(parsed.cursor ? { cursor: parsed.cursor } : {}),
@@ -114,6 +126,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
       ctx,
     ),
     parsed.cursor ? null : getCategoryPageContent(node.id, ctx),
+    filtersRead,
   ]);
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;

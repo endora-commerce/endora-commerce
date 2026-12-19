@@ -18,7 +18,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { makeCreateAnnouncementCommand } from '../commands/create.command.js';
 import { makeDeleteAnnouncementCommand } from '../commands/delete.command.js';
 import { makePublishAnnouncementCommand } from '../commands/publish.command.js';
-import { announcementNotFound, loadAudience, toAudienceEntry } from '../commands/shared.js';
+import { announcementNotFound, assertAnnouncementId, loadAudience, toAudienceEntry } from '../commands/shared.js';
 import { makeUpdateAnnouncementCommand } from '../commands/update.command.js';
 import { makeWithdrawAnnouncementCommand } from '../commands/withdraw.command.js';
 import { isActiveAccount } from '../domain/audience.js';
@@ -103,11 +103,13 @@ export class AnnouncementService {
   }
 
   async update(id: string, body: StaffAnnouncementUpdateBody): Promise<StaffAnnouncementDetail> {
+    assertAnnouncementId(id);
     await this.deps.commandBus.run(makeUpdateAnnouncementCommand({ id, ...body }));
     return this.get(id);
   }
 
   async publish(id: string, body: StaffAnnouncementPublishBody): Promise<StaffAnnouncementDetail> {
+    assertAnnouncementId(id);
     await this.deps.commandBus.run(
       makePublishAnnouncementCommand({ id, expectedVersion: body.expectedVersion }, this.deps.ports),
     );
@@ -115,10 +117,12 @@ export class AnnouncementService {
   }
 
   async delete(id: string, expectedVersion: number): Promise<void> {
+    assertAnnouncementId(id);
     await this.deps.commandBus.run(makeDeleteAnnouncementCommand({ id, expectedVersion }));
   }
 
   async withdraw(id: string): Promise<StaffAnnouncementDetail> {
+    assertAnnouncementId(id);
     await this.deps.commandBus.run(makeWithdrawAnnouncementCommand(id, this.deps.ports));
     return this.get(id);
   }
@@ -207,6 +211,7 @@ export class AnnouncementService {
   }
 
   async get(id: string): Promise<StaffAnnouncementDetail> {
+    assertAnnouncementId(id);
     const em = this.deps.emFactory();
     const announcement = await em.findOne(StaffAnnouncement, { id });
     if (!announcement) throw announcementNotFound();

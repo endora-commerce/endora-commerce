@@ -8384,6 +8384,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/corrective-invoice": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/guest/erase": {
       "post": {
         "responses": {

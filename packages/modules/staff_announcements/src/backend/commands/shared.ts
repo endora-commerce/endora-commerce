@@ -1,6 +1,6 @@
 import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, type AudienceEntry } from '@endora-commerce/contracts';
+import { ERROR_CODES, isUuidShape, type AudienceEntry } from '@endora-commerce/contracts';
 import type { CommandActor } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { StaffAnnouncementAudienceEntry } from '../entities/staff-announcement-audience-entry.entity.js';
@@ -12,6 +12,14 @@ export const ANNOUNCEMENT_OBJECT_TYPE = 'staff_announcement';
 /** 404 `NOT_FOUND` — the same answer for a missing row and one the caller may not see (FR-006). */
 export function announcementNotFound(): HttpError {
   return new HttpError(404, ERROR_CODES.NOT_FOUND, 'Announcement not found.');
+}
+
+/**
+ * A path id that is not a uuid names no announcement: the same 404 as an
+ * unknown id, before PostgreSQL sees it (issue #781).
+ */
+export function assertAnnouncementId(id: string): void {
+  if (!isUuidShape(id)) throw announcementNotFound();
 }
 
 /** The administrator a Command runs for, or 403 before anything is written. */

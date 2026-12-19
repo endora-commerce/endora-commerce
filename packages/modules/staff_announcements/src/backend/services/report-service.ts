@@ -3,7 +3,7 @@ import type {
   StaffAnnouncementReportFilter,
   StaffAnnouncementReportResponse,
 } from '@endora-commerce/contracts';
-import { announcementNotFound } from '../commands/shared.js';
+import { announcementNotFound, assertAnnouncementId } from '../commands/shared.js';
 import { isActiveAccount } from '../domain/audience.js';
 import { buildReport, type ReportAccount } from '../domain/report.js';
 import { StaffAnnouncementRecipient } from '../entities/staff-announcement-recipient.entity.js';
@@ -27,6 +27,7 @@ export class ReportService {
   constructor(private readonly deps: ReportServiceDeps) {}
 
   async report(id: string, filter: StaffAnnouncementReportFilter): Promise<StaffAnnouncementReportResponse> {
+    assertAnnouncementId(id);
     const em = this.deps.emFactory();
     const announcement = await em.findOne(StaffAnnouncement, { id });
     if (!announcement || announcement.status === 'draft') throw announcementNotFound();
