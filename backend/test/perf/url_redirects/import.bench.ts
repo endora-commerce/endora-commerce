@@ -9,6 +9,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * import/export centre, end to end (`POST /api/v1/admin/import/url-redirects`: the CSV parsed, every
  * cell read back, every row validated as a save is, the graph check over the file and the stored
  * rules): the dry run within 60 s, and the apply — one `url_redirect.import` Command — within 60 s.
+ * The apply also reports how long it held `url_redirects:rules`, which every other writer waits
+ * for (T082 ruling): sampled from `pg_locks` while the request runs.
  *
  * The file is one channel's: path targets, every tenth row a product by SKU (resolved through the
  * catalogue's address source within the administrator's visibility), rows without `status`
@@ -107,11 +109,50 @@ describe.skipIf(!shouldRun)('url_redirects import — 50 000 rows (213 T082, SC-
     expect(elapsed).toBeLessThan(budgetMs);
   }, 600_000);
 
+  /**
+   * Samples every `everyMs` whether a session holds `url_redirects:rules`, until `stop()`; answers
+   * the span between the first and the last sample that saw it held.
+   */
+  function sampleRulesLock(everyMs: number): { stop(): Promise<number | null> } {
+    let running = true;
+    let first: number | null = null;
+    let last: number | null = null;
+    const loop = (async () => {
+      const em = h.em().fork();
+      while (running) {
+        const [row] = (await em
+          .getConnection()
+          .execute(
+            `select count(*)::int as n from pg_locks l
+              where l.locktype = 'advisory' and l.granted and l.objsubid = 1
+                and l.database = (select oid from pg_database where datname = current_database())
+                and ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended('url_redirects:rules', 0)`,
+          )) as Array<{ n: number }>;
+        if ((row?.n ?? 0) > 0) {
+          const now = performance.now();
+          first ??= now;
+          last = now;
+        }
+        await new Promise((resolve) => setTimeout(resolve, everyMs));
+      }
+    })();
+    return {
+      async stop() {
+        running = false;
+        await loop;
+        return first === null || last === null ? null : last - first;
+      },
+    };
+  }
+
   it(`applies ${rowCount} rows as one import within the budget`, async () => {
+    const sampler = sampleRulesLock(20);
     const started = performance.now();
     const res = await post('fileName=bench.csv');
     const elapsed = performance.now() - started;
+    const held = await sampler.stop();
     console.warn(`[perf] url_redirects import apply: ${rowCount} rows in ${Math.round(elapsed)} ms (budget ${budgetMs} ms)`);
+    console.warn(`[perf] url_redirects import apply: url_redirects:rules held ${held === null ? 'not seen' : `~${Math.round(held)} ms`} (sampled every 20 ms)`);
     expect(res.statusCode, res.body.slice(0, 500)).toBe(200);
     const report = res.json().data as Report;
     expect(report.summary.created).toBe(rowCount);
