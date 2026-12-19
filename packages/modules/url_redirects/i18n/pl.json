@@ -163,6 +163,8 @@
   "list.empty.title": "Brak przekierowań",
   "list.empty.body": "Przekieruj stary adres sklepu na jego nową stronę.",
   "list.empty.filtered": "Żadne przekierowanie nie pasuje do tych filtrów.",
+  "list.scan.notice": "Wśród dotąd przeszukanych przekierowań nie ma dopasowań. Zostały jeszcze kolejne do przeszukania.",
+  "list.scan.further": "Szukaj dalej",
   "bulk.selected": "Zaznaczone: {count}",
   "bulk.selectPage": "Zaznacz wszystkie przekierowania na tej stronie",
   "bulk.selectRow": "Zaznacz przekierowanie z {source}",

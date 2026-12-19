@@ -225,7 +225,8 @@ and have the health `kept_by_owner`.
 A `health` filter, and `origin=product` or `origin=blog`, are applied after the rows are read, so
 one request reads a bounded part of them: at most 5 000 rules, or 10 pages of 200 former keys. A
 page may then hold fewer rows than `limit`, or none, while `nextCursor` is set; follow the cursor
-until it is `null`.
+until it is `null`. The rules screen follows it itself, up to 20 further requests at a time, and
+then offers *Search further* rather than saying nothing matches.
 
 A rule whose target is an entity shows the entity's address in each language (`resolvedTarget`),
 also when the administrator may not see that entity. `targetLabel` is meant for the entity's name and

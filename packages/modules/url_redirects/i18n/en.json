@@ -163,6 +163,8 @@
   "list.empty.title": "No redirects yet",
   "list.empty.body": "Send an old storefront address to its new page.",
   "list.empty.filtered": "No redirect matches these filters.",
+  "list.scan.notice": "No match in the redirects searched so far. More remain to search.",
+  "list.scan.further": "Search further",
   "bulk.selected": "Selected: {count}",
   "bulk.selectPage": "Select every redirect on this page",
   "bulk.selectRow": "Select the redirect from {source}",

@@ -55,6 +55,12 @@ interface Filters {
   readonly languageCode: string;
 }
 
+/**
+ * How many further pages one load follows past an empty capped page before it stops and offers
+ * "search further" (review of #2760): with the 5 000-rule health window, that is about 100 000 rules.
+ */
+const EMPTY_PAGE_FOLLOW_UPS = 20;
+
 const NO_FILTERS: Filters = { channelId: '', origin: '', matchType: '', statusCode: '', enabled: '', health: '', languageCode: '' };
 const FILTER_KEYS = Object.keys(NO_FILTERS) as Array<keyof Filters>;
 const DEFAULT_SORT: SortChoice = 'createdAt';
@@ -185,16 +191,38 @@ export function RulesList(): ReactNode {
     setSelected(new Set());
   }, [filters, q, sort, resetPage]);
 
+  // The query the page on screen answers; a "search further" belongs to it alone, so any change drops it.
+  const scanKey = JSON.stringify([filters, q, sort, limit, cursor, reloadKey]);
+  const [scan, setScan] = useState<{ key: string; from: string } | null>(null);
+  const scanFrom = scan !== null && scan.key === scanKey ? scan.from : null;
+  // Where the scan stopped with nothing found and more to read: the cursor "search further" goes on from.
+  const [further, setFurther] = useState<string | null>(null);
+
   useEffect(() => {
     let live = true;
     setBusy(true);
-    listRules({ ...filters, q, sort, order: SORT_ORDER[sort], limit, cursor })
-      .then((page) => {
+    // A capped read (a health filter, a product or blog origin) can answer an empty page that
+    // still has a cursor (admin-api.md §1): the next pages are followed here, up to a bound,
+    // rather than shown as "no results" with the matches beyond them out of reach.
+    const read = async (): Promise<void> => {
+      let from = scanFrom ?? cursor;
+      let page = await listRules({ ...filters, q, sort, order: SORT_ORDER[sort], limit, cursor: from });
+      for (let followed = 0; page.data.length === 0 && page.nextCursor !== null && followed < EMPTY_PAGE_FOLLOW_UPS; followed += 1) {
         if (!live) return;
-        setRows(page.data);
+        from = page.nextCursor;
+        page = await listRules({ ...filters, q, sort, order: SORT_ORDER[sort], limit, cursor: from });
+      }
+      if (!live) return;
+      setRows(page.data);
+      if (page.data.length === 0 && page.nextCursor !== null) {
+        setFurther(page.nextCursor);
+      } else {
+        setFurther(null);
         syncPage({ cursor: page.nextCursor, hasMore: page.nextCursor !== null }, page.data.length);
-        setLoad({ kind: 'ready' });
-      })
+      }
+      setLoad({ kind: 'ready' });
+    };
+    read()
       .catch((error: unknown) => {
         if (!live) return;
         setLoad({ kind: 'error', ...(error instanceof ApiError ? { message: error.envelope.error.message } : {}) });
@@ -205,7 +233,11 @@ export function RulesList(): ReactNode {
     return () => {
       live = false;
     };
-  }, [filters, q, sort, limit, cursor, reloadKey, syncPage]);
+  }, [filters, q, sort, limit, cursor, reloadKey, scanFrom, syncPage]);
+
+  const searchFurther = (): void => {
+    if (further !== null) setScan({ key: scanKey, from: further });
+  };
 
   const setFilter = useCallback(<K extends keyof Filters>(key: K, value: string): void => {
     setFilters((current) => ({ ...current, [key]: value }));
@@ -565,7 +597,14 @@ export function RulesList(): ReactNode {
           isRowSelected={(row) => selected.has(row.id)}
           label={t('list.table')}
           emptyState={
-            filtered ? (
+            further !== null ? (
+              <div data-testid="url-redirects-scan-further" className="flex flex-col items-center gap-3 px-4 py-8 text-center text-sm">
+                <p className="text-muted-foreground">{t('list.scan.notice')}</p>
+                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={searchFurther}>
+                  {t('list.scan.further')}
+                </Button>
+              </div>
+            ) : filtered ? (
               <EmptyState variant="no-results" title={t('list.empty.filtered')} onClearFilters={clearFilters} focusAfterClear={firstFilterRef} />
             ) : (
               <EmptyState

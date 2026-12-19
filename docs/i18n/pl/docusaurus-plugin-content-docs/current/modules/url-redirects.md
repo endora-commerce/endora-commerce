@@ -232,7 +232,8 @@ edytować i mają stan `kept_by_owner`.
 Filtr `health` oraz `origin=product` i `origin=blog` są stosowane po odczytaniu wierszy, więc jedno
 żądanie odczytuje ograniczoną ich część: najwyżej 5000 reguł albo 10 stron po 200 dawnych kluczy.
 Strona może wtedy zawierać mniej wierszy niż `limit` albo żadnego, a `nextCursor` jest ustawiony;
-podążaj za kursorem, aż będzie `null`.
+podążaj za kursorem, aż będzie `null`. Ekran reguł robi to sam, najwyżej 20 kolejnych żądań naraz,
+a potem proponuje *Szukaj dalej* zamiast informować, że nic nie pasuje.
 
 Reguła, której celem jest encja, pokazuje adres encji w każdym języku (`resolvedTarget`), także gdy
 administrator nie może widzieć tej encji. `targetLabel` jest przeznaczone na nazwę encji i występuje
