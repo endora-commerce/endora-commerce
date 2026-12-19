@@ -438,11 +438,11 @@ const lineOf = (rows: readonly UrlRedirectCsvRow[], source: string, from = 0): n
 describe('importRules — dry run (213 T075)', () => {
   it('writes nothing and reports exactly the fixture\'s findings', async () => {
     const w = world();
-    const before = w.db.rules.map((rule) => ({ ...rule }));
+    const before = JSON.parse(JSON.stringify(w.db.rules)) as unknown;
     const report = await run(w, fixtureRows(), { dryRun: true });
     expect(comparable(report)).toEqual(expectedReport());
     expect(report.importId).toBeUndefined();
-    expect(w.db.rules.map((rule) => ({ ...rule }))).toEqual(before);
+    expect(JSON.parse(JSON.stringify(w.db.rules)) as unknown).toEqual(before);
     expect(w.db.imports).toHaveLength(0);
     expect(w.db.audits).toHaveLength(0);
     expect(w.db.events).toHaveLength(0);
