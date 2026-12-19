@@ -96,14 +96,14 @@ describe.skipIf(!shouldRun)('url_redirects import — 50 000 rows (213 T082, SC-
     const started = performance.now();
     const res = await post('dryRun=true&fileName=bench.csv');
     const elapsed = performance.now() - started;
-    console.log(`[perf] url_redirects import dry run: ${rowCount} rows in ${Math.round(elapsed)} ms (budget ${budgetMs} ms)`);
+    console.warn(`[perf] url_redirects import dry run: ${rowCount} rows in ${Math.round(elapsed)} ms (budget ${budgetMs} ms)`);
     expect(res.statusCode, res.body.slice(0, 500)).toBe(200);
     const report = res.json().data as Report;
     expect(report.summary).toEqual({ created: rowCount, updated: 0, unchanged: 0, deleted: 0, skipped: 0, refused: 0 });
-    const [{ count }] = (await sql('select count(*)::int as count from url_redirect_rules where source_path like ?', [`/legacy-${tag}/%`])) as Array<{
+    const [dryRunRow] = (await sql('select count(*)::int as count from url_redirect_rules where source_path like ?', [`/legacy-${tag}/%`])) as Array<{
       count: number;
     }>;
-    expect(count).toBe(0);
+    expect(dryRunRow?.count).toBe(0);
     expect(elapsed).toBeLessThan(budgetMs);
   }, 600_000);
 
@@ -111,16 +111,16 @@ describe.skipIf(!shouldRun)('url_redirects import — 50 000 rows (213 T082, SC-
     const started = performance.now();
     const res = await post('fileName=bench.csv');
     const elapsed = performance.now() - started;
-    console.log(`[perf] url_redirects import apply: ${rowCount} rows in ${Math.round(elapsed)} ms (budget ${budgetMs} ms)`);
+    console.warn(`[perf] url_redirects import apply: ${rowCount} rows in ${Math.round(elapsed)} ms (budget ${budgetMs} ms)`);
     expect(res.statusCode, res.body.slice(0, 500)).toBe(200);
     const report = res.json().data as Report;
     expect(report.summary.created).toBe(rowCount);
     expect(report.importId).toEqual(expect.any(String));
-    const [{ count }] = (await sql('select count(*)::int as count from url_redirect_rules where source_path like ? and import_id = ?', [
+    const [appliedRow] = (await sql('select count(*)::int as count from url_redirect_rules where source_path like ? and import_id = ?', [
       `/legacy-${tag}/%`,
       report.importId,
     ])) as Array<{ count: number }>;
-    expect(count).toBe(rowCount);
+    expect(appliedRow?.count).toBe(rowCount);
     expect(elapsed).toBeLessThan(budgetMs);
   }, 600_000);
 });
