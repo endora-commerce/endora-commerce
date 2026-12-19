@@ -184,6 +184,23 @@ describe('url_redirects rules API (213 T019)', () => {
     expect(entity.json().error.code).toBe('URL_REDIRECT_TARGET_ENTITY_NOT_FOUND');
   });
 
+  it('answers 400 VALIDATION_FAILED naming notFoundEntryId for an entry that does not exist or is on another channel (T137, review N7)', async () => {
+    const foreign = randomUUID();
+    await h
+      .em()
+      .getConnection()
+      .execute(
+        `insert into url_redirect_not_found_paths (id, sales_channel_id, path, hits, first_seen_at, last_seen_at) values (?, ?, ?, 1, now(), now())`,
+        [foreign, randomUUID(), `/foreign-${tag}`],
+      );
+    for (const notFoundEntryId of [randomUUID(), foreign]) {
+      const res = await create(body(`/nf-entry-${tag}`, undefined, { notFoundEntryId }));
+      expect(res.statusCode, res.body).toBe(400);
+      expect(res.json().error).toMatchObject({ code: 'VALIDATION_FAILED', details: { field: 'notFoundEntryId', notFoundEntryId } });
+    }
+    await h.em().getConnection().execute(`delete from url_redirect_not_found_paths where id = ?`, [foreign]);
+  });
+
   it('reads, updates with the version check, and deletes a rule', async () => {
     const created = urlRedirectRuleSchema.parse((await create(body(`/edit-${tag}`))).json().data);
     const read = await h.app.inject({ method: 'GET', url: `${BASE}/rules/${created.id}`, cookies: READER });
