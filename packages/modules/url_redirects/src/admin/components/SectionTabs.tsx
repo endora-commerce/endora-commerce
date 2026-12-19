@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { RouteTabs } from '@endora-commerce/admin-kit/ui';
 
-/** The sections of URL redirects under one sidebar entry: the rules, the channel status and the imports. */
+/** The sections of URL redirects under one sidebar entry: the rules, the channel status, the imports and the not-found log. */
 export function SectionTabs(): ReactNode {
   const t = useTranslation('url_redirects');
   return (
@@ -12,6 +12,7 @@ export function SectionTabs(): ReactNode {
         { to: '/url-redirects', label: t('tabs.rules') },
         { to: '/url-redirects/status', label: t('tabs.status') },
         { to: '/url-redirects/imports', label: t('tabs.imports') },
+        { to: '/url-redirects/not-found', label: t('tabs.notFound') },
       ]}
     />
   );

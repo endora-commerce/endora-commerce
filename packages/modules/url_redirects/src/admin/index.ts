@@ -1,11 +1,11 @@
 /**
  * `url_redirects`' admin surface (`specs/213-url-redirects/`): the rule list, the rule form (new
- * and stored), the channel status, the applied imports with their undo, and one sidebar entry
- * beside SEO.
+ * and stored), the channel status, the applied imports with their undo, the not-found log, and one
+ * sidebar entry beside SEO.
  *
  * Every palette action of the manifest (`open-url-redirects`, `new-url-redirect`,
- * `open-not-found-log`, `open-redirect-tester`) lands on one of these routes. The not-found log and
- * the tester still render placeholder pages (T031); their screens arrive with their phases.
+ * `open-not-found-log`, `open-redirect-tester`) lands on one of these routes. The tester still
+ * renders a placeholder page (T031); its screen arrives with its phase.
  *
  * Each route but the create form requires the read code: a read-only operator may open every
  * screen, a stored rule read-only, and the write code is enforced by the API on save (the
@@ -43,7 +43,7 @@ export const contributions: AdminContributions = {
     },
     {
       path: '/url-redirects/not-found',
-      component: () => import('./pages/PlaceholderPage.js').then((m) => ({ default: m.NotFoundLogPage })),
+      component: () => import('./pages/NotFoundLog.js').then((m) => ({ default: m.NotFoundLog })),
       requiredPermission: 'url_redirects:read',
     },
     {
