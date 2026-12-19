@@ -404,3 +404,5 @@ export * from './like-pattern.js';
 // middleware also imports by its own subpath, `@endora-commerce/contracts/url-redirect-matcher`.
 export * from './url-redirects.js';
 export * from './url-redirect-matcher.js';
+// The redirect tester's shapes (specs/213-url-redirects/ User Story 7).
+export * from './url-redirect-tester.js';
