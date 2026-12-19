@@ -4,6 +4,7 @@ import {
   addressClassKey,
   isInsideWindow,
   isProductVisibleTo,
+  permissionsNotHeld,
   productDefaultPath,
   sameLanguage,
   toScopeChannel,
@@ -11,6 +12,7 @@ import {
   type AdminViewerContext,
   type CompiledEntityAddresses,
   type FormerAddress,
+  type PermissionReadPort,
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
@@ -26,8 +28,15 @@ import { loadEffectiveKeys } from './url-key-resolution.service.js';
  * `product_url_redirects`. Products keep their own former keys (research R-3), so `tracksMoves`
  * is `false`.
  *
+ * An administrator sees a product here as on the product list (T159): with `catalog:read`, and
+ * within the product visibility rules. `visibleToAdmin`, `resolveKeys` and `labels` apply that rule;
+ * `labels` answers the product's Global name, the one name every admin language shows (feature 174).
+ *
  * Addresses are **logical** paths (`/p/<key>`); `url_redirects` adds the language prefix.
  */
+
+/** The permission the admin product list needs, and with it a product's name or key here (T159). */
+export const PRODUCT_ADMIN_READ_PERMISSION = 'catalog:read';
 
 /** Events after which a product's address or visibility may have changed. */
 export const PRODUCT_ADDRESS_CHANGE_EVENTS = ['product.created.v1', 'product.updated.v1', 'product.archived.v1', 'product.deleted.v1'] as const;
@@ -37,6 +46,8 @@ export interface ProductAddressSourceDeps {
   readonly availability: Pick<ProductAvailabilityService, 'describeChannelAvailability' | 'filterAvailable'>;
   readonly channels: Pick<SalesChannelResolutionPort, 'getById'>;
   readonly visibility: Pick<CatalogAdminProductVisibility, 'scopeFor' | 'filterVisible'>;
+  /** `admin_roles`' `permissionService`, resolved per call. */
+  readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
   readonly now?: () => Date;
 }
 
@@ -61,6 +72,19 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
 
   const adminScope = (viewer: AdminViewerContext) =>
     viewer.adminUserId === null ? Promise.resolve(SYSTEM_PRODUCT_SCOPE) : deps.visibility.scopeFor(viewer.adminUserId);
+
+  /** Whether the administrator may read the catalogue; the system caller may. */
+  const mayRead = async (viewer: AdminViewerContext): Promise<boolean> =>
+    viewer.adminUserId === null ||
+    permissionsNotHeld([PRODUCT_ADMIN_READ_PERMISSION], await deps.permissions.listPermissions(viewer.adminUserId)).length === 0;
+
+  /** The live products of `ids` the administrator may see (the product list's rule). */
+  const visibleIds = async (ids: readonly string[], viewer: AdminViewerContext): Promise<Set<string>> => {
+    if (ids.length === 0 || !(await mayRead(viewer))) return new Set();
+    const existing = [...(await liveIds(ids))];
+    if (existing.length === 0) return new Set();
+    return new Set((await deps.visibility.filterVisible(await adminScope(viewer), { productIds: existing })).productIds);
+  };
 
   const liveIds = async (ids: readonly string[]): Promise<Set<string>> => {
     if (ids.length === 0) return new Set();
@@ -175,7 +199,7 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
 
     async resolveKeys(keys, viewer) {
       const out = new Map<string, string>();
-      if (keys.length === 0) return out;
+      if (keys.length === 0 || !(await mayRead(viewer))) return out;
       const rows = await deps
         .emFactory()
         .execute<Array<{ id: string; sku: string }>>(`select id::text as id, sku from products where sku = any(array[?]::text[]) and deleted_at is null`, [
@@ -187,10 +211,18 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
       return out;
     },
 
-    async visibleToAdmin(ids, viewer) {
-      const existing = [...(await liveIds(ids))];
-      if (existing.length === 0) return new Set();
-      return new Set((await deps.visibility.filterVisible(await adminScope(viewer), { productIds: existing })).productIds);
+    visibleToAdmin: (ids, viewer) => visibleIds(ids, viewer),
+
+    // One Global name per product: the language asked for does not change it.
+    async labels(ids, viewer) {
+      const out = new Map<string, string>();
+      const visible = [...(await visibleIds(ids, viewer))];
+      if (visible.length === 0) return out;
+      const rows = await deps
+        .emFactory()
+        .execute<Array<{ id: string; name: string }>>(`select id::text as id, name from products where id = any(?::uuid[])`, [uuidArrayLiteral(visible)]);
+      for (const row of rows) out.set(row.id, row.name);
+      return out;
     },
 
     async missing(ids) {

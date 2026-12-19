@@ -65,6 +65,11 @@ interface RespondScope {
   readonly channelId?: string | undefined;
   /** Give an entity target its address (`resolvedTarget`, T156): list rows and the single read. */
   readonly addresses?: boolean;
+  /**
+   * Give an entity target its name (`targetLabel`, T159) in the language this answers: list rows
+   * and the single read. Asked only when the rows hold an entity target.
+   */
+  readonly labelLanguage?: () => Promise<string | null>;
 }
 
 /** The rule fields a create, update or validate body carries. */
@@ -210,6 +215,9 @@ const FORMER_KEY_OWNERS = { product: 'catalog', blog: 'blog' } as const;
 const FORMER_KEY_STATUS = 308;
 /** Items asked of a source per call; fixed, so a cursor into a page finds the same page again. */
 const FORMER_PAGE = 200;
+
+/** The most ids one `labels` call is asked for (T159): one call per entity type on a page of up to this many. */
+const LABEL_CHUNK = 100;
 /**
  * The pages of former keys one list request asks the owners' sources for (review of #2755, nit 2):
  * 2 000 keys. `q` and `targetEntityId` are applied here, so a selective one would otherwise read
@@ -297,7 +305,7 @@ export class RuleService {
   constructor(private readonly deps: RuleServiceDeps) {}
 
   async list(query: UrlRedirectListQuery, viewer: AdminViewerContext): Promise<{ data: UrlRedirectRuleResponse[]; nextCursor: string | null }> {
-    if (query.origin === 'product' || query.origin === 'blog') return this.listFormer(query, query.origin);
+    if (query.origin === 'product' || query.origin === 'blog') return this.listFormer(query, query.origin, viewer);
     const where: Record<string, unknown> = {};
     const and: Array<FilterQuery<UrlRedirectRule>> = [];
     if (query.channelId === 'all') where['salesChannelId'] = null;
@@ -318,7 +326,13 @@ export class RuleService {
     if (and.length > 0) where['$and'] = and;
     const offset = decodeCursor(query.cursor);
     const em = this.deps.emFactory();
-    const scope: RespondScope = { standing: true, addresses: true, channelId: query.channelId === 'all' ? undefined : query.channelId };
+    const listChannelId = query.channelId === 'all' ? undefined : query.channelId;
+    const scope: RespondScope = {
+      standing: true,
+      addresses: true,
+      channelId: listChannelId,
+      labelLanguage: () => this.labelLanguage(query.languageCode ?? null, listChannelId ?? null),
+    };
     // A stored rule is never kept by an owner.
     if (query.health === 'kept_by_owner') return { data: [], nextCursor: null };
     if (query.health !== undefined && query.health !== 'disabled') {
@@ -369,7 +383,11 @@ export class RuleService {
    * cursor names the source, that source's own cursor and how many items of its page were used.
    * One request asks for at most {@link FORMER_PAGES_PER_REQUEST} pages.
    */
-  private async listFormer(query: UrlRedirectListQuery, origin: 'product' | 'blog'): Promise<{ data: UrlRedirectRuleResponse[]; nextCursor: string | null }> {
+  private async listFormer(
+    query: UrlRedirectListQuery,
+    origin: 'product' | 'blog',
+    viewer: AdminViewerContext,
+  ): Promise<{ data: UrlRedirectRuleResponse[]; nextCursor: string | null }> {
     const none = { data: [], nextCursor: null };
     // Every former key belongs to a channel, is exact, answers 308 and is on: no other value lists one.
     if (query.channelId === 'all') return none;
@@ -413,14 +431,20 @@ export class RuleService {
       if ((found.length === query.limit || asked >= FORMER_PAGES_PER_REQUEST) && at < sources.length) next = { s: at, c: cursor, k: 0 };
     }
     const keyed = found.map((item) => ({ item, row: formerKeyRow(item, origin) }));
-    const addresses = await this.entityAddresses(
-      keyed.map(({ item, row }) => ({ key: row.id, entityType: item.entityType, entityId: item.entityId, salesChannelId: item.salesChannelId, languageCode: item.languageCode })),
-      channelId ?? undefined,
-    );
+    const items = keyed.map(({ item, row }) => ({
+      key: row.id,
+      entityType: item.entityType,
+      entityId: item.entityId,
+      salesChannelId: item.salesChannelId,
+      languageCode: item.languageCode,
+    }));
+    const addresses = await this.entityAddresses(items, channelId ?? undefined);
+    const labels = await this.entityLabels(items, viewer, () => this.labelLanguage(query.languageCode ?? null, channelId));
     return {
       data: keyed.map(({ row }) => {
         const resolved = addresses.get(row.id);
-        return resolved === undefined ? row : { ...row, resolvedTarget: resolved };
+        const label = labels.get(row.id);
+        return { ...row, ...(label === undefined ? {} : { targetLabel: label }), ...(resolved === undefined ? {} : { resolvedTarget: resolved }) };
       }),
       nextCursor: next === null ? null : encodeFormerCursor(next),
     };
@@ -429,8 +453,23 @@ export class RuleService {
   async get(id: string, viewer: AdminViewerContext): Promise<UrlRedirectRuleResponse> {
     const row = await this.deps.emFactory().findOne(UrlRedirectRule, { id });
     if (row === null) throw refusalError({ code: 'URL_REDIRECT_RULE_NOT_FOUND', details: { ruleId: id } });
-    const [rule] = await this.respond([row], viewer, { standing: true, addresses: true });
+    const [rule] = await this.respond([row], viewer, {
+      standing: true,
+      addresses: true,
+      labelLanguage: () => this.labelLanguage(row.languageCode ?? null, row.salesChannelId ?? null),
+    });
     return { ...(rule as UrlRedirectRuleResponse), resolvedTarget: rule?.resolvedTarget ?? resolvedTarget(row) };
+  }
+
+  /**
+   * The language entity names are asked in (T159): the one given, else the default language of the
+   * channel, else of the system-default channel; `null` when there is no channel at all.
+   */
+  private async labelLanguage(languageCode: string | null, channelId: string | null): Promise<string | null> {
+    if (languageCode !== null) return languageCode;
+    const channels = await this.deps.channels();
+    const id = channelId ?? (await this.deps.defaultChannelId());
+    return channels.find((channel) => channel.id === id)?.defaultLanguage ?? null;
   }
 
   /**
@@ -816,26 +855,62 @@ export class RuleService {
 
   /**
    * Response rows: tier and health from the last compile (T154) unless the row was just saved, and
-   * on a list row with an entity target its address (`resolvedTarget`, T156).
+   * on a list row with an entity target its address (`resolvedTarget`, T156) and its name
+   * (`targetLabel`, T159).
    *
    * `targetLabel` is the entity's **name**, never its address, and only for a caller who may see
-   * the entity. The address sources carry no name (research R-19), so it is absent until an
-   * owner-supplied name read exists; the viewer is kept for that check.
+   * the entity: the owner's `labels` answers names for the ids the viewer may see under its own
+   * admin read rule.
    */
-  private async respond(rows: readonly UrlRedirectRule[], _viewer: AdminViewerContext, scope: RespondScope): Promise<UrlRedirectRuleResponse[]> {
+  private async respond(rows: readonly UrlRedirectRule[], viewer: AdminViewerContext, scope: RespondScope): Promise<UrlRedirectRuleResponse[]> {
     const standings = scope.standings ?? (scope.standing ? await this.standings(rows, scope) : new Map<string, { tier: RuleTier; health: RuleHealth }>());
-    const addresses =
-      scope.addresses === true
-        ? await this.entityAddresses(
-            rows.filter((row) => row.targetKind === 'entity').map((row) => entityTargetOf(row)),
-            scope.channelId,
-          )
-        : new Map<string, ResolvedTarget[]>();
+    const entities = rows.filter((row) => row.targetKind === 'entity').map((row) => entityTargetOf(row));
+    const addresses = scope.addresses === true ? await this.entityAddresses(entities, scope.channelId) : new Map<string, ResolvedTarget[]>();
+    const labels = scope.labelLanguage === undefined ? new Map<string, string>() : await this.entityLabels(entities, viewer, scope.labelLanguage);
     return rows.map((row) => {
       const response = toResponse(row, standings.get(row.id));
       const resolved = addresses.get(row.id);
-      return resolved === undefined ? response : { ...response, resolvedTarget: resolved };
+      const label = labels.get(row.id);
+      return { ...response, ...(label === undefined ? {} : { targetLabel: label }), ...(resolved === undefined ? {} : { resolvedTarget: resolved }) };
     });
+  }
+
+  /**
+   * Each entity target's name for the viewer (T159), keyed by the item's key: one `labels` call per
+   * entity type present, per {@link LABEL_CHUNK} ids. A type whose owner is off (no source listed)
+   * or whose source has no `labels` is not asked; an id the owner does not name is left out.
+   */
+  private async entityLabels(
+    items: readonly Pick<EntityTargetItem, 'key' | 'entityType' | 'entityId'>[],
+    viewer: AdminViewerContext,
+    language: () => Promise<string | null>,
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const byType = new Map<string, Set<string>>();
+    for (const item of items) {
+      const source = this.deps.registry.lookup(item.entityType)?.source;
+      if (source?.labels === undefined) continue;
+      byType.set(item.entityType, (byType.get(item.entityType) ?? new Set()).add(item.entityId));
+    }
+    if (byType.size === 0) return out;
+    const languageCode = await language();
+    if (languageCode === null) return out;
+    const names = new Map<string, ReadonlyMap<string, string>>();
+    for (const [entityType, ids] of byType) {
+      const source = this.deps.registry.lookup(entityType)?.source;
+      if (source?.labels === undefined) continue;
+      const all = [...ids];
+      const found = new Map<string, string>();
+      for (let at = 0; at < all.length; at += LABEL_CHUNK) {
+        for (const [id, name] of await source.labels(all.slice(at, at + LABEL_CHUNK), viewer, languageCode)) found.set(id, name);
+      }
+      names.set(entityType, found);
+    }
+    for (const item of items) {
+      const name = names.get(item.entityType)?.get(item.entityId);
+      if (name !== undefined) out.set(item.key, name);
+    }
+    return out;
   }
 
   /**

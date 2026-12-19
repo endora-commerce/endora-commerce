@@ -199,6 +199,12 @@ describe('UrlAddressSource (research R-19)', () => {
   it('refuses an entity type that is not a lower-case identifier', () => {
     expect(() => parseUrlAddressSource({ ...base, entityType: 'CmsPage' })).toThrow();
   });
+  // T159: the names are optional — a source without them leaves `targetLabel` absent.
+  it('accepts a source with or without labels, and refuses labels that are not a method', () => {
+    const named = { ...base, labels: async () => new Map<string, string>() };
+    expect(parseUrlAddressSource(named)).toBe(named);
+    expect(() => parseUrlAddressSource({ ...base, labels: 'names' } as unknown as UrlAddressSource)).toThrow(/labels/);
+  });
 });
 
 describe('error codes', () => {

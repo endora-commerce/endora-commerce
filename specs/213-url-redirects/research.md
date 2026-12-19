@@ -1220,8 +1220,10 @@ interface UrlAddressSource {
   classifyPaths(channelId: string, items: readonly { languageCode: string; logicalPath: string }[]): Promise<Map<string, AddressClass>>;
   /** Entity ids from business keys (SKU, slug path, slug) for the CSV, within the calling administrator's visibility. */
   resolveKeys(keys: readonly string[], viewer: AdminViewerContext): Promise<Map<string, string>>;
-  /** Which of these ids the calling administrator may see (export filtering, labels). */
+  /** Which of these ids the calling administrator may see under the owner's own admin read rule (export filtering, import, labels). */
   visibleToAdmin(ids: readonly string[], viewer: AdminViewerContext): Promise<Set<string>>;
+  /** Optional (T159): names, never addresses, in languageCode (else a name the owner has), for the ids the viewer may see under the same rule; hidden and missing ids absent. */
+  labels?(ids: readonly string[], viewer: AdminViewerContext, languageCode: string): Promise<Map<string, string>>;
   /** Which of these ids no longer exist (deleted). */
   missing(ids: readonly string[]): Promise<Set<string>>;
   /** Former keys the owner keeps (products, blog) for the read-only list and export; empty for others. */
@@ -1233,10 +1235,27 @@ interface UrlAddressSource {
 }
 ```
 
-The two optional methods are the only optional members, and a source that declares `tracksMoves`
-must implement both — the registry refuses the registration otherwise (an interface-level rule, so
-`check:port-shape`'s refusal of optional port methods does not apply: this is a contribution
-descriptor, not a port).
+The two tracking methods and `labels` are the only optional members, and a source that declares
+`tracksMoves` must implement both tracking methods — the registry refuses the registration otherwise,
+and refuses a `labels` that is not a method (an interface-level rule, so `check:port-shape`'s refusal
+of optional port methods does not apply: this is a contribution descriptor, not a port).
+
+**Names (T159, ruling 2026-12-19).** A rule's `targetLabel` is the entity's name, which only its
+owner has. `labels` answers it for the ids the calling administrator may see under the **owner's own
+admin read rule** — the permission the owner's admin list needs — and `visibleToAdmin` and
+`resolveKeys` apply the same rule, so a name, a visible id and a resolved key agree: `catalog:read`
+plus the product visibility rules for a product (named by its Global name, one name in every
+language), `cms.read` for a CMS page (named through `cmsLocalizedPage`), `blog.read` for a blog post
+or category (its name in the language, else a name it has, else its slug). The owners read the
+permission through `admin_roles`' `permissionService` (`listPermissions`, the wildcard included);
+the system caller (`adminUserId: null`) sees everything. `url_redirects` asks `labels` once per
+entity type present on a page (chunks of at most 100 ids) for list rows and `GET /rules/:id`
+(`contracts/admin-api.md` §1); an absent owner's type is not listed, so it is not asked and its rows
+carry no name. *Alternatives rejected*: reading names through each owner's own read port —
+one `degrades-without` edge and one code path per type in `url_redirects`, the shape this section
+rejects for addresses; letting `visibleToAdmin` keep "exists" for CMS pages and blog entities — an
+administrator without `cms.read` or `blog.read` would read names the owner's own screens refuse
+them.
 
 Contributors: `catalog` (product; category through spec 214's
 `categoryStorefrontPaths` / `listCategoryStorefrontPaths` / `classifyCategoryPaths`, every channel

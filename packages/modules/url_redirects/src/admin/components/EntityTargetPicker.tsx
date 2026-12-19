@@ -29,6 +29,11 @@ export interface EntityTargetPickerProps {
   readonly disabled: boolean;
   /** The address the live check resolved the target to, when it did. */
   readonly resolvedAddress: string | null;
+  /**
+   * The stored target's name (`targetLabel`, T159), when `entityId` is the stored rule's target and
+   * its owner names it for this operator; the search picker shows it until a search names the entity.
+   */
+  readonly storedLabel?: string | null;
   readonly error?: string | null;
 }
 
@@ -72,6 +77,7 @@ function GlobalSearchPicker({
   ariaLabel,
   control,
   failedMessage,
+  storedLabel,
 }: {
   readonly searchType: string;
   readonly value: string | null;
@@ -82,6 +88,7 @@ function GlobalSearchPicker({
   readonly ariaLabel: string;
   readonly control: PickerControl;
   readonly failedMessage: string;
+  readonly storedLabel: string | null;
 }): ReactNode {
   const { language } = useTranslationContext();
   const [query, setQuery] = useState('');
@@ -144,7 +151,13 @@ function GlobalSearchPicker({
       invalid={control.invalid}
       ariaRequired
       {...(failed ? { emptyMessage: failedMessage } : {})}
-      {...(value !== null && seen.current.has(value) ? { selectedLabel: seen.current.get(value) as string } : {})}
+      {...(value === null
+        ? {}
+        : seen.current.has(value)
+          ? { selectedLabel: seen.current.get(value) as string }
+          : storedLabel !== null
+            ? { selectedLabel: storedLabel }
+            : {})}
     />
   );
 }
@@ -210,6 +223,7 @@ function GenericEntityField(props: EntityTargetPickerProps & { readonly label: s
             ariaLabel={props.label}
             control={{ id: control.id, describedBy: control['aria-describedby'], invalid: control['aria-invalid'] === true }}
             failedMessage={failedMessage}
+            storedLabel={props.storedLabel ?? null}
           />
         )}
       </FormField>

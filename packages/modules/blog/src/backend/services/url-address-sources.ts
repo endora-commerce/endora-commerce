@@ -2,9 +2,12 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   addressClassKey,
   blogDefaultPath,
+  permissionsNotHeld,
   type AddressClass,
+  type AdminViewerContext,
   type CompiledEntityAddresses,
   type FormerAddress,
+  type PermissionReadPort,
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
@@ -23,12 +26,32 @@ import { prefixFor } from './blog-storefront-resolver.js';
  *
  * Blog emits no change events of its own, so `changeEvents` is empty: a blog change reaches the
  * map at the next compile another change causes (tasks.md T043 note).
+ *
+ * An administrator sees a post or a category here as on the blog's own lists (T159): with
+ * `blog.read`. `visibleToAdmin`, `resolveKeys` and `labels` apply that rule; `labels` answers the
+ * entity's name in the language asked for, else a name it has, else its slug.
  */
+
+/** The permission the blog's post and category lists need, and with it a name or slug here (T159). */
+export const BLOG_ADMIN_READ_PERMISSION = 'blog.read';
+
+/** A name map's entry for `languageCode` (any case), else its first non-blank entry; `null` when it has none. */
+function pickBlogName(names: Readonly<Record<string, string>> | null | undefined, languageCode: string): string | null {
+  if (names == null) return null;
+  const wanted = languageCode.toLowerCase();
+  for (const [code, value] of Object.entries(names)) {
+    if (code.toLowerCase() === wanted && typeof value === 'string' && value.trim() !== '') return value;
+  }
+  for (const value of Object.values(names)) if (typeof value === 'string' && value.trim() !== '') return value;
+  return null;
+}
 
 export interface BlogAddressSourceDeps {
   readonly emFactory: () => EntityManager;
   readonly channels: Pick<SalesChannelResolutionPort, 'getById'>;
   readonly settings: Pick<BlogSettingsResolver, 'getResolved'>;
+  /** `admin_roles`' `permissionService`, resolved per call. */
+  readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
 }
 
 const KIND = {
@@ -101,6 +124,11 @@ function createBlogAddressSource(kind: BlogUrlKeyEntityKind, deps: BlogAddressSo
     return { prefixes, rows };
   };
 
+  /** Whether the administrator may read the blog; the system caller may. */
+  const mayRead = async (viewer: AdminViewerContext): Promise<boolean> =>
+    viewer.adminUserId === null ||
+    permissionsNotHeld([BLOG_ADMIN_READ_PERMISSION], await deps.permissions.listPermissions(viewer.adminUserId)).length === 0;
+
   const existing = async (ids: readonly string[]): Promise<Set<string>> => {
     if (ids.length === 0) return new Set();
     const rows = await deps
@@ -166,9 +194,9 @@ function createBlogAddressSource(kind: BlogUrlKeyEntityKind, deps: BlogAddressSo
       return out;
     },
 
-    async resolveKeys(keys) {
+    async resolveKeys(keys, viewer) {
       const out = new Map<string, string>();
-      if (keys.length === 0) return out;
+      if (keys.length === 0 || !(await mayRead(viewer))) return out;
       const rows = await deps
         .emFactory()
         .execute<Array<{ id: string; slug: string }>>(
@@ -179,8 +207,21 @@ function createBlogAddressSource(kind: BlogUrlKeyEntityKind, deps: BlogAddressSo
       return out;
     },
 
-    // Every administrator who may manage URL redirects may see every blog entity's address.
-    visibleToAdmin: (ids) => existing(ids),
+    // The blog lists' rule: every entity not deleted, for an administrator with `blog.read`.
+    visibleToAdmin: async (ids, viewer) => ((await mayRead(viewer)) ? existing(ids) : new Set()),
+
+    async labels(ids, viewer, languageCode) {
+      const out = new Map<string, string>();
+      if (ids.length === 0 || !(await mayRead(viewer))) return out;
+      const rows = await deps
+        .emFactory()
+        .execute<Array<{ id: string; slug: string; name: Record<string, string> | null }>>(
+          `select id::text as id, slug, name from ${k.table} where deleted_at is null and id::text = any(array[?]::text[])`,
+          [[...new Set(ids)]],
+        );
+      for (const row of rows) out.set(row.id, pickBlogName(row.name, languageCode) ?? row.slug);
+      return out;
+    },
 
     async missing(ids) {
       const found = await existing(ids);

@@ -228,7 +228,10 @@ Jeden wiersz to jedna reguła.
 identyfikatorem albo kluczem biznesowym: SKU produktu, ścieżką slugów kategorii, np. `tools/drills`,
 samym kluczem kategorii, np. `drills`, slugiem strony CMS albo wpisu na blogu. Klucz jest szukany
 tylko wśród encji, które importujący administrator może zobaczyć, więc encja dla niego niewidoczna
-zostaje odrzucona tak samo jak nieistniejąca. Kolumna, której format nie zna, odrzuca cały plik;
+zostaje odrzucona tak samo jak nieistniejąca. Administrator widzi produkt z uprawnieniem
+`catalog:read`, w granicach reguł widoczności produktów, stronę CMS z `cms.read`, a wpis lub
+kategorię bloga z `blog.read` — przy identyfikatorze tak samo jak przy kluczu, i w eksporcie.
+Kolumna, której format nie zna, odrzuca cały plik;
 plik ma najwyżej 100 000 wierszy.
 
 Wiersz jest dopasowywany do zapisanej reguły po kanale, języku, typie dopasowania i starym adresie:
@@ -261,7 +264,13 @@ o jedną regułę za dużo dla kanału — zastosowanie odrzuca cały plik i nic
 **Importy**, gdzie można go cofnąć: reguły przez niego utworzone są usuwane, a zmienione lub
 usunięte — przywracane. Reguła zmieniona od czasu importu pozostaje bez zmian i jest wymieniona,
 podobnie jak reguła, której stary adres zajmuje teraz inne przekierowanie zapisane innymi wielkimi
-literami w kanale, który nie rozróżnia wielkości liter. Import można cofnąć raz.
+literami w kanale, który nie rozróżnia wielkości liter. Import można cofnąć raz. Cofanie nie
+sprawdza ani pętli, ani limitów kanału: przywrócona reguła może zamknąć pętlę z przekierowaniem
+zapisanym po imporcie — import zmienił `/a` → `/b` na `/a` → `/c`, późniejszy zapis dodał
+`/b` → `/a`, a cofnięcie przywraca `/a` → `/b` — i wtedy następna kompilacja pomija wszystkie reguły
+tej pętli i wymienia je jako ostrzeżenia w zakładce **Stan w kanałach**. Przywrócone reguły mogą też
+przekroczyć limit kanału, jeśli w międzyczasie go zapełniono; wszystkie reguły nadal działają, a
+nowe przekierowanie w tym kanale jest odrzucane, dopóki odpowiednio wielu się nie usunie.
 
 ## API administracyjne {#admin-api}
 
@@ -350,8 +359,9 @@ przekierowań*.
   adresie strony, więc odnośnik lub powrót z reguły je zachowuje. Każdy wiersz pokazuje stan
   reguły; reguła, którą ostatnia kompilacja podaje tylko zalogowanym kupującym, którzy widzą cel,
   tam gdzie strony by nie znaleziono, jest oznaczona *Tylko zalogowani kupujący*. Zaznaczone
-  reguły można razem włączyć, wyłączyć lub usunąć. Cel będący encją pokazuje swój adres w każdym
-  języku, także gdy użytkownik nie może widzieć encji. Wiersze *Utrzymywane przez produkty i blog*
+  reguły można razem włączyć, wyłączyć lub usunąć. Cel będący encją pokazuje swoją nazwę, gdy
+  użytkownik może widzieć encję, oraz swój adres w każdym języku, także gdy użytkownik nie może
+  widzieć encji. Wiersze *Utrzymywane przez produkty i blog*
   są tylko do odczytu i nie można ich otworzyć ani zaznaczyć: te moduły same utrzymują swoje dawne
   adresy.
 - **Formularz reguły** sprawdza regułę w trakcie wpisywania i mówi, kiedy sprawdza, kiedy nie
@@ -362,7 +372,8 @@ przekierowań*.
   zasłonięcia lub o spłaszczenie łańcucha; zmiana reguły wycofuje potwierdzenie. Pętla jest
   nazwana starymi adresami jej reguł wraz z ich językami. Dostępne typy encji to te, które
   rejestrują włączone moduły. Cel będący produktem, kategorią lub stroną CMS wybiera się z listy;
-  każdy inny typ przez identyfikator, a zapisany cel pokazuje adres, do którego prowadzi. Parametry zapytania
+  każdy inny typ przez identyfikator, a zapisany cel pokazuje adres, do którego prowadzi, a zapisany
+  wpis lub kategoria bloga — swoją nazwę, gdy użytkownik może widzieć encję. Parametry zapytania
   i *Działa* są w sekcji *Zaawansowane dopasowanie*. Po zapisie lub usunięciu lista mówi, co
   zrobiono.
 - **Stan w kanałach** pokazuje ostatnią kompilację każdego kanału: jej wersję i czas, liczbę reguł

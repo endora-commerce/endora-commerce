@@ -483,6 +483,35 @@ describe('RuleForm (T065)', () => {
     await waitFor(() => expect(screen.queryByText('/en/spring-sale')).toBeNull());
   });
 
+  it('shows a stored blog target in its search picker by the name its owner gives (targetLabel, T159)', async () => {
+    state.searchTypes = ['blog.post'];
+    state.stored = {
+      ...STORED,
+      target: { kind: 'entity', entityType: 'blog_post', entityId: LANDING },
+      targetLabel: 'Spring launch',
+      resolvedTarget: [{ languageCode: 'en', location: '/en/blog/spring-launch' }],
+    };
+    render(`/url-redirects/${RULE_ID}`);
+    const picker = (): HTMLInputElement => screen.getByRole('combobox', { name: k('form.field.entity') }) as HTMLInputElement;
+    await waitFor(() => expect(picker()).not.toBeDisabled());
+    await waitFor(() => expect(picker().value).toBe('Spring launch'));
+    expect(picker().value).not.toContain(LANDING);
+  });
+
+  it('shows a stored blog target the operator may not see without a name, never by its id', async () => {
+    state.searchTypes = ['blog.post'];
+    state.stored = {
+      ...STORED,
+      target: { kind: 'entity', entityType: 'blog_post', entityId: LANDING },
+      resolvedTarget: [{ languageCode: 'en', location: '/en/blog/spring-launch' }],
+    };
+    render(`/url-redirects/${RULE_ID}`);
+    const picker = (): HTMLInputElement => screen.getByRole('combobox', { name: k('form.field.entity') }) as HTMLInputElement;
+    await waitFor(() => expect(picker()).not.toBeDisabled());
+    expect(picker().value).toBe('');
+    expect(await screen.findByText('/en/blog/spring-launch')).toBeInTheDocument();
+  });
+
   it('prefills from the not-found log and sends the entry with the save', async () => {
     render(`/url-redirects/new?notFoundEntryId=${ENTRY_ID}&source=%2Fmissing-page&channelId=${CHANNEL_A}`);
     await waitFor(() => expect((field('form.field.source') as HTMLInputElement).value).toBe('/missing-page'));

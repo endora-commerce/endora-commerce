@@ -14,7 +14,7 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
-import type { AdminProductVisibilityPort, ProductRuleGovernancePort, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
+import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
 import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
 import { toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
@@ -1546,6 +1546,7 @@ export function registerModule(ctx: ModuleContext): void {
         availability: lazyPort<ProductAvailabilityService>(ctx, 'catalogProductAvailabilityPort'),
         channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
         visibility: adminProductVisibility,
+        permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
       }),
       'catalog',
     );

@@ -276,8 +276,8 @@ export const urlRedirectRuleSchema = z.object({
   updatedAt: z.string(),
   health: urlRedirectHealthSchema,
   /**
-   * The entity's name, never its address; present only when the caller may see the entity
-   * (`admin-api.md` §5, restricted administrators).
+   * The entity's name, never its address, from its owner's `UrlAddressSource.labels`; present only
+   * when the caller may see the entity under the owner's admin read rule (`admin-api.md` §1, T159).
    */
   targetLabel: z.string().optional(),
   /** `GET /rules/:id`, and a list row with an entity target: the target's address per language (`admin-api.md` §1, T156). */
@@ -695,9 +695,9 @@ export interface CompiledEntityAddresses {
 
 /**
  * One entity type's addresses, contributed to `urlAddressSourceRegistry` by the module that owns
- * the entity (research R-19). A contribution descriptor, not a port: the two tracking methods are
- * optional, and a source that declares `tracksMoves` must implement both
- * ({@link parseUrlAddressSource}).
+ * the entity (research R-19). A contribution descriptor, not a port: the two tracking methods and
+ * `labels` are optional, and a source that declares `tracksMoves` must implement both tracking
+ * methods ({@link parseUrlAddressSource}).
  */
 export interface UrlAddressSource {
   readonly entityType: string;
@@ -716,8 +716,15 @@ export interface UrlAddressSource {
   ): Promise<ReadonlyMap<string, AddressClass>>;
   /** Entity ids from business keys, within the calling administrator's visibility. */
   resolveKeys(keys: readonly string[], viewer: AdminViewerContext): Promise<ReadonlyMap<string, string>>;
-  /** Which of these ids the calling administrator may see. */
+  /** Which of these ids the calling administrator may see, under the owner's own admin read rule. */
   visibleToAdmin(ids: readonly string[], viewer: AdminViewerContext): Promise<ReadonlySet<string>>;
+  /**
+   * Optional (T159): the entities' names in `languageCode` — or a name the owner has where it has
+   * none in that language — for the ids of `ids` the calling administrator may see under the same
+   * rule as {@link UrlAddressSource.visibleToAdmin}. A hidden or missing id is absent. A name, never
+   * an address. Without it, a rule's `targetLabel` is absent for this type.
+   */
+  labels?(ids: readonly string[], viewer: AdminViewerContext, languageCode: string): Promise<ReadonlyMap<string, string>>;
   /** Which of these ids no longer exist. */
   missing(ids: readonly string[]): Promise<ReadonlySet<string>>;
   /** Former keys the owner keeps (products, blog); empty for others. */
@@ -746,6 +753,7 @@ export function parseUrlAddressSource<T extends UrlAddressSource>(source: T): T 
   for (const method of ['compileAddresses', 'visibleAddress', 'classifyPaths', 'resolveKeys', 'visibleToAdmin', 'missing', 'formerAddresses'] as const) {
     if (!isFunction(source[method])) problems.push(method);
   }
+  if (source.labels !== undefined && !isFunction(source.labels)) problems.push('labels (a method when present)');
   if (source.tracksMoves) {
     if (!isFunction(source.addressesOf)) problems.push('addressesOf (required with tracksMoves)');
     if (!isFunction(source.listAddresses)) problems.push('listAddresses (required with tracksMoves)');

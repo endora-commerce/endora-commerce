@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import type { ChannelMemberEntityType, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
+import type { ChannelMemberEntityType, PermissionReadPort, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
 import {
   ASSET_CHANGED_EVENT,
   CMS_CONTENT_CHANGED_EVENT,
@@ -685,6 +685,7 @@ export function registerModule(ctx: ModuleContext): void {
       createCmsPageAddressSource({
         emFactory: () => ctx.cradle<CmsCradle>().emFactory(),
         channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
       }),
       'cms',
     );

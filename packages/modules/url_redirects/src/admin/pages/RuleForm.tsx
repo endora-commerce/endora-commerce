@@ -67,7 +67,7 @@ import {
  * The entity types offered are those `GET /target-entity-types` answers — the types present modules
  * register now (T157) — and a stored type besides. The live check resolves only path and address
  * targets, so an entity target's address is the stored rule's `resolvedTarget` while the target is
- * the stored one (T156).
+ * the stored one (T156), and the search picker names it by the stored rule's `targetLabel` (T159).
  */
 
 type TargetKind = 'path' | 'url' | 'entity';
@@ -377,15 +377,16 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
     (issue) =>
       issue.code === 'URL_REDIRECT_CHAIN' && issue.details?.['unflattenable'] === undefined && issue.details?.['formerKey'] !== true,
   );
-  // The live check answers no address for an entity; the stored rule has one for its own target.
+  // The live check answers no address for an entity; the stored rule has one for its own target,
+  // and its name when the owner names it for this operator (T159).
   const storedTarget = stored?.target;
-  const storedAddress =
+  const isStoredEntity =
     storedTarget?.kind === 'entity' &&
     draft.targetKind === 'entity' &&
     draft.entityType === storedTarget.entityType &&
-    draft.entityId === storedTarget.entityId
-      ? (stored?.resolvedTarget?.find((entry) => entry.location !== null)?.location ?? null)
-      : null;
+    draft.entityId === storedTarget.entityId;
+  const storedAddress = isStoredEntity ? (stored?.resolvedTarget?.find((entry) => entry.location !== null)?.location ?? null) : null;
+  const storedLabel = isStoredEntity ? (stored?.targetLabel ?? null) : null;
   const resolvedAddress = check?.resolvedTarget.find((entry) => entry.location !== null)?.location ?? storedAddress;
   const typeOptions = registeredTypes === null ? [] : [...registeredTypes];
   if (!typeOptions.includes(draft.entityType)) typeOptions.push(draft.entityType);
@@ -736,6 +737,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
                     onChange={(next) => set('entityId', next)}
                     disabled={disabled}
                     resolvedAddress={resolvedAddress}
+                    storedLabel={storedLabel}
                     error={errorOf('entity') ?? null}
                   />
                 </>

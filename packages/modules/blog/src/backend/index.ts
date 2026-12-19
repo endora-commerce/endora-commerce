@@ -12,6 +12,7 @@ import type {
   SystemRoleCodePort,
   DictionaryReferenceRegistryPort,
   UrlAddressSourceRegistryPort,
+  PermissionReadPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type {
@@ -344,6 +345,7 @@ export function registerModule(ctx: ModuleContext): void {
       emFactory: () => ctx.cradle<BlogCradle>().emFactory(),
       channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
       settings: { getResolved: (channelId) => ctx.cradle<BlogCradle>().blogSettingsResolver.getResolved(channelId) },
+      permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
     })) {
       registry.register(source, 'blog');
     }

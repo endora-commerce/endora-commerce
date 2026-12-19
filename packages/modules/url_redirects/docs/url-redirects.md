@@ -220,7 +220,9 @@ entity: `url_redirects:read` exports, `url_redirects:write` imports. One row is 
 id or its business key: a product SKU, a category slug path such as `tools/drills` or a bare
 category key such as `drills`, a CMS page or blog slug. A key is looked up only among the
 entities the importing administrator may see, so one they may not see is refused as one that does
-not exist. A column the format does not have refuses the whole file; a file holds at most
+not exist. An administrator sees a product with `catalog:read`, within the product visibility
+rules, a CMS page with `cms.read`, and a blog post or category with `blog.read` — for an id as for
+a key, and in the export. A column the format does not have refuses the whole file; a file holds at most
 100 000 rows.
 
 A row is matched to a stored rule by its channel, language, match type and old address: a match
@@ -251,7 +253,12 @@ written.
 it can be undone: the rules it created are deleted and the ones it changed or deleted are put
 back. A rule changed since the import is left as it is and listed, and so is a rule whose old
 address another redirect now uses in other capital letters on a channel that ignores case. An
-import can be undone once.
+import can be undone once. The undo checks neither loops nor the per-channel limits: a rule it puts
+back may close a loop with a redirect saved after the import — the import changed `/a` → `/b` to
+`/a` → `/c`, a later save added `/b` → `/a`, and the undo puts `/a` → `/b` back — and then the next
+compile leaves every rule of that loop out and lists them as warnings under **Status per channel**.
+Rules it puts back may also take a channel past its limit when it was filled meanwhile; every rule
+is still served, and a new redirect on that channel is refused until enough are deleted.
 
 ## Admin API
 
@@ -339,8 +346,8 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   recently hit. The filters, search and sort stay in the page address, so a link or a return from
   a rule keeps them. Each row shows its health; a rule the last compile serves only to signed-in
   buyers who may see the target, where the page would be not found, is marked *Signed-in buyers
-  only*. An entity target shows its address in each language, also when the operator may not see
-  the entity. Selected rules can be turned on, turned off or deleted together. The rows *Kept by
+  only*. An entity target shows its name, when the operator may see the entity, and its address in
+  each language, also when the operator may not see the entity. Selected rules can be turned on, turned off or deleted together. The rows *Kept by
   products and blog* are read-only and cannot be opened or selected: those modules keep their
   former addresses themselves.
 - **The rule form** checks the rule as it is typed and says while it checks, when it finds no
@@ -351,7 +358,7 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   confirmation. A loop is named by the old addresses of its rules, with their languages. The
   entity types offered are those the modules switched on register. A product, category or CMS
   page target is picked from its list; any other type by its id, and a saved target shows the
-  address it leads to. Query
+  address it leads to, and a saved blog post or category its name when the operator may see it. Query
   string and *Applies* sit under *Advanced matching*. After a save or a delete the list says
   what was done.
 - **Status per channel** shows each channel's last compile: its revision and time, its rules

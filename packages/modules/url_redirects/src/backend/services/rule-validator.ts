@@ -333,11 +333,6 @@ export class RuleValidator {
   }
 
   /**
-   * The refusal of a rule that an enabled rule of the same scope matches on a case-insensitive
-   * channel the rule covers (owner ruling OD-2): stored variants, and `alongside` — rules enabled
-   * in the same write. `null` when every covered channel tells them apart.
-   */
-  /**
    * The per-channel limits a save meets: what it adds on each channel it applies to. A rule
    * already stored counts where it already applies; an update adds to a channel only what its new
    * scope or match type brings there (review item 5). `null` when no limit is reached — and for an
@@ -372,6 +367,11 @@ export class RuleValidator {
     return null;
   }
 
+  /**
+   * The refusal of a rule that an enabled rule of the same scope matches on a case-insensitive
+   * channel the rule covers (owner ruling OD-2): stored variants, and `alongside` — rules enabled
+   * in the same write. `null` when every covered channel tells them apart.
+   */
   async caseVariantIssue(
     key: CaseVariantKey,
     excludeId: string | null,
