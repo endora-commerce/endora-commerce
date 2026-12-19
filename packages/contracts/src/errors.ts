@@ -1739,6 +1739,8 @@ export const ERROR_CODES = {
   URL_REDIRECT_SOURCE_CASE_VARIANT: 'URL_REDIRECT_SOURCE_CASE_VARIANT',
   /** 422 — case sensitivity cannot be turned off on a channel whose rules differ only in case (`details.groups`; owner ruling OD-2). */
   URL_REDIRECT_CASE_VARIANTS_EXIST: 'URL_REDIRECT_CASE_VARIANTS_EXIST',
+  /** 409 — the import was already undone, or its pre-state is no longer kept (`contracts/admin-api.md` §2). */
+  URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 'URL_REDIRECT_IMPORT_NOT_REVERTIBLE',
 
   // Forms (`specs/170-forms-module/`, research R-25) — the spellings of
   // `FORMS_ERROR_CODES`. Each is declared by the `forms` module's manifest and

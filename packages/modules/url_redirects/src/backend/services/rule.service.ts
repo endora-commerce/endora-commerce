@@ -83,7 +83,7 @@ function ruleInput(body: UrlRedirectCreateBody | UrlRedirectUpdateBody | UrlRedi
   };
 }
 
-function graphRule(row: UrlRedirectRule): GraphRule {
+export function graphRule(row: UrlRedirectRule): GraphRule {
   return {
     id: row.id,
     salesChannelId: row.salesChannelId ?? null,
@@ -108,7 +108,7 @@ function graphRule(row: UrlRedirectRule): GraphRule {
 }
 
 /** A normalised rule as the graph check reads it, under the id it is saved with. */
-function draftOf(rule: NormalizedRule, id: string, createdAt: Date, version?: number): GraphRule {
+export function draftOf(rule: NormalizedRule, id: string, createdAt: Date, version?: number): GraphRule {
   return {
     id,
     salesChannelId: rule.salesChannelId,
@@ -133,7 +133,7 @@ function draftOf(rule: NormalizedRule, id: string, createdAt: Date, version?: nu
 }
 
 /** A channel's URL languages and split aliases (`url-shape.md` §2), for the language parse of ruling Q1. */
-function languagesOf(channel: { languages: readonly string[]; defaultLanguage: string; prefixDefaultLanguage: boolean }): HopChannelLanguages {
+export function languagesOf(channel: { languages: readonly string[]; defaultLanguage: string; prefixDefaultLanguage: boolean }): HopChannelLanguages {
   const facts = { languages: channel.languages, defaultLanguage: channel.defaultLanguage, prefixDefaultLanguage: channel.prefixDefaultLanguage };
   return { urlLanguages: channelUrlLanguages(facts), aliases: channelUrlLanguageAliases(facts) };
 }
@@ -172,7 +172,7 @@ function graphRefusals(report: GraphReport, flatten: boolean, ownId: string | nu
 }
 
 /** What a removal takes away from the graph: the stored rules leaving it, and the ids of those deleted. */
-interface GraphRemoval {
+export interface GraphRemoval {
   readonly previous: readonly GraphRule[];
   readonly removed?: readonly string[];
 }
@@ -243,7 +243,7 @@ function decodeFormerCursor(cursor: string | undefined): FormerCursor {
 }
 
 /** A stable id for a former key, shaped as a UUID (version 8) so the row parses as a rule's; never a rule's id. */
-function formerKeyId(item: FormerAddress): string {
+export function formerKeyId(item: FormerAddress): string {
   const hex = createHash('sha256')
     .update(['url_redirects:former', item.entityType, item.salesChannelId ?? '', item.languageCode ?? '', item.logicalPath].join('\n'))
     .digest('hex');
@@ -477,7 +477,7 @@ export class RuleService {
     if (validation.normalized !== null && refusals.length === 0) {
       const ownId = body.id ?? randomUUID();
       const removal: GraphRemoval | undefined = stored === null ? undefined : { previous: [graphRule(stored)] };
-      const report = await this.graph([draftOf(validation.normalized, ownId, stored?.createdAt ?? new Date())], this.deps.emFactory(), removal);
+      const report = await this.checkGraph([draftOf(validation.normalized, ownId, stored?.createdAt ?? new Date())], this.deps.emFactory(), removal);
       refusals.push(...graphRefusals(report, body.flattenChains === true, ownId));
       warnings.push(...this.graphWarnings(report, ownId));
     }
@@ -547,8 +547,8 @@ export class RuleService {
     const previous = rows.map(graphRule);
     const report =
       action === 'delete'
-        ? await this.graph([], em, { previous, removed: previous.map((rule) => rule.id) }, locked)
-        : await this.graph(previous.map((rule) => ({ ...rule, enabled: false })), em, { previous }, locked);
+        ? await this.checkGraph([], em, { previous, removed: previous.map((rule) => rule.id) }, locked)
+        : await this.checkGraph(previous.map((rule) => ({ ...rule, enabled: false })), em, { previous }, locked);
     throwFirstRefusal(graphRefusals(report, false, null));
   }
 
@@ -580,7 +580,7 @@ export class RuleService {
         const variant = await this.deps.validator.caseVariantIssue(key, key.id, undefined, keys, locked ? em : undefined);
         if (variant !== null) throw refusalError(variant);
       }
-      const report = await this.graph(rows.map((row) => ({ ...graphRule(row), enabled: true })), em, undefined, locked);
+      const report = await this.checkGraph(rows.map((row) => ({ ...graphRule(row), enabled: true })), em, undefined, locked);
       throwFirstRefusal(graphRefusals(report, false, null));
     };
     const action = body.action;
@@ -672,7 +672,7 @@ export class RuleService {
     const createdAt = stored?.createdAt ?? new Date();
     // An update also walks what its previous state answered: moving or disabling a rule may expose a loop (review N1).
     const removal: GraphRemoval | undefined = stored === null ? undefined : { previous: [graphRule(stored)] };
-    const report = await this.graph([draftOf(rule, ownId, createdAt, stored?.version)], em, removal);
+    const report = await this.checkGraph([draftOf(rule, ownId, createdAt, stored?.version)], em, removal);
     const flatten = body.flattenChains === true;
     throwFirstRefusal(graphRefusals(report, flatten, ownId));
     const rewrites: RuleRewrite[] = [];
@@ -724,18 +724,25 @@ export class RuleService {
       // The previous state as committed now, under the lock: what this update takes away.
       const current = stored === null ? null : await tx.findOne(UrlRedirectRule, { id: stored.id });
       const removalNow: GraphRemoval | undefined = current === null ? undefined : { previous: [graphRule(current)] };
-      throwFirstRefusal(graphRefusals(await this.graph(drafts, tx, removalNow, true), false, ownId));
+      throwFirstRefusal(graphRefusals(await this.checkGraph(drafts, tx, removalNow, true), false, ownId));
     };
     return { rule, rewrites, guard };
   }
 
   /**
-   * The graph check of research R-12 for `drafts`, reading the stored rules through `em` per
+   * The graph check of research R-12 for `drafts` — a save's, a bulk action's and an import's — reading the stored rules through `em` per
    * channel walked. `locked`: `em` is a write transaction holding `url_redirects:rules`, so each
    * channel's case sensitivity is read on it too, past the settings cache. Every channel is in it, active or not: a loop on an inactive channel would go
    * live the moment the channel is switched on (review nit).
    */
-  private async graph(drafts: readonly GraphRule[], em: EntityManager, removal?: GraphRemoval, locked = false): Promise<GraphReport> {
+  async checkGraph(
+    drafts: readonly GraphRule[],
+    em: EntityManager,
+    removal?: GraphRemoval,
+    locked = false,
+    /** Whose sources classify a target no rule answers: an import hands its read-ahead copy (research R-16). */
+    registry: Pick<UrlAddressSourceRegistry, 'list'> = this.deps.registry,
+  ): Promise<GraphReport> {
     const channels = await this.deps.channels();
     const { hosts, channelByHost } = await this.deps.validator.allowedHosts(channels);
     // Under the rules' lock, on the write transaction past the settings cache (review of #2726, finding 3).
@@ -752,7 +759,7 @@ export class RuleService {
         (await em.find(UrlRedirectRule, { enabled: true, $or: [{ salesChannelId: channelId }, { salesChannelId: null }] })).map(graphRule),
       absoluteTargets: async () => (await em.find(UrlRedirectRule, { enabled: true, targetKind: 'url' })).map(graphRule),
     };
-    const sources = this.deps.registry.list();
+    const sources = registry.list();
     return checkRuleGraph({
       changed: drafts,
       ...(removal === undefined ? {} : { previous: removal.previous, ...(removal.removed === undefined ? {} : { removed: removal.removed }) }),
@@ -954,7 +961,7 @@ export function toResponse(row: UrlRedirectRule, standing?: { tier: RuleTier; he
 }
 
 /** A rule's folded natural key, and the key the case-variant check reads. */
-function foldedKeyOf(rule: {
+export function foldedKeyOf(rule: {
   salesChannelId?: string | null;
   languageCode?: string | null;
   matchType: string;

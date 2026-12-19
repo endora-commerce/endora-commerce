@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { ZodError, type z } from 'zod';
 import {
+  ERROR_CODES,
   isUuidShape,
   urlRedirectBulkBodySchema,
   urlRedirectCheckUrlBodySchema,
@@ -10,12 +11,15 @@ import {
   urlRedirectValidateBodySchema,
   type AdminViewerContext,
 } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { refusalError } from './services/issues.js';
 import type { RuleService } from './services/rule.service.js';
+import type { RuleImportService } from './services/rule-import.js';
 
 export interface UrlRedirectAdminRoutesDeps {
   readonly rules: RuleService;
+  readonly imports: Pick<RuleImportService, 'listImports' | 'revert'>;
   readonly requireAdmin: RequireAdminFactory;
   readonly resolveAdminContext: (request: FastifyRequest) => { adminUserId: string };
 }
@@ -44,6 +48,11 @@ function parseBody<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
   }
 }
 
+function importId(raw: string): string {
+  if (!isUuidShape(raw)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'This import does not exist.', { importId: raw });
+  return raw;
+}
+
 function ruleId(raw: string): string {
   if (!isUuidShape(raw)) throw refusalError({ code: 'URL_REDIRECT_RULE_NOT_FOUND', details: { ruleId: raw } });
   return raw;
@@ -56,7 +65,7 @@ function ruleId(raw: string): string {
  * caller without the permission learns nothing about what it sent. Every write is one Command.
  */
 export async function registerUrlRedirectAdminRoutes(app: FastifyInstance, deps: UrlRedirectAdminRoutesDeps): Promise<void> {
-  const { rules, requireAdmin, resolveAdminContext } = deps;
+  const { rules, imports, requireAdmin, resolveAdminContext } = deps;
   const viewer = (request: FastifyRequest): AdminViewerContext => ({ adminUserId: resolveAdminContext(request).adminUserId });
 
   app.get(`${BASE}/rules`, { preHandler: requireAdmin('url_redirects:read') }, async (request) => {
@@ -106,5 +115,14 @@ export async function registerUrlRedirectAdminRoutes(app: FastifyInstance, deps:
   app.post(`${BASE}/rules/check-url`, { preHandler: requireAdmin('url_redirects:read') }, async (request) => {
     const body = parseBody(urlRedirectCheckUrlBodySchema, request.body);
     return { data: await rules.checkUrl(body, viewer(request)) };
+  });
+
+  // Imports (`contracts/admin-api.md` §2): the applied imports, newest first, and their undo.
+  app.get(`${BASE}/imports`, { preHandler: requireAdmin('url_redirects:read') }, async () => {
+    return { data: await imports.listImports() };
+  });
+
+  app.post<{ Params: { id: string } }>(`${BASE}/imports/:id/revert`, { preHandler: requireAdmin('url_redirects:write') }, async (request) => {
+    return { data: await imports.revert(importId(request.params.id)) };
   });
 }

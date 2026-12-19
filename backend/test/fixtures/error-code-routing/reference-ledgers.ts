@@ -2941,6 +2941,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'which did not exist when the prefix chain was deleted: case sensitivity cannot be turned ' +
       'off on a channel whose rules differ only in case.',
   },
+  URL_REDIRECT_IMPORT_NOT_REVERTIBLE: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, ' +
+      'contracts/admin-api.md §2), which did not exist when the prefix chain was deleted: the ' +
+      'import was already undone, or its pre-state is no longer kept.',
+  },
   FORM_NOT_FOUND: {
     to: 'forms',
     reason:

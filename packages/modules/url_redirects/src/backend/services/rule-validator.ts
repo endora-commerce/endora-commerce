@@ -17,6 +17,7 @@ import {
   type UrlRedirectRuleInput,
 } from '@endora-commerce/contracts';
 import type { SettingsReadResult } from '@endora-commerce/platform/kernel';
+import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import type { UrlAddressSourceRegistry } from './address-source-registry.js';
 import { parseHostList, URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
 import { naturalKeyHash } from './natural-key.js';
@@ -153,6 +154,35 @@ export function storefrontHost(url: unknown): string | null {
  */
 export class RuleValidator {
   constructor(private readonly deps: RuleValidatorDeps) {}
+
+  /**
+   * The same validator over other reads — an import's, which answers the per-row reads from what
+   * it loaded once for the whole file (research R-16). The checks are this class's either way.
+   */
+  withDeps(overrides: Partial<RuleValidatorDeps>): RuleValidator {
+    return new RuleValidator({ ...this.deps, ...overrides });
+  }
+
+  /**
+   * A rule's natural key from its source alone — what an import matches a row to a stored rule by,
+   * a delete row included, which has no target to validate. `null` when the source is refused.
+   */
+  naturalKeyOf(
+    input: Pick<UrlRedirectRuleInput, 'salesChannelId' | 'languageCode' | 'matchType' | 'source' | 'queryHandling'>,
+  ): { hash: string; sourcePath: string; sourcePathFolded: string; sourceQueryKey: string } | null {
+    const source = normalizeSource(input.source, { matchType: input.matchType, queryHandling: input.queryHandling, caseSensitive: true });
+    if (!source.ok) return null;
+    const folded = normalizeSource(input.source, { matchType: input.matchType, queryHandling: input.queryHandling, caseSensitive: false });
+    if (!folded.ok) return null;
+    const hash = naturalKeyHash({
+      salesChannelId: input.salesChannelId,
+      languageCode: input.languageCode,
+      matchType: input.matchType,
+      sourcePath: source.source.path,
+      sourceQueryKey: source.source.queryKey,
+    });
+    return { hash, sourcePath: source.source.path, sourcePathFolded: folded.source.path, sourceQueryKey: source.source.queryKey };
+  }
 
   async validate(input: UrlRedirectRuleInput, options: RuleValidationOptions = {}): Promise<RuleValidation> {
     const refusals: UrlRedirectIssue[] = [];
@@ -536,6 +566,40 @@ export class RuleValidator {
     }
     if (former) warnings.push(issue('OVERRIDES_ENTITY_REDIRECT'));
   }
+}
+
+/**
+ * The validator's reads of the stored rules, over the entity manager each call opens (or the one
+ * a re-check under the write's locks hands it).
+ */
+export function createRuleValidatorStore(emFactory: () => EntityManager): RuleValidatorStore {
+  return {
+    findIdByNaturalKeyHash: async (hash) => (await emFactory().findOne(UrlRedirectRule, { naturalKeyHash: hash }))?.id ?? null,
+    countInForce: async (channelIds) => {
+      const em = emFactory();
+      const out = new Map<string, { rules: number; patterns: number }>();
+      for (const channelId of channelIds) {
+        const scope = { $or: [{ salesChannelId: channelId }, { salesChannelId: null }] };
+        const rules = await em.count(UrlRedirectRule, scope);
+        const patterns = await em.count(UrlRedirectRule, { ...scope, matchType: { $ne: 'exact' as const } });
+        out.set(channelId, { rules, patterns });
+      }
+      return out;
+    },
+    findCaseVariants: async (key, excludeId, em) => {
+      const rows = await (em ?? emFactory()).find(UrlRedirectRule, {
+        enabled: true,
+        salesChannelId: key.salesChannelId,
+        languageCode: key.languageCode,
+        matchType: key.matchType,
+        sourceQueryKey: key.sourceQueryKey,
+        sourcePathFolded: key.sourcePathFolded,
+        sourcePath: { $ne: key.sourcePath },
+        ...(excludeId === null ? {} : { id: { $ne: excludeId } }),
+      });
+      return rows.map((row) => ({ id: row.id, sourcePath: row.sourcePath }));
+    },
+  };
 }
 
 /**

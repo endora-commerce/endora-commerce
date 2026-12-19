@@ -20,6 +20,7 @@ const REFUSAL_STATUS: Readonly<Record<string, number>> = {
   URL_REDIRECT_VERSION_CONFLICT: 409,
   URL_REDIRECT_SOURCE_CASE_VARIANT: 422,
   URL_REDIRECT_CASE_VARIANTS_EXIST: 422,
+  URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 409,
   UNKNOWN_SALES_CHANNEL: 422,
   VALIDATION_FAILED: 422,
 };
@@ -44,7 +45,10 @@ const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   URL_REDIRECT_VERSION_CONFLICT: 'This redirect was changed by someone else. Reload and try again.',
   URL_REDIRECT_SOURCE_CASE_VARIANT: 'Another redirect uses this old address with different capital letters, and this sales channel ignores case.',
   URL_REDIRECT_CASE_VARIANTS_EXIST: 'Case sensitivity cannot be turned off while redirects on this sales channel differ only in capital letters.',
+  URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 'This import was already undone, or it is too old to undo.',
   UNKNOWN_SALES_CHANNEL: 'The sales channel does not exist.',
+  // Import report codes (`contracts/csv-format.md`): never thrown, only reported per row.
+  DUPLICATE_IN_FILE: 'Another row of the file has the same old address; only the first one is used.',
   VALIDATION_FAILED: 'The request is not valid.',
 };
 
@@ -56,6 +60,11 @@ export function refusalStatus(code: string): number {
 /** The refusal as the error envelope carries it. */
 export function refusalError(issue: UrlRedirectIssue): HttpError {
   return new HttpError(refusalStatus(issue.code), issue.code as ErrorCode, refusalMessage(issue), issue.details ?? {});
+}
+
+/** The English sentence of a refusal, as the error envelope carries it; an import report row carries it too. */
+export function refusalSentence(issue: UrlRedirectIssue): string {
+  return refusalMessage(issue);
 }
 
 /** The English sentence; a loop names the sources of its rules (review N1), a keep-the-rest chain its ways out (N2). */

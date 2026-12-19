@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { uuidSchema } from './common.js';
+import type { AggregateCommandOptions } from './aggregate-ports.js';
 import type { CompiledRedirectMap, QueryPair } from './url-redirect-matcher.js';
 
 /**
@@ -81,6 +82,7 @@ export const URL_REDIRECT_ERROR_CODES = [
   'URL_REDIRECT_VERSION_CONFLICT',
   'URL_REDIRECT_SOURCE_CASE_VARIANT',
   'URL_REDIRECT_CASE_VARIANTS_EXIST',
+  'URL_REDIRECT_IMPORT_NOT_REVERTIBLE',
 ] as const;
 export type UrlRedirectErrorCode = (typeof URL_REDIRECT_ERROR_CODES)[number];
 
@@ -386,12 +388,40 @@ export interface UrlRedirectExportFilter {
   readonly enabled?: boolean;
 }
 
+/** The columns of the URL redirects file, in the order an export writes them (`contracts/csv-format.md`). */
+export const URL_REDIRECT_CSV_COLUMNS = [
+  'action',
+  'channel',
+  'language',
+  'match',
+  'source',
+  'query',
+  'applies',
+  'status',
+  'target_type',
+  'target',
+  'keep_remainder',
+  'enabled',
+  'note',
+  'origin',
+  'id',
+] as const;
+
+/** The most data rows one URL redirects file may hold. */
+export const URL_REDIRECT_IMPORT_ROWS_MAX = 100_000;
+
+/** The rows a report lists before it counts the rest (`truncated`), as the products report does. */
+export const URL_REDIRECT_IMPORT_REPORT_ROWS_MAX = 5_000;
+
 export interface UrlRedirectImportReportRow {
+  /** The row's position among the rows handed to the import, from 1. */
   readonly line: number;
   readonly outcome: 'created' | 'updated' | 'unchanged' | 'deleted' | 'refused' | 'skipped_read_only';
   readonly code?: string;
   readonly details?: Readonly<Record<string, unknown>>;
   readonly warnings?: readonly string[];
+  /** A refusal's English sentence (the error envelope's `message` for the same code); the admin labels `code`. */
+  readonly message?: string;
 }
 
 export interface UrlRedirectImportReport {
@@ -402,8 +432,45 @@ export interface UrlRedirectImportReport {
   readonly skipped: number;
   readonly refused: number;
   readonly rows: readonly UrlRedirectImportReportRow[];
+  /** Listed rows left out after {@link URL_REDIRECT_IMPORT_REPORT_ROWS_MAX}. */
   readonly truncated?: number;
+  /** The applied import, for its undo; absent on a dry run and on an apply that changed nothing. */
   readonly importId?: string;
+}
+
+/** One applied import, as `GET /api/v1/admin/url-redirects/imports` lists it (`contracts/admin-api.md` §2). */
+export const urlRedirectImportSummarySchema = z.object({
+  id: uuidSchema,
+  fileName: z.string(),
+  createdCount: z.number().int(),
+  updatedCount: z.number().int(),
+  deletedCount: z.number().int(),
+  unchangedCount: z.number().int(),
+  createdAt: z.string(),
+  revertedAt: z.string().nullable(),
+  /** Neither reverted nor past the 180 days its pre-state is kept. */
+  revertible: z.boolean(),
+});
+export type UrlRedirectImportSummary = z.infer<typeof urlRedirectImportSummarySchema>;
+
+export const urlRedirectImportListResponseSchema = z.object({ data: z.array(urlRedirectImportSummarySchema) });
+export type UrlRedirectImportListResponse = z.infer<typeof urlRedirectImportListResponseSchema>;
+
+/** What `POST /api/v1/admin/url-redirects/imports/:id/revert` answers: the rules restored, and those changed since. */
+export const urlRedirectImportRevertResultSchema = z.object({
+  reverted: z.number().int(),
+  conflicts: z.array(z.object({ ruleId: uuidSchema, reason: z.string() })),
+});
+export type UrlRedirectImportRevertResult = z.infer<typeof urlRedirectImportRevertResultSchema>;
+
+/** The options of `urlRedirectRuleCommandPort.importRules`. */
+export interface UrlRedirectImportRulesOptions extends AggregateCommandOptions {
+  /** Validate and report; write nothing. */
+  readonly dryRun: boolean;
+  /** Point each chain's head at its final target instead of refusing it (research R-12 step 4). */
+  readonly flattenChains: boolean;
+  /** Kept on the import row, for the list of imports. */
+  readonly fileName: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -701,9 +768,49 @@ export interface UrlRedirectMapPort {
   redirectSources(salesChannelId: string, items: readonly SitemapCandidate[]): Promise<boolean[]>;
 }
 
-// The interfaces of `urlRedirectRuleReadPort` and `urlRedirectRuleCommandPort` are published with
-// the registrations that provide them (task T079): `check:port-shape` refuses a documented
-// container name nothing registers.
+/**
+ * Container name: `urlRedirectRuleReadPort`. Owner: `url_redirects`.
+ *
+ * The rules as rows of the URL redirects file (`contracts/csv-format.md`), for the import/export
+ * centre's export (research R-16). Rows are what the **calling administrator** may see: a rule
+ * whose entity target is hidden from them is left out and counted in `omittedNotVisible`, so no
+ * hidden entity's id leaves through the file. After the rules come the former keys the products
+ * and the blog keep on their own, as read-only rows (`origin` `product` or `blog`). Entity targets
+ * are written as `target_type` and the entity's id.
+ *
+ * Module off ⇒ `MODULE_DISABLED`; a consumer offers the export only while `url_redirects` is
+ * effectively present and resolves the port per use.
+ */
+export interface UrlRedirectRuleReadPort {
+  /** One page of rows, ordered by channel, language, match type and source; `next` is `null` after the last. */
+  exportRows(
+    filter: UrlRedirectExportFilter,
+    cursor: string | null,
+    limit: number,
+  ): Promise<{ readonly rows: UrlRedirectCsvRow[]; readonly omittedNotVisible: number; readonly next: string | null }>;
+}
+
+/**
+ * Container name: `urlRedirectRuleCommandPort`. Owner: `url_redirects`.
+ *
+ * The rule aggregate's write port (`specs/conventions/module-composition.md` item 2a). Each call
+ * runs **one** audited Command, `url_redirect.import`, with the ambient actor; **no permission is
+ * checked** — the caller is the gate (the import/export centre's route gate is
+ * `url_redirects:write`); call it after your own commit, as a transaction of its own.
+ *
+ * Every row is validated as a save is (the same validator and graph check, research R-12): a
+ * refused row is reported, not thrown, and the other rows are applied. Business keys (a SKU, a
+ * category slug path or bare Global key, a CMS page or blog slug) resolve only among the entities
+ * the calling administrator may see; a hidden one is refused as an unknown one. A dry run writes
+ * nothing and records nothing; an apply that changes nothing records nothing either.
+ *
+ * Module off ⇒ `MODULE_DISABLED`; the import/export centre withdraws the entity first, so the call
+ * is not reached.
+ */
+export interface UrlRedirectRuleCommandPort {
+  /** Upserts and deletes the rows by natural key; answers the report, with the import's id when it applied something. */
+  importRules(rows: readonly UrlRedirectCsvRow[], options: UrlRedirectImportRulesOptions): Promise<UrlRedirectImportReport>;
+}
 
 /** Re-exported for the map's consumers. */
 export type { CompiledRedirectMap, QueryPair };
