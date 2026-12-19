@@ -232,6 +232,56 @@ describe('url_redirects concurrent case-variant creates (OD-2, R-22 §3 step 1)'
     }
   });
 
+  it('refuses a single save that a rule committed while it waited for url_redirects:rules takes over the channel limit (T082a)', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const connection = h.em().getConnection();
+    const counted = await connection.execute<Array<{ n: number }>>(
+      `select count(*)::int as n from url_redirect_rules where (sales_channel_id = ? or sales_channel_id is null) and match_type <> 'exact'`,
+      [channelId],
+    );
+    // One pattern short of the limit when the save is validated; at it once the holder commits.
+    const fill = 999 - counted[0]!.n;
+    expect(fill, 'the channel already holds the most pattern rules this test can start from').toBeGreaterThanOrEqual(0);
+    const insertPatterns = (em: { execute(sql: string, params: unknown[]): Promise<unknown> }, prefix: string, count: number) =>
+      em.execute(
+        `insert into url_redirect_rules (id, sales_channel_id, language_code, match_type, source_path, source_path_folded,
+           source_query_key, source_display, query_handling, applies, status_code, target_kind, keep_remainder, enabled,
+           origin, natural_key_hash, version, created_at, updated_at)
+         select gen_random_uuid(), ?::uuid, null, 'prefix', s.p, lower(s.p), '', s.p, 'ignore', 'always', 410, 'none', false, false,
+           'manual', encode(sha256(convert_to(?::text || chr(10) || '' || chr(10) || 'prefix' || chr(10) || s.p || chr(10) || '', 'UTF8')), 'hex'),
+           1, now(), now()
+           from (select ? || g::text as p from generate_series(1, ?::int) g) s`,
+        [channelId, channelId, prefix, count],
+      );
+    try {
+      if (fill > 0) await insertPatterns(connection, `/fill-${tag}/`, fill);
+      const saved = await whileHeld(
+        async (holder) => {
+          await insertPatterns(holder, `/late-${tag}/`, 1);
+        },
+        () =>
+          h.app.inject({
+            method: 'POST',
+            url: `${BASE}/rules`,
+            cookies: ADMIN,
+            payload: { salesChannelId: channelId, languageCode: null, matchType: 'prefix', source: `/single-${tag}`, target: { kind: 'path', path: `/single-target-${tag}` } },
+          }),
+      );
+      expect(saved.statusCode, saved.body).toBe(422);
+      expect((saved.json() as { error: { code: string; details: { limit: string } } }).error).toMatchObject({
+        code: 'URL_REDIRECT_LIMIT_REACHED',
+        details: { limit: 'patterns' },
+      });
+      expect(await storedSources([`/single-${tag}`])).toEqual([]);
+    } finally {
+      await connection.execute(`delete from url_redirect_rules where source_path like ? or source_path like ? or source_path = ?`, [
+        `/fill-${tag}/%`,
+        `/late-${tag}/%`,
+        `/single-${tag}`,
+      ]);
+    }
+  });
+
   it('returns as a conflict, and does not write, a rule whose revert would restore a folded variant of a rule committed since (T082a)', async () => {
     const tag = randomUUID().slice(0, 8);
     const upper = await create(`/Rev-${tag}`, `/upper-${tag}`);
