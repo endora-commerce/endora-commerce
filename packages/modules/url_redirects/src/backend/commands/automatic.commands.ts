@@ -96,8 +96,9 @@ export interface RecordAutomaticInput {
   /** `url_redirects.automatic_enabled` per channel of the page; a channel absent here records no rule. */
   readonly automaticEnabled: ReadonlyMap<string, boolean>;
   /**
-   * The URL languages of each channel of the page (`languagesOf`): where a move's language has no
-   * prefix, a language-less manual rule at the former address holds it too.
+   * The URL languages of each channel of the page (`languagesOf`): a language-less manual rule at a
+   * move's browser address — the former path, under its language's prefix where it has one — holds
+   * it too. A move in a language its channel does not list here is counted as held.
    */
   readonly channelLanguages: ReadonlyMap<string, HopChannelLanguages>;
   /** The per-channel rule cap; `URL_REDIRECT_RULES_PER_CHANNEL` unless a test asks for less. */
@@ -109,7 +110,7 @@ export interface RecordAutomaticInput {
 export interface RecordAutomaticResult {
   readonly created: number;
   readonly repointed: number;
-  /** Moves whose source a manual rule holds (FR-024), or that is no valid source. */
+  /** Moves whose source a manual rule holds (FR-024), that is no valid source, or whose language its channel does not list. */
   readonly skipped: number;
   /** Moves not recorded for want of room, per channel. */
   readonly overflow: Readonly<Record<string, number>>;
@@ -134,16 +135,19 @@ function sourceOf(move: Move): { sourcePath: string; sourcePathFolded: string } 
 const holderKey = (channelId: string | null, languageCode: string | null, folded: string) => `${channelId ?? '*'}\n${languageCode ?? ''}\n${folded}`;
 
 /**
- * Whether a language rule at `sourcePath` answers the same browser address as a language-less rule
- * at that path: its language carries no prefix on the channel. The mapping is the compile's
- * (`underLanguage` over `channelUrlLanguages`). A channel or language not known here is taken to
- * have none, so a manual rule is never overtaken by an automatic one.
+ * The folded browser address of a language rule at `sourcePath` on the move's channel — the path as
+ * written where the language carries no prefix, `/<prefix><path>` where it does — which a
+ * language-less rule at that path answers too. The mapping is the compile's (`underLanguage` over
+ * `channelUrlLanguages`). `null` for a channel or language not known here: the move is then counted
+ * as held, so a manual rule is never overtaken by an automatic one.
  */
-function unprefixed(address: TrackedAddress, sourcePath: string, channelLanguages: ReadonlyMap<string, HopChannelLanguages>): boolean {
+function browserSourceFolded(address: TrackedAddress, sourcePath: string, channelLanguages: ReadonlyMap<string, HopChannelLanguages>): string | null {
   const languages = channelLanguages.get(address.salesChannelId);
-  if (languages === undefined) return true;
+  if (languages === undefined) return null;
   const browserPath = underLanguage(sourcePath, address.languageCode, languages);
-  return browserPath === null || browserPath === sourcePath;
+  if (browserPath === null) return null;
+  const folded = normalizeSource(browserPath, { matchType: 'exact', queryHandling: 'ignore', caseSensitive: false });
+  return folded.ok && folded.source.queryKey === '' ? folded.source.path : null;
 }
 
 export function makeRecordAutomaticCommand(input: RecordAutomaticInput): Command<RecordAutomaticResult> {
@@ -161,7 +165,7 @@ export function makeRecordAutomaticCommand(input: RecordAutomaticInput): Command
 
       // The comparison, under the type's lock: what another reconcile recorded meanwhile is seen.
       const write: TrackedAddress[] = [];
-      const moves: Array<Move & { source: { sourcePath: string; sourcePathFolded: string } }> = [];
+      const moves: Array<Move & { source: { sourcePath: string; sourcePathFolded: string }; browserFolded: string }> = [];
       let skipped = 0;
       for (const address of observed) {
         const former = known.get(knownKey(address));
@@ -171,12 +175,13 @@ export function makeRecordAutomaticCommand(input: RecordAutomaticInput): Command
           continue;
         }
         const source = sourceOf({ address, former });
-        if (source === null) {
+        const browserFolded = source === null ? null : browserSourceFolded(address, source.sourcePath, input.channelLanguages);
+        if (source === null || browserFolded === null) {
           skipped += 1;
           write.push(address);
           continue;
         }
-        moves.push({ address, former, source });
+        moves.push({ address, former, source, browserFolded });
       }
 
       const keys = moves.map(({ address, source }) => ({
@@ -193,7 +198,11 @@ export function makeRecordAutomaticCommand(input: RecordAutomaticInput): Command
       }
 
       const holders = new Map<string, AutomaticRuleHolder[]>();
-      for (const holder of moves.length === 0 ? [] : await store.rulesAt(keys)) {
+      // One read for both: the rules at each move's source, and the language-less ones at its browser address.
+      const browserKeys = moves
+        .filter((m) => m.browserFolded !== m.source.sourcePathFolded)
+        .map(({ address, browserFolded }) => ({ salesChannelId: address.salesChannelId, languageCode: address.languageCode, sourcePathFolded: browserFolded }));
+      for (const holder of moves.length === 0 ? [] : await store.rulesAt([...keys, ...browserKeys])) {
         const key = holderKey(holder.salesChannelId, holder.languageCode, holder.sourcePathFolded);
         holders.set(key, [...(holders.get(key) ?? []), holder]);
       }
@@ -204,14 +213,12 @@ export function makeRecordAutomaticCommand(input: RecordAutomaticInput): Command
       const overflow: Record<string, number> = {};
       const createdOn = new Map<string, number>();
       let repointed = 0;
-      for (const { address, former, source } of moves) {
+      for (const { address, former, source, browserFolded } of moves) {
         const own = holders.get(holderKey(address.salesChannelId, address.languageCode, source.sourcePathFolded)) ?? [];
         const shared = holders.get(holderKey(null, address.languageCode, source.sourcePathFolded)) ?? [];
-        // A language-less rule at the same browser address (review of #2769): only where the
-        // language has no prefix, since `/old` and `/<prefix>/old` are different addresses.
-        const raw = unprefixed(address, source.sourcePath, input.channelLanguages)
-          ? [...(holders.get(holderKey(address.salesChannelId, null, source.sourcePathFolded)) ?? []), ...(holders.get(holderKey(null, null, source.sourcePathFolded)) ?? [])]
-          : [];
+        // A language-less rule at the same browser address (review of #2769): `/old` where the
+        // language has no prefix, `/<prefix>/old` where it has one.
+        const raw = [...(holders.get(holderKey(address.salesChannelId, null, browserFolded)) ?? []), ...(holders.get(holderKey(null, null, browserFolded)) ?? [])];
         // FR-024: a manual (or imported) rule at that source, on the channel or for every channel, keeps it.
         if ([...own, ...shared, ...raw].some((holder) => holder.origin !== 'automatic')) {
           skipped += 1;
