@@ -153,7 +153,13 @@ export const staffAnnouncementDeleteQuerySchema = z
   .object({ expectedVersion: z.coerce.number().int().positive() })
   .strict();
 
-export const staffAnnouncementIdParamsSchema = z.object({ id: uuidSchema }).strict();
+/**
+ * An announcement's path id. A plain string, not `uuidSchema`: a value of any
+ * other shape names no announcement, so the route answers it with the same
+ * `404 NOT_FOUND` as a well-formed id that names nothing, before any database
+ * read (issue #781), and never `400`.
+ */
+export const staffAnnouncementIdParamsSchema = z.object({ id: z.string() }).strict();
 
 /** `GET /admin/staff-announcements`. */
 export const staffAnnouncementListQuerySchema = z
