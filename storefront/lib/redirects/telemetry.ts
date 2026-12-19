@@ -6,7 +6,7 @@ import {
 import { RESERVED_TOP_LEVEL_SEGMENTS } from '../../app/reserved-segments';
 import { SALES_CHANNEL_REQUEST_HEADER, channelHeaders } from '../channel/channel-header';
 import { LANGUAGE_PREFIX_REQUEST_HEADER } from '../i18n/locale-path';
-import { PROCESS_READER_DEPS } from '../seo/crawler-policy';
+import { backendBaseUrl } from '../env.mjs';
 import { NOT_FOUND_LOG_REQUEST_HEADER } from './internal-headers';
 
 /**
@@ -329,9 +329,9 @@ export function notFoundReportOf(headers: HeaderSource): NotFoundReport | null {
 const hitCounter = createRedirectHitAggregator({ now: () => Date.now() });
 const notFoundCounter = createNotFoundAggregator({ now: () => Date.now() });
 const flusher = createTelemetryFlusher({
-  fetch: PROCESS_READER_DEPS.fetch,
+  fetch: (input, init) => fetch(input, init),
   now: () => Date.now(),
-  baseUrl: PROCESS_READER_DEPS.baseUrl,
+  baseUrl: backendBaseUrl,
   hits: hitCounter,
   notFound: notFoundCounter,
 });

@@ -138,6 +138,8 @@ vi.mock('../../lib/api/pricing', () => ({
 
 vi.mock('../../lib/api/catalog', () => ({ getCategoryTree: async () => [] }));
 vi.mock('../../lib/api/shop', () => ({ getShopInfo: async () => ({ supportEmail: '', contactEmail: '', phone: '' }) }));
+// Spec 213 — the not-found page reads the request headers for the not-found log; none is stamped here.
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 
 const { default: OrderPage } = await import('../../app/(account)/orders/[id]/page');
 const { default: CartPage } = await import('../../app/(commerce)/cart/page');
