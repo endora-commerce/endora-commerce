@@ -21,6 +21,9 @@ import { rulesLockHarness, type RulesLockHarness } from './helpers.js';
  * - Review of #2726, finding 3: a rule save that waited for a settings write turning
  *   `case_sensitive` off reads the committed value, though the settings cache still holds `true`.
  *
+ * - T082 ruling: a writer that cannot take the lock within its lock timeout — a single save while
+ *   an import holds it — answers `409 URL_REDIRECT_BULK_CHANGE_IN_PROGRESS`.
+ *
  * The holder and the polling are `./helpers.ts`'.
  */
 
@@ -33,10 +36,11 @@ describe('url_redirects writes wait for url_redirects:rules and re-check what wa
   let channelId: string;
   let channelCode: string;
   let whileHeld: RulesLockHarness['whileHeld'];
+  let heldThroughout: RulesLockHarness['heldThroughout'];
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    ({ whileHeld } = rulesLockHarness(h));
+    ({ whileHeld, heldThroughout } = rulesLockHarness(h));
     // Not the default channel, whose setting another suite toggles.
     const channels = await h.em().find(SalesChannel, { systemDefault: false }, { orderBy: { code: 'asc' } });
     const channel = channels[0] ?? (await h.em().findOneOrFail(SalesChannel, { systemDefault: true }));
@@ -152,5 +156,25 @@ describe('url_redirects writes wait for url_redirects:rules and re-check what wa
     } finally {
       await resetSetting();
     }
+  });
+  /**
+   * T082 ruling: the import takes `url_redirects:rules` alone and holds it for its whole apply, so a
+   * single save meeting it waits no longer than its lock timeout and is then refused with a code of
+   * its own — retryable, never a generic failure. The holder stands for the import.
+   */
+  it('refuses a single save with 409 URL_REDIRECT_BULK_CHANGE_IN_PROGRESS while the rules lock stays held (T082)', async () => {
+    const p = randomUUID().slice(0, 8);
+    const save = await heldThroughout(() => create(`/busy-${p}`, `/busy-target-${p}`), 15_000);
+    expect(save, 'the save was still waiting for url_redirects:rules after 15 s').not.toBe('still waiting');
+    const res = save as Awaited<ReturnType<typeof create>>;
+    try {
+      expect(res.statusCode, res.body).toBe(409);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('URL_REDIRECT_BULK_CHANGE_IN_PROGRESS');
+    } finally {
+      if (res.statusCode === 201) await h.app.inject({ method: 'DELETE', url: `${BASE}/rules/${idOf(res)}`, cookies: ADMIN });
+    }
+    const listed = await h.app.inject({ method: 'GET', url: `${BASE}/rules?q=${encodeURIComponent(`busy-${p}`)}`, cookies: ADMIN });
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect((listed.json() as { data: unknown[] }).data).toEqual([]);
   });
 });
