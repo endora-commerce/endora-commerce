@@ -1,5 +1,164 @@
 # @endora-commerce/mod-payments
 
+## 0.116.0
+
+### Minor Changes
+
+- 0a4ccac: `paymentRefundPort` caps a gateway refund at what the order's paid payment can still refund, and
+  recognises a retry by its `idempotencyKey`. Each key gets a row in the new
+  `payment_refund_records` table (`Migration20261213T153842PaymentsRefundRecords`), written as
+  `pending` with the payment row locked, before the gateway is called. The gateway's answer is
+  stored on the row after the lock is released. Both writes are Commands,
+  `payment.refund_claim` and `payment.refund_record`, and their audit entries record ids, the key
+  and the state, never an amount.
+
+  - A new or failed key above `amount − max(refundedAmount, the payment's other issued and pending
+refunds)` is refused with `422 PAYMENT_REFUND_EXCEEDS_REMAINING` (`requested`, `maximum`,
+    `currency`), and the `GatewayRefundHandler` is not called.
+  - A key already issued (or `pending_manual`) for the same amount is replayed: the stored answer is
+    returned and the handler is not called. A return settlement retried after its corrective
+    invoice failed therefore settles instead of being refused or refunded twice.
+  - A key reused for another amount is refused with `422 PAYMENT_REFUND_AMOUNT_CHANGED`
+    (`requested`, `recorded`, `currency`).
+  - A key left `pending` by a handler that threw is sent to the handler again, uncapped, with the
+    same key.
+
+  A gateway order without a paid payment row is refunded as before. Both codes are declared in the
+  payments manifest, with English and Polish sentences. `GatewayRefundHandler` and
+  `@endora-commerce/contracts` are unchanged. The returns module page documents the two refusals
+  on its settlement route.
+
+### Patch Changes
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [37645e9]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [2c3993f]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [d28c4ba]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [52deae1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [b4522a8]
+- Updated dependencies [f539269]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [a202da3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [89fe864]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [49e3bb1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/mod-orders@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/email-components@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

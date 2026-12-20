@@ -1,5 +1,168 @@
 # @endora-commerce/mod-seo
 
+## 0.116.0
+
+### Minor Changes
+
+- 05addda: Issue #2688 — the storefront renders category and CMS page SEO overrides. Until now the category page titled itself with the category's name and the CMS page used its own meta fields, so an override saved in the SEO editor never reached the page head, Open Graph tags included.
+
+  `@endora-commerce/mod-seo` adds `GET /api/v1/storefront/seo/meta/:entityType/:entityId` (`category` or `cms_page`): the overrides in force at a language, field by field — `title`, `description`, `ogTitle`, `ogDescription`, `ogImageUrl` — each `null` where none is. The language is `?language=`, else the request's `Accept-Language`, each matched against the request's sales channel's languages; a named language the channel does not serve answers `404`. Only a page a shopper can open on that channel is described: a category that is not live and active or sits under an inactive or deleted ancestor, a CMS page that is not published and active or that the channel does not serve, and a product answer `404`, as does a page whose owning module (`catalog`, `cms`) is not present. Every non-null field equals the admin editor's resolved value at that language. While `seo` is off the route answers `503 MODULE_DISABLED`, like the module's other routes.
+
+  The `seo_meta_override.upsert` and `.delete` Commands now emit `SEO_META_CHANGED_EVENT` (`seo.meta_override.changed`) on commit for a category or CMS page row, and `seo` answers it by dropping the storefront's cached read of each target through `/api/revalidate` (`STOREFRONT_BASE_URL`, `REVALIDATE_SECRET`). Another writer of those rows announces through the same event: at most `SEO_META_CHANGED_MAX_TARGETS` (1 000) targets per event, split by `chunkSeoMetaChangedTargets(targets)`.
+
+  `@endora-commerce/contracts` adds `storefrontSeoMetaEntityTypeSchema`, `storefrontSeoMetaQuerySchema`, `storefrontSeoMetaSchema`, `storefrontSeoMetaResponseSchema` and their types, `SEO_META_CHANGED_EVENT`, `SEO_META_CHANGED_MAX_TARGETS`, `seoMetaChangedEventSchema` / `SeoMetaChangedEvent` / `SeoMetaChangedTarget`, `chunkSeoMetaChangedTargets`, `channelLanguageNamed(channel, tag)` (the channel language a request names, or `undefined` — never the default), and `SEO_META_STOREFRONT_CACHE_TAGS.entity(entityType, entityId)`.
+
+  **Notable fix — behaviour change on upgrade.** Category and CMS page overrides that operators already saved now appear in the page head: `<title>`, the meta description and `og:title` / `og:description` / `og:image` (and the Twitter card of a CMS page); a category, which has no sharing card of its own, gets one carrying its title and canonical URL when an Open Graph field is overridden. A field without an override keeps the page's own value, and with `seo` switched off the pages render as before. A storefront built from the reference theme before this release needs `lib/api/seo-meta.ts`, `lib/seo/seo-meta-overrides.ts` and the `generateMetadata` of `app/(catalog)/c/[slug]/page.tsx`, `app/(content)/[...slug]/page.tsx` and `app/page.tsx` to render them.
+
+### Patch Changes
+
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 82f69b9: Issue #2687 — the meta-tag resolver now reads a category's or CMS page's SEO override at the request language. Those overrides are always stored at a language (the editor's language row; naming none is `en-US`), and since feature 174 the resolver walked only a row with neither a sales channel nor a language for them, so every one was skipped: `GET /api/v1/admin/seo/meta/:entityType/:entityId` showed the saved row under `override` beside a `resolved` value and `sources` taken from the derived rule.
+
+  The walk for a category or CMS page is now: the row at the request language (matched case-insensitively), then a row with neither half, then the derived rule. There is still no cross-language fallback: a language without a row resolves to the derived rule, never to another language's override. Product resolution is unchanged.
+
+  **Notable fix — behaviour change on upgrade.** Category and CMS page overrides that operators already saved, and that were silently ignored, take effect: the admin editor's resolved values and `sources` now show them. Review the overrides saved since feature 174 if any were entered as an experiment.
+
+- f0f4a70: Issue #2703 — the SEO screen's meta card picks each entity type's id with that type's own picker: a product from the product picker, a category from the category select, and a CMS page from admin-kit's `CmsPagePicker`, so a CMS page's metadata is now saved against a CMS page rather than chosen from the categories. The CMS page type is offered only while the `cms` module is present and the administrator holds `cms.read`, the permission the CMS page list needs; while `cms` is absent or switched off, neither the type select nor a `?entityType=cms_page` link reaches it. The types are shown by their labels in English and Polish (`entityType.*` in the module's bundle) instead of their codes. Stored metadata and the admin API are unchanged.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes
