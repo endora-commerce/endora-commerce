@@ -158,6 +158,7 @@ id as its `objectId`.
   kind: 'bulk_delete',
   ruleCount: number,
   requestedByAdminUserId: uuid | null,
+  requestedByName: string | null,         // T160, see §4; always present
   undoStatus: 'none' | 'reverted' | 'partially_reverted',
   undoneAt: string | null,                // ISO
   lastConflicts: UrlRedirectUndoConflict[] | null,
@@ -281,6 +282,18 @@ Promotion is `POST /rules` with `notFoundEntryId` (research R-10).
 | `GET /channels` | `url_redirects:read` | — per channel: revision, compiled at, counts, warnings (the compile warnings of data-model.md, `automatic_overflow` included), limits used. Each warning is `{ ruleId, code, sourceDisplay, languageCode }`: the rule's source as written and its language (`null` for a raw-path rule), read from the rule as stored now, so the screen names the rule without a second request (designer review S12); all three are `null` on a channel-level warning, and `sourceDisplay` and `languageCode` are `null` for a rule deleted since the compile |
 
 The two routes are separate so each `requireAdmin` is a literal the permission inventory reads.
+
+**Administrator names (T160, owner ruling; the e-mail fallback is the coordinator's ruling).** A run
+(`urlRedirectTestRunSchema`) answers `createdByName: string | null` beside `createdByAdminUserId` on
+`GET /test-runs`, `GET /test-runs/:id`, `POST /test-runs/live` and `POST /test-runs/:id/cancel`;
+§2a's operation answers `requestedByName` the same way. The name is "First Last", else the e-mail,
+deleted administrators included, read through `admin_users`' `adminUserReadPort.findByIds` once per
+answer — after the read, or after the Command commits, never inside a transaction. It is `null` when
+the id is null, when `admin_users` is absent (a `degrades-without` edge in `nonBindingDependencies`,
+not a dependency; presence is probed before the port is resolved) or when the id is unknown. The
+Commands' results and audit state carry the id only. The admin's *Deleted by* resolves: a null id →
+*Unknown*; the caller's own id → *You*; the name; otherwise the id. The *Tester* screen does not
+show the author.
 
 ## 5. Error codes (manifest `errorCodes`, sentences in `i18n/{en,pl}.json` `errors.*`)
 
