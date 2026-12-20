@@ -136,6 +136,18 @@ export class CategoryEmitterFixture {
     return (await service.getOrGenerateForChannel(channel.code)).payload;
   }
 
+  /**
+   * When the channel's cached sitemap was generated — the epoch once `markAllStale` ran. The harness
+   * pins `staleAfterMs: 0`, so a served sitemap regenerates whatever this says; the stamp is what
+   * shows whether an event marked the cache stale.
+   */
+  async sitemapGeneratedAt(channel: EmitterChannel): Promise<number | null> {
+    const cradle = this.h.container.cradle as unknown as Record<string, unknown>;
+    const service = cradle['seoSitemapService'] as { getStatusForChannel: (code: string) => Promise<{ generatedAt: Date | null }> };
+    const { generatedAt } = await service.getStatusForChannel(channel.code);
+    return generatedAt === null ? null : new Date(generatedAt).getTime();
+  }
+
   /** A megamenu on the channel, bound and active in each of its languages, holding the tree under `rootCategoryId`. */
   async menu(channel: EmitterChannel, rootCategoryId: string): Promise<string> {
     const admin = (method: 'POST' | 'PUT', url: string, payload: unknown) =>
