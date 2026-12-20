@@ -5,6 +5,8 @@ import type {
   UrlRedirectCreateBody,
   UrlRedirectImportRevertResult,
   UrlRedirectImportSummary,
+  UrlRedirectNotFoundEntry,
+  UrlRedirectNotFoundListResponse,
   UrlRedirectRule,
   UrlRedirectSimulateResponse,
   UrlRedirectTargetEntityTypeListResponse,
@@ -94,6 +96,28 @@ export async function listImports(): Promise<UrlRedirectImportSummary[]> {
 /** Undoes an applied import: one `url_redirect.import.revert` Command. */
 export async function revertImport(id: string): Promise<UrlRedirectImportRevertResult> {
   return (await apiClient.post<{ data: UrlRedirectImportRevertResult }>(`${BASE}/imports/${encodeURIComponent(id)}/revert`, {})).data;
+}
+
+/** The query of `GET /not-found`, as the not-found log sends it (`contracts/admin-api.md` §3). */
+export interface NotFoundListParams {
+  readonly channelId: string;
+  readonly sort: 'hits' | 'lastSeenAt';
+  readonly includeDismissed: boolean;
+  readonly limit: number;
+  readonly cursor?: string | null;
+}
+
+/** One channel's not-found entries, a page at a time, with the paths dropped over the last day. */
+export function listNotFound(params: NotFoundListParams): Promise<UrlRedirectNotFoundListResponse> {
+  const query = new URLSearchParams({ channelId: params.channelId, sort: params.sort, limit: String(params.limit) });
+  if (params.includeDismissed) query.set('includeDismissed', 'true');
+  if (params.cursor) query.set('cursor', params.cursor);
+  return apiClient.get<UrlRedirectNotFoundListResponse>(`${BASE}/not-found?${query.toString()}`);
+}
+
+/** Dismisses a not-found entry: one `url_redirect.not_found.dismiss` Command. */
+export async function dismissNotFound(id: string): Promise<UrlRedirectNotFoundEntry> {
+  return (await apiClient.post<{ data: UrlRedirectNotFoundEntry }>(`${BASE}/not-found/${encodeURIComponent(id)}/dismiss`, {})).data;
 }
 
 /** The tester's list as the operator gave it: pasted lines or a CSV text, parsed by the server. */

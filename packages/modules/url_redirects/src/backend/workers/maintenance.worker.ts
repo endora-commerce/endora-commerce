@@ -1,31 +1,54 @@
-import { Queue, Worker } from 'bullmq';
+import { Queue, Worker, type Job } from 'bullmq';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
+import {
+  URL_REDIRECT_NOT_FOUND_NEW_PER_WINDOW,
+  URL_REDIRECT_NOT_FOUND_PATH_MAX,
+  URL_REDIRECT_NOT_FOUND_PER_CHANNEL,
+  URL_REDIRECT_TELEMETRY_STORED_MAX,
+} from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import type { PurgeAutomaticInput, PurgeAutomaticResult } from '../commands/automatic.commands.js';
 import { TEST_RUN_STALE_AFTER_MS } from '../commands/test-run.commands.js';
 import type { AddressSourceEntry } from '../services/address-source-registry.js';
+import { selectEvictions } from '../services/not-found-eviction.js';
+import type { NotFoundTable, NotFoundUpsertRow } from '../services/not-found-log.js';
+import type { TelemetryAggregates } from '../services/telemetry.service.js';
 
 /**
- * `url_redirects.maintenance` (`specs/213-url-redirects/` research R-8, data-model.md §3, §5b) — the
- * module's daily run. Each daily task runs on its own: one that fails is logged and the others
- * still run; the job then fails, so BullMQ retries it.
+ * `url_redirects.maintenance` (`specs/213-url-redirects/` research R-8, R-10, data-model.md §3, §4,
+ * §5b) — the module's scheduled runs, on one queue:
  *
- * Today it holds the automatic purge (T087, T089), the close of live tester runs whose worker is
- * gone, and the expiry of live tester runs after 14 days (T103, T105). The purge of expired bulk-deletion operations and the 180-day clear of
- * `url_redirect_imports.pre_state` join {@link MAINTENANCE_DAILY_TASKS} with T121 / T125, and the
- * telemetry persistence with PR-8.
+ * - **daily** ({@link MAINTENANCE_DAILY_JOB}): each task of {@link MAINTENANCE_DAILY_TASKS} runs on
+ *   its own — one that fails is logged and the others still run; the job then fails, so BullMQ
+ *   retries it. Today: the automatic purge (T087, T089), the expiry of not-found paths unseen for
+ *   the retention period (T095), the close of live tester runs whose worker is gone, and the expiry
+ *   of live tester runs after 14 days (T103, T105). The purge of expired bulk-deletion operations and
+ *   the 180-day clear of `url_redirect_imports.pre_state` join it with T121 / T125;
+ * - **every five minutes** ({@link MAINTENANCE_TELEMETRY_JOB}): the storefront's telemetry moves from
+ *   Redis into the rules' hit counters and `url_redirect_not_found_paths`, and each channel's log is
+ *   trimmed to its bound (T095, ruling OQ-4).
  */
 
 export const URL_REDIRECTS_MAINTENANCE_QUEUE = 'url_redirects.maintenance';
 export const MAINTENANCE_DAILY_JOB = 'daily';
 const DAILY_SCHEDULER_ID = 'url_redirects.maintenance.daily';
-const MAINTENANCE_SCOPE_REASON = 'url_redirects: daily maintenance of platform-global redirect state';
+const MAINTENANCE_SCOPE_REASON = 'url_redirects: scheduled maintenance of platform-global redirect state';
 /** 03:17 every day, off the hour other schedules crowd. */
 export const MAINTENANCE_DAILY_PATTERN = '17 3 * * *';
 
 /** The daily tasks, in the order they run. */
-export const MAINTENANCE_DAILY_TASKS = ['automatic_purge', 'test_run_stale', 'test_run_expiry'] as const;
+export const MAINTENANCE_DAILY_TASKS = ['automatic_purge', 'not_found_retention', 'test_run_stale', 'test_run_expiry'] as const;
+
+/** The telemetry persistence, on the five-minute window the telemetry route counts in (research R-10). */
+export const MAINTENANCE_TELEMETRY_JOB = 'telemetry';
+const TELEMETRY_SCHEDULER_ID = 'url_redirects.maintenance.telemetry';
+/** Every five minutes, on the window boundaries the route's quotas count in. */
+export const MAINTENANCE_TELEMETRY_PATTERN = '*/5 * * * *';
+
+/** `url_redirects.not_found_retention_days` when the setting holds nothing usable (manifest default). */
+export const NOT_FOUND_RETENTION_DEFAULT_DAYS = 90;
+const DAY_MS = 24 * 60 * 60_000;
 export type MaintenanceDailyTask = (typeof MAINTENANCE_DAILY_TASKS)[number];
 
 /** Runs every daily task given, each on its own; throws after them if any failed. */
@@ -105,6 +128,99 @@ export async function trackedEntityIds(em: EntityManager, entityType: string, af
   return rows.map((row) => row.id);
 }
 
+export interface TelemetryPersistenceDeps {
+  /** Every sales channel's id: the not-found aggregates are kept per channel. */
+  readonly channelIds: () => Promise<readonly string[]>;
+  readonly aggregates: TelemetryAggregates;
+  readonly table: NotFoundTable;
+  readonly now?: () => Date;
+}
+
+export interface TelemetryPersistenceResult {
+  /** Rules whose counters moved. */
+  readonly rules: number;
+  /** Paths written, new or added to. */
+  readonly paths: number;
+  /** New paths over the window's 2 000. */
+  readonly dropped: number;
+  /** Paths trimmed at the bound. */
+  readonly evicted: number;
+}
+
+/**
+ * The five-minute telemetry task (T095; ruling OQ-4; research R-10): the rule hits into their
+ * counters ({@link NotFoundTable.addRuleHits}, a raw update that moves neither `version` nor
+ * `updated_at`), then per channel the not-found counts into the log — known paths added to, at most
+ * 2 000 new ones, the most requested first, the rest counted as dropped — and the log trimmed to
+ * 20 000 paths through `selectEvictions`. What a run took is forgotten only once it is written, so a
+ * run that fails leaves it for the next.
+ */
+export async function persistTelemetry(deps: TelemetryPersistenceDeps): Promise<TelemetryPersistenceResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  const hits = await deps.aggregates.takeHits();
+  const rules = hits.entries.length === 0 ? 0 : await deps.table.addRuleHits(hits.entries);
+  await hits.done();
+
+  let paths = 0;
+  let dropped = 0;
+  let evicted = 0;
+  for (const channelId of await deps.channelIds()) {
+    const taken = await deps.aggregates.takeNotFound(channelId);
+    if (taken.entries.length > 0) {
+      const merged = new Map<string, NotFoundUpsertRow>();
+      for (const entry of taken.entries) {
+        const truncated = entry.path.length > URL_REDIRECT_NOT_FOUND_PATH_MAX;
+        const path = truncated ? entry.path.slice(0, URL_REDIRECT_NOT_FOUND_PATH_MAX) : entry.path;
+        const current = merged.get(path);
+        merged.set(path, {
+          path,
+          truncated: truncated || (current?.truncated ?? false),
+          hits: Math.min((current?.hits ?? 0) + entry.hits, URL_REDIRECT_TELEMETRY_STORED_MAX),
+          firstSeenAt: current === undefined || entry.firstAt < current.firstSeenAt ? entry.firstAt : current.firstSeenAt,
+          lastSeenAt: current === undefined || entry.lastAt > current.lastSeenAt ? entry.lastAt : current.lastSeenAt,
+        });
+      }
+      const rows = [...merged.values()];
+      const known = await deps.table.existingPaths(channelId, rows.map((row) => row.path));
+      const fresh = rows
+        .filter((row) => !known.has(row.path))
+        .sort((a, b) => b.hits - a.hits || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+      const admitted = fresh.slice(0, URL_REDIRECT_NOT_FOUND_NEW_PER_WINDOW);
+      const over = fresh.length - admitted.length;
+      const written = [...rows.filter((row) => known.has(row.path)), ...admitted];
+      await deps.table.upsert(channelId, written);
+      if (over > 0) await deps.aggregates.addDropped(channelId, over, now);
+      paths += written.length;
+      dropped += over;
+    }
+    await taken.done();
+    if ((await deps.table.count(channelId)) > URL_REDIRECT_NOT_FOUND_PER_CHANNEL) {
+      const evictions = selectEvictions(await deps.table.evictionCandidates(channelId), URL_REDIRECT_NOT_FOUND_PER_CHANNEL);
+      evicted += await deps.table.deleteIds(evictions.map((row) => row.id));
+    }
+  }
+  return { rules, paths, dropped, evicted };
+}
+
+export interface NotFoundExpiryDeps {
+  readonly channelIds: () => Promise<readonly string[]>;
+  readonly table: Pick<NotFoundTable, 'deleteUnseenBefore'>;
+  /** The channel's `url_redirects.not_found_retention_days`; `null` for the default. */
+  readonly retentionDays: (channelId: string) => Promise<number | null>;
+  readonly now?: () => Date;
+}
+
+/** The daily expiry (Story 6 scenario 5): paths not requested for the channel's retention period leave the log. */
+export async function expireNotFoundPaths(deps: NotFoundExpiryDeps): Promise<number> {
+  const now = (deps.now ?? (() => new Date()))().getTime();
+  let removed = 0;
+  for (const channelId of await deps.channelIds()) {
+    const days = (await deps.retentionDays(channelId)) ?? NOT_FOUND_RETENTION_DEFAULT_DAYS;
+    removed += await deps.table.deleteUnseenBefore(channelId, new Date(now - days * DAY_MS));
+  }
+  return removed;
+}
+
 /** Live tester runs deleted per statement. */
 export const TEST_RUN_EXPIRY_BATCH = 500;
 
@@ -156,11 +272,13 @@ export async function markStaleTestRunsFailed(em: EntityManager, cutoff: Date): 
   return rows.length;
 }
 
-/** The daily run, as the composition and the tests reach it. */
+/** The maintenance runs, as the composition and the tests reach them. */
 export class UrlRedirectMaintenanceService {
   constructor(
     private readonly deps: AutomaticPurgeDeps & {
       readonly log: { error(obj: object, msg: string): void };
+      readonly telemetry?: TelemetryPersistenceDeps;
+      readonly expiry?: NotFoundExpiryDeps;
       /** One batch of expired live tester runs; answers how many went. */
       readonly deleteExpiredTestRuns?: (limit: number) => Promise<number>;
       /** Marks failed the live tester runs queued or running since before `cutoff`; answers how many. */
@@ -177,6 +295,16 @@ export class UrlRedirectMaintenanceService {
     return runAutomaticPurge(this.deps);
   }
 
+  /** The five-minute telemetry task; nothing to do where the composition gave it no store. */
+  async persistTelemetry(): Promise<TelemetryPersistenceResult> {
+    if (this.deps.telemetry === undefined) return { rules: 0, paths: 0, dropped: 0, evicted: 0 };
+    return persistTelemetry(this.deps.telemetry);
+  }
+
+  async expireNotFound(): Promise<number> {
+    return this.deps.expiry === undefined ? 0 : expireNotFoundPaths(this.deps.expiry);
+  }
+
   expireTestRuns(): Promise<number> {
     const deleteExpired = this.deps.deleteExpiredTestRuns;
     return deleteExpired === undefined ? Promise.resolve(0) : runTestRunExpiry({ deleteExpired });
@@ -186,11 +314,22 @@ export class UrlRedirectMaintenanceService {
     return runMaintenance(
       {
         automatic_purge: () => this.purgeAutomatic(),
+        not_found_retention: () => this.expireNotFound(),
         test_run_stale: () => this.failStaleTestRuns(),
         test_run_expiry: () => this.expireTestRuns(),
       },
       this.deps.log,
     );
+  }
+
+  /** One job of the queue, by its name; an unknown name fails, so it is seen. */
+  async process(job: Pick<Job, 'name'>): Promise<void> {
+    if (job.name === MAINTENANCE_DAILY_JOB) return this.run();
+    if (job.name === MAINTENANCE_TELEMETRY_JOB) {
+      await this.persistTelemetry();
+      return;
+    }
+    throw new Error(`url_redirects maintenance: unknown job ${job.name}`);
   }
 }
 
@@ -207,25 +346,30 @@ export function createMaintenanceQueue(connection: Redis): MaintenanceQueue {
   }) as unknown as MaintenanceQueue;
 }
 
-/** The consumer and the daily schedule, where this process runs workers. */
+/** The consumer and the two schedules, where this process runs workers. */
 export async function startMaintenanceWorker(input: {
   readonly connection: Redis;
   readonly queue: MaintenanceQueue;
-  readonly run: () => Promise<void>;
+  readonly process: (job: Pick<Job, 'name'>) => Promise<void>;
   readonly attach: (worker: Worker) => void;
   readonly log: { error(obj: object, msg: string): void };
   /** BullMQ's key prefix; a test's own, so a shared Redis keeps runs apart. */
   readonly prefix?: string;
 }): Promise<void> {
-  // A job runs with no caller: the scope is opened here, on the platform-global state it clears.
-  const worker = new Worker(URL_REDIRECTS_MAINTENANCE_QUEUE, () => enterSystemScope(MAINTENANCE_SCOPE_REASON, () => input.run()), {
+  // A job runs with no caller: the scope is opened here, on the platform-global state it writes.
+  const worker = new Worker(URL_REDIRECTS_MAINTENANCE_QUEUE, (job) => enterSystemScope(MAINTENANCE_SCOPE_REASON, () => input.process(job)), {
     connection: input.connection,
     concurrency: 1,
     ...(input.prefix === undefined ? {} : { prefix: input.prefix }),
   });
   worker.on('failed', (job, err) => {
-    input.log.error({ err, job: job?.name }, 'url_redirects: the daily maintenance failed; it is retried');
+    input.log.error({ err, job: job?.name }, 'url_redirects: a maintenance run failed; it is retried');
   });
   input.attach(worker);
   await input.queue.upsertJobScheduler(DAILY_SCHEDULER_ID, { pattern: MAINTENANCE_DAILY_PATTERN }, { name: MAINTENANCE_DAILY_JOB, data: {} });
+  await input.queue.upsertJobScheduler(
+    TELEMETRY_SCHEDULER_ID,
+    { pattern: MAINTENANCE_TELEMETRY_PATTERN },
+    { name: MAINTENANCE_TELEMETRY_JOB, data: {} },
+  );
 }

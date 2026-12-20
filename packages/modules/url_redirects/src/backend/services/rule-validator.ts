@@ -421,6 +421,15 @@ export class RuleValidator {
     return out;
   }
 
+  /**
+   * The deployment's reserved storefront areas a path may not be logged under, nor a rule start in
+   * (research R-10): `cms.reserved_slug_segments` minus the entity-addressed segments and the blog
+   * prefixes.
+   */
+  async reservedStorefrontSegments(): Promise<string[]> {
+    return [...(await this.reservedSegments())];
+  }
+
   /** `cms.reserved_slug_segments` minus the entity-addressed segments and the blog prefixes. */
   private async reservedSegments(): Promise<Set<string>> {
     const values = await this.deps.settings.getMany([RESERVED_SEGMENTS, BLOG_PREFIX, BLOG_PREFIX_BY_LANGUAGE], null);

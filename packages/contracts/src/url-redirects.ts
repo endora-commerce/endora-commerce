@@ -581,6 +581,108 @@ export const urlRedirectResolveAnswerSchema = z.discriminatedUnion('kind', [
 ]);
 export type UrlRedirectResolveAnswer = z.infer<typeof urlRedirectResolveAnswerSchema>;
 
+// ---------------------------------------------------------------------------
+// Telemetry and the not-found log (`contracts/storefront-map.md` §5, §8; `contracts/admin-api.md` §3)
+// ---------------------------------------------------------------------------
+
+/** The telemetry route's body bound, in bytes (§5). */
+export const URL_REDIRECT_TELEMETRY_BODY_LIMIT = 65_536;
+/** Rule hit entries per flush (§5). */
+export const URL_REDIRECT_TELEMETRY_HITS_MAX = 2_000;
+/** Not-found paths per flush (§5, §8). */
+export const URL_REDIRECT_TELEMETRY_NOT_FOUND_MAX = 1_000;
+/**
+ * One entry's count in a flush, and a flush's dropped count, at most — what one storefront process
+ * reaches in a flush interval. The backend caps each rule's and each path's total per flush there
+ * too, after summing repeated entries.
+ */
+export const URL_REDIRECT_TELEMETRY_COUNT_MAX = 1_000_000;
+/** What a stored hit count saturates at, in Redis and in Postgres: 2⁵³ − 1, the largest safe integer. */
+export const URL_REDIRECT_TELEMETRY_STORED_MAX = 9_007_199_254_740_991;
+/** The window the new-path quotas count in, and how often the counts are persisted (research R-10). */
+export const URL_REDIRECT_TELEMETRY_WINDOW_MS = 300_000;
+/** New paths a channel accepts per window, every caller together (ruling OQ-4). */
+export const URL_REDIRECT_NOT_FOUND_NEW_PER_WINDOW = 2_000;
+/** New paths one direct caller's address adds per channel per window (review 5). */
+export const URL_REDIRECT_NOT_FOUND_DIRECT_PER_IP = 200;
+/** New paths every direct caller together adds per channel per window: a quarter of the budget (FR-033). */
+export const URL_REDIRECT_NOT_FOUND_DIRECT_PER_WINDOW = 500;
+/** The paths a channel's log keeps (ruling OQ-4). */
+export const URL_REDIRECT_NOT_FOUND_PER_CHANNEL = 20_000;
+/** A stored path's length; a longer one is cut there and marked `truncated` (data-model.md §4). */
+export const URL_REDIRECT_NOT_FOUND_PATH_MAX = 512;
+
+const telemetryCount = z.number().int().min(1).max(URL_REDIRECT_TELEMETRY_COUNT_MAX);
+
+/**
+ * `POST /api/v1/storefront/url-redirects/telemetry` (§5): one runtime's counts for the request's
+ * channel since its last flush. Paths only — no query, and nothing about the visitor.
+ */
+export const urlRedirectTelemetryBodySchema = z
+  .object({
+    hits: z
+      .array(z.object({ ruleId: z.string().min(1).max(64), count: telemetryCount, lastAt: z.iso.datetime() }).strict())
+      .max(URL_REDIRECT_TELEMETRY_HITS_MAX)
+      .default([]),
+    notFound: z
+      .array(
+        z
+          .object({
+            path: z.string().min(1).max(URL_REDIRECT_SOURCE_MAX),
+            count: telemetryCount,
+            firstAt: z.iso.datetime(),
+            lastAt: z.iso.datetime(),
+          })
+          .strict(),
+      )
+      .max(URL_REDIRECT_TELEMETRY_NOT_FOUND_MAX)
+      .default([]),
+    /** Not-found paths the sender's own bound dropped since its last flush. */
+    dropped: z.number().int().min(0).max(URL_REDIRECT_TELEMETRY_COUNT_MAX).optional(),
+  })
+  .strict();
+export type UrlRedirectTelemetryBody = z.infer<typeof urlRedirectTelemetryBodySchema>;
+
+/** `GET /api/v1/admin/url-redirects/not-found` (admin-api.md §3). */
+export const urlRedirectNotFoundQuerySchema = z
+  .object({
+    channelId: uuidSchema,
+    q: z.string().min(1).max(200).optional(),
+    /** Also list the entries dismissed, or resolved by a rule. */
+    includeDismissed: booleanQuery.default(false),
+    sort: z.enum(['hits', 'lastSeenAt']).default('hits'),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    cursor: z.string().max(512).optional(),
+  })
+  .strict();
+export type UrlRedirectNotFoundQuery = z.infer<typeof urlRedirectNotFoundQuerySchema>;
+
+/** One logged path (data-model.md §4): no column holds anything about a visitor. */
+export const urlRedirectNotFoundEntrySchema = z
+  .object({
+    id: uuidSchema,
+    salesChannelId: uuidSchema,
+    path: z.string(),
+    truncated: z.boolean(),
+    hits: z.number().int().min(0),
+    firstSeenAt: z.string(),
+    lastSeenAt: z.string(),
+    dismissedAt: z.string().nullable(),
+    resolvedRuleId: uuidSchema.nullable(),
+  })
+  .strict();
+export type UrlRedirectNotFoundEntry = z.infer<typeof urlRedirectNotFoundEntrySchema>;
+
+export const urlRedirectNotFoundListResponseSchema = z
+  .object({
+    data: z.array(urlRedirectNotFoundEntrySchema),
+    nextCursor: z.string().nullable(),
+    /** New paths the channel's quotas dropped in the last 24 hours (FR-033). */
+    droppedLastDay: z.number().int().min(0),
+  })
+  .strict();
+export type UrlRedirectNotFoundListResponse = z.infer<typeof urlRedirectNotFoundListResponseSchema>;
+
 /** One channel's last compile, for `GET /api/v1/admin/url-redirects/channels` (admin-api.md §4). */
 export const urlRedirectChannelStatusSchema = z
   .object({

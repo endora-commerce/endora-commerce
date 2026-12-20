@@ -8,10 +8,10 @@ import {
 
 /**
  * `specs/213-url-redirects/` T054 — the in-process hit counter of the middleware
- * (`contracts/storefront-map.md` §5; FR-035). Counting only: the flush to
- * `POST /api/v1/storefront/url-redirects/telemetry` is Phase 10's, so nothing here touches the
- * network. Counts are per channel and rule, with the last time; bounded so a process cannot grow
- * them without limit; drained as one batch per channel.
+ * (`contracts/storefront-map.md` §5; FR-035). Counting touches no network: the flush to
+ * `POST /api/v1/storefront/url-redirects/telemetry` is held by `not-found-reporter.test.ts` (T093).
+ * Counts are per channel and rule, with the last time; bounded so a process cannot grow them
+ * without limit; drained as one batch per channel.
  */
 
 afterEach(() => {
@@ -68,7 +68,7 @@ describe('the hit counter', () => {
     expect(counter.drain()).toHaveLength(MAX_HIT_CHANNELS);
   });
 
-  it('sends nothing: counting only until the flush of Phase 10', () => {
+  it('sends nothing by counting: only the flush sends (T093, T098)', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     recordRedirectHit('b2b', 'rule-a');

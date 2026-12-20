@@ -80,9 +80,9 @@ describe('url_redirects rule API — review fixes (#2706)', () => {
     expect((keep.json() as { error: unknown }).error).toMatchObject({ code: 'URL_REDIRECT_CHAIN', details: { unflattenable: 'keep_remainder' } });
   });
 
-  it('refuses a rule naming a not-found entry that does not exist (nit)', async () => {
+  it('refuses a rule naming a not-found entry that does not exist, with 400 since T137 (nit)', async () => {
     const res = await create(`/nf-${tag}`, { kind: 'path', path: `/n-${tag}` }, { notFoundEntryId: randomUUID() });
-    expect(res.statusCode, res.body).toBe(422);
+    expect(res.statusCode, res.body).toBe(400);
     expect((res.json() as { error: { code: string; details: { field: string } } }).error).toMatchObject({
       code: 'VALIDATION_FAILED',
       details: { field: 'notFoundEntryId' },

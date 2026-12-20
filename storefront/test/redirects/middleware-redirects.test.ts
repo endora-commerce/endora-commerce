@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NextFetchEvent } from 'next/server';
 import type { CompiledRedirectMap, RedirectDecision } from '@endora-commerce/contracts/url-redirect-matcher';
 import type { RobotsPolicyRead } from '../../lib/seo/crawler-policy';
 import type { ReachabilityVerdict } from '../../lib/api/backend-reachability';
@@ -52,11 +53,12 @@ vi.mock('@endora-commerce/contracts/url-redirect-matcher', async (importActual) 
 });
 vi.mock('../../lib/redirects/telemetry', () => ({
   recordRedirectHit: vi.fn(),
+  scheduleTelemetryFlush: vi.fn(),
 }));
 
 const { middleware } = await import('../../middleware');
 const { readRedirectMap } = await import('../../lib/redirects/redirect-map');
-const { recordRedirectHit } = await import('../../lib/redirects/telemetry');
+const { recordRedirectHit, scheduleTelemetryFlush } = await import('../../lib/redirects/telemetry');
 
 beforeEach(() => {
   state.reachability = 'reachable';
@@ -66,6 +68,7 @@ beforeEach(() => {
   state.decision = null;
   vi.mocked(readRedirectMap).mockClear();
   vi.mocked(recordRedirectHit).mockClear();
+  vi.mocked(scheduleTelemetryFlush).mockClear();
 });
 
 const answer = async (path: string, headers: Record<string, string> = {}) => wire(await middleware(request(path, headers)));
@@ -311,5 +314,22 @@ describe('internal request headers (review items 9, 13)', () => {
     expect((await answer('/en/missing')).forwarded?.['x-endora-not-found-log']).toBeUndefined();
     state.map = null;
     expect((await answer('/en/missing', CLIENT)).forwarded?.['x-endora-not-found-log']).toBeUndefined();
+  });
+});
+
+describe('the telemetry flush (T093)', () => {
+  const event = { waitUntil: vi.fn() } as unknown as NextFetchEvent;
+
+  it('hands the request event to the flush on every request, files and documents alike', async () => {
+    state.map = mapOf([rule('/a', { id: 'rule-a' })]);
+    await middleware(request('/a'), event);
+    await middleware(request('/en/some-page'), event);
+    await middleware(request('/img/a.png'), event);
+    expect(vi.mocked(scheduleTelemetryFlush).mock.calls).toEqual([[event], [event], [event]]);
+  });
+
+  it('hands it on with no map too: what is due is the flush\'s to decide', async () => {
+    await middleware(request('/en/some-page'), event);
+    expect(vi.mocked(scheduleTelemetryFlush)).toHaveBeenCalledWith(event);
   });
 });

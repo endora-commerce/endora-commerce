@@ -10,6 +10,7 @@ import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import { refusalError } from '../services/issues.js';
 import type { NormalizedRule } from '../services/rule-validator.js';
 import type { FlattenedTarget } from '../services/graph-check.js';
+import { resolveNotFoundEntry } from './not-found.commands.js';
 
 /**
  * The rule Commands (`specs/213-url-redirects/` research R-15; Constitution XIII):
@@ -252,6 +253,8 @@ export interface CreateRuleInput {
   readonly id?: string;
   readonly rule: NormalizedRule;
   readonly origin: 'manual' | 'not_found_log';
+  /** The not-found entry the rule is created from: resolved in this Command's transaction (research R-10). */
+  readonly notFoundEntryId?: string;
   readonly rewrites?: readonly RuleRewrite[];
   readonly guard?: RuleWriteGuard;
 }
@@ -282,9 +285,11 @@ export function makeCreateRuleCommand(input: CreateRuleInput): Command<RuleWrite
       });
       assignRule(row, input.rule);
       em.persist(row);
+      if (input.notFoundEntryId !== undefined) await resolveNotFoundEntry(em, input.notFoundEntryId, input.rule.salesChannelId, id);
       const rewrites = await applyRewrites(em, input.rewrites ?? []);
       await flushRules(em);
-      const after = ruleAuditState(row);
+      const rowState = ruleAuditState(row);
+      const after = input.notFoundEntryId === undefined ? rowState : { ...rowState, notFoundEntryId: input.notFoundEntryId };
       return {
         result: {
           rule: row,

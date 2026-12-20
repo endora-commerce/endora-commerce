@@ -31,6 +31,8 @@ vi.mock('../../lib/api/catalog', () => ({
 vi.mock('../../lib/api/homepage', () => ({ getHomepageConfig: async () => ({ cmsPageSlug: null }) }));
 vi.mock('../../lib/api/cms', () => ({ getCmsPageBySlug: async () => null }));
 vi.mock('../../lib/api/shop', () => ({ getShopInfo: async () => shop }));
+// Spec 213 — the not-found page reads the request headers for the not-found log; none is stamped here.
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('../../components/seo/OrganizationJsonLd', () => ({ OrganizationJsonLd: () => null }));
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 
