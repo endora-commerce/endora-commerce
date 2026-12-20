@@ -203,8 +203,9 @@ nigdy jego wartości:
   niestandardowej;
 - zmiana preferowanego języka (`customer_account.set_preferred_language`)
   zapisuje `changedFields: ['preferredLanguage']` i jej źródło jako `source`
-  (`self_service`, `sign_in`, kod przekazany przez wywołującego po stronie
-  serwera albo `null`, gdy żadnego nie przekazał), nigdy sam język;
+  (`self_service`, `sign_in` albo `null` dla każdego innego wywołującego), nigdy
+  sam język. Kod przekazany przez wywołującego po stronie serwera trafia do
+  pola `callerSource` wpisu;
 - zmiana zbiorczego widoku (`customer_account.set_subtree_rollup`) zapisuje
   flagę `subtreeRollupEnabled` przed zmianą i po niej. To polecenie, więc wpis
   powstaje w transakcji zmiany.
@@ -285,7 +286,7 @@ anonimizacja dotrze do usuniętego konta.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod z małych liter nazywający integrację (`erp`, `erp.customer-master`, co najwyżej
-  64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. Każda inna wartość jest
+  64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. Każda inna wartość jest
   odrzucana z `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane.
 - `expectedVersion` — pomijana: konto nie ma wersji.
 - `extensions` — dane dla hooków poleceń akcji, pod kluczem identyfikatora modułu hooka. Hooki

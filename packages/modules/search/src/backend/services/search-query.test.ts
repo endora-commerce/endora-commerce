@@ -134,3 +134,58 @@ describe('SearchQueryService — reserved-fallback contract', () => {
     ).rejects.toThrow(SearchBackendUnavailable);
   });
 });
+
+/**
+ * Issue #1380 — a category page's facet counts are its own result set's: the
+ * ids `matchingProductIds` answers for a text query are cut from the category
+ * the listing is narrowed to, so the 1000-id ceiling applies inside that
+ * category and not across the catalogue. Attribute filters are never sent:
+ * the disjunctive counts need every option of a selected facet.
+ */
+describe('SearchQueryService.matchingProductIds — the category narrowing', () => {
+  function serviceRecordingFilters(): { service: SearchQueryService; filters: unknown[] } {
+    const filters: unknown[] = [];
+    const productsPort = { findByIds: async (): Promise<never[]> => [] } as unknown as CatalogProductReadPort;
+    const service = new SearchQueryService(productsPort, undefined, {
+      meilisearchHost: 'http://127.0.0.1:1',
+      meilisearchApiKey: '',
+    });
+    // The engine stands in for its client: what is asserted is the expression sent.
+    (service as unknown as { client: unknown }).client = {
+      index: () => ({
+        search: async (_q: string, options: { filter?: unknown }) => {
+          filters.push(options.filter);
+          return { hits: [{ id: 'p-1' }] };
+        },
+      }),
+    };
+    return { service, filters };
+  }
+
+  const ctx = {
+    audience: ANONYMOUS_PRODUCT_AUDIENCE,
+    resolvedChannel: {
+      id: '00000000-0000-4000-8000-000000000000',
+      code: 'test',
+      defaultCurrency: 'PLN',
+      defaultLanguage: 'en-US',
+    },
+  };
+
+  it('S1 — sends the category clause beside the availability filter', async () => {
+    const { service, filters } = serviceRecordingFilters();
+    expect(await service.matchingProductIds({ q: 'bearing', categorySlug: 'screws' }, ctx)).toEqual(['p-1']);
+    expect(filters[0]).toEqual(expect.arrayContaining(['categorySlugs = "screws"']));
+  });
+
+  it('sends no category clause when none is named, and never an attribute clause', async () => {
+    const { service, filters } = serviceRecordingFilters();
+    await service.matchingProductIds(
+      { q: 'bearing', attributeFilters: { color: ['red'] } } as unknown as { q: string },
+      ctx,
+    );
+    const sent = filters[0] as string[];
+    expect(sent.some((clause) => clause.startsWith('categorySlugs'))).toBe(false);
+    expect(sent.some((clause) => clause.includes('attributes.color'))).toBe(false);
+  });
+});

@@ -120,3 +120,24 @@ describe('resolveReturnStatusName — the buyer-facing label', () => {
     expect(resolveReturnStatusName({ ...def, name: {}, defaultName: '' }, 'de')).toBe('new');
   });
 });
+
+/**
+ * Issue #2557 — the buyer-facing label in any enabled language follows `pickOperatorText`'s order:
+ * the language, its primary language, the status's default name, then its English name.
+ */
+describe('resolveReturnStatusName — in any enabled language', () => {
+  it('answers a name stored for the primary language of the reader', () => {
+    const def = { code: 'new', name: { en: 'New', 'de-DE': 'Neu' }, defaultName: 'New' };
+    expect(resolveReturnStatusName(def, 'de')).toBe('Neu');
+  });
+
+  it('answers the English name when the status has no default name', () => {
+    const def = { code: 'new', name: { en: 'New', pl: 'Nowe' }, defaultName: '' };
+    expect(resolveReturnStatusName(def, 'de')).toBe('New');
+    expect(resolveReturnStatusName({ ...def, name: { 'en-GB': 'New', pl: 'Nowe' } }, 'de')).toBe('New');
+  });
+
+  it('skips a blank name and a blank default name', () => {
+    expect(resolveReturnStatusName({ code: 'new', name: { de: '  ', en: 'New' }, defaultName: ' ' }, 'de')).toBe('New');
+  });
+});

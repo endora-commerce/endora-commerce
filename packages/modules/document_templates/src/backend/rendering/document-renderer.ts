@@ -5,6 +5,7 @@ import {
   ITEMS_TABLE_BLOCK_NAME,
   documentItemDividerSchema,
   isValidSectionPartition,
+  itemsTableGroupingMode,
   type DocumentItem,
   type DocumentItemDivider,
   type DocumentItemSection,
@@ -15,6 +16,7 @@ import {
   type DocumentRenderInput,
   type DocumentRenderPort,
   type DocumentRenderResult,
+  type DocumentSectionTexts,
   type DocumentTemplateChoices,
   type DocumentTypeRegistration,
 } from '@endora-commerce/contracts';
@@ -25,6 +27,7 @@ import type { BlockDeclarations } from '../services/block-declarations.js';
 import type { LayoutCandidate, TemplateResolver } from '../services/template-resolver.js';
 import { CORE_BLOCK_RENDERERS } from './core-blocks.js';
 import { collectImageAssetIds, loadAssetImages, type AssetBytesReader } from './embed-asset-images.js';
+import { documentSectionTextsIn, type DocumentTemplatesTranslator } from './facility-texts.js';
 import { numberItems, renderItemsTable } from './items-table.js';
 import { interpolateMergeFields, type MergeFieldValues } from './merge-fields.js';
 import { resolveRootProps, usableWidth } from './page.js';
@@ -56,6 +59,11 @@ export interface DocumentRendererDeps {
   readonly resolver: TemplateResolver;
   readonly declarations: BlockDeclarations;
   readonly assets: AssetBytesReader;
+  /**
+   * This module's bundle, for the Line items table's own texts in the
+   * document's language (issue #2582). Absent: the built-in English/Polish table.
+   */
+  readonly translator?: DocumentTemplatesTranslator;
   readonly now?: () => Date;
   readonly log?: (message: string, context: Record<string, unknown>) => void;
 }
@@ -244,12 +252,13 @@ export class DocumentRenderer implements DocumentRenderPort {
       ? await registration.prepareRender(input.data, {
           placedBlocks: placed ? new Set(placed.map((node) => node.type)) : null,
           preview,
+          language,
         })
       : undefined;
 
     const variables: MergeFieldValues = {
       date: new Intl.DateTimeFormat(language, { dateStyle: 'long' }).format(this.now()),
-      ...(registration.resolveVariables?.(input.data, context) ?? {}),
+      ...(registration.resolveVariables?.(input.data, context, prepared) ?? {}),
     };
     const interpolate = (text: string): string => interpolateMergeFields(text, variables);
 
@@ -270,7 +279,8 @@ export class DocumentRenderer implements DocumentRenderPort {
         ),
         Promise.all(
           tableKeys.map(
-            async (key) => [key, await this.deps.registry.catalogue(input.documentType, key, language)] as const,
+            async (key) =>
+              [key, await this.deps.registry.catalogue(input.documentType, key, language, input.salesChannelId)] as const,
           ),
         ).then((entries) => new Map<string, CollectionCatalogue>(entries)),
       ]);
@@ -303,20 +313,49 @@ export class DocumentRenderer implements DocumentRenderPort {
         }
         return found;
       };
+      // Issue #2582 — a table's section heading and item count, read from this
+      // module's bundle before the table is drawn, once per collection, at the
+      // document's channel.
+      const sectionTexts = new Map<string, Promise<DocumentSectionTexts>>();
+      const sectionTextsOf = (key: string, sections: readonly DocumentItemSection[]): Promise<DocumentSectionTexts> => {
+        let found = sectionTexts.get(key);
+        if (!found) {
+          found = documentSectionTextsIn(
+            this.deps.translator,
+            language,
+            sections.map((section) => section.itemIndexes.length),
+            { channel: input.salesChannelId },
+          );
+          sectionTexts.set(key, found);
+        }
+        return found;
+      };
+      const itemsTable = async (props: Record<string, unknown>) => {
+        const collection = collectionOf(props);
+        const lines = linesOf(collection);
+        // Only a table that prints the document's groups prints these texts.
+        const texts =
+          itemsTableGroupingMode(props['grouping']) === 'sections' &&
+          lines.sections?.some((section) => section.kind === 'group')
+            ? await sectionTextsOf(collection, lines.sections)
+            : undefined;
+        return renderItemsTable({
+          props,
+          catalogue: catalogues.get(collection) ?? { fields: [], summaryFields: [] },
+          ...lines,
+          ...(texts ? { sectionTexts: texts } : {}),
+          language,
+          context,
+          interpolate,
+        });
+      };
       content = [];
       for (const node of placed) {
         const props = mergeDefaults(this.deps.declarations.defaultProps(node.type), node.props);
         content.push(
           await this.renderBlock(registration, node.type, chosen, () =>
             node.type === ITEMS_TABLE_BLOCK_NAME
-              ? renderItemsTable({
-                  props,
-                  catalogue: catalogues.get(collectionOf(props)) ?? { fields: [], summaryFields: [] },
-                  ...linesOf(collectionOf(props)),
-                  language,
-                  context,
-                  interpolate,
-                })
+              ? itemsTable(props)
               : CORE.has(node.type)
               ? CORE_BLOCK_RENDERERS[node.type as CoreBlockName]({ props, interpolate, images, context })
               : blocks.get(node.type)!.render({

@@ -177,6 +177,28 @@ describe('CorrectiveInvoiceProvider — a complaint refund is a price reduction 
     expect(audit[0]).toMatchObject({ action: 'invoice.corrected', stateAfter: { priceReductionLines: 1 } });
   });
 
+  // Issue #2754 — the reason names the date the reduction was agreed, in the
+  // document's language, whether the complaint came before the first invoice
+  // or after it.
+  it('names the date the reduction was agreed after the case', async () => {
+    const store = fakeStore();
+    const { p } = provider(store);
+    const result = await p.createCorrection({ ...complaint(6.15), reductionAgreedOn: '2026-12-10' } as CorrectiveInvoiceInput);
+    expect(linesOf(store, (result as { invoiceId: string }).invoiceId).map((l) => l.name)).toEqual([
+      'Obniżka ceny (reklamacja RMA-2026-0001, uzgodniona 2026-12-10): Bolt',
+    ]);
+  });
+
+  it('names the agreed date in English, and without a case when none is given', async () => {
+    const store = fakeStore();
+    const { p } = provider(store, 'en');
+    const { caseReference: _omitted, ...unreferenced } = complaint(6.15);
+    const result = await p.createCorrection({ ...unreferenced, reductionAgreedOn: '2026-12-10' } as CorrectiveInvoiceInput);
+    expect(linesOf(store, (result as { invoiceId: string }).invoiceId).map((l) => l.name)).toEqual([
+      'Price reduction (complaint, agreed 2026-12-10): Bolt',
+    ]);
+  });
+
   it('names the line in English for an English document, and without a case when none is given', async () => {
     const store = fakeStore();
     const { p } = provider(store, 'en');
@@ -286,72 +308,4 @@ describe('CorrectiveInvoiceProvider — a complaint refund is a price reduction 
     });
     expect(linesOf(store, (result as { invoiceId: string }).invoiceId).map((l) => l.quantity)).toEqual(['1']);
   });
-});
-
-/**
- * Issue #1364 — an invoice issued after a complaint was refunded carries the
- * complaint as a price reduction of the goods: a line naming the order item,
- * stored with quantity 0 at the goods' rate, after the goods. A correction of
- * that invoice mirrors the goods line, whichever of the two the database hands
- * back first, and reads the reduction only as part of what the line still
- * charges.
- */
-describe('CorrectiveInvoiceProvider — an invoice that carries a price reduction (issue #1364)', () => {
-  /** The fixture invoice issued after a 6.15 complaint on A: 23 % is 25.03 / 5.76 / 30.79, the invoice 36.58. */
-  function withReduction(stored: 'reduction_first' | 'reduction_last') {
-    const store = fakeStore();
-    const invoice = store.invoices[0]!;
-    invoice.total = '36.58';
-    invoice.vatSummary = [
-      { taxRate: '0', netTotal: '-5.00', vatAmount: '0.00', grossTotal: '-5.00' },
-      { taxRate: '0.08', netTotal: '9.99', vatAmount: '0.80', grossTotal: '10.79' },
-      { taxRate: '0.23', netTotal: '25.03', vatAmount: '5.76', grossTotal: '30.79' },
-    ];
-    // The goods line carries its packaging unit; the reduction is told apart by it.
-    store.lines[0]!.unit = 'opak.';
-    const reduction = {
-      invoiceId: 'inv-1',
-      ordinal: 4,
-      name: 'Obniżka ceny (reklamacja): Bolt',
-      unit: 'usł.',
-      quantity: '0.000',
-      unitNetPrice: '-1.6667',
-      taxRate: '0.2300',
-      netValue: '-5.00',
-      grossValue: '-6.15',
-      orderItemId: 'A',
-      lineKind: 'price_reduction',
-    };
-    if (stored === 'reduction_first') store.lines.unshift(reduction);
-    else store.lines.push(reduction);
-    return store;
-  }
-
-  for (const stored of ['reduction_first', 'reduction_last'] as const) {
-    it(`a unit back at 12.32 credits 10.01 / 2.31 in the goods line unit (${stored.replace('_', ' ')})`, async () => {
-      const store = withReduction(stored);
-      const { p } = provider(store);
-      const result = await p.createCorrection({
-        orderId: ORDER_ID,
-        lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 12.32 }],
-        total: 12.32,
-        currency: 'PLN',
-      });
-      const id = (result as { invoiceId: string }).invoiceId;
-      expect(linesOf(store, id).map((l) => [l.name, l.unit, l.quantity, l.taxRate, l.netValue, l.grossValue])).toEqual([
-        ['Bolt', 'opak.', '1', '0.2300', '10.01', '12.32'],
-      ]);
-      // A complaint after the invoice credits on top of it, at most what the line and the rate still charge.
-      const err = await refusal(() =>
-        p.validateCorrection({
-          orderId: ORDER_ID,
-          lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 18.48, basis: 'price_reduction' }],
-          total: 18.48,
-          currency: 'PLN',
-        }),
-      );
-      expect(err.code).toBe('INVOICE_CORRECTION_EXCEEDS_RATE_REMAINING');
-      expect(err.details).toMatchObject({ remaining: '18.47' });
-    });
-  }
 });

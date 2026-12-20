@@ -39,7 +39,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | Code | Label | Also needs |
 | --- | --- | --- |
 | `url_redirects:read` | View URL redirects, the not-found log and tester runs | — |
-| `url_redirects:write` | Create, import and delete URL redirects; run the tester against a storefront | — |
+| `url_redirects:write` | Create, import and delete URL redirects; run the tester against a storefront | `catalog:read`, `cms.read` |
 
 ## Command palette
 

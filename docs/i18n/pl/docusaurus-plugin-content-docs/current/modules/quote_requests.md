@@ -1124,10 +1124,14 @@ realizacji* sklepu). Sumy: razem wg cennika, rabaty, razem netto, stawka VAT, VA
   pozycji nazwa jest drukowana zamiast niej, gdy kanał nie oferuje języka układu, gdy katalog nie ma
   nazwy albo gdy produkt został w międzyczasie usunięty; produkt usunięty drukuje się też bez SKU i
   atrybutów. Etykieta wariantu jest drukowana tak, jak została zapisana.
-- **Adres strony produktu** to strona produktu w sklepie kanału sprzedaży oferty, w języku układu:
-  ustawienie kanału *Adres sklepu*, a gdy go brak — zmienna środowiskowa `STOREFRONT_BASE_URL`, po
+- **Adres strony produktu** to strona produktu w sklepie kanału sprzedaży oferty, w języku układu,
+  gdy kanał go oferuje, a w przeciwnym razie w domyślnym języku kanału: ustawienie kanału *Adres
+  sklepu*, a gdy go brak — zmienna środowiskowa `STOREFRONT_BASE_URL`, po
   której następuje ścieżka produktu w sklepie (`/en/p/drill`). Jest pusty dla produktu usuniętego po
-  złożeniu oferty albo nieobecnego w kanale oraz gdy żaden z tych adresów nie jest skonfigurowany. Można go drukować jako
+  złożeniu oferty albo nieobecnego w kanale oraz gdy żaden z tych adresów nie jest skonfigurowany.
+  Jest drukowany tylko dla produktu, który organizacja oferty może otworzyć w kanale w chwili
+  tworzenia PDF; dla produktu zarchiwizowanego, wyłączonego w tym języku, poza oknem publikacji lub
+  poza grupą odbiorców organizacji pozycja zachowuje nazwę, SKU i atrybuty, ale nie drukuje adresu. Można go drukować jako
   kolumnę albo zaznaczyć *Drukuj jako link* w kolumnie nazwy produktu, by każda nazwa była linkiem do
   swojej strony (domyślnie wyłączone).
 
@@ -1817,7 +1821,7 @@ dla trasy dostępnej dla klienta.
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod pisany małymi literami, który nazywa integrację (`erp`, `pim.sync`, najwyżej
-  64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. To on odróżnia dwie
+  64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. To on odróżnia dwie
   integracje, gdy obie zapisują jako system. Każda inna wartość jest odrzucana z
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie zapisane.
 - `expectedVersion` — odczytana `version`; zapytanie, które się w międzyczasie zmieniło, jest
@@ -1927,8 +1931,12 @@ ctx.commandHooks([
   (token `submission`).
 - **Zmiana jest audytowana w tym samym zapisie.** `assign` uruchamia własne polecenie modułu,
   `quote_request.assign`, jako polecenie podrzędne wysłania: z osobnym wpisem audytu, z
-  identyfikatorem modułu hooka jako `source`, obok niezmienionego wpisu `quote_request.create` lub `quote_request.resubmit`.
-  Ponowne przypisanie obecnej osoby niczego nie zapisuje.
+  identyfikatorem modułu hooka w polu `callerSource`, obok niezmienionego wpisu `quote_request.create` lub `quote_request.resubmit`.
+  Identyfikator modułu, który nie jest poprawnym kodem wywołującego (na przykład zaczyna się od `_`
+  albo ma więcej niż 64 znaki), jest zapisywany po zamianie na taki kod: małe litery, każdy znak
+  spoza `a-z`, `0-9`, `_`, `.` i `-` zastąpiony przez `_`, wszystko przed pierwszą literą pominięte
+  (`module`, gdy nic nie zostaje), najwyżej 64 znaki — więc wysłanie zapytania nigdy nie zostaje z
+  tego powodu odrzucone. Ponowne przypisanie obecnej osoby niczego nie zapisuje.
 - **Powiadomienia trafiają do osoby przypisanej.** O nowym zapytaniu dowiadują się osoba przypisana i
   przedstawiciele handlowi organizacji (zob. *Powiadomienia*). Po `assign` powiadomienia są
   rejestrowane ponownie, w tej samej transakcji, więc osoba przypisana je dostaje.

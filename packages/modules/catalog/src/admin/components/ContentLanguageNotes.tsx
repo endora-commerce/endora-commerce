@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
 import { loadChannelLanguages, type ChannelLanguagesState, type ContentLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { preferredContentLanguage } from '@endora-commerce/admin-kit/lib';
 
 /**
  * The sales channels' languages for a content screen (category or product
@@ -13,6 +14,35 @@ export function readChannelLanguages(): Promise<ChannelLanguagesState> {
     (languages) => ({ languages, status: 'ready' as const }),
     () => ({ languages: [], status: 'failed' as const }),
   );
+}
+
+/**
+ * The canonical tag a bare admin language keys content by, the two the admin
+ * keyed names by before #2597. Names and content are matched by exact tag
+ * first (the storefront's pick, the CSV export's `name_en` column), so a name
+ * stored under a bare `pl` loses to `en-US` on a `pl-PL` channel.
+ */
+const CANONICAL_CONTENT_LANGUAGE: Readonly<Record<string, string>> = { en: 'en-US', pl: 'pl-PL' };
+
+/**
+ * The field a per-language form falls back on while the channels' languages are
+ * unknown (#2597; review of #2718, decision B): a stored code of the admin's
+ * language when there is one, so the strip does not add `de` beside a stored
+ * `de-AT`; else the admin language's canonical tag (`en` → `en-US`,
+ * `pl` → `pl-PL`); only then the admin language itself (`de`), which is never
+ * narrowed to `en` / `pl`.
+ *
+ * The channels' default languages are not a rung here: the offer only falls
+ * back while no channel has been read (loading, refused, or none active).
+ */
+export function contentLanguageFallback(stored: readonly string[], adminLanguage: string): string[] {
+  const storedMatch = preferredContentLanguage(stored, adminLanguage);
+  if (storedMatch !== null && primaryOf(storedMatch) === primaryOf(adminLanguage)) return [storedMatch];
+  return [CANONICAL_CONTENT_LANGUAGE[adminLanguage.toLowerCase()] ?? adminLanguage];
+}
+
+function primaryOf(tag: string): string {
+  return tag.split(/[-_]/, 1)[0]!.toLowerCase();
 }
 
 /** The languages a content screen's tab strip offers: the editable ones, then the flagged ones. */

@@ -117,24 +117,45 @@ export async function lockCategoryTree(em: EntityManager): Promise<void> {
 }
 
 /**
+ * Whether putting `movedId` under `newParentId` closes a cycle: walks up the
+ * new parent's chain through `parentOf` and answers `true` on meeting
+ * `movedId` (the parent itself included, so a category named as its own
+ * parent is one). A loop the walk meets that does not pass `movedId` — one
+ * already in the tree — ends the walk rather than spinning on it.
+ *
+ * The one walk behind `CATEGORY_MOVE_CYCLE`: a move reads each parent from the
+ * database ({@link assertNoCycle}); the categories import reads them from the
+ * tree as its whole file leaves it (issue #2657).
+ */
+export async function closesCategoryCycle(
+  movedId: string,
+  newParentId: string,
+  parentOf: (id: string) => string | null | Promise<string | null>,
+): Promise<boolean> {
+  let cursor: string | null = newParentId;
+  const seen = new Set<string>();
+  while (cursor) {
+    if (cursor === movedId) return true;
+    if (seen.has(cursor)) return false; // defensive guard against pre-existing cycles
+    seen.add(cursor);
+    cursor = await parentOf(cursor);
+  }
+  return false;
+}
+
+/**
  * Moving a category MUST NOT create a cycle: walk up the new parent's chain.
  * The caller holds {@link lockCategoryTree}, so no other move changes the chain
  * during the walk.
  */
 async function assertNoCycle(em: EntityManager, movedId: string, newParentId: string): Promise<void> {
-  let cursor: string | null = newParentId;
-  const seen = new Set<string>();
-  while (cursor) {
-    if (cursor === movedId) {
-      throw new HttpError(409, ERROR_CODES.CATEGORY_MOVE_CYCLE, 'Cannot move category beneath one of its descendants.', {
-        categoryId: movedId,
-        parentCategoryId: newParentId,
-      });
-    }
-    if (seen.has(cursor)) break; // defensive guard against pre-existing cycles
-    seen.add(cursor);
-    const parent: Category | null = await em.findOne(Category, { id: cursor });
-    cursor = parent?.parentCategoryId ?? null;
+  const parentOf = async (id: string): Promise<string | null> =>
+    (await em.findOne(Category, { id }))?.parentCategoryId ?? null;
+  if (await closesCategoryCycle(movedId, newParentId, parentOf)) {
+    throw new HttpError(409, ERROR_CODES.CATEGORY_MOVE_CYCLE, 'Cannot move category beneath one of its descendants.', {
+      categoryId: movedId,
+      parentCategoryId: newParentId,
+    });
   }
 }
 

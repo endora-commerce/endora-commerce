@@ -136,6 +136,25 @@ export function isEnabledTranslationLanguage(code: string): boolean {
 }
 
 /**
+ * The enabled translation languages as a list, sorted (issue #2605): the
+ * shipped languages (`SUPPORTED_LANGUAGES`, always) plus every code the
+ * registered provider answers. For a caller that must cover each of them — a
+ * custom organization role may take no predefined role's name in any of them —
+ * rather than judge one code, which is {@link isEnabledTranslationLanguage}'s.
+ *
+ * Read on every call, as {@link normalise} reads the provider. A provider value
+ * that is not a lower-case primary subtag is left out, so every code listed is
+ * one {@link isEnabledTranslationLanguage} accepts.
+ */
+export function enabledTranslationLanguages(): readonly TranslationLanguage[] {
+  const codes = new Set<TranslationLanguage>(SUPPORTED_LANGUAGES);
+  for (const code of translationLanguageProvider?.() ?? []) {
+    if (translationLanguageOf(code) === code) codes.add(code);
+  }
+  return [...codes].sort();
+}
+
+/**
  * The language of a message composed outside a request — an e-mail, a push, a
  * document's labels — for a reader known by a content-language tag, usually a
  * sales channel's `defaultLanguage` (issue #2457): the tag's primary language

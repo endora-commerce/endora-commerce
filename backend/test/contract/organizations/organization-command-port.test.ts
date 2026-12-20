@@ -419,8 +419,10 @@ describe('organizationCommandPort — the admin routes’ Commands (#1821)', () 
       expect((await entries(org.id)).at(-1)).toMatchObject({
         action: 'organization.blocked',
         actorAdminUserId: TEST_ADMIN_ID,
-        stateAfter: expect.objectContaining({ source: 'erp.sync' }),
+        // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+        callerSource: 'erp.sync',
       });
+      expect((await entries(org.id)).at(-1)!.stateAfter).not.toHaveProperty('source');
     });
 
     it('refuses a malformed source and an unclaimed extension before anything is written', async () => {
@@ -496,7 +498,8 @@ describe('organizationCommandPort — the admin routes’ Commands (#1821)', () 
       );
       expect((await entries(org.id)).at(-1)).toMatchObject({
         action: 'organization.sales_channels.set',
-        stateAfter: { salesChannelIds: [channel], source: 'erp.sync' },
+        callerSource: 'erp.sync',
+        stateAfter: { salesChannelIds: [channel] },
       });
       const recorded = (await entries(org.id)).length;
       const unknown = randomUUID();

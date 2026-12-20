@@ -7,7 +7,7 @@ import {
 import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
 
 /**
- * Feature 075 / D-74 — `import_export` off, and each of its five owners off.
+ * Feature 075 / D-74 — `import_export` off, and each of its six owners off (the sixth, `url_redirects`, from spec 213).
  *
  * Two obligations meet here. The first is Constitution XVII checklist item 6,
  * which this module never had a test for. The second is what D-74 adds: the
@@ -79,19 +79,20 @@ describe('import_export — off state [integration]', () => {
     });
   });
 
-  it('offers every entity while all five owners are present', async () => {
+  it('offers every entity while all six owners are present', async () => {
     expect(await offeredEntities()).toEqual([
       'products',
       'categories',
       'stock',
       'customers',
       'orders',
+      'url-redirects',
     ]);
   });
 
   it('drops the Stock entity while `inventory` is deactivated, and nothing else', async () => {
     await withModuleOff('inventory', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'customers', 'orders']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'customers', 'orders', 'url-redirects']);
 
       // The entity this deployment does not have — the same 404 an unknown
       // slug gets, not a 503 an operator has to interpret.
@@ -147,10 +148,22 @@ describe('import_export — off state [integration]', () => {
     expect(await exportStatus('customers')).toBe(200);
   });
 
+  it('drops the URL redirects entity while `url_redirects` is deactivated, and nothing else', async () => {
+    // `specs/213-url-redirects/` — the rules' CSV is `url_redirects`' entity.
+    await withModuleOff('url_redirects', 'deactivated', async () => {
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders']);
+      expect(await exportStatus('url-redirects')).toBe(404);
+      expect(await exportStatus('products')).toBe(200);
+    });
+
+    expect(await offeredEntities()).toContain('url-redirects');
+    expect(await exportStatus('url-redirects')).toBe(200);
+  });
+
   it('drops the catalogue entities while `catalog` is platform-unavailable', async () => {
     await withModuleOff('catalog', 'platform-unavailable', async () => {
       // Stock goes with them: its sheet is keyed by SKU, which is `catalog`'s.
-      expect(await offeredEntities()).toEqual(['customers', 'orders']);
+      expect(await offeredEntities()).toEqual(['customers', 'orders', 'url-redirects']);
       expect(await exportStatus('products')).toBe(404);
       expect(await exportStatus('categories')).toBe(404);
       expect(await exportStatus('stock')).toBe(404);
@@ -163,6 +176,7 @@ describe('import_export — off state [integration]', () => {
       'stock',
       'customers',
       'orders',
+      'url-redirects',
     ]);
   });
 });

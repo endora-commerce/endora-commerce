@@ -79,7 +79,7 @@ export async function registerDocumentTemplatesAdminRoutes(
   app.get(base, { preHandler: requireAdmin(READ) }, async (request, reply) => {
     const query = documentTemplateListQuerySchema.parse(request.query ?? {});
     reply.header('Cache-Control', NO_STORE);
-    return { data: await service.list(query) };
+    return { data: await service.list(query, await request.responseLanguage()) };
   });
 
   // 12 — before `/:id` only for readability; `preview` is not a uuid.
@@ -101,13 +101,13 @@ export async function registerDocumentTemplatesAdminRoutes(
   app.get(`${base}/:id`, { preHandler: requireAdmin(READ) }, async (request, reply) => {
     const { id } = idParams.parse(request.params);
     reply.header('Cache-Control', NO_STORE);
-    return { data: await service.get(id) };
+    return { data: await service.get(id, await request.responseLanguage()) };
   });
 
   // 6
   app.post(base, { preHandler: requireAdmin(WRITE) }, async (request, reply) => {
     const body = createDocumentTemplateBodySchema.parse(request.body ?? {});
-    const data = await service.create(body);
+    const data = await service.create(body, await request.responseLanguage());
     reply.status(201);
     return { data };
   });
@@ -116,28 +116,28 @@ export async function registerDocumentTemplatesAdminRoutes(
   app.patch(`${base}/:id`, { preHandler: requireAdmin(WRITE) }, async (request) => {
     const { id } = idParams.parse(request.params);
     const body = renameDocumentTemplateBodySchema.parse(request.body ?? {});
-    return { data: await service.rename(id, body) };
+    return { data: await service.rename(id, body, await request.responseLanguage()) };
   });
 
   // 8
   app.put(`${base}/:id/content/:language`, { preHandler: requireAdmin(WRITE) }, async (request) => {
     const { id, language } = contentParams.parse(request.params);
     const body = saveDocumentTemplateContentBodySchema.parse(request.body ?? {});
-    return { data: await service.saveContent(id, language, body) };
+    return { data: await service.saveContent(id, language, body, await request.responseLanguage()) };
   });
 
   // 9
   app.post(`${base}/:id/set-default`, { preHandler: requireAdmin(WRITE) }, async (request) => {
     const { id } = idParams.parse(request.params);
     const body = versionedBodySchema.parse(request.body ?? {});
-    return { data: await service.setDefault(id, body) };
+    return { data: await service.setDefault(id, body, await request.responseLanguage()) };
   });
 
   // 10
   app.post(`${base}/:id/clear-default`, { preHandler: requireAdmin(WRITE) }, async (request) => {
     const { id } = idParams.parse(request.params);
     const body = versionedBodySchema.parse(request.body ?? {});
-    return { data: await service.clearDefault(id, body) };
+    return { data: await service.clearDefault(id, body, await request.responseLanguage()) };
   });
 
   // 11 — the two fields travel in the body or, for a client that sends no body

@@ -1,5 +1,151 @@
 # @endora-commerce/mod-api-keys
 
+## 0.116.0
+
+### Minor Changes
+
+- f3c2d7c: `@endora-commerce/mod-api-keys` refuses to create an API key for an administrator whose product visibility is restricted — their role is mapped to a visibility category, or fail-closed (`specs/202-product-visibility-rules/` FR-098, FR-100). A key acts with the system scope, which the order and quote line checks do not narrow. `POST /api/v1/admin/api-keys` answers such an administrator `403 FORBIDDEN` with `details: { reason: 'product_visibility_restricted', code: 'product_visibility_restricted_api_key_create' }`, a message that names no category, and writes and audits nothing. The refusal comes after the route's permission and body checks and before the issuer's permissions, the scope ceiling and the binding are read, so the answer is the same whatever scopes and binding were sent. With `product_visibility_rules` absent, disabled or switched off nobody is refused. Keys created earlier by an administrator who is now restricted keep working.
+
+  For a caller of `apiKeyService` (`ApiKeysCradle['apiKeyService']`) and a composition that builds the module itself:
+
+  - `ApiKeyService.create(input)`: `createdByAdminUserId` is now **required** (`string`, it was optional). A key with no named issuer cannot be judged, and the system is never inferred from a missing id.
+  - `ApiKeyService.create(input)`: `grantorPermissions` is now a reader, read only once the issuer is not refused. Before: `grantorPermissions: await listAdminPermissions(adminUserId)`. Now: `grantorPermissions: () => listAdminPermissions(adminUserId)`.
+  - The `ApiKeyService` constructor takes two new required parameters after `commandBus` (which replaces the optional `auditLog` in this release). Before: `new ApiKeyService(emFactory, bindingPorts, auditLog?)`. Now: `new ApiKeyService(emFactory, bindingPorts, commandBus, issuerRestriction, log)`. `issuerRestriction` is an `ApiKeyIssuerRestriction` (`{ isRestricted(adminUserId): Promise<boolean> }`); `log` is the module logger, where each refusal is reported.
+  - `IntegrationsModuleOptions` gains the required `issuerRestriction` and `log`. The module's own composition answers `issuerRestriction` from `adminProductVisibilityPort`, through the `degrades-without` shell, and declares that edge in its manifest. A failure to read the scope while the module is present is not caught, so no key is issued.
+
+  `@endora-commerce/contracts` adds `PRODUCT_VISIBILITY_RESTRICTED_REASON` (`'product_visibility_restricted'`), which is the `details.reason` of both refusals. It also adds `isRestrictedAdmin(shell, adminUserId)`: `true` when the administrator's scope through `createDegradingAdminProductVisibility` narrows products (`restricted` or `no_category`), and `false` when the owner is absent, without resolving the port.
+
+  The module's Admin UI does not offer the create to such an administrator (FR-102): on the API keys screen _New API key_ is an `aria-disabled` button, still focusable, described by a short reason shown under it (`core` key `apiKeys.create.restricted.hint`, en "Limited product visibility: this role cannot create API keys."; the refusal's full sentence stays the server's message), and the empty list offers no create; on the create form opened by URL the reason stands above the form, the fields are disabled, and the submit is `aria-disabled` and sends nothing. Listing and revoking keys are unchanged. It reads `useAuth().productVisibilityRestricted`, so both screens now need an `AuthProvider` above them, as every screen mounted by the admin shell has.
+
+### Patch Changes
+
+- 37645e9: Permissions that open a screen with a shared customer, organization, product, category,
+  administrator or asset picker name, in their manifest `requires`, the read permission the picker
+  lists through, so the role editor on `/admin-roles` lists it as missing with a one-click add.
+  `rfqs:handle` adds `customers:read` and `catalog:read`; `orders:read` and `invoices:read`,
+  `integrations:manage` (in `api_keys` and `webhooks`) and `credit_limits:manage` add
+  `customers:read`; `orders:write` and `price_lists:read` add `customers:read` and `catalog:read`;
+  `audit_log:read` adds `admin_users:read` and `customers:read`; `catalog:write` adds `assets.read`
+  and `customers:read`; `megamenu.write` adds `catalog:read` and `assets.read`; `blog.write`,
+  `cms.write`, `cms.brand`, `settings:write`, `transactional_emails:write`, `newsletter:write` and
+  `document_templates:write` add `assets.read`. `orders`, `audit_logs`, `credit_limits` and `blog`
+  now re-declare their core catalogue codes to carry them, which adds no owner and no label. The
+  requirements are advisory: no route, guard or role save reads them.
+- 4b1859d: Issuing and revoking an API key run as Commands: `POST /api/v1/admin/api-keys` as `api_key.create` and `DELETE /api/v1/admin/api-keys/:id` as `api_key.revoke`. The write and its one audit-log entry commit together, and the entry names the operator the Command Bus resolves from the request. The action names, the object and the recorded state are unchanged, and the bearer token, its hash and its last four characters are still never recorded. A refused issue (a scope the operator's role does not hold, a binding or expiry the rules refuse) or a revoke of an unknown key writes and records nothing, as before. Authenticating with a key does not run a Command; it still only stamps when the key was last used. `ApiKeyService` takes the Command Bus as its third constructor argument, in place of the optional audit writer, and `integrationsModule` takes a `commandBus` option.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { OrganizationSalesChannelsResponse } from '@endora-commerce/contracts';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, EditorSection } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { organizationSalesChannelsClient } from '../api/sales-channels.js';
@@ -49,6 +49,7 @@ function assignedIn(data: Data): string[] {
 
 export function SalesChannelsPanel({ organizationId }: SalesChannelsPanelProps): ReactNode {
   const t = useTranslation('organizations');
+  const adminName = useAdminName();
   const { hasPermission } = useAuth();
   const canManage = hasPermission('customers:manage');
   const [data, setData] = useState<Data | null>(null);
@@ -87,7 +88,7 @@ export function SalesChannelsPanel({ organizationId }: SalesChannelsPanelProps):
 
   const nameOf = (channelId: string): string => {
     const option = data?.options.find((o) => o.id === channelId);
-    return option ? channelLabel(option) : channelId;
+    return option ? channelLabel(option, adminName) : channelId;
   };
 
   const toggle = useCallback(

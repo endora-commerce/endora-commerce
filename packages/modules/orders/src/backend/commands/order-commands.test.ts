@@ -8,13 +8,12 @@
  */
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { CommandBus } from '@endora-commerce/platform/commands';
+import { CommandBus, withCallerOptions } from '@endora-commerce/platform/commands';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { OrderComment } from '../entities/order-comment.entity.js';
 import { Order } from '../entities/order.entity.js';
 import { ORDER_AUDIT_KEYS, makeSetOrderCustomFieldValuesCommand } from '../services/order-audit-state.js';
-import { withCallerOptions } from './caller-options.js';
 import { makeOrderCommentAddCommand, ORDER_COMMENT_ADD_ACTION } from './order-comment-add.command.js';
 import {
   makeOrderPaymentStatusTransitionCommand,
@@ -226,7 +225,9 @@ describe('order.status_transition (186 US4)', () => {
       ),
     );
 
-    expect(h.entries[0]?.stateAfter).toEqual({ status: 'paid', source: 'payment' });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(h.entries[0]?.stateAfter).toEqual({ status: 'paid' });
+    expect(h.entries[0]?.callerSource).toBe('payment');
     expect(auditKeys(h.entries).filter((key) => !ORDER_AUDIT_KEYS.has(key))).toEqual([]);
   });
 });

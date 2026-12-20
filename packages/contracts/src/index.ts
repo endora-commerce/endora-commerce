@@ -353,6 +353,8 @@ export * from './admin-users.js';
 export * from './addresses.js';
 export * from './shipments.js';
 export * from './admin-notifications.js';
+// Staff announcements with read confirmation (specs/212-staff-announcements/).
+export * from './staff-announcements.js';
 // The buyer's notification centre (feature 179): port types + storefront API shapes.
 export * from './customer-notifications.js';
 // The audit-log reference registry (feature 075, D-87 drain). Not an API shape:

@@ -192,6 +192,11 @@ export const manifest = defineModuleManifest({
   // owner is non-deactivatable, so the declaration buys install and migration
   // order rather than a flip-time refusal.
   dependencies: [
+    // `_i18n` owns `adminI18nService`, from which the low-stock alert's fallback
+    // text is written in the system-default channel's language (issue #2581). It
+    // declares `activation.nonDeactivatable`, so the edge costs no operator an
+    // activation control.
+    '_i18n',
     'audit_logs',
     'auth',
     'catalog',

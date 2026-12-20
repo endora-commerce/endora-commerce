@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-quote-requests",
-  "version": "0.115.0",
+  "version": "0.116.0",
   "type": "module",
   "sideEffects": false,
   "description": "Customer-initiated RFQ workflow with admin pricing, approvals, and expiry.",
@@ -33,6 +33,10 @@
     "./admin": {
       "types": "./dist/admin/index.d.ts",
       "default": "./dist/admin/index.js"
+    },
+    "./document": {
+      "types": "./dist/document/index.d.ts",
+      "default": "./dist/document/index.js"
     },
     "./tailwind.css": "./tailwind.css",
     "./package.json": "./package.json"

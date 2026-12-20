@@ -4,6 +4,7 @@ import type {
   AdminReturnsListResponse,
   BulkTransitionResult,
   ReturnCaseCommentDto,
+  ReturnCaseCorrectiveInvoice,
   ReturnCaseDetail,
   ReturnDeliveryMethodDto,
   ReturnReasonDto,
@@ -90,6 +91,9 @@ export const returnsClient = {
     },
   ): Promise<SettlementResult> =>
     unwrap(apiClient.post<Wrap<SettlementResult>>(`/api/v1/admin/returns/${id}/settlement`, body)),
+  /** Issue #2754 — issue a complaint's corrective invoice that failed after the order's VAT invoice. */
+  issueCorrectiveInvoice: (id: string): Promise<ReturnCaseCorrectiveInvoice> =>
+    unwrap(apiClient.post<Wrap<ReturnCaseCorrectiveInvoice>>(`/api/v1/admin/returns/${id}/corrective-invoice`, {})),
 
   // The consumer's consent to another resolution (issue #905)
   recordAlternativeConsent: (id: string, body: RecordAlternativeConsentRequest): Promise<ReturnCaseDetail> =>

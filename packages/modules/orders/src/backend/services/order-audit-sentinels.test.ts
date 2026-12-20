@@ -178,6 +178,10 @@ function seedOrder(em: FakeEm, customFieldValues: Record<string, unknown>): Orde
 }
 
 describe('orders audit state carries names, never values (#470)', () => {
+  it('does not list `source`: a port caller’s code is the entry’s own `callerSource` (issue #2672)', () => {
+    expect(ORDER_AUDIT_KEYS.has('source')).toBe(false);
+  });
+
   it('order.custom_fields.update — names the changed keys, never their values', async () => {
     const h = harness();
     const order = seedOrder(h.em, { risk: S.customField, source: 'S470-CF-KEPT' });

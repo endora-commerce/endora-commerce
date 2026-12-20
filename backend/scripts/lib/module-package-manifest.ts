@@ -347,6 +347,24 @@ const LAYER_SUBPATHS: ReadonlyArray<readonly [directory: string, subpath: string
   // consumers, never another module.
   [STOREFRONT_LAYER_DIRECTORY, `./${STOREFRONT_LAYER_DIRECTORY}`],
   [EMAIL_LAYER_DIRECTORY, `./${EMAIL_LAYER_DIRECTORY}`],
+  // A module's **neutral document layer** (issue #2582): React-free,
+  // dependency-free text and key maps that the module's own `./backend` and
+  // `./admin` both read — the first is `quote_requests`' built-in quote PDF
+  // texts, which the PDF prints and the template editor's canvas draws until
+  // the edited language's bundle has arrived, so the two cannot drift apart.
+  //
+  // A layer of its own for the reason `contracts` is one: both the backend and
+  // the admin layer read it, the two compile under two tsconfigs on purpose, and
+  // a module's admin layer does not reach into its own `src/backend/` (feature
+  // 091, R12). It is not React, so it compiles with the backend as `email` does
+  // and is **not** in {@link UI_PROGRAM_LAYER_DIRECTORIES}: the admin program
+  // type-checks it through the import, with no Node types, which is what keeps
+  // it free of the backend's runtime.
+  //
+  // **Deliberately NOT a member of {@link FOREIGN_CONSUMPTION_SUBPATHS}**: nothing
+  // outside the module reaches it, and a general convention with an import
+  // check of its own is issue #2745's.
+  ['document', './document'],
   // `specs/109-backend-test-kit/contracts/test-kit-package.md` R4.1, scheduled
   // as T014 and T015 of `specs/134-paid-module-extraction/`. A module's own test
   // doubles, fixtures and the tables its tests require emptied — the things that

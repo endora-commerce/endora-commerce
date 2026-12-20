@@ -4,7 +4,7 @@ import {
   type AdminNotificationRecordPort,
   type PermissionReadPort,
 } from '@endora-commerce/contracts';
-import { lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort, type ModuleContext } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { registerAdminNotificationsRoutes } from './routes.admin.js';
 import { AdminNotificationService } from './services/admin-notification-service.js';
@@ -94,6 +94,14 @@ export function registerModule(ctx: ModuleContext): void {
         );
         return held.includes(ADMIN_PERMISSION_WILDCARD) || held.includes(code);
       },
+      // `specs/212-staff-announcements/` R-7 — an entry a module wrote is shown
+      // only while that module is effectively present (both axes), asked per
+      // request so switching a module takes effect on the next call.
+      presentModuleIds: () =>
+        effectiveState
+          .all()
+          .filter((p) => p.platformAvailable && p.operatorActivated)
+          .map((p) => p.moduleId),
     });
   });
 }

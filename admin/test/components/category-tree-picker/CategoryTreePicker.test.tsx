@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { CategoryTreePicker } from '@endora-commerce/admin-kit/components';
 import type { CategoryTreePickerCategory } from '@endora-commerce/admin-kit/components';
@@ -127,5 +128,26 @@ describe('CategoryTreePicker', () => {
     expect(screen.getByRole('checkbox', { name: 'Child Leaf' })).toBeChecked();
     await user.clear(filter);
     expect(screen.getByRole('checkbox', { name: 'Child Leaf' })).toBeChecked();
+  });
+
+  it('names and filters categories in an admin language other than English or Polish (#2597)', async () => {
+    const user = userEvent.setup();
+    const categories: CategoryTreePickerCategory[] = [
+      { id: 'screws', parentCategoryId: null, name: { 'en-US': 'Screws', 'de-DE': 'Schrauben' }, slug: 'screws', sortOrder: 1 },
+      { id: 'nails', parentCategoryId: null, name: { 'pl-PL': 'Gwoździe' }, slug: 'nails', sortOrder: 2 },
+    ];
+    render(
+      <TranslationProvider language="de" initialBundle={BUNDLE} initialFallbackBundle={BUNDLE}>
+        <CategoryTreePicker categories={categories} selectedIds={[]} onChange={vi.fn()} />
+      </TranslationProvider>,
+    );
+
+    expect(screen.getByRole('checkbox', { name: 'Schrauben' })).toBeTruthy();
+    // Named in neither German nor English: its Polish name, not its slug.
+    expect(screen.getByRole('checkbox', { name: 'Gwoździe' })).toBeTruthy();
+
+    await user.type(screen.getByRole('searchbox'), 'schrau');
+    expect(screen.getByRole('checkbox', { name: 'Schrauben' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Gwoździe' })).toBeNull();
   });
 });

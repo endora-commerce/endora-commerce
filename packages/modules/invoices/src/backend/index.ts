@@ -23,6 +23,7 @@ import type {
   OrganizationPermissionPort,
   PaymentAttemptStatus,
   PaymentReadPort,
+  ReturnCaseCommandPort,
   ReturnRefundReadPort,
   SettingWriteValidatorRegistryPort,
   SettingsAdminPort,
@@ -296,6 +297,9 @@ export function registerModule(ctx: ModuleContext): void {
           returnRefunds: createReturnRefundsLookup(
             (moduleId) => effectiveState.isPresent(moduleId),
             () => lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort'),
+            // Issue #2754 — the corrections a complaint settled before the
+            // order's first VAT invoice waits for, issued straight after it.
+            () => lazyPort<ReturnCaseCommandPort>(ctx, 'returnCaseCommandPort'),
           ),
           ledgerRouting: {
             numberingModeFor: async (salesChannelId) => {

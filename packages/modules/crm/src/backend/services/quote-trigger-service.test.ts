@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from '@endora-commerce/platform/http';
+import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { QuoteTriggerService } from './quote-trigger-service.js';
 
 const QUOTE = '00000000-0000-4000-8000-0000000000a1';
@@ -37,6 +38,7 @@ function service(latest: { outcome: string; target_status_code: string; detail: 
       },
     },
     defaultLanguage: async () => 'en',
+    translate: async (moduleId, key) => `${moduleId}.${key}`,
     log: { error },
   });
   return { triggers, run, error };
@@ -77,5 +79,67 @@ describe('QuoteTriggerService — a refused move', () => {
       expect(run).toHaveBeenCalledTimes(1);
       expect(error).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+/**
+ * Issue #2605 — a built-in trigger's reason sentence is written in the platform default language's
+ * translation language, any language enabled on the Languages screen, read from this module's
+ * bundle so an override applies; a language that is not enabled reads as English.
+ */
+describe('QuoteTriggerService — the reason sentence', () => {
+  let unregister: (() => void) | undefined;
+  afterEach(() => {
+    unregister?.();
+    unregister = undefined;
+  });
+
+  function moving(defaultLanguage: string | null) {
+    const reasons: Array<string | null> = [];
+    const asked: string[] = [];
+    const findOne = vi.fn(async (entity: { name: string }) => {
+      switch (entity.name) {
+        case 'CrmQuoteOpportunity':
+          return { state: 'created', opportunityId: OPP, quoteRequestId: QUOTE };
+        case 'CrmOpportunity':
+          return { id: OPP, statusCode: 'new', closedAt: null, closedKind: null };
+        default:
+          return { triggerCode: 'expired', opportunityStatusCode: 'lost' };
+      }
+    });
+    const triggers = new QuoteTriggerService({
+      emFactory: () => ({ execute: async () => [], findOne }) as never,
+      commandBus: { run: async () => true } as never,
+      settings: { get: async () => true } as never,
+      transitions: {
+        apply: async (_id: string, _to: string, input: { reason?: string | null }) => {
+          reasons.push(input.reason ?? null);
+          return undefined as never;
+        },
+      } as never,
+      defaultLanguage: async () => defaultLanguage,
+      translate: async (moduleId: string, key: string, language: string) => {
+        asked.push(language);
+        return language === 'de' && key === 'quoteLed.trigger.expired.reason' ? 'Das Angebot ist abgelaufen.' : `${moduleId}.${key}`;
+      },
+      log: { error: vi.fn() },
+    });
+    return { triggers, reasons, asked };
+  }
+
+  it('is German for a German default language that is enabled', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    const { triggers, reasons, asked } = moving('de-DE');
+    await expect(triggers.fire(QUOTE, 'expired')).resolves.toMatchObject({ outcome: 'applied' });
+    expect(asked).toEqual(['de']);
+    expect(reasons).toEqual(['Das Angebot ist abgelaufen.']);
+  });
+
+  it('is English for a default language that is not enabled', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
+    const { triggers, reasons, asked } = moving('de-DE');
+    await triggers.fire(QUOTE, 'expired');
+    expect(asked).toEqual(['en']);
+    expect(reasons).toEqual(['The quote expired.']);
   });
 });

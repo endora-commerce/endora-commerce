@@ -191,4 +191,12 @@ describe('ORDER_LABEL_KEYS — the code tier equals the core bundle', () => {
     expect(pl[meta.previewHintKey]).toBe(meta.previewHint);
     expect(en[meta.previewHintKey]).toBeTruthy();
   });
+
+  // Issue #2579 — the order-summary canvas's totals caption: the built-in English
+  // the canvas falls back to is the shipped English.
+  it('the order-summary totals caption key carries the canvas caption in both languages', () => {
+    const key = 'emailComponents.previewHint.orderSummaryTotals';
+    expect(en[key]).toBe('Totals (order.summaryText)');
+    expect(pl[key]).toBeTruthy();
+  });
 });

@@ -53,8 +53,12 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
 
   const [products, filters] = await Promise.all([
     listProducts(query.list, ctx),
-    // Issue #1326 — the counts of the listed result set, not the catalogue's.
-    getFilters(ctx, query.list.q !== undefined ? { q: query.list.q } : {}),
+    // Issue #1326 — the counts of the listed result set, not the catalogue's;
+    // issue #1380 — under the selected filters too, as the listing is.
+    getFilters(ctx, {
+      ...(query.list.q !== undefined ? { q: query.list.q } : {}),
+      ...(query.list.attributeFilters !== undefined ? { attributeFilters: query.list.attributeFilters } : {}),
+    }),
   ]);
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;

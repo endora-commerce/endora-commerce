@@ -878,6 +878,11 @@ export function registerModule(ctx: ModuleContext): void {
               lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort'),
             ),
             mailer: lazyPort<CatalogCradle['emailMailer']>(ctx, 'emailMailer'),
+            // Issue #2580 — the bulk-operation e-mail in its requester's admin
+            // language, from this module's bundle. Resolved per call, so the gate
+            // stays live; `_i18n` is a declared dependency.
+            bulkOperationTranslate: (key, language, params) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('catalog', key, language, params),
             // Issue #153 — `search`'s listing backend, resolved rather than
             // constructed. `plugin.ts` used to `new SearchQueryService(...)`
             // out of `search`'s class, so a composition held two Meilisearch

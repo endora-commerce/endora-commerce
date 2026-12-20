@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { resolve } from 'node:path';
 import { StrictMode, type ReactElement } from 'react';
 import { act, fireEvent, render, waitFor, type RenderResult } from '@testing-library/react';
@@ -72,6 +72,28 @@ export function shippedBundles(language: 'en' | 'pl'): Bundle {
   } as Bundle;
 }
 
+/**
+ * Answers the bundle reads as the server does, with the shipped bundles of
+ * English and Polish, and an empty bundle for another language. A bundle read
+ * goes through the kit's own client, so through `fetch`; the test file
+ * unstubs it with `vi.unstubAllGlobals()`. Issue #2557: the editor seeds
+ * content from the bundle of the content language once it has been read, so a
+ * test of the seeded copy needs the bundle the server would serve.
+ */
+export function serveShippedBundles(): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string | URL) => {
+      const language = new URL(String(url), 'http://localhost').searchParams.get('language');
+      const bundles = language === 'en' || language === 'pl' ? shippedBundles(language) : {};
+      return new Response(JSON.stringify({ data: { language, version: 1, bundles } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }),
+  );
+}
+
 interface ApiStub {
   get: { mockImplementation: (fn: (url: string) => Promise<unknown>) => unknown };
 }
@@ -110,7 +132,11 @@ export async function mountPageBuilderEditor(
   let latest: Data | null = null;
   const ui: ReactElement = (
     <StrictMode>
-      <TranslationProvider language={language} initialBundle={shippedBundles(language)}>
+      <TranslationProvider
+        language={language}
+        initialBundle={shippedBundles(language)}
+        {...(language === 'en' ? {} : { initialFallbackBundle: shippedBundles('en') })}
+      >
         {withSession(
           (wrap ?? ((editor: ReactElement): ReactElement => editor))(
             <PageBuilderEditor

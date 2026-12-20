@@ -16,9 +16,14 @@
  *
  * Read on the latest entry (or entries) for the status the order is at:
  *
- * 1. **`stateAfter.source === 'payment'` is the payment settlement ingress,
- *    whoever the actor was** — `system` from a gateway callback, or the
- *    administrator who recorded a decline through `POST /api/v1/payments/receive`.
+ * 1. **A caller code of `payment` is the payment settlement ingress, whoever
+ *    the actor was** — `system` from a gateway callback, or the administrator
+ *    who recorded a decline through `POST /api/v1/payments/receive`. The code is
+ *    the entry's `callerSource` since 0.116.0 (issue #2672) and
+ *    `stateAfter.source` on an entry recorded before it. Reading the old key
+ *    is safe only because an `order.status_transition` state has no `source`
+ *    field of its own: from 0.116.0 nothing writes that key at all
+ *    (`backend/test/integration/orders/order-transition-port.test.ts` pins it).
  *    The code is set only by server-side callers of `orderCommandPort`
  *    (`specs/186-aggregate-ports/` R-4, R-18.2): no HTTP body reaches it, which
  *    is what makes trusting it safe (`backend/test/contract/orders/order-command-port.source-boundary.test.ts`).
@@ -31,7 +36,7 @@
  *    failure status, the settlement ingress of an entry written before the
  *    ingress named itself.
  *
- * Any other `source` (`shipment`, an integration's code) does not make an
+ * Any other caller code (`shipment`, an integration's code) does not make an
  * entry the ingress's; a shipment-driven status written by the system actor is
  * still `system` here, and the caller keeps the configured `statusOnFailure`
  * comparison beside this answer, which is what keeps it out. See
@@ -63,10 +68,16 @@ export interface StatusTransitionRecord {
    */
   actorCustomerAccountId?: string | null;
   /**
-   * `stateAfter.source` — the code a caller of `orderCommandPort` names itself
-   * with (`specs/186-aggregate-ports/` R-4). `payment` is the settlement
-   * ingress whoever its ambient actor was (research R-18.2). Optional: entries
-   * written before 0.113.0 carry none.
+   * The entry's `callerSource` — the code a caller of `orderCommandPort` names
+   * itself with (`specs/186-aggregate-ports/` R-4; issue #2672). `payment` is
+   * the settlement ingress whoever its ambient actor was (research R-18.2).
+   * Optional: entries written before 0.116.0 carry none.
+   */
+  callerSource?: string | null;
+  /**
+   * `stateAfter.source` — where an entry recorded before 0.116.0 carries the
+   * caller's code, read only when {@link callerSource} is absent. Optional:
+   * entries written before 0.113.0, and every entry from 0.116.0, carry none.
    */
   source?: string | null;
 }
@@ -108,7 +119,7 @@ export function authorOfCurrentStatus(
   // The settlement ingress names itself since 0.113.0; before, it was told
   // apart only by recording no actor. An operator recording a decline through
   // the ingress (`POST /api/v1/payments/receive`) is still the ingress.
-  if (latest.every((record) => record.source === SETTLEMENT_SOURCE)) return 'system';
+  if (latest.every((record) => callerCodeOf(record) === SETTLEMENT_SOURCE)) return 'system';
   const named = latest.some(
     (record) =>
       record.actorAdminUserId !== null ||
@@ -116,6 +127,14 @@ export function authorOfCurrentStatus(
       (record.actorCustomerAccountId ?? null) !== null,
   );
   return named ? 'named_actor' : 'system';
+}
+
+/**
+ * The caller code of an entry: its `callerSource`, else — for an entry recorded
+ * before 0.116.0 — the code its after-state carried as `source` (issue #2672).
+ */
+function callerCodeOf(record: StatusTransitionRecord): string | null {
+  return record.callerSource ?? record.source ?? null;
 }
 
 /**

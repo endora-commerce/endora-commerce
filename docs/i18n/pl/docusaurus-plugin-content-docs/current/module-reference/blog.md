@@ -43,7 +43,9 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 ## Uprawnienia
 
-_Brak._
+| Kod | Etykieta | Wymaga też |
+| --- | --- | --- |
+| `blog.write` | Author + publish blog content | `assets.read` |
 
 ## Paleta poleceń
 

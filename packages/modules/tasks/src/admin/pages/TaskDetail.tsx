@@ -673,6 +673,8 @@ const SHOWN_HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'priorityCode',
   'contextNote',
   'completedAt',
+  // A reminder's moment: a reminder entry the reader is shown (#2535).
+  'remindAt',
 ]);
 
 const emptyValue = (value: unknown): boolean => value === null || value === undefined || value === '';
@@ -718,7 +720,9 @@ function TaskHistory(props: {
     if (field === 'status') return props.statusName(String(raw));
     if (field === 'priorityCode') return props.priorityName(String(raw));
     if ((field === 'dueOn' || field === 'startOn') && typeof raw === 'string') return calendarDateLabel(raw, language);
-    if ((field === 'completedAt' || field === 'dueAt') && typeof raw === 'string') return momentLabel(raw, language);
+    if ((field === 'completedAt' || field === 'dueAt' || field === 'remindAt') && typeof raw === 'string') {
+      return momentLabel(raw, language);
+    }
     return String(raw);
   };
 

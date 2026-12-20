@@ -23,7 +23,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { rethrowIfModuleDisabled, SalesChannel } from '@endora-commerce/platform/kernel';
-import { lockCategoryTree } from '../commands/category.commands.js';
+import { closesCategoryCycle, lockCategoryTree } from '../commands/category.commands.js';
 import { Category } from '../entities/category.entity.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
@@ -155,6 +155,19 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
           }
           known.add(row.slug);
         }
+        // Issue #2657 — the parent links the file leaves, applied over the tree
+        // read under the lock, must form no cycle: each row whose link closes
+        // one is refused as a move would be. Still pass one, so a file with
+        // a cycle applies nothing, like a file with any other rejected row.
+        for (const index of await rowsClosingACycle(existing, rows)) {
+          const row = rows[index]!;
+          errors.push({
+            index,
+            reason: `${ERROR_CODES.CATEGORY_MOVE_CYCLE}: parent_slug ${row.parentSlug} would make ${row.slug} its own ancestor`,
+            code: ERROR_CODES.CATEGORY_MOVE_CYCLE,
+          });
+        }
+        errors.sort((a, b) => a.index - b.index);
         if (errors.length > 0) {
           return { result: { report: { imported: 0, errors }, createdIds: [] }, skipAudit: true };
         }
@@ -391,6 +404,44 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
     if (!this.scoped?.importDeps) throw new Error('CatalogBulkImportService: the scoped import is not wired.');
     return { emFactory: this.scoped.emFactory, importDeps: this.scoped.importDeps };
   }
+}
+
+/**
+ * Issue #2657 — the indexes of the rows whose parent link closes a cycle in the
+ * tree the whole file leaves: `existing` with every row's link applied, in
+ * order, the way pass two applies them. A slug named by several rows is judged
+ * by the last row that sets its parent, since that is the link written; a cycle
+ * a later row undoes is no cycle. A parent the file does not know yet is left
+ * out (that row is already refused as an unknown parent). Each link is checked
+ * with {@link closesCategoryCycle}, the walk a move is refused by.
+ */
+async function rowsClosingACycle(existing: readonly Category[], rows: readonly CategoryImportRow[]): Promise<number[]> {
+  const parentOf = new Map<string, string | null>(existing.map((category) => [category.id, category.parentCategoryId ?? null]));
+  // Slug to node, as pass two's `bySlug` resolves it; a row that creates a
+  // category gets a key no id can take.
+  const nodeOf = new Map<string, string>(existing.map((category) => [category.slug, category.id]));
+  const linkedBy = new Map<string, number>();
+  for (const [index, row] of rows.entries()) {
+    const parentNode = row.parentSlug == null || row.parentSlug === '' ? null : (nodeOf.get(row.parentSlug) ?? null);
+    let node = nodeOf.get(row.slug);
+    if (node === undefined) {
+      node = `new:${row.slug}`;
+      nodeOf.set(row.slug, node);
+    } else if (row.parentSlug === undefined) {
+      continue;
+    }
+    parentOf.set(node, parentNode);
+    linkedBy.set(node, index);
+  }
+
+  const closing: number[] = [];
+  for (const [node, index] of linkedBy) {
+    const parentNode = parentOf.get(node) ?? null;
+    if (parentNode !== null && (await closesCategoryCycle(node, parentNode, (id) => parentOf.get(id) ?? null))) {
+      closing.push(index);
+    }
+  }
+  return closing.sort((a, b) => a - b);
 }
 
 /**

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { documentTemplateContentSchema } from '@endora-commerce/contracts';
 import { IMAGE_FALLBACK_BYTES, type AssetByteFetcher } from '../services/asset-byte-fetcher.js';
 import { BUILT_IN_TEXTS } from './built-in-layout.js';
@@ -50,9 +51,9 @@ describe('the comparison document type', () => {
     const withFetcher = createComparisonDocumentType({ fetcher: () => ({ fetch }) as unknown as AssetByteFetcher });
     const data = sampleComparisonData('en-US');
     const withImage = { ...data, view: { ...data.view, products: data.view.products.map((p, i) => (i === 0 ? { ...p, primaryAssetUrl: 'https://img.test/1.png' } : p)) } };
-    const none = await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonHeader']), preview: false });
+    const none = await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonHeader']), preview: false, language: 'en-US' });
     expect(none.images.size).toBe(0);
-    const some = await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonTable']), preview: false });
+    const some = await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonTable']), preview: false, language: 'en-US' });
     expect([...some.images.keys()]).toEqual([withImage.view.products[0]!.id]);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -71,8 +72,37 @@ describe('the comparison document type', () => {
         ),
       },
     };
-    await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonTable']), preview: false });
+    await withFetcher.prepareRender!(withImage, { placedBlocks: new Set(['comparisons.ComparisonTable']), preview: false, language: 'en-US' });
     expect(fetch).toHaveBeenCalledWith('http://minio.internal:9000/assets/1.png', assetId);
+  });
+});
+
+/**
+ * Issue #2605 — the registration's sample is read from this module's bundle in the preview
+ * language when the composition hands it `translate`, and is awaited by the editor and the
+ * preview (`sampleData` may answer a Promise since #2582). Without `translate` it is the table.
+ */
+describe('the comparison document type — its sample in the preview language', () => {
+  let unregister: (() => void) | undefined;
+  afterEach(() => {
+    unregister?.();
+    unregister = undefined;
+  });
+
+  it('names the sample products in German for a German preview', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    const translate = vi.fn(async (key: string, language: string, params?: Record<string, string | number>) =>
+      language === 'de' && key === 'documentSample.productName' ? `Beispielprodukt ${String(params?.['number'])}` : `comparisons.${key}`,
+    );
+    const type = createComparisonDocumentType({ translate });
+    const data = await type.sampleData('de-DE');
+    expect(data.view.products.map((p) => p.name)).toEqual(['Beispielprodukt 1', 'Beispielprodukt 2', 'Beispielprodukt 3']);
+  });
+
+  it('is the en/pl table without translate', async () => {
+    const type = createComparisonDocumentType();
+    expect(await type.sampleData('pl-PL')).toEqual(sampleComparisonData('pl-PL'));
+    expect((await type.sampleData('de-DE')).view.products[0]!.name).toBe('Sample product 1');
   });
 });
 

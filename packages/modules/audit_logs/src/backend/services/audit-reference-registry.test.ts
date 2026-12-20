@@ -39,6 +39,23 @@ function resolver(
 }
 
 describe('AuditReferenceRegistry', () => {
+  it('passes the reader`s language through to the resolver (issue #2602)', async () => {
+    const registry = new AuditReferenceRegistry(() => true);
+    const seen: Array<string | undefined> = [];
+    registry.register({
+      ownerModuleId: 'catalog',
+      referenceType: 'product',
+      resolve: async (ids, language) => {
+        seen.push(language);
+        return ids.map((id) => ({ id, label: language === 'de' ? 'Schraube' : 'Screw', url: null }));
+      },
+    });
+
+    expect((await registry.resolve('product', ['p1'], 'de')).get('p1')?.label).toBe('Schraube');
+    expect((await registry.resolve('product', ['p1'])).get('p1')?.label).toBe('Screw');
+    expect(seen).toEqual(['de', undefined]);
+  });
+
   it('resolves ids through the contributor that claimed the type', async () => {
     const registry = new AuditReferenceRegistry(() => true);
     registry.register(resolver('catalog', 'product', { p1: 'Widget' }));

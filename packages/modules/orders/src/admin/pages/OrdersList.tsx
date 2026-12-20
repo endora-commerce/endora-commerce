@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Columns3, Download, ListChecks, Plus, Printer, ShoppingBag } from 'lucide-react';
-import { ApiError, apiBaseUrl, apiClient, formatDateTime, formatMoney, statusBadgeStyle, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, apiClient, formatDateTime, formatMoney, statusBadgeStyle, useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, DateInput, EmptyState, InlineStatus, Input, Label, Select, MultiSelect, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import type { MultiSelectOption } from '@endora-commerce/admin-kit/ui';
 import {
@@ -122,11 +122,6 @@ const DEFAULT_VISIBLE: ColumnId[] = [
   'total',
 ];
 
-function pickName(name: Record<string, string> | undefined | null): string {
-  if (!name) return '';
-  return name['en'] ?? name['en-US'] ?? Object.values(name)[0] ?? '';
-}
-
 function asStringArray(v: unknown): string[] {
   if (Array.isArray(v)) return v.filter((x): x is string => typeof x === 'string');
   if (typeof v === 'string' && v) return [v];
@@ -162,6 +157,8 @@ function savedCustomFieldFilters(saved: unknown): CustomFieldFilters {
 
 export function OrdersList(): ReactNode {
   const t = useTranslation('core');
+  // Issue #2602 — a channel's or method's name in the admin's language.
+  const adminName = useAdminName();
   const tOrders = useTranslation('orders');
   const { language } = useTranslationContext();
   // Issue #1500 — the kit pager, fitted to what the endpoint serves.
@@ -503,7 +500,7 @@ export function OrdersList(): ReactNode {
     setTextFilters((prev) => ({ ...prev, [key]: value }));
 
   const methodOptions = (list: MethodOption[]): MultiSelectOption[] =>
-    list.map((m) => ({ value: m.id, label: pickName(m.name) || m.code }));
+    list.map((m) => ({ value: m.id, label: adminName(m.name, m.code) }));
 
   const statusOptions: MultiSelectOption[] = statuses.map((s) => ({
     value: s.code,
@@ -548,7 +545,7 @@ export function OrdersList(): ReactNode {
   // is always visible). Operates on the live (un-debounced) text state so a
   // chip removal takes effect immediately.
   const methodName = (list: MethodOption[], id: string): string =>
-    pickName(list.find((m) => m.id === id)?.name) || id;
+    adminName(list.find((m) => m.id === id)?.name, id);
   const filterChips: AppliedFilter[] = [
     ...statusCodes.map((code) => ({
       key: `status:${code}`,

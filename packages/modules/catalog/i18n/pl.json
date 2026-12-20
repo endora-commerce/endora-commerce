@@ -1828,5 +1828,15 @@
   "settingsAttributeInput.removed": "Usunięto {name}.",
   "settingsAttributeInput.full": "Lista ma już maksymalnie {max} atrybutów; usuń jeden, aby dodać inny.",
   "settingsAttributeInput.showing": "Pokazano {shown} z {total}; wpisz, aby zawęzić listę.",
-  "settingsAttributeInput.reorder.roleDescription": "atrybut do uporządkowania"
+  "settingsAttributeInput.reorder.roleDescription": "atrybut do uporządkowania",
+  "bulkOperations.notification.reindex.completed.title": "Przeindeksowanie wyszukiwarki zakończone — zaindeksowane dokumenty: {total}",
+  "bulkOperations.notification.reindex.completed.body": "Indeks wyszukiwarki został przebudowany. Zaindeksowane dokumenty: {total}.",
+  "bulkOperations.notification.reindex.failed.title": "Przeindeksowanie wyszukiwarki nie powiodło się",
+  "bulkOperations.notification.reindex.failed.body": "Nie udało się ukończyć przeindeksowania wyszukiwarki: {error}.",
+  "bulkOperations.notification.edit.completed.title": "Edycja masowa zakończona — zaktualizowano {succeeded}/{total}",
+  "bulkOperations.notification.edit.completed.body": "Przetworzone produkty: {total}. Z powodzeniem: {succeeded}, pominięte: {skipped}, z błędem: {failed}.",
+  "bulkOperations.notification.edit.failed.title": "Edycja masowa nie powiodła się",
+  "bulkOperations.notification.edit.failed.body": "Nie udało się ukończyć edycji masowej (produkty: {total}): {error}.",
+  "bulkOperations.notification.email.footer": "Szczegóły znajdziesz na stronie Akcje masowe w panelu administracyjnym.",
+  "bulkOperations.notification.unknownError": "nieznany błąd"
 }

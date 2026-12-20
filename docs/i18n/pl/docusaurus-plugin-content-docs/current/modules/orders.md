@@ -1132,7 +1132,7 @@ zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
   do faktury jest odrzucany z `422 VALIDATION_FAILED`. W żadnym z tych przypadków nic nie zostaje
   zapisane.
 - **Wpis audytu i `origin`** zależą od tego, kto działa, nigdy od tej metody ani Twojego `source`.
-  Wpis zawiera aktora z otoczenia i Twój `source` obok. Gdy kontekst klienta wskazuje administratora
+  Wpis zawiera aktora z otoczenia, a Twój `source` w polu `callerSource`. Gdy kontekst klienta wskazuje administratora
   w `impersonatorAdminUserId`, zamówienie jest nim oznaczone, a wpis to `order.place_on_behalf`
   (`origin` równe `on_behalf`). W przeciwnym razie wpis to `order.place`: `origin` równe
   `storefront`, gdy wywołujesz w imieniu własnego aktora `customer` kupującego, i `integration` przy
@@ -1173,7 +1173,7 @@ własną transakcję, a otwarta wewnątrz Twojej zatwierdziłaby się niezależn
 **Opcje** (ostatni parametr każdej metody):
 
 - `source` — kod złożony z małych liter, nazywający integrację (`payment`, `erp`, `erp.orders`,
-  najwyżej 64 znaki), zapisywany jako `source` we wpisie audytu obok aktora. To on odróżnia dwie
+  najwyżej 64 znaki), zapisywany w polu `callerSource` wpisu audytu obok aktora. To on odróżnia dwie
   integracje, gdy obie zapisują jako system. Każda inna wartość jest odrzucana z
   `422 VALIDATION_FAILED`, zanim cokolwiek zostanie odczytane lub zapisane. `payment` i
   `shipment` nazywają też aktora w zdarzeniach zmiany statusu.

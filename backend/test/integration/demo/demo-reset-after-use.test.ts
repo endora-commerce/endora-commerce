@@ -52,11 +52,12 @@
  * HTTP surface — a real sign-in, `POST /organizations/mine/addresses`, a cart
  * line, `POST /orders` with the credit-limit method — because those are the two
  * the issue names and the path decides what else is written beside them (stock
- * allocations, the reservation, the payment, the session). Every further table
- * that can come to reference the demo organisation or one of its accounts gets
- * one row, written directly: the population was read off this database's own
- * foreign-key catalogue and its `uuid` columns, and reaching each through its
- * own route would be forty features' fixtures in one file.
+ * allocations, the reservation, the payment, the session). An operator also
+ * starts an impersonation of that buyer over HTTP, producing a real audit entry.
+ * Every further table that can come to reference the demo organisation or one
+ * of its accounts gets one row, written directly: the population was read off
+ * this database's own foreign-key catalogue and its `uuid` columns, and reaching
+ * each through its own route would be forty features' fixtures in one file.
  *
  * ## Why it is in-process
  *
@@ -84,6 +85,7 @@ import { resolvedManifestEntries } from '../../../src/lifecycle/registered-manif
 import { deploymentRoot } from '../../../src/overlay/overlay-roots.js';
 import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import { promotionServiceFor } from '../../helpers/promotion-service.js';
+import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -620,6 +622,16 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
     });
     expect(placed.statusCode, placed.body).toBe(201);
     return (placed.json() as { data: { id: string } }).data.id;
+  }
+
+  async function impersonationAuditIds(customerAccountId: string): Promise<string[]> {
+    const rows = await query<{ id: string }>(
+      `select id from audit_log_entries
+        where action = 'impersonation.start' and actor_admin_user_id = $1
+          and impersonated_customer_account_id = $2`,
+      [TEST_ADMIN_ID, customerAccountId],
+    );
+    return rows.map((row) => row.id);
   }
 
   /**
@@ -1379,6 +1391,8 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
   let nobodysRowsMissing: string[];
   let reset: DemoRun;
   let leftBehind: Record<string, number>;
+  let impersonationAuditBeforeReset: string[];
+  let impersonationAuditAfterReset: string[];
   let demoRowsStillThere: string[];
   let realRowsMissing: string[];
   let crossReferences: CrossReferences;
@@ -1569,6 +1583,15 @@ let demoDefaultChannelCode: string;
     orderAfterRefusal = await buyOnCredit();
     countersBeforeReset = await promotionCounters();
 
+    const impersonation = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/organizations/${demoIs.organizationId}/impersonate`,
+      cookies: { b2b_session: 'stub-admin-session' },
+      payload: { customerAccountId: demoIs.customerAccountId },
+    });
+    expect(impersonation.statusCode, impersonation.body).toBe(200);
+    impersonationAuditBeforeReset = await impersonationAuditIds(demoIs.customerAccountId);
+
     // The reset that counts, with two modules switched off by the operator:
     // `crm`, whose rows hold a foreign key that refuses the organisation's
     // deletion, and `returns`, whose rows hold none and would be left naming
@@ -1577,6 +1600,7 @@ let demoDefaultChannelCode: string;
     const before = await idsByTable();
     reset = await withModulesDeactivated(['crm', 'returns'], () => demo('reset', FORCE));
     const after = await idsByTable();
+    impersonationAuditAfterReset = await impersonationAuditIds(demoIs.customerAccountId);
     countersAfterReset = await promotionCounters();
     realTenantIds = real;
     const deleted: string[] = [];
@@ -1900,6 +1924,11 @@ let demoDefaultChannelCode: string;
 
     it('leaves no column anywhere naming a row it deleted, beyond the kept records', () => {
       expect(Object.keys(leftBehind).sort()).toEqual(Object.keys(KEPT_REFERENCES).sort());
+    });
+
+    it('keeps the audit entry for the operator impersonating the demo buyer', () => {
+      expect(impersonationAuditBeforeReset).toHaveLength(1);
+      expect(impersonationAuditAfterReset).toEqual(impersonationAuditBeforeReset);
     });
 
     it('removes every row the demo organisation and its accounts were used to create', () => {

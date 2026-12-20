@@ -14,7 +14,7 @@ import type {
   SettingDto,
   SettingGroupDto,
 } from '@endora-commerce/contracts';
-import { apiClient, ApiError, cn, normalize, useModulePresenceRefresh } from '@endora-commerce/admin-kit/lib';
+import { apiClient, ApiError, cn, normalize, useAdminName, useModulePresenceRefresh } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import { settingsClient } from '../api/settings-client.js';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -63,6 +63,7 @@ function listSalesChannels(activeOnly: boolean, pageSize: number): Promise<Sales
  */
 export function SettingsPage(): ReactNode {
   const t = useTranslation('settings');
+  const adminName = useAdminName();
   const { confirm, confirmDialog } = useConfirmDialog();
   const labels = useSettingLabels();
   const [groups, setGroups] = useState<SettingGroupDto[]>([]);
@@ -174,7 +175,7 @@ export function SettingsPage(): ReactNode {
   const channelOptions = useMemo<ChannelOption[]>(() => {
     const byCode = new Map<string, ChannelOption>();
     for (const c of allChannels) {
-      byCode.set(c.code, { code: c.code, label: channelLabel(c) });
+      byCode.set(c.code, { code: c.code, label: channelLabel(c, adminName) });
     }
     for (const g of groups) {
       for (const c of g.salesChannelCodes) {
@@ -192,7 +193,7 @@ export function SettingsPage(): ReactNode {
       }
     }
     return Array.from(byCode.values()).sort((a, b) => a.code.localeCompare(b.code));
-  }, [allChannels, groups]);
+  }, [allChannels, groups, adminName]);
 
   const allCollapsed = useMemo(
     () => filteredGroups.length > 0 && filteredGroups.every((g) => collapsed[g.code]),
@@ -785,9 +786,9 @@ interface ChannelOption {
   label: string;
 }
 
-function channelLabel(channel: SalesChannelSummary): string {
-  const name = channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code;
-  return `${name} (${channel.code})`;
+/** A channel's name in the admin's language (issue #2602), then its code in brackets. */
+function channelLabel(channel: SalesChannelSummary, adminName: ReturnType<typeof useAdminName>): string {
+  return `${adminName(channel.name, channel.code)} (${channel.code})`;
 }
 
 /**

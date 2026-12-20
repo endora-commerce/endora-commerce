@@ -140,7 +140,9 @@ describe('ReceivePaymentHandler.reflectRefund', () => {
       objectId: orderId,
     });
     expect(audited).toHaveLength(1);
-    expect(audited[0]?.stateAfter).toEqual({ status: 'on_hold', source: 'payment' });
+    // Issue #2672 — the ingress's code is the entry's own column, not a key of the state.
+    expect(audited[0]?.stateAfter).toEqual({ status: 'on_hold' });
+    expect(audited[0]?.callerSource).toBe('payment');
 
     // Re-applying the same full refund is a no-op (idempotent).
     const again = await handler.reflectRefund({

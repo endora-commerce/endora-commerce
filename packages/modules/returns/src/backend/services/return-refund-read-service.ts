@@ -16,6 +16,13 @@ import { MONEY_RESOLUTIONS, entersKeptState } from '../domain/kept-state.js';
 import { complaintMoney, isOrderCaseItem, loadOrderCases } from './default-refund-service.js';
 
 /**
+ * A complaint's correction that waits for the order's first VAT invoice:
+ * `awaiting_invoice`, and the legacy `not_due` 0.115.0 recorded for the same
+ * complaint, which `returnCaseCommandPort` picks up after that invoice too.
+ */
+const AWAITING: ReadonlyArray<Refund['correctiveInvoiceOutcome']> = ['awaiting_invoice', 'not_due'];
+
+/**
  * `returnRefundReadPort` — what the order's settled return cases refunded
  * (issue #428), and what of the order came back with them (issue #435). Every
  * money-moving settlement writes one `Refund` row, so the first is a read of
@@ -36,10 +43,17 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
       { returnCaseId: { $in: cases.map((c) => c.id) } },
       { orderBy: { createdAt: 'asc', id: 'asc' } },
     );
+    // Issue #2754 — a complaint's refund whose correction waits for the order's
+    // first VAT invoice: that invoice is issued at full value and the correction
+    // after it accounts for the money, so the invoice does not net it out.
+    const complaints = new Set(cases.filter((c) => c.kind === 'complaint').map((c) => c.id));
     return refunds.map((refund) => ({
       resolutionType: refund.resolutionType,
       amount: refund.amount,
       settlementState: refund.settlementState,
+      ...(complaints.has(refund.returnCaseId) && AWAITING.includes(refund.correctiveInvoiceOutcome)
+        ? { awaitingCorrection: true }
+        : {}),
     }));
   }
 

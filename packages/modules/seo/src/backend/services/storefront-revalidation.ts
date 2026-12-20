@@ -1,0 +1,42 @@
+import {
+  SEO_META_CHANGED_EVENT,
+  SEO_META_STOREFRONT_CACHE_TAGS,
+  seoMetaChangedEventSchema,
+} from '@endora-commerce/contracts';
+
+/** At most this many tags in one call to the storefront's revalidate endpoint. */
+const TAGS_PER_CALL = 200;
+
+/** What the handler needs of `StorefrontRevalidator`: a no-op while it is not configured, and it never throws. */
+export interface SeoStorefrontRevalidator {
+  revalidate(tags: string[]): Promise<void>;
+}
+
+/**
+ * Issue #2688 — the subscriber of `SEO_META_CHANGED_EVENT`: drops the storefront's cached override
+ * reads (`SEO_META_STOREFRONT_CACHE_TAGS.entity`) of every category and CMS page the event names,
+ * each tag once, in calls of at most {@link TAGS_PER_CALL} tags.
+ *
+ * The event is the one signal for "a category's or CMS page's overrides changed": the editor's
+ * Commands announce through it, and so does any other writer of those rows, so the tags and the
+ * batching live here once. Returned to the bus, so a write that dispatches in a bus scope answers
+ * once the storefront has been told. A payload that does not parse drops nothing and throws: its
+ * emitter is this module, so it is a defect to see, and the bus isolates and logs a throwing
+ * handler without failing the write that emitted it.
+ */
+export function seoMetaChangedHandler(
+  revalidator: () => SeoStorefrontRevalidator,
+): (payload: unknown) => Promise<void> {
+  return async (payload) => {
+    const parsed = seoMetaChangedEventSchema.safeParse(payload);
+    if (!parsed.success) {
+      throw new Error(`[seo] ${SEO_META_CHANGED_EVENT} did not parse; nothing revalidated: ${parsed.error.message}`);
+    }
+    const tags = [
+      ...new Set(parsed.data.targets.map((t) => SEO_META_STOREFRONT_CACHE_TAGS.entity(t.entityType, t.entityId))),
+    ];
+    for (let i = 0; i < tags.length; i += TAGS_PER_CALL) {
+      await revalidator().revalidate(tags.slice(i, i + TAGS_PER_CALL));
+    }
+  };
+}
