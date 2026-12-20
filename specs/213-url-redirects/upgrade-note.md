@@ -11,6 +11,8 @@ English and Polish, then re-pins the translation:
 - step (3) of the *Release gate* (T041b) adds the category automatic redirects to "What changes
   over time" before any release is cut.
 
+**Placed (T114, 2026-12-20):** on `docs/docs/upgrading-an-instance/0.117.0.md` and its Polish page, with the anchors renamed to `0-117-0`. The pages say that the module is added as a module new in the release (`url_redirects` is not added by `upgrade`: no installed module requires it), so "New tables" names `setup`, not `migrate`. The pages are the copy to edit from now on.
+
 The section as it would appear on the upgrade page follows.
 
 ---
