@@ -138,6 +138,12 @@ async function openSection(language: 'en' | 'pl' = 'en'): Promise<HTMLElement> {
   return toggle;
 }
 
+/** The `ScopedField` of a channel language: its input is labelled "Key — <language>". */
+function fieldOf(container: HTMLElement, languageName: string): HTMLElement {
+  const input = within(container).getByLabelText(tr('categories.urlKeys.languageKey', { language: languageName }));
+  return input.closest('[data-field]') as HTMLElement;
+}
+
 function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -215,7 +221,7 @@ describe('CategoryUrlKeysSection — staging into the panel’s draft (US4 scena
     const harness = renderSection();
     await openSection();
     const retail = screen.getByRole('group', { name: 'retail' });
-    const polish = within(retail).getByRole('group', { name: /Polish/ });
+    const polish = fieldOf(retail, 'Polish (Poland)');
     await userEvent.click(within(polish).getByRole('checkbox'));
     expect(harness.stages.at(-1)).toEqual([urlKeyScopeId(RETAIL, 'pl-PL'), { op: 'inherit' }]);
   });
@@ -301,7 +307,7 @@ describe('CategoryUrlKeysSection — refusals at the cell (US4 scenario 4, FR-02
     const toggle = await screen.findByRole('button', { name: new RegExp(escape(tr('categories.urlKeys.title'))) });
     await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'));
     const retail = screen.getByRole('group', { name: 'retail' });
-    const polish = within(retail).getByRole('group', { name: /Polish/ });
+    const polish = fieldOf(retail, 'Polish (Poland)');
     const input = within(polish).getByRole('textbox');
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(within(polish).getByText(message)).toBeTruthy();
@@ -380,6 +386,53 @@ describe('CategoryUrlKeysSection — read-only without catalog:write (US4 scenar
     expect(within(retail).getByText(tr('categories.urlKeys.address', { path: '/c/wiertarki' }))).toBeTruthy();
     expect(within(retail).queryByRole('button', { name: tr('categories.urlKeys.orphan.removeFor', { key: 'bohrer' }) })).toBeNull();
     expect(screen.queryByRole('button', { name: tr('categories.urlKeys.former.disableFor', { old: 'Narzedzia' }) })).toBeNull();
+  });
+});
+
+describe('CategoryUrlKeysSection — after a write (T042)', () => {
+  it('a new reloadKey reads the keys again and keeps the section on screen meanwhile', async () => {
+    const view = (reloadKey: number): ReactNode => (
+      <TranslationProvider language="en" initialBundle={{ catalog: enBundle }}>
+        <CategoryUrlKeysSection categoryId={CATEGORY} globalKey="narzedzia" canWrite staged={{}} onStage={(): void => undefined} errors={{}} reloadKey={reloadKey} />
+      </TranslationProvider>
+    );
+    const { rerender } = render(view(0));
+    await openSection();
+    let resolve: (value: unknown) => void = () => undefined;
+    getSpy.mockReturnValue(new Promise((r) => (resolve = r)));
+    rerender(view(1));
+    // Still on screen, marked busy, while the second read is on its way.
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByLabelText(tr('categories.urlKeys.channelKey'))).toHaveLength(2);
+    expect(screen.queryByText(tr('categories.urlKeys.loading'))).toBeNull();
+    resolve({
+      data: keysFixture({
+        effective: keysFixture().effective.map((e) => (e.channelId === B2B ? { ...e, key: 'sklep-b2b', source: 'channel' as const, path: '/c/sklep-b2b' } : e)),
+      }),
+    });
+    expect(await screen.findByText(tr('categories.urlKeys.address', { path: '/c/sklep-b2b' }))).toBeTruthy();
+  });
+
+  it('announces a disabled redirect in a region that stays mounted', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [grammarRename] }) });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: tr('categories.urlKeys.former.disableFor', { old: 'Narzedzia' }) }));
+    const status = screen.getByRole('status');
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [{ ...grammarRename, legacyRedirect: false, legacyRedirectPaths: [] }] }) });
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr('categories.urlKeys.former.disableConfirm') }));
+    await waitFor(() => expect(status.textContent).toBe(tr('categories.urlKeys.former.disabled')));
+    expect(status.isConnected).toBe(true);
+  });
+
+  it('a typed key is made into a key when the field is left', async () => {
+    const harness = renderSection();
+    await openSection();
+    const retail = screen.getByRole('group', { name: 'retail' });
+    const channel = within(retail).getByLabelText(tr('categories.urlKeys.channelKey'));
+    await userEvent.clear(channel);
+    await userEvent.type(channel, 'Wiertarki Ogród_2');
+    await userEvent.tab();
+    expect(harness.stages.at(-1)).toEqual([urlKeyScopeId(RETAIL, null), { op: 'set', value: 'wiertarki-ogrod-2' }]);
   });
 });
 

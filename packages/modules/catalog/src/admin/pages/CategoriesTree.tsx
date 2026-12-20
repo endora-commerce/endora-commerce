@@ -210,6 +210,8 @@ function CategoriesTreeScreen({
   const canWrite = hasPermission('catalog:write');
   // Feature 214 (FR-021) — the last write's refused keys, by scope id (`urlKeyFieldErrors`).
   const [urlKeyErrors, setUrlKeyErrors] = useState<Record<string, string>>({});
+  // Feature 214 — bumped after each category write, so the URL-key section reads its keys again.
+  const [urlKeysRevision, setUrlKeysRevision] = useState(0);
   // Feature 175 — the refusals of the last create / edit attempt, by field key.
   const [customFieldErrors, setCustomFieldErrors] = useState<Record<string, string>>({});
   const panelId = useId();
@@ -333,6 +335,12 @@ function CategoriesTreeScreen({
         setError(err instanceof ApiError ? err.envelope.error.message : t('categories.error.update'));
         throw err;
       }
+      // The keys are written: they are no longer staged, and the section shows what is stored now
+      // (a partial save keeps the panel open).
+      setDraftState((previous) =>
+        previous !== null && previous.id === id ? { id, draft: { ...previous.draft, urlKeys: NO_STAGED_KEYS } } : previous,
+      );
+      setUrlKeysRevision((revision) => revision + 1);
       await refresh();
     },
     [refresh, categories, t],
@@ -781,6 +789,7 @@ function CategoriesTreeScreen({
                     customFields={canSeeCustomFields ? { errors: customFieldErrors } : null}
                     canWrite={canWrite}
                     urlKeyErrors={urlKeyErrors}
+                    urlKeysRevision={urlKeysRevision}
                     saveSession={session.handle}
                     changeCount={totalUnsaved}
                     saving={saving || session.saving}
@@ -975,6 +984,7 @@ function EditForm({
   customFields,
   canWrite,
   urlKeyErrors,
+  urlKeysRevision,
   saveSession,
   changeCount,
   saving,
@@ -996,6 +1006,8 @@ function EditForm({
   canWrite: boolean;
   /** Feature 214 (FR-021) — the last Save's refused keys, by scope id. */
   urlKeyErrors: Readonly<Record<string, string>>;
+  /** Feature 214 — changes after each category write: the URL-key section reads again. */
+  urlKeysRevision: number;
   /** The editor's save session, handed to `category.editor.after` (FR-050). */
   saveSession: EditorSaveSessionHandle;
   /** The form's own changes plus every participant's. */
@@ -1059,6 +1071,7 @@ function EditForm({
           onDraft({ urlKeys: next });
         }}
         errors={urlKeyErrors}
+        reloadKey={urlKeysRevision}
       />
       <div className="space-y-2">
         <Label htmlFor={`${fieldId}-parent`}>{t('categories.field.parent')}</Label>

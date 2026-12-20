@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, RotateCw, TriangleAlert } from 'lucide-react';
-import type { ScopedFieldView, ScopedWriteOp } from '@endora-commerce/contracts';
+import { CATEGORY_URL_KEY_MAX, slugify, type ScopedFieldView, type ScopedWriteOp } from '@endora-commerce/contracts';
 import { formatDate } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, EditorSection, Input } from '@endora-commerce/admin-kit/ui';
 import { ImmediateBadge, ScopedField, contentLanguageName, useConfirmDialog } from '@endora-commerce/admin-kit/components';
@@ -15,7 +15,7 @@ import {
 } from '../lib/category-url-keys.js';
 
 /**
- * Feature 214, US4 (`specs/214-category-url-keys/contracts/admin-api.md` §2, §3a; T041) — the
+ * Feature 214, US4 (`specs/214-category-url-keys/contracts/admin-api.md` §2, §3a; T041, T042) — the
  * category panel's URL keys below the "URL key" field (the Global key, edited by the panel itself):
  *
  * - what the upgrade changed on this category, with its reason and, for a tie, the warning that
@@ -30,7 +30,9 @@ import {
  *
  * Every key edit is staged through `onStage` into the panel's draft and written by the panel's one
  * Save (`channelUrlKeys` on the `PATCH`); the section writes no key itself. Refusals arrive in
- * `errors`, by scope, and open the section. Without `catalog:write` everything is read-only.
+ * `errors`, by scope, and open the section. Without `catalog:write` everything is read-only. A new
+ * `reloadKey` (the panel bumps it after its write) reads the keys again, keeping the section on
+ * screen while it does.
  */
 export interface CategoryUrlKeysSectionProps {
   categoryId: string;
@@ -42,13 +44,17 @@ export interface CategoryUrlKeysSectionProps {
   onStage(scopeId: string, op: ScopedWriteOp<string> | undefined): void;
   /** The last Save's refusals by scope id (`urlKeyFieldErrors`). */
   errors: Readonly<Record<string, string>>;
+  /** Changed by the panel after it wrote the category: the keys are read again. */
+  reloadKey?: number;
 }
 
-type Phase = { phase: 'loading' } | { phase: 'failed' } | { phase: 'ready'; data: CategoryUrlKeys };
+type Phase =
+  | { phase: 'loading' }
+  | { phase: 'failed'; retrying: boolean }
+  | { phase: 'ready'; categoryId: string; data: CategoryUrlKeys; refreshing: boolean };
 
 /** The key grammar, as the browser checks it before the Save (`categoryUrlKeySchema`). */
 const KEY_PATTERN = '[a-z0-9]+(-[a-z0-9]+)*';
-const KEY_MAX = 160;
 
 interface LanguageCell {
   languageCode: string;
@@ -127,28 +133,45 @@ function channelBlocks(data: CategoryUrlKeys, globalKey: string): ChannelBlock[]
   return [...blocks.values()];
 }
 
-export function CategoryUrlKeysSection({ categoryId, globalKey, canWrite, staged, onStage, errors }: CategoryUrlKeysSectionProps): ReactNode {
+export function CategoryUrlKeysSection({
+  categoryId,
+  globalKey,
+  canWrite,
+  staged,
+  onStage,
+  errors,
+  reloadKey = 0,
+}: CategoryUrlKeysSectionProps): ReactNode {
   const t = useTranslation('catalog');
   const { language, tPlural } = useTranslationContext();
   const sectionId = useId();
+  const formerId = `${sectionId}-former`;
   const bodyId = `${sectionId}-body`;
   const [state, setState] = useState<Phase>({ phase: 'loading' });
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState('');
   const { confirm, confirmDialog } = useConfirmDialog();
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
+  // The first read shows the loading line; a later one keeps what is on screen and marks it busy,
+  // so the section, its focus and its status region stay mounted (T042).
   const load = useCallback(async (): Promise<void> => {
-    setState({ phase: 'loading' });
+    const current = stateRef.current;
+    if (current.phase === 'ready' && current.categoryId === categoryId) setState({ ...current, refreshing: true });
+    else if (current.phase === 'failed') setState({ phase: 'failed', retrying: true });
+    else setState({ phase: 'loading' });
     try {
-      setState({ phase: 'ready', data: await getCategoryUrlKeys(categoryId) });
+      const data = await getCategoryUrlKeys(categoryId);
+      setState({ phase: 'ready', categoryId, data, refreshing: false });
     } catch {
-      setState({ phase: 'failed' });
+      setState({ phase: 'failed', retrying: false });
     }
   }, [categoryId]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, reloadKey]);
 
   // A refusal names a cell inside the section: open it so the cell's message is on screen.
   const refusedCells = Object.keys(errors).filter((scopeId) => scopeId !== GLOBAL_URL_KEY_SCOPE).length;
@@ -156,7 +179,8 @@ export function CategoryUrlKeysSection({ categoryId, globalKey, canWrite, staged
     if (refusedCells > 0) setOpen(true);
   }, [refusedCells, errors]);
 
-  const data = state.phase === 'ready' ? state.data : null;
+  // Another category's read is never shown, not even while this one's is on its way.
+  const data = state.phase === 'ready' && state.categoryId === categoryId ? state.data : null;
   // `ScopedField` starts a field over whenever its view changes identity: build the views once per read.
   const blocks = useMemo(() => (data === null ? [] : channelBlocks(data, globalKey)), [data, globalKey]);
 
@@ -181,41 +205,59 @@ export function CategoryUrlKeysSection({ categoryId, globalKey, canWrite, staged
     if (!ok) return;
     setStatus(t('categories.urlKeys.former.disabled'));
     await load();
-    document.getElementById(sectionId)?.focus();
+    // The row and its button are gone: the next row's Disable, else the list's heading, else the section.
+    setTimeout(() => {
+      const former = document.getElementById(formerId);
+      const next = former?.querySelector<HTMLElement>('button[data-former-disable]');
+      (next ?? former ?? document.getElementById(sectionId))?.focus();
+    }, 0);
   };
 
   const ownCount = data?.channelKeys.length ?? 0;
   const title = t('categories.urlKeys.title');
+  const busy = state.phase === 'loading' || (state.phase === 'ready' && state.refreshing);
 
-  if (data === null) {
-    return (
-      <EditorSection id={sectionId} as="h3" title={title} tabIndex={-1} className="outline-none">
-        {state.phase === 'loading' ? (
-          <p aria-busy="true" className="text-sm text-muted-foreground">
-            {t('categories.urlKeys.loading')}
-          </p>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span role="alert" className="text-destructive">
-              {t('categories.urlKeys.error.load')}
-            </span>
-            <Button type="button" variant="outline" size="sm" className="max-lg:min-h-11" onClick={(): void => void load()}>
-              <RotateCw size={14} aria-hidden="true" /> {t('categories.urlKeys.retry')}
-            </Button>
-          </div>
-        )}
-      </EditorSection>
-    );
-  }
+  const disclosure = (
+    <button
+      type="button"
+      aria-expanded={data !== null && open}
+      {...(data !== null && open ? { 'aria-controls': bodyId } : {})}
+      aria-disabled={data === null || undefined}
+      className="inline-flex items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-default max-lg:min-h-11"
+      onClick={(): void => {
+        if (data !== null) setOpen((value) => !value);
+      }}
+    >
+      {open && data !== null ? (
+        <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+      ) : (
+        <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+      )}
+      <span>{title}</span>
+      {data !== null ? (
+        <span className="text-xs font-normal text-muted-foreground">
+          ({ownCount === 0 ? t('categories.urlKeys.ownNone') : tPlural('catalog', 'categories.urlKeys.ownCount', ownCount)})
+        </span>
+      ) : null}
+    </button>
+  );
 
-  const formerSpellings = data.upgradeRenames.filter((rename) => rename.legacyRedirect);
+  const formerSpellings = data?.upgradeRenames.filter((rename) => rename.legacyRedirect) ?? [];
   const channelCode = (channelId: string): string =>
-    data.effective.find((entry) => entry.channelId === channelId)?.channelCode ?? channelId;
+    data?.effective.find((entry) => entry.channelId === channelId)?.channelCode ?? channelId;
+  // A staged edit of a cell, or of the Channel key above it, makes the last read's source stale:
+  // the field's own "Unsaved" badge speaks for it until the Save.
+  const sourceStale = (channelScopeId: string, cellScopeId: string): boolean =>
+    staged[cellScopeId] !== undefined || staged[channelScopeId] !== undefined;
 
   return (
     <>
-      {data.upgradeRenames.map((rename) => (
-        <Alert key={rename.id} variant={rename.tie ? 'warning' : 'default'} className="space-y-1">
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+
+      {data?.upgradeRenames.map((rename) => (
+        <Alert key={rename.id} variant={rename.tie ? 'warning' : 'default'}>
           {rename.tie ? <TriangleAlert className="size-4" aria-hidden="true" /> : null}
           <AlertDescription className="space-y-1">
             <p className="font-medium">{t('categories.urlKeys.upgrade.notice', { old: rename.oldSlug, new: rename.newSlug })}</p>
@@ -227,11 +269,14 @@ export function CategoryUrlKeysSection({ categoryId, globalKey, canWrite, staged
 
       {formerSpellings.length > 0 ? (
         <EditorSection
-          as="h4"
-          divider={false}
+          id={formerId}
+          as="h3"
+          tabIndex={-1}
+          className="outline-none"
           title={t('categories.urlKeys.former.title')}
           description={t('categories.urlKeys.former.description')}
           action={canWrite ? <ImmediateBadge /> : undefined}
+          aria-busy={busy || undefined}
         >
           <ul className="space-y-2">
             {formerSpellings.map((rename) => (
@@ -247,6 +292,7 @@ export function CategoryUrlKeysSection({ categoryId, globalKey, canWrite, staged
                       variant="ghost"
                       size="sm"
                       className="ml-auto max-lg:min-h-11"
+                      data-former-disable=""
                       aria-label={t('categories.urlKeys.former.disableFor', { old: rename.oldSlug })}
                       onClick={(): void => void disable(rename.id, rename.oldSlug)}
                     >
@@ -272,128 +318,142 @@ export function CategoryUrlKeysSection({ categoryId, globalKey, canWrite, staged
         as="h3"
         tabIndex={-1}
         className="outline-none"
-        title={
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={bodyId}
-            className="inline-flex items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
-            onClick={(): void => setOpen((value) => !value)}
-          >
-            {open ? <ChevronDown className="size-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="size-4 shrink-0" aria-hidden="true" />}
-            <span>{title}</span>
-            <span className="text-xs font-normal text-muted-foreground">
-              ({ownCount === 0 ? t('categories.urlKeys.ownNone') : tPlural('catalog', 'categories.urlKeys.ownCount', ownCount)})
-            </span>
-          </button>
-        }
+        title={disclosure}
+        aria-busy={busy || undefined}
       >
-        <p role="status" className="sr-only">
-          {status}
-        </p>
-        {open ? (
-          <div id={bodyId} className="space-y-4">
+        {state.phase === 'loading' || (state.phase === 'ready' && data === null) ? (
+          <div className="space-y-1">
+            <p className="text-sm text-muted-foreground">{t('categories.urlKeys.loading')}</p>
+            <div className="h-5 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" aria-hidden="true" />
+          </div>
+        ) : null}
+        {state.phase === 'failed' ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span role="alert" className="text-destructive">
+              {t('categories.urlKeys.error.load')}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="max-lg:min-h-11"
+              aria-busy={state.retrying || undefined}
+              aria-disabled={state.retrying || undefined}
+              onClick={(): void => {
+                if (!state.retrying) void load();
+              }}
+            >
+              <RotateCw size={14} aria-hidden="true" /> {t('categories.urlKeys.retry')}
+            </Button>
+          </div>
+        ) : null}
+        {data !== null && open ? (
+          <div id={bodyId} className="space-y-3">
             <p className="text-xs text-muted-foreground">
               {canWrite ? t('categories.urlKeys.description') : t('categories.urlKeys.readOnly')}
             </p>
             {blocks.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t('categories.urlKeys.noChannels')}</p>
             ) : (
-              blocks.map((channel) => (
-                <fieldset key={channel.channelId} className="space-y-3 rounded-md border p-3">
-                  <legend className="px-1 font-mono text-sm font-medium">{channel.channelCode}</legend>
-                  <div className="grid grid-cols-1 gap-y-1">
-                    <ScopedField<string>
-                      id={`${sectionId}-${channel.scopeId}`}
-                      label={t('categories.urlKeys.channelKey')}
-                      fieldPath={`urlKeys.${channel.scopeId}`}
-                      view={channel.view}
-                      scope={{ level: 'channel', channelId: channel.channelId }}
-                      scopeLabel={channel.channelCode}
-                      parentScopeLabel={t('categories.urlKeys.parent.global')}
-                      staged={staged[channel.scopeId]}
-                      onStage={(op): void => stage(channel.scopeId, channel.view, op)}
-                      readOnly={!canWrite}
-                      emptyMeaning={t('categories.urlKeys.emptyMeaning')}
-                      note={t('categories.urlKeys.channelHint', { channel: channel.channelCode })}
-                      error={errors[channel.scopeId]}
-                      renderControl={(control): ReactNode => (
-                        <KeyInput name={`urlKey:${channel.scopeId}`} {...control} />
-                      )}
-                    />
-                  </div>
-                  {channel.languages.map((cell) => {
-                    const name = languageName(cell.languageCode);
-                    return (
-                      <div key={cell.scopeId} role="group" aria-label={name} className="grid grid-cols-1 gap-y-1">
-                        <ScopedField<string>
-                          id={`${sectionId}-${cell.scopeId}`}
-                          label={name}
-                          fieldPath={`urlKeys.${cell.scopeId}`}
-                          view={cell.view}
-                          scope={{ level: 'channel_language', channelId: channel.channelId, languageCode: cell.languageCode }}
-                          scopeLabel={name}
-                          parentScopeLabel={t('categories.urlKeys.parent.channel', { channel: channel.channelCode })}
-                          staged={staged[cell.scopeId]}
-                          onStage={(op): void => stage(cell.scopeId, cell.view, op)}
-                          readOnly={!canWrite}
-                          emptyMeaning={t('categories.urlKeys.emptyMeaning')}
-                          note={
-                            <span className="inline-flex flex-wrap items-center gap-2">
-                              <span className="font-mono">{t('categories.urlKeys.address', { path: cell.path })}</span>
-                              <Badge variant={cell.source === 'channel_language' ? 'outline' : 'secondary'}>
-                                {t(`categories.urlKeys.source.${cell.source}`)}
-                              </Badge>
-                            </span>
-                          }
-                          error={errors[cell.scopeId]}
-                          renderControl={(control): ReactNode => <KeyInput name={`urlKey:${cell.scopeId}`} {...control} />}
-                        />
-                      </div>
-                    );
-                  })}
-                  {channel.orphans.map((orphan) => {
-                    const name = languageName(orphan.languageCode);
-                    const removing = staged[orphan.scopeId] !== undefined;
-                    return (
-                      <div key={orphan.scopeId} role="group" aria-label={name} className="space-y-1 text-sm">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium">{name}</span>
-                          <Badge variant="warning">{t('categories.urlKeys.orphan.badge')}</Badge>
-                          <span className={removing ? 'font-mono line-through' : 'font-mono'}>{orphan.key}</span>
-                          {canWrite ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="ml-auto max-lg:min-h-11"
-                              aria-label={
-                                removing
-                                  ? t('categories.urlKeys.orphan.keepFor', { key: orphan.key })
-                                  : t('categories.urlKeys.orphan.removeFor', { key: orphan.key })
-                              }
-                              onClick={(): void => onStage(orphan.scopeId, removing ? undefined : { op: 'inherit' })}
-                            >
-                              {removing ? t('categories.urlKeys.orphan.keep') : t('categories.urlKeys.orphan.remove')}
-                            </Button>
+              <div className="divide-y">
+                {blocks.map((channel) => (
+                  <fieldset key={channel.channelId} className="space-y-3 py-3 first:pt-0 last:pb-0">
+                    <legend className="float-left mb-2 w-full font-mono text-sm font-medium">{channel.channelCode}</legend>
+                    <div className="clear-left grid grid-cols-1 gap-y-1">
+                      <ScopedField<string>
+                        id={`${sectionId}-${channel.scopeId}`}
+                        label={t('categories.urlKeys.channelKey')}
+                        fieldPath={`urlKeys.${channel.scopeId}`}
+                        view={channel.view}
+                        scope={{ level: 'channel', channelId: channel.channelId }}
+                        scopeLabel={channel.channelCode}
+                        parentScopeLabel={t('categories.urlKeys.parent.global')}
+                        staged={staged[channel.scopeId]}
+                        onStage={(op): void => stage(channel.scopeId, channel.view, op)}
+                        readOnly={!canWrite}
+                        emptyMeaning={t('categories.urlKeys.emptyMeaning')}
+                        note={t('categories.urlKeys.channelHint', { channel: channel.channelCode })}
+                        error={errors[channel.scopeId]}
+                        renderControl={(control): ReactNode => <KeyInput name={`urlKey:${channel.scopeId}`} {...control} />}
+                      />
+                      {channel.languages.map((cell) => {
+                        const name = languageName(cell.languageCode);
+                        return (
+                          <ScopedField<string>
+                            key={cell.scopeId}
+                            id={`${sectionId}-${cell.scopeId}`}
+                            label={t('categories.urlKeys.languageKey', { language: name })}
+                            fieldPath={`urlKeys.${cell.scopeId}`}
+                            view={cell.view}
+                            scope={{ level: 'channel_language', channelId: channel.channelId, languageCode: cell.languageCode }}
+                            scopeLabel={name}
+                            parentScopeLabel={t('categories.urlKeys.parent.channel', { channel: channel.channelCode })}
+                            staged={staged[cell.scopeId]}
+                            onStage={(op): void => stage(cell.scopeId, cell.view, op)}
+                            readOnly={!canWrite}
+                            emptyMeaning={t('categories.urlKeys.emptyMeaning')}
+                            note={
+                              <span className="inline-flex flex-wrap items-center gap-2">
+                                <span className="font-mono break-all">{t('categories.urlKeys.address', { path: cell.path })}</span>
+                                {sourceStale(channel.scopeId, cell.scopeId) ? null : (
+                                  <Badge variant={cell.source === 'channel_language' ? 'outline' : 'secondary'}>
+                                    {t(`categories.urlKeys.source.${cell.source}`)}
+                                  </Badge>
+                                )}
+                              </span>
+                            }
+                            error={errors[cell.scopeId]}
+                            renderControl={(control): ReactNode => <KeyInput name={`urlKey:${cell.scopeId}`} {...control} />}
+                          />
+                        );
+                      })}
+                    </div>
+                    {channel.orphans.map((orphan) => {
+                      const name = languageName(orphan.languageCode);
+                      const removing = staged[orphan.scopeId] !== undefined;
+                      const errorId = `${sectionId}-${orphan.scopeId}-error`;
+                      const error = errors[orphan.scopeId];
+                      return (
+                        <div key={orphan.scopeId} role="group" aria-label={name} className="space-y-1 text-sm">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium">{t('categories.urlKeys.languageKey', { language: name })}</span>
+                            <Badge variant="warning">{t('categories.urlKeys.orphan.badge')}</Badge>
+                            <span className={removing ? 'font-mono line-through' : 'font-mono'}>{orphan.key}</span>
+                            {canWrite ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="ml-auto max-lg:min-h-11"
+                                aria-label={
+                                  removing
+                                    ? t('categories.urlKeys.orphan.keepFor', { key: orphan.key })
+                                    : t('categories.urlKeys.orphan.removeFor', { key: orphan.key })
+                                }
+                                aria-describedby={error ? errorId : undefined}
+                                onClick={(): void => onStage(orphan.scopeId, removing ? undefined : { op: 'inherit' })}
+                              >
+                                {removing ? t('categories.urlKeys.orphan.keep') : t('categories.urlKeys.orphan.remove')}
+                              </Button>
+                            ) : null}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {removing
+                              ? t('categories.urlKeys.orphan.staged')
+                              : t('categories.urlKeys.orphan.hint', { channel: channel.channelCode, language: name })}
+                          </p>
+                          {error ? (
+                            <p id={errorId} className="inline-flex items-center gap-1 text-xs text-destructive">
+                              <TriangleAlert className="size-3" aria-hidden="true" />
+                              <span>{error}</span>
+                            </p>
                           ) : null}
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                          {removing
-                            ? t('categories.urlKeys.orphan.staged')
-                            : t('categories.urlKeys.orphan.hint', { channel: channel.channelCode, language: name })}
-                        </p>
-                        {errors[orphan.scopeId] ? (
-                          <p className="inline-flex items-center gap-1 text-xs text-destructive">
-                            <TriangleAlert className="size-3" aria-hidden="true" />
-                            <span>{errors[orphan.scopeId]}</span>
-                          </p>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </fieldset>
-              ))
+                      );
+                    })}
+                  </fieldset>
+                ))}
+              </div>
             )}
           </div>
         ) : null}
@@ -403,7 +463,11 @@ export function CategoryUrlKeysSection({ categoryId, globalKey, canWrite, staged
   );
 }
 
-/** One key cell's input: lower-cased as typed, the key grammar checked by the browser before the Save. */
+/**
+ * One key cell's input: lower-cased as typed, and on leaving the field made into a key with the
+ * same `slugify` the upgrade used (spaces, `_` and diacritics become hyphens and letters), so the
+ * browser's grammar check before the Save rarely has anything to say (T042, Postel).
+ */
 function KeyInput({
   name,
   value,
@@ -424,11 +488,16 @@ function KeyInput({
       className="font-mono"
       value={value ?? ''}
       readOnly={readOnly}
-      maxLength={KEY_MAX}
+      maxLength={CATEGORY_URL_KEY_MAX}
       pattern={KEY_PATTERN}
       spellCheck={false}
       autoComplete="off"
       onChange={(event): void => onChange(event.target.value.toLowerCase())}
+      onBlur={(): void => {
+        if (readOnly || value === null || value === '') return;
+        const key = slugify(value, { maxLength: CATEGORY_URL_KEY_MAX });
+        if (key !== '' && key !== value) onChange(key);
+      }}
     />
   );
 }
