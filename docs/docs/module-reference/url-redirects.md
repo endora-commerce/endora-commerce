@@ -32,6 +32,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `_i18n` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `admin_users` | no | degrades-without `adminUserReadPort` — Bulk deletions and redirect tester runs name the administrator by id instead of by name. |
 
 ## Permissions
 
