@@ -147,7 +147,7 @@ export class CategoryEmitterFixture {
     const group = randomUUID();
     const put = await admin('PUT', `/api/v1/admin/megamenu/menus/${menu.id}/items`, {
       items: [
-        { id: group, parentId: null, position: 0, presentation: 'catalog', kind: 'group', labels: { 'en-US': 'All', 'pl-PL': 'Wszystkie' }, target: {} },
+        { id: group, parentId: null, position: 0, presentation: 'catalog', kind: 'group', labels: { 'en-US': 'All', 'pl-PL': 'Wszystkie', 'de-DE': 'Alle' }, target: {} },
         { parentId: group, position: 0, kind: 'category-tree', labels: {}, target: { rootCategoryId, depth: 3 } },
       ],
       version: menu.version,
