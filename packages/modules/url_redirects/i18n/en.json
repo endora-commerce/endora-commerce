@@ -69,7 +69,6 @@
   "pages.newRule.title": "New URL redirect",
   "pages.notFound.title": "Addresses not found",
   "pages.tester.title": "Redirect tester",
-  "pages.placeholder.body": "This screen is on its way. Redirect rules can already be managed through the API.",
   "pages.editRule.title": "Edit URL redirect",
   "pages.viewRule.title": "URL redirect",
   "pages.status.title": "Redirect status per channel",

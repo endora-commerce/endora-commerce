@@ -69,7 +69,6 @@
   "pages.newRule.title": "Nowe przekierowanie URL",
   "pages.notFound.title": "Nieznalezione adresy",
   "pages.tester.title": "Tester przekierowań",
-  "pages.placeholder.body": "Ten ekran jest w przygotowaniu. Regułami przekierowań można już zarządzać przez API.",
   "pages.editRule.title": "Edycja przekierowania URL",
   "pages.viewRule.title": "Przekierowanie URL",
   "pages.status.title": "Stan przekierowań w kanałach",

@@ -5,7 +5,7 @@
  *
  * Every palette action of the manifest (`open-url-redirects`, `new-url-redirect`,
  * `open-not-found-log`, `open-redirect-tester`) lands on one of these routes. The not-found log
- * (T099) and the tester (T106) are their own screens; no route renders the T031 placeholder any more.
+ * (T099) and the tester (T106) are their own screens.
  *
  * Each route but the create form requires the read code: a read-only operator may open every
  * screen, a stored rule read-only, and the write code is enforced by the API on save (the
