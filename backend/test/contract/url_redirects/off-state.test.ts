@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { Queue, type Worker } from 'bullmq';
-import { Redis } from 'ioredis';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Queue, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { defineModuleWorker } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
@@ -12,7 +10,6 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { defineModuleWorker } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 import { cmsPageSeeder, type CmsPageSeeder } from '../../integration/url_redirects/helpers.js';
 import { URL_REDIRECTS_COMPILE_QUEUE } from '../../../../packages/modules/url_redirects/dist/backend/services/compile-service.js';
 import { startCompileWorker } from '../../../../packages/modules/url_redirects/dist/backend/workers/compile.worker.js';
