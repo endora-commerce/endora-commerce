@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkOutboundDestination,
+  OUTBOUND_LIMITS,
+  OutboundTransferError,
   outboundFetch,
   parseOutboundAllowList,
   type OutboundFetchOptions,
@@ -316,10 +318,28 @@ describe('the request bounds (review 17)', () => {
     expect(result).toMatchObject({ end: 'error', errorCode: 'timeout' });
   });
 
-  it('hands the outbound guard the same bounds', async () => {
+  it('hands the outbound guard the same time bound and the platform answer size, 1 MiB (review of #2770)', async () => {
     const { requests, fetchOwn, outbound } = stubs({});
     await new TesterHttp({ fetchOwn, outbound }).follow(input('https://old.example.com/a'));
-    expect(requests[0]!.options).toMatchObject({ timeoutMs: TESTER_REQUEST_TIMEOUT_MS, maxResponseBytes: TESTER_MAX_BODY_BYTES });
+    expect(OUTBOUND_LIMITS.maxResponseBytes).toBe(1024 * 1024);
+    expect(requests[0]!.options).toMatchObject({ timeoutMs: TESTER_REQUEST_TIMEOUT_MS, maxResponseBytes: OUTBOUND_LIMITS.maxResponseBytes });
+  });
+
+  it('completes an allowed-host 200 answer with a 200 KiB body, and ends one over 1 MiB response_too_large', async () => {
+    const { fetchOwn, outbound } = stubs({
+      'https://old.example.com/page': { status: 200, body: new Uint8Array(200 * 1024) },
+      'https://old.example.com/huge': { status: 200, body: new Uint8Array(OUTBOUND_LIMITS.maxResponseBytes + 1) },
+    });
+    // As `outboundFetch` does: the whole answer is read, and one over `maxResponseBytes` is refused.
+    const capped = (async (url: string | URL, init?: OutboundRequestInit, options: OutboundFetchOptions = {}) => {
+      const response = await outbound(url, init, options);
+      const body = new Uint8Array(await response.arrayBuffer());
+      if (body.byteLength > (options.maxResponseBytes ?? OUTBOUND_LIMITS.maxResponseBytes)) throw new OutboundTransferError('response_too_large', 'too large');
+      return new Response(body, { status: response.status, headers: response.headers });
+    }) as typeof outboundFetch;
+    const http = new TesterHttp({ fetchOwn, outbound: capped });
+    expect(await http.follow(input('https://old.example.com/page'))).toMatchObject({ end: 'completed', finalStatus: 200 });
+    expect(await http.follow(input('https://old.example.com/huge'))).toMatchObject({ end: 'error', errorCode: 'response_too_large' });
   });
 
   it('stops when the run has no request left, and asks per request', async () => {
