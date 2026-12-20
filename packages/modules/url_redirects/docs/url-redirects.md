@@ -324,8 +324,9 @@ checked*.
 **What a request carries and how far it goes.** Each request is a `GET` with the user agent
 `EndoraRedirectTester/1` and no cookies. The credentials in `url_redirects.tester_basic_auth`, when
 set, are sent to the run's starting address only, and appear in no answer and no report. A request
-gets 10 seconds, and at most 64 KiB of the page is read: the tester needs the status and the
-redirect, not the page. An answer from an allowed host larger than that ends its row as an error.
+gets 10 seconds. From the channel's own storefront at most 64 KiB of the page is read: the tester
+needs the status and the redirect, not the page. An answer from an allowed host is read whole, up to
+1 MiB; one larger than that ends its row as an error (`response_too_large`).
 
 **Limits.** One live run at a time per administrator and two on the instance; at most 50 000
 requests per run, the rows beyond ending as an error; and at most five requests a second to one

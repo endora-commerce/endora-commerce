@@ -1,5 +1,6 @@
 import { storefrontOriginOf, type StorefrontAddress } from '@endora-commerce/contracts';
 import {
+  OUTBOUND_LIMITS,
   OutboundDestinationRefusedError,
   OutboundTransferError,
   outboundFetch,
@@ -32,19 +33,21 @@ import { refusalError } from './issues.js';
  * the run's **starting** origin only. They are never part of what a row records.
  *
  * **Request bounds.** {@link TESTER_REQUEST_TIMEOUT_MS} per request, the body included, and
- * {@link TESTER_MAX_BODY_BYTES} of body, counted while reading by {@link readBodyCapped} and never
- * taken from `Content-Length`. The tester needs a status and a `Location`, not the page.
+ * {@link TESTER_MAX_BODY_BYTES} of an own-origin body, counted while reading by {@link readBodyCapped}
+ * and never taken from `Content-Length`. The tester needs a status and a `Location`, not the page.
  *
  * For an allowed host the body is read by `outboundFetch` itself, which holds a whole answer in
- * memory and refuses one over its `maxResponseBytes` instead of cutting it: an answer over
- * {@link TESTER_MAX_BODY_BYTES} from an allowed host ends its row `error` with
- * `response_too_large`. An own-origin answer is cut at the cap and keeps its status.
+ * memory and refuses one over its `maxResponseBytes` instead of cutting it. The tester hands it the
+ * platform's own bound, `OUTBOUND_LIMITS.maxResponseBytes` (1 MiB), so an ordinary page from an
+ * allowed host keeps its status; an answer over 1 MiB from an allowed host still ends its row
+ * `error` with `response_too_large`. An own-origin answer is cut at {@link TESTER_MAX_BODY_BYTES}
+ * and keeps its status.
  */
 
 export const TESTER_USER_AGENT = 'EndoraRedirectTester/1';
 /** Connection, headers and body together. */
 export const TESTER_REQUEST_TIMEOUT_MS = 10_000;
-/** The most read of one answer's body: 64 KiB. */
+/** The most read of one own-origin answer's body: 64 KiB. An allowed host's answer is bounded by `OUTBOUND_LIMITS.maxResponseBytes`. */
 export const TESTER_MAX_BODY_BYTES = 64 * 1024;
 
 /** Which guard a destination goes through. */
@@ -240,7 +243,8 @@ export class TesterHttp {
           : await (this.options.outbound ?? outboundFetch)(
               url.href,
               { method: 'GET', headers, redirect: 'manual', signal: controller.signal },
-              { ...this.options.outboundOptions, timeoutMs, maxResponseBytes: maxBytes },
+              // The whole answer is held, so the bound is the platform's, not the own-origin cap.
+              { ...this.options.outboundOptions, timeoutMs, maxResponseBytes: OUTBOUND_LIMITS.maxResponseBytes },
             );
       await readBodyCapped(response, maxBytes);
       return { status: response.status, location: response.headers.get('location') };

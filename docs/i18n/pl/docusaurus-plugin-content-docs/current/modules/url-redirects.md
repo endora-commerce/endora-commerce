@@ -337,9 +337,9 @@ jako *Tylko dla części kupujących, niesprawdzony*.
 **Co zawiera żądanie i jak daleko sięga.** Każde żądanie to `GET` z agentem użytkownika
 `EndoraRedirectTester/1` i bez ciasteczek. Dane logowania z `url_redirects.tester_basic_auth`, jeśli
 są ustawione, trafiają wyłącznie na adres początkowy testu i nie pojawiają się w żadnej odpowiedzi
-ani raporcie. Żądanie ma 10 sekund i odczytuje najwyżej 64 KiB strony: tester potrzebuje statusu i
-przekierowania, a nie strony. Odpowiedź dozwolonego hosta większa niż ten limit kończy wiersz
-błędem.
+ani raporcie. Żądanie ma 10 sekund. Z własnego sklepu kanału odczytywane jest najwyżej 64 KiB
+strony: tester potrzebuje statusu i przekierowania, a nie strony. Odpowiedź dozwolonego hosta jest
+odczytywana w całości, do 1 MiB; większa kończy wiersz błędem (`response_too_large`).
 
 **Limity.** Jeden test na żywo naraz na administratora i dwa w instancji; najwyżej 50 000 żądań na
 test, a dalsze wiersze kończą się błędem; najwyżej pięć żądań na sekundę do jednego hosta, łącznie
