@@ -85,6 +85,7 @@ import {
 import {
   createReconcileQueue,
   ReconcileScheduler,
+  pendingMembers,
   runReconcileJob,
   startReconcileWorker,
   type ReconcileQueue,
@@ -191,21 +192,24 @@ export function registerModule(ctx: ModuleContext): void {
   /**
    * Each source's `changeEvents` ask for a compile of every channel — the event does not say
    * which channels the entity is on — and, for every present source that tracks moves and names
-   * the event, the reconcile's fast path (research R-8). Subscribed as each source registers, once
-   * per event name; `ctx.subscribe` gates the handler on this module's presence, and the sources
-   * are listed when the event arrives, so an absent owner's type is not reconciled.
+   * the event, the reconcile's fast path (research R-8), for the ids that source reads from the
+   * payload (`pendingMembers`, T089a). Subscribed as each source registers, once per event name;
+   * `ctx.subscribe` gates the handler on this module's presence, and the sources are listed when
+   * the event arrives, so an absent owner's type is not reconciled.
    */
   const subscribedEvents = new Set<string>();
   const subscribeToSource = (entry: AddressSourceEntry): void => {
     for (const event of entry.source.changeEvents) {
       if (subscribedEvents.has(event)) continue;
       subscribedEvents.add(event);
-      ctx.subscribe(event, async () => {
+      ctx.subscribe(event, async (payload: unknown) => {
         const cradle = ctx.cradle<UrlRedirectsCradle>();
         const tracking = cradle.urlAddressSourceRegistry
           .list()
           .filter((e) => e.source.tracksMoves && e.source.changeEvents.includes(event));
-        for (const { source } of tracking) await cradle.urlRedirectReconcileScheduler.changed(source.entityType);
+        for (const { source } of tracking) {
+          await cradle.urlRedirectReconcileScheduler.changed(source.entityType, pendingMembers(source, event, payload));
+        }
         await schedule(null);
       });
     }

@@ -16,9 +16,10 @@ export { knownKey, type KnownAddressStore } from './known-addresses.js';
  * - the same path ⇒ nothing; no current address (the entity dropped out) ⇒ the row is kept;
  * - another path ⇒ a move, recorded by one `url_redirect.automatic.record` Command per page.
  *
- * Two ways in. The **fast path**: an owner's change event puts the named ids — or, for an event
- * this module cannot read ids from, {@link PENDING_ALL} — in `url_redirects:reconcile-pending:<type>`,
- * and one de-duplicated job drains the set ({@link AddressReconcileService.drain}). The **guarantee**:
+ * Two ways in. The **fast path**: an owner's change event puts the ids its source reads from the
+ * payload (`changedIds`, T089a) — or {@link PENDING_ALL} where the source cannot say — in
+ * `url_redirects:reconcile-pending:<type>`, nothing for an event that cannot move an address, and
+ * one de-duplicated job drains the set ({@link AddressReconcileService.drain}). The **guarantee**:
  * every 15 minutes every tracking source's `listAddresses` is paged on every active channel
  * ({@link AddressReconcileService.periodic}), so a lost event is repaired within one interval.
  *
@@ -29,7 +30,7 @@ export { knownKey, type KnownAddressStore } from './known-addresses.js';
  * while off leaves no redirect ({@link ReconcileBaselineTracker}).
  */
 
-/** The pending-set member that asks for the whole type: an event that names no id this module can read. */
+/** The pending-set member that asks for the whole type: an event whose source does not say which ids it moved. */
 export const PENDING_ALL = '*';
 
 /** Ids taken from the pending set at a time. */

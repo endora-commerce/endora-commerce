@@ -26,6 +26,10 @@ import { channelPaths, loadChannelPageNodes, type ChannelPageNode } from './page
  * includes a named page — the pages whose address a parent's slug, a language's slug or the
  * parent-path option moves; `listAddresses` pages a channel's served pages by id.
  *
+ * Which pages a `cms.content_changed.v1` may have moved is answered here, from this module's own
+ * payload (`changedIds`, T089a): none for a block, template, hook or assets change; the `pageIds` a
+ * page change names; every page for a page change without them, or a payload it cannot read.
+ *
  * An administrator sees a page here as on the CMS page list (T159): with `cms.read`.
  * `visibleToAdmin`, `resolveKeys` and `labels` apply that rule; `labels` answers the page's name in
  * the language asked for, else its own name (`cmsLocalizedPage`).
@@ -101,6 +105,18 @@ function withDependents(nodes: readonly ChannelPageNode[], channelId: string, na
   return out;
 }
 
+/** The change kinds that cannot move a page's address: nothing a page's path is made of. */
+const KINDS_THAT_MOVE_NO_PAGE: ReadonlySet<string> = new Set(['block', 'template', 'hook', 'assets']);
+
+/** The pages a CMS change event may have moved (T089a); `'*'` where the payload does not say. */
+export function changedPageIds(event: string, payload: unknown): readonly string[] | '*' {
+  if (event !== CMS_CONTENT_CHANGED_EVENT || typeof payload !== 'object' || payload === null) return '*';
+  const change = payload as { readonly kind?: unknown; readonly pageIds?: unknown };
+  if (typeof change.kind === 'string' && KINDS_THAT_MOVE_NO_PAGE.has(change.kind)) return [];
+  if (change.kind !== 'page' || !Array.isArray(change.pageIds)) return '*';
+  return change.pageIds.every((id): id is string => typeof id === 'string') ? change.pageIds : '*';
+}
+
 /** Page id → language → path, flattened into tracked addresses in the map's order, each page's languages sorted. */
 function tracked(channelId: string, addresses: ReadonlyMap<string, ReadonlyMap<string, string>>): TrackedAddress[] {
   const out: TrackedAddress[] = [];
@@ -162,6 +178,7 @@ export function createCmsPageAddressSource(deps: CmsPageAddressSourceDeps): UrlA
   return {
     entityType: 'cms_page',
     changeEvents: [CMS_CONTENT_CHANGED_EVENT],
+    changedIds: changedPageIds,
     tracksMoves: true,
 
     async compileAddresses(channelId, ids) {
