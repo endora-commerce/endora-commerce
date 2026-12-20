@@ -39,7 +39,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
 | `url_redirects:read` | View URL redirects, the not-found log and tester runs | — |
-| `url_redirects:write` | Create, import and delete URL redirects; run the tester against a storefront | — |
+| `url_redirects:write` | Create, import and delete URL redirects; run the tester against a storefront | `catalog:read`, `cms.read` |
 
 ## Paleta poleceń
 

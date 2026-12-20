@@ -160,6 +160,9 @@ export const manifest = defineModuleManifest({
     {
       code: 'url_redirects:write',
       label: 'Create, import and delete URL redirects; run the tester against a storefront',
+      // Issues #177 and #2722 (advisory, D-175) — a rule's entity target is
+      // chosen with the shared product, category and CMS page pickers.
+      requires: ['catalog:read', 'cms.read'],
     },
   ],
   // Principle XVI — research R-17.
