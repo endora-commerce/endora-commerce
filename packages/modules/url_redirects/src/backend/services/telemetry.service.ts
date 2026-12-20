@@ -3,6 +3,8 @@ import {
   URL_REDIRECT_NOT_FOUND_DIRECT_PER_IP,
   URL_REDIRECT_NOT_FOUND_DIRECT_PER_WINDOW,
   URL_REDIRECT_NOT_FOUND_NEW_PER_WINDOW,
+  URL_REDIRECT_TELEMETRY_COUNT_MAX,
+  URL_REDIRECT_TELEMETRY_STORED_MAX,
   URL_REDIRECT_TELEMETRY_WINDOW_MS,
   channelUrlLanguageAliases,
   channelUrlLanguages,
@@ -38,6 +40,11 @@ import type { RuleValidatorChannel } from './rule-validator.js';
  * - `url_redirects:nf-dropped:<channelId>` — hash, hour → new paths dropped, for the log screen;
  * - `url_redirects:hits` — hash, rule id → hits and `<ruleId>:last` → last hit (ms), shared with the
  *   lazy resolve's counter.
+ *
+ * **Counts are capped.** The route is open, so a count is bounded wherever it is summed: each rule's
+ * and each path's total per flush, and a flush's dropped count, at `URL_REDIRECT_TELEMETRY_COUNT_MAX`;
+ * the Redis counters add only up to `URL_REDIRECT_TELEMETRY_STORED_MAX`, and what the persistence reads
+ * back is clamped there, so no counter grows past what Redis and Postgres can add to.
  */
 
 /** One rule's hits since the last persistence. */
@@ -106,10 +113,16 @@ const QUOTA_TTL_S = Math.ceil((2 * URL_REDIRECT_TELEMETRY_WINDOW_MS) / 1000);
 /** The dropped counts the log screen sums: the last 24 hours, kept a little longer. */
 const DROPPED_TTL_S = 25 * 60 * 60;
 
-/** Adds each rule's hits and keeps its greatest last hit: `ARGV` = ruleId, count, lastAt (ms), … */
+/**
+ * Adds each rule's hits, at most up to the cap, and keeps its greatest last hit: `ARGV` = cap, then
+ * ruleId, count, lastAt (ms), … A counter at the cap, or one that is not a number, is left as it is.
+ */
 const RECORD_HITS_SCRIPT = `
-for i = 1, #ARGV, 3 do
-  redis.call('HINCRBY', KEYS[1], ARGV[i], ARGV[i + 1])
+local cap = tonumber(ARGV[1])
+for i = 2, #ARGV, 3 do
+  local current = tonumber(redis.call('HGET', KEYS[1], ARGV[i]) or '0') or cap
+  local add = math.min(tonumber(ARGV[i + 1]), cap - current)
+  if add > 0 then redis.call('HINCRBY', KEYS[1], ARGV[i], add) end
   local field = ARGV[i] .. ':last'
   local current = tonumber(redis.call('HGET', KEYS[1], field) or '0')
   if tonumber(ARGV[i + 2]) > current then redis.call('HSET', KEYS[1], field, ARGV[i + 2]) end
@@ -146,14 +159,18 @@ return accepted
 `;
 
 /**
- * Adds a flush's admitted paths to the window's aggregates. `KEYS` = nf, seen, last; `ARGV` =
- * ttl (s), then path, count, firstAt, lastAt, … — the greatest last seen and the first first seen kept.
+ * Adds a flush's admitted paths to the window's aggregates, each count at most up to the cap. `KEYS` =
+ * nf, seen, last; `ARGV` = ttl (s), cap, then path, count, firstAt, lastAt, … — the greatest last seen
+ * and the first first seen kept.
  */
 const ADD_PATHS_SCRIPT = `
 local ttl = tonumber(ARGV[1])
-for i = 2, #ARGV, 4 do
+local cap = tonumber(ARGV[2])
+for i = 3, #ARGV, 4 do
   local path = ARGV[i]
-  redis.call('ZINCRBY', KEYS[1], ARGV[i + 1], path)
+  local current = tonumber(redis.call('ZSCORE', KEYS[1], path) or '0') or cap
+  local add = math.min(tonumber(ARGV[i + 1]), cap - current)
+  if add > 0 then redis.call('ZINCRBY', KEYS[1], add, path) end
   local first = tonumber(redis.call('HGET', KEYS[2], path) or '0')
   if first == 0 or tonumber(ARGV[i + 2]) < first then redis.call('HSET', KEYS[2], path, ARGV[i + 2]) end
   local last = tonumber(redis.call('ZSCORE', KEYS[3], path) or '0')
@@ -201,7 +218,7 @@ export class RedisTelemetryStore implements TelemetryAggregates {
   async recordHits(hits: readonly { ruleId: string; count: number; lastAt: number }[]): Promise<void> {
     if (hits.length === 0) return;
     const args = hits.flatMap((hit) => [hit.ruleId, String(hit.count), String(hit.lastAt)]);
-    await this.redis.eval(RECORD_HITS_SCRIPT, 1, URL_REDIRECT_HITS_KEY, ...args);
+    await this.redis.eval(RECORD_HITS_SCRIPT, 1, URL_REDIRECT_HITS_KEY, String(URL_REDIRECT_TELEMETRY_STORED_MAX), ...args);
   }
 
   /**
@@ -235,7 +252,16 @@ export class RedisTelemetryStore implements TelemetryAggregates {
     const kept = [...known, ...fresh.slice(0, accepted)];
     if (kept.length > 0) {
       const args = kept.flatMap((r) => [r.path, String(r.count), String(r.firstAt), String(r.lastAt)]);
-      await this.redis.eval(ADD_PATHS_SCRIPT, 3, nfKey(channelId), seenKey(channelId), lastKey(channelId), String(AGGREGATE_TTL_S), ...args);
+      await this.redis.eval(
+        ADD_PATHS_SCRIPT,
+        3,
+        nfKey(channelId),
+        seenKey(channelId),
+        lastKey(channelId),
+        String(AGGREGATE_TTL_S),
+        String(URL_REDIRECT_TELEMETRY_STORED_MAX),
+        ...args,
+      );
     }
     return fresh.length - accepted;
   }
@@ -264,8 +290,9 @@ export class RedisTelemetryStore implements TelemetryAggregates {
     const entries: RuleHitAggregate[] = [];
     for (const [field, value] of Object.entries(raw)) {
       if (field.endsWith(':last') || !UUID.test(field)) continue;
-      const count = Number(value);
-      if (!Number.isSafeInteger(count) || count <= 0) continue;
+      // A count past the cap, or past what a double holds exactly, is clamped to the cap.
+      const count = Math.min(Math.floor(Number(value)), URL_REDIRECT_TELEMETRY_STORED_MAX);
+      if (!(count > 0)) continue;
       const last = Number(raw[`${field}:last`]);
       entries.push({ ruleId: field, count, lastAt: new Date(Number.isFinite(last) && last > 0 ? last : Date.now()) });
     }
@@ -282,11 +309,11 @@ export class RedisTelemetryStore implements TelemetryAggregates {
     const firsts = await this.redis.hgetall(seenCopy);
     const lasts = new Map(pairs(await this.redis.zrange(lastCopy, 0, -1, 'WITHSCORES')));
     const entries = hits
-      .filter(([, count]) => Number.isFinite(count) && count > 0)
+      .filter(([, count]) => count > 0)
       .map(([path, count]): NotFoundAggregate => {
         const last = lasts.get(path) ?? Date.now();
         const first = Number(firsts[path] ?? last);
-        return { path, hits: Math.round(count), firstAt: new Date(Math.min(first, last)), lastAt: new Date(last) };
+        return { path, hits: Math.min(Math.round(count), URL_REDIRECT_TELEMETRY_STORED_MAX), firstAt: new Date(Math.min(first, last)), lastAt: new Date(last) };
       });
     return { entries, done: async () => void (await this.redis.del(...copies)) };
   }
@@ -328,7 +355,8 @@ export class TelemetryService {
         if (!ids.has(hit.ruleId)) continue;
         const current = hits.get(hit.ruleId);
         const lastAt = clamp(hit.lastAt);
-        hits.set(hit.ruleId, { ruleId: hit.ruleId, count: (current?.count ?? 0) + hit.count, lastAt: Math.max(current?.lastAt ?? 0, lastAt) });
+        const count = Math.min((current?.count ?? 0) + hit.count, URL_REDIRECT_TELEMETRY_COUNT_MAX);
+        hits.set(hit.ruleId, { ruleId: hit.ruleId, count, lastAt: Math.max(current?.lastAt ?? 0, lastAt) });
       }
       await this.deps.store.recordHits([...hits.values()]);
     }
@@ -336,7 +364,7 @@ export class TelemetryService {
     if (!map.notFoundLog) return;
     const reports = await this.admitted(channelId, body.notFound, clamp);
     const dropped = await this.deps.store.addNotFound(channelId, caller, reports, now);
-    await this.deps.store.addDropped(channelId, dropped + (body.dropped ?? 0), new Date(now));
+    await this.deps.store.addDropped(channelId, Math.min(dropped + (body.dropped ?? 0), URL_REDIRECT_TELEMETRY_COUNT_MAX), new Date(now));
   }
 
   private async admitted(
@@ -363,7 +391,7 @@ export class TelemetryService {
       const current = merged.get(key);
       merged.set(key, {
         path: key,
-        count: (current?.count ?? 0) + entry.count,
+        count: Math.min((current?.count ?? 0) + entry.count, URL_REDIRECT_TELEMETRY_COUNT_MAX),
         firstAt: Math.min(current?.firstAt ?? firstAt, firstAt),
         lastAt: Math.max(current?.lastAt ?? lastAt, lastAt),
       });

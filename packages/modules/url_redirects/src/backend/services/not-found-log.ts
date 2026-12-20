@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  URL_REDIRECT_TELEMETRY_STORED_MAX,
   type UrlRedirectNotFoundEntry,
   type UrlRedirectNotFoundListResponse,
   type UrlRedirectNotFoundQuery,
@@ -24,10 +25,11 @@ import type { EvictionCandidate } from './not-found-eviction.js';
 /**
  * The rules' hit counters, one statement per batch, on the connection and never through the entity
  * manager: `version` and `updated_at` do not move, so an operator's edit or an import's undo never
- * meets a version conflict a flush caused (data-model.md §1, review 6).
+ * meets a version conflict a flush caused (data-model.md §1, review 6). The counter saturates at
+ * `URL_REDIRECT_TELEMETRY_STORED_MAX`, so a rule at it stays there and the run completes.
  */
 export const RULE_HITS_STATEMENT = `update "url_redirect_rules" r
-   set "hit_count" = r."hit_count" + v.n,
+   set "hit_count" = least(r."hit_count" + v.n, ${URL_REDIRECT_TELEMETRY_STORED_MAX}),
        "last_hit_at" = greatest(r."last_hit_at", v.t)
   from (select unnest(array[?]::uuid[]) as id, unnest(array[?]::bigint[]) as n, unnest(array[?]::timestamptz[]) as t) v
  where r."id" = v.id`;
@@ -97,11 +99,11 @@ export function createNotFoundTable(emFactory: () => EntityManager): NotFoundTab
       for (const part of chunks(rows)) {
         await execute(
           `insert into "url_redirect_not_found_paths" ("id", "sales_channel_id", "path", "truncated", "hits", "first_seen_at", "last_seen_at")
-           select gen_random_uuid(), ?, v.path, v.truncated, v.hits, v.first_seen_at, v.last_seen_at
+           select gen_random_uuid(), ?, v.path, v.truncated, least(v.hits, ${URL_REDIRECT_TELEMETRY_STORED_MAX}), v.first_seen_at, v.last_seen_at
              from unnest(array[?]::text[], array[?]::boolean[], array[?]::bigint[], array[?]::timestamptz[], array[?]::timestamptz[])
                   as v(path, truncated, hits, first_seen_at, last_seen_at)
            on conflict ("sales_channel_id", "path") do update
-              set "hits" = "url_redirect_not_found_paths"."hits" + excluded."hits",
+              set "hits" = least("url_redirect_not_found_paths"."hits" + excluded."hits", ${URL_REDIRECT_TELEMETRY_STORED_MAX}),
                   "truncated" = "url_redirect_not_found_paths"."truncated" or excluded."truncated",
                   "first_seen_at" = least("url_redirect_not_found_paths"."first_seen_at", excluded."first_seen_at"),
                   "last_seen_at" = greatest("url_redirect_not_found_paths"."last_seen_at", excluded."last_seen_at")`,

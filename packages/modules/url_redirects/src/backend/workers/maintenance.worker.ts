@@ -5,6 +5,7 @@ import {
   URL_REDIRECT_NOT_FOUND_NEW_PER_WINDOW,
   URL_REDIRECT_NOT_FOUND_PATH_MAX,
   URL_REDIRECT_NOT_FOUND_PER_CHANNEL,
+  URL_REDIRECT_TELEMETRY_STORED_MAX,
 } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import type { PurgeAutomaticInput, PurgeAutomaticResult } from '../commands/automatic.commands.js';
@@ -172,7 +173,7 @@ export async function persistTelemetry(deps: TelemetryPersistenceDeps): Promise<
         merged.set(path, {
           path,
           truncated: truncated || (current?.truncated ?? false),
-          hits: (current?.hits ?? 0) + entry.hits,
+          hits: Math.min((current?.hits ?? 0) + entry.hits, URL_REDIRECT_TELEMETRY_STORED_MAX),
           firstSeenAt: current === undefined || entry.firstAt < current.firstSeenAt ? entry.firstAt : current.firstSeenAt,
           lastSeenAt: current === undefined || entry.lastAt > current.lastSeenAt ? entry.lastAt : current.lastSeenAt,
         });

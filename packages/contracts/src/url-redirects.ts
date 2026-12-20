@@ -589,6 +589,14 @@ export const URL_REDIRECT_TELEMETRY_BODY_LIMIT = 65_536;
 export const URL_REDIRECT_TELEMETRY_HITS_MAX = 2_000;
 /** Not-found paths per flush (§5, §8). */
 export const URL_REDIRECT_TELEMETRY_NOT_FOUND_MAX = 1_000;
+/**
+ * One entry's count in a flush, and a flush's dropped count, at most — what one storefront process
+ * reaches in a flush interval. The backend caps each rule's and each path's total per flush there
+ * too, after summing repeated entries.
+ */
+export const URL_REDIRECT_TELEMETRY_COUNT_MAX = 1_000_000;
+/** What a stored hit count saturates at, in Redis and in Postgres: 2⁵³ − 1, the largest safe integer. */
+export const URL_REDIRECT_TELEMETRY_STORED_MAX = 9_007_199_254_740_991;
 /** The window the new-path quotas count in, and how often the counts are persisted (research R-10). */
 export const URL_REDIRECT_TELEMETRY_WINDOW_MS = 300_000;
 /** New paths a channel accepts per window, every caller together (ruling OQ-4). */
@@ -602,7 +610,7 @@ export const URL_REDIRECT_NOT_FOUND_PER_CHANNEL = 20_000;
 /** A stored path's length; a longer one is cut there and marked `truncated` (data-model.md §4). */
 export const URL_REDIRECT_NOT_FOUND_PATH_MAX = 512;
 
-const telemetryCount = z.number().int().min(1).max(1_000_000_000);
+const telemetryCount = z.number().int().min(1).max(URL_REDIRECT_TELEMETRY_COUNT_MAX);
 
 /**
  * `POST /api/v1/storefront/url-redirects/telemetry` (§5): one runtime's counts for the request's
@@ -628,7 +636,7 @@ export const urlRedirectTelemetryBodySchema = z
       .max(URL_REDIRECT_TELEMETRY_NOT_FOUND_MAX)
       .default([]),
     /** Not-found paths the sender's own bound dropped since its last flush. */
-    dropped: z.number().int().min(0).max(1_000_000_000).optional(),
+    dropped: z.number().int().min(0).max(URL_REDIRECT_TELEMETRY_COUNT_MAX).optional(),
   })
   .strict();
 export type UrlRedirectTelemetryBody = z.infer<typeof urlRedirectTelemetryBodySchema>;

@@ -104,6 +104,15 @@ export const TELEMETRY_PATH = '/api/v1/storefront/url-redirects/telemetry';
 /** The route's body limit (`URL_REDIRECT_TELEMETRY_BODY_LIMIT` in `@endora-commerce/contracts`). */
 export const TELEMETRY_BODY_LIMIT = 65_536;
 
+/**
+ * The route's ceiling on one entry's count and on a flush's dropped count
+ * (`URL_REDIRECT_TELEMETRY_COUNT_MAX` in `@endora-commerce/contracts`). A count past it is sent as
+ * the ceiling, so the body stays within the contract.
+ */
+export const TELEMETRY_COUNT_MAX = 1_000_000;
+
+const capped = (count: number) => Math.min(count, TELEMETRY_COUNT_MAX);
+
 /** How long one post may take before it is given up. */
 const POST_TIMEOUT_MS = 2_000;
 
@@ -207,7 +216,7 @@ export function telemetryPosts(hits: readonly RedirectHitBatch[], notFound: read
   const posts: TelemetryPost[] = [];
   for (const entry of perChannel.values()) {
     if (entry.hits.length === 0 && entry.notFound.length === 0 && entry.dropped === 0) continue;
-    const dropped = entry.dropped > 0 ? `,"dropped":${entry.dropped}` : '';
+    const dropped = entry.dropped > 0 ? `,"dropped":${capped(entry.dropped)}` : '';
     // `{"hits":[],"notFound":[]` + dropped + `}`, before any entry.
     const frame = bytesOf(`{"hits":[],"notFound":[]${dropped}}`);
     let hitParts: string[] = [];
@@ -230,8 +239,8 @@ export function telemetryPosts(hits: readonly RedirectHitBatch[], notFound: read
       parts().push(text);
       size += cost;
     };
-    for (const hit of entry.hits) add(() => hitParts, hit);
-    for (const path of entry.notFound) add(() => pathParts, path);
+    for (const hit of entry.hits) add(() => hitParts, { ...hit, count: capped(hit.count) });
+    for (const path of entry.notFound) add(() => pathParts, { ...path, count: capped(path.count) });
     if (first || hitParts.length + pathParts.length > 0) close();
   }
   return posts;
