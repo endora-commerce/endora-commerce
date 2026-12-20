@@ -26,6 +26,12 @@ when `seo` is switched on. A product's other **current** keys are not redirects:
 a request for its Channel or Global key where a narrower key overrides it still leads to its URL in
 that channel.
 
+A rule of [URL redirects](../url-redirects.md) (`url_redirects`) on a product's old address answers
+before the product's own redirect, because the storefront applies those rules before any page. The
+rule list shows the products' redirects read-only, as *Kept by products and blog*. The two are
+switched separately: switching `seo` off does not stop the rules of URL redirects, and switching URL
+redirects off does not stop the products' redirects.
+
 ## Managing keys
 
 In the product editor the URL key is one field at the editor's scope, like the name: at Global it
