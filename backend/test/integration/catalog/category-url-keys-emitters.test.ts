@@ -344,6 +344,30 @@ describe('214 T037 — SC-001/SC-002 fixture: 2 000 categories, 3 channels × 3 
 
   const before = new Map<string, Emitted>();
 
+  /**
+   * The recorded spellings (raw or encoded) found in what the emitters give at (C, L): the tree, a
+   * freshly generated sitemap, and the canonical, alternates and `x-default` of the renamed
+   * categories and their neighbours. After the announce job the served sitemap and the menu count
+   * too; before it they are the caches built before the upgrade, which the announcement drops.
+   */
+  async function recordedSpellingsEmitted(channel: EmitterChannel, language: string, phase: 'before-announce' | 'after-announce'): Promise<string[]> {
+    const spellings = [NARZEDZIA, WIERTARKI, LACZNIKI].flatMap((spelling) => [spelling.toLowerCase(), encodeURIComponent(spelling).toLowerCase()]);
+    const watched = [...expectedRenames().keys(), 'l1-6', 'l2-6-1', 'l2-5-3'].map((label) => node(label));
+    const fresh = await emitted(channel, language, 'fresh');
+    const texts = [...fresh.tree.values(), ...fresh.sitemap];
+    if (phase === 'after-announce') {
+      const served = await emitted(channel, language);
+      texts.push(...served.menu, ...served.sitemap);
+    }
+    for (const n of watched) {
+      const answer = await f.resolve(n.slug, channel, language);
+      expect(answer.kind, `${n.label} at ${scopeName(channel, language)}`).toBe('category');
+      if (answer.kind === 'category') texts.push(answer.paths.canonical, answer.paths.xDefault, ...answer.paths.alternates.map((a) => a.path));
+    }
+    const text = texts.join('\n').toLowerCase();
+    return spellings.filter((spelling) => text.includes(spelling));
+  }
+
   const dictionaryCache = (): { invalidateAll: () => Promise<void> } =>
     (h.container.cradle as unknown as { dictionaryCache: { invalidateAll: () => Promise<void> } }).dictionaryCache;
 
@@ -479,6 +503,14 @@ describe('214 T037 — SC-001/SC-002 fixture: 2 000 categories, 3 channels × 3 
     expect(rows.filter((row) => row.tie).map((row) => row.category_id)).toEqual([node('l2-8-0').id]);
     for (const [label, [, newSlug]] of expected) node(label).slug = newSlug;
 
+    // Ruling OQ-5 condition 4, before the announce job: nothing composed after the upgrade carries a
+    // recorded spelling. Generating the sitemaps here also re-stamps them, so the stale mark below is
+    // the announcement's.
+    for (const [channel, language] of scopes()) {
+      expect(await recordedSpellingsEmitted(channel, language, 'before-announce'), scopeName(channel, language)).toEqual([]);
+    }
+    for (const channel of channels) expect(await f.sitemapGeneratedAt(channel), channel.code).toBeGreaterThan(0);
+
     const announced: Array<[string, string]> = [];
     const offs = ['category.updated.v1', 'category.url_keys.updated.v1'].map((name) =>
       h.eventBus.on(name as never, (payload: unknown) => {
@@ -556,20 +588,9 @@ describe('214 T037 — SC-001/SC-002 fixture: 2 000 categories, 3 channels × 3 
     }
   }, 600_000);
 
-  it('no recorded old spelling is in a sitemap, a canonical, an alternate or x-default (ruling OQ-5 condition 4)', async () => {
-    const spellings = [NARZEDZIA, WIERTARKI, LACZNIKI].flatMap((spelling) => [spelling.toLowerCase(), encodeURIComponent(spelling).toLowerCase()]);
-    const watched = [...expectedRenames().keys(), 'l1-6', 'l2-6-1', 'l2-5-3'].map((label) => node(label));
+  it('no recorded old spelling is in a sitemap, a canonical, an alternate or x-default after the announce job (ruling OQ-5 condition 4)', async () => {
     for (const [channel, language] of scopes()) {
-      const now = await emitted(channel, language);
-      const fresh = await emitted(channel, language, 'fresh');
-      const heads: string[] = [];
-      for (const n of watched) {
-        const answer = await f.resolve(n.slug, channel, language);
-        expect(answer.kind).toBe('category');
-        if (answer.kind === 'category') heads.push(answer.paths.canonical, answer.paths.xDefault, ...answer.paths.alternates.map((a) => a.path));
-      }
-      const text = [...now.tree.values(), ...now.menu, ...now.sitemap, ...fresh.sitemap, ...heads].join('\n').toLowerCase();
-      for (const spelling of spellings) expect(text.includes(spelling), `${spelling} at ${scopeName(channel, language)}`).toBe(false);
+      expect(await recordedSpellingsEmitted(channel, language, 'after-announce'), scopeName(channel, language)).toEqual([]);
     }
   }, 300_000);
 
