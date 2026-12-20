@@ -1,5 +1,202 @@
 # @endora-commerce/mod-transactional-emails
 
+## 0.116.0
+
+### Minor Changes
+
+- 6c659b1: A template e-mail follows every enabled language, and language comes before scope. Its content is
+  looked up in the recipient's language — the exact tag, then a tag of the same primary language —
+  across the sales channel's content, the content for all channels and the shipped default, then in
+  English across the same three, then in the e-mail's first language; a language that is not enabled
+  is skipped. The e-mail is rendered in the language of the content found, and its embedded blocks
+  and layouts follow the same order. This changes English and Polish sends too: a `pl-PL` recipient
+  now gets the shipped Polish default ahead of an English text saved for all channels.
+
+  The editor's **Language** list offers the e-mail's languages and every content language of a sales
+  channel whose language is enabled, named in the admin's language, and the detail response carries
+  them as `editableLanguages`. `PUT /api/v1/admin/transactional-emails/{code}/content` refuses any
+  other language with `422 VALIDATION_FAILED`.
+
+### Patch Changes
+
+- 37645e9: Permissions that open a screen with a shared customer, organization, product, category,
+  administrator or asset picker name, in their manifest `requires`, the read permission the picker
+  lists through, so the role editor on `/admin-roles` lists it as missing with a one-click add.
+  `rfqs:handle` adds `customers:read` and `catalog:read`; `orders:read` and `invoices:read`,
+  `integrations:manage` (in `api_keys` and `webhooks`) and `credit_limits:manage` add
+  `customers:read`; `orders:write` and `price_lists:read` add `customers:read` and `catalog:read`;
+  `audit_log:read` adds `admin_users:read` and `customers:read`; `catalog:write` adds `assets.read`
+  and `customers:read`; `megamenu.write` adds `catalog:read` and `assets.read`; `blog.write`,
+  `cms.write`, `cms.brand`, `settings:write`, `transactional_emails:write`, `newsletter:write` and
+  `document_templates:write` add `assets.read`. `orders`, `audit_logs`, `credit_limits` and `blog`
+  now re-declare their core catalogue codes to carry them, which adds no owner and no label. The
+  requirements are advisory: no route, guard or role save reads them.
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 2c3993f: Messages composed outside a request follow every enabled language, not only English and Polish:
+  the order status push (`pwa`) and the quote request push (`quote_requests`), the order
+  confirmation written in code (`orders`), the contact-form e-mail (`cms`), the shop and submitter
+  e-mails of a form (`forms`) and the sample values of the transactional e-mail preview
+  (`transactional_emails`) are worded in the primary language of the reader's language when that is
+  enabled, and in English otherwise. An order status in a push is named in the operator-text order:
+  the push's language, the same primary language, the status's default name, English, then the
+  code; the contact-form e-mail names the channel the same way. The invoice PDF labels take any
+  enabled language too (`invoices`); invoices are still printed in Polish.
+- e5dcb66: An order summary table in a transactional e-mail takes its column headers from the `core` bundle. They are in the message's language when that language is enabled, and use the wording of the message's sales channel. This applies to sent messages and to the server preview. A header the bundle does not carry, and a bundle that cannot be read, keep the built-in English or Polish header. With no translator wired, messages render as before. `renderTransactionalEmail` accepts an optional `orderLabels`.
+- f63d7c7: The e-mail admin screens' writes on this module's own tables run as Commands: a reusable block's create, update, content save and removal (`POST`, `PATCH`, `PUT …/content/:language` and `DELETE` under `/api/v1/admin/transactional-emails/blocks`) as `email_block.create`, `email_block.update`, `email_block.set_content` and `email_block.delete`; the same four for a reusable template (under `/api/v1/admin/transactional-emails/templates`) as `email_template.create`, `email_template.update`, `email_template.set_content` and `email_template.delete`; and an e-mail body's save and reset (`PUT` and `DELETE /api/v1/admin/transactional-emails/:code/content`) as `transactional_email.content.saved` and `transactional_email.content.reset`. The write and its one audit-log entry commit together, and the entry names the operator the Command Bus resolves from the request. For an operator's write the entry now also carries the request's IP address and user agent, which these entries left empty until now. A block's or template's create now stores the row, its sales-channel links and the entry in one transaction, where the row used to be committed first. An e-mail body's entry used to be written after the save had committed, and a failure to write it was ignored; it now commits with the save, so a save whose entry cannot be written is not stored either. The action names, the objects and the recorded state are unchanged. A refused write, and the reset of a body that does not exist, write and record nothing. `EmailBlockService` and `EmailTemplateService` take the Command Bus as their second constructor argument in place of the optional audit writer; `TransactionalEmailServiceDeps` names a required `commandBus` in place of the optional `auditLog`; and `TransactionalEmailService.saveContent` and `resetContent` no longer take an actor argument.
+- a202da3: The e-mail builder and the CMS page builder name what they draw in the content language being edited, not in Polish first. The order is the language's own entry, an entry of the same primary language, English, then any stored entry.
+
+  - `page-builder-admin`: an embedded block's canvas preview draws the edited language's tree. The category picker lists categories under their names in that language, and the e-mail category grid fills its cards with them. Outside a builder that names a language, the admin language is used.
+  - `transactional_emails`: the e-mail preview expands embedded blocks from the edited language's tree.
+  - `cms`: embedded blocks and templates preview the edited language's tree, and the canvas previews of categories and blog posts use their names in that language.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [eba135e]
+- Updated dependencies [0e63690]
+- Updated dependencies [eba135e]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [a202da3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [a202da3]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/page-builder-admin@0.116.0
+  - @endora-commerce/page-builder-core@0.116.0
+  - @endora-commerce/email-components@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

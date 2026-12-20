@@ -1,5 +1,0 @@
----
-'@endora-commerce/mod-orders': patch
----
-
-`order_comments.order_id` and `order_applied_promotions.order_id` now reference `orders(id)` (`order_comments_order_id_foreign`, `order_applied_promotions_order_id_foreign`), `on update cascade on delete cascade`: deleting an order deletes its comments and its applied-promotion breakdown, and a row naming an order that does not exist is refused when its transaction commits (`deferrable initially deferred`), so an order and its rows may still be written in one transaction in any order. The migration `Migration20261217T180424OrdersChildForeignKeys` deletes nothing and does not stop: a table with no row naming a missing order gets a validated reference; a table with such rows keeps them, gets the reference `NOT VALID`, which checks every new or changed row, and the migration raises a `NOTICE` with the table and the count, which `migrate` does not print. The 0.116.0 upgrade note gives the query that lists a reference left `NOT VALID`, the query that finds those rows and the `validate constraint` statement to run once they are removed. A second run changes nothing; `down()` drops both references.
