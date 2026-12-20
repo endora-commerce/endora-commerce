@@ -1,34 +1,110 @@
-import type { CategoryChannelUrlKeyWrite, CategoryUrlKeysResponse, ScopedWriteOp } from '@endora-commerce/contracts';
+import {
+  categoryUrlKeysResponseSchema,
+  type CategoryChannelUrlKeyWrite,
+  type CategoryUrlKeyConflict,
+  type CategoryUrlKeysResponse,
+  type ScopedWriteOp,
+} from '@endora-commerce/contracts';
+import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
+
+/**
+ * Feature 214 (`specs/214-category-url-keys/contracts/admin-api.md` §2, §3, §3a) — the category
+ * panel's URL keys: the read of `GET …/categories/:id/url-keys`, the former-spelling switch, the
+ * staged key edits as the request's `channelUrlKeys`, and a refused key in the operator's words.
+ *
+ * The keys are written by the panel's one Save (`PATCH …/categories/:id`), never here.
+ */
 
 export type CategoryUrlKeys = CategoryUrlKeysResponse['data'];
+
+/** The panel's staged key edits, by {@link urlKeyScopeId}. */
 export type StagedUrlKeys = Readonly<Record<string, ScopedWriteOp<string>>>;
+
+/** The scope id of the Global key — the "URL key" field, `categories.slug`. */
 export const GLOBAL_URL_KEY_SCOPE = 'global';
 
-export function urlKeyScopeId(_channelId: string | null, _languageCode: string | null): string {
-  return '';
+/** One id per key scope: `global`, `<channelId>` (Channel key) or `<channelId>/<languageCode>`. */
+export function urlKeyScopeId(channelId: string | null, languageCode: string | null): string {
+  if (channelId === null) return GLOBAL_URL_KEY_SCOPE;
+  return languageCode === null ? channelId : `${channelId}/${languageCode}`;
 }
 
-export async function getCategoryUrlKeys(_categoryId: string): Promise<CategoryUrlKeys> {
-  throw new Error('not implemented');
+function scopeOf(scopeId: string): { channelId: string; languageCode: string | null } {
+  const slash = scopeId.indexOf('/');
+  return slash === -1
+    ? { channelId: scopeId, languageCode: null }
+    : { channelId: scopeId.slice(0, slash), languageCode: scopeId.slice(slash + 1) };
 }
 
-export async function disableFormerSpelling(_categoryId: string, _renameId: string): Promise<void> {
-  throw new Error('not implemented');
+const categoryPath = (categoryId: string): string =>
+  `/api/v1/admin/catalog/categories/${encodeURIComponent(categoryId)}`;
+
+/** The category's keys; an answer that is not the documented shape is a failed read. */
+export async function getCategoryUrlKeys(categoryId: string): Promise<CategoryUrlKeys> {
+  const res = await apiClient.get<unknown>(`${categoryPath(categoryId)}/url-keys`);
+  return categoryUrlKeysResponseSchema.parse(res).data;
 }
 
-export function channelUrlKeysOf(_staged: StagedUrlKeys): CategoryChannelUrlKeyWrite[] {
-  return [];
+/** `category.former_spelling.disable` — applies at once, outside the panel's Save (§3a). */
+export async function disableFormerSpelling(categoryId: string, renameId: string): Promise<void> {
+  await apiClient.post(`${categoryPath(categoryId)}/former-spellings/${encodeURIComponent(renameId)}/disable`, {});
 }
 
+/**
+ * The staged edits as `channelUrlKeys`. A key is never empty: an own key the operator emptied
+ * (`empty`) inherits again, like a ticked "use the key above" (`inherit`), as `{ inherit: true }`.
+ */
+export function channelUrlKeysOf(staged: StagedUrlKeys): CategoryChannelUrlKeyWrite[] {
+  const out: CategoryChannelUrlKeyWrite[] = [];
+  for (const [scopeId, op] of Object.entries(staged)) {
+    if (scopeId === GLOBAL_URL_KEY_SCOPE) continue;
+    const { channelId, languageCode } = scopeOf(scopeId);
+    out.push({ channelId, languageCode, key: op.op === 'set' ? op.value : { inherit: true } });
+  }
+  return out;
+}
+
+/**
+ * The one body builder of the panel's create and update requests: the form's own fields, then
+ * the staged keys as `channelUrlKeys` and — ruling OQ-4a — the keys whose redirect-rule shadowing
+ * the operator confirmed. The confirmation dialog that fills `confirmRedirectShadows` comes with
+ * T063–T067; until then no caller passes it.
+ */
 export function categoryWriteBody(
   base: Record<string, unknown>,
-  _keys: { staged?: StagedUrlKeys; confirmRedirectShadows?: readonly string[] } = {},
+  keys: { staged?: StagedUrlKeys; confirmRedirectShadows?: readonly string[] } = {},
 ): Record<string, unknown> {
-  return base;
+  const body: Record<string, unknown> = { ...base };
+  const channelUrlKeys = keys.staged ? channelUrlKeysOf(keys.staged) : [];
+  if (channelUrlKeys.length > 0) body['channelUrlKeys'] = channelUrlKeys;
+  if (keys.confirmRedirectShadows && keys.confirmRedirectShadows.length > 0) {
+    body['confirmRedirectShadows'] = [...keys.confirmRedirectShadows];
+  }
+  return body;
 }
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
-export function urlKeyFieldErrors(_err: unknown, _t: Translate): Record<string, string> | null {
-  return null;
+/** The refusal codes whose `details.conflicts[]` name a cell (admin-api §3). */
+const TAKEN_CODES = new Set(['CATEGORY_SLUG_TAKEN', 'CATEGORY_URL_KEY_TAKEN']);
+
+/**
+ * A refused key as one message per cell, keyed by {@link urlKeyScopeId}; each conflict's
+ * `channelId`/`languageCode` is the scope of the refused write. `null` for any other answer — any
+ * other 409 included, whose details have another shape — and for a taken key that names no
+ * conflict (a race the writer's locks did not see): the panel then says the server's message.
+ */
+export function urlKeyFieldErrors(err: unknown, t: Translate): Record<string, string> | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  const error = err.envelope.error as { code: string; details?: Record<string, unknown> };
+  if (!TAKEN_CODES.has(error.code)) return null;
+  const conflicts = error.details?.['conflicts'];
+  if (!Array.isArray(conflicts) || conflicts.length === 0) return null;
+  const out: Record<string, string> = {};
+  for (const conflict of conflicts as CategoryUrlKeyConflict[]) {
+    const scopeId = urlKeyScopeId(conflict.channelId, conflict.languageCode);
+    const message = t('categories.urlKeys.error.taken', { holder: conflict.heldByCategoryName, key: conflict.key });
+    out[scopeId] = out[scopeId] === undefined || out[scopeId] === message ? message : `${out[scopeId]} ${message}`;
+  }
+  return out;
 }
