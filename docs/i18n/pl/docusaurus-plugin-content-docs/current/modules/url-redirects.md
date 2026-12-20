@@ -348,6 +348,69 @@ tej pętli i wymienia je jako ostrzeżenia w zakładce **Stan w kanałach**. Prz
 przekroczyć limit kanału, jeśli w międzyczasie go zapełniono; wszystkie reguły nadal działają, a
 nowe przekierowanie w tym kanale jest odrzucane, dopóki odpowiednio wielu się nie usunie.
 
+## Tester przekierowań {#redirect-tester}
+
+Ekran **Tester** sprawdza listę starych adresów, zanim migracja zostanie uruchomiona. Listę można
+wkleić albo wczytać z pliku: jeden adres w wierszu albo CSV z kolumną `url` i opcjonalną kolumną
+`expected` z adresem, na którym każdy z nich powinien się skończyć. Lista ma najwyżej 10 000
+adresów. Każdy wiersz raportu pokazuje pierwszy status, liczbę wykonanych przekierowań, adres i
+status końcowy oraz to, czy adres końcowy jest oczekiwanym; adresy są porównywane po tej samej
+normalizacji, której używają reguły. Raport można pobrać jako CSV.
+
+- **Symulacja** (`url_redirects:read`) sprawdza listę względem reguł kanału w postaci z ostatniej
+  kompilacji, od reguły do reguły, bez żadnego żądania do sklepu i bez zapisu. Adres, z którego
+  przekierowani są tylko zalogowani kupujący widzący cel, jest oznaczony jako *Tylko dla części
+  kupujących*; adres, który produkt albo wpis bloga przechowuje jako swój dawny klucz, jest tak
+  opisany.
+- **Na żywo** (`url_redirects:write`) wysyła żądanie o każdy adres do sklepu i podąża za jego
+  przekierowaniami, najwyżej 10. Test działa w tle, po cztery adresy naraz, i jest przechowywany
+  przez 14 dni. Ekran pokazuje jego postęp i pozwala go zatrzymać; sprawdzone już wiersze
+  zostają. Test, który 6 godzin po starcie nadal czeka w kolejce albo trwa — bo jego praca w tle
+  się zatrzymała — codzienna konserwacja oznacza jako nieudany, a sprawdzone wiersze zostają.
+
+**Dokąd test na żywo może wysyłać żądania.** Przyjmowane są dwa rodzaje adresu sklepu, a każde
+przekierowanie jest względem nich sprawdzane ponownie, zanim tester za nim podąży:
+
+- **własny sklep** kanału: origin z `sales_channels.storefront_url` albo z `STOREFRONT_BASE_URL`,
+  gdy kanał go nie ma. Nie wymaga konfiguracji, więc instancja testowa sprawdza własny sklep
+  testowy;
+- host z listy **`url_redirects.tester_allowed_hosts`**. Taki host jest odrzucany, gdy wskazuje na
+  adres prywatny, pętli zwrotnej albo lokalny dla łącza, chyba że wdrożenie wymienia tę sieć w
+  `OUTBOUND_ALLOWED_CIDRS`.
+
+Zmiana którejkolwiek z tych list wymaga `settings:write`. Przekierowanie na inny host kończy wiersz
+jako *Poza dozwolonymi hostami*, bez żądania do niego. Adres widoczny tylko dla części kupujących
+nie jest odpytywany: test na żywo widzi sklep tak jak anonimowy odwiedzający i oznacza taki adres
+jako *Tylko dla części kupujących, niesprawdzony*.
+
+**Co zawiera żądanie i jak daleko sięga.** Każde żądanie to `GET` z agentem użytkownika
+`EndoraRedirectTester/1` i bez ciasteczek. Dane logowania z `url_redirects.tester_basic_auth`, jeśli
+są ustawione, trafiają wyłącznie na adres początkowy testu i nie pojawiają się w żadnej odpowiedzi
+ani raporcie. Żądanie ma 10 sekund. Z własnego sklepu kanału odczytywane jest najwyżej 64 KiB
+strony: tester potrzebuje statusu i przekierowania, a nie strony. Odpowiedź dozwolonego hosta jest
+odczytywana w całości, do 1 MiB; większa kończy wiersz błędem (`response_too_large`).
+
+**Limity.** Jeden test na żywo naraz na administratora i dwa w instancji; najwyżej 50 000 żądań na
+test, a dalsze wiersze kończą się błędem; najwyżej pięć żądań na sekundę do jednego hosta, łącznie
+dla wszystkich testów.
+
+| Metoda i ścieżka | Uprawnienie | Cel |
+| --- | --- | --- |
+| `POST /test-runs/simulate` | `url_redirects:read` | Sprawdzenie listy względem reguł: `{ channelId, rows: [{ url, expected? }] }` albo `{ channelId, csv }`; odpowiada od razu wynikiem każdego wiersza |
+| `POST /test-runs/live` | `url_redirects:write` | Uruchomienie testu na żywo: ta sama lista i `baseUrl`; odpowiada `202` z testem |
+| `GET /test-runs` | `url_redirects:read` | Ostatnie testy na żywo |
+| `GET /test-runs/:id` | `url_redirects:read` | Test i strona jego wierszy (`offset`, `limit` do 1 000) |
+| `GET /test-runs/:id/results.csv` | `url_redirects:read` | Raport testu jako CSV |
+| `POST /test-runs/:id/cancel` | `url_redirects:write` | Zatrzymanie testu |
+
+Uruchomienie i zatrzymanie testu na żywo to po jednej zmianie w dzienniku audytu; symulacja nią nie
+jest.
+
+| Kod | Status | Kiedy |
+| --- | --- | --- |
+| `URL_REDIRECT_TEST_HOST_NOT_ALLOWED` | 422 | Adres do testowania nie jest ani własnym sklepem kanału, ani dozwolonym hostem, albo dozwolony host wskazuje na adres prywatny, którego wdrożenie nie wymienia (`details.host`) |
+| `URL_REDIRECT_TEST_LIMIT_REACHED` | 429 | Ten administrator ma już uruchomiony test na żywo, w instancji działają już dwa, albo lista ma więcej niż 10 000 adresów (`details.limit`: `per_administrator`, `per_instance` albo `addresses`) |
+
 ## API administracyjne {#admin-api}
 
 Ścieżka bazowa `/api/v1/admin/url-redirects`. Każdy zapis to jedna audytowana zmiana z pełnymi

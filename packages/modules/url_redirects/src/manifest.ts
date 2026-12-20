@@ -135,6 +135,8 @@ export const manifest = defineModuleManifest({
     { code: 'URL_REDIRECT_CASE_VARIANTS_EXIST' },
     { code: 'URL_REDIRECT_IMPORT_NOT_REVERTIBLE' },
     { code: 'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS' },
+    { code: 'URL_REDIRECT_TEST_HOST_NOT_ALLOWED' },
+    { code: 'URL_REDIRECT_TEST_LIMIT_REACHED' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

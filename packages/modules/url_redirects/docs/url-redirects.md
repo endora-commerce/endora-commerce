@@ -335,6 +335,67 @@ compile leaves every rule of that loop out and lists them as warnings under **St
 Rules it puts back may also take a channel past its limit when it was filled meanwhile; every rule
 is still served, and a new redirect on that channel is refused until enough are deleted.
 
+## Redirect tester
+
+The **Tester** screen checks a list of old addresses before a migration goes live. The list is
+pasted or read from a file: one address per line, or a CSV with a `url` column and an optional
+`expected` column for the address each one should end at. A list holds at most 10 000 addresses.
+Each row of the report shows the first status, the number of redirects followed, the final address
+and status, and whether the final address is the expected one; addresses are compared after the
+same normalisation the rules use. The report downloads as a CSV.
+
+- **Simulate** (`url_redirects:read`) checks the list against the channel's rules as last
+  compiled, following rule to rule, with no request to a storefront and nothing saved. An address
+  only signed-in buyers who may see the target are redirected from is reported *Only for some
+  buyers*; an address a product or blog post keeps as a former key is named as such.
+- **Live** (`url_redirects:write`) requests each address from a storefront and follows its
+  redirects, up to 10. The run is carried out in the background, four addresses at a time, and is
+  kept for 14 days. The screen shows its progress and can stop it; the rows already checked are
+  kept. A run still queued or running 6 hours after it started — its background work stopped — is
+  marked failed by the daily maintenance, with the rows it checked kept.
+
+**Where a live run may send requests.** Two kinds of storefront address are accepted, and every
+redirect is checked against them again before it is followed:
+
+- the channel's **own storefront**: the origin of `sales_channels.storefront_url`, or of
+  `STOREFRONT_BASE_URL` when the channel has none. It needs no setup, so a staging instance tests
+  its own staging storefront;
+- a host on **`url_redirects.tester_allowed_hosts`**. Such a host is refused when it resolves to a
+  private, loopback or link-local address, unless the deployment lists that network in
+  `OUTBOUND_ALLOWED_CIDRS`.
+
+Changing either list needs `settings:write`. A redirect to any other host ends the row as *Left the
+allowed hosts*, without a request there. An address only some buyers may see is not requested: a
+live run sees the storefront as an anonymous visitor does, and reports it *Only for some buyers, not
+checked*.
+
+**What a request carries and how far it goes.** Each request is a `GET` with the user agent
+`EndoraRedirectTester/1` and no cookies. The credentials in `url_redirects.tester_basic_auth`, when
+set, are sent to the run's starting address only, and appear in no answer and no report. A request
+gets 10 seconds. From the channel's own storefront at most 64 KiB of the page is read: the tester
+needs the status and the redirect, not the page. An answer from an allowed host is read whole, up to
+1 MiB; one larger than that ends its row as an error (`response_too_large`).
+
+**Limits.** One live run at a time per administrator and two on the instance; at most 50 000
+requests per run, the rows beyond ending as an error; and at most five requests a second to one
+host, across every run.
+
+| Verb + Path | Permission | Purpose |
+| --- | --- | --- |
+| `POST /test-runs/simulate` | `url_redirects:read` | Check a list against the rules: `{ channelId, rows: [{ url, expected? }] }` or `{ channelId, csv }`; answers each row inline |
+| `POST /test-runs/live` | `url_redirects:write` | Start a live run: the same list and `baseUrl`; answers `202` with the run |
+| `GET /test-runs` | `url_redirects:read` | The latest live runs |
+| `GET /test-runs/:id` | `url_redirects:read` | A run and a page of its rows (`offset`, `limit` up to 1 000) |
+| `GET /test-runs/:id/results.csv` | `url_redirects:read` | The run's report as a CSV |
+| `POST /test-runs/:id/cancel` | `url_redirects:write` | Stop a run |
+
+Starting and stopping a live run are each one change in the audit log; a simulation is not.
+
+| Code | Status | When |
+| --- | --- | --- |
+| `URL_REDIRECT_TEST_HOST_NOT_ALLOWED` | 422 | The address to test against is neither the channel's own storefront nor an allowed host, or the allowed host resolves to a private address the deployment does not list (`details.host`) |
+| `URL_REDIRECT_TEST_LIMIT_REACHED` | 429 | A live run is already going for this administrator, two are going on the instance, or the list has more than 10 000 addresses (`details.limit`: `per_administrator`, `per_instance` or `addresses`) |
+
 ## Admin API
 
 Base path `/api/v1/admin/url-redirects`. Every write is one audited change with the rule's full

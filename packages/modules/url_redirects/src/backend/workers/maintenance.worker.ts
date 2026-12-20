@@ -9,6 +9,7 @@ import {
 } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import type { PurgeAutomaticInput, PurgeAutomaticResult } from '../commands/automatic.commands.js';
+import { TEST_RUN_STALE_AFTER_MS } from '../commands/test-run.commands.js';
 import type { AddressSourceEntry } from '../services/address-source-registry.js';
 import { selectEvictions } from '../services/not-found-eviction.js';
 import type { NotFoundTable, NotFoundUpsertRow } from '../services/not-found-log.js';
@@ -20,9 +21,10 @@ import type { TelemetryAggregates } from '../services/telemetry.service.js';
  *
  * - **daily** ({@link MAINTENANCE_DAILY_JOB}): each task of {@link MAINTENANCE_DAILY_TASKS} runs on
  *   its own — one that fails is logged and the others still run; the job then fails, so BullMQ
- *   retries it. Today: the automatic purge (T087, T089) and the expiry of not-found paths unseen for
- *   the retention period (T095). The purge of expired bulk-deletion operations and the 180-day clear
- *   of `url_redirect_imports.pre_state` join it with T121 / T125;
+ *   retries it. Today: the automatic purge (T087, T089), the expiry of not-found paths unseen for
+ *   the retention period (T095), the close of live tester runs whose worker is gone, and the expiry
+ *   of live tester runs after 14 days (T103, T105). The purge of expired bulk-deletion operations and
+ *   the 180-day clear of `url_redirect_imports.pre_state` join it with T121 / T125;
  * - **every five minutes** ({@link MAINTENANCE_TELEMETRY_JOB}): the storefront's telemetry moves from
  *   Redis into the rules' hit counters and `url_redirect_not_found_paths`, and each channel's log is
  *   trimmed to its bound (T095, ruling OQ-4).
@@ -36,7 +38,7 @@ const MAINTENANCE_SCOPE_REASON = 'url_redirects: scheduled maintenance of platfo
 export const MAINTENANCE_DAILY_PATTERN = '17 3 * * *';
 
 /** The daily tasks, in the order they run. */
-export const MAINTENANCE_DAILY_TASKS = ['automatic_purge', 'not_found_retention'] as const;
+export const MAINTENANCE_DAILY_TASKS = ['automatic_purge', 'not_found_retention', 'test_run_stale', 'test_run_expiry'] as const;
 
 /** The telemetry persistence, on the five-minute window the telemetry route counts in (research R-10). */
 export const MAINTENANCE_TELEMETRY_JOB = 'telemetry';
@@ -219,6 +221,57 @@ export async function expireNotFoundPaths(deps: NotFoundExpiryDeps): Promise<num
   return removed;
 }
 
+/** Live tester runs deleted per statement. */
+export const TEST_RUN_EXPIRY_BATCH = 500;
+
+/**
+ * The expiry of live tester runs (data-model.md §5): runs past their `expires_at` — 14 days after
+ * they were started — go with their rows, by a raw statement in batches, repeated until a batch is
+ * short. No audit entry: a run's start has one, and its expiry is retention, not an operator's
+ * change.
+ */
+export async function runTestRunExpiry(deps: { readonly deleteExpired: (limit: number) => Promise<number> }): Promise<number> {
+  let deleted = 0;
+  for (;;) {
+    const count = await deps.deleteExpired(TEST_RUN_EXPIRY_BATCH);
+    deleted += count;
+    if (count < TEST_RUN_EXPIRY_BATCH) return deleted;
+  }
+}
+
+/** One batch of expired runs; their rows go with them (`on delete cascade`). */
+export async function deleteExpiredTestRuns(em: EntityManager, limit: number): Promise<number> {
+  // command-coverage-ignore: retention of live tester runs past their 14 days (data-model.md §5);
+  // each run was started by `url_redirect.test_run.create`, which has its audit entry.
+  const rows = await em.execute<Array<{ id: string }>>(
+    `delete from url_redirect_test_runs
+      where id in (select id from url_redirect_test_runs where expires_at < now() order by expires_at limit ?)
+      returning id`,
+    [limit],
+  );
+  return rows.length;
+}
+
+/**
+ * The close of stale live tester runs: a run still `queued` or `running` more than
+ * {@link TEST_RUN_STALE_AFTER_MS} after it was created has lost its worker — a run is not retried —
+ * and would otherwise show as running until it expires. It is marked `failed` with `finished_at`
+ * set; the rows it recorded stay. Answers how many runs were closed.
+ */
+export async function markStaleTestRunsFailed(em: EntityManager, cutoff: Date): Promise<number> {
+  // command-coverage-ignore: the system closes a live tester run whose worker is gone, as the
+  // worker itself does on a failure; the run was started by `url_redirect.test_run.create`, which
+  // has its audit entry.
+  const rows = await em.execute<Array<{ id: string }>>(
+    `update url_redirect_test_runs
+        set status = 'failed', finished_at = now()
+      where status in ('queued', 'running') and created_at < ?
+      returning id`,
+    [cutoff],
+  );
+  return rows.length;
+}
+
 /** The maintenance runs, as the composition and the tests reach them. */
 export class UrlRedirectMaintenanceService {
   constructor(
@@ -226,8 +279,17 @@ export class UrlRedirectMaintenanceService {
       readonly log: { error(obj: object, msg: string): void };
       readonly telemetry?: TelemetryPersistenceDeps;
       readonly expiry?: NotFoundExpiryDeps;
+      /** One batch of expired live tester runs; answers how many went. */
+      readonly deleteExpiredTestRuns?: (limit: number) => Promise<number>;
+      /** Marks failed the live tester runs queued or running since before `cutoff`; answers how many. */
+      readonly failStaleTestRuns?: (cutoff: Date) => Promise<number>;
     },
   ) {}
+
+  failStaleTestRuns(now: Date = new Date()): Promise<number> {
+    const fail = this.deps.failStaleTestRuns;
+    return fail === undefined ? Promise.resolve(0) : fail(new Date(now.getTime() - TEST_RUN_STALE_AFTER_MS));
+  }
 
   purgeAutomatic(): Promise<{ commands: number; entities: number }> {
     return runAutomaticPurge(this.deps);
@@ -243,9 +305,19 @@ export class UrlRedirectMaintenanceService {
     return this.deps.expiry === undefined ? 0 : expireNotFoundPaths(this.deps.expiry);
   }
 
+  expireTestRuns(): Promise<number> {
+    const deleteExpired = this.deps.deleteExpiredTestRuns;
+    return deleteExpired === undefined ? Promise.resolve(0) : runTestRunExpiry({ deleteExpired });
+  }
+
   run(): Promise<void> {
     return runMaintenance(
-      { automatic_purge: () => this.purgeAutomatic(), not_found_retention: () => this.expireNotFound() },
+      {
+        automatic_purge: () => this.purgeAutomatic(),
+        not_found_retention: () => this.expireNotFound(),
+        test_run_stale: () => this.failStaleTestRuns(),
+        test_run_expiry: () => this.expireTestRuns(),
+      },
       this.deps.log,
     );
   }
@@ -281,11 +353,14 @@ export async function startMaintenanceWorker(input: {
   readonly process: (job: Pick<Job, 'name'>) => Promise<void>;
   readonly attach: (worker: Worker) => void;
   readonly log: { error(obj: object, msg: string): void };
+  /** BullMQ's key prefix; a test's own, so a shared Redis keeps runs apart. */
+  readonly prefix?: string;
 }): Promise<void> {
   // A job runs with no caller: the scope is opened here, on the platform-global state it writes.
   const worker = new Worker(URL_REDIRECTS_MAINTENANCE_QUEUE, (job) => enterSystemScope(MAINTENANCE_SCOPE_REASON, () => input.process(job)), {
     connection: input.connection,
     concurrency: 1,
+    ...(input.prefix === undefined ? {} : { prefix: input.prefix }),
   });
   worker.on('failed', (job, err) => {
     input.log.error({ err, job: job?.name }, 'url_redirects: a maintenance run failed; it is retried');

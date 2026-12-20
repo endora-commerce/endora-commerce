@@ -22,6 +22,8 @@ const REFUSAL_STATUS: Readonly<Record<string, number>> = {
   URL_REDIRECT_CASE_VARIANTS_EXIST: 422,
   URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 409,
   URL_REDIRECT_BULK_CHANGE_IN_PROGRESS: 409,
+  URL_REDIRECT_TEST_HOST_NOT_ALLOWED: 422,
+  URL_REDIRECT_TEST_LIMIT_REACHED: 429,
   UNKNOWN_SALES_CHANNEL: 422,
 };
 
@@ -50,6 +52,9 @@ const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   URL_REDIRECT_CASE_VARIANTS_EXIST: 'Case sensitivity cannot be turned off while redirects on this sales channel differ only in capital letters.',
   URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 'This import was already undone, or it is too old to undo.',
   URL_REDIRECT_BULK_CHANGE_IN_PROGRESS: 'Redirects are being changed in bulk, for example by an import. Try again in a moment.',
+  URL_REDIRECT_TEST_HOST_NOT_ALLOWED:
+    "The address to test against is neither this sales channel's storefront nor a host allowed for the tester.",
+  URL_REDIRECT_TEST_LIMIT_REACHED: 'A test run is already in progress, or the list has more than 10 000 addresses. Try again when it finishes.',
   UNKNOWN_SALES_CHANNEL: 'The sales channel does not exist.',
   // Import report codes (`contracts/csv-format.md`): never thrown, only reported per row.
   DUPLICATE_IN_FILE: 'Another row of the file has the same old address; only the first one is used.',

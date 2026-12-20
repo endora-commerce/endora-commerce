@@ -91,6 +91,8 @@ describe('url_redirects manifest — permissions, actions, errors (T028)', () =>
         'URL_REDIRECT_CASE_VARIANTS_EXIST',
         'URL_REDIRECT_IMPORT_NOT_REVERTIBLE',
         'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS',
+        'URL_REDIRECT_TEST_HOST_NOT_ALLOWED',
+        'URL_REDIRECT_TEST_LIMIT_REACHED',
       ].sort(),
     );
   });

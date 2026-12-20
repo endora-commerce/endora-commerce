@@ -52,6 +52,11 @@ const UNIQUE_TIE_BREAKER: Readonly<Record<string, { key: string; constraint: str
     key: 'number',
     constraint: 'crm_opportunities_number_unique',
   },
+  // The results page reads one run (`{ runId }`), and the table has no `id`: within a run the row number is the key.
+  'packages/modules/url_redirects/src/backend/services/tester.service.ts': {
+    key: 'rowNumber',
+    constraint: 'url_redirect_test_results_pkey',
+  },
 };
 
 interface Site {

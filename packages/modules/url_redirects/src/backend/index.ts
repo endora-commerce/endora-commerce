@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { Queue, Worker } from 'bullmq';
+import { Queue } from 'bullmq';
 import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import {
@@ -13,6 +13,7 @@ import {
   type UrlRedirectRulesChangedEvent,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { checkOutboundDestination } from '@endora-commerce/platform/http';
 import type { EventBus } from '@endora-commerce/platform/events';
 import {
   effectiveState,
@@ -33,6 +34,7 @@ import { UrlRedirectTestRun } from './entities/url-redirect-test-run.entity.js';
 import { registerUrlRedirectAdminRoutes } from './routes.admin.js';
 import { registerUrlRedirectStatusRoutes } from './routes.status.js';
 import { registerUrlRedirectStorefrontRoutes } from './routes.storefront.js';
+import { registerUrlRedirectTesterRoutes } from './routes.tester.js';
 import { UrlAddressSourceRegistry, type AddressSourceEntry } from './services/address-source-registry.js';
 import {
   CompileScheduler,
@@ -61,6 +63,21 @@ import {
 import { createKnownAddressStore } from './services/known-addresses.js';
 import { createNotFoundTable, NotFoundLogService } from './services/not-found-log.js';
 import { RedisTelemetryStore, TelemetryService } from './services/telemetry.service.js';
+import { startCompileWorker } from './workers/compile.worker.js';
+import { createTestRunStore } from './services/test-run-store.js';
+import { TesterHttp } from './services/tester-http.js';
+import { TesterService } from './services/tester.service.js';
+import {
+  createRedisHostSchedule,
+  createTestRunQueue,
+  executeTestRun,
+  HostRateLimiter,
+  startTestRunWorker,
+  TEST_RUN_JOB,
+  type TestRunDeps,
+  type TestRunJobData,
+  type TestRunQueue,
+} from './workers/test-run.worker.js';
 import {
   createReconcileQueue,
   ReconcileScheduler,
@@ -71,6 +88,8 @@ import {
 import type { Job } from 'bullmq';
 import {
   createMaintenanceQueue,
+  deleteExpiredTestRuns,
+  markStaleTestRunsFailed,
   startMaintenanceWorker,
   trackedEntityIds,
   UrlRedirectMaintenanceService,
@@ -117,6 +136,9 @@ export interface UrlRedirectsCradle {
   readonly urlRedirectTelemetryStore: RedisTelemetryStore;
   readonly urlRedirectTelemetryService: TelemetryService;
   readonly urlRedirectNotFoundLogService: NotFoundLogService;
+  readonly urlRedirectTestRunQueue: TestRunQueue | null;
+  readonly urlRedirectTestRunDeps: TestRunDeps;
+  readonly urlRedirectTesterService: TesterService;
 }
 
 /** The settings whose change moves a compiled map (`url_redirects`' own and what the compile reads). */
@@ -130,7 +152,9 @@ const COMPILE_SETTING_CODES: ReadonlySet<string> = new Set([
   'blog.enabled',
 ]);
 
-const COMPILE_SCOPE_REASON = 'url_redirects: compile a channel map from platform-global rules';
+const TEST_RUN_SCOPE_REASON = 'url_redirects: carry out a live tester run, platform-global';
+/** Owners are asked about this many addresses per `classifyPaths` call. */
+const CLASSIFY_CHUNK = 1_000;
 
 export function registerModule(ctx: ModuleContext): void {
   /** Every channel, as the validator reads it and with the code a file names it by; resolved per call through the kernel's port. */
@@ -312,6 +336,8 @@ export function registerModule(ctx: ModuleContext): void {
           registry: urlAddressSourceRegistry,
           trackedIds: (entityType, after, limit) => trackedEntityIds(emFactory(), entityType, after, limit),
           purge: (input) => commandBus.run(makePurgeAutomaticCommand(input)),
+          deleteExpiredTestRuns: (limit) => deleteExpiredTestRuns(emFactory(), limit),
+          failStaleTestRuns: (cutoff) => markStaleTestRunsFailed(emFactory(), cutoff),
           log: { error: (obj, msg) => ctx.log.error(obj, msg) },
           // The storefront's telemetry, every five minutes, and the not-found log's expiry (T095).
           telemetry: { channelIds, aggregates: urlRedirectTelemetryStore, table },
@@ -353,6 +379,49 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             droppedLastDay: (channelId, now) => urlRedirectTelemetryStore.droppedLastDay(channelId, now),
           }),
+      )
+      .singleton(),
+
+    // The tester (T105): the simulate over the compiled maps, the live runs, their queue and worker.
+    urlRedirectTestRunQueue: ctx
+      .asFunction(({ moduleQueueRedis }: UrlRedirectsCradle): TestRunQueue | null =>
+        moduleQueueRedis === undefined ? null : createTestRunQueue(moduleQueueRedis),
+      )
+      .singleton(),
+    urlRedirectTesterService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, urlRedirectCompileService, urlAddressSourceRegistry }: UrlRedirectsCradle) =>
+          new TesterService({
+            channels,
+            maps: urlRedirectCompileService,
+            formerKeys: async (channelId, items) => {
+              // Present owners only: an absent owner's former keys are not named.
+              const out = new Map<string, string>();
+              for (const { source } of urlAddressSourceRegistry.list()) {
+                for (let i = 0; i < items.length; i += CLASSIFY_CHUNK) {
+                  const classes = await source.classifyPaths(channelId, items.slice(i, i + CLASSIFY_CHUNK));
+                  for (const [key, cls] of classes) if (cls === 'former' && !out.has(key)) out.set(key, source.entityType);
+                }
+              }
+              return out;
+            },
+            commandBus,
+            emFactory,
+            dispatch: (job) => dispatchTestRun(job),
+            settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+            check: (origin) => checkOutboundDestination(origin),
+          }),
+      )
+      .singleton(),
+    urlRedirectTestRunDeps: ctx
+      .asFunction(
+        ({ emFactory, redis, urlRedirectTesterService }: UrlRedirectsCradle): TestRunDeps => ({
+          store: createTestRunStore(emFactory),
+          http: new TesterHttp(),
+          limiter: new HostRateLimiter({ reserve: createRedisHostSchedule(redis) }),
+          context: (run, rows) => urlRedirectTesterService.runContext(run, rows),
+          log: { error: (obj, msg) => ctx.log.error(obj, msg) },
+        }),
       )
       .singleton(),
 
@@ -474,6 +543,23 @@ export function registerModule(ctx: ModuleContext): void {
     return schedule(change.globalValueUpdated ? null : change.salesChannelIds);
   });
 
+  /**
+   * A committed live run goes to its queue; where this process has no queue connection it is
+   * carried out here, after the request that started it has its answer.
+   */
+  const dispatchTestRun = async (job: TestRunJobData): Promise<void> => {
+    const cradle = ctx.cradle<UrlRedirectsCradle>();
+    const queue = cradle.urlRedirectTestRunQueue;
+    if (queue !== null) {
+      await queue.add(TEST_RUN_JOB, job, { jobId: job.runId });
+      return;
+    }
+    const deps = cradle.urlRedirectTestRunDeps;
+    void enterSystemScope(TEST_RUN_SCOPE_REASON, () => executeTestRun(deps, job)).catch((err: unknown) => {
+      ctx.log.error({ err, runId: job.runId }, 'url_redirects: a live tester run failed');
+    });
+  };
+
   /** Other processes' in-process map copies are dropped on the map-changed channel. */
   ctx.onBoot(async () => {
     // Presence first, outside anything that could catch it (issue #146). Booted off, the process
@@ -497,6 +583,11 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
       channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
     });
+    await registerUrlRedirectTesterRoutes(app, {
+      tester: ctx.cradle<UrlRedirectsCradle>().urlRedirectTesterService,
+      requireAdmin,
+      resolveAdminContext: adminContextResolver,
+    });
     await registerUrlRedirectStorefrontRoutes(app, {
       compile: ctx.cradle<UrlRedirectsCradle>().urlRedirectCompileService,
       resolve: ctx.cradle<UrlRedirectsCradle>().urlRedirectResolveService,
@@ -507,15 +598,12 @@ export function registerModule(ctx: ModuleContext): void {
     // it with the module. One job at a time: two compiles of one channel wait on each other anyway.
     const cradle = ctx.cradle<UrlRedirectsCradle>();
     if (cradle.processRunsWorkers && cradle.moduleQueueRedis !== undefined) {
-      const worker = new Worker<{ channelId: string }>(
-        URL_REDIRECTS_COMPILE_QUEUE,
-        (job) => enterSystemScope(COMPILE_SCOPE_REASON, () => cradle.urlRedirectCompileService.compile(job.data.channelId)),
-        { connection: cradle.moduleQueueRedis, concurrency: 1 },
-      );
-      worker.on('failed', (job, err) => {
-        ctx.log.error({ err, channelId: job?.data.channelId }, 'url_redirects: a channel compile failed; the previous map keeps serving');
+      startCompileWorker({
+        connection: cradle.moduleQueueRedis,
+        run: (channelId) => cradle.urlRedirectCompileService.compile(channelId),
+        attach: (worker) => ctx.worker(worker, { logger: app.log }),
+        log: { error: (obj, msg) => ctx.log.error(obj, msg) },
       });
-      ctx.worker(worker, { logger: app.log });
     }
     app.addHook('onClose', async () => {
       await cradle.urlRedirectCompileQueue?.close();
@@ -545,6 +633,20 @@ export function registerModule(ctx: ModuleContext): void {
     app.addHook('onClose', async () => {
       await reconcileQueue?.close();
       await maintenanceQueue?.close();
+    });
+
+    // The live tester's consumer (T105): two runs at a time in this process.
+    const testRunQueue = cradle.urlRedirectTestRunQueue;
+    if (cradle.processRunsWorkers && cradle.moduleQueueRedis !== undefined && testRunQueue !== null) {
+      startTestRunWorker({
+        connection: cradle.moduleQueueRedis,
+        run: (job) => executeTestRun(cradle.urlRedirectTestRunDeps, job),
+        attach: (worker) => ctx.worker(worker, { logger: app.log }),
+        log: { error: (obj, msg) => ctx.log.error(obj, msg) },
+      });
+    }
+    app.addHook('onClose', async () => {
+      await testRunQueue?.close();
     });
 
     // A return to present — this module's or a tracking owner's — marks the next reconcile of the
