@@ -528,6 +528,11 @@ export const urlRedirectOperationSchema = z
     kind: z.literal('bulk_delete'),
     ruleCount: z.number().int().min(1),
     requestedByAdminUserId: uuidSchema.nullable(),
+    /**
+     * The administrator's name ("First Last", else the e-mail), deleted administrators included
+     * (213 T160). `null` when the id is null, when `admin_users` is absent or when the id is unknown.
+     */
+    requestedByName: z.string().nullable(),
     undoStatus: urlRedirectUndoStatusSchema,
     undoneAt: z.string().nullable(),
     lastConflicts: z.array(urlRedirectUndoConflictSchema).nullable(),
