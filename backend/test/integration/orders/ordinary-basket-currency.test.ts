@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
 import type { PaymentPlacementApplyPort } from '@endora-commerce/mod-orders/ports';
-import { Cart, CartItem, DeliveryMethod, Order, StockLevel } from '../../helpers/package-entities.js';
+import { CartReadService } from '../../../../packages/modules/carts/dist/backend/services/cart-read-port.js';
+import { Cart, CartItem, DeliveryMethod, Order, StockLevel, Tax } from '../../helpers/package-entities.js';
 import { seedProbeChannelAssortment, type ChannelAssortment } from '../../helpers/channel-assortment-fixture.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
-import { seedBasePriceSql } from '../../helpers/price-book-sql.js';
+import { BASE_BOOK_ID, removeBasePriceSql, seedBasePriceSql } from '../../helpers/price-book-sql.js';
 import {
   SEED_ADDRESS_BILLING_ID,
   SEED_ADDRESS_DELIVERY_ID,
@@ -53,13 +55,15 @@ describe('ordinary basket currency consistency (#2151)', () => {
     return { cart, items };
   }
 
-  async function state(cartId: string) {
+  async function state(cartId: string, productId = SEED_PRODUCT_101_ID) {
     return {
       cart: await sql('select * from carts where id = ?', [cartId]),
-      items: await sql('select * from cart_items where cart_id = ? order by id', [cartId]),
+      items: await h.em().getConnection().execute<Array<{ id: string; quantity: number; unit_price: string; currency: string }>>(
+        'select * from cart_items where cart_id = ? order by id', [cartId],
+      ),
       orders: await sql('select id from orders order by id'),
       payments: await sql('select id from payments order by id'),
-      stock: await sql('select id, reserved from stock_levels where product_id = ? order by id', [SEED_PRODUCT_101_ID]),
+      stock: await sql('select id, reserved from stock_levels where product_id = ? order by id', [productId]),
     };
   }
 
@@ -77,6 +81,10 @@ describe('ordinary basket currency consistency (#2151)', () => {
   beforeAll(async () => {
     h = await setupBackendServer();
     channelId = await systemDefaultSalesChannelId(h.em());
+    const em = h.em();
+    await em.persist(em.create(Tax, {
+      code: 'currency-preview-vat', name: 'Currency preview VAT', rate: '0.2300', productType: 'simple', priority: 1000,
+    })).flush();
     eurChannel = await seedProbeChannelAssortment(h.em(), 'order-currency', { currency: 'EUR' });
     await seedBasePriceSql(h.em(), eurChannel.soldHereId, '12.34', 'EUR');
     const seeded = await h.em().findOneOrFail(StockLevel, { productId: SEED_PRODUCT_101_ID });
@@ -98,7 +106,7 @@ describe('ordinary basket currency consistency (#2151)', () => {
     }
   });
 
-  it('refuses an ordinary PLN basket with EUR delivery before financial writes and preserves the basket', async () => {
+  it('placement refuses an ordinary PLN basket with EUR delivery before financial writes and preserves the basket', async () => {
     const { cart } = await ordinaryBasket();
     await methodCurrency('EUR');
     const method = await sql('select currency, cost from delivery_methods where id = ?', [SEED_DELIVERY_METHOD_ID]);
@@ -106,15 +114,40 @@ describe('ordinary basket currency consistency (#2151)', () => {
     expect(method[0]!.currency).toBe('EUR');
     const before = await state(cart.id);
     const spies = financialSpies();
-    const quoted = await preview();
     const placed = await place();
     const after = await state(cart.id);
-    expect.soft(quoted.statusCode, quoted.body).toBe(409);
     expect.soft(placed.statusCode, placed.body).toBe(409);
-    expect.soft(placed.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH', details: { lineCurrencies: ['PLN'] } } });
+    expect.soft(placed.json().error).toMatchObject({ code: 'ORDER_CURRENCY_MISMATCH' });
+    expect.soft(placed.json().error?.details).toEqual({
+      orderCurrency: 'PLN', lineCurrencies: ['PLN'], deliveryMethodCurrency: 'EUR',
+    });
     expect.soft(spies.reserve).not.toHaveBeenCalled();
     expect.soft(spies.payment).not.toHaveBeenCalled();
     expect.soft(after).toEqual(before);
+  });
+
+  it.each(['preview', 'placement'] as const)('%s refuses incompatible delivery before price drift', async (endpoint) => {
+    const { cart, items } = await ordinaryBasket();
+    const line = items[0]!;
+    expect(line.unitPrice).not.toBe('1.0000');
+    await sql('update cart_items set unit_price = ? where id = ?', ['1.0000', line.id]);
+    await methodCurrency('EUR');
+    const before = await state(cart.id);
+    expect(before.items).toMatchObject([{ id: line.id, unit_price: '1.0000', currency: 'PLN' }]);
+    const spies = financialSpies();
+
+    const res = await (endpoint === 'preview' ? preview() : place());
+
+    expect.soft(res.statusCode, res.body).toBe(409);
+    expect.soft(res.json(), res.body).toMatchObject({
+      error: {
+        code: 'ORDER_CURRENCY_MISMATCH',
+        details: { orderCurrency: 'PLN', lineCurrencies: ['PLN'], deliveryMethodCurrency: 'EUR' },
+      },
+    });
+    expect.soft(spies.reserve).not.toHaveBeenCalled();
+    expect.soft(spies.payment).not.toHaveBeenCalled();
+    expect.soft(await state(cart.id)).toEqual(before);
   });
 
   it('places a compatible ordinary basket with the previewed amounts and currency', async () => {
@@ -146,16 +179,21 @@ describe('ordinary basket currency consistency (#2151)', () => {
   const onEurChannel = (url: string, method: 'GET' | 'POST', payload?: object) =>
     h.app.inject({ method, url, cookies: BUYER, headers: { 'x-sales-channel': eurChannel.code }, ...(payload ? { payload } : {}) });
 
-  it('refuses an ordinary EUR basket with a directly submitted PLN delivery method before reservations', async () => {
+  it.each(['preview', 'placement'] as const)('%s refuses an ordinary EUR basket with directly submitted PLN delivery', async (endpoint) => {
     const cart = await eurBasket();
-    const before = await state(cart.id);
+    const before = await state(cart.id, eurChannel.soldHereId);
     const spies = financialSpies();
-    const res = await onEurChannel('/api/v1/orders', 'POST', PLACEMENT);
+    const res = await (endpoint === 'preview'
+      ? onEurChannel('/api/v1/orders/preview-total', 'POST', METHODS)
+      : onEurChannel('/api/v1/orders', 'POST', PLACEMENT));
     expect.soft(res.statusCode, res.body).toBe(409);
-    expect.soft(res.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH', details: { lineCurrencies: ['EUR'] } } });
+    expect.soft(res.json().error).toMatchObject({ code: 'ORDER_CURRENCY_MISMATCH' });
+    expect.soft(res.json().error?.details).toEqual({
+      orderCurrency: 'EUR', lineCurrencies: ['EUR'], deliveryMethodCurrency: 'PLN',
+    });
     expect.soft(spies.reserve).not.toHaveBeenCalled();
     expect.soft(spies.payment).not.toHaveBeenCalled();
-    expect.soft(await state(cart.id)).toEqual(before);
+    expect.soft(await state(cart.id, eurChannel.soldHereId)).toEqual(before);
   });
 
   it('previews and places an ordinary EUR basket with EUR delivery without relabelling totals', async () => {
@@ -187,54 +225,202 @@ describe('ordinary basket currency consistency (#2151)', () => {
     const { cart } = await ordinaryBasket();
     await methodCurrency('EUR');
     const before = await state(cart.id);
+    const spies = financialSpies();
     const res = await preview();
     expect.soft(res.statusCode, res.body).toBe(409);
-    expect.soft(res.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH' } });
-    expect(await state(cart.id)).toEqual(before);
+    expect.soft(res.json().error).toMatchObject({ code: 'ORDER_CURRENCY_MISMATCH' });
+    expect.soft(res.json().error?.details).toEqual({
+      orderCurrency: 'PLN', lineCurrencies: ['PLN'], deliveryMethodCurrency: 'EUR',
+    });
+    expect.soft(spies.reserve).not.toHaveBeenCalled();
+    expect.soft(spies.payment).not.toHaveBeenCalled();
+    expect.soft(await state(cart.id)).toEqual(before);
   });
 
   async function mixedBasket() {
     const { cart, items } = await ordinaryBasket();
     // Deliberately persisted inconsistent state, not a claim that ordinary API pricing creates mixed lines.
     const em = h.em().fork();
-    await em.persist(em.create(CartItem, {
+    const expectedUnitPrice = items[0]!.unitPrice;
+    const stale = em.create(CartItem, {
       cartId: cart.id, productId: SEED_PRODUCT_101_ID, quantity: 1,
-      unitPrice: items[0]!.unitPrice, currency: 'EUR',
-    })).flush();
+      unitPrice: '7.8900', currency: 'EUR',
+    });
+    await em.persist(stale).flush();
     expect((await em.find(CartItem, { cartId: cart.id })).map((item) => item.currency).sort()).toEqual(['EUR', 'PLN']);
-    return cart;
+    return { cart, expectedUnitPrice, stale };
   }
 
-  it('refuses mixed-currency preview rather than adding PLN and EUR amounts', async () => {
-    const cart = await mixedBasket();
-    const before = await state(cart.id);
+  it('previews a stale mixed basket with compatible delivery without refreshing it', async () => {
+    const { cart, expectedUnitPrice, stale } = await mixedBasket();
+    expect(expectedUnitPrice).toBe('19.9900');
+    await sql('update delivery_methods set cost = ? where id = ?', ['5.00', SEED_DELIVERY_METHOD_ID]);
+    try {
+      const before = await state(cart.id);
+      expect(before.items).toContainEqual(expect.objectContaining({ id: stale.id, unit_price: '7.8900', currency: 'EUR' }));
+      const spies = financialSpies();
+      const res = await preview();
+      expect.soft(spies.reserve).not.toHaveBeenCalled();
+      expect.soft(spies.payment).not.toHaveBeenCalled();
+      expect.soft(await state(cart.id)).toEqual(before);
+      expect(res.statusCode, res.body).toBe(200);
+      // 2 confirmed units + 1 freshly priced unit at 19.99 PLN each; 23% VAT and 5.00 delivery.
+      // Dropping the stale line would give 39.98; relabelling 7.89 EUR would give 47.87.
+      expect(res.json().data).toMatchObject({
+        currency: 'PLN', subtotal: 59.97, taxTotal: 13.79, deliveryTotal: 5,
+        paymentSurcharge: 0, discountTotal: 0, total: 78.76,
+      });
+    } finally {
+      await sql('update delivery_methods set cost = ? where id = ?', ['0.00', SEED_DELIVERY_METHOD_ID]);
+    }
+  });
+
+  async function stalePlnBasket() {
+    const { cart, items } = await ordinaryBasket();
+    const line = items[0]!;
+    expect(line.unitPrice).not.toBe('1.0000');
+    await sql('update cart_items set unit_price = ? where id = ?', ['1.0000', line.id]);
+    return { cart, line };
+  }
+
+  function afterBasketRead(edit: () => Promise<unknown>) {
+    const read = CartReadService.prototype.findActiveForCustomer;
+    return vi.spyOn(CartReadService.prototype, 'findActiveForCustomer').mockImplementationOnce(async function (
+      this: CartReadService, ctx,
+    ) {
+      const basket = await read.call(this, ctx);
+      await edit();
+      return basket;
+    });
+  }
+
+  it('prices the preview snapshot when a concurrent quantity edit crosses a price tier', async () => {
+    const { cart, line } = await stalePlnBasket();
+    await sql(`insert into price_list_matrix_entries
+      (id, price_list_id, product_id, min_quantity, price_type, amount, created_at, updated_at)
+      values (gen_random_uuid(), ?, ?, 10, 'fixed', 8, now(), now())`, [BASE_BOOK_ID, line.productId]);
+    try {
+      const read = afterBasketRead(() => sql('update cart_items set quantity = ?, unit_price = ? where id = ?', [10, '9.0000', line.id]));
+      const res = await preview();
+
+      expect(read).toHaveBeenCalledOnce();
+      expect((await state(cart.id)).items).toMatchObject([{ id: line.id, quantity: 10, unit_price: '9.0000' }]);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json().data).toMatchObject({ currency: 'PLN', subtotal: 39.98, total: 49.18 });
+    } finally {
+      await seedBasePriceSql(h.em(), line.productId, line.unitPrice);
+    }
+  });
+
+  it('prices a stale snapshot line rather than treating its concurrent removal as confirmation', async () => {
+    const { cart, stale } = await mixedBasket();
+    const read = afterBasketRead(() => sql('delete from cart_items where id = ?', [stale.id]));
     const res = await preview();
-    expect.soft(res.statusCode, res.body).toBe(409);
-    expect.soft(res.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH', details: { orderCurrency: 'PLN', lineCurrencies: ['EUR', 'PLN'] } } });
-    expect(await state(cart.id)).toEqual(before);
+
+    expect(read).toHaveBeenCalledOnce();
+    expect((await state(cart.id)).items.map((item) => item.id)).not.toContain(stale.id);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().data).toMatchObject({ currency: 'PLN', subtotal: 59.97, total: 73.76 });
   });
 
-  it('preserves price-drift rejection for a homogeneous basket with a stale unit price', async () => {
-    const { items } = await ordinaryBasket();
-    await sql('update cart_items set unit_price = ? where id = ?', ['1.0000', items[0]!.id]);
-    const spies = financialSpies();
-    const res = await place();
-    expect(res.statusCode, res.body).toBe(409);
-    expect(res.json()).toMatchObject({ error: { code: 'CART_PRICE_CHANGED' } });
-    expect(spies.reserve).not.toHaveBeenCalled();
-    expect(spies.payment).not.toHaveBeenCalled();
-  });
-
-  it('reports a mixed-currency basket as a currency mismatch at placement before financial side effects', async () => {
-    const cart = await mixedBasket();
+  it('previews a homogeneous PLN basket with a stale unit price without refreshing it', async () => {
+    const { cart } = await stalePlnBasket();
     const before = await state(cart.id);
     const spies = financialSpies();
-    const res = await place();
-    expect.soft(res.statusCode, res.body).toBe(409);
-    expect.soft(res.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH', details: { orderCurrency: 'PLN', lineCurrencies: ['EUR', 'PLN'] } } });
+    const res = await preview();
     expect.soft(spies.reserve).not.toHaveBeenCalled();
     expect.soft(spies.payment).not.toHaveBeenCalled();
     expect.soft(await state(cart.id)).toEqual(before);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().data).toMatchObject({
+      currency: 'PLN', subtotal: 39.98, taxTotal: 9.2, deliveryTotal: 0,
+      paymentSurcharge: 0, discountTotal: 0, total: 49.18,
+    });
+  });
+
+  it('refuses preview without totals when a still-available line loses its only price', async () => {
+    const { cart, items } = await ordinaryBasket();
+    const line = items[0]!;
+    await removeBasePriceSql(h.em(), line.productId);
+    try {
+      const before = await state(cart.id);
+      const spies = financialSpies();
+      const res = await preview();
+
+      expect.soft(spies.reserve).not.toHaveBeenCalled();
+      expect.soft(spies.payment).not.toHaveBeenCalled();
+      expect.soft(await state(cart.id)).toEqual(before);
+      expect.soft(res.statusCode, res.body).toBe(422);
+      expect.soft(res.json()).toMatchObject({
+        error: { code: 'CART_PRODUCT_UNPRICED', details: { productId: line.productId } },
+      });
+      expect.soft(res.json()).not.toHaveProperty('data');
+    } finally {
+      await seedBasePriceSql(h.em(), line.productId, line.unitPrice);
+    }
+  });
+
+  it.each(['unpriced first', 'unavailable first'] as const)('reports unavailable foreign history before unpriced lines (%s)', async (order) => {
+    const { cart, items } = await ordinaryBasket();
+    const unpriced = items[0]!;
+    const em = h.em().fork();
+    // A line left behind by a product that no longer exists.
+    const unavailable = em.create(CartItem, {
+      cartId: cart.id, productId: randomUUID(), quantity: 1,
+      unitPrice: '12.3400', currency: 'EUR',
+      createdAt: new Date(unpriced.createdAt.getTime() + (order === 'unpriced first' ? 1 : -1)),
+    });
+    await em.persist(unavailable).flush();
+    await removeBasePriceSql(h.em(), unpriced.productId);
+    try {
+      const before = await state(cart.id);
+      const res = await preview();
+
+      expect.soft(await state(cart.id)).toEqual(before);
+      expect.soft(res.statusCode, res.body).toBe(404);
+      expect.soft(res.json()).toMatchObject({
+        error: { code: 'PRODUCT_NOT_FOUND', details: { cartItemIds: [unavailable.id] } },
+      });
+      expect.soft(res.json()).not.toHaveProperty('data');
+    } finally {
+      await seedBasePriceSql(h.em(), unpriced.productId, unpriced.unitPrice);
+    }
+  });
+
+  it('placement refuses and refreshes a homogeneous PLN basket with a stale unit price', async () => {
+    const { cart, line } = await stalePlnBasket();
+    const before = await state(cart.id);
+    const spies = financialSpies();
+    const res = await place();
+    expect.soft(res.statusCode, res.body).toBe(409);
+    expect.soft(res.json(), res.body).toMatchObject({ error: { code: 'CART_PRICE_CHANGED' } });
+    expect.soft(spies.reserve).not.toHaveBeenCalled();
+    expect.soft(spies.payment).not.toHaveBeenCalled();
+    const after = await state(cart.id);
+    expect.soft(after).toMatchObject({ orders: before.orders, payments: before.payments, stock: before.stock });
+    expect.soft(after.cart).toMatchObject([{ id: cart.id, status: 'active', completed_order_id: null }]);
+    expect.soft(after.items).toMatchObject([{
+      id: line.id, quantity: line.quantity, currency: 'PLN', unit_price: line.unitPrice,
+    }]);
+  });
+
+  it('placement reports price drift and refreshes a stale mixed basket without financial side effects', async () => {
+    const { cart, expectedUnitPrice } = await mixedBasket();
+    const before = await state(cart.id);
+    const spies = financialSpies();
+    const res = await place();
+    expect.soft(res.statusCode, res.body).toBe(409);
+    expect.soft(res.json(), res.body).toMatchObject({ error: { code: 'CART_PRICE_CHANGED' } });
+    expect.soft(spies.reserve).not.toHaveBeenCalled();
+    expect.soft(spies.payment).not.toHaveBeenCalled();
+    const after = await state(cart.id);
+    expect.soft(after).toMatchObject({ orders: before.orders, payments: before.payments, stock: before.stock });
+    expect.soft(after.cart).toMatchObject([{ id: cart.id, status: 'active', completed_order_id: null }]);
+    expect.soft(after.items, 'same lines at current PLN prices after rollback').toMatchObject(
+      before.items.map(({ id, quantity }) => ({
+        id, quantity, currency: 'PLN', unit_price: expectedUnitPrice,
+      })),
+    );
   });
 
   it('retains active-status and channel restrictions when filtering delivery methods', async () => {
@@ -279,11 +465,25 @@ describe('ordinary basket currency consistency (#2151)', () => {
     }
   });
 
-  it('does not offer a delivery method for a mixed-currency basket by arbitrarily using its first line', async () => {
+  it('offers global PLN delivery but not global EUR delivery on a PLN channel with stale mixed lines', async () => {
     await mixedBasket();
-    const res = await h.app.inject({ method: 'GET', url: '/api/v1/delivery-methods', cookies: BUYER });
-    expect(res.statusCode, res.body).toBe(200);
-    expect(res.json().data).toHaveLength(0);
+    const em = h.em().fork();
+    const eur = em.create(DeliveryMethod, {
+      code: 'stale_mixed_eur_pickup', name: { 'en-US': 'EUR pickup' },
+      currency: 'EUR', cost: '0.00', status: 'active', adapter: 'personal_pickup',
+    });
+    await em.persist(eur).flush();
+    try {
+      expect(await sql('select delivery_method_id from sales_channel_delivery_methods where delivery_method_id in (?, ?)',
+        [SEED_DELIVERY_METHOD_ID, eur.id])).toEqual([]);
+      const res = await h.app.inject({ method: 'GET', url: '/api/v1/delivery-methods', cookies: BUYER });
+      expect(res.statusCode, res.body).toBe(200);
+      const ids = res.json().data.map((method: { id: string }) => method.id);
+      expect.soft(ids).toContain(SEED_DELIVERY_METHOD_ID);
+      expect.soft(ids).not.toContain(eur.id);
+    } finally {
+      await em.remove(eur).flush();
+    }
   });
 
   it('handles an empty basket without manufacturing a line currency', async () => {
@@ -319,26 +519,40 @@ describe('ordinary basket currency consistency (#2151)', () => {
       await methodCurrency('EUR');
       const quoted = await h.app.inject({ method: 'POST', url: '/api/v1/admin/orders/preview', cookies: ADMIN, payload: input });
       const placed = await h.app.inject({ method: 'POST', url: '/api/v1/admin/orders', cookies: ADMIN, payload: { ...input, ...PLACEMENT } });
+      const details = { orderCurrency: 'PLN', lineCurrencies: ['PLN'], deliveryMethodCurrency: 'EUR' };
       expect.soft(quoted.statusCode, quoted.body).toBe(409);
       expect.soft(quoted.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH' } });
+      expect.soft(quoted.json().error?.details).toEqual(details);
       expect.soft(placed.statusCode, placed.body).toBe(409);
       expect.soft(placed.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH' } });
+      expect.soft(placed.json().error?.details).toEqual(details);
     } finally {
       await sql('update sales_channels set currencies = ?::jsonb where id = ?', [JSON.stringify(originalCurrencies), channelId]);
     }
   });
 
-  it('refuses mismatched currencies even when the line price and delivery cost are zero', async () => {
+  it.each(['preview', 'placement'] as const)('%s refuses incompatible delivery even when the line price and delivery cost are zero', async (endpoint) => {
     const oldPrice = await sql(`select amount from price_list_matrix_entries where product_id = ? and price_list_id =
       (select id from price_lists where currency_code = 'PLN' and is_system = true) and variant_id is null`, [SEED_PRODUCT_101_ID]);
     await seedBasePriceSql(h.em(), SEED_PRODUCT_101_ID, '0.00');
     try {
-      const { items } = await ordinaryBasket();
+      const { cart, items } = await ordinaryBasket();
       expect(Number(items[0]!.unitPrice)).toBe(0);
       await methodCurrency('EUR');
-      const res = await place();
+      const method = await h.em().fork().findOneOrFail(DeliveryMethod, { id: SEED_DELIVERY_METHOD_ID });
+      expect(method.currency).toBe('EUR');
+      expect(Number(method.cost)).toBe(0);
+      const before = await state(cart.id);
+      const spies = financialSpies();
+      const res = await (endpoint === 'preview' ? preview() : place());
       expect.soft(res.statusCode, res.body).toBe(409);
-      expect.soft(res.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH' } });
+      expect.soft(res.json().error).toMatchObject({ code: 'ORDER_CURRENCY_MISMATCH' });
+      expect.soft(res.json().error?.details).toEqual({
+        orderCurrency: 'PLN', lineCurrencies: ['PLN'], deliveryMethodCurrency: 'EUR',
+      });
+      expect.soft(spies.reserve).not.toHaveBeenCalled();
+      expect.soft(spies.payment).not.toHaveBeenCalled();
+      expect.soft(await state(cart.id)).toEqual(before);
     } finally {
       if (oldPrice[0]) await seedBasePriceSql(h.em(), SEED_PRODUCT_101_ID, oldPrice[0].amount);
     }

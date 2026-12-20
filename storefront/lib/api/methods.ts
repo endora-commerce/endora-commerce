@@ -5,8 +5,9 @@ import { withModuleAbsence } from './module-absence';
 /**
  * Public method-listing bindings used by the checkout step (T157).
  * Delivery methods are read with the buyer's session when available: the
- * backend filters against that customer's active basket. Payment methods keep
- * their existing public read.
+ * backend filters currency by the resolved channel's default, while session
+ * context remains relevant to organization-specific eligibility. Payment
+ * methods keep their existing public read.
  *
  * ## Both take the request context, and it is required
  *

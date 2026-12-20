@@ -49,7 +49,7 @@ import { CartPlacementApplyService } from './services/cart-placement-apply-port.
 import { CartLinePricing } from './services/cart-line-pricing.js';
 import { CartBuyingForService } from './services/cart-buying-for.js';
 import { Cart as CartEntity } from './entities/cart.entity.js';
-import { CartReadService, createCartWritePort } from './services/cart-read-port.js';
+import { createCartReadPort, createCartWritePort } from './services/cart-read-port.js';
 import { CartService } from './services/cart-service.js';
 import { CartUpsellService } from './services/cart-upsell-service.js';
 import { CartCouponService } from './services/cart-coupon-service.js';
@@ -183,6 +183,7 @@ export interface CartsCradle {
   readonly cartService: CartService;
   readonly cartAuditService: CartAuditService;
   readonly cartApprovalService: CartApprovalService;
+  readonly cartPlacementApplyService: CartPlacementApplyService;
   readonly cartRecomputeCache: CartRecomputeCache;
   readonly cartAbandonmentWorker: CartAbandonmentWorker;
   /**
@@ -358,7 +359,9 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.di.providePort<CartReadPort>(
     'cartReadPort',
-    ctx.asFunction(({ emFactory }: CartsCradle) => new CartReadService(emFactory)).singleton(),
+    ctx.asFunction(({ emFactory, cartPlacementApplyService }: CartsCradle) =>
+      createCartReadPort(emFactory, cartPlacementApplyService),
+    ).singleton(),
   );
 
   ctx.di.providePort<CartWritePort>(
@@ -393,9 +396,8 @@ export function registerModule(ctx: ModuleContext): void {
    * halves of this arrangement and asked whoever settled the escalation to
    * write the real consumer down; T048 is that settlement.
    */
-  ctx.di.providePort<CartPlacementApplyPort>(
-    'cartPlacementApplyPort',
-    ctx
+  ctx.di.register({
+    cartPlacementApplyService: ctx
       .asFunction(
         ({ emFactory, cartApprovalService }: CartsCradle) =>
           new CartPlacementApplyService(
@@ -414,6 +416,10 @@ export function registerModule(ctx: ModuleContext): void {
           ),
       )
       .singleton(),
+  });
+  ctx.di.providePort<CartPlacementApplyPort>(
+    'cartPlacementApplyPort',
+    ctx.asFunction(({ cartPlacementApplyService }: CartsCradle) => cartPlacementApplyService).singleton(),
   );
 
   ctx.di.providePort<CartQueryPort>(

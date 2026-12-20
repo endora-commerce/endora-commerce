@@ -359,7 +359,7 @@ export const core = defineMessages({
     'checkout.payer.delivery': 'Delivery and payment charges',
     'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Total to pay',
-    'checkout.payer.totalsUnavailable': 'The totals for this payer could not be computed. Placing the order will check them again.',
+    'checkout.payer.totalsUnavailable': 'The totals for this payer could not be computed. Reload checkout or choose another available option to try again.',
     'checkout.shipping.title': 'Delivery method',
     'checkout.shipping.empty':
       'No delivery method is available for your account on this sales channel.',
@@ -924,7 +924,7 @@ export const core = defineMessages({
     'checkout.payer.delivery': 'Dostawa i opłaty za płatność',
     'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Do zapłaty',
-    'checkout.payer.totalsUnavailable': 'Nie udało się obliczyć kwot dla tego płatnika. Złożenie zamówienia sprawdzi je ponownie.',
+    'checkout.payer.totalsUnavailable': 'Nie udało się obliczyć kwot dla tego płatnika. Odśwież stronę kasy lub wybierz inną dostępną opcję i spróbuj ponownie.',
     'checkout.shipping.title': 'Metoda dostawy',
     'checkout.shipping.empty':
       'Brak metody dostawy dostępnej dla Twojego konta w tym kanale sprzedaży.',

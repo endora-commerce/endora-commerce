@@ -1,16 +1,14 @@
 ---
 title: Sprawdź waluty metod dostawy przed aktualizacją
-description: Przed aktualizacją sprawdź aktywne metody dostawy dla waluty zamówienia w każdym kanale sprzedaży.
+description: Przed aktualizacją sprawdź aktywne metody dostawy dla waluty domyślnej każdego kanału sprzedaży.
 ---
 
 # Sprawdź waluty metod dostawy przed aktualizacją
 
-Waluta zamówienia pochodzi teraz z pozycji koszyka, a nie z wybranej metody
-dostawy. Koszyk z pozycjami w różnych walutach i metoda w innej walucie są
-odrzucane odpowiedzią `409 ORDER_CURRENCY_MISMATCH` przed obliczeniem sum
-i rezerwacją zapasów. **Kanał bez aktywnej metody dostawy w walucie domyślnej
-nie będzie przyjmować zamówień w tej walucie po aktualizacji.** Przed wdrożeniem
-znajdź takie aktywne kanały poniższym zapytaniem tylko do odczytu:
+Walutą zamówienia jest `defaultCurrency` kanału sprzedaży, niezależnie od walut
+zapisanych pozycji koszyka, ofert i metod dostawy. **Kanał bez aktywnej metody
+dostawy w tej walucie nie będzie przyjmować zamówień po aktualizacji.** Przed
+wdrożeniem znajdź takie aktywne kanały poniższym zapytaniem tylko do odczytu:
 
 ```sql
 SELECT sc.code, sc.default_currency
@@ -34,11 +32,22 @@ WHERE sc.active = true
   );
 ```
 
-Dla każdego zwróconego kanału skonfiguruj aktywną metodę w jego walucie
-domyślnej i udostępnij ją w tym kanale. Metoda bez przypisania do kanałów jest
-dostępna we wszystkich kanałach. Sprawdź oddzielnie inne waluty używane przez
-historyczne uzgodnione ceny i koszyki utworzone z ofert; zapytanie sprawdza
-tylko walutę **domyślną**. Zgodność waluty, aktywny status i przypisanie do
-kanału nie gwarantują dostępności: moduł metod dostawy musi być włączony,
-a lista dozwolonych metod organizacji i kwalifikacja adaptera dostawy
-mogą ją dodatkowo ograniczyć.
+Dla każdego zwróconego kanału skonfiguruj aktywną metodę w jego `defaultCurrency`
+i udostępnij ją w tym kanale. Metoda bez przypisania do kanałów jest oferowana
+we wszystkich kanałach. Zapytanie sprawdza wyłącznie walutę, aktywny status i
+przypisania do kanałów: moduł metod dostawy i adapter muszą być dostępne, a
+ograniczenia organizacji i warunki adaptera mogą nadal ukryć metodę przed
+kupującym.
+
+Kasa wyświetla metody w walucie kanału. Podgląd odrzuca niezgodną metodę
+dostawy lub pozycje koszyka o niezgodnej walucie potwierdzonej przez mechanizm
+wyceny, zwracając `409 ORDER_CURRENCY_MISMATCH`. Złożenie zamówienia sprawdza
+też bezpośrednio przesłane identyfikatory metod i pozycje przed zapisami
+finansowymi i rezerwacją zapasów. Nieaktualna cena pozycji nie powoduje zapisu
+ponownej wyceny ani odmowy z powodu zmiany ceny w podglądzie: przy składaniu
+zamówienia system zwraca `CART_PRICE_CHANGED`, po wycofaniu transakcji odświeża
+ceny i kupujący może ponowić próbę. Waluty nie są przeliczane automatycznie.
+Zmiana waluty kanału pozostawia istniejące otwarte oferty w ich pierwotnej
+walucie; ofert niezgodnych z bieżącą walutą kanału nie można zamówić. Przejrzyj
+otwarte oferty przed zmianą waluty i w razie potrzeby uzgodnij nowe w bieżącej
+walucie.

@@ -6,7 +6,6 @@ import {
   applyCartCoupon,
   clearCartCoupon,
   type CartCookieJar,
-  type CartSummary,
 } from '../../../lib/api/cart';
 import { listAddresses, createAddress } from '../../../lib/api/organization';
 import { listDeliveryMethods, listPaymentMethods, listPaymentMethodsForPayer } from '../../../lib/api/methods';
@@ -15,35 +14,23 @@ import {
   CheckoutPayerScope,
   PayerAwarePaymentMethods,
   PayerSelector,
-  PayerTotals,
-  type PayerTotalsInput,
-  type PayerTotalsResult,
 } from '../../../components/checkout/CheckoutPayer';
 import { CheckoutForm } from '../../../components/checkout/CheckoutForm';
+import { CheckoutReview, type CheckoutPreview, type PreviewSelection } from '../../../components/checkout/CheckoutReview';
 import { listCountries } from '../../../lib/api/dictionary';
-import { placeOrder, previewOrderTotal, type QuoteCommitmentRefusal } from '../../../lib/api/orders';
-import { BelowMinimumSummary } from '../../../components/checkout/BelowMinimumSummary';
-import {
-  canPlaceOrder,
-  checkoutBelowMinimumRows,
-  type CheckoutBelowMinimumLine,
-} from '../../../lib/cartMinimum';
+import { placeOrder, previewOrderTotal } from '../../../lib/api/orders';
+import { classifyCurrencyMismatch, currencyMismatchFailureHref } from '../../../lib/checkout/currency-mismatch';
 import { getMyCreditLimit } from '../../../lib/api/credit-limit';
-import { getResolvedQuickOrderDefaults } from '../../../lib/api/quick-order';
 import { CreditLimitWidget } from '../../../components/CreditLimitWidget';
+import { getResolvedQuickOrderDefaults } from '../../../lib/api/quick-order';
 import { ShippingMethods } from '../../../components/checkout/ShippingMethods';
 import { AddressSection } from '../../../components/checkout/AddressSection';
 import { isPersonalOrganization } from '../../../lib/account/organization-area';
-import { PlaceOrderButton } from '../../../components/checkout/PlaceOrderButton';
-import { QuoteValidityNotice } from '../../../components/checkout/QuoteValidityNotice';
-import { blockTitle, placeOrderBlock } from '../../../lib/checkout/place-order-gate';
 import {
   payerSelectablePaymentMethods,
   selectablePaymentMethods,
 } from '../../../lib/checkout/payment-method-eligibility';
 import { tForLocale } from '../../../lib/i18n/messages';
-import { format } from '../../../lib/i18n/format';
-import { formatCount } from '../../../lib/orderMinimum';
 import {
   CouponField,
   CouponScope,
@@ -51,10 +38,10 @@ import {
 } from '../../../components/checkout/CouponField';
 import { revalidatePath } from 'next/cache';
 import { getServerContext } from '../../../lib/server-context';
-import { formatMoney } from '../../../lib/i18n/money';
 import { OrganizationModerationBanner } from '../../../components/OrganizationModerationBanner';
 import { StorefrontApiError } from '../../../lib/api/client';
 import { CHECKOUT_ERRORS } from '../../../lib/commerce-errors';
+import { filterPaymentMethodsForApplePaySupport } from '../../../lib/apple-pay';
 import { errorFiguresQuery } from '../../../lib/url-error-figures';
 import { getMe } from '../../../lib/api/account';
 import { BeginCheckoutTracker } from '../../../components/analytics/EcommerceTrackers';
@@ -63,7 +50,7 @@ import {
   ensureShippingAdapterDataOnFormData,
 } from '../../../lib/checkout/shipping-adapter-data';
 import type { Metadata } from 'next';
-import { lineAmountHalfUp, organizationCompanyTaxId } from '@endora-commerce/contracts';
+import { organizationCompanyTaxId } from '@endora-commerce/contracts';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 
@@ -99,7 +86,7 @@ export default async function CheckoutPage(_props: {
   const jar: CartCookieJar = await readJar();
   // Feature 036 (T039) — resolve the active locale so checkout components
   // can render their copy in PL/EN.
-  const { locale, ctx, modules } = await getServerContext();
+  const { locale, ctx, modules, defaultCurrency } = await getServerContext();
 
   let loaded: [
     Awaited<ReturnType<typeof getCart>>,
@@ -154,18 +141,11 @@ export default async function CheckoutPage(_props: {
   if (cartResult === CART_UNAVAILABLE) return await localeRedirect('/cart');
   if (cartResult.newAnonCookie) await setAnonCartCookie(cartResult.newAnonCookie);
   const cart = cartResult.cart;
-  const mixedCurrencies = new Set(cart.items.map((item) => item.unitPrice.currency)).size > 1;
   const canTransact = me?.organization?.canTransact ?? true;
-  const creditAvailable = creditLimit?.availableAmount ?? 0;
-  const cartTotal = cart.subtotal.amount;
-  // Which methods this buyer may actually pick — inactive rows dropped, and the
-  // credit-limit method(s) hidden from an organization with no grant or too
-  // little of one. Extracted so the rule is assertable and so the Place Order
-  // gate below can count what checkout really offers rather than what the
-  // catalogue returned; see `lib/checkout/payment-method-eligibility.ts`.
+  // Keep granted credit as a candidate until preview can price the selected method.
+  // The stored subtotal can be stale or in a different currency.
   const paymentMethods = selectablePaymentMethods(paymentMethodsRaw, {
-    creditAvailable: creditLimit ? creditAvailable : null,
-    cartTotal,
+    creditAvailable: creditLimit?.availableAmount ?? null,
   });
 
   // `specs/182-related-payers/` (FR-060, FR-066) — the payers this buyer may name at
@@ -185,7 +165,6 @@ export default async function CheckoutPage(_props: {
     methodsByPayer[payer.payerOrganizationId] = payerSelectablePaymentMethods(
       await listPaymentMethodsForPayer(session, ctx, payer.payerOrganizationId),
       payer,
-      cartTotal,
     );
   }
 
@@ -239,37 +218,24 @@ export default async function CheckoutPage(_props: {
     return await localeRedirect('/cart');
   }
 
-  // Feature 155 (FR-013, FR-036, FR-037) — the basket lines placement will refuse. The
-  // checkout preview is the authority here: it confirms a quote source is still valid before
-  // honouring a quote line's exemption, which the cart view takes at face value. It needs a
-  // delivery and a payment method, so it is asked with the ones the page preselects; the lines
-  // do not depend on which. A preview that cannot be read falls back to the cart view's own
-  // flags — advisory either way, since placement binds (contract §8).
-  //
-  // Issue #167 — the same preview says whether the basket is priced at a quote placement will no
-  // longer honour (its validity ended, or it no longer applies). The cart view cannot tell: it
-  // has no word of the quote's state. Without a preview there is no verdict, and placement's own
-  // refusal reaches the buyer on the failure page in their language.
-  const { belowMinimumLines, quoteCommitmentRefusal, currencyMismatch } = await readCheckoutVerdict({
-    session,
-    ctx,
-    cart,
-    deliveryMethodId: preselectedId(deliveryMethods, defaults?.deliveryMethodId ?? null),
-    paymentMethodId: preselectedId(paymentMethods, defaults?.paymentMethodId ?? null),
-  });
-  const belowMinimumRows = checkoutBelowMinimumRows(belowMinimumLines, cart.items, locale);
-  const placeOrderBlockReason = placeOrderBlock({
-    canTransact,
-    deliveryMethodCount: mixedCurrencies || currencyMismatch ? 0 : deliveryMethods.length,
-    paymentMethodCount: paymentMethods.length,
-    belowMinimum: !canPlaceOrder({ belowMinimumLines }),
-    quoteEnded: quoteCommitmentRefusal !== null,
-  });
-
   // Feature 036 (US2) — the buyer may pick a saved address or enter a new one,
   // so an empty saved-address book no longer blocks checkout.
   const deliveryAddrs = addresses.filter((a) => a.kind === 'delivery');
   const billingAddrs = addresses.filter((a) => a.kind === 'billing');
+  const fixedPayer = payers.find((payer) => payer.payerOrganizationId === fixedPayerId);
+  // Match PaymentMethods' first render. Apple Pay can become available after hydration.
+  const initialPaymentMethods = filterPaymentMethodsForApplePaySupport(
+    fixedPayerId ? methodsByPayer[fixedPayerId] ?? [] : paymentMethods, false,
+  );
+  const selection: PreviewSelection = {
+    payerOrganizationId: fixedPayerId ?? '',
+    deliveryMethodId: preselectedId(deliveryMethods, defaults?.deliveryMethodId ?? null),
+    paymentMethodId: preselectedId(initialPaymentMethods, fixedPayerId ? null : defaults?.paymentMethodId ?? null),
+    billingAddressId: fixedPayerId ? fixedPayer?.billingAddresses[0]?.id ?? ''
+      : defaults?.billingAddressId ? preselectedId(billingAddrs, defaults.billingAddressId)
+        : preselectedId(deliveryAddrs, defaults?.shippingAddressId ?? null),
+  };
+  const preview = await readCheckoutPreview(session, ctx, selection);
 
   return (
     <div className="b2b-auth max-w-[720px]">
@@ -290,19 +256,6 @@ export default async function CheckoutPage(_props: {
         message={me?.organization?.moderationMessage ?? null}
         locale={locale}
       />
-      <QuoteValidityNotice
-        id={QUOTE_ENDED_NOTICE_ID}
-        refusal={quoteCommitmentRefusal}
-        locale={locale}
-        quoteRequestsPresent={modules.isPresent('quote_requests')}
-      />
-      <BelowMinimumSummary id={BELOW_MINIMUM_SUMMARY_ID} rows={belowMinimumRows} locale={locale} />
-      {mixedCurrencies || currencyMismatch || deliveryMethods.length === 0 ? (
-        <p role="alert" className="b2b-auth__hint">
-          {tr(mixedCurrencies ? 'commerce.checkout.currencyMixed' : currencyMismatch
-            ? 'commerce.checkout.currencyPreviewMismatch' : 'commerce.checkout.currencyNoDelivery')}
-        </p>
-      ) : null}
 
       {/* Issue #1250 — the coupon form sits after the checkout form, not inside it. */}
       <CouponScope action={couponAction}>
@@ -334,11 +287,10 @@ export default async function CheckoutPage(_props: {
           <PayerAwarePaymentMethods
             methods={paymentMethods}
             methodsByPayer={methodsByPayer}
-            currency={cart.subtotal.currency}
+            currency={defaultCurrency}
             preferredId={defaults?.paymentMethodId ?? null}
             locale={locale}
           />
-          <PayerTotals action={payerTotalsAction} locale={locale} />
           </CheckoutPayerScope>
 
           <CouponField applied={cart.discount ?? null} locale={locale} />
@@ -347,171 +299,76 @@ export default async function CheckoutPage(_props: {
             <textarea id="note" name="customerNote" rows={3} maxLength={4000} placeholder=" " />
           </div>
 
-          {creditLimit && !mixedCurrencies && !currencyMismatch ? (
-            <div className="mt-[16px]">
-              <CreditLimitWidget limit={creditLimit} locale={locale} />
-              {creditAvailable < cartTotal ? (
-                <p className="b2b-auth__hint">
-                  {format(tr('commerce.checkout.creditExceeded'), {
-                    total: formatMoney(cartTotal, cart.subtotal.currency, locale),
-                  })}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          <h3>{tr('commerce.checkout.review')}</h3>
-          <table className="b2b-account__table">
-            <tbody>
-              {cart.items.map((it) => (
-                <tr key={it.id}>
-                  <td style={{ fontFamily: 'var(--font-sans)' }}>
-                    {/* Feature 043 — `displayName` carries the packaging-unit
-                        suffix (e.g. "… (Paleta)"); prefer it over the bare
-                        `productName`. Surface the SKU beneath for buyer
-                        reference, matching the cart line. */}
-                    <div>{it.displayName || it.productName || it.productId}</div>
-                    {it.productSku ? (
-                      <div className="font-mono text-[11px] uppercase text-muted">
-                        {it.productSku}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="text-right">
-                    {format(tr('commerce.checkout.quantity'), { count: formatCount(it.quantity, locale) })}
-                  </td>
-                  <td className="text-right">
-                    {formatMoney(Number(lineAmountHalfUp(it.unitPrice.amount, it.quantity)), it.unitPrice.currency, locale)}
-                  </td>
-                </tr>
-              ))}
-              {!mixedCurrencies && !currencyMismatch ? <tr>
-                <th colSpan={2} scope="row" className="text-right">{tr('commerce.common.subtotal')}</th>
-                <th className="text-right">{formatMoney(cart.subtotal.amount, cart.subtotal.currency, locale)}</th>
-              </tr> : null}
-              {!mixedCurrencies && !currencyMismatch && cart.discount ? (
-                <tr>
-                  <th colSpan={2} scope="row" className="text-right">
-                    {cart.discount.code
-                      ? format(tr('commerce.common.discountWithCode'), { code: cart.discount.code })
-                      : tr('commerce.common.discount')}
-                  </th>
-                  <th className="text-right">
-                    −{formatMoney(cart.discount.amount, cart.discount.currency, locale)}
-                  </th>
-                </tr>
-              ) : null}
-              {/* Issue #853: the review sums net amounts, so its last row is the
-                  net total, not what the buyer pays. VAT and gross are a design task. */}
-              {!mixedCurrencies && !currencyMismatch && cart.grandTotal ? (
-                <tr>
-                  <th colSpan={2} scope="row" className="text-right">
-                    <strong>{tr('commerce.checkout.netTotal')}</strong>
-                  </th>
-                  <th className="text-right">
-                    <strong>
-                      {formatMoney(cart.grandTotal.amount, cart.grandTotal.currency, locale)}
-                    </strong>
-                  </th>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-
-          <div className="b2b-auth__actions items-center justify-between">
-            <LocalizedLink
-              href="/cart"
-              className="inline-flex items-center gap-2 rounded-sm border border-line bg-surface px-[16px] py-[10px] font-medium text-fg-soft transition-[background-color,border-color,color] duration-150 hover:border-line-strong hover:bg-surface-alt hover:text-[color:var(--ink-900)]"
-            >
-              ← {tr('commerce.checkout.backToCart')}
-            </LocalizedLink>
-            <PlaceOrderButton
-              blocked={placeOrderBlockReason}
-              label={tr('commerce.checkout.placeOrder')}
-              pendingLabel={tr('commerce.checkout.placingOrder')}
-              title={blockTitle(placeOrderBlockReason, tr, me?.organization?.moderationMessage ?? null)}
-              describedBy={
-                placeOrderBlockReason === 'below-minimum'
-                  ? BELOW_MINIMUM_SUMMARY_ID
-                  : placeOrderBlockReason === 'quote-ended'
-                    ? QUOTE_ENDED_NOTICE_ID
-                    : undefined
-              }
-            />
-          </div>
+          <CheckoutReview
+            action={checkoutPreviewAction}
+            initial={{ selection, result: preview }}
+            cart={{
+              items: cart.items.map(({ id, productId, displayName, productName, productSku, quantity, unitPrice, unavailable, belowMinimum }) => ({
+                id, productId, quantity, unitPrice,
+                ...(displayName !== undefined ? { displayName } : {}),
+                ...(productName !== undefined ? { productName } : {}),
+                ...(productSku !== undefined ? { productSku } : {}),
+                ...(unavailable !== undefined ? { unavailable } : {}),
+                ...(belowMinimum !== undefined ? { belowMinimum } : {}),
+              })),
+              subtotal: cart.subtotal,
+              ...(cart.discount !== undefined ? { discount: cart.discount } : {}),
+              ...(cart.grandTotal !== undefined ? { grandTotal: cart.grandTotal } : {}),
+            }}
+            locale={locale}
+            deliveryMethodCount={deliveryMethods.length}
+            canTransact={canTransact}
+            moderationMessage={me?.organization?.moderationMessage ?? null}
+            quoteRequestsPresent={modules.isPresent('quote_requests')}
+            creditLimit={creditLimit ? { availableAmount: creditLimit.availableAmount, currency: creditLimit.currency } : null}
+            creditSummary={creditLimit ? <CreditLimitWidget limit={creditLimit} locale={locale} /> : null}
+            buyerCreditMethodIds={paymentMethods.filter((method) => method.kind === 'credit_limit').map((method) => method.id)}
+          />
         </CheckoutForm>
       </CouponScope>
     </div>
   );
 }
 
-const BELOW_MINIMUM_SUMMARY_ID = 'checkout-below-minimum';
-const QUOTE_ENDED_NOTICE_ID = 'checkout-quote-ended';
-
 /** The method the checkout section preselects: the buyer's default when offered, else the first. */
-function preselectedId(methods: ReadonlyArray<{ id: string }>, preferredId: string | null): string | null {
+function preselectedId(methods: ReadonlyArray<{ id: string }>, preferredId: string | null): string {
   if (preferredId !== null && methods.some((m) => m.id === preferredId)) return preferredId;
-  return methods[0]?.id ?? null;
+  return methods[0]?.id ?? '';
 }
 
-/**
- * Feature 155 — the preview's `belowMinimumLines`, or the cart view's own flags when the
- * preview cannot be asked (no method to ask it with) or does not answer. Issue #167 — and the
- * preview's `quoteCommitmentRefusal`, `null` without a preview.
- */
-async function readCheckoutVerdict(input: {
-  session: string;
-  ctx: Awaited<ReturnType<typeof getServerContext>>['ctx'];
-  cart: CartSummary;
-  deliveryMethodId: string | null;
-  paymentMethodId: string | null;
-}): Promise<{
-  belowMinimumLines: CheckoutBelowMinimumLine[];
-  quoteCommitmentRefusal: QuoteCommitmentRefusal | null;
-  currencyMismatch: boolean;
-}> {
-  let currencyMismatch = false;
-  if (input.deliveryMethodId !== null && input.paymentMethodId !== null) {
-    // `specs/182-related-payers/` FR-117 — a cart bought for a payer on its terms is previewed
-    // naming that payer, as placement will be.
-    const fixedPayer = input.cart.buyingFor?.terms === 'payer' ? input.cart.buyingFor.organizationId : null;
-    const preview = await previewOrderTotal(
-      input.session,
-      {
-        deliveryMethodId: input.deliveryMethodId,
-        paymentMethodId: input.paymentMethodId,
-        ...(fixedPayer ? { payerOrganizationId: fixedPayer } : {}),
-      },
-      input.ctx,
-    ).catch((error: unknown) => {
-      currencyMismatch = error instanceof StorefrontApiError && error.code === 'ORDER_CURRENCY_MISMATCH';
-      return null;
-    });
-    if (preview !== null) {
-      return {
-        belowMinimumLines: preview.belowMinimumLines ?? [],
-        quoteCommitmentRefusal: preview.quoteCommitmentRefusal ?? null,
-        currencyMismatch: false,
-      };
+/** The preview carries the minimum and quote verdicts (feature 155 / #167) as well as totals. */
+async function readCheckoutPreview(
+  session: string,
+  ctx: Awaited<ReturnType<typeof getServerContext>>['ctx'],
+  { deliveryMethodId, paymentMethodId, payerOrganizationId, billingAddressId }: PreviewSelection,
+): Promise<CheckoutPreview> {
+  if (!deliveryMethodId || !paymentMethodId) return { kind: 'idle' };
+  try {
+    const totals = await previewOrderTotal(session, {
+      deliveryMethodId, paymentMethodId,
+      ...(payerOrganizationId ? { payerOrganizationId } : {}),
+      ...(billingAddressId ? { billingAddressId } : {}),
+    }, ctx);
+    return totals ? { kind: 'ready', totals } : { kind: 'unavailable' };
+  } catch (error) {
+    if (error instanceof StorefrontApiError) {
+      if (error.code === 'ORDER_CURRENCY_MISMATCH') {
+        return { kind: 'currency-mismatch', detail: classifyCurrencyMismatch(error.details) };
+      }
+      if (error.code === 'CART_PRODUCT_UNPRICED' || error.code === 'PRODUCT_NOT_FOUND') {
+        return { kind: 'product-refusal', code: error.code };
+      }
     }
+    return { kind: 'unavailable' };
   }
-  const lines: CheckoutBelowMinimumLine[] = [];
-  for (const item of input.cart.items) {
-    if (item.unavailable === true) {
-      lines.push({ cartItemId: item.id, productId: item.productId, kind: 'product_unavailable' });
-    } else if (item.belowMinimum) {
-      lines.push({
-        cartItemId: item.id,
-        productId: item.productId,
-        kind: item.belowMinimum.kind,
-        minimum: item.belowMinimum.minimum,
-        ...(item.belowMinimum.packagingUnitName !== undefined
-          ? { packagingUnitName: item.belowMinimum.packagingUnitName }
-          : {}),
-      });
-    }
-  }
-  return { belowMinimumLines: lines, quoteCommitmentRefusal: null, currencyMismatch };
+}
+
+async function checkoutPreviewAction(selection: PreviewSelection): Promise<CheckoutPreview> {
+  'use server';
+  const session = await getSessionCookie();
+  if (!session) return { kind: 'unavailable' };
+  const { ctx } = await getServerContext();
+  return readCheckoutPreview(session, ctx, selection);
 }
 
 async function readJar(): Promise<CartCookieJar> {
@@ -617,6 +474,10 @@ async function submitAction(formData: FormData): Promise<void> {
     // says so, and the cart the buyer goes back to already holds the current
     // prices.
     // Issue #791 — a minimum or credit-limit refusal also carries its figures, as typed values.
+    if (err instanceof StorefrontApiError && err.code === 'ORDER_CURRENCY_MISMATCH') {
+      const mismatch = classifyCurrencyMismatch(err.details);
+      if (mismatch) return await localeRedirect(currencyMismatchFailureHref(mismatch));
+    }
     return await localeRedirect(
       `/checkout/failure?reason=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`,
     );
@@ -649,60 +510,29 @@ async function submitAction(formData: FormData): Promise<void> {
  * reason worded in the page language (issue #745: a code is mapped, never echoed); totals stay
  * unchanged.
  */
-/**
- * `specs/182-related-payers/` RP-16 (b), FR-064 — the totals for a chosen payer: the existing
- * order preview asked with the payer, so the figures shown are the ones placement writes. A
- * refused or failed preview answers `null`, which the page shows as "could not be computed";
- * placement still refuses what the preview would have.
- */
-async function payerTotalsAction(input: PayerTotalsInput): Promise<PayerTotalsResult | null> {
-  'use server';
-  const session = await getSessionCookie();
-  if (!session || !input.deliveryMethodId || !input.paymentMethodId) return null;
-  const { ctx } = await getServerContext();
-  const preview = await previewOrderTotal(
-    session,
-    {
-      deliveryMethodId: input.deliveryMethodId,
-      paymentMethodId: input.paymentMethodId,
-      payerOrganizationId: input.payerOrganizationId,
-      ...(input.billingAddressId ? { billingAddressId: input.billingAddressId } : {}),
-    },
-    ctx,
-  ).catch(() => null);
-  if (!preview) return null;
-  return {
-    subtotal: preview.subtotal,
-    taxTotal: preview.taxTotal,
-    deliveryTotal: preview.deliveryTotal,
-    paymentSurcharge: preview.paymentSurcharge,
-    discountTotal: preview.discountTotal,
-    total: preview.total,
-    currency: preview.currency,
-  };
-}
-
 async function couponAction(
-  _prev: CouponActionState | null,
+  prev: CouponActionState | null,
   formData: FormData,
 ): Promise<CouponActionState> {
   'use server';
   const jar = await readJar();
   if (!jar.session && !jar.anon) return await localeRedirect('/login?next=/checkout');
+  const cartRevision = prev?.cartRevision ?? 0;
+  const unchanged = cartRevision ? { cartRevision } : {};
   const code = ((formData.get('couponCode') as string | null) ?? '').trim();
   if (formData.get('couponIntent') === 'remove') {
     await clearCartCoupon(jar);
     revalidatePath('/checkout');
-    return { outcome: 'removed', code: '', message: null };
+    return { outcome: 'removed', code: '', message: null, cartRevision: cartRevision + 1 };
   }
-  if (!code) return { outcome: 'idle', code: '', message: null };
+  if (!code) return { outcome: 'idle', code: '', message: null, ...unchanged };
   const result = await applyCartCoupon(jar, code);
   if (result.outcome === 'rejected') {
     const { locale } = await getServerContext();
-    return { outcome: 'rejected', code, message: couponRejectionMessage(result.reason, locale) };
+    return { outcome: 'rejected', code, message: couponRejectionMessage(result.reason, locale), ...unchanged };
   }
   revalidatePath('/checkout');
-  return { outcome: 'applied', code, message: null };
+  return { outcome: 'applied', code, message: null, cartRevision: cartRevision + 1 };
 }
 
 /** Map the typed coupon-rejection reasons to a localized buyer message. */

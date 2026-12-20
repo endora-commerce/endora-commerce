@@ -121,7 +121,7 @@ import { buildCarrySkipNote } from '../order-carry-note.js';
  * `PlacementStockSnapshot`, published records rather than the managed rows this
  * module could have moved any column of.
  */
-import type { CartPlacementApplyPort } from '@endora-commerce/mod-carts/ports';
+import type { CartLinePriceDrift, CartPlacementApplyPort } from '@endora-commerce/mod-carts/ports';
 import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
 import { releaseOrderAllocations } from './order-allocation-release.js';
 import type { OrderTransitionEffectService } from './order-transition-effect-service.js';
@@ -1540,10 +1540,8 @@ export class OrderService {
       payerOrganizationId?: string | undefined;
       /**
        * The channel the previewed order would be placed on. The storefront
-       * route passes the request's resolved channel; when it is given, the
-       * preview refuses a method not offered there, exactly as the placement
-       * will (`method-channel-gate.ts`). A caller that names none previews
-       * the totals only.
+       * route passes the request's resolved channel. Like placement, preview
+       * uses the system default when no channel is named.
        */
       salesChannelId?: string | undefined;
     },
@@ -1570,21 +1568,9 @@ export class OrderService {
     belowMinimumLines: OrderPreviewTotalResponse['belowMinimumLines'];
     quoteCommitmentRefusal: QuoteCommitmentRefusal | null;
   }> {
-    // No `EntityManager` for the basket: it is read through a port now
-    // (feature 080, T048). The reads this method makes itself are the
-    // system-default channel, for a caller that names no channel, and — on a
-    // fork of this module's own `Order` table — the "already ordered" count of
-    // the quote-source assessment (feature 155, research R19), never a write seam.
+    // `cartReadPort` reads and prices the preview snapshot (D-169). Only
+    // placement passes its transaction to `cartPlacementApply`.
     const org = await this.neighbours.organizationDetails.findById(ctx.organizationId);
-    // The **standalone** read, through `cartReadPort` — no `EntityManager`,
-    // because this method opens no transaction and a read handed one is a
-    // write seam re-opened to serve a read (D-169). Placement's own read is a
-    // different port for exactly that reason; see `cartPlacementApply` below.
-    //
-    // `CartReadPort`'s own doc block recorded this seam as a port published for
-    // a demand the tree had ruled out, and asked whoever settled the
-    // escalation to write the real consumer down. This is it (feature 080,
-    // T048).
     //
     // `organizationId: null` is deliberate and preserves the query this
     // replaces exactly. `CartReadPort` adds an `organization_id` predicate when
@@ -1598,10 +1584,13 @@ export class OrderService {
     // The basket previewed is the one of the channel previewed
     // (`specs/154-sales-channel-access/`), resolved the way placement resolves
     // the order's: the channel named, else the system default.
-    const basketChannelId =
-      req.salesChannelId ??
-      (await this.emFactory().findOne(SalesChannel, { systemDefault: true }, { fields: ['id'] }))?.id;
-    if (!basketChannelId) throw new NoSystemDefaultChannel();
+    const em = this.emFactory();
+    const basketChannel =
+      (req.salesChannelId ? await em.findOne(SalesChannel, { id: req.salesChannelId }) : null) ??
+      (await em.findOne(SalesChannel, { systemDefault: true }));
+    if (!basketChannel) throw new NoSystemDefaultChannel();
+    const basketChannelId = basketChannel.id;
+    const orderCurrency = basketChannel.defaultCurrency;
     const basket = await this.neighbours.cartRead.findActiveForCustomer({
       customerAccountId: ctx.customerAccountId,
       organizationId: null,
@@ -1632,30 +1621,17 @@ export class OrderService {
     if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
     const paymentMethod = await this.activePaymentMethod(req.paymentMethodId);
     if (!paymentMethod) throw paymentMethodNotActive(req.paymentMethodId);
-    assertQuoteBasketCurrency(deliveryMethod.currency, items);
-    const basketCurrency = items[0]!.currency;
-    if (req.salesChannelId) {
-      await assertMethodsOfferedInChannel(this.neighbours, {
-        salesChannelId: req.salesChannelId,
-        deliveryMethodId: deliveryMethod.id,
-        paymentMethodId: paymentMethod.id,
-      });
-    }
+    await assertMethodsOfferedInChannel(this.neighbours, {
+      salesChannelId: basketChannelId,
+      deliveryMethodId: deliveryMethod.id,
+      paymentMethodId: paymentMethod.id,
+    });
+    assertDeliveryCurrency(orderCurrency, deliveryMethod.currency, items);
     // Feature 163 (FR-006) — the lines whose product is no longer available
     // in the basket's channel are reported as placement will refuse them.
     // Issue #1373 — in the request's scope language when it is given, as
     // placement judges them, so the preview and the order agree.
-    const basketChannel = await this.emFactory().findOne(SalesChannel, { id: basketChannelId });
-    const basketLanguage = basketChannel
-      ? resolveScopeLanguage(
-          {
-            id: basketChannel.id,
-            languages: basketChannel.languages,
-            defaultLanguage: basketChannel.defaultLanguage,
-          },
-          options.languageTag ?? options.language,
-        )
-      : null;
+    const basketLanguage = resolveScopeLanguage(basketChannel, options.languageTag ?? options.language);
     // Feature 155 (FR-008, FR-036, FR-037; research R19) — the lines placement
     // will refuse, judged by the same rule with the quote source assessed by the
     // lock-free twin of placement's vouch. Advisory: placement binds.
@@ -1678,7 +1654,7 @@ export class OrderService {
     const productById = new Map(catalogue.products.map((p) => [p.id, p]));
     const namesAtBasket = await this.#namesAt(
       catalogue.products.map((p) => p.id),
-      basketChannel ? basketChannelId : null,
+      basketChannelId,
       basketLanguage,
     );
 
@@ -1693,6 +1669,51 @@ export class OrderService {
       items,
       quoteSource.quoteRequest,
     );
+    // Placement owns the drift refusal and refresh. Preview uses the same
+    // pricing answer without writing: only confirmed snapshots can cause a
+    // line-currency refusal, but its details still describe the stored basket.
+    const priceDrift = await this.neighbours.cartRead.findPriceDrift({
+      cart,
+      items,
+      organizationId: ctx.organizationId,
+    });
+    const driftByItem = new Map(priceDrift.map((line) => [line.cartItemId, line]));
+    if (items.some((item) => !driftByItem.has(item.id) && item.currency !== orderCurrency)) {
+      throw orderCurrencyMismatch(orderCurrency, items);
+    }
+
+    const unavailableItems = new Set(belowMinimumLines
+      .filter((line) => line.kind === 'product_unavailable')
+      .map((line) => line.cartItemId));
+    const previewItems: typeof items = [];
+    const unavailablePriceItemIds: string[] = [];
+    let unpricedProductId: string | undefined;
+    for (const item of items) {
+      const drift = driftByItem.get(item.id);
+      if (!drift) {
+        previewItems.push(item);
+      } else if (drift.currentUnitPrice !== null && drift.currentCurrency === orderCurrency) {
+        previewItems.push({ ...item, unitPrice: drift.currentUnitPrice, currency: drift.currentCurrency });
+      } else if (unavailableItems.has(item.id)) {
+        // The existing unavailable-product diagnostic carries a historical
+        // total alongside its blocker. Keep that response only when the stored
+        // amount is already in the channel currency and no current price exists.
+        if (drift.currentUnitPrice === null && item.currency === orderCurrency) previewItems.push(item);
+        else unavailablePriceItemIds.push(item.id);
+      } else {
+        unpricedProductId ??= item.productId;
+      }
+    }
+    // Like placement, prefer availability to pricing when both are refusals.
+    // A historical fallback remains advisory; any refusal suppresses all totals.
+    if (unavailablePriceItemIds.length > 0) {
+      throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.', { cartItemIds: unavailablePriceItemIds });
+    }
+    if (unpricedProductId !== undefined) {
+      throw new HttpError(422, ERROR_CODES.CART_PRODUCT_UNPRICED, 'This product has no orderable price in the channel currency.', {
+        productId: unpricedProductId,
+      });
+    }
 
     // Tax country: prefer the selected billing address (matches placeOrder),
     // else the organization's registered country.
@@ -1710,14 +1731,14 @@ export class OrderService {
     }
 
     const totals = await this.computeMonetaryTotals({
-      items,
+      items: previewItems,
       productById,
       // FR-064 — tax from the payer's VAT status when one is named.
       vatStatus: (payer?.organization ?? org)?.vatStatus ?? 'vat_payer',
       taxCountry,
       deliveryCost: deliveryMethod.cost,
       paymentSurcharge: paymentMethod.additionalPrice ?? '0',
-      currency: basketCurrency,
+      currency: orderCurrency,
       appliedPromotionCode: cart.appliedPromotionCode ?? null,
       salesChannelId: cart.salesChannelId ?? null,
       // FR-112 — on the payer's terms, promotions are evaluated for the payer.
@@ -2143,6 +2164,7 @@ export class OrderService {
         // invariant says this cannot happen after boot — so say so, rather than
         // persisting the `randomUUID()` that used to stand here (issue #85).
         if (orderChannel === null) throw new NoSystemDefaultChannel();
+        const orderCurrency = orderChannel.defaultCurrency;
 
         // The basket, read on **this** transaction through the port `carts`
         // publishes for placement (feature 080, T048). It is the same
@@ -2291,76 +2313,6 @@ export class OrderService {
           quoteSource.quoteRequest,
         );
         if (quoteCommitment !== null) throw quoteCommitmentEnded(quoteCommitment);
-        // Reject mixed lines before the minimum-value sum and price-drift check.
-        // The selected method supplies the diagnostic currency, not the order's currency.
-        const deliveryMethod = await this.activeDeliveryMethod(req.deliveryMethodId);
-        if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
-        assertQuoteBasketCurrency(deliveryMethod.currency, items);
-        const basketCurrency = items[0]!.currency;
-        assertBasketMeetsMinimums(
-          evaluateBasketMinimums(cart, items, catalogue, quoteSource.honoursExemptions),
-          (productId) => this.#productName(productById, productId, namesAtOrder),
-        );
-
-        // A cart line is ordered at its stored unit price — copied onto the order
-        // line below, and the figure every total here is computed from. So the
-        // stored price has to be the price the line may be ordered at **now**: the
-        // price list's bracket for its current quantity, for this Organization, or
-        // the agreed price of an accepted quote at the agreed quantity. `carts`
-        // gives that answer, on this transaction, from the chain it stores prices
-        // from; a line it does not confirm refuses the placement before anything
-        // is reserved or written. The buyer is not charged a price they were not
-        // shown: the basket is brought up to date after the rollback and they
-        // review it before placing again.
-        const priceDrift = await this.neighbours.cartPlacementApply.findPriceDrift(tx, {
-          cartId: cart.id,
-          organizationId: ctx.organizationId,
-        });
-        if (priceDrift.length > 0) {
-          // A working basket is removed below rather than brought up to date:
-          // nobody goes back to review it.
-          if (!workingBasketId) repriceCartId = cart.id;
-          throw new HttpError(
-            409,
-            ERROR_CODES.CART_PRICE_CHANGED,
-            'The prices in the cart have changed; review the cart and place the order again.',
-            {
-              lines: priceDrift.map((line) => ({
-                productId: line.productId,
-                variantId: line.variantId,
-                quantity: line.quantity,
-                previousUnitPrice: line.storedUnitPrice,
-                currentUnitPrice: line.currentUnitPrice,
-                currency: line.currentCurrency ?? line.storedCurrency,
-              })),
-            },
-          );
-        }
-
-        // Feature 038 (FR-035) — minimum order value gate (Checkout + admin
-        // create both reach here). 0 ⇒ no minimum; resolver failures ⇒ no gate.
-        if (this.resolveMinOrderValue) {
-          const min = await this.resolveMinOrderValue(req.salesChannelId ?? null).catch(() => 0);
-          if (min > 0) {
-            const cartSubtotal = moneySum(items.map((it) => lineAmountHalfUp(it.unitPrice, it.quantity)));
-            if (compareDecimals(cartSubtotal, min) < 0) {
-              // Issue #86 — its own code, not `VALIDATION_FAILED` with the token
-              // `order_below_minimum` in `details.code`: the envelope never
-              // replaces that code's message, so the buyer read this sentence
-              // in English. Two-decimal strings rather than numbers, as for
-              // `LIMIT_INSUFFICIENT`: the envelope substitutes a placeholder with
-              // `String(value)`, so `99.5` is what the buyer would read. The
-              // currency is the basket's, which is what the subtotal is in.
-              const minimum = roundHalfUp(min);
-              throw new HttpError(
-                422,
-                ERROR_CODES.ORDER_BELOW_MINIMUM_VALUE,
-                `Order total ${cartSubtotal} is below the minimum ${minimum} for this sales channel.`,
-                { minimum, subtotal: cartSubtotal, currency: basketCurrency },
-              );
-            }
-          }
-        }
 
         // `specs/182-related-payers/` — a named payer is vouched for inside this
         // transaction (FR-068: nothing is reserved or written before), and its billing
@@ -2401,6 +2353,8 @@ export class OrderService {
           });
         }
 
+        const deliveryMethod = await this.activeDeliveryMethod(req.deliveryMethodId);
+        if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
         const paymentMethod = await this.activePaymentMethod(req.paymentMethodId);
         if (!paymentMethod) throw paymentMethodNotActive(req.paymentMethodId);
         // Feature 034 (US4/FR-015) — re-validate the selected method's adapter at
@@ -2421,6 +2375,43 @@ export class OrderService {
           deliveryMethodId: deliveryMethod.id,
           paymentMethodId: paymentMethod.id,
         });
+        assertDeliveryCurrency(orderCurrency, deliveryMethod.currency, items);
+
+        assertBasketMeetsMinimums(
+          evaluateBasketMinimums(cart, items, catalogue, quoteSource.honoursExemptions),
+          (productId) => this.#productName(productById, productId, namesAtOrder),
+        );
+
+        // Confirm the stored prices on the placement transaction before using
+        // them. A buyer reviews refreshed prices after rollback; a working
+        // basket is discarded instead.
+        const priceDrift = await this.neighbours.cartPlacementApply.findPriceDrift(tx, {
+          cartId: cart.id,
+          organizationId: ctx.organizationId,
+        });
+        if (priceDrift.length > 0) {
+          if (!workingBasketId) repriceCartId = cart.id;
+          throw cartPriceChanged(priceDrift);
+        }
+        assertLineCurrencies(orderCurrency, items);
+
+        // Feature 038 (FR-035) — 0 or a resolver failure means no minimum value.
+        if (this.resolveMinOrderValue) {
+          const min = await this.resolveMinOrderValue(req.salesChannelId ?? null).catch(() => 0);
+          if (min > 0) {
+            const cartSubtotal = moneySum(items.map((it) => lineAmountHalfUp(it.unitPrice, it.quantity)));
+            if (compareDecimals(cartSubtotal, min) < 0) {
+              // Issue #86 — use two-decimal strings so translated messages retain trailing zeroes.
+              const minimum = roundHalfUp(min);
+              throw new HttpError(
+                422,
+                ERROR_CODES.ORDER_BELOW_MINIMUM_VALUE,
+                `Order total ${cartSubtotal} is below the minimum ${minimum} for this sales channel.`,
+                { minimum, subtotal: cartSubtotal, currency: orderCurrency },
+              );
+            }
+          }
+        }
 
         // Reserve stock — feature 010 / US7 strategy-driven multi-warehouse
         // allocation (T079). Replaces the foundation 001 single-bucket
@@ -2651,7 +2642,7 @@ export class OrderService {
           taxCountry: billing.country ?? delivery.country ?? null,
           deliveryCost: deliveryMethod.cost,
           paymentSurcharge: paymentMethod.additionalPrice ?? '0',
-          currency: basketCurrency,
+          currency: orderCurrency,
           appliedPromotionCode: cart.appliedPromotionCode ?? null,
           salesChannelId: cart.salesChannelId ?? null,
           organizationId: promotionBuyer.organizationId,
@@ -3470,8 +3461,7 @@ export class OrderService {
 
 /**
  * `specs/199-quote-request-parties/` checkpoint A — a basket is made from a quote when it is marked
- * so, or when any line carries the quote its agreement came from (a mark cleared while such a line
- * stayed must not let the line past the currency guard).
+ * so, or when any line carries the quote its agreement came from.
  */
 export function isQuoteSourcedBasket(
   cart: { readonly sourceQuoteRequestId: string | null },
@@ -3480,19 +3470,44 @@ export function isQuoteSourcedBasket(
   return cart.sourceQuoteRequestId != null || items.some((item) => item.quoteRequestId != null);
 }
 
-/**
- * `409 ORDER_CURRENCY_MISMATCH` when lines mix currencies or the selected delivery method
- * differs from them. `orderCurrency` in the existing error details continues to name the
- * selected method's currency; no basket currency is inferred for mixed lines.
- */
-export function assertQuoteBasketCurrency(orderCurrency: string, items: ReadonlyArray<{ readonly currency: string }>): void {
-  const lineCurrencies = [...new Set(items.map((item) => item.currency))].sort();
-  if (lineCurrencies.every((currency) => currency === orderCurrency)) return;
-  throw new HttpError(
+type CurrencyLines = ReadonlyArray<{ readonly currency: string }>;
+
+function orderCurrencyMismatch(orderCurrency: string, items: CurrencyLines, deliveryMethodCurrency?: string): HttpError {
+  return new HttpError(
     409,
     ERROR_CODES.ORDER_CURRENCY_MISMATCH,
-    'Basket prices and the selected delivery method must use one currency. Review the basket and choose a compatible delivery method.',
-    { orderCurrency, lineCurrencies },
+    'Basket prices and the selected delivery method must use the sales channel currency.',
+    {
+      orderCurrency,
+      lineCurrencies: [...new Set(items.map((item) => item.currency))].sort(),
+      ...(deliveryMethodCurrency !== undefined ? { deliveryMethodCurrency } : {}),
+    },
+  );
+}
+
+export function assertDeliveryCurrency(orderCurrency: string, deliveryMethodCurrency: string, items: CurrencyLines): void {
+  if (deliveryMethodCurrency !== orderCurrency) throw orderCurrencyMismatch(orderCurrency, items, deliveryMethodCurrency);
+}
+
+export function assertLineCurrencies(orderCurrency: string, items: CurrencyLines): void {
+  if (items.some((item) => item.currency !== orderCurrency)) throw orderCurrencyMismatch(orderCurrency, items);
+}
+
+function cartPriceChanged(priceDrift: readonly CartLinePriceDrift[]): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.CART_PRICE_CHANGED,
+    'The prices in the cart have changed; review the cart and place the order again.',
+    {
+      lines: priceDrift.map((line) => ({
+        productId: line.productId,
+        variantId: line.variantId,
+        quantity: line.quantity,
+        previousUnitPrice: line.storedUnitPrice,
+        currentUnitPrice: line.currentUnitPrice,
+        currency: line.currentCurrency ?? line.storedCurrency,
+      })),
+    },
   );
 }
 

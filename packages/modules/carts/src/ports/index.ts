@@ -33,7 +33,8 @@
  * No entity class leaves by this door, type-only included (D-168).
  */
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CartCustomerContext, CartRecord, CartWithItems } from '@endora-commerce/contracts';
+import type { CartCustomerContext, CartLinePriceDrift, CartRecord, CartWithItems } from '@endora-commerce/contracts';
+export type { CartLinePriceDrift } from '@endora-commerce/contracts';
 
 /**
  * Container name: `cartPlacementApplyPort`. Owner: `carts`.
@@ -189,20 +190,4 @@ export interface CartPlacementApplyPort {
     },
     em?: EntityManager,
   ): Promise<boolean>;
-}
-
-/** One line {@link CartPlacementApplyPort.findPriceDrift} reports. */
-export interface CartLinePriceDrift {
-  cartItemId: string;
-  productId: string;
-  variantId: string | null;
-  quantity: number;
-  /** Decimal string — the price the line holds. */
-  storedUnitPrice: string;
-  storedCurrency: string;
-  /** Decimal string — the price it may be ordered at now; `null` when it may not be ordered. */
-  currentUnitPrice: string | null;
-  currentCurrency: string | null;
-  /** Feature 160 (FR-030) — the tier that prices the line now; `null` when it may not be ordered. */
-  currentPriceSource?: 'agreed' | 'base' | 'catalogue' | 'buyer' | 'sale' | null;
 }

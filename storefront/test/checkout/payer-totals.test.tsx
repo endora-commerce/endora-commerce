@@ -3,12 +3,13 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutPayer } from '@endora-commerce/contracts';
-import { CheckoutPayerScope, PayerSelector, PayerTotals, type PayerTotalsAction } from '../../components/checkout/CheckoutPayer';
+import { CheckoutPayerScope, PayerBillingSection, PayerSelector, useCheckoutPayer } from '../../components/checkout/CheckoutPayer';
+import { CheckoutReview, type CheckoutPreviewAction } from '../../components/checkout/CheckoutReview';
 
 /**
  * `specs/182-related-payers/` RP-16 (b), FR-064 — switching *Paid by* recomputes the totals
  * through the order preview **with the payer**, so the net, VAT and gross shown are what
- * placement writes. Without a payer nothing is asked and nothing extra is shown (SC-007).
+ * placement writes. Without a payer the initial buyer preview is reused and nothing extra is shown (SC-007).
  */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -34,7 +35,12 @@ afterEach(() => {
   host = null;
 });
 
-async function render(action: PayerTotalsAction): Promise<HTMLElement> {
+function BillingFields() {
+  const payer = useCheckoutPayer();
+  return payer ? <PayerBillingSection payer={payer} locale="en-US" /> : null;
+}
+
+async function render(action: CheckoutPreviewAction): Promise<HTMLElement> {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -45,10 +51,21 @@ async function render(action: PayerTotalsAction): Promise<HTMLElement> {
         <input type="radio" name="paymentMethodId" value="pm1" defaultChecked />
         <CheckoutPayerScope payers={[PAYER]}>
           <PayerSelector locale="en-US" organizationName="Buyer X" />
-          <select name="payerBillingAddressId" defaultValue="pa1">
-            <option value="pa1">pa1</option>
-          </select>
-          <PayerTotals action={action} locale="en-US" />
+          <BillingFields />
+          <CheckoutReview
+            action={action}
+            locale="en-US"
+            initial={{
+              selection: { deliveryMethodId: 'dm1', paymentMethodId: 'pm1', payerOrganizationId: '', billingAddressId: '' },
+              result: { kind: 'ready', totals: { subtotal: 30, taxTotal: 0, deliveryTotal: 0, paymentSurcharge: 0, discountTotal: 0, total: 30, currency: 'PLN' } },
+            }}
+            cart={{ items: [], subtotal: { amount: 30, currency: 'PLN' } }}
+            deliveryMethodCount={1}
+            canTransact
+            moderationMessage={null}
+            quoteRequestsPresent
+            creditLimit={null}
+          />
         </CheckoutPayerScope>
       </form>,
     );
@@ -56,23 +73,25 @@ async function render(action: PayerTotalsAction): Promise<HTMLElement> {
   return host;
 }
 
-describe('PayerTotals (RP-16 b)', () => {
-  it('asks nothing and shows nothing while the buyer pays itself', async () => {
-    const action = vi.fn<PayerTotalsAction>();
+describe('checkout payer totals (RP-16 b)', () => {
+  it('makes no additional request and shows no payer totals while the buyer pays itself', async () => {
+    const action = vi.fn<CheckoutPreviewAction>();
     const view = await render(action);
     expect(action).not.toHaveBeenCalled();
     expect(view.querySelector('[data-testid="payer-totals"]')).toBeNull();
   });
 
   it('on choosing the payer, previews with the payer and shows net, VAT and gross', async () => {
-    const action = vi.fn<PayerTotalsAction>(async () => ({
-      subtotal: 39.98,
-      taxTotal: 9.2,
-      deliveryTotal: 0,
-      paymentSurcharge: 0,
-      discountTotal: 0,
-      total: 49.18,
-      currency: 'PLN',
+    const action = vi.fn<CheckoutPreviewAction>(async () => ({
+      kind: 'ready', totals: {
+        subtotal: 39.98,
+        taxTotal: 9.2,
+        deliveryTotal: 0,
+        paymentSurcharge: 0,
+        discountTotal: 0,
+        total: 49.18,
+        currency: 'PLN',
+      },
     }));
     const view = await render(action);
     const select = view.querySelector('select[name="payerOrganizationId"]') as HTMLSelectElement;
@@ -93,7 +112,7 @@ describe('PayerTotals (RP-16 b)', () => {
   });
 
   it('a refused preview says the totals could not be computed, never shows stale figures', async () => {
-    const action = vi.fn<PayerTotalsAction>(async () => null);
+    const action = vi.fn<CheckoutPreviewAction>(async () => ({ kind: 'unavailable' }));
     const view = await render(action);
     const select = view.querySelector('select[name="payerOrganizationId"]') as HTMLSelectElement;
     await act(async () => {
@@ -101,5 +120,7 @@ describe('PayerTotals (RP-16 b)', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(view.querySelector('[data-testid="payer-totals"]')?.textContent).toContain('could not be computed');
+    expect(view.textContent).not.toContain('30.00');
+    expect(view.querySelector('button[type="submit"]')).toHaveProperty('disabled', true);
   });
 });

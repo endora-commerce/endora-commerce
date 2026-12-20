@@ -66,7 +66,7 @@ describe('method catalogues carry the sales channel', () => {
     expect(sent[0]!.headers['X-Sales-Channel']).toBe('b2b-eu');
   });
 
-  it('reads the signed-in buyer’s basket-specific delivery options without sharing a cached answer', async () => {
+  it('reads the signed-in buyer’s channel delivery catalogue without sharing a cached answer', async () => {
     await listDeliveryMethods({ salesChannelCode: 'b2b-eu', viewerSession: 'buyer-session' });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({

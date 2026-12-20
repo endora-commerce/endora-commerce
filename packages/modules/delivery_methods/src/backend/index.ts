@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
-import type { CartReadPort, DeliveryMethodReadPort, ShipmentUsagePort } from '@endora-commerce/contracts';
+import type { DeliveryMethodReadPort, ShipmentUsagePort } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import { effectiveState } from '@endora-commerce/platform/kernel';
@@ -171,15 +171,6 @@ export function registerModule(ctx: ModuleContext): void {
     await registerDeliveryMethodsPublicRoutes(app, {
       emFactory,
       salesChannelMembership: membership,
-      resolveBasketCurrencies: async (req, channelId) => {
-        if (req.actor.kind !== 'customer' || !effectiveState.isPresent('carts')) return null;
-        const basket = await lazyPort<CartReadPort>(ctx, 'cartReadPort').findActiveForCustomer({
-          customerAccountId: req.actor.customerAccountId,
-          organizationId: null,
-          salesChannelId: channelId,
-        });
-        return basket?.items.map((item) => item.currency) ?? null;
-      },
       registry,
       eligibility: shippingMethodEligibility,
       resolveOrganizationDeliveryMethodAllowList: resolveAllowList,
