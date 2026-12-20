@@ -255,10 +255,10 @@ describe('url_redirects schema (213 T015)', () => {
       );
     await insert('bulk_delete');
     await expect(insert('bulk_disable')).rejects.toThrow(/check/i);
-    const row = (await conn.execute(
+    const stored = (await conn.execute(
       `select "undo_status", "restored_rule_ids" from "url_redirect_operations" order by "created_at" desc limit 1`,
     )) as Array<{ undo_status: string; restored_rule_ids: string[] }>;
-    expect(row[0]).toEqual({ undo_status: 'none', restored_rule_ids: [] });
+    expect(stored[0]).toEqual({ undo_status: 'none', restored_rule_ids: [] });
 
     const indexes = (await conn.execute(
       `select indexdef from pg_indexes where schemaname = current_schema() and tablename = 'url_redirect_operations'`,
