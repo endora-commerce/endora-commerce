@@ -3,7 +3,8 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command } from '@endora-commerce/platform/commands';
 import type { UrlRedirectTestRun as UrlRedirectTestRunShape } from '@endora-commerce/contracts';
 import type { UrlRedirectTestRun } from '../entities/url-redirect-test-run.entity.js';
-import type { AdminNameReader } from './admin-names.js';
+import type { AdminUserRecord } from '@endora-commerce/contracts';
+import { createAdminNameReader, type AdminNameReader } from './admin-names.js';
 import { TesterService, type TesterServiceDeps } from './tester.service.js';
 
 /**
@@ -100,7 +101,11 @@ describe('TesterService — administrator names (213 T160)', () => {
       flush: vi.fn(async () => undefined),
       findOne: vi.fn(async () => stored),
     } as unknown as Partial<EntityManager>;
-    const adminNames = reader();
+    // The real reader over a stubbed port, so the e-mail is a value that could reach the Command.
+    const findByIds = vi.fn(async (ids: readonly string[]) =>
+      ids.filter((id) => id === ADA).map((id) => ({ id, firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' }) as AdminUserRecord),
+    );
+    const adminNames = createAdminNameReader({ isPresent: () => true, admins: { findByIds } });
     const { tester, results } = service(em, adminNames);
 
     const started = await tester.startLive({ channelId: CHANNEL, baseUrl: OWN, rows: [{ url: '/old' }], adminUserId: ADA });
@@ -108,14 +113,16 @@ describe('TesterService — administrator names (213 T160)', () => {
 
     const cancelled = await tester.cancel(started.id);
     expect(cancelled).toMatchObject({ createdByAdminUserId: ADA, createdByName: 'Ada Lovelace', status: 'cancelled' });
-    expect(adminNames).toHaveBeenCalledTimes(2);
+    expect(findByIds).toHaveBeenCalledTimes(2);
 
-    // What the Commands recorded: the id, never a name — neither in the result nor in the audit state.
+    // What the Commands recorded: the id, never a name or an e-mail — neither in the result nor in the audit state.
     expect(results).toHaveLength(2);
     for (const outcome of results as Array<{ result: UrlRedirectTestRunShape; before?: unknown; after?: unknown }>) {
       expect(outcome.result).not.toHaveProperty('createdByName');
       expect(outcome.result.createdByAdminUserId).toBe(ADA);
-      expect(JSON.stringify([outcome.before ?? null, outcome.after ?? null])).not.toContain('Ada Lovelace');
+      const recorded = JSON.stringify([outcome.result, outcome.before ?? null, outcome.after ?? null]);
+      expect(recorded).not.toContain('Ada Lovelace');
+      expect(recorded).not.toContain('ada@example.com');
     }
   });
 });

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { UrlRedirectOperation } from '../entities/url-redirect-operation.entity.js';
 import { BulkDeletionService, type BulkDeletionServiceDeps } from './bulk-deletion.service.js';
-import type { AdminNameReader } from './admin-names.js';
+import type { AdminUserRecord } from '@endora-commerce/contracts';
+import { createAdminNameReader, type AdminNameReader } from './admin-names.js';
 
 /**
  * `specs/213-url-redirects/` T160 — the *Bulk deletions* list names the administrator who deleted
@@ -54,6 +55,24 @@ describe('BulkDeletionService.list — administrator names (213 T160)', () => {
       [ADMINS[0], 'Name b1'],
       [ADMINS[2], null],
       [null, null],
+    ]);
+  });
+
+  it('names an administrator by name, then by e-mail, and otherwise keeps the id with a null name', async () => {
+    // The order the coordinator ruled (213 T160), following organizations' adminDisplayNames: name, then e-mail, then id.
+    const records = new Map<string, Partial<AdminUserRecord>>([
+      [ADMINS[0], { id: ADMINS[0], firstName: 'Ada', lastName: 'Lovelace', email: 'ada@example.com' }],
+      [ADMINS[1], { id: ADMINS[1], firstName: '', lastName: '', email: 'bob@example.com' }],
+    ]);
+    const adminNames = createAdminNameReader({
+      isPresent: () => true,
+      admins: { findByIds: async (ids) => ids.flatMap((id) => (records.has(id) ? [records.get(id) as AdminUserRecord] : [])) },
+    });
+    const page = await service([operation(1, ADMINS[0]), operation(2, ADMINS[1]), operation(3, ADMINS[2])], adminNames).list({ limit: 50 });
+    expect(page.data.map((row) => [row.requestedByAdminUserId, row.requestedByName])).toEqual([
+      [ADMINS[0], 'Ada Lovelace'],
+      [ADMINS[1], 'bob@example.com'],
+      [ADMINS[2], null],
     ]);
   });
 

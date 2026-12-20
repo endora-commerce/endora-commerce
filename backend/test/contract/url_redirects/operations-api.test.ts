@@ -221,7 +221,10 @@ describe('url_redirects bulk deletions API (213 T119, OD-1)', () => {
 
   it('names the administrator who deleted, and still names one deleted since', async () => {
     // 213 T160: the name beside the id, read through admin_users' port, deleted administrators included.
-    const operationId = await deleteInBulk([await create(`/named-${tag}`)]);
+    const ruleId = await create(`/named-${tag}`);
+    const deleted = await bulk([ruleId], 'delete');
+    expect(deleted.statusCode, deleted.body).toBe(200);
+    const operationId = urlRedirectBulkResponseSchema.parse(deleted.json().data).operationId as string;
     const rowOf = async (): Promise<{ requestedByAdminUserId: string | null; requestedByName: string | null }> => {
       const listed = await h.app.inject({ method: 'GET', url: `${BASE}/operations?limit=200`, cookies: READER });
       expect(listed.statusCode, listed.body).toBe(200);
@@ -235,6 +238,14 @@ describe('url_redirects bulk deletions API (213 T119, OD-1)', () => {
     const actor = await h.em().fork().findOneOrFail(AdminUser, { id: own.requestedByAdminUserId as string });
     const full = `${actor.firstName ?? ''} ${actor.lastName ?? ''}`.trim();
     expect(own.requestedByName).toBe(full.length > 0 ? full : actor.email);
+
+    // The service answer carries the name; the bulk delete's Command result and audit state carry ids only.
+    const recorded = JSON.stringify([
+      deleted.json().data,
+      (await h.em().fork().find(AuditLogEntry, { objectId: { $in: [operationId, ruleId] } })).map((entry) => [entry.stateBefore ?? null, entry.stateAfter ?? null]),
+    ]);
+    expect(recorded).toContain(operationId);
+    for (const value of [full, actor.email].filter((v) => v.length > 0)) expect(recorded).not.toContain(value);
 
     // Another administrator, deleted after the bulk delete: still named.
     const departedId = randomUUID();

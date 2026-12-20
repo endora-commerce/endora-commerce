@@ -350,10 +350,12 @@ describe('url_redirects tester API (213 T104)', () => {
     // The run may have finished already (the stub answers at once by now); either way the cancel answers the run, named.
     expect(urlRedirectTestRunSchema.parse(cancelled.json().data)).toMatchObject({ createdByAdminUserId: WRITER_ID, createdByName: name });
 
-    // The audit state never carries the name.
+    // The audit state never carries the name or the e-mail: ids only.
     const entries = await h.em().fork().find(AuditLogEntry, { objectId: run.id });
     expect(entries.length).toBeGreaterThan(0);
-    expect(JSON.stringify(entries)).not.toContain(name);
+    const recorded = JSON.stringify(entries.map((entry) => [entry.stateBefore ?? null, entry.stateAfter ?? null]));
+    expect(recorded).not.toContain(name);
+    expect(recorded).not.toContain(`urt-writer-${tag}@example.com`);
     await until(run.id, ['completed', 'cancelled']);
   });
 
