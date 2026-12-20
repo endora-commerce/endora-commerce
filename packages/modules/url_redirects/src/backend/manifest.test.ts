@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ModuleNonBindingDependencySchema } from '@endora-commerce/contracts';
 import { manifest } from '../manifest.js';
 
 /**
@@ -23,6 +24,17 @@ describe('url_redirects manifest — identity and edges', () => {
   it('depends on _i18n, auth and settings only — not seo (ruling OQ-1), not catalog, cms or blog (R-8)', () => {
     // `_i18n` words the import report in the request's language (T081a).
     expect([...manifest.dependencies].sort()).toEqual(['_i18n', 'auth', 'settings']);
+  });
+
+  it('declares admin_users degrades-without on adminUserReadPort, not as a dependency', () => {
+    // 213 T160 (owner ruling): administrator names are read by id; absent, the id stays.
+    expect(manifest.dependencies).not.toContain('admin_users');
+    expect(manifest.nonBindingDependencies).toEqual([
+      expect.objectContaining({ moduleId: 'admin_users', name: 'adminUserReadPort', kind: 'degrades-without' }),
+    ]);
+    const [edge] = manifest.nonBindingDependencies ?? [];
+    expect(ModuleNonBindingDependencySchema.parse(edge)).toEqual(edge);
+    expect(edge?.whenAbsent).toMatch(/by id/);
   });
 
   it('is on by default (ruling OQ-3)', () => {

@@ -330,6 +330,33 @@ describe('url_redirects tester API (213 T104)', () => {
     expect(malformed.statusCode).toBe(404);
   }, 60_000);
 
+  it('list, detail, live and cancel answer createdByName', async () => {
+    // 213 T160: the author's name beside the id, on every answer that carries a run.
+    const name = `Tester urt_writer_${tag}`;
+    const started = await live({ channelId, baseUrl: origin, rows: [{ url: `/old-${tag}` }] }, WRITER);
+    expect(started.statusCode, started.body).toBe(202);
+    const run = urlRedirectTestRunSchema.parse(started.json().data);
+    expect(run).toMatchObject({ createdByAdminUserId: WRITER_ID, createdByName: name });
+
+    const detail = urlRedirectTestRunDetailResponseSchema.parse(
+      (await h.app.inject({ method: 'GET', url: `${BASE}/test-runs/${run.id}`, cookies: READER })).json(),
+    ).data;
+    expect(detail.run).toMatchObject({ createdByAdminUserId: WRITER_ID, createdByName: name });
+    const list = urlRedirectTestRunListResponseSchema.parse((await h.app.inject({ method: 'GET', url: `${BASE}/test-runs`, cookies: READER })).json());
+    expect(list.data.find((r) => r.id === run.id)).toMatchObject({ createdByAdminUserId: WRITER_ID, createdByName: name });
+
+    const cancelled = await h.app.inject({ method: 'POST', url: `${BASE}/test-runs/${run.id}/cancel`, cookies: WRITER });
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+    // The run may have finished already (the stub answers at once by now); either way the cancel answers the run, named.
+    expect(urlRedirectTestRunSchema.parse(cancelled.json().data)).toMatchObject({ createdByAdminUserId: WRITER_ID, createdByName: name });
+
+    // The audit state never carries the name.
+    const entries = await h.em().fork().find(AuditLogEntry, { objectId: run.id });
+    expect(entries.length).toBeGreaterThan(0);
+    expect(JSON.stringify(entries)).not.toContain(name);
+    await until(run.id, ['completed', 'cancelled']);
+  });
+
   it('lets only settings:write move the own origin or the allowed hosts (review 15)', async () => {
     const own = await setting('sales_channels.storefront_url', { scope: 'subset', salesChannelCodes: [channelCode], value: 'https://elsewhere.example' }, WRITER);
     expect(own.statusCode, own.body).toBe(403);

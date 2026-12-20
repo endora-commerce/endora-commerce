@@ -115,6 +115,7 @@ describe('the tester answers', () => {
     failed: 0,
     errored: 0,
     createdByAdminUserId: ADMIN,
+    createdByName: 'Ada Lovelace',
     createdAt: '2026-12-19T10:00:00.000Z',
     finishedAt: null,
     expiresAt: '2027-01-02T10:00:00.000Z',
@@ -141,6 +142,15 @@ describe('the tester answers', () => {
     expect(urlRedirectTestRunListResponseSchema.parse({ data: [run] })).toEqual({ data: [run] });
     const detail = { data: { run, results: [result], nextOffset: null } };
     expect(urlRedirectTestRunDetailResponseSchema.parse(detail)).toEqual(detail);
+  });
+
+  it('a run answers createdByName as a string or null', () => {
+    // 213 T160: the author's name beside the id, null when it cannot be read; the key is always there.
+    expect(urlRedirectTestRunSchema.parse(run).createdByName).toBe('Ada Lovelace');
+    expect(urlRedirectTestRunSchema.parse({ ...run, createdByName: null }).createdByName).toBeNull();
+    const { createdByName: _omitted, ...withoutName } = run;
+    expect(urlRedirectTestRunSchema.safeParse(withoutName).success).toBe(false);
+    expect(urlRedirectTestRunSchema.safeParse({ ...run, createdByName: 7 }).success).toBe(false);
   });
 
   it('lists the results file columns', () => {

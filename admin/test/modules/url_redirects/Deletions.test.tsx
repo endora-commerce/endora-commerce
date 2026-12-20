@@ -25,6 +25,8 @@ const OP_PARTLY = '00000000-0000-4000-8000-0000000122d2';
 const OP_DONE = '00000000-0000-4000-8000-0000000122d3';
 const ADMIN = '00000000-0000-4000-8000-0000000122b1';
 const RULE = '00000000-0000-4000-8000-0000000122a1';
+/** `adminSession`'s default administrator: the caller. */
+const SELF = '00000000-0000-4000-8000-00000000ad01';
 
 function operation(overrides: Partial<UrlRedirectOperation>): UrlRedirectOperation {
   return {
@@ -32,6 +34,7 @@ function operation(overrides: Partial<UrlRedirectOperation>): UrlRedirectOperati
     kind: 'bulk_delete',
     ruleCount: 12,
     requestedByAdminUserId: ADMIN,
+    requestedByName: null,
     undoStatus: 'none',
     undoneAt: null,
     lastConflicts: null,
@@ -141,6 +144,33 @@ describe('Deletions (213 T122)', () => {
     await screen.findByText(k('bulkDelete.undone'));
     expect(state.calls.filter((c) => c.method === 'POST').map((c) => c.url)).toEqual([`/api/v1/admin/url-redirects/operations/${OP_NONE}/undo`]);
     await waitFor(() => expect(state.calls.filter((c) => c.method === 'GET').length).toBeGreaterThan(before));
+  });
+
+  it('shows the administrator\'s name', async () => {
+    // 213 T160: the name beside the id, read by the backend.
+    state.operations = [operation({ requestedByName: 'Grace Hopper' })];
+    render();
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    const [row] = rows() as [HTMLElement];
+    expect(row).toHaveTextContent('Grace Hopper');
+    expect(row).not.toHaveTextContent(ADMIN);
+  });
+
+  it('falls back to the id when the name is null', async () => {
+    state.operations = [operation({ requestedByName: null })];
+    render();
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    const [row] = rows() as [HTMLElement];
+    expect(within(row).getByText(ADMIN)).toHaveClass('font-mono');
+  });
+
+  it('shows You for the caller\'s own row even when a name is present', async () => {
+    state.operations = [operation({ requestedByAdminUserId: SELF, requestedByName: 'Ada Min' })];
+    render();
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    const [row] = rows() as [HTMLElement];
+    expect(row).toHaveTextContent(k('deletions.requestedBy.you'));
+    expect(row).not.toHaveTextContent('Ada Min');
   });
 
   it('says when no bulk deletion can be undone', async () => {

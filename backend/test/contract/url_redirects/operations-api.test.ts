@@ -218,4 +218,45 @@ describe('url_redirects bulk deletions API (213 T119, OD-1)', () => {
     expect(row).toMatchObject({ undoStatus: 'partially_reverted', lastConflicts: [{ ruleId: hidden, sourceDisplay: `/Hidden-${tag}`, reason: 'source_taken' }] });
     expect(listed.body).not.toContain(HIDDEN_ENTITY);
   });
+
+  it('names the administrator who deleted, and still names one deleted since', async () => {
+    // 213 T160: the name beside the id, read through admin_users' port, deleted administrators included.
+    const operationId = await deleteInBulk([await create(`/named-${tag}`)]);
+    const rowOf = async (): Promise<{ requestedByAdminUserId: string | null; requestedByName: string | null }> => {
+      const listed = await h.app.inject({ method: 'GET', url: `${BASE}/operations?limit=200`, cookies: READER });
+      expect(listed.statusCode, listed.body).toBe(200);
+      const row = urlRedirectOperationListResponseSchema.parse(listed.json()).data.find((entry) => entry.id === operationId);
+      expect(row).toBeDefined();
+      return row as { requestedByAdminUserId: string | null; requestedByName: string | null };
+    };
+
+    const own = await rowOf();
+    expect(own.requestedByAdminUserId).not.toBeNull();
+    const actor = await h.em().fork().findOneOrFail(AdminUser, { id: own.requestedByAdminUserId as string });
+    const full = `${actor.firstName ?? ''} ${actor.lastName ?? ''}`.trim();
+    expect(own.requestedByName).toBe(full.length > 0 ? full : actor.email);
+
+    // Another administrator, deleted after the bulk delete: still named.
+    const departedId = randomUUID();
+    const em = h.em();
+    em.create(AdminUser, {
+      id: departedId,
+      email: `url-redirects-departed-${tag}@example.com`,
+      passwordHash: await hashPassword(STUB_CUSTOMER_PASSWORD),
+      firstName: 'Departed',
+      lastName: `Admin ${tag}`,
+      adminRoleId: null,
+      status: 'active',
+    });
+    await em.flush();
+    const sql = (text: string, params: unknown[]) => h.em().getConnection().execute(text, params);
+    await sql(`update url_redirect_operations set requested_by_admin_user_id = ? where id = ?`, [departedId, operationId]);
+    await sql(`update admin_users set deleted_at = now() where id = ?`, [departedId]);
+    expect(await rowOf()).toEqual(expect.objectContaining({ requestedByAdminUserId: departedId, requestedByName: `Departed Admin ${tag}` }));
+
+    // An id admin_users does not know keeps the id and answers no name.
+    const unknown = randomUUID();
+    await sql(`update url_redirect_operations set requested_by_admin_user_id = ? where id = ?`, [unknown, operationId]);
+    expect(await rowOf()).toEqual(expect.objectContaining({ requestedByAdminUserId: unknown, requestedByName: null }));
+  });
 });
