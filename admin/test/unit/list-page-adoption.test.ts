@@ -87,6 +87,8 @@ const NOT_A_LIST: Record<string, string> = {
   'packages/modules/returns/src/admin/pages/ReturnStatusesConfigPage.tsx':
     'a workflow editor: the statuses and their e-mail settings above the transition graph',
   'packages/modules/seo/src/admin/pages/SeoPage.tsx': 'two tool panels: the sitemap status and the meta editor',
+  'packages/modules/url_redirects/src/admin/pages/Tester.tsx':
+    "the redirect tester (213 T106): a form that runs one test; its table is that run's report",
 };
 
 const HEADER = /<PageHeader\b/;

@@ -245,7 +245,7 @@ export function Tester(): ReactNode {
       <PageHeader title={t('pages.tester.title')} />
       <SectionTabs />
       <Card>
-        <CardContent className="space-y-4 pt-6">
+        <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">{t('tester.description')}</p>
           <FormField label={t('tester.field.channel')}>
             <Select value={channelId} disabled={busy} onChange={(e) => setChannelId(e.target.value)}>
