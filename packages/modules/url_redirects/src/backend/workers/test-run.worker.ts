@@ -98,6 +98,19 @@ function outcomeOf(follow: FollowResult, expected: string | undefined, caseSensi
   return sameAddress(follow.finalUrl, expected, { caseSensitive }) ? 'pass' : 'fail';
 }
 
+/**
+ * The address a row is requested at: the run's origin with the row's path and query. The path is
+ * set on the origin rather than resolved against it, so a path starting with `//` or `/\` stays a
+ * path on the run's origin instead of naming another host.
+ */
+export function addressOnRunOrigin(baseUrl: string, rowUrl: string): URL {
+  const { path, search } = splitAddress(rowUrl);
+  const url = new URL(baseUrl);
+  url.pathname = path;
+  url.search = search;
+  return url;
+}
+
 /** Carries out one run; throws (after marking it `failed`) when it cannot be carried out at all. */
 export async function executeTestRun(deps: TestRunDeps, job: TestRunJobData): Promise<void> {
   const run = await deps.store.begin(job.runId);
@@ -145,9 +158,8 @@ export async function executeTestRun(deps: TestRunDeps, job: TestRunJobData): Pr
         if (context.restricted.has(index)) {
           done.push({ ...base, firstStatus: null, hops: 0, finalUrl: null, finalStatus: null, outcome: 'restricted_not_checked', errorCode: null, chain: [] });
         } else {
-          const { path, search } = splitAddress(row.url);
           const follow = await deps.http.follow({
-            url: new URL(`${path}${search}`, run.baseUrl),
+            url: addressOnRunOrigin(run.baseUrl, row.url),
             origins: context.origins,
             startOrigin: run.baseUrl,
             basicAuth: context.basicAuth,
