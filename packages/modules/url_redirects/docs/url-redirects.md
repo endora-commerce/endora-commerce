@@ -238,7 +238,8 @@ address takes one redirect to its target.
 - **`410`.** A `410` rule answers *This page no longer exists*, with links to the home page and to
   search, in the visitor's language, with status `410` and `X-Robots-Tag: noindex`. The page lives
   at `/gone`, which only a `410` rule reaches: asking for `/gone` itself answers the ordinary
-  not-found page, and a CMS page with the slug `gone` cannot be reached at that address.
+  not-found page, and a CMS page with the slug `gone` cannot be reached, at `/gone` or under a
+  language prefix (`/en/gone`).
 - **Trailing slash.** An address ending in `/` is matched without it: a rule on `/x` answers `/x/`
   in one redirect, and a language rule on `/c/x` answers `/en/c/x/`. When no rule answers, the
   storefront sends `/x/` to `/x` with `308`, as it always has.

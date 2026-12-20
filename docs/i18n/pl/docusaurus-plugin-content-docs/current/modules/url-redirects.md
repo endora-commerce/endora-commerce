@@ -248,8 +248,8 @@ innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, wła
 - **`410`.** Reguła `410` odpowiada stroną *Ta strona już nie istnieje* z odnośnikami do strony
   głównej i wyszukiwania, w języku odwiedzającego, ze statusem `410` i `X-Robots-Tag: noindex`.
   Strona mieści się pod `/gone`, do którego prowadzi tylko reguła `410`: zapytanie o samo `/gone`
-  zwraca zwykłą stronę „nie znaleziono”, a strona CMS o slugu `gone` nie jest pod tym adresem
-  osiągalna.
+  zwraca zwykłą stronę „nie znaleziono”, a strona CMS o slugu `gone` nie jest osiągalna ani pod
+  `/gone`, ani z prefiksem języka (`/en/gone`).
 - **Ukośnik na końcu.** Adres kończący się na `/` jest dopasowywany bez niego: reguła na `/x`
   odpowiada dla `/x/` jednym przekierowaniem, a reguła językowa na `/c/x` dla `/en/c/x/`. Gdy żadna
   reguła nie odpowiada, sklep kieruje `/x/` na `/x` statusem `308`, jak dotąd.
