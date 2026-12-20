@@ -248,11 +248,13 @@ describe('one request every 200 ms per host, across runs (ruling OQ-5)', () => {
     const interval = 20;
     // The schedule as the Redis script keeps it: the next free slot per host.
     const next = new Map<string, number>();
+    const slots: number[] = [];
     const limiter = new HostRateLimiter({
       reserve: async (host) => {
         const now = Date.now();
         const at = Math.max(now, next.get(host) ?? 0);
         next.set(host, at + interval);
+        slots.push(at);
         return at - now;
       },
     });
@@ -274,8 +276,14 @@ describe('one request every 200 ms per host, across runs (ruling OQ-5)', () => {
     };
     await Promise.all([run(RUN), run(OTHER_RUN)]);
     expect(times).toHaveLength(12);
+    // Every request booked its own slot on the one schedule, one interval apart...
+    const booked = [...slots].sort((a, b) => a - b);
+    expect(booked).toHaveLength(12);
+    for (let i = 1; i < booked.length; i++) expect(booked[i]! - booked[i - 1]!).toBeGreaterThanOrEqual(interval);
+    // ...and none went before its slot. Only the lower bound is asserted: a loaded event loop may
+    // run a timer late, which narrows the gap between two requests without either going early.
     const sorted = [...times].sort((a, b) => a - b);
-    for (let i = 1; i < sorted.length; i++) expect(sorted[i]! - sorted[i - 1]!).toBeGreaterThanOrEqual(interval - 5);
+    for (let i = 0; i < sorted.length; i++) expect(sorted[i]!).toBeGreaterThanOrEqual(booked[i]! - 2);
   });
 });
 
