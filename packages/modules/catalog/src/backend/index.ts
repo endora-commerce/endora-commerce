@@ -1111,7 +1111,7 @@ export function registerModule(ctx: ModuleContext): void {
     'catalogBulkImportPort',
     ctx
       .asFunction(
-        ({ commandBus, emFactory, eventBus, catalogTableMaintenance }: CatalogCradle) => {
+        ({ commandBus, emFactory, eventBus, catalogTableMaintenance, catalogCategoryRevalidator }: CatalogCradle) => {
           const membership = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
           const attributes = lazyPort<CatalogAttributeReadService>(ctx, 'catalogAttributeReadPort');
           const urlKeys = new UrlKeyService(emFactory, membership, commandBus, undefined, governedChannels);
@@ -1125,6 +1125,8 @@ export function registerModule(ctx: ModuleContext): void {
               importDeps: { membership, listAttributes: () => attributes.listAll(), urlKeys: () => urlKeys, governedChannels },
               // Issue #409 — a products import that wrote asks for the vacuum of the tables it rewrote.
               requestTableMaintenance: () => catalogTableMaintenance.request(),
+              // Feature 214 — a categories import posts `catalog:categories` once, however many keys it changed.
+              categoryRevalidator: catalogCategoryRevalidator,
             },
             // Feature 172 (FR-041) — which keys are Page Builder content attributes.
             attributes,

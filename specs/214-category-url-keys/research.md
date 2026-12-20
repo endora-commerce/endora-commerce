@@ -1004,3 +1004,59 @@ make, or make differently. Each is local to PR-1 unless it says otherwise.
   and in a file importing the `Category` entity flags any `.slug =` and `assign(…slug…)`, besides
   `nativeUpdate` / `upsert` / `insert` / the query builder anywhere. The announce boot hook is
   `enqueueCategoryUpgradeAnnounceOnBoot`, tested on its own.
+
+## Implementation notes — PR-4
+
+Decisions taken while implementing PR-4 (Phase 6 of `tasks.md`) that the documents above do not
+make, or make differently.
+
+- **P4-1 — the export reads own keys through a new port method.** No published read answered a
+  category's **own** Channel and Channel × language keys (`effectiveUrlKeys` answers the effective
+  key, which cannot tell an own key from an inherited one). `CatalogBulkImportPort` gains
+  `exportCategoryUrlKeys(): Promise<CategoryUrlKeyExportRow[]>`, the categories twin of
+  `exportScopedValues`; the export reads the channels from `salesChannels.listAll()` as the
+  products export does, and a key of a language its channel no longer offers has no column.
+- **P4-2 — `CategoryImportRow.urlKeys` entries echo their file column.** They are
+  `CategoryImportUrlKey` (`CategoryUrlKeyWrite` on a channel, plus an optional `column`), the
+  `ProductImportCell.column` precedent, so a refused key's `fieldErrors` entry names the header as
+  the file spells it. A refused Global key is reported under `slug`; the adapter renames it
+  `urlKey` for a file that used the alias.
+- **P4-3 — file-level refusals share one error.** `ImportFileError` (import_export's `adapter.ts`)
+  is what the service answers `400 VALIDATION_FAILED` with one `header` issue per entry;
+  `ProductsFileError` extends it, so its message and answer are unchanged. The adapter field
+  `importHeaderAliases` (`{ slug: ['urlKey'] }`) lets the service's required-header check accept the
+  alias while `importHeader`, which the admin screen lists, still names `slug`.
+- **P4-4 — the grammar helpers are shared, not copied.** `products-csv-grammar.ts` exports
+  `scopeColumnPattern`, `channelsByCode`, `resolveScopeColumn` and `scopeColumnKey`, which
+  `parseProductsHeader` now uses too; the products file's messages are unchanged.
+- **P4-5 — new categories are created first, in one writer call.** Creating them one by one
+  through `createCategory` cost ~7 ms a row (5 000 rows: 134 s against SC-006's 30 s). The writer
+  gains `createCategories` (one lock pass, one I-2 read with `= any(?::text[])`, one flush; a taken
+  key refuses `409 CATEGORY_SLUG_TAKEN` naming every conflict, in either mode), and the import
+  creates the file's new categories before it applies renames and scoped keys in file order. So a
+  new category cannot take a Global key a rename in the same file gives up; the docs say to split
+  such a change. Measured: 5 000 rows with four key columns, 15.4 s.
+- **P4-6 — slugs are matched normalised, among live categories.** A row's `slug` and
+  `parent_slug` are compared after `normaliseCategoryUrlKey` (stored slugs are in the grammar since
+  the upgrade), so `Buty` names `buty` instead of creating a second category (plan.md § *Release
+  gate*, part 3). A slug outside the grammar after normalisation is a row error. The import read
+  every category before, soft-deleted ones included, so a row could update a deleted category that
+  shared its slug; it reads live ones only now.
+- **P4-7 — no-op writes are not sent.** The import compares each row's keys with the stored ones
+  and calls the writer only with writes that change something, so an unchanged file takes no key
+  lock, writes no key, records no key counts and emits nothing. The audit entry gains
+  `urlKeys: { written, skipped }` only when the file wrote or refused a key.
+- **P4-8 — events.** `category.url_keys.updated.v1` once per category whose keys changed, and
+  `category.updated.v1` beside it when the Global key changed (ports-and-events §5, "a Global key
+  change through any writer"), emitted inside the Command so the bus delivers them on commit. A new
+  category that got only its Global key announces nothing, as the import never announced a created
+  category. The run collects catalog's own `catalog:categories` revalidations and posts the tag
+  once (`withDeferredCategoryRevalidation`, N-19).
+- **P4-9 — the writer-ownership test missed the bulk import.** Its `create(Category, { … slug })`
+  pattern (`[^}]*`) stopped at the first nested `}`, so `em.create(Category, { id, ...(p ? {
+  parentCategoryId: p } : {}), slug })` read clean and the exception for
+  `catalog-bulk-import.service.ts` was never exercised. The test now reads each call's whole
+  argument list, pinned by two sample writes, and the exception is removed (review of PR #2719,
+  item 5).
+- **P4-10 — no shadow warnings here.** The `url_key_shadows_redirect` report warning needs spec
+  213's `rulesAtSources` (issue #2682) and stays with T066/T067 in PR-5.

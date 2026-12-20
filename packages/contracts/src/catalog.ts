@@ -3100,17 +3100,48 @@ export interface CatalogCategoryProductCount {
  * One row of a categories import.
  *
  * Absent fields are left unchanged on an existing row; `parentSlug: null` means
- * root. `slug` addresses the row: a slug that exists is updated, one that does
- * not is created, and a slug introduced earlier in the same call resolves as a
- * parent for a later one.
+ * root. Without `id`, `slug` addresses the row: a slug that exists is updated,
+ * one that does not is created, and a slug introduced earlier in the same call
+ * resolves as a parent for a later one. Slugs are compared after the URL-key
+ * normalisation (NFC, lower case), so `Buty` names the category `buty`.
  */
 export interface CategoryImportRow {
+  /**
+   * Feature 214 (ruling OQ-3) — when set, the row is matched by id: it must name a live category
+   * (an unknown id is a row error), and a `slug` different from the category's renames its Global
+   * URL key.
+   */
+  id?: string;
+  /** The category's Global URL key (feature 214). */
   slug: string;
   parentSlug?: string | null;
   sortOrder?: number;
   /** Per-locale, merged into the stored JSONB rather than replacing it. */
   name?: Record<string, string>;
   isActive?: boolean;
+  /**
+   * Feature 214 — the row's Channel and Channel × language keys (`channelId` non-null), applied
+   * through catalog's one key writer in **integration** mode: a key another category holds, or a
+   * new key beyond the call's 1 000th, is not written and is reported as a `fieldErrors` entry under
+   * its `column`; the row's other fields apply.
+   */
+  urlKeys?: readonly CategoryImportUrlKey[];
+}
+
+/** One scoped key of a {@link CategoryImportRow}, and the file column it came from. */
+export interface CategoryImportUrlKey extends CategoryUrlKeyWrite {
+  channelId: string;
+  /** Echoed in `BulkImportReport.fieldErrors[].column`; absent → `urlKey@<channel id>[/<language>]`. */
+  column?: string;
+}
+
+/** Feature 214 — one own Channel or Channel × language key of a category, as the categories export writes it. */
+export interface CategoryUrlKeyExportRow {
+  categoryId: string;
+  channelId: string;
+  /** `null` for the Channel key. */
+  languageCode: string | null;
+  key: string;
 }
 
 /**
@@ -3180,7 +3211,22 @@ export function scopedColumn(field: string, channelCode: string, languageCode: s
  * say, not this line's: a module declaring `nonDeactivatable` never enters one.
  */
 export interface CatalogBulkImportPort {
+  /**
+   * All-or-nothing per call (one `catalog.categories.import` Command): a row error — an unknown
+   * `id` or `parentSlug`, a slug outside the URL-key grammar, a taken Global key on a new category —
+   * applies nothing. Feature 214: keys go through catalog's one writer in integration mode, so a
+   * taken scoped key, a taken Global key on a rename and a new key beyond the call's 1 000th are
+   * `fieldErrors` entries (`CATEGORY_URL_KEY_TAKEN`, `CATEGORY_SLUG_TAKEN`, `limit_reached`) and the
+   * rest applies. Each category whose keys changed announces `category.url_keys.updated.v1`, and
+   * `category.updated.v1` too when its Global key changed.
+   */
   importCategories(rows: readonly CategoryImportRow[]): Promise<BulkImportReport>;
+  /**
+   * Feature 214 — every live category's own Channel and Channel × language keys, for the categories
+   * export's `urlKey@<channel code>[/<language>]` columns. A key of a language its channel no longer
+   * offers is included; the caller has no column for it.
+   */
+  exportCategoryUrlKeys(): Promise<CategoryUrlKeyExportRow[]>;
   /**
    * Feature 174 (`contracts/import-profiles-and-csv.md` §2) — **per product**: each row applies in
    * its own Command `product.scoped_values.import` (one audit entry, `source: 'import_export'`), so

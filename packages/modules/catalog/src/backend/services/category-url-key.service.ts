@@ -24,6 +24,7 @@ import { Category } from '../entities/category.entity.js';
 import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import { CategoryUrlKey } from '../entities/category-url-key.entity.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
+import { uuidArrayLiteral } from './sql-id-arrays.js';
 import { effectiveKeyAt, lockUrlKeys, type KeyRowLike } from './url-key.service.js';
 
 /**
@@ -31,7 +32,8 @@ import { effectiveKeyAt, lockUrlKeys, type KeyRowLike } from './url-key.service.
  * key (`categories.slug`), the Channel key and the Channel × language key (`category_url_keys`).
  *
  * **The one writer.** Every writer of a category key — the create and update Commands, the port's
- * `setUrlKeys`, the delete Command releasing the rows — goes through {@link CategoryUrlKeyService}.
+ * `setUrlKeys`, the categories file (`catalog.categories.import`), the delete Command releasing the
+ * rows — goes through {@link CategoryUrlKeyService}.
  * It takes the advisory lock of every key it touches (sorted, `lock_timeout` 5 s, the
  * `catalog.category-url-key:` key space) and decides under it. Nothing else in `catalog` writes
  * `category_url_keys` or assigns `Category.slug`
@@ -359,6 +361,52 @@ export class CategoryUrlKeyService {
     }
     const effects = await this.lockAndCheck(em, init.id, writes, options);
     return { category, effects: { after: effects.after, outcomes: effects.outcomes } };
+  }
+
+  /**
+   * Many new categories with their Global keys only, in one pass — the categories file (feature 214,
+   * T047; `contracts/csv-format.md`): normalises every key, locks them all, checks I-2 for all of
+   * them under the locks in one read, and flushes once. A taken key refuses
+   * `409 CATEGORY_SLUG_TAKEN` naming **every** conflict, in either mode — a category cannot exist
+   * without its Global key. Two entries with one key refuse `422 VALIDATION_FAILED`. Their scoped
+   * keys follow through {@link lockAndCheck}.
+   */
+  async createCategories(
+    em: EntityManager,
+    entries: ReadonlyArray<{ init: CategoryInit; slug: string }>,
+    options: Pick<CategoryUrlKeyCheckOptions, 'language'> = {},
+  ): Promise<Category[]> {
+    // command-coverage-ignore: runs only on the caller's Command `em` (catalog.categories.import).
+    if (entries.length === 0) return [];
+    const planned = entries.map((entry) => ({ init: entry.init, slug: normalisedKey(entry.slug) }));
+    const keys = planned.map((entry) => entry.slug);
+    const twice = keys.find((key, index) => keys.indexOf(key) !== index);
+    if (twice !== undefined) {
+      throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'Two new categories cannot share one URL key.', { field: 'slug', key: twice });
+    }
+    await lockUrlKeys(em, keys, CATEGORY_URL_KEY_LOCK_PREFIX);
+    // I-2 for every key at once: another live category's Global key, or its key row on any channel.
+    const holders = await em.execute<Array<{ key: string; id: string }>>(
+      `select c."slug" as "key", c."id"::text as "id" from "categories" c where c."slug" = any(?::text[]) and c."deleted_at" is null
+       union
+       select k."key", k."category_id"::text from "category_url_keys" k join "categories" c on c."id" = k."category_id"
+        where k."key" = any(?::text[]) and c."deleted_at" is null`,
+      [uuidArrayLiteral(keys), uuidArrayLiteral(keys)],
+    );
+    if (holders.length > 0) {
+      await this.#refuse(
+        em,
+        holders.map((holder) => ({ index: -1, holderId: holder.id, channelId: null, languageCode: null, key: holder.key })),
+        options.language,
+      );
+    }
+    const created = planned.map((entry) => {
+      const category = em.create(Category, { ...entry.init, slug: entry.slug } as Category);
+      em.persist(category);
+      return category;
+    });
+    await this.#flush(em, keys[0]!);
+    return created;
   }
 
   /** The delete Command's release: every key row of the category goes; answers what was removed. */
