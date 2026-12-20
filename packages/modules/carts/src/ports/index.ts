@@ -33,8 +33,8 @@
  * No entity class leaves by this door, type-only included (D-168).
  */
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CartCustomerContext, CartLinePriceDrift, CartRecord, CartWithItems } from '@endora-commerce/contracts';
-export type { CartLinePriceDrift } from '@endora-commerce/contracts';
+import type { CartCustomerContext, CartRecord, CartWithItems } from '@endora-commerce/contracts';
+export type CartLinePriceDrift = import('@endora-commerce/contracts').CartLinePriceDrift;
 
 /**
  * Container name: `cartPlacementApplyPort`. Owner: `carts`.

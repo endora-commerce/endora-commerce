@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { tForLocale } from '../../lib/i18n/messages';
+import { tForLocale, type Translator } from '../../lib/i18n/messages';
 import type { QuoteCommitmentRefusal } from '../../lib/api/orders';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
 
@@ -25,16 +25,19 @@ export function QuoteValidityNotice({
   refusal,
   locale,
   quoteRequestsPresent,
+  t: providedTranslator,
 }: {
   /** The id the blocked Place Order button points at with `aria-describedby`. */
   id: string;
   refusal: QuoteCommitmentRefusal | null;
   locale: string;
+  /** The caller's translator, with shipped wording as the server-render fallback. */
+  t?: Translator;
   /** `quote_requests` is present for this request (`getServerContext().modules`). */
   quoteRequestsPresent: boolean;
 }): ReactNode {
   if (refusal === null) return null;
-  const t = tForLocale(locale);
+  const t = providedTranslator ?? tForLocale(locale);
   const headingId = `${id}-heading`;
   return (
     <section

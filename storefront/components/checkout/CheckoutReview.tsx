@@ -210,8 +210,8 @@ export function CheckoutReview({
 
   return (
     <div ref={anchor}>
-      <QuoteValidityNotice id="checkout-quote-ended" refusal={quote} locale={locale} quoteRequestsPresent={quoteRequestsPresent} />
-      <BelowMinimumSummary id="checkout-below-minimum" rows={checkoutBelowMinimumRows(lines, cart.items, locale)} locale={locale} />
+      <QuoteValidityNotice id="checkout-quote-ended" refusal={quote} locale={locale} quoteRequestsPresent={quoteRequestsPresent} t={t} />
+      <BelowMinimumSummary id="checkout-below-minimum" rows={checkoutBelowMinimumRows(lines, cart.items, locale)} locale={locale} t={t} />
       <div aria-live="polite">{checking ? <p id="checkout-preview-status" className="b2b-auth__hint">{notice}</p> : null}</div>
       {notice && !checking && !(isPayer && result.kind === 'unavailable') ? (
         <p id="checkout-preview-status" role="alert" className="b2b-auth__hint">{notice}</p>
