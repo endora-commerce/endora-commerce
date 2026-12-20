@@ -84,6 +84,8 @@ export function Deletions(): ReactNode {
   const requestedBy = (row: UrlRedirectOperation): ReactNode => {
     if (row.requestedByAdminUserId === null) return <span className="text-muted-foreground">{t('deletions.requestedBy.unknown')}</span>;
     if (row.requestedByAdminUserId === me?.adminUser.id) return t('deletions.requestedBy.you');
+    // The administrator's name (213 T160); the id where it cannot be read (`admin_users` absent, or unknown).
+    if (row.requestedByName !== null) return row.requestedByName;
     return <span className="font-mono text-xs break-all">{row.requestedByAdminUserId}</span>;
   };
 

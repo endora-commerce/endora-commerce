@@ -158,6 +158,8 @@ export const urlRedirectTestRunSchema = z
     failed: z.number().int().min(0),
     errored: z.number().int().min(0),
     createdByAdminUserId: uuidSchema,
+    /** The author's name, as `UrlRedirectOperation.requestedByName` (213 T160); `null` when it cannot be read. */
+    createdByName: z.string().nullable(),
     createdAt: z.string(),
     finishedAt: z.string().nullable(),
     expiresAt: z.string(),

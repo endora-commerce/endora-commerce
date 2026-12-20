@@ -415,6 +415,11 @@ bulk action or leave the list. Every bulk deletion is also listed under **Bulk d
 first, with when, who, how many redirects, until when it can be undone and its status, and can be
 undone there by a user with `url_redirects:write`.
 
+**Deleted by** names the administrator: first and last name, or the e-mail address when the account
+has no name, and *You* for your own deletions. An administrator whose account was deleted since is
+still named. Where the name cannot be read, the column shows the administrator's id; a deletion with
+no administrator reads *Unknown*.
+
 **What comes back.** Each redirect returns with its id, its values, its hit count, its last hit and
 its creation time, so it keeps its place among overlapping rules: between two equally specific
 rules that match one address, the older one still answers. A redirect that came from an import
@@ -499,6 +504,10 @@ host, across every run.
 
 Starting and stopping a live run are each one change in the audit log; a simulation is not.
 
+Every live run is answered with `createdByAdminUserId`, the administrator who started it, and
+`createdByName`, that administrator's name as *Deleted by* shows it under *Undoing a bulk delete*,
+or `null` when it cannot be read. The audit log records the id only.
+
 | Code | Status | When |
 | --- | --- | --- |
 | `URL_REDIRECT_TEST_HOST_NOT_ALLOWED` | 422 | The address to test against is neither the channel's own storefront nor an allowed host, or the allowed host resolves to a private address the deployment does not list (`details.host`) |
@@ -523,10 +532,15 @@ values before and after.
 | `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, and its warnings, each naming the rule by its source and language |
 | `GET /imports` | `url_redirects:read` | The applied imports, newest first: file name, time, counts, and whether each can still be undone |
 | `POST /imports/:id/revert` | `url_redirects:write` | Undo an import: `{ reverted, conflicts: [{ ruleId, reason }] }` |
-| `GET /operations` | `url_redirects:read` | The bulk deletions that can still be undone, newest first: time, administrator, count, `undoStatus`, the last undo's conflicts and `expiresAt`; 50 per page, at most 200, with a `cursor` |
+| `GET /operations` | `url_redirects:read` | The bulk deletions that can still be undone, newest first: time, administrator (`requestedByAdminUserId` and `requestedByName`), count, `undoStatus`, the last undo's conflicts and `expiresAt`; 50 per page, at most 200, with a `cursor` |
 | `POST /operations/:id/undo` | `url_redirects:write` | Undo a bulk deletion: `{ operationId, undoStatus, restored, conflicts: [{ ruleId, sourceDisplay, reason, details }] }` |
 | `GET /not-found` | `url_redirects:read` | One channel's not-found log: `channelId` is required; `q`, `includeDismissed`; sort by `hits` or `lastSeenAt`; 50 per page, at most 200, with a `cursor`; `droppedLastDay` counts the paths not kept over the last day |
 | `POST /not-found/:id/dismiss` | `url_redirects:write` | Dismiss an entry; dismissing it again changes nothing |
+
+Administrator names are read from the **Admin users** module (`admin_users`), once per answer. Without it,
+`requestedByName` and `createdByName` are `null` and the ids stay; nothing else changes. Admin users
+cannot be switched off from the modules screen, so this happens only on an instance that does not
+install it.
 
 The storefront reports to `POST /api/v1/storefront/url-redirects/telemetry`, for the channel of
 the request: `{ hits: [{ ruleId, count, lastAt }], notFound: [{ path, count, firstAt, lastAt }],

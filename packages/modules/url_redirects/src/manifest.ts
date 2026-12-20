@@ -28,6 +28,18 @@ export const manifest = defineModuleManifest({
   // `blog`: entity targets and automatic moves go through `urlAddressSourceRegistry`, which those
   // modules push into (`contracts/events-and-ports.md` §3–§4, research R-8).
   dependencies: ['_i18n', 'auth', 'settings'],
+  // Administrator names beside an id (213 T160, owner ruling): read by id, and the id stays when
+  // `admin_users` is absent. Not in `dependencies`.
+  nonBindingDependencies: [
+    {
+      moduleId: 'admin_users',
+      name: 'adminUserReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'Bulk deletions and redirect tester runs name the administrator by id instead of by name.',
+      reason:
+        "Spec 213 T160 (owner ruling): the Bulk deletions screen and tester runs show who acted. Names are admin_users' rows, read through adminUserReadPort.findByIds, once per page, deleted administrators included. Presence is probed before the port is resolved (services/admin-names.ts); absent, the name fields are null and the id stays. A call made while present is never caught.",
+    },
+  ],
   settings: {
     moduleCode: 'url_redirects',
     groups: [{ code: 'url_redirects', name: 'URL redirects' }],

@@ -99,6 +99,7 @@ function run(status: UrlRedirectTestRun['status'], passed: number): UrlRedirectT
     failed: 0,
     errored: 0,
     createdByAdminUserId: '00000000-0000-4000-8000-0000000001f1',
+    createdByName: null,
     createdAt: '2026-12-19T10:00:00.000Z',
     finishedAt: status === 'completed' ? '2026-12-19T10:00:05.000Z' : null,
     expiresAt: '2027-01-02T10:00:00.000Z',

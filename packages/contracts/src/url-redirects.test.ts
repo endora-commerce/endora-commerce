@@ -396,6 +396,7 @@ describe('bulk deletions and their undo (213 T115, owner ruling OD-1, admin-api.
     kind: 'bulk_delete',
     ruleCount: 300,
     requestedByAdminUserId: ADMIN,
+    requestedByName: 'Ada Lovelace',
     undoStatus: 'partially_reverted',
     undoneAt: AT,
     lastConflicts: [conflicts[0]],
@@ -426,6 +427,16 @@ describe('bulk deletions and their undo (213 T115, owner ruling OD-1, admin-api.
     expect(urlRedirectOperationSchema.safeParse({ ...operation, revert_state: [] }).success).toBe(false);
     expect(urlRedirectOperationSchema.safeParse({ ...operation, kind: 'bulk_disable' }).success).toBe(false);
     expect(urlRedirectOperationSchema.safeParse({ ...operation, undoStatus: 'undone' }).success).toBe(false);
+  });
+
+  it('the operation answers requestedByName as a string or null, and the key is required', () => {
+    // 213 T160: the administrator's name beside the id, null when it cannot be read.
+    expect(urlRedirectOperationSchema.parse(operation).requestedByName).toBe('Ada Lovelace');
+    expect(urlRedirectOperationSchema.parse({ ...operation, requestedByName: null }).requestedByName).toBeNull();
+    expect(urlRedirectOperationSchema.parse({ ...operation, requestedByAdminUserId: null, requestedByName: null })).toMatchObject({ requestedByName: null });
+    const { requestedByName: _omitted, ...withoutName } = operation;
+    expect(urlRedirectOperationSchema.safeParse(withoutName).success).toBe(false);
+    expect(urlRedirectOperationSchema.safeParse({ ...operation, requestedByName: 42 }).success).toBe(false);
   });
 
   it('pages the list newest first: 50 by default, at most 200, behind a cursor', () => {

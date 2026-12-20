@@ -434,6 +434,11 @@ wymienione w zakładce **Usunięcia zbiorcze**, od najnowszego, z czasem, autore
 przekierowań, terminem, do którego można je cofnąć, i stanem; użytkownik z `url_redirects:write`
 może je tam cofnąć.
 
+Kolumna **Usunięte przez** podaje administratora: imię i nazwisko albo adres e-mail, gdy konto nie ma
+nazwiska, a przy Twoich usunięciach *Ty*. Administrator, którego konto usunięto później, nadal jest
+podany z nazwiska. Gdy nazwiska nie da się odczytać, kolumna pokazuje identyfikator administratora;
+usunięcie bez administratora ma opis *Nieznany*.
+
 **Co wraca.** Każde przekierowanie wraca ze swoim identyfikatorem, wartościami, liczbą trafień,
 ostatnim trafieniem i czasem utworzenia, więc zachowuje swoje miejsce wśród nakładających się
 reguł: z dwóch równie szczegółowych reguł pasujących do jednego adresu nadal odpowiada starsza.
@@ -520,6 +525,10 @@ dla wszystkich testów.
 Uruchomienie i zatrzymanie testu na żywo to po jednej zmianie w dzienniku audytu; symulacja nią nie
 jest.
 
+Każdy test na żywo ma w odpowiedzi `createdByAdminUserId`, administratora, który go uruchomił, oraz
+`createdByName`, jego nazwę w tej samej postaci co w kolumnie **Usunięte przez** (zob. *Cofanie zbiorczego
+usunięcia*), albo `null`, gdy nie da się jej odczytać. Dziennik audytu zapisuje tylko identyfikator.
+
 | Kod | Status | Kiedy |
 | --- | --- | --- |
 | `URL_REDIRECT_TEST_HOST_NOT_ALLOWED` | 422 | Adres do testowania nie jest ani własnym sklepem kanału, ani dozwolonym hostem, albo dozwolony host wskazuje na adres prywatny, którego wdrożenie nie wymienia (`details.host`) |
@@ -544,10 +553,15 @@ wartościami reguły przed i po.
 | `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
 | `GET /imports` | `url_redirects:read` | Zastosowane importy, od najnowszego: nazwa pliku, czas, liczby i to, czy każdy można jeszcze cofnąć |
 | `POST /imports/:id/revert` | `url_redirects:write` | Cofnięcie importu: `{ reverted, conflicts: [{ ruleId, reason }] }` |
-| `GET /operations` | `url_redirects:read` | Zbiorcze usunięcia, które można jeszcze cofnąć, od najnowszego: czas, administrator, liczba, `undoStatus`, konflikty ostatniego cofnięcia i `expiresAt`; 50 na stronę, najwyżej 200, z `cursor` |
+| `GET /operations` | `url_redirects:read` | Zbiorcze usunięcia, które można jeszcze cofnąć, od najnowszego: czas, administrator (`requestedByAdminUserId` i `requestedByName`), liczba, `undoStatus`, konflikty ostatniego cofnięcia i `expiresAt`; 50 na stronę, najwyżej 200, z `cursor` |
 | `POST /operations/:id/undo` | `url_redirects:write` | Cofnięcie zbiorczego usunięcia: `{ operationId, undoStatus, restored, conflicts: [{ ruleId, sourceDisplay, reason, details }] }` |
 | `GET /not-found` | `url_redirects:read` | Dziennik nieznalezionych adresów jednego kanału: `channelId` jest wymagany; `q`, `includeDismissed`; sortowanie według `hits` albo `lastSeenAt`; 50 na stronę, najwyżej 200, z `cursor`; `droppedLastDay` podaje liczbę ścieżek niezachowanych w ciągu ostatniej doby |
 | `POST /not-found/:id/dismiss` | `url_redirects:write` | Odrzucenie wpisu; ponowne odrzucenie niczego nie zmienia |
+
+Nazwy administratorów są odczytywane z modułu **Administratorzy** (`admin_users`), raz na odpowiedź. Bez
+niego `requestedByName` i `createdByName` mają wartość `null`, a identyfikatory zostają; nic więcej
+się nie zmienia. Tego modułu nie można wyłączyć na ekranie modułów, więc dzieje się tak tylko
+w instancji, która go nie instaluje.
 
 Sklep wysyła zgłoszenia do `POST /api/v1/storefront/url-redirects/telemetry`, dla kanału żądania:
 `{ hits: [{ ruleId, count, lastAt }], notFound: [{ path, count, firstAt, lastAt }], dropped }`,
