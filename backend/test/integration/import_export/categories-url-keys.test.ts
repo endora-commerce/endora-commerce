@@ -97,7 +97,11 @@ describe('214 T046 — the categories file writes URL keys through the one write
     channel = { id, code: created.code, languages: [...toScopeChannel(created).languages] };
     language = 'en-US';
     for (const name of ['category.updated.v1', 'category.url_keys.updated.v1'] as const) {
-      offs.push(h.eventBus.on(name as never, (payload: unknown) => events.push({ name, categoryId: (payload as { categoryId: string }).categoryId })));
+      offs.push(
+        h.eventBus.on(name as never, (payload: unknown) => {
+          events.push({ name, categoryId: (payload as { categoryId: string }).categoryId });
+        }),
+      );
     }
   });
 
