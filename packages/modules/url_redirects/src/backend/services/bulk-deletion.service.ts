@@ -12,6 +12,7 @@ import { UrlRedirectOperation } from '../entities/url-redirect-operation.entity.
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import { beforeRow, makeUndoOperationCommand, type UndoPlan } from '../commands/operation-undo.commands.js';
 import type { RuleTelemetry } from '../commands/rule.commands.js';
+import type { AdminNameReader } from './admin-names.js';
 import type { GraphReport, GraphRule } from './graph-check.js';
 import { lockNaturalKeys, lockRules, naturalKeyHash } from './natural-key.js';
 import type { RuleValidator, RuleValidatorChannel, StoredRuleShape } from './rule-validator.js';
@@ -24,6 +25,8 @@ export interface BulkDeletionServiceDeps {
   /** `RuleService.checkGraph`: the R-12 graph check, on the given transaction. */
   readonly graph: (drafts: readonly GraphRule[], em: EntityManager, removal: GraphRemoval | undefined, locked: boolean) => Promise<GraphReport>;
   readonly channels: () => Promise<readonly RuleValidatorChannel[]>;
+  /** Administrator names by id, read once per page after the rows (213 T160). */
+  readonly adminNames: AdminNameReader;
 }
 
 /** The list cursor: opaque to the caller, an offset into the ordered result here. */
@@ -41,7 +44,8 @@ function decodeCursor(cursor: string | undefined): number {
   }
 }
 
-function toResponse(row: UrlRedirectOperation): UrlRedirectOperationResponse {
+/** The row as stored: the administrator by id only. The name is attached after the read ({@link BulkDeletionService.list}). */
+function toResponse(row: UrlRedirectOperation): Omit<UrlRedirectOperationResponse, 'requestedByName'> {
   return {
     id: row.id,
     kind: row.kind,
@@ -97,8 +101,14 @@ export class BulkDeletionService {
       { expiresAt: { $gt: new Date() } },
       { orderBy: { createdAt: 'desc', id: 'asc' }, limit: query.limit + 1, offset, exclude: ['revertState'] as never },
     );
-    const page = rows.slice(0, query.limit);
-    return { data: page.map(toResponse), nextCursor: rows.length > query.limit ? encodeCursor(offset + query.limit) : null };
+    const page = rows.slice(0, query.limit).map(toResponse);
+    // One name read for the page, outside any transaction (213 T160).
+    const names = await this.deps.adminNames(page.flatMap((row) => (row.requestedByAdminUserId === null ? [] : [row.requestedByAdminUserId])));
+    const data = page.map((row) => ({
+      ...row,
+      requestedByName: row.requestedByAdminUserId === null ? null : (names.get(row.requestedByAdminUserId) ?? null),
+    }));
+    return { data, nextCursor: rows.length > query.limit ? encodeCursor(offset + query.limit) : null };
   }
 
   /** Restores what can be restored now; refuses an unknown or expired operation (404) and one already reverted (409). */

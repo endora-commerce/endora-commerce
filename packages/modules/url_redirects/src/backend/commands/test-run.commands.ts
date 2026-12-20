@@ -39,8 +39,14 @@ export interface CreateTestRunInput {
   readonly now?: Date;
 }
 
-/** The run as the routes answer it. */
-export function testRunShape(run: UrlRedirectTestRun): UrlRedirectTestRunShape {
+/**
+ * The run as stored, with its author by id only. The routes answer it with the name beside, which
+ * `TesterService` attaches after the read or after the Command commits (213 T160): a Command's result
+ * and its audit state never carry a name.
+ */
+export type TestRunRecordShape = Omit<UrlRedirectTestRunShape, 'createdByName'>;
+
+export function testRunShape(run: UrlRedirectTestRun): TestRunRecordShape {
   return {
     id: run.id,
     salesChannelId: run.salesChannelId,
@@ -68,7 +74,7 @@ async function activeCounts(em: EntityManager, adminUserId: string, now: Date): 
   return { byAdministrator: rows[0]?.mine ?? 0, onInstance: rows[0]?.all ?? 0 };
 }
 
-export function makeCreateTestRunCommand(input: CreateTestRunInput): Command<UrlRedirectTestRunShape> {
+export function makeCreateTestRunCommand(input: CreateTestRunInput): Command<TestRunRecordShape> {
   return {
     action: 'url_redirect.test_run.create',
     objectType: 'url_redirect_test_run',
@@ -99,7 +105,7 @@ export function makeCreateTestRunCommand(input: CreateTestRunInput): Command<Url
   };
 }
 
-export function makeCancelTestRunCommand(input: { readonly runId: string }): Command<UrlRedirectTestRunShape> {
+export function makeCancelTestRunCommand(input: { readonly runId: string }): Command<TestRunRecordShape> {
   return {
     action: 'url_redirect.test_run.cancel',
     objectType: 'url_redirect_test_run',

@@ -19,6 +19,7 @@ import { UrlRedirectTestResult as UrlRedirectTestResultEntity } from '../entitie
 import { UrlRedirectTestRun as UrlRedirectTestRunEntity } from '../entities/url-redirect-test-run.entity.js';
 import type { TestRunContext, TestRunJobData, TestRunRecord } from '../workers/test-run.worker.js';
 import { testResultsCsv } from '../workers/test-run.worker.js';
+import type { AdminNameReader } from './admin-names.js';
 import { URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
 import { refusalError } from './issues.js';
 import { ownOriginOf, parseAllowedHosts, resolveTesterBase, type TesterOrigins } from './tester-http.js';
@@ -69,6 +70,8 @@ export interface TesterServiceDeps {
   readonly check: (origin: string) => Promise<{ readonly ok: boolean }>;
   /** `STOREFRONT_BASE_URL`, read per call. Default: the process environment. */
   readonly env?: () => string | undefined;
+  /** Administrator names by id, read after the read or after the Command commits (213 T160). */
+  readonly adminNames: AdminNameReader;
 }
 
 function text(value: { ok: true; value: unknown } | { ok: false } | undefined): string | undefined {
@@ -77,6 +80,18 @@ function text(value: { ok: true; value: unknown } | { ok: false } | undefined): 
 
 export class TesterService {
   constructor(private readonly deps: TesterServiceDeps) {}
+
+  /** The runs with their authors' names, one name read for all of them (213 T160). Never inside a Command. */
+  private async named(runs: readonly Omit<UrlRedirectTestRun, 'createdByName'>[]): Promise<UrlRedirectTestRun[]> {
+    if (runs.length === 0) return [];
+    const names = await this.deps.adminNames(runs.map((run) => run.createdByAdminUserId));
+    return runs.map((run) => ({ ...run, createdByName: names.get(run.createdByAdminUserId) ?? null }));
+  }
+
+  private async namedOne(run: Omit<UrlRedirectTestRun, 'createdByName'>): Promise<UrlRedirectTestRun> {
+    const [named] = await this.named([run]);
+    return named as UrlRedirectTestRun;
+  }
 
   private async channel(channelId: string): Promise<TesterChannel> {
     const channel = (await this.deps.channels()).find((c) => c.id === channelId);
@@ -126,7 +141,7 @@ export class TesterService {
       makeCreateTestRunCommand({ runId, salesChannelId: channel.id, baseUrl: base.origin, baseKind: base.kind, total: rows.length, adminUserId: input.adminUserId }),
     );
     await this.deps.dispatch({ runId, rows });
-    return run;
+    return this.namedOne(run);
   }
 
   /** What a run needs beyond its rows, read when it starts. */
@@ -151,7 +166,7 @@ export class TesterService {
   /** The newest runs. */
   async list(): Promise<UrlRedirectTestRun[]> {
     const runs = await this.deps.emFactory().find(UrlRedirectTestRunEntity, {}, { orderBy: { createdAt: 'desc', id: 'desc' }, limit: RUN_LIST_LIMIT });
-    return runs.map(testRunShape);
+    return this.named(runs.map(testRunShape));
   }
 
   private async run(runId: string): Promise<UrlRedirectTestRunEntity> {
@@ -187,7 +202,7 @@ export class TesterService {
     // One row more than the page tells whether another page follows.
     const rows = await this.results(runId, page.offset, page.limit + 1);
     const more = rows.length > page.limit;
-    return { run: testRunShape(run), results: more ? rows.slice(0, page.limit) : rows, nextOffset: more ? page.offset + page.limit : null };
+    return { run: await this.namedOne(testRunShape(run)), results: more ? rows.slice(0, page.limit) : rows, nextOffset: more ? page.offset + page.limit : null };
   }
 
   /** The run's results file. */
@@ -197,7 +212,7 @@ export class TesterService {
   }
 
   async cancel(runId: string): Promise<UrlRedirectTestRun> {
-    return this.deps.commandBus.run(makeCancelTestRunCommand({ runId }));
+    return this.namedOne(await this.deps.commandBus.run(makeCancelTestRunCommand({ runId })));
   }
 }
 

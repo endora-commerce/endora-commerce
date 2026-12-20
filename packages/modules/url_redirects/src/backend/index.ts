@@ -5,6 +5,7 @@ import type { Redis } from 'ioredis';
 import {
   URL_REDIRECTS_RULES_CHANGED_EVENT,
   type AdminI18nTranslatePort,
+  type AdminUserReadPort,
   type SettingWriteValidatorRegistryPort,
   type SettingsValueChangedPayload,
   type UrlRedirectMapPort,
@@ -33,6 +34,7 @@ import { UrlRedirectRule } from './entities/url-redirect-rule.entity.js';
 import { UrlRedirectTestResult } from './entities/url-redirect-test-result.entity.js';
 import { UrlRedirectTestRun } from './entities/url-redirect-test-run.entity.js';
 import { registerUrlRedirectAdminRoutes } from './routes.admin.js';
+import { createAdminNameReader } from './services/admin-names.js';
 import { BulkDeletionService } from './services/bulk-deletion.service.js';
 import { registerUrlRedirectStatusRoutes } from './routes.status.js';
 import { registerUrlRedirectStorefrontRoutes } from './routes.storefront.js';
@@ -174,6 +176,14 @@ export function registerModule(ctx: ModuleContext): void {
       prefixDefaultLanguage: channel.prefixDefaultLanguage,
       languages: channel.languages,
     }));
+
+  /**
+   * Administrator names beside an id (213 T160): `admin_users` is a `degrades-without` edge
+   * (`manifest.ts`). Presence is probed on every call before the port is resolved; absent, the
+   * names are null and the id stays.
+   */
+  const adminUserReadPort = lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort');
+  const adminNames = createAdminNameReader({ isPresent: () => effectiveState.isPresent('admin_users'), admins: adminUserReadPort });
 
   const schedule = (channelIds: readonly string[] | null): Promise<void> =>
     ctx.cradle<UrlRedirectsCradle>().urlRedirectCompileScheduler.schedule(channelIds);
@@ -419,6 +429,7 @@ export function registerModule(ctx: ModuleContext): void {
             dispatch: (job) => dispatchTestRun(job),
             settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
             check: (origin) => checkOutboundDestination(origin),
+            adminNames,
           }),
       )
       .singleton(),
@@ -504,6 +515,7 @@ export function registerModule(ctx: ModuleContext): void {
             validator: urlRedirectRuleValidator,
             channels,
             graph: (drafts, em, removal, locked) => urlRedirectRuleService.checkGraph(drafts, em, removal, locked),
+            adminNames,
           }),
       )
       .singleton(),

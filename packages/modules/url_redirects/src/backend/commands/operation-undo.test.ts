@@ -318,6 +318,7 @@ function world() {
     validator,
     graph: (drafts, em, removal, locked) => rules.checkGraph(drafts, em, removal, locked),
     channels,
+    adminNames: async () => new Map(),
   });
   const asSystem = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('url_redirects unit test: operation undo', fn);
   return {
