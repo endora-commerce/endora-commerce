@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { Queue, type Worker } from 'bullmq';
+import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
@@ -7,6 +9,25 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { defineModuleWorker } from '../../../src/kernel/lifecycle/plugin-helpers.js';
+import { cmsPageSeeder, type CmsPageSeeder } from '../../integration/url_redirects/helpers.js';
+import { URL_REDIRECTS_COMPILE_QUEUE } from '../../../../packages/modules/url_redirects/dist/backend/services/compile-service.js';
+import { startCompileWorker } from '../../../../packages/modules/url_redirects/dist/backend/workers/compile.worker.js';
+import {
+  MAINTENANCE_DAILY_JOB,
+  startMaintenanceWorker,
+  URL_REDIRECTS_MAINTENANCE_QUEUE,
+} from '../../../../packages/modules/url_redirects/dist/backend/workers/maintenance.worker.js';
+import {
+  RECONCILE_DRAIN_JOB,
+  startReconcileWorker,
+  URL_REDIRECTS_RECONCILE_QUEUE,
+} from '../../../../packages/modules/url_redirects/dist/backend/workers/reconcile.worker.js';
+import {
+  startTestRunWorker,
+  TEST_RUN_JOB,
+  URL_REDIRECTS_TEST_RUN_QUEUE,
+} from '../../../../packages/modules/url_redirects/dist/backend/workers/test-run.worker.js';
 
 /**
  * `url_redirects` off-state — Constitution XVII, `specs/213-url-redirects/` T020, research R-7.
@@ -97,5 +118,157 @@ describe('url_redirects off-state (213 T020)', () => {
       const res = await h.app.inject({ method: 'GET', url: `${BASE}/rules/${ruleId}`, cookies: admin });
       expect(res.statusCode).toBe(200);
     });
+  });
+});
+
+/**
+ * `specs/213-url-redirects/` T107 (User Story 8; Constitution XVII) — what Phase 11 and the
+ * automatic redirects add to the off-state:
+ *
+ * - the tester's routes answer `503 MODULE_DISABLED` while off, on both axes;
+ * - the compile, reconcile, tester and maintenance consumers, attached through the platform's
+ *   worker seam as `ctx.worker` attaches them, consume nothing while off: each job is left waiting,
+ *   none fails, and each runs once the module is back on — against real BullMQ queues under this
+ *   run's own key prefix, since the Redis is shared;
+ * - a CMS page moved while off creates no rule, and the next reconcile after the return runs in
+ *   baseline mode: it records the page's current address and creates nothing.
+ *
+ * Where the task names a category, a CMS page stands in: the category address source is T041b's,
+ * which waits on spec 214 (as in `integration/url_redirects/automatic.test.ts`).
+ */
+describe('url_redirects off-state — tester, workers and automatic redirects (213 T107)', () => {
+  let h: BackendServerHandle;
+  let pages: CmsPageSeeder;
+  const admin = { b2b_session: 'stub-admin-session' };
+  const BASE = '/api/v1/admin/url-redirects';
+  const tag = randomUUID().slice(0, 8);
+  const channelId = randomUUID();
+  const pageId = randomUUID();
+  const reconcileQueueStub = { add: async () => ({}), close: async () => undefined, upsertJobScheduler: async () => undefined };
+  const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
+
+  beforeAll(async () => {
+    h = await setupBackendServer({
+      moduleOverrides: { urlRedirectReconcileQueue: reconcileQueueStub, urlRedirectReconcileKeyPrefix: `url_redirects:test-${tag}:` },
+    });
+    await sql(
+      `insert into sales_channels (id, code, name, default_language, languages, currencies, default_currency, active, prefix_default_language, created_at, updated_at)
+       values (?, ?, '{"en-US":"213 off-state"}'::jsonb, 'en-US', '["en-US"]'::jsonb, '["PLN"]'::jsonb, 'PLN', true, false, now(), now())`,
+      [channelId, `uro-${tag}`],
+    );
+    pages = cmsPageSeeder(h, [channelId]);
+  }, 60_000);
+
+  afterAll(async () => {
+    if (h) {
+      await pages.remove([pageId]);
+      await sql(`delete from url_redirect_rules where sales_channel_id = ?`, [channelId]);
+      await sql(`delete from url_redirect_known_addresses where sales_channel_id = ?`, [channelId]);
+      await sql(`delete from url_redirect_channel_states where sales_channel_id = ?`, [channelId]);
+      await sql(`delete from sales_channels where id = ?`, [channelId]);
+      await teardownBackendServer(h);
+    }
+  });
+
+  it('answers 503 on every tester route while off, on both axes', async () => {
+    const runId = randomUUID();
+    await expectModuleAbsent(h, 'url_redirects', {
+      routes: [
+        { method: 'POST', url: `${BASE}/test-runs/simulate`, cookies: admin, payload: { junk: true } },
+        { method: 'POST', url: `${BASE}/test-runs/live`, cookies: admin, payload: { junk: true } },
+        { url: `${BASE}/test-runs`, cookies: admin },
+        { url: `${BASE}/test-runs/${runId}`, cookies: admin },
+        { url: `${BASE}/test-runs/${runId}/results.csv`, cookies: admin },
+        { method: 'POST', url: `${BASE}/test-runs/${runId}/cancel`, cookies: admin },
+      ],
+    });
+  });
+
+  it('leaves every job waiting while off — compile, reconcile, tester run, maintenance — and runs them once back on', async () => {
+    const url = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
+    const prefix = `ur-off-state-${tag}`;
+    const connections: Redis[] = [];
+    const connect = (): Redis => {
+      const c = new Redis(url, { maxRetriesPerRequest: null });
+      connections.push(c);
+      return c;
+    };
+    const queues = {
+      compile: new Queue(URL_REDIRECTS_COMPILE_QUEUE, { connection: connect(), prefix }),
+      reconcile: new Queue(URL_REDIRECTS_RECONCILE_QUEUE, { connection: connect(), prefix }),
+      testRun: new Queue(URL_REDIRECTS_TEST_RUN_QUEUE, { connection: connect(), prefix }),
+      maintenance: new Queue(URL_REDIRECTS_MAINTENANCE_QUEUE, { connection: connect(), prefix }),
+    };
+    const ran = { compile: 0, reconcile: 0, testRun: 0, maintenance: 0 };
+    const workers: Worker[] = [];
+    const attach = (worker: Worker): void => {
+      workers.push(defineModuleWorker('url_redirects', worker as never) as unknown as Worker);
+    };
+    const log = { error: () => undefined };
+    try {
+      startCompileWorker({ connection: connect(), prefix, attach: attach as never, log, run: async () => void (ran.compile += 1) });
+      await startReconcileWorker({ connection: connect(), prefix, queue: queues.reconcile as never, attach: attach as never, log, run: async () => void (ran.reconcile += 1) });
+      startTestRunWorker({ connection: connect(), prefix, attach: attach as never, log, run: async () => void (ran.testRun += 1) });
+      await startMaintenanceWorker({ connection: connect(), prefix, queue: queues.maintenance as never, attach: attach as never, log, run: async () => void (ran.maintenance += 1) });
+      await Promise.all(workers.map((worker) => worker.waitUntilReady()));
+      // The periodic reconcile's scheduler may start one job at once; it is let run before the switch.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+
+      const before = await withModuleOff('url_redirects', 'deactivated', async () => {
+        const snapshot = { ...ran };
+        await queues.compile.add('compile', { channelId });
+        await queues.reconcile.add(RECONCILE_DRAIN_JOB, { entityType: 'cms_page' });
+        await queues.testRun.add(TEST_RUN_JOB, { runId: randomUUID(), rows: [] });
+        await queues.maintenance.add(MAINTENANCE_DAILY_JOB, {});
+        await new Promise((resolve) => setTimeout(resolve, 2_500));
+        expect(ran, 'a consumer ran while the module was off').toEqual(snapshot);
+        for (const [name, queue] of Object.entries(queues)) {
+          const counts = await queue.getJobCounts('waiting', 'prioritized', 'active', 'failed');
+          expect(counts['failed'], `${name}: a job failed rather than waiting`).toBe(0);
+          expect(counts['active'], `${name}: a job was taken while off`).toBe(0);
+          expect((counts['waiting'] ?? 0) + (counts['prioritized'] ?? 0), `${name}: the job is not waiting`).toBeGreaterThanOrEqual(1);
+        }
+        return snapshot;
+      });
+
+      const deadline = Date.now() + 20_000;
+      const drained = () => (Object.keys(ran) as Array<keyof typeof ran>).every((name) => ran[name] > before[name]);
+      while (!drained() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(drained(), `not every consumer ran once back on: ${JSON.stringify({ before, ran })}`).toBe(true);
+    } finally {
+      for (const worker of workers) await worker.close();
+      for (const queue of Object.values(queues)) {
+        await queue.obliterate({ force: true }).catch(() => undefined);
+        await queue.close();
+      }
+      for (const c of connections) c.disconnect();
+    }
+  }, 60_000);
+
+  it('creates no rule for a CMS page moved while off, and reconciles in baseline mode after the return', async () => {
+    const state = h.container.resolve<{ needsBaseline(type: string): Promise<boolean> }>('urlRedirectReconcileState');
+    const tracker = h.container.resolve<{ check(): Promise<void> }>('urlRedirectBaselineTracker');
+    const reconcile = () => h.container.resolve<{ periodic(): Promise<unknown> }>('urlRedirectReconcileService').periodic();
+    const rules = async () =>
+      (await sql(`select source_path from url_redirect_rules where sales_channel_id = ? and origin = 'automatic'`, [channelId])) as Array<{ source_path: string }>;
+
+    await pages.page(pageId, `before-${tag}`);
+    await reconcile();
+    expect(await rules()).toEqual([]);
+
+    await withModuleOff('url_redirects', 'deactivated', async () => {
+      await pages.rename(pageId, `moved-${tag}`);
+    });
+
+    // The return to present marks the tracking types for a baseline; the next pass is one.
+    await tracker.check();
+    expect(await state.needsBaseline('cms_page')).toBe(true);
+    await reconcile();
+    expect(await state.needsBaseline('cms_page')).toBe(false);
+    expect(await rules(), 'a move made while off created a redirect').toEqual([]);
+    const known = (await sql(`select logical_path from url_redirect_known_addresses where entity_type = 'cms_page' and entity_id = ?`, [pageId])) as Array<{
+      logical_path: string;
+    }>;
+    expect(known.map((row) => row.logical_path)).toEqual([`/moved-${tag}`]);
   });
 });

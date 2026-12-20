@@ -1,5 +1,12 @@
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
-import { URL_REDIRECT_ORIGINS, type UrlRedirectListedOrigin, type UrlRedirectRule } from '@endora-commerce/contracts';
+import {
+  URL_REDIRECT_ORIGINS,
+  type UrlRedirectListedOrigin,
+  type UrlRedirectRule,
+  type UrlRedirectSimulatedRow,
+  type UrlRedirectTestResult,
+  type UrlRedirectTestRun,
+} from '@endora-commerce/contracts';
 
 /**
  * The module's enum labels (`specs/conventions/module-i18n.md`): each value names a key in this
@@ -161,4 +168,35 @@ export const entityTypeLabels = defineEnumLabels<'product' | 'category' | 'cms_p
 /** The channel-level compile warning, beside the per-rule ones that are health values. */
 export const channelWarningLabels = defineEnumLabels<'automatic_overflow'>({
   automatic_overflow: 'status.warning.automatic_overflow',
+});
+
+/** A tester row's result, simulated or live (`specs/213-url-redirects/` T106). */
+export const testOutcomeLabels = defineEnumLabels<UrlRedirectSimulatedRow['outcome'] | UrlRedirectTestResult['outcome']>({
+  pass: 'tester.outcome.pass',
+  fail: 'tester.outcome.fail',
+  loop: 'tester.outcome.loop',
+  too_many_hops: 'tester.outcome.too_many_hops',
+  restricted: 'tester.outcome.restricted',
+  left_allowed_hosts: 'tester.outcome.left_allowed_hosts',
+  restricted_not_checked: 'tester.outcome.restricted_not_checked',
+  error: 'tester.outcome.error',
+});
+
+/** A live tester run's state. */
+export const testRunStatusLabels = defineEnumLabels<UrlRedirectTestRun['status']>({
+  queued: 'tester.status.queued',
+  running: 'tester.status.running',
+  completed: 'tester.status.completed',
+  failed: 'tester.status.failed',
+  cancelled: 'tester.status.cancelled',
+});
+
+/** Why a live tester row ended `error`. */
+export const testErrorLabels = defineEnumLabels<'timeout' | 'destination_refused' | 'response_too_large' | 'network' | 'invalid_location' | 'request_limit'>({
+  timeout: 'tester.error.timeout',
+  destination_refused: 'tester.error.destination_refused',
+  response_too_large: 'tester.error.response_too_large',
+  network: 'tester.error.network',
+  invalid_location: 'tester.error.invalid_location',
+  request_limit: 'tester.error.request_limit',
 });

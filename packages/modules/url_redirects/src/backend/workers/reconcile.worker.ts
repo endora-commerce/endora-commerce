@@ -99,11 +99,14 @@ export async function startReconcileWorker(input: {
   readonly run: (job: { name: string; data: ReconcileJobData }) => Promise<unknown>;
   readonly attach: (worker: Worker<ReconcileJobData>) => void;
   readonly log: { error(obj: object, msg: string): void };
+  /** BullMQ's key prefix; a test's own, so a shared Redis keeps runs apart. */
+  readonly prefix?: string;
 }): Promise<void> {
   // A job runs with no caller: the scope is opened here, on the platform-global rules it writes.
   const worker = new Worker<ReconcileJobData>(URL_REDIRECTS_RECONCILE_QUEUE, (job) => enterSystemScope(RECONCILE_SCOPE_REASON, () => input.run(job)), {
     connection: input.connection,
     concurrency: 1,
+    ...(input.prefix === undefined ? {} : { prefix: input.prefix }),
   });
   worker.on('failed', (job, err) => {
     input.log.error({ err, job: job?.name, entityType: job?.data.entityType }, 'url_redirects: an automatic-redirect reconcile failed; it is retried, and the periodic pass repairs it');

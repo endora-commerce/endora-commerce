@@ -309,6 +309,8 @@ export * from './product-scoped-values.js';
 export * from './pim-locale-mapping.js';
 // Feature 167 — the storefront language path prefix (`specs/167-storefront-locale-path/`).
 export * from './storefront-language-path.js';
+// Feature 213 — the storefront address rungs and origin, shared by `seo` and the redirect tester.
+export * from './storefront-address.js';
 export * from './mfa.js';
 export * from './prompt-actions.js';
 export * from './pwa.js';
@@ -402,3 +404,5 @@ export * from './like-pattern.js';
 // middleware also imports by its own subpath, `@endora-commerce/contracts/url-redirect-matcher`.
 export * from './url-redirects.js';
 export * from './url-redirect-matcher.js';
+// The redirect tester's shapes (specs/213-url-redirects/ User Story 7).
+export * from './url-redirect-tester.js';

@@ -1743,6 +1743,14 @@ export const ERROR_CODES = {
   URL_REDIRECT_IMPORT_NOT_REVERTIBLE: 'URL_REDIRECT_IMPORT_NOT_REVERTIBLE',
   /** 409 — a writer could not take `url_redirects:rules` within its lock timeout: an import or its undo holds it (T082 ruling). */
   URL_REDIRECT_BULK_CHANGE_IN_PROGRESS: 'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS',
+  /**
+   * 422 — the tester's base address is neither the run channel's own configured storefront origin
+   * nor a host on `url_redirects.tester_allowed_hosts`, or an allowed host resolves to a private
+   * address the deployment does not list in `OUTBOUND_ALLOWED_CIDRS`.
+   */
+  URL_REDIRECT_TEST_HOST_NOT_ALLOWED: 'URL_REDIRECT_TEST_HOST_NOT_ALLOWED',
+  /** 429 — a live run is already running for this administrator, two run on the instance, or the list is over 10 000 addresses (`details.limit`). */
+  URL_REDIRECT_TEST_LIMIT_REACHED: 'URL_REDIRECT_TEST_LIMIT_REACHED',
 
   // Forms (`specs/170-forms-module/`, research R-25) — the spellings of
   // `FORMS_ERROR_CODES`. Each is declared by the `forms` module's manifest and
