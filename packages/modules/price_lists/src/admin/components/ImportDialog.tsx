@@ -12,6 +12,7 @@ import {
   decodeCsv,
   fileSizeRefusal,
   parseCsv,
+  csvLanguageOf,
   refusedRowsCsv,
   serverLineErrors,
   type CsvEncoding,
@@ -66,7 +67,7 @@ export function ImportDialog(props: {
   const t = useTranslation('price_lists');
   const api = usePriceBooksApi();
   const { language: adminLanguage } = useTranslationContext();
-  const language: CsvLanguage = adminLanguage === 'pl' ? 'pl' : 'en';
+  const language: CsvLanguage = csvLanguageOf(adminLanguage);
   const id = useId();
   const [file, setFile] = useState<File | null>(null);
   const [mode, setMode] = useState<Mode>('merge');
