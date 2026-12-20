@@ -1,5 +1,115 @@
 # @endora-commerce/test-kit
 
+## 0.116.0
+
+### Patch Changes
+
+- f3c2d7c: Channel-membership governors (`specs/202-product-visibility-rules/` research R-10). A module may contribute a governor for the channels whose membership it decides — it resolves `salesChannelMembershipGovernors` from a boot hook and calls `register({ moduleId, entityTypes, governs(em, channelId) })`, which returns an opaque write token; the registry is sealed after boot, one governor per module id, and a governor of a switched-off module governs nothing. `SalesChannelMembershipPort` mutations gain the optional `onGoverned: 'skip' | 'refuse'` (default `skip`), `governorToken` and `source` options and report `skippedGovernedChannelIds`: a pair on a governed channel is skipped, refused with the new `409 CHANNEL_MEMBERSHIP_GOVERNED` (declared by `sales_channels`, translated, naming the rule), or written only with the governing token, which alone also records `source` in the membership audit row. The at-least-one-channel floor is waived only for a token write and for a request that named a governed channel which was skipped; a fallback onto a governed default is no fallback. With no governor registered every mutation behaves as before. Both composition roots compose and seal the registry, and contribute only a frozen register-only facade, so `seal`, `tokenModule` and `governing` are not reachable from the container.
+- 2858fe7: An audit-log entry written while handling a request that identifies nobody — no session and no API key — no longer records the IP address or the user agent, unless its object type is one a composed module declares to keep them.
+
+  - `CommandBus.run` leaves `ipAddress` and `userAgent` null on an entry with no actor written in such a request, or outside any request, unless the entry's `objectType` is in the composed manifests' `keepNetworkDetailsObjectTypes`. The anonymous storefront flows are covered: `organization.register` and the entries written with it, `organization.email_verified` with the `customer_account.email_verified` it runs, and the other public ones. A request made with a session or an API key, an unbound one included, behaves as before. `requestId` is recorded as before.
+  - `recordAuditFromContext` follows the same rule and reads no manifest, so in such a request it leaves both null for every object type, an `ipAddress` the caller passes included.
+  - `ModuleManifest` (`@endora-commerce/contracts`) gains an optional `keepNetworkDetailsObjectTypes`, a list of audit object types. `@endora-commerce/mod-admin-users` lists `admin_user`. List only the object type of a platform-global principal, never a customer account, an Organization or a tenant's record.
+  - `composeTestServer` (`@endora-commerce/test-kit`) composes its Command Bus with the list, as `composeApp` does.
+  - The `@endora-commerce/mod-audit-logs` module page describes the rule.
+
+  Entries recorded before the upgrade are unchanged; no migration, no setting. To find the address of such an entry, join its `requestId` to the request log.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes
