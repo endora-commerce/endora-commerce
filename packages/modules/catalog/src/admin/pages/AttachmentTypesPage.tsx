@@ -2,16 +2,19 @@ import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode
 import { Paperclip, Plus } from 'lucide-react';
 import {
   ListPage,
+  LocalizedTextFields,
   ModalDialog,
   ResponsiveTable,
   RowActionMenu,
   RowActionMenuItem,
+  localizedTextToSave,
   useConfirmDialog,
+  useContentLanguageOffer,
   useRemovalFocus,
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
-import { ApiError, apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, EmptyState, InlineStatus, Input, Label, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 
@@ -25,8 +28,8 @@ interface AttachmentType {
 
 interface CreateInput {
   code: string;
-  nameEn: string;
-  namePl: string;
+  /** The name in every language given (#2600). */
+  name: Record<string, string>;
 }
 
 const messageOf = (err: unknown, fallback: string): string =>
@@ -52,6 +55,7 @@ const rowId = (row: AttachmentType): string => row.id;
  */
 export function AttachmentTypesPage(): ReactNode {
   const t = useTranslation('catalog');
+  const adminName = useAdminName();
   const tc = useTranslation('core');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('catalog:write');
@@ -91,7 +95,7 @@ export function AttachmentTypesPage(): ReactNode {
     async (input: CreateInput): Promise<void> => {
       await apiClient.post('/api/v1/admin/catalog/attachment-types', {
         code: input.code,
-        name: { 'en-US': input.nameEn, 'pl-PL': input.namePl || input.nameEn },
+        name: input.name,
       });
       setCreating(false);
       showStatus(t('attachmentTypes.success.create', { code: input.code }));
@@ -152,10 +156,9 @@ export function AttachmentTypesPage(): ReactNode {
           {row.code}
         </code>
       ),
-      meta: (row) => row.name['en-US'] ?? '—',
+      meta: (row) => adminName(row.name, '—'),
     },
-    { id: 'nameEn', header: t('attachmentTypes.column.nameEn'), hideOnMobile: true, render: (row) => row.name['en-US'] ?? '—' },
-    { id: 'namePl', header: t('attachmentTypes.column.namePl'), render: (row) => row.name['pl-PL'] ?? '—' },
+    { id: 'name', header: t('attachmentTypes.column.name'), hideOnMobile: true, render: (row) => adminName(row.name, '—') },
     { id: 'position', header: t('attachmentTypes.column.position'), hideOnMobile: true, render: (row) => row.position },
     { id: 'inUse', header: t('attachmentTypes.column.inUse'), render: (row) => row.usageCount ?? 0 },
   ];
@@ -228,18 +231,19 @@ function CreateAttachmentTypeDialog({
   const tc = useTranslation('core');
   const formId = useId();
   const [code, setCode] = useState('');
-  const [nameEn, setNameEn] = useState('');
-  const [namePl, setNamePl] = useState('');
+  const [names, setNames] = useState<Record<string, string>>({});
+  const nameOffer = useContentLanguageOffer([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
-    if (busy || !code || !nameEn) return;
+    const name = localizedTextToSave(names);
+    if (busy || !code || Object.keys(name).length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      await onCreate({ code, nameEn, namePl });
+      await onCreate({ code, name });
     } catch (err) {
       setError(messageOf(err, t('attachmentTypes.error.create')));
       setBusy(false);
@@ -282,19 +286,14 @@ function CreateAttachmentTypeDialog({
             required
           />
         </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${formId}-name-en`}>{t('attachmentTypes.field.nameEn')}</Label>
-          <Input id={`${formId}-name-en`} value={nameEn} onChange={(e): void => setNameEn(e.target.value)} required />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${formId}-name-pl`}>{t('attachmentTypes.field.namePl')}</Label>
-          <Input
-            id={`${formId}-name-pl`}
-            value={namePl}
-            onChange={(e): void => setNamePl(e.target.value)}
-            placeholder={t('attachmentTypes.field.namePlPlaceholder')}
-          />
-        </div>
+        <LocalizedTextFields
+          idBase={`${formId}-name`}
+          offer={nameOffer}
+          values={names}
+          requireFirst
+          onChange={(language, value): void => setNames((previous) => ({ ...previous, [language]: value }))}
+          fieldLabel={(language): string => tc('localizedTextFields.nameIn', { language })}
+        />
       </form>
     </ModalDialog>
   );

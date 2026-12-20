@@ -144,8 +144,8 @@ describe('CategoriesTree — names per content language (#1507)', () => {
     expect(outside.readOnly).toBe(true);
     expect(outside.value).toBe('Meubles');
     const hint = document.getElementById(outside.getAttribute('aria-describedby') ?? '');
-    expect(hint?.textContent).toBe(en['contentLanguages.outside.hint']);
-    expect(screen.getByText(en['contentLanguages.outside.badge']!)).toBeTruthy();
+    expect(hint?.textContent).toBe(coreEn['localizedTextFields.outside.hint']);
+    expect(screen.getByText(coreEn['localizedTextFields.outside.badge']!)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(nameIn('English (United States)')), { target: { value: 'Furniture' } });
     fireEvent.click(screen.getByRole('button', { name: coreEn['saveSession.action.count.one']!.replace('{count}', '1') }));
@@ -236,7 +236,7 @@ describe('CategoriesTree — the key a name falls back on (#2597)', () => {
     fireEvent.click(screen.getByRole('button', { name: en['categories.action.newRoot']! }));
     // While the channels load there is no name field to type into, so nothing can be keyed by
     // a tag the channels then replace.
-    expect(await screen.findByText(en['contentLanguages.loading']!)).toBeTruthy();
+    expect(await screen.findByText(coreEn['localizedTextFields.loading']!)).toBeTruthy();
     expect(nameFieldLanguages()).toEqual([]);
 
     arrive();

@@ -190,7 +190,7 @@ describe('AttributesManager — the list comes first (#1527)', () => {
     expect(screen.queryByRole('button', { name: EN['attributes.action.new']! })).toBeNull();
     const dialog = await openAttribute(user, 'brand');
     expect(within(dialog).queryByRole('button', { name: EN['attributes.action.saveEdit']! })).toBeNull();
-    expect(within(dialog).getByLabelText(EN['attributes.field.labelEn']!)).toBeDisabled();
+    expect(within(dialog).getByLabelText(EN['attributes.field.labelIn']!.replace('{language}', 'English (United States)'))).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: EN['attributes.action.close']! })).toBeTruthy();
   });
 });
@@ -303,5 +303,32 @@ describe('AttributesManager — select value type (#682)', () => {
     expect(postSpy.mock.calls[0]![1]).toEqual(
       expect.objectContaining({ key: 'color', valueType: 'select', enumValues: ['red', 'blue'] }),
     );
+  });
+});
+
+describe('AttributesManager — the label in every channel language (#2600)', () => {
+  it('offers a German label field when a channel sells in German, and keeps a stored language no channel offers', async () => {
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/v1/admin/sales-channels?')) return { items: [{ code: 'de', defaultLanguage: 'de-DE' }] };
+      if (url.startsWith('/api/v1/admin/sales-channels/')) return { code: 'de', languages: ['de-DE', 'en-US'] };
+      return { data: [seedAttribute()] };
+    });
+    patchSpy.mockResolvedValue({ data: seedAttribute() });
+    renderPage();
+    const user = userEvent.setup();
+    const dialog = await openAttribute(user, 'brand');
+    const labelIn = (language: string): string => EN['attributes.field.labelIn']!.replace('{language}', language);
+
+    const german = await within(dialog).findByLabelText(labelIn('German (Germany)'));
+    expect(within(dialog).getByLabelText(labelIn('Polish (Poland)'))).toHaveAttribute('readonly');
+    await user.type(german, 'Marke');
+    await user.click(within(dialog).getByRole('button', { name: EN['attributes.action.saveEdit']! }));
+
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+    expect((patchSpy.mock.calls[0]![1] as { label: Record<string, string> }).label).toEqual({
+      'en-US': 'Brand',
+      'pl-PL': 'Marka',
+      'de-DE': 'Marke',
+    });
   });
 });

@@ -16,12 +16,11 @@ import {
   type SavePart,
 } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, EditorSection, InlineStatus, Input, Label, PageHeader, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { AssetPicker, CustomFieldValuesPanel, ImmediateBadge, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator, SaveSessionSummary, customFieldErrorsOf, buildCategoryTree, flattenCategoryTree, offerContentLanguages, useChannelLanguages, useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { AssetPicker, CustomFieldValuesPanel, ImmediateBadge, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator, SaveSessionSummary, customFieldErrorsOf, buildCategoryTree, flattenCategoryTree, LocalizedTextFields, offerContentLanguages, useChannelLanguages, useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import type { CategoryTreePickerCategory, ChannelLanguagesState } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
 import type { EditorSaveSessionHandle } from '@endora-commerce/contracts';
-import { LocalizedNameFields } from '../components/LocalizedNameFields.js';
 import { contentLanguageFallback } from '../components/ContentLanguageNotes.js';
 
 interface AdminCategory {
@@ -838,9 +837,10 @@ function CreateForm({
         onSubmit({ slug: sentSlug, names: sentNames, ...(customFields ? { customFieldValues } : {}) });
       }}
     >
-      <LocalizedNameFields
-        idBase={fieldId}
+      <LocalizedTextFields
+        idBase={`${fieldId}-name`}
         offer={offer}
+        fieldLabel={(name): string => t('categories.field.nameIn', { language: name })}
         values={names}
         onChange={(code, value): void => setNames((previous) => ({ ...previous, [code]: value }))}
       />
@@ -964,8 +964,9 @@ function EditForm({
       }}
     >
       {summary}
-      <LocalizedNameFields
-        idBase={fieldId}
+      <LocalizedTextFields
+        idBase={`${fieldId}-name`}
+        fieldLabel={(name): string => t('categories.field.nameIn', { language: name })}
         offer={offerContentLanguages(channelLanguages, Object.keys(category.name), contentLanguageFallback(Object.keys(category.name), language))}
         values={draft.names}
         onChange={(code, value): void => onDraft({ names: { ...draft.names, [code]: value } })}

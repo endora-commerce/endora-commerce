@@ -55,6 +55,9 @@ function tr(key: string, values: Record<string, string | number> = {}): string {
   return raw.replace(/\{(\w+)\}/g, (_m, name: string) => String(values[name] ?? `{${name}}`));
 }
 
+/** The English name field: the sales channels are not read here, so the admin language's is offered (#2600). */
+const NAME_EN = CORE['localizedTextFields.nameIn']!.replace('{language}', 'English (United States)');
+
 function renderPage(ui: React.ReactElement, permissions: string[] = ['*']): void {
   renderWithSession(<MemoryRouter>{ui}</MemoryRouter>, {
     session: adminSession({ permissions }),
@@ -130,14 +133,14 @@ describe('AttachmentTypesPage — the kit list page (S6)', () => {
     fireEvent.click(newButton);
     const dialog = await screen.findByRole('dialog', { name: tr('attachmentTypes.create.title') });
     fireEvent.change(within(dialog).getByLabelText(tr('attachmentTypes.field.code')), { target: { value: 'warranty' } });
-    fireEvent.change(within(dialog).getByLabelText(tr('attachmentTypes.field.nameEn')), { target: { value: 'Warranty' } });
+    fireEvent.change(within(dialog).getByLabelText(NAME_EN), { target: { value: 'Warranty' } });
     fireEvent.click(within(dialog).getByRole('button', { name: CORE['common.action.create']! }));
 
     await waitFor(() => expect(region).toHaveTextContent(tr('attachmentTypes.success.create', { code: 'warranty' })));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/catalog/attachment-types', {
       code: 'warranty',
-      name: { 'en-US': 'Warranty', 'pl-PL': 'Warranty' },
+      name: { 'en-US': 'Warranty' },
     });
     noBanner();
   });
@@ -150,7 +153,7 @@ describe('AttachmentTypesPage — the kit list page (S6)', () => {
     const dialog = await screen.findByRole('dialog');
     const code = within(dialog).getByLabelText(tr('attachmentTypes.field.code'));
     fireEvent.change(code, { target: { value: 'manual' } });
-    fireEvent.change(within(dialog).getByLabelText(tr('attachmentTypes.field.nameEn')), { target: { value: 'Manual' } });
+    fireEvent.change(within(dialog).getByLabelText(NAME_EN), { target: { value: 'Manual' } });
     fireEvent.click(within(dialog).getByRole('button', { name: CORE['common.action.create']! }));
 
     expect(await within(dialog).findByText(tr('attachmentTypes.error.create'))).toBeInTheDocument();
@@ -242,7 +245,7 @@ describe('AttributeSetsPage — the kit list page (S6)', () => {
     fireEvent.click(newButton);
     const dialog = await screen.findByRole('dialog', { name: tr('attributeSets.create.title') });
     fireEvent.change(within(dialog).getByLabelText(tr('attributeSets.field.code')), { target: { value: 'electronics' } });
-    fireEvent.change(within(dialog).getByLabelText(tr('attributeSets.field.nameEn')), { target: { value: 'Electronics' } });
+    fireEvent.change(within(dialog).getByLabelText(NAME_EN), { target: { value: 'Electronics' } });
     fireEvent.click(within(dialog).getByRole('button', { name: tr('attributeSets.create.submit') }));
 
     await waitFor(() => expect(region).toHaveTextContent(tr('attributeSets.success.create', { name: 'electronics' })));

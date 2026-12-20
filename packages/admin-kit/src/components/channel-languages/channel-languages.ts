@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchScopeSalesChannel, listScopeSalesChannels } from '../scope-picker/sales-channels-api.js';
+import { useTranslationContext } from '../../i18n/TranslationProvider.js';
+import { preferredContentLanguage } from '../../lib/admin-name.js';
 
 /**
  * The content languages the shop's sales channels offer, and how a screen
@@ -124,4 +126,56 @@ export function contentLanguageName(code: string, adminLanguage: string): string
   } catch {
     return code;
   }
+}
+
+/**
+ * The canonical tag a bare admin language keys content by, the two the admin
+ * keyed names by before #2597. Names and content are matched by exact tag
+ * first (the storefront's pick, the CSV export's `name_en` column), so a name
+ * stored under a bare `pl` loses to `en-US` on a `pl-PL` channel.
+ */
+const CANONICAL_CONTENT_LANGUAGE: Readonly<Record<string, string>> = { en: 'en-US', pl: 'pl-PL' };
+
+/**
+ * The field a per-language form falls back on while the channels' languages are
+ * unknown (#2597; review of #2718, decision B): a stored code of the admin's
+ * language when there is one, so the form does not add `de` beside a stored
+ * `de-AT`; else the admin language's canonical tag (`en` -> `en-US`,
+ * `pl` -> `pl-PL`); only then the admin language itself (`de`), which is never
+ * narrowed to `en` / `pl`.
+ *
+ * The channels' default languages are not a rung here: the offer only falls
+ * back while no channel has been read (loading, refused, or none active).
+ */
+export function contentLanguageFallback(stored: readonly string[], adminLanguage: string): string[] {
+  const storedMatch = preferredContentLanguage(stored, adminLanguage);
+  if (storedMatch !== null && primaryOf(storedMatch) === primaryOf(adminLanguage)) return [storedMatch];
+  return [CANONICAL_CONTENT_LANGUAGE[adminLanguage.toLowerCase()] ?? adminLanguage];
+}
+
+function primaryOf(tag: string): string {
+  return tag.split(/[-_]/, 1)[0]!.toLowerCase();
+}
+
+/**
+ * The languages a per-language name editor offers for a record storing
+ * `stored` (issue #2600): the channels' languages, the stored ones no channel
+ * offers flagged, and the admin's own language while the channels are not
+ * known. `useChannelLanguages` + `offerContentLanguages` +
+ * `contentLanguageFallback`, the three every such editor composes.
+ */
+export function useContentLanguageOffer(stored: readonly string[]): ContentLanguageOffer {
+  const channels = useChannelLanguages();
+  const { language } = useTranslationContext();
+  return offerContentLanguages(channels, stored, contentLanguageFallback(stored, language));
+}
+
+/**
+ * A per-language text as an editor sends it (issue #2600): every language the
+ * form holds, blank ones left out. The form's state starts from the whole
+ * stored map, so a language the form does not draw goes back as stored and an
+ * update never drops it; a field the operator cleared is removed.
+ */
+export function localizedTextToSave(values: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim() !== ''));
 }
