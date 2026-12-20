@@ -190,7 +190,7 @@
   "bulkDelete.undonePartly": "Redirects restored: {restored}; not restored: {conflicts}.",
   "bulkDelete.undoFailed": "The deletion could not be undone.",
   "deletions.title": "Bulk deletions",
-  "deletions.description": "Redirects deleted together can be restored for 180 days. A redirect another one has replaced since, or that would not be accepted if saved today, stays deleted and is listed.",
+  "deletions.description": "Redirects deleted together can be restored here for 180 days.",
   "deletions.empty": "No bulk deletion can be undone.",
   "deletions.emptyBody": "When you delete several redirects at once from the list, the deletion appears here for 180 days.",
   "deletions.loadFailed": "The bulk deletions could not be loaded.",

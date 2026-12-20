@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { Trash2, Undo2 } from 'lucide-react';
-import type { UrlRedirectOperation, UrlRedirectUndoConflict } from '@endora-commerce/contracts';
+import type { UrlRedirectOperation } from '@endora-commerce/contracts';
 import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Badge, Button, EmptyState, InlineStatus, useInlineStatus } from '@endora-commerce/admin-kit/ui';
@@ -8,6 +9,7 @@ import { ListPage, ResponsiveTable, useBreadcrumbTrail, useCursorPagination, typ
 import { SectionTabs } from '../components/SectionTabs.js';
 import { UndoConflictList } from '../components/UndoConflictList.js';
 import { listOperations, undoOperation } from '../lib/api.js';
+import { LIST_PATH } from '../lib/routes.js';
 import { undoStatusLabels } from '../lib/labels.js';
 
 const MAX_PAGE_SIZE = 200;
@@ -18,7 +20,13 @@ const MAX_PAGE_SIZE = 200;
  * undo is offered, its status and the rules the last undo left out. **Undo** runs one
  * `url_redirect.operation.undo` Command on a row not yet fully undone, for an operator with
  * `url_redirects:write`; it restores what can be restored now and says so in the inline status,
- * listing each rule left out by its source and reason. A deletion more than 180 days old is gone.
+ * and the row lists each rule left out by its source and reason. A deletion more than 180 days old
+ * is gone.
+ *
+ * Designer review (T127): the usual status is an outline badge and a partial undo the warning one,
+ * so no filled badge repeats down the table; the row's Undo is an outline button with its icon and
+ * label, as the Imports screen's; the empty state leads back to the rules, named as that screen
+ * titles itself.
  */
 export function Deletions(): ReactNode {
   const t = useTranslation('url_redirects');
@@ -32,7 +40,6 @@ export function Deletions(): ReactNode {
   const [rows, setRows] = useState<UrlRedirectOperation[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [undoing, setUndoing] = useState<string | null>(null);
-  const [conflicts, setConflicts] = useState<UrlRedirectUndoConflict[]>([]);
   const status = useInlineStatus();
   const resultsRef = useRef<HTMLDivElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
@@ -61,11 +68,10 @@ export function Deletions(): ReactNode {
     status.clear();
     try {
       const result = await undoOperation(row.id);
-      setConflicts(result.conflicts);
+      // The rules left out are listed on the row itself once the list is read again.
       if (result.conflicts.length === 0) status.show(t('bulkDelete.undone', { count: result.restored }), 'success');
       else status.show(t('bulkDelete.undonePartly', { restored: result.restored, conflicts: result.conflicts.length }), 'warning');
     } catch {
-      setConflicts([]);
       status.show(t('bulkDelete.undoFailed'), 'error');
     } finally {
       setUndoing(null);
@@ -105,7 +111,8 @@ export function Deletions(): ReactNode {
       header: t('deletions.column.status'),
       render: (row) => (
         <div className="space-y-1">
-          <Badge variant={row.undoStatus === 'reverted' ? 'secondary' : row.undoStatus === 'partially_reverted' ? 'outline' : 'default'}>
+          {/* The usual state is the quietest: no filled badge competes in every row (Von Restorff). */}
+          <Badge variant={row.undoStatus === 'reverted' ? 'secondary' : row.undoStatus === 'partially_reverted' ? 'warning' : 'outline'}>
             {undoStatusLabels.label(t, row.undoStatus)}
           </Badge>
           {row.undoStatus === 'partially_reverted' && row.lastConflicts !== null && row.lastConflicts.length > 0 ? (
@@ -147,10 +154,9 @@ export function Deletions(): ReactNode {
       onRetry={() => setReloadKey((key) => key + 1)}
       pagination={pager.footer(rows.length)}
       notice={
-        <div ref={statusRef} tabIndex={-1} data-testid="url-redirects-deletions-status" className="space-y-2 outline-none">
+        <div ref={statusRef} tabIndex={-1} data-testid="url-redirects-deletions-status" className="outline-none">
           {/* Mounted before it has text, so the undo's result is announced (WCAG 2.2 SC 4.1.3). */}
           <InlineStatus {...status.props} />
-          {conflicts.length > 0 ? <UndoConflictList conflicts={conflicts} label={t('deletions.column.lastConflicts')} /> : null}
         </div>
       }
     >
@@ -159,7 +165,18 @@ export function Deletions(): ReactNode {
         data={rows}
         keyExtractor={(row) => row.id}
         label={t('deletions.title')}
-        emptyState={<EmptyState icon={<Trash2 size={20} />} title={t('deletions.empty')} description={t('deletions.emptyBody')} />}
+        emptyState={
+          <EmptyState
+            icon={<Trash2 size={20} />}
+            title={t('deletions.empty')}
+            description={t('deletions.emptyBody')}
+            action={
+              <Button asChild variant="outline">
+                <Link to={LIST_PATH}>{t('pages.rules.title')}</Link>
+              </Button>
+            }
+          />
+        }
       />
     </ListPage>
   );

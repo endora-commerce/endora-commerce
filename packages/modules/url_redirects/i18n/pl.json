@@ -190,7 +190,7 @@
   "bulkDelete.undonePartly": "Przywrócono przekierowania: {restored}; nie udało się przywrócić: {conflicts}.",
   "bulkDelete.undoFailed": "Nie udało się cofnąć usunięcia.",
   "deletions.title": "Usunięcia zbiorcze",
-  "deletions.description": "Przekierowania usunięte razem można przywrócić przez 180 dni. Przekierowanie, które w międzyczasie zastąpiło inne albo które nie zostałoby dziś zapisane, pozostaje usunięte i jest wymienione.",
+  "deletions.description": "Przekierowania usunięte razem możesz tu przywrócić przez 180 dni.",
   "deletions.empty": "Brak usunięć zbiorczych do cofnięcia.",
   "deletions.emptyBody": "Gdy usuniesz z listy kilka przekierowań naraz, usunięcie pojawi się tutaj na 180 dni.",
   "deletions.loadFailed": "Nie udało się wczytać usunięć zbiorczych.",
