@@ -33,7 +33,7 @@ do których ma uprawnienie.
 | Encja | Eksport | Import | Uprawnienie eksportu | Uprawnienie importu | Uwagi |
 | --- | --- | --- | --- | --- | --- |
 | `products` | ✓ | ✓ | `catalog:read` | `catalog:write` | Kolumny globalne, kanału oraz kanału i języka; import wymaga profilu i zapisuje produkty pojedynczo; `type` produktu nie można zmienić po utworzeniu |
-| `categories` | ✓ | ✓ | `catalog:read` | `catalog:write` | Kategorie nadrzędne są wskazywane przez `parent_slug`; wiersze kategorii nadrzędnych muszą występować przed podrzędnymi |
+| `categories` | ✓ | ✓ | `catalog:read` | `catalog:write` | Wiersze dopasowywane po `id`, a bez niego po `slug`; klucze URL dla każdego kanału sprzedaży i języka; kategorie nadrzędne są wskazywane przez `parent_slug`; wiersze kategorii nadrzędnych muszą występować przed podrzędnymi |
 | `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operatorzy zmieniają tylko `on_hand`; rezerwacje są tylko do odczytu |
 | `customers` | ✓ | — | `customers:read` | — | Import celowo nieobsługiwany — masowe tworzenie kont wymaga historii haseł, której nie da się przekazać w pliku CSV |
 | `orders` | ✓ | — | `orders:read` | — | Zamówienia powstają w procesie checkoutu; import historycznych zamówień ominąłby stany magazynowe, płatności i limity kredytowe |
@@ -60,6 +60,44 @@ Import działa w jednej transakcji. Jeśli którykolwiek wiersz nie przejdzie wa
 jest wycofywana, a odpowiedź podaje błędy według numerów wierszy (wiersz nagłówka to wiersz 1),
 tak jak pokazują je arkusze kalkulacyjne. Dzięki temu ponowne wgranie poprawionego pliku daje
 przewidywalny wynik.
+
+## Plik kategorii
+
+| Kolumna | Eksport | Import | Znaczenie |
+| --- | --- | --- | --- |
+| `id` | zawsze, jako pierwsza | opcjonalna | Wiersz z `id` jest dopasowywany po nim, a `id` musi wskazywać istniejącą kategorię (nieznane `id` to błąd wiersza). Wiersz bez `id` jest dopasowywany po `slug`. |
+| `slug` | tak | wymagana albo `urlKey` | **Globalny klucz URL** kategorii. W wierszu z `id` inna wartość zmienia globalny klucz. Jest porównywany po normalizacji (Unicode NFC, małe litery), więc `Buty` wskazuje kategorię `buty`. |
+| `urlKey` | — | alias `slug` | Plik zawierający jednocześnie `slug` i `urlKey` jest odrzucany w całości. |
+| `parent_slug` | tak | wymagana | Globalny klucz kategorii nadrzędnej; pusta wartość oznacza kategorię główną. |
+| `sort_order`, `name_en`, `is_active` | tak | jak dotąd | — |
+| `urlKey@<channel code>` | po jednej dla każdego kanału sprzedaży | opcjonalna | Klucz **kanału**, na przykład `urlKey@pl_retail`. |
+| `urlKey@<channel code>/<language>` | po jednej dla każdego języka kanału | opcjonalna | Klucz **kanału i języka**, na przykład `urlKey@pl_retail/en-US`. |
+
+Eksport podaje kolumny kluczy w kolejności kodów kanałów: kolumna kanału, a po niej kolumny jego
+języków. Komórka zawiera własny klucz kategorii w danym zakresie i jest pusta tam, gdzie kategoria
+dziedziczy, więc import niezmienionego pliku z eksportu nie zapisuje żadnego klucza i niczego nie
+zmienia. Kody kanałów i języki w nagłówku są porównywane bez względu na wielkość liter.
+
+| Komórka klucza | Skutek |
+| --- | --- |
+| klucz | Ustawia klucz, zapisany małymi literami: słowa z małych liter połączone łącznikami, najwyżej 160 znaków. |
+| `INHERIT` (dokładnie, cała komórka) | Usuwa własny klucz; zakres znów używa klucza poziomu wyżej. |
+| pusta | Bez zmian. |
+| `NULL` | Błąd wiersza: klucz nigdy nie jest pusty. |
+
+| Co | Wynik |
+| --- | --- |
+| Nieznany kod kanału, język, którego kanał nie oferuje, ten sam zakres podany dwa razy, `slug` razem z `urlKey` | Cały plik jest odrzucany (`400 VALIDATION_FAILED`); nic nie zostaje zaimportowane. |
+| Nieznane `id` lub `parent_slug`; `NULL` albo niepoprawny klucz w komórce klucza; `slug`, który nie jest poprawnym kluczem; nowa kategoria z globalnym kluczem, który ma już inna kategoria (`CATEGORY_SLUG_TAKEN`) | Błąd wiersza: plik niczego nie zapisuje. |
+| Klucz kanału lub kanału i języka, który ma już inna kategoria (`CATEGORY_URL_KEY_TAKEN`); zmiana globalnego klucza na klucz, który ma już inna kategoria (`CATEGORY_SLUG_TAKEN`); każdy nowy klucz ponad 1 000. w pliku (`limit_reached`) | Odrzucona komórka w `fieldErrors`: ten klucz nie zostaje zapisany, a reszta wiersza i pliku zostaje zaimportowana. |
+
+Nowe kategorie powstają, zanim zostaną zastosowane zmiany kluczy z pliku, więc nowa kategoria nie
+może przejąć globalnego klucza, który zwalnia zmiana w tym samym pliku. Taką zmianę zaimportuj jako
+dwa pliki.
+
+Import jest jedną zmianą zapisaną w dzienniku audytu (`catalog.categories.import`); jej wpis liczy
+zapisane i odrzucone klucze. Każda kategoria, której klucze się zmieniły, jest ogłaszana raz, więc
+sklep, menu i mapy witryny przejmują jej nowe adresy.
 
 ## Import produktów
 

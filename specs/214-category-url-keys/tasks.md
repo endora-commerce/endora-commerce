@@ -175,7 +175,8 @@ with the generated files committed.
   - *PR-4:* written first and seen red: 10 of 10. The writer-ownership test (`BT/unit/catalog/category-url-key-writer-ownership.test.ts`) loses its `catalog-bulk-import.service.ts` exception in the same commit. Its `create(Category, { … slug … })` pattern stopped at the first nested `}`, so it read the bulk import clean even without the exception; it now reads the call's whole argument list, and with the exception gone it was red (1 failure, the bulk import's `em.create(Category, { … slug })`).
 - [x] T047 [US5] Implement the adapter in `IE/src/backend/services/adapters/categories.adapter.ts` (reuse the grammar helpers of `products-csv-grammar.ts` — export them if needed) and the import side in `CAT/src/backend/services/catalog-bulk-import.service.ts` (id identity, keys through the writer in integration mode inside the one Command). T045, T046 green.
   - *PR-4:* green. The adapter reuses the exported grammar helpers; the import creates the file's new categories first through the writer's new `createCategories`, then applies renames and scoped keys row by row through `lockAndCheck` in integration mode, inside the one Command; the writer-ownership exception for `catalog-bulk-import.service.ts` is removed. Decisions: research.md *Implementation notes — PR-4* (P4-1 – P4-10).
-- [ ] T048 [P] [US5] Docs fragment in `IE/docs/import_export.md` (the categories file's new columns and identity rule), English.
+- [x] T048 [P] [US5] Docs fragment in `IE/docs/import_export.md` (the categories file's new columns and identity rule), English.
+  - *PR-4:* the section *The categories file*. Its Polish copy lands here too and the page is re-pinned: `check:docs-translations` refuses an English page whose Polish outline differs (N-12).
 - [ ] T049 PR-4 verification: as T023 for `mod-import-export` and `mod-catalog`.
 
 ## Phase 7: Former keys through spec 213 — US6 (PR-5)
