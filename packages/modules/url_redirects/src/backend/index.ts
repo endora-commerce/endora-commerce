@@ -28,6 +28,7 @@ import { UrlRedirectChannelState } from './entities/url-redirect-channel-state.e
 import { UrlRedirectImport } from './entities/url-redirect-import.entity.js';
 import { UrlRedirectKnownAddress } from './entities/url-redirect-known-address.entity.js';
 import { UrlRedirectNotFoundPath } from './entities/url-redirect-not-found-path.entity.js';
+import { UrlRedirectOperation } from './entities/url-redirect-operation.entity.js';
 import { UrlRedirectRule } from './entities/url-redirect-rule.entity.js';
 import { UrlRedirectTestResult } from './entities/url-redirect-test-result.entity.js';
 import { UrlRedirectTestRun } from './entities/url-redirect-test-run.entity.js';
@@ -704,6 +705,7 @@ export const entities = [
   UrlRedirectTestRun,
   UrlRedirectTestResult,
   UrlRedirectKnownAddress,
+  UrlRedirectOperation,
 ];
 
 /**
