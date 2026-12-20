@@ -39,6 +39,8 @@ interface FakeOptions {
   readonly variants?: Array<{ id: string; sourcePath: string; salesChannelId: string | null; sourcePathFolded: string }>;
   /** Every `url_redirects.case_sensitive` read: the channel and the entity manager it named, if any. */
   readonly caseReads?: Array<{ channelId: string | null; em: unknown }>;
+  /** The channels the validator knows; {@link CHANNELS} when absent. */
+  readonly channels?: RuleValidatorChannel[];
 }
 
 function productSource(classes: Record<string, AddressClass>): UrlAddressSource {
@@ -75,7 +77,7 @@ function validator(options: FakeOptions = {}): RuleValidator {
   registry.register(productSource(options.classes ?? {}), 'catalog');
   const storefrontUrls = options.storefrontUrls ?? { [CHANNEL_A]: 'https://a.example', [CHANNEL_B]: 'https://b.example' };
   const deps: RuleValidatorDeps = {
-    channels: async () => CHANNELS,
+    channels: async () => options.channels ?? CHANNELS,
     settings: {
       getMany: async (codes, channelId, read?: { em?: unknown }) => {
         if (codes.includes('url_redirects.case_sensitive')) options.caseReads?.push({ channelId, em: read?.em });
@@ -394,6 +396,70 @@ describe('RuleValidator — live pages and warnings (213 T016)', () => {
     );
     expect(result.refusals).toEqual([]);
     expect(codes(result.warnings)).toEqual(['TARGET_UNAVAILABLE']);
+  });
+});
+
+describe('RuleValidator — a lazy rule behind the language redirect (213 T153, ruling 2 on #2750)', () => {
+  // Both channels prefix their default language; one is closed, so every rule on it is lazy.
+  const PREFIXED_OPEN = '21300000-0000-4000-8000-0000000000d1';
+  const PREFIXED_CLOSED = '21300000-0000-4000-8000-0000000000d2';
+  const prefixed: RuleValidatorChannel[] = [
+    ...CHANNELS,
+    { id: PREFIXED_OPEN, active: true, anonymousAccess: true, defaultLanguage: 'en-US', prefixDefaultLanguage: true, languages: ['en-US', 'pl-PL'] },
+    { id: PREFIXED_CLOSED, active: true, anonymousAccess: false, defaultLanguage: 'en-US', prefixDefaultLanguage: true, languages: ['en-US', 'pl-PL'] },
+  ];
+  const check = (overrides: Partial<UrlRedirectRuleInput>) => validator({ channels: prefixed }).validate(rule(overrides));
+  const CODE = 'LAZY_RULE_BEHIND_LANGUAGE_REDIRECT';
+
+  it('warns for a rule with no language and an unprefixed source that can only answer in the lazy tier, naming the prefixed source and the language', async () => {
+    const result = await check({ salesChannelId: PREFIXED_CLOSED });
+    expect(result.refusals).toEqual([]);
+    expect(result.warnings).toEqual([
+      { code: CODE, details: { salesChannelId: PREFIXED_CLOSED, prefixedSource: '/en/old-page', languageCode: 'en-US' } },
+    ]);
+    expect(result.normalized).not.toBeNull();
+  });
+
+  it('warns for a restricted entity target on an open channel: the compile puts that rule in the lazy tier too', async () => {
+    const result = await check({ salesChannelId: PREFIXED_OPEN, target: { kind: 'entity', entityType: 'product', entityId: HIDDEN_PRODUCT } });
+    expect(result.refusals).toEqual([]);
+    expect(result.warnings).toEqual([
+      { code: CODE, details: { salesChannelId: PREFIXED_OPEN, prefixedSource: '/en/old-page', languageCode: 'en-US' } },
+    ]);
+  });
+
+  it('warns for a prefix rule too, keeping the case of the source', async () => {
+    const result = await check({ salesChannelId: PREFIXED_CLOSED, matchType: 'prefix', source: '/Old-Shop' });
+    expect(result.warnings).toEqual([
+      { code: CODE, details: { salesChannelId: PREFIXED_CLOSED, prefixedSource: '/en/Old-Shop', languageCode: 'en-US' } },
+    ]);
+  });
+
+  it('names the channel an all-channels rule is lazy on', async () => {
+    const result = await check({ salesChannelId: null });
+    expect(result.warnings.filter((w) => w.code === CODE)).toEqual([
+      { code: CODE, details: { salesChannelId: PREFIXED_CLOSED, prefixedSource: '/en/old-page', languageCode: 'en-US' } },
+    ]);
+  });
+
+  it('does not warn for a rule with a language', async () => {
+    expect(codes((await check({ salesChannelId: PREFIXED_CLOSED, languageCode: 'en-US' })).warnings)).not.toContain(CODE);
+  });
+
+  it('does not warn for a source that carries a language prefix', async () => {
+    expect(codes((await check({ salesChannelId: PREFIXED_CLOSED, source: '/en/old-page' })).warnings)).not.toContain(CODE);
+    expect(codes((await check({ salesChannelId: PREFIXED_CLOSED, source: '/pl/old-page' })).warnings)).not.toContain(CODE);
+  });
+
+  it('does not warn on a channel whose default language has no prefix', async () => {
+    expect(codes((await check({ salesChannelId: CLOSED })).warnings)).not.toContain(CODE);
+  });
+
+  it('does not warn for a rule that can answer in the public tier', async () => {
+    expect(codes((await check({ salesChannelId: PREFIXED_OPEN })).warnings)).not.toContain(CODE);
+    expect(
+      codes((await check({ salesChannelId: PREFIXED_OPEN, target: { kind: 'entity', entityType: 'product', entityId: PRODUCT } })).warnings),
+    ).not.toContain(CODE);
   });
 });
 

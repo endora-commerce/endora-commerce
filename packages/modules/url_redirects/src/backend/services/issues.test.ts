@@ -101,4 +101,11 @@ describe('refusalSentence / warningSentence (T081a)', () => {
     expect(asked).toEqual([{ key: 'warnings.CHAIN_FLATTENED', language: 'pl' }]);
     expect(await warningSentence('TARGET_MOVED', 'pl', translate)).toEqual(expect.any(String));
   });
+
+  it('fills a warning\'s sentence from its details (T153)', async () => {
+    bundle['warnings.LAZY_RULE_BEHIND_LANGUAGE_REDIRECT'] = 'użyj {prefixedSource} albo {languageCode}';
+    expect(
+      await warningSentence('LAZY_RULE_BEHIND_LANGUAGE_REDIRECT', 'pl', translate, { prefixedSource: '/en/old', languageCode: 'en-US', ignored: true }),
+    ).toBe('użyj /en/old albo en-US');
+  });
 });
