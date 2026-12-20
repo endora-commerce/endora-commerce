@@ -109,7 +109,7 @@ const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/)
 describe('url_redirects admin surface, on and off (T072)', () => {
   afterEach(() => cleanup());
 
-  it('is registered: the rules, a new and a stored rule, the channel status, the imports, the not-found log and the tester', () => {
+  it('is registered: the rules, a new and a stored rule, the channel status, the imports, the bulk deletions, the not-found log and the tester', () => {
     expect(routes.map((route) => route.path).sort()).toEqual(
       [
         '/url-redirects',
@@ -117,6 +117,7 @@ describe('url_redirects admin surface, on and off (T072)', () => {
         '/url-redirects/:id',
         '/url-redirects/status',
         '/url-redirects/imports',
+        '/url-redirects/deletions',
         '/url-redirects/not-found',
         '/url-redirects/tester',
       ].sort(),
