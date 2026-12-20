@@ -182,6 +182,11 @@ udzielone przekierowania i odpowiedzi `410`, a backend sumuje je co pięć minut
 przybliżone — zatrzymany proces sklepu traci to, czego nie zdążył wysłać — a ich aktualizacja nie
 zmienia wersji reguły, więc reguła otwarta do edycji przed aktualizacją nadal się zapisze.
 
+Liczby trafień i liczby zapytań o nieistniejące adresy pochodzą z otwartego endpointu, więc służą
+do sortowania i przeglądu, a nie są pomiarem; nic w module nie reaguje na nie automatycznie. Każde
+zgłoszenie jest ograniczone do 1 000 000 na regułę, na ścieżkę i dla liczby pominiętych ścieżek, a
+zapisana liczba przestaje rosnąć przy 9 007 199 254 740 991.
+
 ## Mapy witryny {#sitemaps}
 
 Ani mapa witryny backendu (`seo`), ani własna `/sitemap.xml` sklepu nie zawiera adresu, który
@@ -367,8 +372,9 @@ wartościami reguły przed i po.
 
 Sklep wysyła zgłoszenia do `POST /api/v1/storefront/url-redirects/telemetry`, dla kanału żądania:
 `{ hits: [{ ruleId, count, lastAt }], notFound: [{ path, count, firstAt, lastAt }], dropped }`,
-najwyżej 2 000 trafień i 1 000 ścieżek, najwyżej 64 KB, z odpowiedzią `202` bez treści. Trafienie
-reguły, której nie ma wśród publicznych reguł kanału, jest pomijane. Trasa przyjmuje 120 żądań na
+najwyżej 2 000 trafień i 1 000 ścieżek, najwyżej 64 KB, z odpowiedzią `202` bez treści. Każde
+`count` oraz `dropped` wynosi najwyżej 1 000 000; reguła lub ścieżka powtórzona w jednym zgłoszeniu
+jest sumowana i również ograniczana do tej wartości. Trafienie reguły, której nie ma wśród publicznych reguł kanału, jest pomijane. Trasa przyjmuje 120 żądań na
 minutę z jednego adresu.
 
 Sam plik jest importowany i eksportowany przez centrum importu i eksportu:

@@ -177,6 +177,11 @@ and `410` answers it gives, and the backend adds them up every five minutes. The
 approximate — a storefront process that stops loses what it had not sent — and updating them does
 not change the rule's version, so a rule opened for editing before an update still saves.
 
+Hit counts and not-found counts come from an open route, so they are a guide for sorting and
+review, not a measurement; nothing in the module acts on them automatically. Each report is capped
+at 1 000 000 per rule, per path and for the dropped count, and a stored count stops growing at
+9 007 199 254 740 991.
+
 ## Sitemaps
 
 Neither the backend sitemap (`seo`) nor the storefront's own `/sitemap.xml` lists an address that a
@@ -354,8 +359,9 @@ values before and after.
 
 The storefront reports to `POST /api/v1/storefront/url-redirects/telemetry`, for the channel of
 the request: `{ hits: [{ ruleId, count, lastAt }], notFound: [{ path, count, firstAt, lastAt }],
-dropped }`, at most 2 000 hits and 1 000 paths, at most 64 KB, answered `202` with no body. A hit on
-a rule that is not in the channel's public rules is ignored. The route takes 120 requests a minute
+dropped }`, at most 2 000 hits and 1 000 paths, at most 64 KB, answered `202` with no body. Each
+`count`, and `dropped`, is at most 1 000 000; a rule or a path repeated in one report is summed and
+capped there too. A hit on a rule that is not in the channel's public rules is ignored. The route takes 120 requests a minute
 per address.
 
 The file itself is imported and exported through the import/export centre:
