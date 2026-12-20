@@ -30,7 +30,8 @@ export class AdminNotification {
     | 'titleMessage'
     | 'bodyMessage'
     | 'readAt'
-    | 'archivedAt';
+    | 'archivedAt'
+    | 'sourceModuleId';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -80,6 +81,15 @@ export class AdminNotification {
 
   @Property({ type: 'datetime', nullable: true })
   archivedAt?: Date | null;
+
+  /**
+   * The writing module's id (`specs/212-staff-announcements/` R-7): the entry is
+   * shown, counted and bulk-marked only while that module is effectively
+   * present. `null` — every entry written before the column, and every writer
+   * that names none — is shown as before.
+   */
+  @Property({ type: 'string', length: 64, nullable: true })
+  sourceModuleId?: string | null;
 }
 
 export type AdminNotificationAudience = 'all_admins' | 'admin_user';

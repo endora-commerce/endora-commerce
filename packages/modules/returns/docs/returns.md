@@ -132,6 +132,11 @@ have no outgoing edges. Each transition emits templated `return.status.*`
 before/after events and is written to the audit log — whether it had a reason
 (`hasReason`), never the reason's text.
 
+A customer and a guest read a status in the language of the page, any language
+enabled on the Languages screen: its name in that language, then a name stored
+for the same primary language, then its default name, then its English name,
+then its code.
+
 ## Notifications
 
 Every e-mail below is a transactional e-mail an operator edits, and may switch
@@ -401,7 +406,11 @@ ticks it, and the case is refused without it — or *Information only*.
   while the terms changed is asked to read and accept them again
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
 - The label and the text are required in the default language. The customer sees
-  them in their language, falling back to the default one.
+  them together in the language of the page — any language enabled on the
+  Languages screen — then in a language stored for the same primary language, then
+  in English, then in the first language that has both. The case records the
+  language they were shown in — English when the clause has no text in the page's
+  language.
 
 ## Settling an off-platform case
 
@@ -427,6 +436,39 @@ read-only weekend, written as a `'*'` or prefix `admit` command middleware — d
 not stop this erasure. Only a rule that names `return_case.erase_personal_data`
 exactly can hold it, for example under a legal hold; the data then stays until the
 rule lets it through.
+
+## Demo reset {#demo-reset}
+
+`demo reset` deletes the demo organization's return cases with their attachment rows,
+and also the demo organization's unclaimed uploads (files sent but never attached to a
+case). **The files those rows point at stay in object storage: the reset deletes none of
+them.** Before the rows go it counts the files, and its report names them on the line for
+the return cases: the storage backend, the key prefix and the number of files, with how
+many of them were unclaimed uploads. For example:
+
+```text
+return cases of the demo organisation; 3 attachment files left in storage, not deleted: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+```
+
+A customer's file is stored as `returns/<organizationId>/<attachmentId>`, a guest's as
+`returns/guest/<attachmentId>`. Rows with no stored file, and old rows that point at a
+media-library asset, are not counted. The line shows the section name alone when the
+demo left no file.
+
+To remove the files, do it by hand after the reset has finished, in the backend the line
+names, under the key prefix it names:
+
+- `local` — the `returns/` directory under the media library's base directory (setting
+  `assets.local.base_dir`).
+- `s3` — the objects under the `returns/` key prefix in the bucket set in
+  `assets.s3.bucket`.
+- `gcs` — the objects under the `returns/` key prefix in the bucket set in
+  `assets.gcs.bucket`.
+
+The settings `assets.s3.prefix` and `assets.gcs.prefix` are not applied to these keys.
+Remove only the prefixes the report names: `returns/guest/` also holds the files of real
+guests' cases, so delete from it only the files that no row of `return_case_attachments`
+still names.
 
 ## Key behaviours
 
@@ -458,24 +500,45 @@ rule lets it through.
   An order that was never invoiced has no VAT document to correct, so none is
   issued: the settlement succeeds, the refund is recorded on the return case and
   the payment record, and the result states `correctiveInvoice: { issued: false,
-  reason: "order_not_invoiced" }`. The invoice issued later lists only what the
+  reason: "order_not_invoiced" }`. A complaint's correction is not dropped: it
+  waits for the order's first VAT invoice (see *A complaint refund is a price
+  reduction*). The invoice issued later lists only what the
   buyer kept: a return settled with a refund or a credit takes its quantity off
   the order line, a line returned in full is left off, and the discount the
   returned goods carried comes off the invoice's discount line. What was
   withheld — the default less the approved amount — is invoiced as part of the goods' price at the line's VAT
   rate (see *Invoices*). On an order that was
   invoiced, a return's correction credits the returned goods and leaves on the
-  invoice the VAT per rate on the nets the buyer kept.
+  invoice the VAT per rate on the nets the buyer kept. The returned goods carry
+  their whole share of the order discount back, whatever amount was approved:
+  the correction credits the goods at the approved amount plus that share and
+  the share on the discount line, so what was withheld stays at the goods' VAT
+  rate, as on an invoice issued after the return.
 - **A complaint refund is a price reduction** — a complaint settled with a
   refund or a credit leaves the goods with the buyer, so on an invoiced order
   its correction credits the approved amount at the line's VAT rate as a price
   reduction: quantity 0, no share of the order discount, and no effect on the
   quantity a later return of the line is credited from. A complaint resolved by
-  replacement or repair issues no correction. A complaint settled with a refund
+  replacement or repair issues no correction. The correction's line names the
+  case and the calendar day the complaint was settled in the shop's
+  `returns.time_zone`. A complaint settled with a refund
   or a credit before the order was invoiced, whether or not the money has been
-  paid out yet, is shown on the invoice issued later, and on a proforma, as a
-  price reduction of the line at its VAT rate (quantity 0, no discount), netted
-  against what a return of the same line withheld (see *Invoices*).
+  paid out yet, gets the same correction, issued straight after the order's
+  first VAT invoice, which charges the goods at full value; until then the case
+  shows its corrective invoice as waiting for the invoice. For such a complaint
+  the correction is mandatory: the settlement shows *Create corrective invoice*
+  ticked and disabled, with a hint saying why. A proforma issued
+  before that shows the complaint as a price reduction of the line at its VAT
+  rate (quantity 0, no discount), netted against what a return of the same line
+  withheld (see *Invoices*). A correction that cannot be issued after the
+  invoice leaves the invoice issued and shows as failed on the case. An
+  operator with `returns:write` issues a waiting or failed correction with
+  *Issue corrective invoice*; while the order has no VAT invoice the case says
+  so and goes on waiting, and a correction is never issued twice for one case.
+  A complaint settled with money before the order's first VAT invoice under
+  0.115.0, whose case says no corrective invoice was due, is treated the same
+  way as a waiting one: corrected after the order's first VAT invoice, or from
+  the case when the order already has it. A return with that answer is final.
 - **The default refund is recomputed at settlement** — the figure a case shows
   when it is opened is provisional. The settlement recomputes it, one
   settlement of an order at a time, from the cases settled by then. Only a
@@ -786,7 +849,10 @@ by everybody holding `audit_log:read` whatever Organizations they may see. So th
 case's entries name and count, and hold no amount and no free text:
 `return.settled` records the resolution, the currency, the settlement state and
 the correction's outcome, with the lines and charges it concerns by id or kind;
-`return.status_changed` records the status and whether a reason was given. The
+`return.status_changed` records the status and whether a reason was given;
+`return_case.corrective_invoice.record` records the outcome a complaint's
+waiting, failed or 0.115.0 `not_due` correction moved to, with the refund and the correction by id
+and whether the order's invoice or an operator issued it. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
 is not recorded anywhere else. Choosing a return delivery method
@@ -864,6 +930,33 @@ internal imports:
   organization's cases, which decides who gets the bell entry for a guest case.
 - The platform's cursor seal — signs the guest verification and tracking links with
   the session secret, so the platform stores no link.
+
+## Uninstalling {#uninstalling}
+
+A soft uninstall (`module:uninstall returns`) keeps every table, so the attachments and
+their files stay and come back with a re-install.
+
+A hard uninstall (`module:uninstall returns --hard`) reverts the module's migrations and
+drops `return_case_attachments`. **The files those rows pointed at stay in object storage:
+the uninstall deletes none of them.** Before the tables are dropped it logs, for each
+storage backend that holds any, how many files remain under the key prefix `returns/`, how
+many of them are unclaimed uploads, and a few example keys. A customer's file is stored as
+`returns/<organizationId>/<attachmentId>`, a guest's as `returns/guest/<attachmentId>`.
+
+To remove the files, do it by hand, and **only after a hard uninstall has finished**. Until
+then the rows still refer to the files, and the files of a soft-uninstalled module come back
+with it. Each line of the log names the backend to look in:
+
+- `local` — the `returns/` directory under the media library's base directory (setting
+  `assets.local.base_dir`, default `var/assets`, relative to the backend's working
+  directory).
+- `s3` — the objects whose key starts with `returns/` in the bucket set in
+  `assets.s3.bucket`. The setting `assets.s3.prefix` is not applied to these keys.
+- `gcs` — the objects whose name starts with `returns/` in the bucket set in
+  `assets.gcs.bucket`. The setting `assets.gcs.prefix` is not applied to these names.
+
+The media library's own files are never stored under `returns/`, so removing that prefix
+removes nothing else.
 
 ## Schema
 

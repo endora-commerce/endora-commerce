@@ -63,7 +63,7 @@ więc nigdy nie używaj go w trasie dostępnej dla klienta.
 Ostatni parametr każdej metody:
 
 - `source` — kod z małych liter nazywający integrację (`pim`, `pim.categories`,
-  najwyżej 64 znaki), zapisywany jako `source` we wpisie dziennika obok
+  najwyżej 64 znaki), zapisywany w polu `callerSource` wpisu dziennika obok
   wykonawcy. To po nim rozróżnisz dwie integracje, gdy obie piszą jako system.
   Każda inna wartość jest odrzucana z `422 VALIDATION_FAILED`, zanim cokolwiek
   zostanie odczytane lub zapisane.
@@ -88,6 +88,14 @@ to, które już trwa, a potem sprawdza drzewo w stanie, w jakim tamto je
 zostawiło. Dwa przeniesienia naraz, A pod B i B pod A, nie mogą więc oba się
 udać — drugie jest odrzucane z `409 CATEGORY_MOVE_CYCLE`. Głębokość drzewa nie
 jest ograniczona.
+
+Import kategorii podlega tej samej zasadzie dla całego pliku: jego powiązania z
+kategoriami nadrzędnymi, zastosowane razem z resztą drzewa, nie mogą tworzyć
+cyklu. Plik, w którym dwie kategorie wskazują siebie nawzajem jako nadrzędne,
+kategoria wskazuje samą siebie albo kategoria trafia pod jedną z własnych
+podkategorii, niczego nie zapisuje, a każdy wiersz, który zamyka cykl, jest
+zgłaszany z kodem `CATEGORY_MOVE_CYCLE`. Plik jest oceniany według drzewa, które
+po sobie zostawia, a nie tego, od którego zaczyna.
 
 **Pola własne.** `setCustomFieldValues` wczytuje kategorię, wywołuje Twoją
 funkcję `merge` z kopią bieżących wartości i zapisuje to, co `merge` zwróci —

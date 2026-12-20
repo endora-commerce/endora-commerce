@@ -4,6 +4,7 @@ import type {
   AssetReadPort,
   CustomerAccountReadPort,
   OrderRecord,
+  ReturnCaseCommandPort,
   ReturnRefundReadPort,
 } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
@@ -140,13 +141,15 @@ export function createAssetImageLoader(
  * with no case and the port is not resolved: every line is invoiced as
  * ordered, as before the module existed.
  *
- * `isPresent` is the effective-state question and `port` the lazy port, both
- * supplied by `backend/index.ts`; taking them as functions keeps this
- * testable over a stub with nothing composed.
+ * `isPresent` is the effective-state question, `port` the lazy read port and
+ * `commands` the lazy return case write port, all supplied by
+ * `backend/index.ts`; taking them as functions keeps this testable over a stub
+ * with nothing composed.
  */
 export function createReturnRefundsLookup(
   isPresent: (moduleId: string) => boolean,
   port: () => ReturnRefundReadPort,
+  commands: () => ReturnCaseCommandPort,
 ): ReturnRefundsLookup {
   return {
     // Issue #428 — what a settled return refunded outside `payments` (a
@@ -162,5 +165,9 @@ export function createReturnRefundsLookup(
     // Issue #1364 — the complaint money of each order line, which the invoice
     // shows as a price reduction of the goods the buyer keeps.
     priceReductionsFor: async (orderId) => (isPresent('returns') ? port().listPriceReductions(orderId) : []),
+    // Issue #2754 — the corrections the order's complaints wait for, issued
+    // straight after its first VAT invoice. With `returns` off no case waits.
+    issuePendingCorrections: async (orderId) =>
+      isPresent('returns') ? commands().issuePendingCorrectiveInvoices(orderId) : { issued: [], failed: [] },
   };
 }

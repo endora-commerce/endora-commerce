@@ -902,6 +902,9 @@ export function registerModule(ctx: ModuleContext): void {
               taxRate: (organizationId) => ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(organizationId),
               // `specs/199-quote-request-parties/` T035 — the payer, read as the admin detail reads it.
               parties: (quote) => ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().partyCandidates.partiesOf(quote, 'admin'),
+              // Issue #2582 — the yes and no a boolean value prints, in the document's language.
+              translate: (key, language, params, options) =>
+                lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params, options),
             }),
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             // A function announced late; `lazyPort` forwards method calls only,
@@ -924,7 +927,12 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const attributes = lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort');
     lazyPort<DocumentTypeRegistryPort>(ctx, 'documentTypeRegistry').register(
-      createQuoteRequestDocumentType({ attributes: () => attributes.listByFlag('isVisibleOnProductPage') }),
+      createQuoteRequestDocumentType({
+        attributes: () => attributes.listByFlag('isVisibleOnProductPage'),
+        // Issue #2582 — the PDF's own texts in the document's language, from this module's bundle.
+        translate: (key, language, params, options) =>
+          lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params, options),
+      }),
     );
   });
 

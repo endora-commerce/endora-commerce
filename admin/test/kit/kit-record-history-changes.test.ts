@@ -3,8 +3,9 @@ import { recordHistoryChanges } from '@endora-commerce/admin-kit/components';
 
 /**
  * Issue #1989 — a removal's after-state is `null` or carries only notes about
- * the write (`specs/conventions/audit-state.md` §8): a caller's `source`, a
- * `reason`, a hook's `extensions`. An after-state with no field outside
+ * the write (`specs/conventions/audit-state.md` §8): a `reason`, a hook's
+ * `extensions` — or, on an entry recorded before #2672 moved the caller's code
+ * to its own column, a caller's `source`. An after-state with no field outside
  * `silent` is read as no after-state, so a removal draws "the fields it had"
  * whichever of the two it recorded — never every field as "value → none".
  */

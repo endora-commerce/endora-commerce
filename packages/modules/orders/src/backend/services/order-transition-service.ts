@@ -1,11 +1,10 @@
 import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
   makeOrderStatusTransitionCommand,
   ORDER_STATUS_TRANSITION_ACTION,

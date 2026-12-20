@@ -6,7 +6,7 @@ import {
   type MetaTriggerAction,
   type SalesChannelSummary,
 } from '@endora-commerce/contracts';
-import { ApiError, isDraftEqual } from '@endora-commerce/admin-kit/lib';
+import { ApiError, isDraftEqual, useAdminName } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -27,7 +27,7 @@ import {
   useConfirmDialog,
   useUnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { metaAdsClient, listSalesChannels } from '../api/meta-ads-client.js';
 import { metaTriggerActionLabels, salesChannelLabel } from '../lib/labels.js';
 
@@ -58,7 +58,7 @@ const EMPTY_DRAFT: Draft = { triggerAction: 'purchase', eventName: '', salesChan
 export default function CustomEventMappingEditPage(): ReactNode {
   const t = useTranslation('meta_ads');
   const tc = useTranslation('core');
-  const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const isNew = id === undefined;
@@ -251,7 +251,7 @@ export default function CustomEventMappingEditPage(): ReactNode {
                 <option value={ALL_CHANNELS}>{t('customEvents.allChannels')}</option>
                 {channels.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {salesChannelLabel(c, language, c.code)}
+                    {salesChannelLabel(c, adminName, c.code)}
                   </option>
                 ))}
                 {storedChannelMissing ? <option value={draft.salesChannelId}>{draft.salesChannelId}</option> : null}

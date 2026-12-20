@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  SEO_META_CHANGED_EVENT,
   URL_REDIRECTS_MAP_COMPILED_EVENT,
   URL_REDIRECTS_RULES_CHANGED_EVENT,
   type CatalogCategoryReadPort,
@@ -13,6 +14,7 @@ import {
   type UrlRedirectMapPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -38,6 +40,7 @@ import { SitemapCache } from './entities/sitemap-cache.entity.js';
 import { marksSitemapStale } from './services/sitemap-staleness.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
+import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
 
 /**
  * `seo` — the sitemap that only read its setting in production (feature 072,
@@ -80,6 +83,8 @@ export interface SeoCradle {
   /** Where a channel's storefront is, and which rung said so. */
   readonly seoStorefrontAddress: StorefrontAddressService;
   readonly seoCrawlerFilePreview: CrawlerFilePreviewService;
+  /** Posts cache tags at the storefront's revalidate endpoint; see its registration. */
+  readonly seoStorefrontRevalidator: StorefrontRevalidator;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -102,6 +107,8 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
             // Feature 174 — the derived metadata at (C, L) from the product's effective texts.
             lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
+            // PR #2710 review — the storefront read asks a page's owner is present before its port.
+            (moduleId) => effectiveState.isPresent(moduleId),
           ),
       )
       .singleton(),
@@ -158,6 +165,21 @@ export function registerModule(ctx: ModuleContext): void {
               redirects: lazyPort<UrlRedirectMapPort>(ctx, 'urlRedirectMapPort'),
             }),
           ),
+      )
+      .singleton(),
+
+    // Issue #2688 — drops the storefront's cached read of a category's or CMS page's overrides
+    // (`SEO_META_STOREFRONT_CACHE_TAGS`) when they change. A no-op unless `STOREFRONT_BASE_URL`
+    // and `REVALIDATE_SECRET` are configured, and best-effort when they are: an unreachable
+    // storefront is logged and never fails the save. Registered here, like `cms`' and `forms`'
+    // own, because the subscription that drives it belongs in this file.
+    seoStorefrontRevalidator: ctx
+      .asFunction(
+        () =>
+          new StorefrontRevalidator({
+            baseUrl: process.env['STOREFRONT_BASE_URL'],
+            secret: process.env['REVALIDATE_SECRET'],
+          }),
       )
       .singleton(),
   });
@@ -218,9 +240,24 @@ export function registerModule(ctx: ModuleContext): void {
     });
   }
 
+  /**
+   * Issue #2688 — a category's or CMS page's overrides changed: drop the storefront's cached read
+   * of each. `SEO_META_CHANGED_EVENT` is the one signal for it — the editor's override Commands
+   * emit it on commit, and any other writer of those rows (a bulk import, its undo) announces
+   * through the same event. The handler hands its requests back to the bus, so a write that
+   * dispatches in a bus scope answers once the storefront has been told; the revalidator never
+   * throws and gives up after its timeout. `ctx.subscribe` stops it with the module.
+   */
+  ctx.subscribe(
+    SEO_META_CHANGED_EVENT,
+    seoMetaChangedHandler(() => ctx.cradle<SeoCradle>().seoStorefrontRevalidator),
+  );
+
   ctx.routes(async (app) => {
-    const { seoMetaResolver, seoSitemapService, seoCrawlerFilePreview, requireAdmin } =
+    const { seoMetaResolver, seoSitemapService, seoCrawlerFilePreview, seoStorefrontRevalidator, requireAdmin } =
       ctx.cradle<SeoCradle>();
+    // The route registrar is where `app.log` exists, so the revalidator picks it up here.
+    seoStorefrontRevalidator.setLogger(app.log);
     await registerSeoRoutes(app, {
       metaResolver: seoMetaResolver,
       sitemap: seoSitemapService,

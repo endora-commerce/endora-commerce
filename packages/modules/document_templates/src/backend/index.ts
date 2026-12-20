@@ -1,5 +1,10 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AssetReadPort, DocumentRenderPort, ModuleManifest } from '@endora-commerce/contracts';
+import type {
+  AdminI18nTranslatePort,
+  AssetReadPort,
+  DocumentRenderPort,
+  ModuleManifest,
+} from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   effectiveState,
@@ -11,6 +16,7 @@ import {
 import { DocumentTemplate } from './entities/document-template.entity.js';
 import { DocumentTypeRegistry } from './registry/document-type-registry.js';
 import { DocumentRenderer } from './rendering/document-renderer.js';
+import type { DocumentTemplatesTranslator } from './rendering/facility-texts.js';
 import { registerDocumentTemplatesAdminRoutes } from './routes.admin.js';
 import { BlockDeclarations } from './services/block-declarations.js';
 import { DocumentTemplateService, templateReaderOver } from './services/document-template-service.js';
@@ -39,6 +45,29 @@ export interface DocumentTemplatesCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  // This module's bundle, for the texts the facility prints itself — the Line
+  // items table's *Position* label, *Other items* heading and item count — in
+  // the document's language (issue #2582). Resolved per call, so the gate stays
+  // live; `_i18n` is non-deactivatable.
+  const translator: DocumentTemplatesTranslator = {
+    translate: (key, language, options) =>
+      lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
+        'document_templates',
+        key,
+        language,
+        undefined,
+        options,
+      ),
+    translatePlural: (baseKey, count, language, params, options) =>
+      lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translatePlural(
+        'document_templates',
+        baseKey,
+        count,
+        language,
+        params,
+        options,
+      ),
+  };
   ctx.di.register({
     // A **contribution registry**, and a plain `di.register` on purpose: hosts
     // push their document types from contribution-only boot hooks, which run
@@ -48,7 +77,9 @@ export function registerModule(ctx: ModuleContext): void {
     // single contributed block — is answered only while its module is present,
     // read on every call (the `adminSearchProviderRegistry` precedent).
     documentTypeRegistry: ctx
-      .asFunction(() => new DocumentTypeRegistry((moduleId) => effectiveState.isPresent(moduleId)))
+      .asFunction(
+        () => new DocumentTypeRegistry((moduleId) => effectiveState.isPresent(moduleId), undefined, translator),
+      )
       .singleton(),
 
     documentBlockDeclarations: ctx
@@ -70,6 +101,7 @@ export function registerModule(ctx: ModuleContext): void {
             declarations: documentBlockDeclarations,
             // `assets_library` is non-deactivatable; read per call, never captured.
             assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+            translator,
           }),
       )
       .singleton(),

@@ -44,4 +44,16 @@ describe('catalog listing — filter counts follow the text query', () => {
 
     expect(getFilters.mock.calls[0]?.[1]).toEqual({});
   });
+
+  // Issue #1380 — the selections narrow the other facets' counts as they narrow the list.
+  it('SF4 — passes the selected filters beside `q`', async () => {
+    await CatalogPage({
+      searchParams: Promise.resolve({ q: 'bearing', 'filter[attr.color]': ['red', 'blue'], 'filter[attr.size]': 'M' }),
+    });
+
+    expect(getFilters.mock.calls[0]?.[1]).toEqual({
+      q: 'bearing',
+      attributeFilters: { color: ['red', 'blue'], size: ['M'] },
+    });
+  });
 });

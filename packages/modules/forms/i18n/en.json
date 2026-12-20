@@ -484,6 +484,7 @@
   "settings.confirmation.pageLabel": "Page",
   "settings.confirmation.pagePlaceholder": "Search pages…",
   "settings.confirmation.cmsAbsent": "The Pages module is switched off, so no page can be chosen. Until it is back, shoppers see the message below instead.",
+  "settings.confirmation.cmsReadRequired": "You need permission to view CMS content to choose a page. The current page stays selected unless you change the confirmation type.",
   "settings.restrictions.title": "Restrictions",
   "settings.restrictions.description": "Who may send the form, when and how often; blank messages show the default.",
   "settings.restrictions.maxEntries": "Maximum number of entries",

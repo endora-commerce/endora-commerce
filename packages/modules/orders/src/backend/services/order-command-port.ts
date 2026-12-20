@@ -22,10 +22,9 @@ import {
   type OrderStatusTransitionInput,
   type OrderTransitionOutcome,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { assertCallerSource, withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
-import { assertCallerSource, withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import { serializeComment } from '../order-response.js';
 import { makeSetOrderCustomFieldValuesCommand } from './order-audit-state.js';
 import type { OrderCommentService } from './order-comment-service.js';

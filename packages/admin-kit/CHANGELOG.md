@@ -1,5 +1,305 @@
 # @endora-commerce/admin-kit
 
+## 0.116.0
+
+### Minor Changes
+
+- 7ee8d55: `DateInput`'s calendar opens where it can be seen. It still opens under its field, and now opens
+  over it when only the room over it is visible inside the containers that clip it (a dialog body, a
+  table's scroller) or the viewport, shifted left to end inside them. Where neither side has room — a
+  record's tab panel that hides its overflow — it is placed `fixed` against the viewport and follows
+  its field as the page scrolls. It is still drawn inline, never portalled, so inside a `ModalDialog`
+  it stays in that dialog's layer and focus trap. `data-placement` and `data-strategy` on the dialog
+  say where it went.
+
+  `DateInput` no longer derives the ids of its format description, error message and calendar from
+  the caller's `id`. A host that names its own message `${id}-error`, as `CustomFieldValuesPanel`
+  does, now reaches its own message instead of the field's empty one. No prop changes.
+
+- 5831227: `DateInput` (`@endora-commerce/admin-kit/ui`) gains a calendar: a button inside the field opens a
+  date-picker dialog whose month and weekday names come from `Intl` in the admin UI language, with
+  the week starting on that language's first day (Sunday in English, Monday in Polish). Days outside
+  `min` / `max` are disabled. The keyboard works as the WAI-ARIA date-picker pattern describes
+  (arrows, PageUp / PageDown with and without Shift, Home / End, Enter / Space, Escape), and
+  Alt+ArrowDown in the field opens it. A picked day reaches the call site as `YYYY-MM-DD` through
+  the existing `onChange`.
+
+  The calendar is on by default. The new optional prop `calendar={false}` leaves it out, and a
+  read-only field never shows it. No existing prop changes, and no dependency is added.
+
+  Ship its `core` translation keys, `common.dateInput.calendar.*`, in English and Polish.
+
+- 12847a1: Add `DateInput` (and its `DateInputProps` type) to `@endora-commerce/admin-kit/ui`: a calendar-date
+  field in the admin UI language, for admin code that used `<input type="date">`, whose placeholder
+  and day / month / year order follow the browser's locale instead.
+
+  It takes and gives back `YYYY-MM-DD` (`''` for none), as the native control does:
+  `<DateInput value={date} min={from} max={to} onChange={(value) => setDate(value)} />`. It shows the
+  date in the order and with the separators of the translation context's language
+  (`MM/DD/YYYY` in English, `DD.MM.RRRR` in Polish), reads loosely typed dates, steps the day, month
+  or year under the caret with ArrowUp / ArrowDown within `min` / `max`, and refuses a date that does
+  not exist with a visible, linked error and a custom validity. `onChange` receives `''` while the
+  text is empty, incomplete or not a date. `id`, `disabled`, `required`, `readOnly`, `aria-*` and
+  `className` reach the `<input>`, so `FormField` names and describes it like an `Input`. There is no
+  calendar popover.
+
+  Ship its `core` translation keys, `common.dateInput.*`, in English and Polish. No existing export
+  changes.
+
+- f3c2d7c: `@endora-commerce/admin-kit` lets a screen disable the actions the server refuses an administrator whose product visibility is restricted (`specs/202-product-visibility-rules/` FR-102):
+
+  - `useAuth()` gains `productVisibilityRestricted: boolean`, read from `GET /api/v1/admin/me`'s optional `productVisibilityRestricted: true`. It is `false` while signed out, for an unrestricted role, and whenever `product_visibility_rules` is absent or switched off, so a screen gates on it alone, never on the module's presence. A mapping made after sign-in shows from the next `refresh()`. `AdminMe` gains the optional `productVisibilityRestricted?: true`.
+  - `RowActionMenuItem` gains a second kind, `disabledReason: string`. Unlike `disabled`, which Radix skips on the arrow keys, the entry stays in the menu's keyboard order, is `aria-disabled`, shows the reason as a second line and carries it as its description, and does nothing when chosen; its accessible name stays `children`. Before: `<RowActionMenuItem disabled title={reason}>Impersonate</RowActionMenuItem>`. Now: `<RowActionMenuItem disabledReason={reason}>Impersonate</RowActionMenuItem>`. Keep the reason short: the menu grows to fit it.
+  - `RowActionMenuItemProps` is now a union of `RowActionMenuActionItemProps` (the entry as before: `onSelect`, `disabled`, `title`, `destructive`, `asChild`) and `RowActionMenuUnavailableItemProps` (`disabledReason`, none of those), both exported. An entry passing `disabledReason` together with `onSelect`, `asChild`, `destructive`, `disabled` or `title` no longer type-checks; pass either kind. An empty `disabledReason` is no reason and renders the ordinary entry. Code that only renders `<RowActionMenuItem …>` without `disabledReason` is unaffected; code that names `RowActionMenuItemProps` as an object type to extend must pick one member.
+  - `Button` styles `aria-disabled="true"` like `disabled` — dimmed, `cursor: not-allowed` — from its variants, while it stays focusable. Before: `<Button aria-disabled="true" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50">`. Now: `<Button aria-disabled="true">`; the classes a page already passes still work. A menu entry (`DropdownMenuItem`) that is `aria-disabled` but reachable shows `cursor: not-allowed`; Radix's own disabled entries are unchanged.
+
+  `@endora-commerce/admin-kit` also gains what the order and quote screens need for the product visibility rules' line marker and line refusal (`product-visibility-rules`):
+
+  - `NoFixedPriceMarker` (with `NoFixedPriceMarkerProps`): the "no fixed price" marker, one component for every place it is shown.
+  - `ProductBrowserItem.noFixedPrice?: boolean`, read from the admin product rows. `ProductPicker` and `ProductBrowserDialog` gain the optional `showNoFixedPriceMarker`, off by default: with it, a marked product carries the marker in the picker's options and the browser's product cell. Without it nothing changes.
+  - `ProductPicker` gains the optional `invalid` and `ariaDescribedBy`, set on its input as `aria-invalid` and joined into its `aria-describedby`, so a screen can tie a line's error to the field.
+  - `productVisibilityLineRefusalOf(error)` reads a `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` into `{ message, lineIndexes }` (the distinct `items.<i>` indexes it names; any other detail is ignored), or `null` for any other failure; `refusedLineKeys(refusal, sentKeys)` maps the indexes back to the keys of the lines the screen sent. Type `ProductVisibilityLineRefusal`.
+  - `StickyFormActions` gains the optional `noteDescribes: 'primary' | 'primary-and-disabled'` (default `'primary'`, unchanged). With `'primary-and-disabled'` the `note` also describes every `disabled` secondary action (looking into a fragment), for a note that says why the actions are held back; an enabled secondary such as Cancel is never described.
+
+- b1ee0f1: `KanbanBoard` tells its caller of a drop a lane refused (`onRefuse`), so the refusal can be
+  shown on screen as well as spoken, and the ⊘ marker of a refusing lane carries the caller's
+  reason as its tooltip (`labels.refusedReason`). Both are optional.
+- cf6a91c: `useSurfaceFlagsKey()` — a key that changes exactly when the session's surface flags change.
+- 30c1a96: Surfaces conditioned on a setting, and record-tab `available` and `forward`
+  (`specs/209-quote-led-crm/` R-11; record-tab hosts RT16, RT17). Additive.
+
+  - `GatedSurface.whenSetting` is judged by `isSurfaceVisible` / `useSurfaceVisibility` after
+    permission and presence; a flag the session lacks — no `surfaceFlags` in the payload, presence
+    loading or failed — reads as its declared default, `false`, so a surface asking `equals: false`
+    is shown and one asking `equals: true` is hidden. New `satisfiesSurfaceSetting`, which delegates
+    to the contracts' `surfaceConditionHolds`. `ModulePresenceContextValue` gains `surfaceFlags` and `surfaceFlag(code)`;
+    new `useModulePresenceRefresh()` (a no-op outside the provider).
+  - `zoneComponent` / `recordTabComponent` take `whenSetting`; `recordTabComponent` takes `available`.
+    New `recordTabForward(zone, { from, resolve, … })` and the types `RecordTabAvailability`,
+    `RecordTabForwardResolver`, `RecordTabForwardOptions`, `OwnedForwardContribution`.
+  - `useRecordTabZone` draws a tab only after its `available` answers `true`, and draws a forward's
+    source tabs with the resolved props; `useAdminZone` never returns a forward.
+
+- 23edd38: Add `useFocusFirstInvalid` to `@endora-commerce/admin-kit/lib`: after a refused submit it moves the
+  focus to the first field marked `aria-invalid="true"` inside the form, so a screen-reader user hears
+  that field's name and error and the cursor is where the fix is typed (WCAG 3.3.1, 4.1.3).
+
+  ```tsx
+  const invalid = useFocusFirstInvalid<HTMLFormElement>();
+  // <form ref={invalid.containerRef} onSubmit={…}> … call invalid.refuse() where the submit stops
+  ```
+
+  `refuse()` takes effect after the render that marks the fields. Pass a ref you already hold as the
+  optional argument to reuse it as the container.
+
+  `@endora-commerce/mod-tasks` and `@endora-commerce/mod-staff-announcements` use it instead of their
+  own private copies; their forms behave as before. No existing export changes.
+
+- ef7551b: New module `@endora-commerce/mod-staff-announcements` (`staff_announcements`): announcements written
+  in the admin panel to all staff or to chosen roles, delivered to the notification bell, with an
+  optional acknowledgement ("I have read it") and a read report. It ships switched off
+  (`staff_announcements.enabled`), so installing it changes nothing until an operator turns it on.
+
+  `@endora-commerce/contracts` exports the module's schemas from `staff-announcements.ts` (the
+  audience union, the create / update / publish bodies, the detail, list, report and
+  _My announcements_ shapes, `STAFF_ANNOUNCEMENTS_PERMISSIONS`, `STAFF_ANNOUNCEMENTS_SETTING_CODES`,
+  `STAFF_ANNOUNCEMENT_ERROR_CODES`) and six error codes in `ERROR_CODES`:
+  `STAFF_ANNOUNCEMENT_INCOMPLETE`, `STAFF_ANNOUNCEMENT_NOT_DRAFT`, `STAFF_ANNOUNCEMENT_NOT_PUBLISHED`,
+  `STAFF_ANNOUNCEMENT_VERSION_CONFLICT`, `STAFF_ANNOUNCEMENT_WITHDRAWN`,
+  `STAFF_ANNOUNCEMENT_ACKNOWLEDGEMENT_NOT_REQUIRED`. `Megaphone` joins the icons an admin action or a
+  sidebar entry may name, and `@endora-commerce/admin-kit` draws it.
+
+  `@endora-commerce/contracts` also carries the bell's port additions: `RecordAdminNotificationInput`
+  and `AdminNotificationRecord` gain an optional `sourceModuleId`, and `AdminNotificationRecordPort`
+  gains `removeBySubjectWithin(em, RemoveAdminNotificationsBySubjectInput)` and
+  `markReadBySubjectWithin(em, MarkAdminNotificationsReadBySubjectInput)`, both new exported input
+  types. An implementation of that port outside this repository must add the two methods.
+
+  `@endora-commerce/mod-admin-notifications`: a bell entry may name the module that wrote it
+  (`sourceModuleId` on `RecordAdminNotificationInput` and `AdminNotificationRecord`, column
+  `admin_notifications.source_module_id`). Such an entry is listed, counted and marked read — one or
+  all — only while that module is switched on; it comes back unread when the module does. Entries
+  without one behave as before, and no existing writer sets it. The record port gains two methods on
+  the caller's transaction, both scoped to the calling module's own entries by a required
+  `sourceModuleId`: `removeBySubjectWithin` (the personal entries about a subject — every
+  recipient's, one person's, or both — with their read cursors, broadcasts too only with
+  `includeBroadcasts: true`; refuses an input naming neither) and `markReadBySubjectWithin` (one
+  person's entries about one subject). The optional
+  `adminNotificationsModule()` composition now takes `presentModuleIds`.
+
+  `@endora-commerce/platform`: the generated first-party module list names
+  `staff_announcements` (`@endora-commerce/mod-staff-announcements`).
+
+- 7dd4562: Add optional `ready` to `useRecordTabZone` so a host can defer count loaders until its
+  zone props are filled in. Omit it or pass `true` for the previous behaviour. The product
+  editor passes `ready: type !== null`, so a contributed tab without `match` no longer runs
+  its count twice on first load (`productType: ''` then the real type).
+- 0dcde83: Add optional `dirtyCount` to `StickyFormActions` and `UnsavedChangesHint` for a pluralised
+  unsaved-changes hint. `StickyFormActions` accepts the count without `dirty` or a
+  `SaveSessionProvider`. A supplied count takes precedence over `dirty`: positive counts show
+  the number of unsaved changes, and zero leaves the polite live region mounted and empty.
+  Callers that omit the count retain their existing behaviour.
+
+  Ship the corresponding `core` translation keys, `form.unsavedChanges.count.*`, in English
+  and Polish. Existing `saveSession.action.count.*` Save button labels are unchanged.
+
+- ee78e70: `TranslateIn`, which `useTranslationIn(scope, language)` returns, also answers `answering`, the
+  language whose bundle answers now (English while the requested language loads or when it cannot be
+  read), and `ready`, true once that is the requested language. A canvas that has to match the PDF
+  draws its built-in wording until `ready`: `const t = useTranslationIn('acme', language);` then
+  `t.ready ? t('heading') : builtInHeading`.
+- d6817f3: `@endora-commerce/admin-kit/i18n` exports `useTranslationIn(scope, language)` and its return type
+  `TranslateIn`: a module's wording in a language other than the administrator's, such as the
+  language of the layout a document canvas edits. `language` is read as its primary subtag (`de-DE`
+  → `de`). That language's bundle is fetched once per session and shared by every caller; English
+  answers while it loads, when it cannot be read and for a key it lacks, and the `scope.key`
+  placeholder is the last answer. `t.plural(key, count, params?)` answers a counted sentence from
+  the plural group `key.<category>`.
+- 6f34a6d: Admin screens name records in the admin language, any enabled one, not only English or Polish.
+
+  - New `useAdminName()` in `@endora-commerce/admin-kit/lib` returns `(texts, fallback, recordDefault?) => string`. It picks a per-language name (a category's, a product's, a sales channel's) in the admin language from the translation context. The order is the exact tag, a tag of the same primary language (`de` finds `de-DE`), the record's default, English, then any non-empty name, then `fallback` (a slug or code). A plain string is returned as it is.
+  - New `preferredContentLanguage(codes, adminLanguage)` in `@endora-commerce/admin-kit/lib` returns the first code whose primary subtag is the admin language's, else the first code, else `null`. Use it to choose the language tab a per-language editor opens on.
+  - `SalesChannelPicker`, `CategorySelect`, `CategoryTreePicker` and `ScopePicker` name their records with `useAdminName()`. `ScopePicker` used to show the `en-US` name or the code whatever the admin language. `SalesChannelPicker` and `CategorySelect` now read the admin language from the translation context instead of `AppLanguageContext`. The admin sets both to the same language.
+  - `filterCategoryTree(nodes, query, locale)` matches on the name as `useAdminName()` picks it. Its third argument may be the admin language itself (`de`) as well as a tag.
+  - `adminLanguageToLocale` and `pickCategoryDisplayName` are deprecated. The first reads every admin language other than Polish as English. The second has no same-primary-language rung. Both still behave as before and will be removed in a later release. Use `useAdminName()` instead.
+
+- 5f0187d: New `pickLocalizedEntry(entries, language)` in `@endora-commerce/admin-kit/lib`. It returns the entry for `language` from a per-language map whose values are objects, such as a block's or template's Puck trees keyed by language tag. It applies `pickLocalized`'s order to the keys that hold an entry: the exact tag, a tag of the same primary language, `en-US`, `en`, then any entry. It answers `null` when there is none. `null`, `undefined` and non-object values are skipped. With no `language`, the order starts at `en-US`. The e-mail builder, the transactional e-mail editor and the CMS page builder use it to preview embedded blocks and templates in the language being edited.
+- f3c2d7c: The "no fixed price" marker of the product visibility rules (`product-visibility-rules`) reaches the admin API. An administrator restricted to a visibility category sees `noFixedPrice: true` on a product they see only because a "≥ 0" condition of their category is met at price 0 — no condition of the category is met with a price above 0. The field is additive and optional, and it is **absent** for every unrestricted administrator (their answers are unchanged byte for byte), with `product_visibility_rules` off or absent, and in every customer reply.
+
+  - `@endora-commerce/mod-product-visibility-rules`: `adminProductVisibilityPort.noFixedPrice(scope, productIds)` now answers the marked products in one read of the catalogue-price flags at the generations the scope is narrowed by (in-force designations only); it was an empty set. It is empty for every scope that is not restricted, and for a category with no "≥ 0" condition.
+  - `@endora-commerce/mod-catalog`: `GET /api/v1/admin/catalog/products` rows and `GET /api/v1/admin/catalog/products/:id` carry `noFixedPrice: true` on a marked product, read once per page. Variant rows, `batch-by-id` and the write answers do not carry it. The detail, like the list, is now sent `Cache-Control: private, no-store`.
+  - `@endora-commerce/mod-quote-requests`: every admin answer of the full quote — `GET`, `POST` and `PATCH /api/v1/admin/quote-requests[/:id]`, `PATCH /api/v1/admin/quote-requests/:id/parties`, the share, approve, cancel and assign answers — carries `noFixedPrice: true` on a line whose product (or its variant) is marked for the requesting administrator, read live, whatever the line's agreed price. It never affects `QUOTE_INCOMPLETE` or the share. When the read fails after a write has committed (create, modify, parties change, share, approve, cancel, assign), the write answers the quote without the field instead of an error, and the failure is logged in full at error level; `GET` still fails. `RfqAdminServiceDeps` gains the required `log: PlatformLogger`: a composition that constructs `RfqAdminService` itself must pass one (before: `new RfqAdminService({ …, productVisibility })`; now: `new RfqAdminService({ …, productVisibility, log })`). `quoteRequestsModule(options)` passes `options.log`, or a console logger when it is absent, so the failure is never swallowed. `QuoteLineVisibility` gains `noFixedPriceLines(operator, lines)`; a composition that builds `quoteRequestsModule(options)` with its own `productVisibility` must implement it (one built with `createQuoteLineVisibility` already does). `QuoteRequestAdminCommandDeps.productVisibility` now asks only for `assertLinesInCategory`.
+  - `@endora-commerce/contracts`: `quoteRequestItemSchema` gains the optional `noFixedPrice: true` (admin replies only), and `adminProductNoFixedPriceSchema` / `AdminProductNoFixedPrice` describe the field on the admin product row and detail.
+
+  The Admin UI shows the marker. A restricted administrator sees the words "no fixed price" (pl "brak ustalonej ceny", `productBrowser.marker.noFixedPrice` in `@endora-commerce/mod-i18n`) as a neutral outline badge under a marked product in the product picker and the product browser of the quote screens, and on a quote line — **Create quote request** and the quote's overview and **Modify** — while the line has no agreed price above 0; typing a price above 0 hides it. On **Modify** a kept or split line follows its stored agreed price until the operator edits the field (the field opens with the customer's desired price, which is not agreed); an added or switched line follows the typed price. The badge carries a small decorative tag icon and a darker border, so it is not read as the _Inactive_ outline badge. The order create screen never shows it. An unrestricted administrator sees nothing new.
+
+### Patch Changes
+
+- 9e65edd: Every admin date field is entered with the admin kit's `DateInput`, so it shows and reads the day
+  in the admin UI language instead of the browser's locale (`DD.MM.RRRR` for a Polish admin,
+  `MM/DD/YYYY` for an English one) and offers the kit's calendar:
+
+  - the kit: declared forms' date controls, the custom-field values panel and the custom-field list
+    filters;
+  - CRM: the opportunity filters and board filters, the event dialog's date, the calendar's
+    _Go to date_, the analytics range, the new-opportunity page and the opportunity's expected close;
+  - forms: the entries filter range; invoices and orders: the list filters;
+  - projects: the stage deadline, the analytics range, the new-project page and the overview's
+    start date;
+  - tasks: the due and start dates on the new-task form, the task's facts and the list filters.
+
+  The values sent are unchanged (`YYYY-MM-DD`). The CRM and projects analytics range names an
+  inverted range once, for both days, rather than each day adding a bound error of its own. Date
+  and time fields (`datetime-local`) and time fields stay native.
+
+- e511c7a: Issue #1989 — a removal's after-state is `null` or carries only notes about the write (a port caller's `source`, a `reason` code, hook `extensions`), never a field of the removed record, so `null` is not how a reader tells a removal (`specs/conventions/audit-state.md` §8).
+
+  - `recordHistoryChanges` (`@endora-commerce/admin-kit/components`) reads an after-state with no key outside `silent` — `{}` included — as no after-state. A removal recorded as `after: { source }` (with `source` silent) or `after: {}` now draws the fields the record had, as `after: null` does, instead of every field as "value → none".
+  - The Task history shows a `tasks.reminder.*` entry to its setter and recipients by reading `createdById` / `recipientIds` from the side that carries them. A reminder removed through the Task port, whose after-state is `{ source }`, was hidden from them before. `showsReminder` is exported from the service module.
+  - The audit log screen keeps drawing a removal recorded with an empty after-state as each field struck through to nothing.
+
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 4298b01: A module's admin screen can now add its own breadcrumb crumbs with `useBreadcrumbTrail` from `@endora-commerce/admin-kit/components`, for example the name of the record it shows. The admin shell appends them to the trail it derives from the route. A crumb whose label is still empty while the record loads reads "…", never the record's id. A path no route derives a trail for shows the screen's crumbs in place of the raw URL segments. The crumbs disappear with the screen and are ignored on any other path. The organization detail screen uses the hook and shows the organization's name in the breadcrumb.
+- bd05b02: Issue #2672 — documentation only. The JSDoc on `recordHistoryChanges` no longer lists a caller's `source` among a removal's after-state notes, except on entries recorded before the caller's code moved to its own audit-log column. Behaviour is unchanged.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [457f2e0]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [ef7551b]
+- Updated dependencies [b36560d]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [2858fe7]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [18e5e64]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

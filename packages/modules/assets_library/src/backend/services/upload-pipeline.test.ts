@@ -259,6 +259,35 @@ describe('UploadPipeline.stage — size', () => {
     });
     expect(s.puts).toHaveLength(0);
   }, 60_000);
+
+  // Issue #2515 — a multipart parser stops a file at its own limit by ending
+  // the part's stream early and marking it `truncated`; the stream does not
+  // fail. The first megabyte of a larger file must not be stored as the file.
+  it('refuses a source the multipart parser cut short at its limit, under a higher live cap, and leaves no object', async () => {
+    const s = stager({ allowedTypes: ['*'], maxFileSizeMb: 10 });
+    const first = Buffer.alloc(1024 * 1024);
+    TINY_PNG.copy(first);
+    const source = Readable.from([first]) as Readable & { truncated?: boolean };
+    source.truncated = true;
+    await expect(s.stage('photo.png', 'image/png', source)).rejects.toMatchObject({
+      statusCode: 413,
+      code: 'ASSET_UPLOAD_TOO_LARGE',
+      details: { maxFileSizeMb: 1 },
+    });
+    expect(s.puts).toHaveLength(0);
+  });
+
+  it('stores a source of the same size that was not cut short', async () => {
+    const s = stager({ allowedTypes: ['*'], maxFileSizeMb: 10 });
+    const whole = Buffer.alloc(1024 * 1024);
+    TINY_PNG.copy(whole);
+    const source = Readable.from([whole]) as Readable & { truncated?: boolean };
+    source.truncated = false;
+    await expect(s.stage('photo.png', 'image/png', source)).resolves.toMatchObject({
+      sizeBytes: whole.length,
+    });
+    expect(s.puts).toHaveLength(1);
+  });
 });
 
 describe('UploadPipeline.stage — type policy', () => {

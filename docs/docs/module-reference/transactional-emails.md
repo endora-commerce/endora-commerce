@@ -40,7 +40,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Code | Label | Also needs |
 | --- | --- | --- |
 | `transactional_emails:read` | View transactional emails | — |
-| `transactional_emails:write` | Manage transactional emails, blocks, templates, and branding | — |
+| `transactional_emails:write` | Manage transactional emails, blocks, templates, and branding | `assets.read` |
 
 ## Command palette
 

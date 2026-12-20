@@ -17,13 +17,24 @@ shown as *system*. During impersonation the row names the real admin user and
 keeps the impersonated customer in `impersonatedCustomerAccountId`;
 `actorCustomerAccountId` stays empty.
 
+An integration that wrote through a module's server-side port names itself with
+a short code, kept in `callerSource` and shown under the actor as *Source: …*
+(issue #2672). Other writers record a code there too: `self_service`,
+`import_export`, a moderation code, or the id of a command-hook module that
+assigned a quote request during a buyer's submission. It says what wrote, not
+who acted: the actor is still one of the three. An entry recorded before 0.116.0
+keeps such a code in `stateAfter.source` instead.
+
 ## Public surface
 
-Gated by the `audit_log:read` permission.
+Gated by the `audit_log:read` permission. The viewer's administrator filter lists
+administrators through `admin_users:read` and its customer filter lists customers through
+`customers:read`; `audit_log:read` declares both, so the role editor offers to add them. A role
+without them opens the viewer with those two filters empty.
 
 | Verb + Path | Purpose |
 | --- | --- |
-| `GET /api/v1/admin/audit-log` | Query the log. Filters: `filter[actor]`, `filter[customer]`, `filter[action]`, `filter[objectType]`, `filter[objectId]`. Default `limit=100`, capped at 200. Pages by cursor: while more entries exist the answer carries `pagination.cursor`, and `?cursor=` reads the page after it, in `actedAt desc, id desc` order (issue #1555). Each row carries `stateBefore` / `stateAfter` JSON inline so the admin viewer can draw the change field by field, before → after, without a second roundtrip; the stored JSON stays one disclosure away. A row also carries `actorCustomerAccountId` and `actorCustomerLabel`, the customer's audit label: the person as *First Last (e-mail)*, or the e-mail alone when the account has no name. An impersonated customer is named the same way. |
+| `GET /api/v1/admin/audit-log` | Query the log. Filters: `filter[actor]`, `filter[customer]`, `filter[action]`, `filter[objectType]`, `filter[objectId]`. Default `limit=100`, capped at 200. Pages by cursor: while more entries exist the answer carries `pagination.cursor`, and `?cursor=` reads the page after it, in `actedAt desc, id desc` order (issue #1555). Each row carries `stateBefore` / `stateAfter` JSON inline so the admin viewer can draw the change field by field, before → after, without a second roundtrip; the stored JSON stays one disclosure away. A row also carries `actorCustomerAccountId` and `actorCustomerLabel`, the customer's audit label: the person as *First Last (e-mail)*, or the e-mail alone when the account has no name. An impersonated customer is named the same way. A row carries `callerSource` too: the code of the integration that wrote through a server-side port, or `null` (issue #2672). |
 | `GET /api/v1/admin/audit-log/facets` | What the viewer's *Action* and *Object type* filters offer: the actions the log holds, each with the module whose bundle labels it, and the object types they were recorded for (issue #1555). One index probe per distinct action, never a scan of the table; an action recorded for two object types contributes one of them |
 | `GET /api/v1/admin/audit-log/recent-activity` | The dashboard's recent-activity feed (`limit` 1–12) |
 | `GET /api/v1/admin/audit-log/recent-activity/visibility` | Which modules' entries reach that feed — gated by `platform.modules.activate` instead |
@@ -68,8 +79,8 @@ its legacy customer addresses. Rows about anything else keep their own
 snapshots, as the objects themselves do: an order the customer placed keeps its
 history, even though the customer wrote it.
 
-**What is kept.** Every row, its action, its actors, its time, its object and
-its request id. Inside `stateBefore` and `stateAfter` every key is kept, so the
+**What is kept.** Every row, its action, its actors, its time, its object, its
+request id and its `callerSource`. Inside `stateBefore` and `stateAfter` every key is kept, so the
 history still shows *which* fields changed. A value is kept only when it is one
 of these:
 
@@ -111,7 +122,7 @@ and the customers retention sweep is its one caller.
 `AuditLogEntry` — `actorAdminUserId`, optional
 `impersonatedCustomerAccountId`, optional `actorCustomerAccountId`, `action`, `objectType`, `objectId`,
 `stateBefore`, `stateAfter`, `ipAddress`, `userAgent`, `requestId`,
-`actedAt`. For an anonymised customer, a value in `stateBefore`, `stateAfter`,
+`callerSource`, `actedAt`. For an anonymised customer, a value in `stateBefore`, `stateAfter`,
 `ipAddress` or `userAgent` may be the marker `"[erased]"`.
 
 `requestId` is recorded on every entry written in a request. `ipAddress` and

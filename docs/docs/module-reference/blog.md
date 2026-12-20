@@ -43,7 +43,9 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 ## Permissions
 
-_None._
+| Code | Label | Also needs |
+| --- | --- | --- |
+| `blog.write` | Author + publish blog content | `assets.read` |
 
 ## Command palette
 

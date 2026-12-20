@@ -63,7 +63,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
-| `catalog:write` | Edit catalog | `catalog:read` |
+| `catalog:write` | Edit catalog | `catalog:read`, `assets.read`, `customers:read` |
 
 ## Paleta poleceń
 

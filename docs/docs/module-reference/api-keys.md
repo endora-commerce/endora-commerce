@@ -40,7 +40,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Code | Label | Also needs |
 | --- | --- | --- |
-| `integrations:manage` | Manage API keys + webhooks | — |
+| `integrations:manage` | Manage API keys + webhooks | `customers:read` |
 
 ## Command palette
 

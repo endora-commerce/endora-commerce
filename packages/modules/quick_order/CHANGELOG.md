@@ -1,5 +1,143 @@
 # @endora-commerce/mod-quick-order
 
+## 0.116.0
+
+### Minor Changes
+
+- f3c2d7c: The quick order on behalf of a customer answers for the administrator's visibility category (`product-visibility-rules`). Nothing changes for an unrestricted administrator, for the buyer's own quick order (also when an administrator impersonating the buyer uses it), or while `product_visibility_rules` is absent or off.
+
+  - `@endora-commerce/mod-quick-order`: `POST /api/v1/admin/quick-order/build` checks every line, for both targets, before the customer's basket or a new quote request is asked. When any line is outside the administrator's category, the whole build is refused with `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` and `details: [{ path: 'items.<i>' }]`, and nothing is written. A line naming a product or variant that does not exist is refused the same way for a restricted administrator. `POST /api/v1/admin/quick-order/import` answers a row whose product or variant the administrator cannot see — by its SKU or a variant SKU — exactly as an unknown SKU (`product_not_found`, counted as one); attribute columns are matched against the visible variants only, so columns naming a hidden variant answer as a combination no variant has (`variant_not_resolved`) and a hidden variant never makes a row ambiguous. The administrator is the request's; the visibility scope read is not caught, so a scope that cannot be read answers 5xx. The manifest declares `degrades-without` on `product_visibility_rules` (`adminProductVisibilityPort`). The "Quick order on behalf" screen shows the refusal once, marks the refused preview rows and keeps both builds disabled, with the reason beside them, until a new preview. The package gains the optional `lucide-react` peer dependency for the row mark's icon.
+  - `@endora-commerce/mod-product-visibility-rules`: the documentation page (en and pl) lists the quick order on behalf of a customer among the admin surfaces: its import is narrowed, its build refused per line.
+
+### Patch Changes
+
+- df34e0a: A write of the quick-order default preferences runs as the `quick_order.default_preference.update` Command: `PUT /api/v1/quick-order/preferences`, `PUT /api/v1/admin/quick-order/preferences`, and `defaultPreferencePort.upsert`, through which `PUT /api/v1/me/customer/defaults` writes a buyer's default methods. The write and its one audit-log entry commit together, and the entry's actor is the one the Command Bus resolves from the request: the operator on the admin surface; the buyer, in `actorCustomerAccountId`, for a buyer's own change, which until now was recorded in `impersonatedCustomerAccountId` with no acting admin; and both the operator and the buyer when an operator acts while impersonating. The action name, the object and the recorded state are unchanged. The third argument of `defaultPreferencePort.upsert` is no longer read: the actor and the request details come from the request.
+- 89fe864: Admin lists, pickers and filters name sales channels, payment and delivery methods, blog posts, tags and categories, attribute sets, attributes, attachment types and comparison attributes in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, the record's default where it has one, English, any stored name, then the code.
+
+  - `catalog`: the bulk-edit dialog's channels, attribute sets and attributes (an attribute's `labelDefault` comes before English), and the product's attachment types.
+  - `organizations`: the restrictions' payment and delivery methods, and the sales-channel checklist and panel.
+  - `payment_methods`, `delivery_methods`: the default list renderer. The stored `default` name comes before English, and a method with no name shows its code.
+  - `blog`: the post and tag lists, the tag and related-post pickers and the category tree.
+  - `sales_channels`: the channel list and an entity's channel membership.
+  - `orders`: the channel, payment-method and delivery-method filters and their chips.
+  - `settings`: the channel context. `document_templates`: the _New template_ scope choice. `quick_order`: the ordering-defaults panel. `pwa`: the push audience picker. `comparisons`: the comparison detail's attribute rows.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

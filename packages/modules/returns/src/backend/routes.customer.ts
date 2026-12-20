@@ -10,7 +10,6 @@ import {
   selectReturnDeliveryMethodRequestSchema,
   type OrganizationPermissionGuardRequest,
   type OrganizationPermissionPort,
-  supportedLanguageOf,
 } from '@endora-commerce/contracts';
 import type { ReturnCustomerContext } from './services/return-case-scope.js';
 import type { ReturnCaseService } from './services/return-case-service.js';
@@ -136,7 +135,7 @@ export async function registerReturnsCustomerRoutes(
     const query = returnFormConfigQuerySchema.parse(request.query);
     const data = await deps.formConfig({
       salesChannelId: getResolvedChannel(request).id,
-      language: supportedLanguageOf(await request.responseLanguage()),
+      language: await request.responseLanguage(),
       kind: query.kind ?? 'complaint',
       orderId: query.orderId,
       customer: customerContextOf(request, resolveCustomerAccountId),
@@ -148,7 +147,7 @@ export async function registerReturnsCustomerRoutes(
     // The status label is in the request's language, as every customer read here is.
     const data = await caseService.listForCustomer(
       customerContextOf(request, resolveCustomerAccountId),
-      supportedLanguageOf(await request.responseLanguage()),
+      await request.responseLanguage(),
     );
     return { data };
   });
@@ -160,7 +159,7 @@ export async function registerReturnsCustomerRoutes(
       const data = await caseService.getForCustomer(
         request.params.id,
         customerContextOf(request, resolveCustomerAccountId),
-        supportedLanguageOf(await request.responseLanguage()),
+        await request.responseLanguage(),
       );
       return { data };
     },
@@ -176,7 +175,7 @@ export async function registerReturnsCustomerRoutes(
       const channel = getResolvedChannel(request);
       const filed = await caseService.createCase(body, customerContextOf(request, resolveCustomerAccountId), {
         channel: { id: channel.id, defaultCurrency: channel.defaultCurrency },
-        language: supportedLanguageOf(await request.responseLanguage()),
+        language: await request.responseLanguage(),
         audience: productAudienceOf(request),
       });
       // A repeated submission key answers the case already filed (research R-18).
@@ -217,7 +216,7 @@ export async function registerReturnsCustomerRoutes(
     { preHandler: requireCustomer },
     async (request) => {
       const customerAccountId = resolveCustomerAccountId(request);
-      const data = await caseService.cancelByCustomer(request.params.id, customerAccountId, supportedLanguageOf(await request.responseLanguage()));
+      const data = await caseService.cancelByCustomer(request.params.id, customerAccountId, await request.responseLanguage());
       return { data };
     },
   );

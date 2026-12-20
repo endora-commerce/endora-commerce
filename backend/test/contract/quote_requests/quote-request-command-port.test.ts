@@ -43,6 +43,7 @@ interface Written {
     action: string;
     objectType: string;
     actorAdminUserId: string | null | undefined;
+    callerSource: string | null;
     stateBefore: Record<string, unknown> | null | undefined;
     stateAfter: Record<string, unknown> | null | undefined;
   }>;
@@ -64,10 +65,11 @@ describe('quoteRequestCommandPort — the admin routes’ Commands (#1824)', () 
     h.em().clear();
     const audit = (await h.em().find(AuditLogEntry, { objectType: 'quote_request', objectId: id }, { orderBy: { actedAt: 'asc' } }))
       .filter((entry) => !actions || actions.includes(entry.action))
-      .map(({ action, objectType, actorAdminUserId, stateBefore, stateAfter }) => ({
+      .map(({ action, objectType, actorAdminUserId, callerSource, stateBefore, stateAfter }) => ({
         action,
         objectType,
         actorAdminUserId,
+        callerSource: callerSource ?? null,
         stateBefore,
         stateAfter,
       }));
@@ -326,7 +328,9 @@ describe('quoteRequestCommandPort — the admin routes’ Commands (#1824)', () 
       expect.objectContaining({
         action: 'quote_request.custom_fields.update',
         actorAdminUserId: TEST_ADMIN_ID,
-        stateAfter: { changedCustomFields: ['s1824_ref'], source: 'erp' },
+        // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+        callerSource: 'erp',
+        stateAfter: { changedCustomFields: ['s1824_ref'] },
       }),
     ]);
     expect(JSON.stringify(audit)).not.toContain('S1824-VALUE');
@@ -345,7 +349,7 @@ describe('quoteRequestCommandPort — the admin routes’ Commands (#1824)', () 
 
     await asAdmin(() => port.approve(quote.id, {}, { source: 'm3.connector' }));
     expect((await written(quote.id, ['quote_request.approve'])).audit).toEqual([
-      expect.objectContaining({ stateAfter: { status: 'Approved', source: 'm3.connector' } }),
+      expect.objectContaining({ callerSource: 'm3.connector', stateAfter: { status: 'Approved' } }),
     ]);
   });
 
@@ -440,7 +444,10 @@ describe('quoteRequestCommandPort — the admin routes’ Commands (#1824)', () 
       expect(await rememberedTemplate(quote.id)).toBe(templateId);
       const { audit } = await written(quote.id, DOCUMENT_ACTIONS);
       expect(audit.map((entry) => entry.action)).toEqual(DOCUMENT_ACTIONS);
-      for (const entry of audit) expect(entry.stateAfter).toMatchObject({ source: 'erp' });
+      for (const entry of audit) {
+        expect(entry.callerSource).toBe('erp');
+        expect(entry.stateAfter).not.toHaveProperty('source');
+      }
     });
   });
 

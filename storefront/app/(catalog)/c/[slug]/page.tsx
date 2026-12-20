@@ -12,6 +12,8 @@ import { Hook } from '../../../../components/Hook';
 import { JsonLd } from '../../../../lib/seo/JsonLd';
 import { absoluteUrl } from '../../../../lib/seo/site-url';
 import { canonicalPath } from '../../../../lib/seo/route-seo';
+import { withSeoMetaOverrides } from '../../../../lib/seo/seo-meta-overrides';
+import { getSeoMetaOverrides } from '../../../../lib/api/seo-meta';
 import { seo } from './seo';
 import {
   getCategoryPageContent,
@@ -45,18 +47,32 @@ interface PageProps {
  * A category that does not resolve is `noindex` rather than canonical —
  * `page.tsx` answers it with `notFound()`, and a canonical on a 404 would be a
  * statement about a page nobody may fetch.
+ *
+ * Issue #2688 — the title, description and sharing card take the operator's
+ * SEO overrides for this category in the request language, where `seo` holds
+ * them; every other field, and the whole head while `seo` is off, is the
+ * category's own.
  */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const { ctx, locale } = await getServerContext();
+  const { ctx, locale, modules } = await getServerContext();
   const node = findCategory(await getCategoryTree(ctx), slug);
   if (!node) {
     return { title: tForLocale(locale)('commerce.listing.categoryNotFound'), robots: { index: false, follow: false } };
   }
   // Feature 167 — canonical under the language prefix, hreflang alternates, x-default.
-  const alternates = await localizedAlternates(canonicalPath(seo.route, { slug: node.slug }));
-  return {
+  const [alternates, overrides] = await Promise.all([
+    localizedAlternates(canonicalPath(seo.route, { slug: node.slug })),
+    getSeoMetaOverrides({ entityType: 'category', entityId: node.id }, ctx, modules),
+  ]);
+  const head = withSeoMetaOverrides({ title: node.name }, overrides, {
     title: node.name,
+    url: alternates.canonical,
+  });
+  return {
+    title: head.title,
+    description: head.description,
+    openGraph: head.openGraph,
     alternates: { ...alternates, canonical: alternates.canonical },
   };
 }
@@ -72,24 +88,36 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   const t = tForLocale(locale);
   const sp = await searchParams;
 
-  const [tree, filters] = await Promise.all([getCategoryTree(ctx), getFilters(ctx)]);
-  const node = findCategory(tree, slug);
-  // Spec 213 — a rule only this visitor may follow can still answer the address.
-  if (!node) return notFoundOrRedirect();
-
   const parsed = parseChromeQuery(sp);
   const priceQuery = parseCatalogPriceQuery(sp);
   const attributeFilters = collectAttributeFilters(sp);
+  const hasAttributeFilters = Object.keys(attributeFilters).length > 0;
+
+  // Issue #1380 — the counts of this category's listing under the selected
+  // filters, not the whole catalogue's. Started before the tree is read: the
+  // read needs the slug, not the node. The no-op `catch` only keeps a page
+  // that ends early (`notFound()`) from leaving it unhandled; it is awaited
+  // with the listing below, where a failure still fails the page.
+  const filtersRead = getFilters(ctx, {
+    categorySlug: slug,
+    ...(hasAttributeFilters ? { attributeFilters } : {}),
+  });
+  filtersRead.catch(() => undefined);
+
+  const tree = await getCategoryTree(ctx);
+  const node = findCategory(tree, slug);
+  // Spec 213 — a rule only this visitor may follow can still answer the address.
+  if (!node) return notFoundOrRedirect();
 
   // The operator's content belongs to the category's landing view — the first
   // page of the listing. Past it, the visitor is paging through products and
   // the same introduction above every page is what pushes the grid out of
   // sight, so a request carrying a cursor does not read it at all.
-  const [products, pageContent] = await Promise.all([
+  const [products, pageContent, filters] = await Promise.all([
     listProducts(
       {
         categorySlug: slug,
-        ...(Object.keys(attributeFilters).length > 0 ? { attributeFilters } : {}),
+        ...(hasAttributeFilters ? { attributeFilters } : {}),
         ...(parsed.sort ? { sort: parsed.sort } : {}),
         ...(parsed.limit ? { limit: parsed.limit } : {}),
         ...(parsed.cursor ? { cursor: parsed.cursor } : {}),
@@ -99,6 +127,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
       ctx,
     ),
     parsed.cursor ? null : getCategoryPageContent(node.id, ctx),
+    filtersRead,
   ]);
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;

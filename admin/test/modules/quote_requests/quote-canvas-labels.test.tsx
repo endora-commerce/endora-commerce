@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import {
   BlockRenderEnvironmentProvider,
@@ -22,15 +22,7 @@ import { sampleQuoteRequestData } from '../../../../packages/modules/quote_reque
  * bundle itself.
  */
 
-const getBundles = vi.fn();
-vi.mock('@endora-commerce/admin-kit/i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@endora-commerce/admin-kit/i18n')>()),
-  getBundles: (language: string) => getBundles(language),
-}));
-
-const { quoteDocumentCanvas } = await import(
-  '../../../../packages/modules/quote_requests/src/admin/document-blocks/canvas'
-);
+import { quoteDocumentCanvas } from '../../../../packages/modules/quote_requests/src/admin/document-blocks/canvas';
 
 const EN = { quote_requests: quoteRequestsEn as Record<string, string> };
 const PL = { quote_requests: quoteRequestsPl as Record<string, string> };
@@ -69,12 +61,21 @@ describe('the parties canvas draws the payer (199 T047)', () => {
 });
 
 describe('quote canvas labels follow the edited tree (issue #902)', () => {
+  // The admin's bundle endpoint, which the canvas reads the edited tree's language from.
+  let fetchSpy: ReturnType<typeof vi.fn>;
+  const requested = (): string[] =>
+    fetchSpy.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('language') ?? '');
   beforeEach(() => {
-    getBundles.mockReset();
-    getBundles.mockImplementation((language: string) =>
-      Promise.resolve({ language, bundles: language === 'pl' ? PL : EN }),
-    );
+    fetchSpy = vi.fn(async (url: string) => {
+      const language = new URL(url).searchParams.get('language') ?? '';
+      return new Response(JSON.stringify({ data: { language, bundles: language === 'pl' ? PL : EN } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('a Polish tree draws empty labels in Polish for an English administrator', async () => {
     draw('quote_requests.QuoteHeader', {}, { tree: 'pl-PL', admin: 'en' });
@@ -82,7 +83,8 @@ describe('quote canvas labels follow the edited tree (issue #902)', () => {
     expect(screen.getByText(/^Numer oferty: /)).toBeTruthy();
     expect(screen.getByText(/^Ważna do: /)).toBeTruthy();
     expect(screen.queryByText('Quote')).toBeNull();
-    expect(getBundles).toHaveBeenCalledWith('pl');
+    // Once per session, whichever block or test asks first.
+    expect(requested().every((language) => language === 'pl')).toBe(true);
   });
 
   it('the parties, notes and details draw the Polish tree in Polish for an English administrator', async () => {
@@ -98,7 +100,7 @@ describe('quote canvas labels follow the edited tree (issue #902)', () => {
   it('a Polish tree draws empty labels in Polish for a Polish administrator, from the loaded bundle', () => {
     draw('quote_requests.QuoteHeader', {}, { tree: 'pl-PL', admin: 'pl' });
     expect(screen.getByText('Oferta')).toBeTruthy();
-    expect(getBundles).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('a label the operator typed is drawn as typed', async () => {

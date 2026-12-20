@@ -1,7 +1,6 @@
 import { bool, num, str } from '../props.js';
-import { quoteDocumentTexts } from '../texts.js';
 import type { QuoteRequestDocumentData } from '@endora-commerce/contracts';
-import type { QuoteBlockRenderer } from './types.js';
+import { quoteTextsOf, type QuoteBlockRenderer } from './types.js';
 
 /**
  * `quote_requests.QuoteParties` — the payer, the buyer organisation (the quote's branch), the
@@ -13,8 +12,8 @@ import type { QuoteBlockRenderer } from './types.js';
 export const quotePartiesBlock: QuoteBlockRenderer = {
   name: 'quote_requests.QuoteParties',
   moduleId: 'quote_requests',
-  render({ props, data, language, interpolate }) {
-    const texts = quoteDocumentTexts(language).parties;
+  render({ props, data, prepared, language, interpolate }) {
+    const texts = quoteTextsOf(prepared, language).parties;
     const sections: Record<string, unknown>[] = [];
     const section = (heading: string, lines: (string | null | undefined)[]) => {
       const shown = lines.filter((value): value is string => typeof value === 'string' && value.trim() !== '');

@@ -68,7 +68,8 @@ async function findVisible(
  * `source` and `extensions` are given only by `quoteRequestCommandPort.sendDocument`
  * when its send changes the template (issue #1922): the bus then refuses an
  * unclaimed extension here, before the template is written, and the entry
- * records the caller's `source` as the send's does. The route gives neither,
+ * records the caller's `source` as its `callerSource`, as the send's does
+ * (issue #2672). The route gives neither,
  * so its entry is unchanged.
  */
 export function makeSetDocumentTemplateCommand(
@@ -85,6 +86,7 @@ export function makeSetDocumentTemplateCommand(
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
     ...(input.extensions ? { extensions: input.extensions } : {}),
+    ...(input.source !== undefined ? { callerSource: input.source } : {}),
     run: async ({ em, actor }) => {
       const quote = await findVisible(em, actor, deps, input.quoteRequestId);
       const before = quote.documentTemplateId ?? null;
@@ -109,10 +111,7 @@ export function makeSetDocumentTemplateCommand(
       return {
         result: { documentTemplateId: input.documentTemplateId },
         before: { documentTemplateId: before },
-        after: {
-          documentTemplateId: input.documentTemplateId,
-          ...(input.source !== undefined ? { source: input.source } : {}),
-        },
+        after: { documentTemplateId: input.documentTemplateId },
       };
     },
   };
@@ -137,7 +136,7 @@ export interface SendDocumentInput {
   /** Recorded on the history event as the actor's role, as every admin event is. */
   readonly roleLabel: string | null;
   readonly variables: Record<string, unknown>;
-  /** Issue #1824 — the integration a `quoteRequestCommandPort` caller named, recorded as `source`. */
+  /** Issue #1824 — the integration a `quoteRequestCommandPort` caller named, recorded as the entry's `callerSource` (#2672). */
   readonly source?: string;
   /** Issue #1824 — extension input for the command hooks on the action, keyed by module id. */
   readonly extensions?: Readonly<Record<string, unknown>>;
@@ -179,6 +178,7 @@ export function makeSendDocumentCommand(
     objectType: 'quote_request',
     objectId: input.quoteRequestId,
     ...(input.extensions ? { extensions: input.extensions } : {}),
+    ...(input.source !== undefined ? { callerSource: input.source } : {}),
     run: async ({ em, actor }) => {
       const quote = await findVisible(em, actor, deps, input.quoteRequestId);
       assertSharedForSend(quote);
@@ -262,7 +262,6 @@ export function makeSendDocumentCommand(
           language: input.language,
           recipientCount: sent.length,
           failedRecipientCount: failed.length,
-          ...(input.source !== undefined ? { source: input.source } : {}),
         },
       };
     },

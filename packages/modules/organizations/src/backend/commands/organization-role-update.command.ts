@@ -73,9 +73,19 @@ export function makeUpdateOrganizationRoleCommand(
           : mergeSubmittedPermissions(role, input.permissions, deps.catalogue);
 
       const name = role.kind === 'custom' && input.name !== undefined ? input.name.trim() : role.name;
+      // Issue #2605 — the reserved names cover every enabled language, so a role saved before a
+      // language was enabled may carry a name now reserved. Sending that stored name unchanged
+      // (compared case-sensitively) keeps it; only a rename is checked against the reserved names.
+      const keepsStoredName = name === role.name;
       const nameNormalized =
         role.kind === 'custom' && input.name !== undefined
-          ? await refuseTakenName(store, deps, input.organizationId, input.name, role.id)
+          ? await refuseTakenName(
+              store,
+              keepsStoredName ? { reservedNames: [] } : deps,
+              input.organizationId,
+              input.name,
+              role.id,
+            )
           : role.nameNormalized;
       const description =
         input.description === undefined ? role.description : input.description?.trim() ? input.description.trim() : null;

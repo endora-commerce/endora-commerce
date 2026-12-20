@@ -3,6 +3,7 @@ import type { EventBus } from '../events/bus.js';
 import type { ApiInterceptorRegistry } from '../http/interceptors/index.js';
 import type { ModuleOrigin } from '@endora-commerce/contracts';
 import type { CommandHookCompositionInput, CommandHookRegistry } from '../commands/hooks/registry.js';
+import { SlotProjectionWithoutFormRegistryError } from '../commands/hooks/errors.js';
 import type { RecordMergeRegistry } from './merge/registry.js';
 import type { MergeCompositionDeclarations } from './merge/declarations.js';
 import type { CommandMiddlewareCompositionInput, CommandMiddlewareRegistry } from '../commands/middleware/registry.js';
@@ -726,6 +727,15 @@ export function composeModules(
     }
     options.commandHookRegistry?.useFieldRuleCheck(options.formRegistry);
     options.commandHookRegistry?.useFieldProjections(options.formRegistry);
+  } else {
+    // Issue #2203 — the projection step is attached only beside the form
+    // registry above, so without one a declared slot projection would be
+    // silently skipped. Production roots always pass one; a root that does not
+    // refuses here, before the boot phase, rather than run without it.
+    const projections = options.commandHookRegistry?.slotProjections() ?? [];
+    if (projections.length > 0) {
+      throw new SlotProjectionWithoutFormRegistryError(projections.map(({ moduleId, hookId }) => ({ moduleId, hookId })));
+    }
   }
 
   // ---- Sealing the erasure-grant registry (189 D-296.12) -------------------

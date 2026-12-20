@@ -167,4 +167,32 @@ describe('AuditLogEntryResponse', () => {
     expect(auditLogEntrySchema.safeParse({ ...row, actorCustomerAccountId: 'not-a-uuid' }).success).toBe(false);
     expect(auditLogEntrySchema.safeParse(row).success).toBe(true);
   });
+
+  /**
+   * Issue #2672 — the code a port caller named itself with is the row's own
+   * `callerSource`, never a key of `stateAfter`. Additive: a payload without
+   * the key, as an older server sends it, still parses.
+   */
+  it('carries the caller’s code, and accepts a row without it', () => {
+    const row = {
+      id: '00000000-0000-4000-8000-000000002672',
+      actorAdminUserId: null,
+      impersonatedCustomerAccountId: null,
+      actedAt: '2026-12-17T10:00:00.000Z',
+      action: 'crm.opportunity.create',
+      objectType: 'crm_opportunity',
+      objectId: '00000000-0000-4000-8000-000000000001',
+      stateBefore: null,
+      stateAfter: { source: 'manual' },
+      ipAddress: null,
+      userAgent: null,
+      requestId: null,
+    };
+    expect(auditLogEntrySchema.parse({ ...row, callerSource: 'erp' })).toMatchObject({
+      callerSource: 'erp',
+      stateAfter: { source: 'manual' },
+    });
+    expect(auditLogEntrySchema.parse({ ...row, callerSource: null })).toMatchObject({ callerSource: null });
+    expect(auditLogEntrySchema.parse(row)).not.toHaveProperty('callerSource');
+  });
 });

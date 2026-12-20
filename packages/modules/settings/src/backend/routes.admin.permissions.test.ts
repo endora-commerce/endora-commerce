@@ -146,6 +146,9 @@ let service: ReturnType<typeof fakeService>;
 async function build(): Promise<FastifyInstance> {
   service = fakeService();
   app = Fastify();
+  // The platform's error envelope decorates every request with its response
+  // language; the value write reads it (issue #2602).
+  app.decorateRequest('responseLanguage', async () => 'en');
   await registerSettingsAdminRoutes(app, {
     adminService: service as unknown as SettingsAdminService,
     requireAdmin,

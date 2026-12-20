@@ -97,7 +97,11 @@ offers to start it from the language being edited. Invoices are printed in
 Polish only, so the invoice editor offers no language choice. An invoice
 block's label left empty is printed in Polish, and so is the footer when its
 text is empty; the built-in layout leaves all of them empty. A label you type is
-printed exactly as typed, in whatever language you typed it.
+printed exactly as typed, in whatever language you typed it. A quote request's
+own words — a block's label left empty, the status, the column and total names,
+yes and no — follow any language enabled on the Languages screen: the wording
+you set for the quote requests module on the Translations screen applies, at the
+quote's sales channel, and English fills what you have not translated.
 
 **Saving** is refused when someone else saved the template after you opened it;
 reload to see their changes. A block whose module is switched off is kept in the
@@ -160,7 +164,10 @@ sample is drawn faded.
   printed right-aligned without emphasis (none when the table has no totals).
   The lines without a group follow under the **Other items heading** — empty
   prints *Other items* / *Pozostałe pozycje* in the layout's language; it may
-  hold merge fields. Positions run 1…n across the groups, and the document's
+  hold merge fields. The heading, the item count and the *No.* column's label
+  follow any language enabled on the Languages screen: the wording you set for
+  the document templates module on the Translations screen applies, and English
+  fills what you have not translated. Positions run 1…n across the groups, and the document's
   totals follow as usual. A document with no group — or a document type that
   has none, for which the editor says *This document type has no groups.* —
   prints the table flat, exactly as before.

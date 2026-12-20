@@ -116,10 +116,6 @@ const ALLOWLIST: ReadonlyArray<{ file: string; reason: string }> = [
     file: 'packages/modules/seo/src/backend/services/meta-tag-resolver.service.ts',
     reason: "non-product map: a category's name per language, for the category's derived meta (the product half reads effectiveTexts since T070)",
   },
-  {
-    file: 'packages/modules/quote_requests/src/admin/pages/RfqCreatePage.tsx',
-    reason: "non-product map: a sales channel's name per language, through the kit's pickCategoryDisplayName",
-  },
 ];
 
 function walk(repoRoot: string): string[] {
