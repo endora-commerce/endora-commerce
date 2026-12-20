@@ -16,6 +16,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildServer } from '../composition/index.js';
+import { MAX_PARAM_LENGTH } from './server.js';
 
 const KEY_LENGTH = 160;
 
@@ -80,6 +81,11 @@ describe('buildServer named-parameter length', () => {
     const response = await resolveKey(key);
     expect(response.statusCode, response.body).toBe(200);
     expect(JSON.parse(response.body)).toEqual({ key });
+  });
+
+  it('passes a parameter of exactly MAX_PARAM_LENGTH and refuses one code unit more', async () => {
+    expect((await resolveKey('a'.repeat(MAX_PARAM_LENGTH))).statusCode).toBe(200);
+    expect((await resolveKey('a'.repeat(MAX_PARAM_LENGTH + 1))).statusCode).toBe(414);
   });
 
   it('still refuses a parameter far longer than any key, before the handler runs', async () => {
