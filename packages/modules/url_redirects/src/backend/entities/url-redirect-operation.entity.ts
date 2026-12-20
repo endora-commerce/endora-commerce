@@ -12,7 +12,7 @@ export const OPERATION_RETENTION_DAYS = 180;
  * One bulk delete of rules (`specs/213-url-redirects/data-model.md` §5b; owner ruling OD-1,
  * research R-22): written by the same `url_redirect.bulk_update` Command that deletes the rules,
  * and read by `url_redirect.operation.undo` alone. Its `revertState` — one `RevertRecord` per
- * deleted rule, with the rule's telemetry and creation time beside its audit projection — is never
+ * deleted rule, with the rule's telemetry and creation time beside its audit state — is never
  * answered by a route and never copied into an audit entry (`specs/conventions/audit-state.md` §4).
  *
  * Platform-global, like the rules it restores (research R-14).
@@ -22,7 +22,7 @@ export const OPERATION_RETENTION_DAYS = 180;
 export class UrlRedirectOperation {
   [OptionalProps]?: 'id' | 'kind' | 'requestedByAdminUserId' | 'restoredRuleIds' | 'undoStatus' | 'undoneAt' | 'undoOperationId' | 'lastConflicts' | 'createdAt';
 
-  /** Also the bulk delete's audit `objectId`, and its undo's. */
+  /** Also the `objectId` of the bulk delete's audit entry, and of its undo's. */
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
 

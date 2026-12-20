@@ -201,7 +201,7 @@ export function bump(row: UrlRedirectRule): void {
   row.updatedAt = new Date();
 }
 
-/** What a re-created rule must not lose beside its audit projection (research R-22 §4). */
+/** What a re-created rule must not lose beside its audit state (research R-22 §4). */
 export interface RuleTelemetry {
   readonly createdAt: string;
   readonly hitCount: string;
@@ -209,7 +209,7 @@ export interface RuleTelemetry {
 }
 
 /**
- * The undo state of one rule. Besides the audit projection, `before.telemetry` keeps what a
+ * The undo state of one rule. Besides the audit state, `before.telemetry` keeps what a
  * re-created rule must not lose (review nit; research R-22 §4): its creation time — which decides
  * precedence between equal rules — and its hit count and last hit. It lives in the undo state only,
  * never in an audit entry.
