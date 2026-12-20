@@ -1751,6 +1751,10 @@ export const ERROR_CODES = {
   URL_REDIRECT_TEST_HOST_NOT_ALLOWED: 'URL_REDIRECT_TEST_HOST_NOT_ALLOWED',
   /** 429 — a live run is already running for this administrator, two run on the instance, or the list is over 10 000 addresses (`details.limit`). */
   URL_REDIRECT_TEST_LIMIT_REACHED: 'URL_REDIRECT_TEST_LIMIT_REACHED',
+  /** 404 — no bulk deletion with this id, or its 180 days have passed (`contracts/admin-api.md` §2a; owner ruling OD-1). */
+  URL_REDIRECT_OPERATION_NOT_FOUND: 'URL_REDIRECT_OPERATION_NOT_FOUND',
+  /** 409 — every rule of the bulk deletion has already been restored (`contracts/admin-api.md` §2a). */
+  URL_REDIRECT_OPERATION_ALREADY_UNDONE: 'URL_REDIRECT_OPERATION_ALREADY_UNDONE',
 
   // Forms (`specs/170-forms-module/`, research R-25) — the spellings of
   // `FORMS_ERROR_CODES`. Each is declared by the `forms` module's manifest and

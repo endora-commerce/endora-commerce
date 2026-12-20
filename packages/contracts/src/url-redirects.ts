@@ -87,6 +87,8 @@ export const URL_REDIRECT_ERROR_CODES = [
   'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS',
   'URL_REDIRECT_TEST_HOST_NOT_ALLOWED',
   'URL_REDIRECT_TEST_LIMIT_REACHED',
+  'URL_REDIRECT_OPERATION_NOT_FOUND',
+  'URL_REDIRECT_OPERATION_ALREADY_UNDONE',
 ] as const;
 export type UrlRedirectErrorCode = (typeof URL_REDIRECT_ERROR_CODES)[number];
 
@@ -231,6 +233,19 @@ export const urlRedirectBulkBodySchema = z
   })
   .strict();
 export type UrlRedirectBulkBody = z.infer<typeof urlRedirectBulkBodySchema>;
+
+/**
+ * What `POST /rules/bulk` answers (`contracts/admin-api.md` §2a): how many rules changed, and the
+ * operation a bulk delete recorded for its undo — `null` for enable and disable, and for a delete
+ * that removed nothing.
+ */
+export const urlRedirectBulkResponseSchema = z
+  .object({
+    affected: z.number().int().min(0),
+    operationId: uuidSchema.nullable(),
+  })
+  .strict();
+export type UrlRedirectBulkResponse = z.infer<typeof urlRedirectBulkResponseSchema>;
 
 /** One refusal or warning: its code and the details its sentence names. */
 export const urlRedirectIssueSchema = z.object({
@@ -472,6 +487,83 @@ export const urlRedirectImportRevertResultSchema = z.object({
   conflicts: z.array(z.object({ ruleId: uuidSchema, reason: z.string() })),
 });
 export type UrlRedirectImportRevertResult = z.infer<typeof urlRedirectImportRevertResultSchema>;
+
+// ---------------------------------------------------------------------------
+// Bulk deletions and their undo (`contracts/admin-api.md` §2a; owner ruling OD-1, research R-22)
+// ---------------------------------------------------------------------------
+
+/** Why a deleted rule was not restored by an undo (research R-22 §3). */
+export const URL_REDIRECT_UNDO_CONFLICT_REASONS = ['source_taken', 'changed_since_operation', 'loop', 'chain', 'no_longer_valid'] as const;
+export type UrlRedirectUndoConflictReason = (typeof URL_REDIRECT_UNDO_CONFLICT_REASONS)[number];
+
+const undoConflictBase = {
+  /** The deleted rule's id. */
+  ruleId: uuidSchema,
+  /** Its source as typed — never a target label, so a restricted administrator learns nothing of a hidden entity. */
+  sourceDisplay: z.string(),
+};
+
+/**
+ * A deleted rule an undo left as it is, with its reason and what the reason names: `source_taken`
+ * the rule holding its old address, `loop` the cycle, `chain` the chain, `no_longer_valid` the code
+ * a save would answer today. `changed_since_operation` names nothing.
+ */
+export const urlRedirectUndoConflictSchema = z.discriminatedUnion('reason', [
+  z.object({ ...undoConflictBase, reason: z.literal('source_taken'), details: z.object({ ruleId: uuidSchema }).strict() }).strict(),
+  z.object({ ...undoConflictBase, reason: z.literal('changed_since_operation') }).strict(),
+  z.object({ ...undoConflictBase, reason: z.literal('loop'), details: z.object({ ruleIds: z.array(uuidSchema).min(1) }).strict() }).strict(),
+  z.object({ ...undoConflictBase, reason: z.literal('chain'), details: z.object({ chain: z.array(uuidSchema).min(1) }).strict() }).strict(),
+  z.object({ ...undoConflictBase, reason: z.literal('no_longer_valid'), details: z.object({ code: z.string().min(1) }).strict() }).strict(),
+]);
+export type UrlRedirectUndoConflict = z.infer<typeof urlRedirectUndoConflictSchema>;
+
+/** An operation's undo state, over the whole operation: `reverted` once every deleted rule was restored by some call. */
+export const urlRedirectUndoStatusSchema = z.enum(['none', 'reverted', 'partially_reverted']);
+export type UrlRedirectUndoStatus = z.infer<typeof urlRedirectUndoStatusSchema>;
+
+/** A bulk deletion as `GET /operations` lists it; its revert state is never answered. */
+export const urlRedirectOperationSchema = z
+  .object({
+    id: uuidSchema,
+    kind: z.literal('bulk_delete'),
+    ruleCount: z.number().int().min(1),
+    requestedByAdminUserId: uuidSchema.nullable(),
+    undoStatus: urlRedirectUndoStatusSchema,
+    undoneAt: z.string().nullable(),
+    lastConflicts: z.array(urlRedirectUndoConflictSchema).nullable(),
+    expiresAt: z.string(),
+    createdAt: z.string(),
+  })
+  .strict();
+export type UrlRedirectOperation = z.infer<typeof urlRedirectOperationSchema>;
+
+/** `GET /operations`: newest first, 50 a page by default and at most 200. */
+export const urlRedirectOperationListQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    cursor: z.string().max(512).optional(),
+  })
+  .strict();
+export type UrlRedirectOperationListQuery = z.infer<typeof urlRedirectOperationListQuerySchema>;
+
+export const urlRedirectOperationListResponseSchema = z
+  .object({
+    data: z.array(urlRedirectOperationSchema),
+    nextCursor: z.string().nullable(),
+  })
+  .strict();
+export type UrlRedirectOperationListResponse = z.infer<typeof urlRedirectOperationListResponseSchema>;
+
+/** `POST /operations/:id/undo`: the status over the whole operation, the rules this call restored, and the rest. */
+export const urlRedirectOperationUndoResponseSchema = z
+  .object({
+    operationId: uuidSchema,
+    undoStatus: urlRedirectUndoStatusSchema,
+    restored: z.number().int().min(0),
+    conflicts: z.array(urlRedirectUndoConflictSchema),
+  })
+  .strict();
+export type UrlRedirectOperationUndoResponse = z.infer<typeof urlRedirectOperationUndoResponseSchema>;
 
 /** The options of `urlRedirectRuleCommandPort.importRules`. */
 export interface UrlRedirectImportRulesOptions extends AggregateCommandOptions {
