@@ -29,7 +29,9 @@ import {
   URL_REDIRECT_NOT_FOUND_PATH_MAX,
   URL_REDIRECT_NOT_FOUND_PER_CHANNEL,
   URL_REDIRECT_TELEMETRY_BODY_LIMIT,
+  URL_REDIRECT_TELEMETRY_COUNT_MAX,
   URL_REDIRECT_TELEMETRY_HITS_MAX,
+  URL_REDIRECT_TELEMETRY_STORED_MAX,
   URL_REDIRECT_TELEMETRY_NOT_FOUND_MAX,
   URL_REDIRECT_TELEMETRY_WINDOW_MS,
   type UrlAddressSource,
@@ -294,6 +296,17 @@ describe('telemetry and the not-found log (213 T093 – T097, storefront-map.md 
     expect(URL_REDIRECT_NOT_FOUND_DIRECT_PER_WINDOW).toBe(500);
     expect(URL_REDIRECT_NOT_FOUND_PER_CHANNEL).toBe(20_000);
     expect(URL_REDIRECT_NOT_FOUND_PATH_MAX).toBe(512);
+    expect(URL_REDIRECT_TELEMETRY_COUNT_MAX).toBe(1_000_000);
+    expect(URL_REDIRECT_TELEMETRY_STORED_MAX).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('takes a count, and a dropped count, of at most 1 000 000 per entry (213 T094)', () => {
+    const hit = { ruleId: 'r', count: URL_REDIRECT_TELEMETRY_COUNT_MAX, lastAt: AT };
+    const path = { path: '/x', count: URL_REDIRECT_TELEMETRY_COUNT_MAX, firstAt: AT, lastAt: AT };
+    expect(urlRedirectTelemetryBodySchema.safeParse({ hits: [hit], notFound: [path], dropped: URL_REDIRECT_TELEMETRY_COUNT_MAX }).success).toBe(true);
+    expect(urlRedirectTelemetryBodySchema.safeParse({ hits: [{ ...hit, count: URL_REDIRECT_TELEMETRY_COUNT_MAX + 1 }] }).success).toBe(false);
+    expect(urlRedirectTelemetryBodySchema.safeParse({ notFound: [{ ...path, count: URL_REDIRECT_TELEMETRY_COUNT_MAX + 1 }] }).success).toBe(false);
+    expect(urlRedirectTelemetryBodySchema.safeParse({ dropped: URL_REDIRECT_TELEMETRY_COUNT_MAX + 1 }).success).toBe(false);
   });
 
   it('accepts a flush of rule hits and not-found paths, either part alone', () => {

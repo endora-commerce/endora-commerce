@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
+import { URL_REDIRECT_TELEMETRY_COUNT_MAX } from '@endora-commerce/contracts';
 import {
   MAX_HIT_RULES_PER_CHANNEL,
   MAX_NOT_FOUND_PATHS,
+  TELEMETRY_COUNT_MAX,
   TELEMETRY_FLUSH_EVERY_MS,
   TELEMETRY_PATH,
   createNotFoundAggregator,
   createRedirectHitAggregator,
   createTelemetryFlusher,
   notFoundReportOf,
+  telemetryPosts,
   type TelemetryFlusherDeps,
 } from '../../lib/redirects/telemetry';
 import { NOT_FOUND_LOG_REQUEST_HEADER } from '../../lib/redirects/internal-headers';
@@ -231,6 +234,20 @@ describe('the flush', () => {
     advance(TELEMETRY_FLUSH_EVERY_MS);
     await flusher.flushIfDue();
     expect(sent.reduce((n, s) => n + (s.body.dropped ?? 0), 0)).toBe(7);
+  });
+
+  it('never sends a count or a dropped count above the route\'s ceiling of 1 000 000', () => {
+    expect(TELEMETRY_COUNT_MAX).toBe(URL_REDIRECT_TELEMETRY_COUNT_MAX);
+    const at = new Date(1_000).toISOString();
+    const posts = telemetryPosts(
+      [{ channelCode: 'b2b', hits: [{ ruleId: 'rule-a', count: 5_000_000, lastAt: at }], dropped: 0 }],
+      [{ channelCode: 'b2b', notFound: [{ path: '/old', count: 5_000_000, firstAt: at, lastAt: at }], dropped: 5_000_000 }],
+    );
+    expect(posts).toHaveLength(1);
+    const body = JSON.parse(posts[0]!.body) as { hits: Array<{ count: number }>; notFound: Array<{ count: number }>; dropped: number };
+    expect(body.hits.map((h) => h.count)).toEqual([TELEMETRY_COUNT_MAX]);
+    expect(body.notFound.map((p) => p.count)).toEqual([TELEMETRY_COUNT_MAX]);
+    expect(body.dropped).toBe(TELEMETRY_COUNT_MAX);
   });
 
   it('drops a batch that fails, never throwing and never sending it again', async () => {

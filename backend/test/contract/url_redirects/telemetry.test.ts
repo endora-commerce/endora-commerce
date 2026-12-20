@@ -5,6 +5,8 @@ import {
   URL_REDIRECT_NOT_FOUND_DIRECT_PER_IP,
   URL_REDIRECT_NOT_FOUND_DIRECT_PER_WINDOW,
   URL_REDIRECT_NOT_FOUND_NEW_PER_WINDOW,
+  URL_REDIRECT_TELEMETRY_COUNT_MAX,
+  URL_REDIRECT_TELEMETRY_STORED_MAX,
   URL_REDIRECT_TELEMETRY_WINDOW_MS,
   urlRedirectNotFoundListResponseSchema,
   type CompiledRedirectMap,
@@ -20,6 +22,9 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * - the channel is the request's, never the body's; a rule id that is not in that channel's public
  *   map is ignored; each path is normalised again, its query dropped, and filtered again with
  *   `notFoundPathAdmissible` on its logical path;
+ * - **ceilings on the counts**: one entry's count, and a flush's dropped count, at most
+ *   1 000 000; each rule's and each path's total per flush capped there too; the stores saturate at
+ *   2⁵³ − 1, so a counter at that ceiling stays there and the persistence run still completes;
  * - **quotas per channel per five-minute window**: a flush whose socket peer is a trusted proxy and
  *   that carries no forwarded address counts against the 2 000 new paths only; any other caller is
  *   direct, cut at 200 new paths per address, and every direct caller together at 500 — so two
@@ -48,8 +53,11 @@ describe('url_redirects telemetry route (213 T094)', () => {
   const direct = channel('direct');
   const mixed = channel('mixed');
   const forwarded = channel('fwd');
-  const channels = [main, other, trustedOnly, direct, mixed, forwarded];
+  const ceiling = channel('ceil');
+  const capped = channel('capped');
+  const channels = [main, other, trustedOnly, direct, mixed, forwarded, ceiling, capped];
   let ruleId = '';
+  let ceilingRuleId = '';
   let otherRuleId = '';
   let address = 0;
   const nextIp = () => `203.0.113.${(address += 1)}`;
@@ -159,6 +167,7 @@ describe('url_redirects telemetry route (213 T094)', () => {
     expect(reserved.statusCode, reserved.body).toBe(200);
     ruleId = await createRule(main.id, `/hit-${tag}`);
     otherRuleId = await createRule(other.id, `/elsewhere-${tag}`);
+    ceilingRuleId = await createRule(main.id, `/at-ceiling-${tag}`);
     // Persist and drop whatever an earlier file left, so this file reads its own counts.
     await persist();
   });
@@ -211,6 +220,58 @@ describe('url_redirects telemetry route (213 T094)', () => {
     expect(after.lastHitAt).toBe(lastAt);
     // The other channel's rule was sent on the wrong channel: not counted.
     expect((await hitCount(otherRuleId)).hitCount).toBe(0);
+  });
+
+  it('stores one rule repeated across a flush at 1 000 000 each as 1 000 000, and refuses a count above it', async () => {
+    const before = await hitCount(ruleId);
+    const lastAt = new Date(Date.now() - 1_000).toISOString();
+    // As many entries as the 64 KB body holds, every one on the same rule.
+    const hits = Array.from({ length: 600 }, () => ({ ruleId, count: URL_REDIRECT_TELEMETRY_COUNT_MAX, lastAt }));
+    await accepted(await flush({ channel: main, body: { hits } }));
+    await persist();
+    expect((await hitCount(ruleId)).hitCount - before.hitCount).toBe(URL_REDIRECT_TELEMETRY_COUNT_MAX);
+    const over = await flush({ channel: main, body: { hits: [{ ruleId, count: URL_REDIRECT_TELEMETRY_COUNT_MAX + 1, lastAt }] } });
+    expect(over.statusCode, over.body).toBe(400);
+  });
+
+  it('keeps a rule at the stored ceiling there, and the persistence run completes', async () => {
+    const lastAt = new Date(Date.now() - 1_000).toISOString();
+    await sql(`update url_redirect_rules set hit_count = ? where id = ?`, [String(URL_REDIRECT_TELEMETRY_STORED_MAX), ceilingRuleId]);
+    // A Redis counter already past anything int64 can add to.
+    await redis().hset('url_redirects:hits', ceilingRuleId, '9223372036854775000');
+    await accepted(await flush({ channel: main, body: { hits: [{ ruleId: ceilingRuleId, count: URL_REDIRECT_TELEMETRY_COUNT_MAX, lastAt }] } }));
+    await persist();
+    expect((await hitCount(ceilingRuleId)).hitCount).toBe(URL_REDIRECT_TELEMETRY_STORED_MAX);
+    // The run's copy was written and deleted: the next run takes fresh counts.
+    expect(await redis().exists('url_redirects:hits:flushing')).toBe(0);
+    await accepted(await flush({ channel: main, body: { hits: [{ ruleId, count: 1, lastAt }] } }));
+    const before = await hitCount(ruleId);
+    await persist();
+    expect((await hitCount(ruleId)).hitCount - before.hitCount).toBe(1);
+  });
+
+  it('keeps a not-found path at the stored ceiling there', async () => {
+    const path = `/at-ceiling-${tag}`;
+    await sql(
+      `insert into url_redirect_not_found_paths (id, sales_channel_id, path, truncated, hits, first_seen_at, last_seen_at)
+       values (gen_random_uuid(), ?, ?, false, ?, now() - interval '1 day', now() - interval '1 day')`,
+      [ceiling.id, path, String(URL_REDIRECT_TELEMETRY_STORED_MAX)],
+    );
+    // A window count past the stored ceiling, then a flush on top of it.
+    await redis().zadd(`url_redirects:nf:${ceiling.id}`, '1e300', path);
+    await accepted(await flush({ channel: ceiling, body: { notFound: [{ path, count: URL_REDIRECT_TELEMETRY_COUNT_MAX, firstAt: at, lastAt: at }] } }));
+    await persist();
+    expect((await log(ceiling.id)).data).toEqual([expect.objectContaining({ path, hits: URL_REDIRECT_TELEMETRY_STORED_MAX })]);
+    expect(await redis().exists(`url_redirects:nf:${ceiling.id}:flushing`)).toBe(0);
+  });
+
+  it('caps the dropped count of one flush at 1 000 000, and refuses a dropped count above it', async () => {
+    await freshWindow();
+    // Fifty paths over the per-address quota, and the storefront's own million.
+    await accepted(await flush({ channel: capped, peer: nextIp(), body: { notFound: paths('cap', 250), dropped: URL_REDIRECT_TELEMETRY_COUNT_MAX } }));
+    expect((await log(capped.id)).droppedLastDay).toBe(URL_REDIRECT_TELEMETRY_COUNT_MAX);
+    const over = await flush({ channel: capped, body: { dropped: URL_REDIRECT_TELEMETRY_COUNT_MAX + 1 } });
+    expect(over.statusCode, over.body).toBe(400);
   });
 
   it('takes the channel from the request, never from the body, and filters each path again (review 4)', async () => {

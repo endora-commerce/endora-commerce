@@ -5,6 +5,7 @@ import {
   URL_REDIRECT_NOT_FOUND_NEW_PER_WINDOW,
   URL_REDIRECT_NOT_FOUND_PATH_MAX,
   URL_REDIRECT_NOT_FOUND_PER_CHANNEL,
+  URL_REDIRECT_TELEMETRY_STORED_MAX,
 } from '@endora-commerce/contracts';
 import type { EvictionCandidate } from '../services/not-found-eviction.js';
 import { RULE_HITS_STATEMENT, type NotFoundTable, type NotFoundUpsertRow, type RuleHitRow } from '../services/not-found-log.js';
@@ -157,7 +158,8 @@ describe('the telemetry task (213 T095)', () => {
   it('writes the counters with a raw update that leaves version and updated_at alone (review 6)', () => {
     const statement = RULE_HITS_STATEMENT.replace(/\s+/g, ' ');
     expect(statement).toMatch(/^update "url_redirect_rules"/);
-    expect(statement).toContain('"hit_count" = r."hit_count" + v.n');
+    // Saturated at the stored ceiling, so a counter at it stays there and the run completes.
+    expect(statement).toContain(`"hit_count" = least(r."hit_count" + v.n, ${URL_REDIRECT_TELEMETRY_STORED_MAX})`);
     expect(statement).toContain('greatest(r."last_hit_at", v.t)');
     expect(statement).not.toMatch(/version|updated_at/);
   });
@@ -181,6 +183,13 @@ describe('the telemetry task (213 T095)', () => {
     await persistTelemetry(h.deps);
     expect(h.rows()).toHaveLength(1);
     expect(h.rows()[0]).toMatchObject({ path: long.slice(0, URL_REDIRECT_NOT_FOUND_PATH_MAX), truncated: true, hits: 4 });
+  });
+
+  it('caps the hits of paths merged at the 512-character cut at the stored ceiling', async () => {
+    const long = `/${'a'.repeat(700)}`;
+    const h = harness({ notFound: { [A]: [path(long, URL_REDIRECT_TELEMETRY_STORED_MAX), path(`${long}b`, URL_REDIRECT_TELEMETRY_STORED_MAX)] } });
+    await persistTelemetry(h.deps);
+    expect(h.rows()[0]).toMatchObject({ truncated: true, hits: URL_REDIRECT_TELEMETRY_STORED_MAX });
   });
 
   it('accepts at most 2 000 new paths per channel per window, the most requested first; the rest are counted as dropped', async () => {
