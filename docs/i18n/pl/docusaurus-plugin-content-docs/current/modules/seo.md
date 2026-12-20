@@ -645,6 +645,11 @@ przekierowania obowiązująca w kanale by przekierowała, jest w tym języku pom
 (`url_redirects.map.compiled.v1`) oznacza mapy wszystkich kanałów w pamięci podręcznej jako
 nieaktualne. Gdy Przekierowania URL są wyłączone, mapa zawiera wszystkie adresy, jak dotąd.
 
+Przekierowania, które produkty i wpisy na blogu zachowują ze swoich dawnych kluczy URL, zależą od
+przełącznika tego modułu; reguły *Przekierowań URL* nie. Wyłączenie `seo` nie
+zatrzymuje tych reguł, a wyłączenie Przekierowań URL nie zatrzymuje przekierowań produktów i bloga:
+oba przełączniki są niezależne.
+
 ## Tylko to, co widzi anonimowy użytkownik
 
 Produkt trafia do mapy witryny kanału tylko tam, gdzie w chwili generowania jest w tym kanale

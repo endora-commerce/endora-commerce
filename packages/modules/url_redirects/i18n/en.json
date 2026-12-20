@@ -181,7 +181,7 @@
   "bulk.done.enable": "Redirects turned on: {count}.",
   "bulk.done.disable": "Redirects turned off: {count}.",
   "bulk.failed": "The redirects could not be changed. Try again.",
-  "bulkDelete.confirm": "Delete the selected redirects ({count})? You can undo this for 180 days under Bulk deletions.",
+  "bulkDelete.confirm": "Delete the selected redirects ({count})? Visitors to these addresses stop being redirected within a minute. You can undo this for 180 days under Bulk deletions.",
   "bulkDelete.done": "Redirects deleted: {count}.",
   "bulkDelete.undo": "Undo",
   "bulkDelete.undoing": "Restoring…",

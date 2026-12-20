@@ -628,6 +628,11 @@ channel would redirect is left out, in that language; the sitemap asks
 marks every channel's cached sitemap stale. While URL redirects is off, every address is listed as
 before.
 
+The redirects that products and blog posts keep from their former URL keys follow this module's
+switch; the rules of *URL redirects* do not. Switching `seo` off does not stop
+those rules, and switching URL redirects off does not stop the product and blog redirects: the two
+switches are independent.
+
 ## Anonymous-only filtering
 
 A product is listed in a channel's sitemap only where it is available there to an anonymous

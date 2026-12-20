@@ -86,6 +86,11 @@ if you put the value back.
   browser languages — nothing indexed or bookmarked breaks.
 - **Switching it off** makes the unprefixed address the default language again; the
   prefixed one answers a permanent redirect to it.
+- **Rules of _URL redirects_** follow the switch only when they name a
+  language. A rule without a language matches the address exactly as the browser sends it, so
+  a rule on `/p/wiertarka` keeps matching that address after the switch moves the page to
+  `/pl/p/wiertarka`; a rule for the default language matches `/p/wiertarka` within that
+  language, with or without its prefix, so it answers the new address.
 - **Changing the channel's languages changes addresses too**: a new language gets a prefix,
   and adding a second variant of a language (`en-GB` beside `en-US`) switches both to full
   prefixes (`/en-us`, `/en-gb`) while `/en` keeps redirecting.

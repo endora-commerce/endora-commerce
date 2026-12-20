@@ -7,8 +7,7 @@ description: Redirect rules from old storefront addresses to their new pages, pe
 
 Redirect rules from old storefront addresses to their new pages: a migration from another shop
 platform, a renamed section, a retired campaign page. A rule belongs to one sales channel or to all
-of them, and optionally to one language. This page grows with the feature; it describes what the
-module ships today.
+of them, and optionally to one language.
 
 ## Rules
 
@@ -23,6 +22,9 @@ A rule has a **source** (the old address), a **target** (where the visitor goes)
 | Applies | `always`, or `if_not_found` (only when the old address is not a live page) |
 | Status | `301` (default), `302`, `307`, `308` or `410` |
 | Target | a storefront path, an `https://` address on an allowed host, a catalogue or content entity, or none for a `410` |
+
+`301` and `308` are permanent redirects, `302` and `307` temporary ones; `307` and `308` keep the
+request's method. `410` answers that the page no longer exists, without a target.
 
 ### Match types
 
@@ -41,6 +43,22 @@ trailing `$`, `.*`, `\d`, a group such as `(a|b)`, a class such as `[a-z]`, a qu
 `{2}` — is refused with `URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED`, naming the token. Write the
 pattern with `*` and `**` instead. A literal character from that set in a real address is written
 percent-encoded: `/price%24` for an address ending in `$`, `/a%28b%29` for `/a(b)`.
+
+### Which rule answers
+
+At most one rule answers an address. Among the rules that match it, the first in this order wins:
+
+1. a rule of the request's sales channel before a rule for all channels;
+2. by match type: an `exact` rule with query conditions, then `exact`, then `pattern`, then `prefix`;
+3. the more specific rule: for `exact` with query conditions, more required parameters; for
+   `pattern`, more literal segments, then fewer wildcards, then `*` before a trailing `**`, then the
+   longer source; for `prefix`, the longer prefix;
+4. a rule without a language before a language rule;
+5. the older rule;
+6. the lower rule id, which only makes the order complete.
+
+A rule only some signed-in buyers may follow comes after every other rule: it is asked only when no
+other rule answers and the page would not be found (see *Rules only some buyers may follow*).
 
 ### How addresses are compared
 
@@ -142,7 +160,10 @@ away too, the rule is pointed at that second page.
 - **A file import in progress** — the pass waits up to 5 seconds for it and otherwise tries the same
   pages again 30 seconds later; no move is lost.
 - **A deleted page** — once a day the module removes the automatic rules that point at a page that
-  no longer exists, together with its recorded addresses. Manual rules are left alone.
+  no longer exists, together with its recorded addresses. Manual rules are left alone. While the
+  module that owns the pages is off, none of its pages counts as deleted and nothing is removed.
+- **While URL redirects is off** — nothing is recorded and no automatic rule is created, also for
+  moves made meanwhile (see *When*).
 
 ## The not-found log
 
@@ -173,7 +194,8 @@ until it expires.
   is asked for again stays dismissed.
 
 Each rule's hit count and last hit come from the same reports: the storefront counts the redirects
-and `410` answers it gives, and the backend adds them up every five minutes. The counts are
+and `410` answers it gives, and the backend adds them up every five minutes. A rule only some buyers
+may follow is counted by the backend itself, each time it answers a buyer with it. The counts are
 approximate — a storefront process that stops loses what it had not sent — and updating them does
 not change the rule's version, so a rule opened for editing before an update still saves.
 
@@ -216,10 +238,15 @@ address takes one redirect to its target.
 - **`410`.** A `410` rule answers *This page no longer exists*, with links to the home page and to
   search, in the visitor's language, with status `410` and `X-Robots-Tag: noindex`. The page lives
   at `/gone`, which only a `410` rule reaches: asking for `/gone` itself answers the ordinary
-  not-found page, and a CMS page with the slug `gone` cannot be reached at that address.
+  not-found page, and a CMS page with the slug `gone` cannot be reached, at `/gone` or under a
+  language prefix (`/en/gone`).
 - **Trailing slash.** An address ending in `/` is matched without it: a rule on `/x` answers `/x/`
   in one redirect, and a language rule on `/c/x` answers `/en/c/x/`. When no rule answers, the
   storefront sends `/x/` to `/x` with `308`, as it always has.
+- **Repeated slashes and backslashes.** `//old-page` and `\old-page` take two redirects: the
+  storefront's framework first answers `308` to the address with one slash, then the rule answers.
+  Both are permanent. Case, a trailing slash, percent-encoding and query parameters take one. See
+  *One redirect for repeated slashes* below to remove the first hop at the proxy.
 - **Files.** An image, a download or another file is matched by a rule without a language only.
 - **Rules only some buyers may follow.** A rule whose target only some signed-in buyers may see is
   never in the public rules. When a signed-in buyer opens a product, category, blog or CMS address
@@ -228,6 +255,15 @@ address takes one redirect to its target.
   answers the ordinary not-found page. Everyone else gets the not-found page. On a channel whose
   default language has a prefix, an address without one is sent to the prefixed address before any
   page answers, so such a rule names the address with its prefix (`/pl/old`) or is a language rule.
+
+### The public rules
+
+Each channel's public rules are what `GET /api/v1/storefront/url-redirects/map` answers to anyone,
+without signing in. They never contain anything of a rule only some buyers may follow — not its old
+address, its id, its target or how many there are — nor the address of a page anonymous visitors may
+not see. A channel closed to anonymous visitors answers an empty map, the same as a channel with no
+rules. Such rules are answered by the backend, one address at a time, only when the storefront is
+about to show its not-found page to a signed-in buyer, and only to a buyer who may see the target.
 
 ### Channels closed to anonymous visitors
 
@@ -260,7 +296,43 @@ A proxy that serves several channels from one storefront names the channel in `X
 Permanent rule answers vary on that header, so a cache in front of the storefront keeps one answer
 per channel.
 
-A redirect's `Location` is an absolute address on the origin of the request the storefront received. Start the storefront with `HOSTNAME=0.0.0.0`, as the reference image does: with a loopback `HOSTNAME` such as `127.0.0.1`, Next.js gives the storefront `localhost` as that origin, and redirects then send visitors to `http://localhost:<port>/…`. The language redirects did so before this module as well.
+A redirect's `Location` is resolved against the origin of the request the storefront received, and a target on that origin is sent as its path. Start the storefront with `HOSTNAME=0.0.0.0`, as the reference image does: with a loopback `HOSTNAME` such as `127.0.0.1`, Next.js gives the storefront `localhost` as that origin, and redirects then send visitors to `http://localhost:<port>/…`. The language redirects did so before this module as well.
+
+### One redirect for repeated slashes
+
+This is optional. A deployment that puts nginx in front of the storefront can collapse repeated
+slashes there, so that `//old-page` reaches the storefront as `/old-page` and the rule answers in one
+redirect:
+
+```nginx
+location / {
+    # A request whose path holds "//" is forwarded with nginx's normalised URI, in which
+    # merge_slashes (on by default) has collapsed the repeated slashes. Every other request
+    # is forwarded exactly as the visitor sent it.
+    if ($request_uri ~ "^[^?]*//") {
+        rewrite ^ $uri break;
+    }
+    proxy_pass http://storefront_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+The storefront then serves a page at the collapsed address instead of redirecting to it; its
+canonical link still names the address with one slash. Backslashes are not rewritten by this
+example: a normalisation rule at the CDN is needed for those. Check the result with the tester's
+live mode before relying on it.
+
+### When an address still takes two redirects
+
+Apart from repeated slashes, two cases take two redirects, and both are accepted:
+
+- **Right after a URL key changes.** A rule whose target is a product keeps the target address its
+  channel's last compile found. For the few seconds until the change is compiled, the rule sends
+  visitors to the previous address, which the product then redirects once more to its new one.
+- **A trailing slash on an address the catalogue redirects itself**, such as a product's former key:
+  the storefront first removes the slash, then the product's own redirect answers. Those addresses
+  are not rules, so the storefront does not know them before the page answers.
 
 ## Product and blog redirects are separate
 
@@ -486,9 +558,10 @@ until it is `null`. The rules screen follows it itself, up to 20 further request
 then offers *Search further* rather than saying nothing matches.
 
 A rule whose target is an entity shows the entity's address in each language (`resolvedTarget`),
-also when the administrator may not see that entity. `targetLabel` is meant for the entity's name and
-is present only when the administrator may see the entity; no module supplies names yet, so it is
-absent for now.
+also when the administrator may not see that entity. `targetLabel` is the entity's name, present
+only when the administrator may see the entity: products, CMS pages, blog posts and blog categories
+supply names. It is absent when the module that owns the entity is off, and for an entity the
+administrator may not see.
 
 ### Errors
 

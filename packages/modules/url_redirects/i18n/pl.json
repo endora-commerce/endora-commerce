@@ -181,7 +181,7 @@
   "bulk.done.enable": "Włączono przekierowania: {count}.",
   "bulk.done.disable": "Wyłączono przekierowania: {count}.",
   "bulk.failed": "Nie udało się zmienić przekierowań. Spróbuj ponownie.",
-  "bulkDelete.confirm": "Usunąć przekierowania ({count})? Możesz to cofnąć przez 180 dni w sekcji Usunięcia zbiorcze.",
+  "bulkDelete.confirm": "Usunąć przekierowania ({count})? W ciągu minuty odwiedzający te adresy przestaną być przekierowywani. Możesz to cofnąć przez 180 dni w sekcji Usunięcia zbiorcze.",
   "bulkDelete.done": "Usunięto przekierowania: {count}.",
   "bulkDelete.undo": "Cofnij",
   "bulkDelete.undoing": "Przywracanie…",

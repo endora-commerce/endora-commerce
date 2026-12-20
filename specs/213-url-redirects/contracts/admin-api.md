@@ -225,14 +225,14 @@ absent with the module's admin surface; no operation row is deleted while off.
 - Sub-page *Bulk deletions* (`/url-redirects/deletions`, `url_redirects:read`; the **Undo** control
   shown only with `url_redirects:write`): when, who, how many, until when undoable, status, last
   conflicts; **Undo** on rows not `reverted`. Empty state `deletions.empty`.
-- The bulk delete's confirmation dialog says the deletion can be undone for 180 days
-  (`bulkDelete.confirm`).
+- The bulk delete's confirmation dialog states the effect — visitors to the deleted addresses stop
+  being redirected — and says the deletion can be undone for 180 days (`bulkDelete.confirm`).
 
 **Strings** (`UR/i18n/en.json`, `UR/i18n/pl.json`, flat keys):
 
 | Key | en | pl |
 | --- | --- | --- |
-| `bulkDelete.confirm` | Delete the selected redirects ({count})? You can undo this for 180 days under Bulk deletions. | Usunąć przekierowania ({count})? Możesz to cofnąć przez 180 dni w sekcji Usunięcia zbiorcze. |
+| `bulkDelete.confirm` | Delete the selected redirects ({count})? Visitors to these addresses stop being redirected within a minute. You can undo this for 180 days under Bulk deletions. | Usunąć przekierowania ({count})? W ciągu minuty odwiedzający te adresy przestaną być przekierowywani. Możesz to cofnąć przez 180 dni w sekcji Usunięcia zbiorcze. |
 | `bulkDelete.done` | Redirects deleted: {count}. | Usunięto przekierowania: {count}. |
 | `bulkDelete.undo` | Undo | Cofnij |
 | `bulkDelete.undoing` | Restoring… | Przywracanie… |

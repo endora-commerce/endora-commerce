@@ -395,8 +395,12 @@ sprzedaży, ze slugów, pod którymi kanał udostępnia strony; nigdy nie jest
 zapisywana. Dlatego:
 
 - **Zmiana sluga albo przeniesienie rodzica przenosi każdą zagnieżdżoną stronę
-  pod nim.** Stary adres przestaje odpowiadać; nie ma z niego automatycznego
-  przekierowania.
+  pod nim.** Gdy *Przekierowania URL* (`url_redirects`) są
+  włączone, stary adres strony i każdej zagnieżdżonej strony, która przeniosła
+  się razem z nią, dostaje w ciągu kilku sekund automatyczne trwałe (308)
+  przekierowanie na stronę, w każdym kanale sprzedaży i języku, w którym strona
+  była serwowana; własny slug strony po zmianie nazwy również. Bez nich stary
+  adres przestaje odpowiadać.
 - **Własny slug strony nadal odpowiada** — trwałym przekierowaniem (308) na jej
   ścieżkę, więc linki sprzed włączenia opcji działają dalej.
 - **Rodzic, którego kanał nie udostępnia**, zostawia stronę w tym kanale pod

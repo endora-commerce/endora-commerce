@@ -7,8 +7,7 @@ description: Reguły przekierowań ze starych adresów sklepu na ich nowe strony
 
 Reguły przekierowań ze starych adresów sklepu na ich nowe strony: migracja z innej platformy
 sklepowej, sekcja o zmienionej nazwie, wycofana strona kampanii. Reguła należy do jednego kanału
-sprzedaży albo do wszystkich, a opcjonalnie do jednego języka. Ta strona rośnie razem z funkcją;
-opisuje to, co moduł dostarcza dziś.
+sprzedaży albo do wszystkich, a opcjonalnie do jednego języka.
 
 ## Reguły {#rules}
 
@@ -23,6 +22,9 @@ Reguła ma **źródło** (stary adres), **cel** (dokąd trafia odwiedzający) i 
 | Kiedy działa | `always` albo `if_not_found` (tylko gdy stary adres nie jest działającą stroną) |
 | Status | `301` (domyślnie), `302`, `307`, `308` albo `410` |
 | Cel | ścieżka w sklepie, adres `https://` na dozwolonym hoście, encja katalogu lub treści, albo brak celu dla `410` |
+
+`301` i `308` to przekierowania stałe, `302` i `307` — tymczasowe; `307` i `308` zachowują metodę
+żądania. `410` odpowiada, że strona już nie istnieje, i nie ma celu.
 
 ### Typy dopasowania {#match-types}
 
@@ -42,6 +44,24 @@ kwantyfikator w rodzaju `{2}` — jest odrzucane z kodem `URL_REDIRECT_SOURCE_RE
 który wskazuje ten fragment. Zamiast tego zapisz wzorzec za pomocą `*` i `**`. Dosłowny znak z tego
 zestawu w prawdziwym adresie zapisuje się w kodowaniu procentowym: `/price%24` dla adresu
 kończącego się na `$`, `/a%28b%29` dla `/a(b)`.
+
+### Która reguła odpowiada {#which-rule-answers}
+
+Na adres odpowiada najwyżej jedna reguła. Spośród pasujących wygrywa pierwsza w tej kolejności:
+
+1. reguła kanału sprzedaży, z którego przyszło żądanie, przed regułą dla wszystkich kanałów;
+2. według typu dopasowania: reguła `exact` z warunkami na parametry zapytania, potem `exact`, potem
+   `pattern`, potem `prefix`;
+3. reguła bardziej szczegółowa: dla `exact` z warunkami — więcej wymaganych parametrów; dla
+   `pattern` — więcej dosłownych segmentów, potem mniej symboli wieloznacznych, potem `*` przed
+   końcowym `**`, potem dłuższe źródło; dla `prefix` — dłuższy prefiks;
+4. reguła bez języka przed regułą językową;
+5. reguła starsza;
+6. reguła o niższym identyfikatorze, co jedynie domyka kolejność.
+
+Reguła, za którą mogą pójść tylko niektórzy zalogowani kupujący, jest po wszystkich innych: backend
+pyta o nią dopiero wtedy, gdy żadna inna reguła nie odpowiada, a strona nie zostałaby znaleziona
+(zob. *Reguły, za którymi mogą pójść tylko niektórzy kupujący*).
 
 ### Jak porównywane są adresy {#how-addresses-are-compared}
 
@@ -146,7 +166,11 @@ przeniesie, reguła zostaje skierowana na tę drugą stronę.
 - **Trwający import pliku** — przebieg czeka na niego do 5 sekund, a w przeciwnym razie ponawia te
   same strony 30 sekund później; żadne przeniesienie nie ginie.
 - **Usunięta strona** — raz dziennie moduł usuwa reguły automatyczne wskazujące na stronę, która już
-  nie istnieje, razem z jej zapamiętanymi adresami. Reguły ręczne pozostają nietknięte.
+  nie istnieje, razem z jej zapamiętanymi adresami. Reguły ręczne pozostają nietknięte. Gdy moduł
+  będący właścicielem stron jest wyłączony, żadna z jego stron nie jest uznawana za usuniętą i nic
+  nie jest usuwane.
+- **Gdy Przekierowania URL są wyłączone** — nic nie jest zapamiętywane i nie powstaje żadna reguła
+  automatyczna, także dla przeniesień wykonanych w tym czasie (zob. *Kiedy*).
 
 ## Dziennik nieznalezionych adresów {#the-not-found-log}
 
@@ -178,7 +202,9 @@ sprawia, że nic nowego nie jest zapisywane; to, co już zapisano, zostaje do wy
   odrzucona ścieżka, o którą ktoś zapyta ponownie, pozostaje odrzucona.
 
 Liczba trafień i ostatnie trafienie każdej reguły pochodzą z tych samych zgłoszeń: sklep liczy
-udzielone przekierowania i odpowiedzi `410`, a backend sumuje je co pięć minut. Liczby są
+udzielone przekierowania i odpowiedzi `410`, a backend sumuje je co pięć minut. Regułę, za którą
+mogą pójść tylko niektórzy kupujący, liczy sam backend, za każdym razem, gdy odpowiada nią
+kupującemu. Liczby są
 przybliżone — zatrzymany proces sklepu traci to, czego nie zdążył wysłać — a ich aktualizacja nie
 zmienia wersji reguły, więc reguła otwarta do edycji przed aktualizacją nadal się zapisze.
 
@@ -222,11 +248,16 @@ innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, wła
 - **`410`.** Reguła `410` odpowiada stroną *Ta strona już nie istnieje* z odnośnikami do strony
   głównej i wyszukiwania, w języku odwiedzającego, ze statusem `410` i `X-Robots-Tag: noindex`.
   Strona mieści się pod `/gone`, do którego prowadzi tylko reguła `410`: zapytanie o samo `/gone`
-  zwraca zwykłą stronę „nie znaleziono”, a strona CMS o slugu `gone` nie jest pod tym adresem
-  osiągalna.
+  zwraca zwykłą stronę „nie znaleziono”, a strona CMS o slugu `gone` nie jest osiągalna ani pod
+  `/gone`, ani z prefiksem języka (`/en/gone`).
 - **Ukośnik na końcu.** Adres kończący się na `/` jest dopasowywany bez niego: reguła na `/x`
   odpowiada dla `/x/` jednym przekierowaniem, a reguła językowa na `/c/x` dla `/en/c/x/`. Gdy żadna
   reguła nie odpowiada, sklep kieruje `/x/` na `/x` statusem `308`, jak dotąd.
+- **Powtórzone ukośniki i ukośniki wsteczne.** `//old-page` i `\old-page` wymagają dwóch
+  przekierowań: framework sklepu najpierw odpowiada `308` na adres z jednym ukośnikiem, a dopiero
+  potem odpowiada reguła. Oba są stałe. Wielkość liter, końcowy ukośnik, kodowanie procentowe i
+  parametry zapytania wymagają jednego. Pierwszy krok można usunąć na serwerze pośredniczącym — zob.
+  *Jedno przekierowanie przy powtórzonych ukośnikach* poniżej.
 - **Pliki.** Obraz, plik do pobrania albo inny plik dopasowuje tylko reguła bez języka.
 - **Reguły, za którymi mogą pójść tylko niektórzy kupujący.** Reguła, której cel widzą tylko
   niektórzy zalogowani kupujący, nigdy nie należy do reguł publicznych. Gdy zalogowany kupujący
@@ -236,6 +267,16 @@ innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, wła
   „nie znaleziono”. W kanale, którego domyślny język ma prefiks, adres bez prefiksu jest kierowany
   na adres z prefiksem, zanim odpowie jakakolwiek strona, więc taka reguła podaje adres z prefiksem
   (`/pl/old`) albo jest regułą językową.
+
+### Reguły publiczne {#the-public-rules}
+
+Publiczne reguły kanału to odpowiedź `GET /api/v1/storefront/url-redirects/map` dla każdego, bez
+logowania. Nigdy nie zawierają niczego z reguły, za którą mogą pójść tylko niektórzy kupujący — ani
+jej starego adresu, ani identyfikatora, ani celu, ani liczby takich reguł — ani adresu strony,
+której anonimowi odwiedzający nie mogą widzieć. Kanał zamknięty dla anonimowych odwiedzających
+odpowiada pustą mapą, taką samą jak kanał bez reguł. Na takie reguły odpowiada backend, po jednym
+adresie, tylko wtedy, gdy sklep ma pokazać zalogowanemu kupującemu stronę „nie znaleziono”, i tylko
+kupującemu, który może widzieć cel.
 
 ### Kanały zamknięte dla anonimowych odwiedzających {#channels-closed-to-anonymous-visitors}
 
@@ -268,7 +309,43 @@ Serwer pośredniczący, który obsługuje kilka kanałów z jednego sklepu, poda
 `X-Sales-Channel`. Stałe odpowiedzi reguł zależą od tego nagłówka (`Vary`), więc pamięć podręczna
 przed sklepem przechowuje jedną odpowiedź na kanał.
 
-`Location` przekierowania to adres bezwzględny w źródle (origin) żądania, które otrzymał sklep. Uruchamiaj sklep z `HOSTNAME=0.0.0.0`, tak jak robi to obraz referencyjny: przy `HOSTNAME` wskazującym pętlę zwrotną, np. `127.0.0.1`, Next.js podaje sklepowi `localhost` jako to źródło i przekierowania kierują wtedy odwiedzających pod `http://localhost:<port>/…`. Przekierowania językowe zachowywały się tak również przed tym modułem.
+`Location` przekierowania jest rozwiązywany względem źródła (origin) żądania, które otrzymał sklep, a cel w tym samym źródle jest wysyłany jako sama ścieżka. Uruchamiaj sklep z `HOSTNAME=0.0.0.0`, tak jak robi to obraz referencyjny: przy `HOSTNAME` wskazującym pętlę zwrotną, np. `127.0.0.1`, Next.js podaje sklepowi `localhost` jako to źródło i przekierowania kierują wtedy odwiedzających pod `http://localhost:<port>/…`. Przekierowania językowe zachowywały się tak również przed tym modułem.
+
+### Jedno przekierowanie przy powtórzonych ukośnikach {#one-redirect-for-repeated-slashes}
+
+To krok opcjonalny. Wdrożenie, które ma nginx przed sklepem, może tam scalać powtórzone ukośniki,
+tak aby `//old-page` docierał do sklepu jako `/old-page`, a reguła odpowiadała jednym
+przekierowaniem:
+
+```nginx
+location / {
+    # A request whose path holds "//" is forwarded with nginx's normalised URI, in which
+    # merge_slashes (on by default) has collapsed the repeated slashes. Every other request
+    # is forwarded exactly as the visitor sent it.
+    if ($request_uri ~ "^[^?]*//") {
+        rewrite ^ $uri break;
+    }
+    proxy_pass http://storefront_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+Sklep wyświetla wtedy stronę pod scalonym adresem zamiast na niego przekierowywać; jej link
+kanoniczny nadal wskazuje adres z jednym ukośnikiem. Ten przykład nie zmienia ukośników wstecznych:
+do nich potrzebna jest reguła normalizacji w CDN. Zanim na tym polegasz, sprawdź wynik trybem
+na żywo testera.
+
+### Kiedy adres nadal wymaga dwóch przekierowań {#when-an-address-still-takes-two-redirects}
+
+Poza powtórzonymi ukośnikami dwa przypadki wymagają dwóch przekierowań i oba są akceptowane:
+
+- **Zaraz po zmianie klucza URL.** Reguła, której celem jest produkt, zachowuje adres celu
+  znaleziony przy ostatniej kompilacji kanału. Przez kilka sekund, do skompilowania zmiany, reguła
+  kieruje odwiedzających pod poprzedni adres, który produkt przekierowuje jeszcze raz pod nowy.
+- **Końcowy ukośnik na adresie, który katalog przekierowuje sam**, na przykład na dawnym kluczu
+  produktu: sklep najpierw usuwa ukośnik, a potem odpowiada własne przekierowanie produktu. Te
+  adresy nie są regułami, więc sklep nie zna ich, zanim odpowie strona.
 
 ## Przekierowania produktów i bloga są osobne {#product-and-blog-redirects-are-separate}
 
@@ -501,9 +578,10 @@ podążaj za kursorem, aż będzie `null`. Ekran reguł robi to sam, najwyżej 2
 a potem proponuje *Szukaj dalej* zamiast informować, że nic nie pasuje.
 
 Reguła, której celem jest encja, pokazuje adres encji w każdym języku (`resolvedTarget`), także gdy
-administrator nie może widzieć tej encji. `targetLabel` jest przeznaczone na nazwę encji i występuje
-tylko wtedy, gdy administrator może ją widzieć; żaden moduł nie dostarcza jeszcze nazw, więc na razie
-go nie ma.
+administrator nie może widzieć tej encji. `targetLabel` to nazwa encji, obecna tylko wtedy, gdy
+administrator może ją widzieć: nazwy dostarczają produkty, strony CMS, wpisy i kategorie bloga. Nie
+ma jej, gdy moduł będący właścicielem encji jest wyłączony, ani dla encji, której administrator nie
+może widzieć.
 
 ### Błędy {#errors}
 

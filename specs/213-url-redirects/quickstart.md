@@ -1,29 +1,36 @@
 # Quickstart: validating URL redirects (feature 213)
 
 A walk an implementer or reviewer runs on a local stack once the phases in `plan.md` are built.
-Prerequisites: `pnpm run build:packages`, `pnpm run dev:infra`, `pnpm run setup`, `pnpm run dev`;
-signed in to the admin as a user with `url_redirects:write`; the demo channel `retail` with
-languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
+Prerequisites: `pnpm run build:packages`, `pnpm run dev:infra`, `pnpm run setup`,
+`pnpm --filter backend run cli demo seed`, `pnpm run dev`; signed in to the admin as a user with
+`url_redirects:write` (the demo's `admin@demo.local`). The demo channel is `pl_retail`, with
+languages `pl-PL` (default) and `en-US`, and **both are prefixed** (`/pl`, `/en`): an address
+without a prefix is first sent to `/pl/…` with `307`, so every page address below carries `/pl`, and
+a rule meant for a page address is a language rule (`pl-PL`) or names the prefix. A rule without a
+language on an address with no page behind it (`/old-drill.html`) answers before that `307`. The
+storefront's `NEXT_PUBLIC_SALES_CHANNEL_CODE` is `pl_retail`.
 
 ## 1. One rule per target kind (User Story 1)
 
 1. ⌘K → "URL redirects" → **New redirect**. Source `/old-drill.html`, target *Product* → pick a
    live product, status 301. Save.
-2. Within 60 s: `curl -sI http://localhost:3000/old-drill.html` → `301`, `Location: /p/<key>`.
+2. Within 60 s: `curl -sI http://localhost:3000/old-drill.html` → `301`, `Location: /pl/p/<key>`.
 3. Change the product's URL key in the product editor. Repeat the `curl` → `Location` is the **new**
    key, one hop.
 4. Add `/discontinued` → status 410. `curl -sI …/discontinued` → `410`, `X-Robots-Tag: noindex`.
 5. Add `/OLD-Page/` → path `/kontakt`. `curl -sI '…/old-page?utm_source=x&SID=1'` → `301`,
    `Location: /kontakt?utm_source=x`.
 6. Try target `//evil.example/x` → refused `URL_REDIRECT_TARGET_OFFSITE`.
-7. Add `/b2b-old` → a product restricted to one organisation's audience.
-   `curl -s …/api/v1/storefront/url-redirects/map` contains **neither** `/b2b-old` **nor** the rule's
-   id nor the product's address, and its `ETag` is the one it had before the rule was added.
-   Anonymous `curl -sI …/b2b-old` → the storefront's ordinary 404; signed in as a buyer of that
-   organisation (browser) → a 308 to the product; signed in as another organisation's buyer → 404
-   (research R-20).
+7. Set a product's visibility to `organization_restricted`, allowed to the demo organisation, and
+   add a `pl-PL` rule `/b2b-old` → that product. `curl -s -H 'X-Sales-Channel: pl_retail'
+   …:3001/api/v1/storefront/url-redirects/map` contains **neither** `/b2b-old` **nor** the rule's
+   id nor the product's address, and its `ETag` is the one it had before the rule was added; the
+   rule list shows it with tier `lazy`. Anonymous `curl -sI …/pl/b2b-old` → the storefront's
+   ordinary 404; signed in as a buyer of that organisation (`buyer@demo-org.example`; the
+   `b2b_session` cookie of `POST …:3001/api/v1/auth/customer/login` works with `curl -b`) → a 308 to
+   the product; signed in as another organisation's buyer → 404 (research R-20).
 8. Trailing slash: `curl -sI …/old-drill.html/` → **one** `301` to the product. Add a language rule
-   (`en`) on `/c/power-tools` → `curl -sI …/en/c/power-tools/` → **one** redirect. `curl -sI
+   (`en-US`) on `/c/power-tools` → `curl -sI …/en/c/power-tools/` → **one** redirect. `curl -sI
    …/kontakt/` → `308` to `/kontakt`, exactly as before this feature (research R-21).
    `curl -sI '…//old-drill.html'` → Next's own `308` to `/old-drill.html` first, then the rule's
    `301`: two hops, as ruled (R1); §8 shows the optional proxy hardening.
@@ -34,8 +41,15 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
 
 1. Import/export centre → entity **URL redirects** → import
    `specs/213-url-redirects/fixtures/migration-sample.csv` (created by the tests task; 1 000 rows with a
-   planted loop, chain, off-site target and live-page shadow) with **Dry run**.
-2. The report lists exactly those four findings; nothing is written (`GET /api/v1/admin/url-redirects/rules?origin=import` is empty).
+   planted loop, chain, off-site target and live-page shadow). The centre always checks the file
+   first (`dryRun=true`). The file names the channels `retail` and `wholesale`: replace `retail`
+   with the demo's `pl_retail` first; the `wholesale` rows then stay refused
+   `UNKNOWN_SALES_CHANNEL`.
+2. The report refuses the planted loop (`/loop/a`, `/loop/b`), chain and off-site rows; nothing is
+   written (`GET /api/v1/admin/url-redirects/rules?origin=import` is empty). The full report,
+   `fixtures/migration-sample.expected.json`, holds only in `rule-import.test.ts`'s environment:
+   its entity ids, its live pages (the shadow warnings) and its second channel are not the demo's,
+   so on a demo stack the counts differ.
 3. Apply with **Flatten chains**. Export → the file re-imports as all `unchanged`.
 4. URL redirects → Imports → **Undo** → the rules are gone.
 
@@ -52,30 +66,40 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
 
 ## 3. Sitemaps (User Story 3)
 
-1. Add an "always" rule over a live category's `/c/<slug>` → `/c/<other>`.
-2. `curl -s http://localhost:3000/sitemap.xml | grep '/c/<slug>'` → nothing; same for the backend
-   sitemap (`GET /api/v1/catalog/sitemap.xml` with the channel header). Delete the rule → listed again.
-3. Add an "always" rule over another live category's address → the restricted product of §1.7. The
+1. Add an "always" `pl-PL` rule over a live category's `/c/<slug>` → `/c/<other>`, and one over a
+   live product's `/p/<key>` (it needs `confirmShadowing`). No category address source exists
+   before T041b (spec 214), so the category rule is saved with no shadowing refusal.
+2. `curl -s http://localhost:3000/sitemap.xml | grep '/c/<slug>'` → only the `/en/` address; the
+   backend sitemap (`GET /api/v1/catalog/sitemap.xml` with the channel header), which lists
+   products only, leaves out `/pl/p/<key>` and keeps `/en/p/<key>`. Delete the rules → listed again.
+3. Add an "always" `pl-PL` rule over a live product's address → the restricted product of §1.7. The
    form warns `LAZY_RULE_OVER_LIVE_PAGE`; the address stays listed in **both** sitemaps (ruling R2).
 
 ## 4. Automatic redirects (User Story 4)
 
-1. Rename a category slug `drills` → `power-drills`. `curl -sI …/c/drills` and `…/en/c/drills` →
+Categories are tracked from T041b on (spec 214, step (3) of the *Release gate* in `tasks.md`); until
+then run steps 1, 3 and 4 with CMS pages. A CMS page needs content in a language to be served there.
+
+1. Rename a category slug `drills` → `power-drills`. `curl -sI …/pl/c/drills` and `…/en/c/drills` →
    `308` to the new address in each language.
 2. Rename a CMS parent page whose child includes the parent path → the child's former address
    redirects too.
-3. Create a new category with slug `drills` → `/c/drills` serves the new category (the automatic
+3. Create a new category with slug `drills` → `/pl/c/drills` serves the new category (the automatic
    rule is shadowed, shown as such in the rule list).
 4. Durability: stop the API process right after renaming another category (or flush the job queue so
-   the change event's reconcile never runs). Within 15 minutes the periodic reconcile creates the
-   rule anyway.
+   the change event's reconcile never runs; for a CMS page, change `cms_page_sales_channels.slug` in
+   the database, which emits no event). Within 15 minutes the periodic reconcile creates the rule
+   anyway.
 
 ## 5. Not-found log and hits (User Story 6)
 
-1. Request `/nothing-here` five times, `/returns/track/abc` and `/en/returns/track/abc` once each,
-   and `/x/AbC123dEf456GhI789jKl0` once.
-2. After ≤ 6 min (60 s flush + 5 min persistence): Not found log lists `/nothing-here` (5 hits),
-   and none of the other three. **Create redirect** → saved → the entry leaves the open list.
+1. Request `/pl/nothing-here` five times, `/returns/track/abc` and `/en/returns/track/abc` once
+   each, and `/x/AbC123dEf456GhI789jKl0` once.
+2. After ≤ 6 min (60 s flush + 5 min persistence): Not found log lists `/pl/nothing-here` (5 hits),
+   and none of the other three. **Create redirect** → saved → the entry leaves the open list. The
+   storefront sends its counts on a later not-found page once 60 s have passed, so request another
+   missing address after a minute. Under `next dev`, a route left idle is unloaded with the counts
+   it had not sent: run the storefront with `next start`, or keep requesting.
 3. The rule list shows hits for the rules requested above.
 
 ## 6. Tester (User Story 7)
@@ -91,7 +115,10 @@ languages `pl-PL` (default, unprefixed) and `en-US` (`/en`).
 
 On a channel closed to anonymous visitors, sign in as a buyer: a 301 rule answers `308`, a 410 rule
 answers 404, an "always" rule over a live page leaves the page served, a rule on `/img/old.jpg` does
-nothing — the four documented limits.
+nothing — the four documented limits. Use product, category or blog addresses (`/pl/p/<missing>`):
+on a closed channel the CMS route answers a signed-in buyer `500` for any address, a page or not,
+because it reads the page without the buyer's session — a storefront defect outside this feature,
+found in T113.
 
 ## 7. Off-state (User Story 8)
 
