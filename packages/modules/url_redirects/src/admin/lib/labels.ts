@@ -6,6 +6,8 @@ import {
   type UrlRedirectSimulatedRow,
   type UrlRedirectTestResult,
   type UrlRedirectTestRun,
+  type UrlRedirectUndoConflict,
+  type UrlRedirectUndoStatus,
 } from '@endora-commerce/contracts';
 
 /**
@@ -199,4 +201,20 @@ export const testErrorLabels = defineEnumLabels<'timeout' | 'destination_refused
   network: 'tester.error.network',
   invalid_location: 'tester.error.invalid_location',
   request_limit: 'tester.error.request_limit',
+});
+
+/** A bulk deletion's undo state (`contracts/admin-api.md` §2a). */
+export const undoStatusLabels = defineEnumLabels<UrlRedirectUndoStatus>({
+  none: 'deletions.status.none',
+  partially_reverted: 'deletions.status.partially_reverted',
+  reverted: 'deletions.status.reverted',
+});
+
+/** Why the undo of a bulk deletion left a rule out. */
+export const undoConflictLabels = defineEnumLabels<UrlRedirectUndoConflict['reason']>({
+  source_taken: 'undoConflict.source_taken',
+  changed_since_operation: 'undoConflict.changed_since_operation',
+  loop: 'undoConflict.loop',
+  chain: 'undoConflict.chain',
+  no_longer_valid: 'undoConflict.no_longer_valid',
 });

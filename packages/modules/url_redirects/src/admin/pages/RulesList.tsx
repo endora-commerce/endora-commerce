@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Ban, CheckCircle2, Plus, Signpost, Trash2, X } from 'lucide-react';
-import type { UrlRedirectIssue, UrlRedirectRule } from '@endora-commerce/contracts';
+import { Ban, CheckCircle2, Plus, Signpost, Trash2, Undo2, X } from 'lucide-react';
+import type { UrlRedirectIssue, UrlRedirectRule, UrlRedirectUndoConflict } from '@endora-commerce/contracts';
 import { ApiError, formatDateTime, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, InlineStatus, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
@@ -20,7 +20,8 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { RefusalItem, issueOfError } from '../components/IssueList.js';
 import { SectionTabs } from '../components/SectionTabs.js';
-import { bulkRules, listChannelStatus, listRules, type RuleListParams } from '../lib/api.js';
+import { UndoConflictList } from '../components/UndoConflictList.js';
+import { bulkRules, listChannelStatus, listRules, undoOperation, type RuleListParams } from '../lib/api.js';
 import { LIST_PATH, ruleNoticeFrom } from '../lib/routes.js';
 import {
   OWNER_ORIGINS,
@@ -90,7 +91,7 @@ type BulkAction = 'enable' | 'disable' | 'delete';
 const BULK_DONE: Record<BulkAction, string> = {
   enable: 'bulk.done.enable',
   disable: 'bulk.done.disable',
-  delete: 'bulk.done.delete',
+  delete: 'bulkDelete.done',
 };
 
 /**
@@ -107,6 +108,11 @@ const BULK_DONE: Record<BulkAction, string> = {
  * place, and every bulk action returns focus to the results (M3); the pressed bulk button says it
  * is busy (S14). The filters, search and sort live in the address, so a link, a reload and the
  * way back from a rule keep them; the form hands back what it saved or deleted (S4).
+ *
+ * A bulk delete can be undone (owner ruling OD-1, T126): the confirmation says so for 180 days, and
+ * the inline status region then offers **Undo** — no timer takes it away; the next bulk action or
+ * leaving the list does. The undo's result replaces the message, a partial one listing each rule
+ * left out by its source and reason, and focus stays on the region.
  */
 export function RulesList(): ReactNode {
   const t = useTranslation('url_redirects');
@@ -140,6 +146,11 @@ export function RulesList(): ReactNode {
   const [channels, setChannels] = useState<Array<{ id: string; code: string }>>([]);
   const [channelsRead, setChannelsRead] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
+  // The bulk deletion the inline Undo runs on, until the next bulk action or until the list is left.
+  const [undoable, setUndoable] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const [undoConflicts, setUndoConflicts] = useState<UrlRedirectUndoConflict[]>([]);
   const channelLanguages = useChannelLanguages(filters.languageCode === '' ? undefined : filters.languageCode);
   const firstFilterRef = useRef<HTMLInputElement>(null);
 
@@ -271,19 +282,24 @@ export function RulesList(): ReactNode {
 
   const runBulk = async (action: BulkAction): Promise<void> => {
     const ids = editableRows.filter((row) => selected.has(row.id)).map((row) => row.id);
-    if (ids.length === 0 || acting !== null) return;
+    if (ids.length === 0 || acting !== null || undoing) return;
     setRefusal(null);
+    setUndoable(null);
+    setUndoConflicts([]);
     status.clear();
     if (action === 'delete') {
       // The kit dialog runs the delete, keeps a refusal in place, and hands focus to the results.
       let affected = 0;
+      let operationId: string | null = null;
       const ok = await confirm({
         title: t('bulk.deleteTitle'),
-        message: t('bulk.deleteConfirm', { count: ids.length }),
+        message: t('bulkDelete.confirm', { count: ids.length }),
         confirmLabel: t('bulk.delete'),
         destructive: true,
         action: async () => {
-          affected = (await bulkRules({ ids, action })).affected;
+          const result = await bulkRules({ ids, action });
+          affected = result.affected;
+          operationId = result.operationId;
         },
         describeError: (error) => {
           const issue = issueOfError(error);
@@ -291,7 +307,10 @@ export function RulesList(): ReactNode {
         },
         returnFocusTo: resultsRef,
       });
-      if (ok) bulkDone(action, affected);
+      if (ok) {
+        bulkDone(action, affected);
+        setUndoable(operationId);
+      }
       return;
     }
     setActing(action);
@@ -306,6 +325,26 @@ export function RulesList(): ReactNode {
       else setRefusal(issue);
     } finally {
       setActing(null);
+    }
+  };
+
+  // The inline Undo: its result replaces the message, and focus stays on the region it was in.
+  const undoDelete = async (operationId: string): Promise<void> => {
+    if (undoing) return;
+    setUndoing(true);
+    try {
+      const result = await undoOperation(operationId);
+      setUndoConflicts(result.conflicts);
+      if (result.conflicts.length === 0) status.show(t('bulkDelete.undone', { count: result.restored }), 'success');
+      else status.show(t('bulkDelete.undonePartly', { restored: result.restored, conflicts: result.conflicts.length }), 'warning');
+      setReloadKey((key) => key + 1);
+    } catch {
+      setUndoConflicts([]);
+      status.show(t('bulkDelete.undoFailed'), 'error');
+    } finally {
+      setUndoable(null);
+      setUndoing(false);
+      statusRef.current?.focus();
     }
   };
 
@@ -528,7 +567,33 @@ export function RulesList(): ReactNode {
         pagination={pager.footer(rows.length)}
         notice={
           <>
-            <InlineStatus {...status.props} />
+            <div
+              ref={statusRef}
+              tabIndex={-1}
+              data-testid="url-redirects-bulk-status"
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 outline-none"
+            >
+              {/* Mounted before it has text, so a result is announced (WCAG 2.2 SC 4.1.3). */}
+              <InlineStatus {...status.props} />
+              {undoable !== null && canWrite ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="max-lg:min-h-11"
+                  aria-busy={undoing}
+                  disabled={undoing}
+                  onClick={() => void undoDelete(undoable)}
+                >
+                  <Undo2 aria-hidden="true" /> {undoing ? t('bulkDelete.undoing') : t('bulkDelete.undo')}
+                </Button>
+              ) : null}
+              {undoConflicts.length > 0 ? (
+                <div className="basis-full">
+                  <UndoConflictList conflicts={undoConflicts} label={t('deletions.column.lastConflicts')} />
+                </div>
+              ) : null}
+            </div>
             {readOnlyOrigin ? <p className="text-sm text-muted-foreground">{t('list.readOnlyOrigin')}</p> : null}
             {refusal === null ? null : (
               <Alert variant="destructive">

@@ -514,7 +514,7 @@ describe('RulesList (T064)', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: k('bulk.delete') }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2);
-      expect(await screen.findByText(k('bulk.done.delete'))).toBeInTheDocument();
+      expect(await screen.findByText(k('bulkDelete.done'))).toBeInTheDocument();
       await waitFor(() => expect(resultsRegion()).toHaveFocus());
     });
 
