@@ -304,7 +304,8 @@ same normalisation the rules use. The report downloads as a CSV.
 - **Live** (`url_redirects:write`) requests each address from a storefront and follows its
   redirects, up to 10. The run is carried out in the background, four addresses at a time, and is
   kept for 14 days. The screen shows its progress and can stop it; the rows already checked are
-  kept.
+  kept. A run still queued or running 6 hours after it started — its background work stopped — is
+  marked failed by the daily maintenance, with the rows it checked kept.
 
 **Where a live run may send requests.** Two kinds of storefront address are accepted, and every
 redirect is checked against them again before it is followed:

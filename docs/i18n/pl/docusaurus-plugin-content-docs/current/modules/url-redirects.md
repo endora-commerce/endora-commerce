@@ -317,7 +317,8 @@ normalizacji, której używają reguły. Raport można pobrać jako CSV.
 - **Na żywo** (`url_redirects:write`) wysyła żądanie o każdy adres do sklepu i podąża za jego
   przekierowaniami, najwyżej 10. Test działa w tle, po cztery adresy naraz, i jest przechowywany
   przez 14 dni. Ekran pokazuje jego postęp i pozwala go zatrzymać; sprawdzone już wiersze
-  zostają.
+  zostają. Test, który 6 godzin po starcie nadal czeka w kolejce albo trwa — bo jego praca w tle
+  się zatrzymała — codzienna konserwacja oznacza jako nieudany, a sprawdzone wiersze zostają.
 
 **Dokąd test na żywo może wysyłać żądania.** Przyjmowane są dwa rodzaje adresu sklepu, a każde
 przekierowanie jest względem nich sprawdzane ponownie, zanim tester za nim podąży:

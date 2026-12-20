@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import type { PurgeAutomaticInput, PurgeAutomaticResult } from '../commands/automatic.commands.js';
+import { TEST_RUN_STALE_AFTER_MS } from '../commands/test-run.commands.js';
 import type { AddressSourceEntry } from '../services/address-source-registry.js';
 
 /**
@@ -10,8 +11,8 @@ import type { AddressSourceEntry } from '../services/address-source-registry.js'
  * module's daily run. Each daily task runs on its own: one that fails is logged and the others
  * still run; the job then fails, so BullMQ retries it.
  *
- * Today it holds the automatic purge (T087, T089) and the expiry of live tester runs after 14 days
- * (T103, T105). The purge of expired bulk-deletion operations and the 180-day clear of
+ * Today it holds the automatic purge (T087, T089), the close of live tester runs whose worker is
+ * gone, and the expiry of live tester runs after 14 days (T103, T105). The purge of expired bulk-deletion operations and the 180-day clear of
  * `url_redirect_imports.pre_state` join {@link MAINTENANCE_DAILY_TASKS} with T121 / T125, and the
  * telemetry persistence with PR-8.
  */
@@ -24,7 +25,7 @@ const MAINTENANCE_SCOPE_REASON = 'url_redirects: daily maintenance of platform-g
 export const MAINTENANCE_DAILY_PATTERN = '17 3 * * *';
 
 /** The daily tasks, in the order they run. */
-export const MAINTENANCE_DAILY_TASKS = ['automatic_purge', 'test_run_expiry'] as const;
+export const MAINTENANCE_DAILY_TASKS = ['automatic_purge', 'test_run_stale', 'test_run_expiry'] as const;
 export type MaintenanceDailyTask = (typeof MAINTENANCE_DAILY_TASKS)[number];
 
 /** Runs every daily task given, each on its own; throws after them if any failed. */
@@ -135,6 +136,26 @@ export async function deleteExpiredTestRuns(em: EntityManager, limit: number): P
   return rows.length;
 }
 
+/**
+ * The close of stale live tester runs: a run still `queued` or `running` more than
+ * {@link TEST_RUN_STALE_AFTER_MS} after it was created has lost its worker — a run is not retried —
+ * and would otherwise show as running until it expires. It is marked `failed` with `finished_at`
+ * set; the rows it recorded stay. Answers how many runs were closed.
+ */
+export async function markStaleTestRunsFailed(em: EntityManager, cutoff: Date): Promise<number> {
+  // command-coverage-ignore: the system closes a live tester run whose worker is gone, as the
+  // worker itself does on a failure; the run was started by `url_redirect.test_run.create`, which
+  // has its audit entry.
+  const rows = await em.execute<Array<{ id: string }>>(
+    `update url_redirect_test_runs
+        set status = 'failed', finished_at = now()
+      where status in ('queued', 'running') and created_at < ?
+      returning id`,
+    [cutoff],
+  );
+  return rows.length;
+}
+
 /** The daily run, as the composition and the tests reach it. */
 export class UrlRedirectMaintenanceService {
   constructor(
@@ -142,8 +163,15 @@ export class UrlRedirectMaintenanceService {
       readonly log: { error(obj: object, msg: string): void };
       /** One batch of expired live tester runs; answers how many went. */
       readonly deleteExpiredTestRuns?: (limit: number) => Promise<number>;
+      /** Marks failed the live tester runs queued or running since before `cutoff`; answers how many. */
+      readonly failStaleTestRuns?: (cutoff: Date) => Promise<number>;
     },
   ) {}
+
+  failStaleTestRuns(now: Date = new Date()): Promise<number> {
+    const fail = this.deps.failStaleTestRuns;
+    return fail === undefined ? Promise.resolve(0) : fail(new Date(now.getTime() - TEST_RUN_STALE_AFTER_MS));
+  }
 
   purgeAutomatic(): Promise<{ commands: number; entities: number }> {
     return runAutomaticPurge(this.deps);
@@ -155,7 +183,14 @@ export class UrlRedirectMaintenanceService {
   }
 
   run(): Promise<void> {
-    return runMaintenance({ automatic_purge: () => this.purgeAutomatic(), test_run_expiry: () => this.expireTestRuns() }, this.deps.log);
+    return runMaintenance(
+      {
+        automatic_purge: () => this.purgeAutomatic(),
+        test_run_stale: () => this.failStaleTestRuns(),
+        test_run_expiry: () => this.expireTestRuns(),
+      },
+      this.deps.log,
+    );
   }
 }
 

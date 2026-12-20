@@ -86,6 +86,7 @@ import {
 import {
   createMaintenanceQueue,
   deleteExpiredTestRuns,
+  markStaleTestRunsFailed,
   startMaintenanceWorker,
   trackedEntityIds,
   UrlRedirectMaintenanceService,
@@ -327,6 +328,7 @@ export function registerModule(ctx: ModuleContext): void {
             trackedIds: (entityType, after, limit) => trackedEntityIds(emFactory(), entityType, after, limit),
             purge: (input) => commandBus.run(makePurgeAutomaticCommand(input)),
             deleteExpiredTestRuns: (limit) => deleteExpiredTestRuns(emFactory(), limit),
+            failStaleTestRuns: (cutoff) => markStaleTestRunsFailed(emFactory(), cutoff),
             log: { error: (obj, msg) => ctx.log.error(obj, msg) },
           }),
       )
