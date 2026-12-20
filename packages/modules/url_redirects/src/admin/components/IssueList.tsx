@@ -52,8 +52,18 @@ export function refusalMessage(t: Translate, issue: UrlRedirectIssue): string {
   return t(key, { sourceList });
 }
 
+/** The details a sentence's `{name}`s may name: the plain strings and numbers. */
+function sentenceParams(details: UrlRedirectIssue['details']): Record<string, string | number> {
+  const params: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(details ?? {})) {
+    if (typeof value === 'string' || typeof value === 'number') params[name] = value;
+  }
+  return params;
+}
+
+/** The sentence of a warning: `warnings.<CODE>`, its `{name}`s filled from the details (T153). */
 export function warningMessage(t: Translate, issue: UrlRedirectIssue): string {
-  return WARNING_CODES.has(issue.code) ? t(`warnings.${issue.code}`) : issue.code;
+  return WARNING_CODES.has(issue.code) ? t(`warnings.${issue.code}`, sentenceParams(issue.details)) : issue.code;
 }
 
 /** Each rule of a loop by its source, followed by its language when it has one. */

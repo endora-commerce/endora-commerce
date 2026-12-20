@@ -119,7 +119,25 @@ export const MAX_WARNINGS = 1_000;
 /** Ids per `compileAddresses` / `missing` call, and items per `classifyPaths` call. */
 const BATCH = 1_000;
 
-type Tier = 'public' | 'lazy';
+/** The tier a compile puts a rule in on a channel (research R-20). */
+export type CompiledTier = 'public' | 'lazy';
+type Tier = CompiledTier;
+
+/**
+ * What the compile found of a rule's entity target on a channel (step 3): no entity target; an
+ * address every visitor may see; an address only some may see; or no address there at all.
+ */
+export type EntityTargetStanding = 'none' | 'visible' | 'restricted' | 'unavailable';
+
+/**
+ * The tier step 5 puts a rule in on `channel`: lazy on a closed channel, or when its entity target
+ * is restricted or has no address there; public otherwise. The validator reads the same decision
+ * for its save-time warnings, so the two cannot disagree.
+ */
+export function ruleTier(channel: { readonly anonymousAccess: boolean }, entity: EntityTargetStanding): CompiledTier {
+  if (!channel.anonymousAccess) return 'lazy';
+  return entity === 'restricted' || entity === 'unavailable' ? 'lazy' : 'public';
+}
 
 interface Placed {
   readonly rule: CompilerRule;
@@ -209,24 +227,25 @@ export async function compileChannel(input: CompileInput): Promise<CompileResult
     const flags: CompileWarningCode[] = [];
     const entity = moved.get(rule.id) ?? entityOf(rule);
     if (moved.has(rule.id)) flags.push('target_moved');
-    let tier: Tier = 'public';
+    let standing: EntityTargetStanding = 'none';
     let target: RedirectRuleDescriptor['target'] = descriptorTarget(rule);
     if (entity !== null) {
       const found = addresses.get(entity.entityType)?.get(entity.entityId);
       const path = found === undefined ? null : entityPath(found, rule, moved.has(rule.id) ? targetLanguage(rule, languages) : null, channel);
       if (found === undefined || path === null) {
-        tier = 'lazy';
+        standing = 'unavailable';
         flags.push(missing.get(entity.entityType)?.has(entity.entityId) === true ? 'target_missing' : 'target_unavailable');
         target = { kind: 'entity', entityType: entity.entityType, entityId: entity.entityId };
       } else if (found.visibility === 'restricted') {
-        tier = 'lazy';
+        standing = 'restricted';
         target = { kind: 'entity', entityType: entity.entityType, entityId: entity.entityId };
       } else {
+        standing = 'visible';
         target = { kind: 'path', path };
       }
     }
+    const tier: Tier = ruleTier(channel, standing);
     if (!channel.anonymousAccess) {
-      tier = 'lazy';
       // On a closed channel the lazy set still asks the owner, so the visitor's own visibility decides.
       if (entity !== null) target = { kind: 'entity', entityType: entity.entityType, entityId: entity.entityId };
     }

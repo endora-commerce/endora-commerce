@@ -331,7 +331,10 @@ amendment N2 refuses on a save, only reported for a removal; `details.ruleId`, `
 `LAZY_RULE_OVER_LIVE_PAGE` (the target is not public, so the rule is
 consulted only on a would-be 404 and cannot hide the live page, research R-20 §6), `TARGET_MOVED`
 (a path target equal to an automatic rule's source: served in one hop, better pointed at the entity,
-research R-12 step 6).
+research R-12 step 6), `LAZY_RULE_BEHIND_LANGUAGE_REDIRECT` (a rule with no language and an
+unprefixed source that the compile can only put in the lazy tier, on a channel whose default
+language is prefixed: the language redirect answers the address first, so the rule never applies;
+`details.salesChannelId`, `details.prefixedSource`, `details.languageCode`; T153, ruling 2 on #2750).
 
 **Restricted administrators**: `targetLabel` is present only when the caller may see the entity
 under its owner's admin read rule (§1, T159);

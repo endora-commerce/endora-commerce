@@ -255,6 +255,8 @@ address takes one redirect to its target.
   answers the ordinary not-found page. Everyone else gets the not-found page. On a channel whose
   default language has a prefix, an address without one is sent to the prefixed address before any
   page answers, so such a rule names the address with its prefix (`/pl/old`) or is a language rule.
+  The rule form warns when a rule without a language would never apply for this reason, and names
+  both ways out.
 
 ### The public rules
 

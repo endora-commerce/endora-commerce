@@ -101,6 +101,12 @@ export const URL_REDIRECT_WARNING_CODES = [
   'KEEP_REMAINDER_CHAIN_LEFT',
   'LAZY_RULE_OVER_LIVE_PAGE',
   'TARGET_MOVED',
+  /**
+   * A rule with no language and an unprefixed source that can only answer in the lazy tier, on a
+   * channel whose default language is prefixed: the language redirect answers the address first.
+   * `details`: `salesChannelId`, `prefixedSource` and `languageCode` (the language-rule alternative).
+   */
+  'LAZY_RULE_BEHIND_LANGUAGE_REDIRECT',
 ] as const;
 export type UrlRedirectWarningCode = (typeof URL_REDIRECT_WARNING_CODES)[number];
 

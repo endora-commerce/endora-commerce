@@ -6,11 +6,14 @@ import {
   URL_REDIRECT_RULES_PER_CHANNEL,
   URL_REDIRECT_TARGET_MAX,
   addressClassKey,
+  channelUrlLanguageAliases,
+  channelUrlLanguages,
   highestCaptureReference,
   httpsTargetHost,
   normalizeSource,
   pathHasDotSegment,
   percentDecode,
+  storefrontPagePath,
   type AddressClass,
   type QueryPair,
   type UrlRedirectIssue,
@@ -19,6 +22,8 @@ import {
 import type { SettingsReadResult } from '@endora-commerce/platform/kernel';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import type { UrlAddressSourceRegistry } from './address-source-registry.js';
+import { ruleTier, type EntityTargetStanding } from './compiler.js';
+import { hopLanguages } from './hop-language.js';
 import { parseHostList, URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
 import { naturalKeyHash } from './natural-key.js';
 
@@ -169,6 +174,17 @@ function issue(code: string, details?: Record<string, unknown>): UrlRedirectIssu
   return details === undefined ? { code } : { code, details };
 }
 
+/** What the compile would find of the rule's entity target on a channel, from the validator's own reads of it. */
+function entityStanding(
+  input: UrlRedirectRuleInput,
+  channelId: string,
+  target: { readonly restrictedOn: readonly string[]; readonly unavailableOn: readonly string[] },
+): EntityTargetStanding {
+  if (input.target.kind !== 'entity') return 'none';
+  if (target.unavailableOn.includes(channelId)) return 'unavailable';
+  return target.restrictedOn.includes(channelId) ? 'restricted' : 'visible';
+}
+
 function readValue(results: Map<string, SettingsReadResult<unknown>>, code: string): unknown {
   const result = results.get(code);
   return result !== undefined && result.ok ? result.value : undefined;
@@ -289,6 +305,12 @@ export class RuleValidator {
       await this.checkLiveAddress(input, pathOn, scoped, target, refusals, warnings, options.confirmShadowing === true);
     } else if (target.unavailableOn.length > 0 && refusals.length === 0) {
       warnings.push(issue('TARGET_UNAVAILABLE'));
+    }
+
+    // --- A lazy rule behind the language redirect (213 T153, ruling 2 on #2750) ---------------
+    if (sourcePath !== null && input.languageCode === null && refusals.length === 0) {
+      const behind = this.behindLanguageRedirect(input, sourcePath, scoped, target);
+      if (behind !== null) warnings.push(behind);
     }
 
     const normalized: NormalizedRule | null =
@@ -715,7 +737,7 @@ export class RuleValidator {
       }
       if (cls === 'live' && live === null) {
         live = channel;
-        liveLazy = !channel.anonymousAccess || target.restrictedOn.includes(channel.id) || target.unavailableOn.includes(channel.id);
+        liveLazy = ruleTier(channel, entityStanding(input, channel.id, target)) === 'lazy';
       }
       if (cls === 'former') former = true;
     }
@@ -727,6 +749,41 @@ export class RuleValidator {
       warnings.push(issue('TARGET_UNAVAILABLE'));
     }
     if (former) warnings.push(issue('OVERRIDES_ENTITY_REDIRECT'));
+  }
+
+  /**
+   * A rule with no language and an unprefixed source that can only answer in the lazy tier, on a
+   * channel whose default language is prefixed (213 T153, ruling 2 on #2750): the storefront sends
+   * such an address on to its language before the lazy tier is asked, so the rule never applies.
+   * The tier is the compile's own decision ({@link ruleTier}); "unprefixed" is the storefront's
+   * locale parse ({@link hopLanguages}), so a file or a language-neutral path is not one. Names the
+   * first such channel, the source under its default language's prefix, and that language — the
+   * language rule that would apply. A warning, never a refusal.
+   */
+  private behindLanguageRedirect(
+    input: UrlRedirectRuleInput,
+    sourcePath: string,
+    scoped: readonly RuleValidatorChannel[],
+    target: { readonly restrictedOn: readonly string[]; readonly unavailableOn: readonly string[] },
+  ): UrlRedirectIssue | null {
+    if (sourcePath.startsWith('//')) return null;
+    const bare = sourcePath.length > 1 && sourcePath.endsWith('/') ? sourcePath.slice(0, -1) : sourcePath;
+    for (const channel of scoped) {
+      if (!channel.active) continue;
+      if (ruleTier(channel, entityStanding(input, channel.id, target)) !== 'lazy') continue;
+      const urlLanguages = channelUrlLanguages(channel);
+      const defaultLanguage = urlLanguages.find((l) => l.isDefault);
+      if (defaultLanguage === undefined || !defaultLanguage.prefixed) continue;
+      const parsed = hopLanguages(sourcePath, { urlLanguages, aliases: channelUrlLanguageAliases(channel) })[0];
+      // `null`: matched on its raw path alone; a shorter logical path: the source carries a prefix.
+      if (parsed === null || parsed === undefined || parsed.logicalPath !== bare) continue;
+      return issue('LAZY_RULE_BEHIND_LANGUAGE_REDIRECT', {
+        salesChannelId: channel.id,
+        prefixedSource: storefrontPagePath({ path: sourcePath, languageCode: defaultLanguage.languageCode, channel }),
+        languageCode: defaultLanguage.languageCode,
+      });
+    }
+    return null;
   }
 }
 

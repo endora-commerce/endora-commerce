@@ -266,7 +266,8 @@ innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, wła
   `307` odpowiada `307`, a reguła `410` zwykłą stroną „nie znaleziono”. Wszyscy inni dostają stronę
   „nie znaleziono”. W kanale, którego domyślny język ma prefiks, adres bez prefiksu jest kierowany
   na adres z prefiksem, zanim odpowie jakakolwiek strona, więc taka reguła podaje adres z prefiksem
-  (`/pl/old`) albo jest regułą językową.
+  (`/pl/old`) albo jest regułą językową. Formularz reguły ostrzega, gdy reguła bez języka z tego
+  powodu nigdy by nie zadziałała, i podaje oba wyjścia.
 
 ### Reguły publiczne {#the-public-rules}
 

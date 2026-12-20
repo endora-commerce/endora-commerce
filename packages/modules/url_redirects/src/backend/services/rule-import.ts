@@ -93,6 +93,8 @@ interface RowState {
   outcome: UrlRedirectImportReportRow['outcome'] | null;
   issue: UrlRedirectIssue | null;
   warnings: string[];
+  /** The details of a warning whose sentence names them, by its code (T153). */
+  warningDetails: Map<string, Record<string, unknown>>;
   details: Record<string, unknown> | null;
   salesChannelId: string | null;
   languageCode: string | null;
@@ -329,6 +331,7 @@ export class RuleImportService {
       outcome: null,
       issue: null,
       warnings: [],
+      warningDetails: new Map(),
       details: null,
       salesChannelId: null,
       languageCode: null,
@@ -480,6 +483,7 @@ export class RuleImportService {
       // An "always" row over a live page is accepted with that warning (US2 scenario 5): the file is the confirmation.
       if (refusals.length < validation.refusals.length) state.warnings.push('URL_REDIRECT_SHADOWS_LIVE_PAGE');
       state.warnings.push(...validation.warnings.map((warning) => warning.code));
+      for (const warning of validation.warnings) if (warning.details !== undefined) state.warningDetails.set(warning.code, warning.details);
       const first = refusals[0];
       if (first !== undefined || validation.normalized === null) {
         refuse(state, first ?? { code: 'URL_REDIRECT_SOURCE_INVALID' });
@@ -854,7 +858,11 @@ export class RuleImportService {
           : await sentence(`r\n${JSON.stringify(issue)}`, () => refusalSentence(issue, language, this.deps.translate));
       const warningMessages = warned
         ? await Promise.all(
-            state.warnings.map(async (code) => ({ code, message: await sentence(`w\n${code}`, () => warningSentence(code, language, this.deps.translate)) })),
+            state.warnings.map(async (code) => {
+              const details = state.warningDetails.get(code);
+              const key = details === undefined ? `w\n${code}` : `w\n${code}\n${JSON.stringify(details)}`;
+              return { code, message: await sentence(key, () => warningSentence(code, language, this.deps.translate, details)) };
+            }),
           )
         : [];
       listed.push({
