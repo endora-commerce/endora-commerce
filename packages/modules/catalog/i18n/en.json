@@ -254,7 +254,7 @@
   "categories.urlKeys.source.channel": "Uses the channel key",
   "categories.urlKeys.source.channel_language": "Own key",
   "categories.urlKeys.orphan.badge": "No longer applies",
-  "categories.urlKeys.orphan.hint": "{channel} no longer offers {language}. The key still keeps its address for this category until you remove it.",
+  "categories.urlKeys.orphan.hint": "{channel} no longer offers {language}. The key stays reserved until removed.",
   "categories.urlKeys.orphan.remove": "Remove",
   "categories.urlKeys.orphan.removeFor": "Remove the key {key}",
   "categories.urlKeys.orphan.staged": "Removed when you save",

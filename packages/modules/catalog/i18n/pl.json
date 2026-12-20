@@ -254,7 +254,7 @@
   "categories.urlKeys.source.channel": "Używa klucza kanału",
   "categories.urlKeys.source.channel_language": "Własny klucz",
   "categories.urlKeys.orphan.badge": "Już nie obowiązuje",
-  "categories.urlKeys.orphan.hint": "Kanał {channel} nie oferuje już języka {language}. Klucz nadal zajmuje swój adres dla tej kategorii, dopóki go nie usuniesz.",
+  "categories.urlKeys.orphan.hint": "Kanał {channel} nie oferuje już języka {language}. Klucz jest zajęty do usunięcia.",
   "categories.urlKeys.orphan.remove": "Usuń",
   "categories.urlKeys.orphan.removeFor": "Usuń klucz {key}",
   "categories.urlKeys.orphan.staged": "Zostanie usunięty po zapisaniu",
