@@ -23,8 +23,8 @@ import type { TelemetryAggregates } from '../services/telemetry.service.js';
  *   its own — one that fails is logged and the others still run; the job then fails, so BullMQ
  *   retries it. Today: the automatic purge (T087, T089), the expiry of not-found paths unseen for
  *   the retention period (T095), the close of live tester runs whose worker is gone, and the expiry
- *   of live tester runs after 14 days (T103, T105). The purge of expired bulk-deletion operations and
- *   the 180-day clear of `url_redirect_imports.pre_state` join it with T121 / T125;
+ *   of live tester runs after 14 days (T103, T105), the purge of bulk deletions past their 180 days
+ *   and the 180-day clear of `url_redirect_imports.pre_state` (T121, T125);
  * - **every five minutes** ({@link MAINTENANCE_TELEMETRY_JOB}): the storefront's telemetry moves from
  *   Redis into the rules' hit counters and `url_redirect_not_found_paths`, and each channel's log is
  *   trimmed to its bound (T095, ruling OQ-4).
@@ -38,7 +38,14 @@ const MAINTENANCE_SCOPE_REASON = 'url_redirects: scheduled maintenance of platfo
 export const MAINTENANCE_DAILY_PATTERN = '17 3 * * *';
 
 /** The daily tasks, in the order they run. */
-export const MAINTENANCE_DAILY_TASKS = ['automatic_purge', 'not_found_retention', 'test_run_stale', 'test_run_expiry'] as const;
+export const MAINTENANCE_DAILY_TASKS = [
+  'automatic_purge',
+  'not_found_retention',
+  'test_run_stale',
+  'test_run_expiry',
+  'operation_expiry',
+  'import_pre_state_expiry',
+] as const;
 
 /** The telemetry persistence, on the five-minute window the telemetry route counts in (research R-10). */
 export const MAINTENANCE_TELEMETRY_JOB = 'telemetry';
@@ -252,6 +259,72 @@ export async function deleteExpiredTestRuns(em: EntityManager, limit: number): P
   return rows.length;
 }
 
+/** Bulk deletions deleted, and imports' undo states cleared, per statement. */
+export const OPERATION_EXPIRY_BATCH = 500;
+
+/** How long an import's undo is offered (data-model.md §3): its `pre_state` is cleared after this. */
+export const IMPORT_PRE_STATE_RETENTION_DAYS = 180;
+
+/**
+ * The purge of bulk deletions past their `expires_at` — 180 days after the delete (research R-22
+ * §2; data-model.md §5b): the rows go by a raw statement in batches, repeated until a batch is
+ * short. No audit entry: the deletion has its own, and nothing references the row.
+ */
+export async function runOperationExpiry(deps: { readonly deleteExpired: (limit: number) => Promise<number> }): Promise<number> {
+  let deleted = 0;
+  for (;;) {
+    const count = await deps.deleteExpired(OPERATION_EXPIRY_BATCH);
+    deleted += count;
+    if (count < OPERATION_EXPIRY_BATCH) return deleted;
+  }
+}
+
+/** One batch of expired bulk deletions. */
+export async function deleteExpiredOperations(em: EntityManager, limit: number): Promise<number> {
+  // command-coverage-ignore: retention of bulk deletions past their 180 days (research R-22 §2);
+  // each was written by `url_redirect.bulk_update`, which has its audit entry.
+  const rows = await em.execute<Array<{ id: string }>>(
+    `delete from url_redirect_operations
+      where id in (select id from url_redirect_operations where expires_at < now() order by expires_at limit ?)
+      returning id`,
+    [limit],
+  );
+  return rows.length;
+}
+
+/**
+ * The clear of imports' undo state after {@link IMPORT_PRE_STATE_RETENTION_DAYS} (data-model.md
+ * §3): an import created before then keeps its row and counts, but its `pre_state` is set to null,
+ * so its undo is no longer offered. In batches, repeated until a batch is short.
+ */
+export async function runImportPreStateExpiry(deps: {
+  readonly clear: (cutoff: Date, limit: number) => Promise<number>;
+  readonly now?: () => Date;
+}): Promise<number> {
+  const now = (deps.now ?? (() => new Date()))();
+  const cutoff = new Date(now.getTime() - IMPORT_PRE_STATE_RETENTION_DAYS * DAY_MS);
+  let cleared = 0;
+  for (;;) {
+    const count = await deps.clear(cutoff, OPERATION_EXPIRY_BATCH);
+    cleared += count;
+    if (count < OPERATION_EXPIRY_BATCH) return cleared;
+  }
+}
+
+/** One batch of imports created before `cutoff` whose undo state is cleared. */
+export async function clearImportPreStateBatch(em: EntityManager, cutoff: Date, limit: number): Promise<number> {
+  // command-coverage-ignore: retention of an import's undo state after 180 days (data-model.md §3);
+  // the import was applied by `url_redirect.import`, which has its audit entry.
+  const rows = await em.execute<Array<{ id: string }>>(
+    `update url_redirect_imports
+        set pre_state = null
+      where id in (select id from url_redirect_imports where pre_state is not null and created_at < ? order by created_at limit ?)
+      returning id`,
+    [cutoff, limit],
+  );
+  return rows.length;
+}
+
 /**
  * The close of stale live tester runs: a run still `queued` or `running` more than
  * {@link TEST_RUN_STALE_AFTER_MS} after it was created has lost its worker — a run is not retried —
@@ -283,6 +356,10 @@ export class UrlRedirectMaintenanceService {
       readonly deleteExpiredTestRuns?: (limit: number) => Promise<number>;
       /** Marks failed the live tester runs queued or running since before `cutoff`; answers how many. */
       readonly failStaleTestRuns?: (cutoff: Date) => Promise<number>;
+      /** One batch of bulk deletions past their expiry; answers how many went. */
+      readonly deleteExpiredOperations?: (limit: number) => Promise<number>;
+      /** One batch of imports created before `cutoff` whose undo state is cleared; answers how many. */
+      readonly clearImportPreStates?: (cutoff: Date, limit: number) => Promise<number>;
     },
   ) {}
 
@@ -310,6 +387,16 @@ export class UrlRedirectMaintenanceService {
     return deleteExpired === undefined ? Promise.resolve(0) : runTestRunExpiry({ deleteExpired });
   }
 
+  expireOperations(): Promise<number> {
+    const deleteExpired = this.deps.deleteExpiredOperations;
+    return deleteExpired === undefined ? Promise.resolve(0) : runOperationExpiry({ deleteExpired });
+  }
+
+  clearImportPreStates(now: Date = new Date()): Promise<number> {
+    const clear = this.deps.clearImportPreStates;
+    return clear === undefined ? Promise.resolve(0) : runImportPreStateExpiry({ clear, now: () => now });
+  }
+
   run(): Promise<void> {
     return runMaintenance(
       {
@@ -317,6 +404,8 @@ export class UrlRedirectMaintenanceService {
         not_found_retention: () => this.expireNotFound(),
         test_run_stale: () => this.failStaleTestRuns(),
         test_run_expiry: () => this.expireTestRuns(),
+        operation_expiry: () => this.expireOperations(),
+        import_pre_state_expiry: () => this.clearImportPreStates(),
       },
       this.deps.log,
     );

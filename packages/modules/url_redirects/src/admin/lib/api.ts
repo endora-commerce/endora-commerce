@@ -1,12 +1,15 @@
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import type {
   UrlRedirectBulkBody,
+  UrlRedirectBulkResponse,
   UrlRedirectChannelStatus,
   UrlRedirectCreateBody,
   UrlRedirectImportRevertResult,
   UrlRedirectImportSummary,
   UrlRedirectNotFoundEntry,
   UrlRedirectNotFoundListResponse,
+  UrlRedirectOperationListResponse,
+  UrlRedirectOperationUndoResponse,
   UrlRedirectRule,
   UrlRedirectSimulateResponse,
   UrlRedirectTargetEntityTypeListResponse,
@@ -69,8 +72,9 @@ export async function deleteRule(id: string): Promise<void> {
   await apiClient.delete<unknown>(`${BASE}/rules/${encodeURIComponent(id)}`);
 }
 
-export async function bulkRules(body: UrlRedirectBulkBody): Promise<{ affected: number }> {
-  return (await apiClient.post<{ data: { affected: number } }>(`${BASE}/rules/bulk`, body)).data;
+/** A delete answers the bulk deletion its undo runs on (`operationId`); enable and disable answer `null`. */
+export async function bulkRules(body: UrlRedirectBulkBody): Promise<UrlRedirectBulkResponse> {
+  return (await apiClient.post<{ data: UrlRedirectBulkResponse }>(`${BASE}/rules/bulk`, body)).data;
 }
 
 export async function validateRule(body: UrlRedirectValidateBody, signal?: AbortSignal): Promise<UrlRedirectValidateResponse> {
@@ -86,6 +90,18 @@ export async function listChannelStatus(): Promise<UrlRedirectChannelStatus[]> {
 /** The entity types a rule's entity target may name: those registered by present modules, ordered (T157). */
 export async function listTargetEntityTypes(): Promise<string[]> {
   return (await apiClient.get<UrlRedirectTargetEntityTypeListResponse>(`${BASE}/target-entity-types`)).data.map((entry) => entry.entityType);
+}
+
+/** The bulk deletions that can still be undone, newest first (`contracts/admin-api.md` §2a). */
+export function listOperations(params: { readonly limit: number; readonly cursor?: string | null }): Promise<UrlRedirectOperationListResponse> {
+  const query = new URLSearchParams({ limit: String(params.limit) });
+  if (params.cursor !== undefined && params.cursor !== null) query.set('cursor', params.cursor);
+  return apiClient.get<UrlRedirectOperationListResponse>(`${BASE}/operations?${query.toString()}`);
+}
+
+/** Restores what a bulk deletion can still restore: one `url_redirect.operation.undo` Command. */
+export async function undoOperation(id: string): Promise<UrlRedirectOperationUndoResponse> {
+  return (await apiClient.post<{ data: UrlRedirectOperationUndoResponse }>(`${BASE}/operations/${encodeURIComponent(id)}/undo`, {})).data;
 }
 
 /** The applied imports, newest first (`contracts/admin-api.md` §2). */

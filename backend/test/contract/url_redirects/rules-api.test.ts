@@ -257,7 +257,7 @@ describe('url_redirects rules API (213 T019)', () => {
 
     const bulk = await h.app.inject({ method: 'POST', url: `${BASE}/rules/bulk`, cookies: ADMIN, payload: { ids: ids.slice(0, 2), action: 'disable' } });
     expect(bulk.statusCode).toBe(200);
-    expect(bulk.json().data).toEqual({ affected: 2 });
+    expect(bulk.json().data).toEqual({ affected: 2, operationId: null });
     const disabled = urlRedirectListResponseSchema.parse(
       (await h.app.inject({ method: 'GET', url: `${BASE}/rules?q=list-${tag}&enabled=false`, cookies: READER })).json(),
     );
@@ -466,7 +466,7 @@ describe('url_redirects rules API (213 T019)', () => {
       const ids = await seed(`with-${other}`);
       const res = await h.app.inject({ method: 'POST', url: `${BASE}/rules/bulk`, cookies: ADMIN, payload: { ids: [ids.c, ids[other]], action: 'delete' } });
       expect(res.statusCode, res.body).toBe(200);
-      expect((res.json() as { data: unknown }).data).toEqual({ affected: 2 });
+      expect((res.json() as { data: unknown }).data).toMatchObject({ affected: 2, operationId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
       expect((await h.app.inject({ method: 'GET', url: `${BASE}/rules/${ids.c}`, cookies: ADMIN })).statusCode).toBe(404);
     });
   });

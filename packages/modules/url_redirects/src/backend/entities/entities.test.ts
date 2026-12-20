@@ -23,12 +23,14 @@ const ENTITIES: ReadonlyArray<[className: string, fileName: string, tableName: s
   ['UrlRedirectTestRun', 'url-redirect-test-run.entity.ts', 'url_redirect_test_runs'],
   ['UrlRedirectTestResult', 'url-redirect-test-result.entity.ts', 'url_redirect_test_results'],
   ['UrlRedirectKnownAddress', 'url-redirect-known-address.entity.ts', 'url_redirect_known_addresses'],
+  // Owner ruling OD-1 (data-model.md §5b): one row per bulk delete, holding what its undo restores.
+  ['UrlRedirectOperation', 'url-redirect-operation.entity.ts', 'url_redirect_operations'],
 ];
 
 const CLASSIFICATION_DECORATORS = ['OrgScoped', 'CustomerScoped', 'GlobalEntity', 'TransitivelyScoped', 'RuleScoped'];
 
 describe('url_redirects entities (213 T015)', () => {
-  it('publishes the seven entities of data-model.md §1–§5a', () => {
+  it('publishes the eight entities of data-model.md §1–§5b', () => {
     expect(entities.map((cls) => cls.name).sort()).toEqual(ENTITIES.map(([className]) => className).sort());
   });
 

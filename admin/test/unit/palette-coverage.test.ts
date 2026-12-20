@@ -110,6 +110,8 @@ const PALETTE_EXEMPTIONS: PaletteLedger = {
       'Section tab of the redirect list (spec 213 T068), opened from the list; open-url-redirects advertises the list.',
     '/url-redirects/imports':
       'Section tab of the redirect list (spec 213 T081), opened from the list and from an applied import in the import centre; open-url-redirects advertises the list.',
+    '/url-redirects/deletions':
+      'Section tab of the redirect list (spec 213 T126), opened from the list and from the Undo a bulk delete offers; open-url-redirects advertises the list.',
   },
   webhooks: {
     '/webhooks/new': 'Create form opened from the webhook list header (issue #1501); the palette carries the list.',

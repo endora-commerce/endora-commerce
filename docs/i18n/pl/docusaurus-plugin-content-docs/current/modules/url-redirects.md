@@ -348,6 +348,43 @@ tej pętli i wymienia je jako ostrzeżenia w zakładce **Stan w kanałach**. Prz
 przekroczyć limit kanału, jeśli w międzyczasie go zapełniono; wszystkie reguły nadal działają, a
 nowe przekierowanie w tym kanale jest odrzucane, dopóki odpowiednio wielu się nie usunie.
 
+## Cofanie zbiorczego usunięcia {#undoing-a-bulk-delete}
+
+Przekierowania usunięte razem z listy reguł można przywrócić przez **180 dni**. Mówi o tym
+potwierdzenie, a po usunięciu lista oferuje **Cofnij** obok swojego komunikatu, dopóki nie
+wykonasz kolejnej akcji zbiorczej albo nie opuścisz listy. Każde zbiorcze usunięcie jest też
+wymienione w zakładce **Usunięcia zbiorcze**, od najnowszego, z czasem, autorem, liczbą
+przekierowań, terminem, do którego można je cofnąć, i stanem; użytkownik z `url_redirects:write`
+może je tam cofnąć.
+
+**Co wraca.** Każde przekierowanie wraca ze swoim identyfikatorem, wartościami, liczbą trafień,
+ostatnim trafieniem i czasem utworzenia, więc zachowuje swoje miejsce wśród nakładających się
+reguł: z dwóch równie szczegółowych reguł pasujących do jednego adresu nadal odpowiada starsza.
+Przekierowanie pochodzące z importu zachowuje to powiązanie tylko wtedy, gdy import jest nadal na
+liście. Cofnięcie to jedna zmiana w dzienniku audytu, pod tym samym identyfikatorem co usunięcie.
+
+**Co pozostaje usunięte.** Cofnięcie nigdy nie nadpisuje przekierowania i nie zmienia żadnego
+innego. Przekierowanie, którego nie da się przywrócić, jest wymienione ze swoim starym adresem i
+powodem, a wszystkie pozostałe zostają przywrócone:
+
+| Powód | Co oznacza | Jak go usunąć |
+| --- | --- | --- |
+| Inne przekierowanie ma teraz ten stary adres | Przekierowanie utworzone w międzyczasie używa tego samego starego adresu albo tego samego zapisanego innymi wielkimi literami w kanale, który nie rozróżnia wielkości liter | Usuń lub zmień nowsze przekierowanie i cofnij ponownie — albo je zachowaj |
+| Przywrócone i od tego czasu zmienione | Przekierowanie wróciło w inny sposób i zostało potem zmienione | Nic nie trzeba robić: zmienione przekierowanie pozostaje bez zmian |
+| Pętla | Odsyłałoby odwiedzających w kółko razem z przekierowaniami zapisanymi w międzyczasie | Zmień jedno przekierowanie pętli i cofnij ponownie |
+| Łańcuch | Jego nowy adres jest starym adresem innego przekierowania albo na odwrót | Zmień drugie przekierowanie i cofnij ponownie |
+| Nie zostałoby dziś zapisane | Zapis odrzuciłby je teraz — zastrzeżony obszar sklepu, host już niedozwolony, strona, która już nie istnieje, język, którego kanał już nie oferuje, albo limit kanału — powód jest podany obok | Usuń przyczynę i cofnij ponownie |
+
+Gdy limit kanału zostawia miejsce tylko dla części przekierowań, najpierw wracają najstarsze.
+Cofnięcie, które przywróciło tylko część usunięcia, można uruchomić ponownie: próbuje tylko
+przekierowań jeszcze nieprzywróconych, więc przekierowanie przywrócone i ponownie usunięte
+pozostaje usunięte. Całkowicie cofniętego usunięcia nie można cofnąć ponownie.
+
+**Czego nie można cofnąć.** Zbiorczego włączenia lub wyłączenia przekierowań — odwraca je
+przeciwna akcja zbiorcza — oraz zapisu lub usunięcia jednego przekierowania. Import ma własne
+cofanie, w zakładce **Importy**. Po 180 dniach codzienna konserwacja usuwa zbiorcze usunięcie;
+cofnięcie importu również kończy się 180 dni po imporcie.
+
 ## Tester przekierowań {#redirect-tester}
 
 Ekran **Tester** sprawdza listę starych adresów, zanim migracja zostanie uruchomiona. Listę można
@@ -423,13 +460,15 @@ wartościami reguły przed i po.
 | `POST /rules` | `url_redirects:write` | Utworzenie reguły; `statusCode` domyślnie `301`; opcjonalnie `confirmShadowing` i `flattenChains`; opcjonalny `notFoundEntryId` zdejmuje ten wpis dziennika nieznalezionych adresów z listy otwartych; wpis, który nie istnieje albo należy do kanału, którego reguła nie obejmuje, jest odrzucany z `400` |
 | `PATCH /rules/:id` | `url_redirects:write` | Zmiana reguły; `expectedVersion` jest wymagane |
 | `DELETE /rules/:id` | `url_redirects:write` | Usunięcie reguły |
-| `POST /rules/bulk` | `url_redirects:write` | Włączenie, wyłączenie albo usunięcie do 1 000 reguł według identyfikatorów |
+| `POST /rules/bulk` | `url_redirects:write` | Włączenie, wyłączenie albo usunięcie do 1 000 reguł według identyfikatorów: `{ affected, operationId }`, gdzie `operationId` to zbiorcze usunięcie zapisane przez usuwanie na potrzeby cofnięcia, a w pozostałych przypadkach `null` |
 | `POST /rules/validate` | `url_redirects:read` | Każda odmowa i każde ostrzeżenie, które napotkałby zapis, oraz znormalizowane źródło; niczego nie zapisuje |
 | `POST /rules/check-url` | `url_redirects:read` | Która reguła odpowiada na adres w kanale, co robi i czy adres jest działającą stroną |
 | `GET /target-entity-types` | `url_redirects:read` | Typy encji, które może wskazywać cel reguły: zarejestrowane przez włączone moduły |
 | `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
 | `GET /imports` | `url_redirects:read` | Zastosowane importy, od najnowszego: nazwa pliku, czas, liczby i to, czy każdy można jeszcze cofnąć |
 | `POST /imports/:id/revert` | `url_redirects:write` | Cofnięcie importu: `{ reverted, conflicts: [{ ruleId, reason }] }` |
+| `GET /operations` | `url_redirects:read` | Zbiorcze usunięcia, które można jeszcze cofnąć, od najnowszego: czas, administrator, liczba, `undoStatus`, konflikty ostatniego cofnięcia i `expiresAt`; 50 na stronę, najwyżej 200, z `cursor` |
+| `POST /operations/:id/undo` | `url_redirects:write` | Cofnięcie zbiorczego usunięcia: `{ operationId, undoStatus, restored, conflicts: [{ ruleId, sourceDisplay, reason, details }] }` |
 | `GET /not-found` | `url_redirects:read` | Dziennik nieznalezionych adresów jednego kanału: `channelId` jest wymagany; `q`, `includeDismissed`; sortowanie według `hits` albo `lastSeenAt`; 50 na stronę, najwyżej 200, z `cursor`; `droppedLastDay` podaje liczbę ścieżek niezachowanych w ciągu ostatniej doby |
 | `POST /not-found/:id/dismiss` | `url_redirects:write` | Odrzucenie wpisu; ponowne odrzucenie niczego nie zmienia |
 
@@ -489,6 +528,8 @@ go nie ma.
 | `URL_REDIRECT_VERSION_CONFLICT` | 409 | Ktoś zmienił regułę, odkąd została odczytana |
 | `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` | 409 | Import został już cofnięty albo nie można go już cofnąć |
 | `URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` | 409 | Przekierowania są właśnie zmieniane hurtowo — trwa import albo jego cofanie; spróbuj ponownie za chwilę |
+| `URL_REDIRECT_OPERATION_NOT_FOUND` | 404 | Nie ma zbiorczego usunięcia o tym identyfikatorze albo ma ono więcej niż 180 dni |
+| `URL_REDIRECT_OPERATION_ALREADY_UNDONE` | 409 | Wszystkie przekierowania zbiorczego usunięcia zostały już przywrócone |
 
 ## Uprawnienia i ekrany administracyjne {#permissions-and-admin-screens}
 
@@ -507,7 +548,8 @@ przekierowań*.
   adresie strony, więc odnośnik lub powrót z reguły je zachowuje. Każdy wiersz pokazuje stan
   reguły; reguła, którą ostatnia kompilacja podaje tylko zalogowanym kupującym, którzy widzą cel,
   tam gdzie strony by nie znaleziono, jest oznaczona *Tylko zalogowani kupujący*. Zaznaczone
-  reguły można razem włączyć, wyłączyć lub usunąć. Cel będący encją pokazuje swoją nazwę, gdy
+  reguły można razem włączyć, wyłączyć lub usunąć, a zbiorcze usunięcie można cofnąć zaraz po
+  nim — zob. *Cofanie zbiorczego usunięcia*. Cel będący encją pokazuje swoją nazwę, gdy
   użytkownik może widzieć encję, oraz swój adres w każdym języku, także gdy użytkownik nie może
   widzieć encji. Wiersze *Utrzymywane przez produkty i blog*
   są tylko do odczytu i nie można ich otworzyć ani zaznaczyć: te moduły same utrzymują swoje dawne
@@ -529,9 +571,14 @@ przekierowań*.
   odnośnikiem do swojej reguły, opisanym jej starym adresem i językiem. Ostrzeżenie dotyczące całego
   kanału albo reguły usuniętej od tamtej pory nie ma odnośnika. Ostrzeżenia ponad wymienione
   prowadzą do listy reguł tego kanału.
+- **Tester** sprawdza listę starych adresów względem reguł albo względem sklepu i pokazuje, gdzie
+  kończy się każdy z nich — zob. *Tester przekierowań*.
 - **Importy** wymieniają zastosowane pliki, od najnowszego, z ich liczbami, i cofają wybrany po
   potwierdzeniu. Reguły zmienione od czasu importu są wymienione, każda z odnośnikiem do swojej
   reguły. Plik sprawdza się i stosuje w centrum importu i eksportu, do którego ekran prowadzi.
+- **Usunięcia zbiorcze** wymieniają usunięcia kilku przekierowań naraz, które można jeszcze
+  cofnąć, z ich stanem i przekierowaniami pominiętymi przez ostatnie cofnięcie, i cofają wybrane —
+  zob. *Cofanie zbiorczego usunięcia*.
 - **Nieznalezione** wymieniają dziennik nieznalezionych adresów jednego kanału, od najczęściej
   odwiedzanych albo od ostatnio odwiedzanych, z czasem pierwszego i ostatniego wystąpienia oraz
   akcjami *Utwórz przekierowanie* i *Odrzuć* — zob. *Dziennik nieznalezionych adresów*. Kanał,

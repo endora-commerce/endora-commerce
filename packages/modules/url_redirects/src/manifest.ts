@@ -137,6 +137,9 @@ export const manifest = defineModuleManifest({
     { code: 'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS' },
     { code: 'URL_REDIRECT_TEST_HOST_NOT_ALLOWED' },
     { code: 'URL_REDIRECT_TEST_LIMIT_REACHED' },
+    // The undo of a bulk delete (`contracts/admin-api.md` §2a, owner ruling OD-1).
+    { code: 'URL_REDIRECT_OPERATION_NOT_FOUND' },
+    { code: 'URL_REDIRECT_OPERATION_ALREADY_UNDONE' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

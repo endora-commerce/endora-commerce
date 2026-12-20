@@ -335,6 +335,42 @@ compile leaves every rule of that loop out and lists them as warnings under **St
 Rules it puts back may also take a channel past its limit when it was filled meanwhile; every rule
 is still served, and a new redirect on that channel is refused until enough are deleted.
 
+## Undoing a bulk delete
+
+Redirects deleted together from the rule list can be restored for **180 days**. The confirmation
+says so, and after the delete the list offers **Undo** beside its message, until you run another
+bulk action or leave the list. Every bulk deletion is also listed under **Bulk deletions**, newest
+first, with when, who, how many redirects, until when it can be undone and its status, and can be
+undone there by a user with `url_redirects:write`.
+
+**What comes back.** Each redirect returns with its id, its values, its hit count, its last hit and
+its creation time, so it keeps its place among overlapping rules: between two equally specific
+rules that match one address, the older one still answers. A redirect that came from an import
+keeps that link only while the import is still listed. The undo is one change in the audit log,
+under the same id as the deletion.
+
+**What stays deleted.** The undo never overwrites a redirect and never changes another one. A
+redirect it cannot restore is listed with its old address and the reason, and every other one is
+restored:
+
+| Reason | What it means | How to clear it |
+| --- | --- | --- |
+| Another redirect now has this old address | A redirect created since uses the same old address, or the same in other capital letters on a channel that ignores case | Delete or change the newer redirect, then undo again — or keep it |
+| Restored and changed since | The redirect was brought back another way and edited after | Nothing to do: the edited redirect stays as it is |
+| A loop | It would send visitors in a circle with redirects saved since | Change one redirect of the loop, then undo again |
+| A chain | Its new address is another redirect's old address, or the other way round | Change the other redirect, then undo again |
+| Not accepted if saved today | A save would refuse it now — a reserved storefront area, a host no longer allowed, a page that no longer exists, a language the channel no longer offers, or the channel's limit — with the reason beside it | Fix the cause, then undo again |
+
+When the channel's limit leaves room for only some redirects, the oldest come back first. An undo
+that restored only part of the deletion can be run again: it tries only the redirects not yet
+restored, so a redirect restored and deleted once more stays deleted. A deletion that is fully
+undone cannot be undone again.
+
+**What cannot be undone.** Turning redirects on or off together — the opposite bulk action reverses
+it — and saving or deleting one redirect. An import has its own undo, under **Imports**. After 180
+days the daily maintenance removes the deletion; an import's undo likewise ends 180 days after the
+import.
+
 ## Redirect tester
 
 The **Tester** screen checks a list of old addresses before a migration goes live. The list is
@@ -408,13 +444,15 @@ values before and after.
 | `POST /rules` | `url_redirects:write` | Create a rule; `statusCode` defaults to `301`; optional `confirmShadowing` and `flattenChains`; optional `notFoundEntryId` takes that entry of the not-found log off the open list; an entry that does not exist, or belongs to a channel the rule does not apply to, is refused with `400` |
 | `PATCH /rules/:id` | `url_redirects:write` | Update a rule; `expectedVersion` is required |
 | `DELETE /rules/:id` | `url_redirects:write` | Delete a rule |
-| `POST /rules/bulk` | `url_redirects:write` | Enable, disable or delete up to 1 000 rules by id |
+| `POST /rules/bulk` | `url_redirects:write` | Enable, disable or delete up to 1 000 rules by id: `{ affected, operationId }`, where `operationId` is the bulk deletion a delete recorded for its undo and `null` otherwise |
 | `POST /rules/validate` | `url_redirects:read` | Every refusal and warning a save would meet, and the normalised source; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | Which rule answers an address on a channel, what it does, and whether the address is a live page |
 | `GET /target-entity-types` | `url_redirects:read` | The entity types a rule's target may name: those registered by modules that are switched on |
 | `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, and its warnings, each naming the rule by its source and language |
 | `GET /imports` | `url_redirects:read` | The applied imports, newest first: file name, time, counts, and whether each can still be undone |
 | `POST /imports/:id/revert` | `url_redirects:write` | Undo an import: `{ reverted, conflicts: [{ ruleId, reason }] }` |
+| `GET /operations` | `url_redirects:read` | The bulk deletions that can still be undone, newest first: time, administrator, count, `undoStatus`, the last undo's conflicts and `expiresAt`; 50 per page, at most 200, with a `cursor` |
+| `POST /operations/:id/undo` | `url_redirects:write` | Undo a bulk deletion: `{ operationId, undoStatus, restored, conflicts: [{ ruleId, sourceDisplay, reason, details }] }` |
 | `GET /not-found` | `url_redirects:read` | One channel's not-found log: `channelId` is required; `q`, `includeDismissed`; sort by `hits` or `lastSeenAt`; 50 per page, at most 200, with a `cursor`; `droppedLastDay` counts the paths not kept over the last day |
 | `POST /not-found/:id/dismiss` | `url_redirects:write` | Dismiss an entry; dismissing it again changes nothing |
 
@@ -475,6 +513,8 @@ absent for now.
 | `URL_REDIRECT_VERSION_CONFLICT` | 409 | Someone changed the rule since it was read |
 | `URL_REDIRECT_IMPORT_NOT_REVERTIBLE` | 409 | The import was already undone, or can no longer be undone |
 | `URL_REDIRECT_BULK_CHANGE_IN_PROGRESS` | 409 | Redirects are being changed in bulk — an import, or its undo, is being applied; try again in a moment |
+| `URL_REDIRECT_OPERATION_NOT_FOUND` | 404 | No bulk deletion has this id, or it is more than 180 days old |
+| `URL_REDIRECT_OPERATION_ALREADY_UNDONE` | 409 | Every redirect of the bulk deletion is already restored |
 
 ## Permissions and admin screens
 
@@ -492,7 +532,7 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   a rule keeps them. Each row shows its health; a rule the last compile serves only to signed-in
   buyers who may see the target, where the page would be not found, is marked *Signed-in buyers
   only*. An entity target shows its name, when the operator may see the entity, and its address in
-  each language, also when the operator may not see the entity. Selected rules can be turned on, turned off or deleted together. The rows *Kept by
+  each language, also when the operator may not see the entity. Selected rules can be turned on, turned off or deleted together, and a bulk delete can be undone right after it — see *Undoing a bulk delete*. The rows *Kept by
   products and blog* are read-only and cannot be opened or selected: those modules keep their
   former addresses themselves.
 - **The rule form** checks the rule as it is typed and says while it checks, when it finds no
@@ -511,9 +551,14 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   linking to its rule by the rule's old address and language. A warning about the whole channel,
   or about a rule deleted since, has no link. Warnings beyond those listed link to the rules list
   for that channel.
+- **Tester** checks a list of old addresses against the rules, or against a storefront, and shows
+  where each one ends — see *Redirect tester*.
 - **Imports** lists the applied files, newest first, with their counts, and undoes one after a
   confirmation. Rules changed since the import are listed, each linking to its rule. The file is
   checked and applied in the import/export centre, which the screen links to.
+- **Bulk deletions** lists the deletions of several redirects at once that can still be undone,
+  with their status and the redirects the last undo left out, and undoes one — see *Undoing a bulk
+  delete*.
 - **Not found** lists one channel's not-found log, most asked-for first or most recently seen
   first, with the first and last time, *Create redirect* and *Dismiss* — see *The not-found log*.
   The channel, the sort and the filter stay in the page address, and a rule saved from an entry

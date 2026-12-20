@@ -1,11 +1,11 @@
 /**
  * `url_redirects`' admin surface (`specs/213-url-redirects/`): the rule list, the rule form (new
- * and stored), the channel status, the tester, the applied imports with their undo, the not-found
- * log, and one sidebar entry beside SEO.
+ * and stored), the channel status, the tester, the applied imports with their undo, the bulk
+ * deletions with theirs, the not-found log, and one sidebar entry beside SEO.
  *
  * Every palette action of the manifest (`open-url-redirects`, `new-url-redirect`,
  * `open-not-found-log`, `open-redirect-tester`) lands on one of these routes. The not-found log
- * (T099) and the tester (T106) are their own screens; no route renders the T031 placeholder any more.
+ * (T099) and the tester (T106) are their own screens.
  *
  * Each route but the create form requires the read code: a read-only operator may open every
  * screen, a stored rule read-only, and the write code is enforced by the API on save (the
@@ -39,6 +39,12 @@ export const contributions: AdminContributions = {
     {
       path: '/url-redirects/imports',
       component: () => import('./pages/Imports.js').then((m) => ({ default: m.Imports })),
+      requiredPermission: 'url_redirects:read',
+    },
+    {
+      // The bulk deletions that can still be undone (owner ruling OD-1); Undo is gated on the write code in the page.
+      path: '/url-redirects/deletions',
+      component: () => import('./pages/Deletions.js').then((m) => ({ default: m.Deletions })),
       requiredPermission: 'url_redirects:read',
     },
     {

@@ -34,7 +34,15 @@ import {
   URL_REDIRECT_TELEMETRY_STORED_MAX,
   URL_REDIRECT_TELEMETRY_NOT_FOUND_MAX,
   URL_REDIRECT_TELEMETRY_WINDOW_MS,
+  URL_REDIRECT_UNDO_CONFLICT_REASONS,
+  urlRedirectBulkResponseSchema,
+  urlRedirectOperationListQuerySchema,
+  urlRedirectOperationListResponseSchema,
+  urlRedirectOperationSchema,
+  urlRedirectOperationUndoResponseSchema,
+  urlRedirectUndoConflictSchema,
   type UrlAddressSource,
+  type UrlRedirectUndoConflict,
 } from './url-redirects.js';
 import { matcherVectors } from './url-redirect-matcher.vectors.js';
 
@@ -233,7 +241,10 @@ describe('error codes', () => {
     expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_BULK_CHANGE_IN_PROGRESS');
     expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_TEST_HOST_NOT_ALLOWED');
     expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_TEST_LIMIT_REACHED');
-    expect(URL_REDIRECT_ERROR_CODES).toHaveLength(21);
+    // OD-1: the undo of a bulk delete (`contracts/admin-api.md` §2a).
+    expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_OPERATION_NOT_FOUND');
+    expect(URL_REDIRECT_ERROR_CODES).toContain('URL_REDIRECT_OPERATION_ALREADY_UNDONE');
+    expect(URL_REDIRECT_ERROR_CODES).toHaveLength(23);
   });
 });
 
@@ -362,5 +373,79 @@ describe('telemetry and the not-found log (213 T093 – T097, storefront-map.md 
     expect(urlRedirectNotFoundEntrySchema.safeParse({ ...entry, userAgent: 'x' }).success).toBe(false);
     const page = { data: [entry], nextCursor: null, droppedLastDay: 12 };
     expect(urlRedirectNotFoundListResponseSchema.parse(page)).toEqual(page);
+  });
+});
+
+describe('bulk deletions and their undo (213 T115, owner ruling OD-1, admin-api.md §2a)', () => {
+  const OPERATION = '00000000-0000-4000-8000-0000000115a1';
+  const RULE = '00000000-0000-4000-8000-0000000115b1';
+  const OTHER = '00000000-0000-4000-8000-0000000115b2';
+  const ADMIN = '00000000-0000-4000-8000-0000000115c1';
+  const AT = '2026-12-20T10:00:00.000Z';
+
+  const conflicts: UrlRedirectUndoConflict[] = [
+    { ruleId: RULE, sourceDisplay: '/Old', reason: 'source_taken', details: { ruleId: OTHER } },
+    { ruleId: RULE, sourceDisplay: '/Old', reason: 'changed_since_operation' },
+    { ruleId: RULE, sourceDisplay: '/Old', reason: 'loop', details: { ruleIds: [RULE, OTHER] } },
+    { ruleId: RULE, sourceDisplay: '/Old', reason: 'chain', details: { chain: [OTHER, RULE] } },
+    { ruleId: RULE, sourceDisplay: '/Old', reason: 'no_longer_valid', details: { code: 'URL_REDIRECT_TARGET_OFFSITE' } },
+  ];
+
+  const operation = {
+    id: OPERATION,
+    kind: 'bulk_delete',
+    ruleCount: 300,
+    requestedByAdminUserId: ADMIN,
+    undoStatus: 'partially_reverted',
+    undoneAt: AT,
+    lastConflicts: [conflicts[0]],
+    expiresAt: '2027-06-18T10:00:00.000Z',
+    createdAt: AT,
+  };
+
+  it('names the five conflict reasons, each with its own details', () => {
+    expect([...URL_REDIRECT_UNDO_CONFLICT_REASONS]).toEqual(['source_taken', 'changed_since_operation', 'loop', 'chain', 'no_longer_valid']);
+    for (const conflict of conflicts) expect(urlRedirectUndoConflictSchema.parse(conflict)).toEqual(conflict);
+  });
+
+  it('refuses an unknown reason, and details that do not belong to the reason', () => {
+    expect(urlRedirectUndoConflictSchema.safeParse({ ruleId: RULE, sourceDisplay: '/Old', reason: 'shadowed' }).success).toBe(false);
+    expect(urlRedirectUndoConflictSchema.safeParse({ ruleId: RULE, sourceDisplay: '/Old', reason: 'source_taken', details: { code: 'X' } }).success).toBe(false);
+    expect(urlRedirectUndoConflictSchema.safeParse({ ruleId: RULE, sourceDisplay: '/Old', reason: 'loop', details: { ruleIds: ['not-a-uuid'] } }).success).toBe(false);
+    expect(urlRedirectUndoConflictSchema.safeParse({ ruleId: RULE, sourceDisplay: '/Old', reason: 'no_longer_valid' }).success).toBe(false);
+    // Never a target label: a restricted administrator reads the source only.
+    expect(urlRedirectUndoConflictSchema.safeParse({ ...conflicts[1], targetLabel: 'Hidden product' }).success).toBe(false);
+  });
+
+  it('answers an operation row without its revert state, and refuses an unknown kind', () => {
+    expect(urlRedirectOperationSchema.parse(operation)).toEqual(operation);
+    expect(urlRedirectOperationSchema.parse({ ...operation, requestedByAdminUserId: null, undoStatus: 'none', undoneAt: null, lastConflicts: null })).toMatchObject({
+      undoStatus: 'none',
+    });
+    expect(urlRedirectOperationSchema.safeParse({ ...operation, revertState: [] }).success).toBe(false);
+    expect(urlRedirectOperationSchema.safeParse({ ...operation, revert_state: [] }).success).toBe(false);
+    expect(urlRedirectOperationSchema.safeParse({ ...operation, kind: 'bulk_disable' }).success).toBe(false);
+    expect(urlRedirectOperationSchema.safeParse({ ...operation, undoStatus: 'undone' }).success).toBe(false);
+  });
+
+  it('pages the list newest first: 50 by default, at most 200, behind a cursor', () => {
+    expect(urlRedirectOperationListQuerySchema.parse({})).toEqual({ limit: 50 });
+    expect(urlRedirectOperationListQuerySchema.parse({ limit: '200', cursor: 'abc' })).toEqual({ limit: 200, cursor: 'abc' });
+    expect(urlRedirectOperationListQuerySchema.safeParse({ limit: '201' }).success).toBe(false);
+    expect(urlRedirectOperationListQuerySchema.safeParse({ kind: 'bulk_delete' }).success).toBe(false);
+    const page = { data: [operation], nextCursor: null };
+    expect(urlRedirectOperationListResponseSchema.parse(page)).toEqual(page);
+  });
+
+  it('answers an undo with the status over the whole operation, the rules restored now and the rest as conflicts', () => {
+    const answer = { operationId: OPERATION, undoStatus: 'partially_reverted', restored: 299, conflicts: [conflicts[0]] };
+    expect(urlRedirectOperationUndoResponseSchema.parse(answer)).toEqual(answer);
+    expect(urlRedirectOperationUndoResponseSchema.safeParse({ ...answer, restored: -1 }).success).toBe(false);
+  });
+
+  it('answers a bulk action with the operation it recorded, null when it recorded none', () => {
+    expect(urlRedirectBulkResponseSchema.parse({ affected: 20, operationId: OPERATION })).toEqual({ affected: 20, operationId: OPERATION });
+    expect(urlRedirectBulkResponseSchema.parse({ affected: 0, operationId: null })).toEqual({ affected: 0, operationId: null });
+    expect(urlRedirectBulkResponseSchema.safeParse({ affected: 3 }).success).toBe(false);
   });
 });

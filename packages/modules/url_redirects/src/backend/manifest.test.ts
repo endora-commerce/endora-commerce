@@ -93,6 +93,8 @@ describe('url_redirects manifest — permissions, actions, errors (T028)', () =>
         'URL_REDIRECT_BULK_CHANGE_IN_PROGRESS',
         'URL_REDIRECT_TEST_HOST_NOT_ALLOWED',
         'URL_REDIRECT_TEST_LIMIT_REACHED',
+        'URL_REDIRECT_OPERATION_NOT_FOUND',
+        'URL_REDIRECT_OPERATION_ALREADY_UNDONE',
       ].sort(),
     );
   });

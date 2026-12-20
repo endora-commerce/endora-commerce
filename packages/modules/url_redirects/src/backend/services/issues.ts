@@ -24,6 +24,8 @@ const REFUSAL_STATUS: Readonly<Record<string, number>> = {
   URL_REDIRECT_BULK_CHANGE_IN_PROGRESS: 409,
   URL_REDIRECT_TEST_HOST_NOT_ALLOWED: 422,
   URL_REDIRECT_TEST_LIMIT_REACHED: 429,
+  URL_REDIRECT_OPERATION_NOT_FOUND: 404,
+  URL_REDIRECT_OPERATION_ALREADY_UNDONE: 409,
   UNKNOWN_SALES_CHANNEL: 422,
 };
 
@@ -55,6 +57,8 @@ const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   URL_REDIRECT_TEST_HOST_NOT_ALLOWED:
     "The address to test against is neither this sales channel's storefront nor a host allowed for the tester.",
   URL_REDIRECT_TEST_LIMIT_REACHED: 'A test run is already in progress, or the list has more than 10 000 addresses. Try again when it finishes.',
+  URL_REDIRECT_OPERATION_NOT_FOUND: 'This bulk deletion does not exist or can no longer be undone.',
+  URL_REDIRECT_OPERATION_ALREADY_UNDONE: 'This bulk deletion has already been undone.',
   UNKNOWN_SALES_CHANNEL: 'The sales channel does not exist.',
   // Import report codes (`contracts/csv-format.md`): never thrown, only reported per row.
   DUPLICATE_IN_FILE: 'Another row of the file has the same old address; only the first one is used.',

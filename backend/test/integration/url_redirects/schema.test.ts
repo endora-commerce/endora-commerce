@@ -22,6 +22,7 @@ const TABLES = [
   'url_redirect_test_runs',
   'url_redirect_test_results',
   'url_redirect_known_addresses',
+  'url_redirect_operations',
 ];
 
 const CHANNEL = '21300000-0000-4000-8000-00000000c015';
@@ -107,7 +108,7 @@ describe('url_redirects schema (213 T015)', () => {
     );
   };
 
-  it('creates the seven tables of data-model.md §1–§5a', async () => {
+  it('creates the eight tables of data-model.md §1–§5b', async () => {
     const rows = (await h.em().getConnection().execute(
       `select table_name from information_schema.tables where table_schema = current_schema() and table_name like 'url_redirect%'`,
     )) as Array<{ table_name: string }>;
@@ -215,5 +216,55 @@ describe('url_redirects schema (213 T015)', () => {
     await conn.execute(`delete from "url_redirect_test_runs" where "id" = ?`, [runId]);
     const left = (await conn.execute(`select count(*)::int as n from "url_redirect_test_results" where "run_id" = ?`, [runId])) as Array<{ n: number }>;
     expect(left[0]?.n).toBe(0);
+  });
+
+  it('creates url_redirect_operations with the columns, the kind check and the two indexes of data-model.md §5b (OD-1)', async () => {
+    const conn = h.em().getConnection();
+    const columns = (await conn.execute(
+      `select column_name, data_type, is_nullable, column_default from information_schema.columns
+        where table_schema = current_schema() and table_name = 'url_redirect_operations' order by column_name`,
+    )) as Array<{ column_name: string; data_type: string; is_nullable: 'YES' | 'NO'; column_default: string | null }>;
+    const byName = new Map(columns.map((c) => [c.column_name, c]));
+    expect([...byName.keys()].sort()).toEqual(
+      [
+        'id',
+        'kind',
+        'rule_count',
+        'revert_state',
+        'requested_by_admin_user_id',
+        'restored_rule_ids',
+        'undo_status',
+        'undone_at',
+        'undo_operation_id',
+        'last_conflicts',
+        'expires_at',
+        'created_at',
+      ].sort(),
+    );
+    expect(byName.get('revert_state')).toMatchObject({ data_type: 'jsonb', is_nullable: 'NO' });
+    expect(byName.get('restored_rule_ids')).toMatchObject({ data_type: 'ARRAY', is_nullable: 'NO' });
+    expect(byName.get('requested_by_admin_user_id')?.is_nullable).toBe('YES');
+    expect(byName.get('last_conflicts')).toMatchObject({ data_type: 'jsonb', is_nullable: 'YES' });
+    expect(byName.get('expires_at')?.is_nullable).toBe('NO');
+
+    const insert = (kind: string) =>
+      conn.execute(
+        `insert into "url_redirect_operations" ("id", "kind", "rule_count", "revert_state", "expires_at", "created_at")
+         values (?, ?, 1, '[]', now() + interval '180 days', now())`,
+        [randomUUID(), kind],
+      );
+    await insert('bulk_delete');
+    await expect(insert('bulk_disable')).rejects.toThrow(/check/i);
+    const stored = (await conn.execute(
+      `select "undo_status", "restored_rule_ids" from "url_redirect_operations" order by "created_at" desc limit 1`,
+    )) as Array<{ undo_status: string; restored_rule_ids: string[] }>;
+    expect(stored[0]).toEqual({ undo_status: 'none', restored_rule_ids: [] });
+
+    const indexes = (await conn.execute(
+      `select indexdef from pg_indexes where schemaname = current_schema() and tablename = 'url_redirect_operations'`,
+    )) as Array<{ indexdef: string }>;
+    const defs = indexes.map((i) => i.indexdef);
+    expect(defs.some((d) => /\(created_at DESC\)/.test(d))).toBe(true);
+    expect(defs.some((d) => /\(expires_at\)/.test(d))).toBe(true);
   });
 });

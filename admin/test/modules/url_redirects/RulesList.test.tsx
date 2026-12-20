@@ -416,7 +416,7 @@ describe('RulesList (T064)', () => {
     fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.delete') }));
     const dialog = await screen.findByRole('dialog');
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2);
-    expect(within(dialog).getByText(k('bulk.deleteConfirm'))).toBeInTheDocument();
+    expect(within(dialog).getByText(k('bulkDelete.confirm'))).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: k('bulk.delete') }));
     await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(3));
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))[2]?.body).toEqual({ ids: [RULE_1], action: 'delete' });
@@ -514,7 +514,7 @@ describe('RulesList (T064)', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: k('bulk.delete') }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2);
-      expect(await screen.findByText(k('bulk.done.delete'))).toBeInTheDocument();
+      expect(await screen.findByText(k('bulkDelete.done'))).toBeInTheDocument();
       await waitFor(() => expect(resultsRegion()).toHaveFocus());
     });
 

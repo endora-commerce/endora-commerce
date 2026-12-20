@@ -344,3 +344,111 @@ describe('url_redirects off-state — tester, workers and automatic redirects (2
     expect(known.map((row) => row.logical_path)).toEqual([`/moved-${tag}`]);
   });
 });
+
+/**
+ * `specs/213-url-redirects/` T120 (owner ruling OD-1; `contracts/admin-api.md` §2a; Constitution
+ * XVII) — the bulk deletions while the module is off: both routes answer `503 MODULE_DISABLED`, the
+ * daily maintenance job is left waiting so no operation row is deleted — the 180 days run on — and,
+ * switched back on, the job purges what expired and the undo restores the rules.
+ */
+describe('url_redirects off-state — bulk deletions and their undo (213 T120, OD-1)', () => {
+  let h: BackendServerHandle;
+  const admin = { b2b_session: 'stub-admin-session' };
+  const BASE = '/api/v1/admin/url-redirects';
+  const tag = randomUUID().slice(0, 8);
+  let channelId: string;
+  const sql = <T extends object = Record<string, unknown>[]>(text: string, params: unknown[] = []) => h.em().getConnection().execute<T>(text, params);
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    channelId = (await h.em().findOneOrFail(SalesChannel, { systemDefault: true })).id;
+  });
+
+  afterAll(async () => {
+    await teardownBackendServer(h);
+  });
+
+  const create = async (source: string): Promise<string> => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `${BASE}/rules`,
+      cookies: admin,
+      payload: { salesChannelId: channelId, languageCode: null, matchType: 'exact', source, target: { kind: 'path', path: `/to-${tag}` } },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    return (res.json() as { data: { id: string } }).data.id;
+  };
+
+  it('answers 503 on both routes while off, on both axes', async () => {
+    await expectModuleAbsent(h, 'url_redirects', {
+      routes: [
+        { url: `${BASE}/operations`, cookies: admin },
+        { method: 'POST', url: `${BASE}/operations/${randomUUID()}/undo`, cookies: admin },
+      ],
+    });
+  });
+
+  it('deletes no operation row while off — the daily job waits — and undoes the deletion once back on', async () => {
+    const ids = [await create(`/off-undo-1-${tag}`), await create(`/off-undo-2-${tag}`)];
+    const deleted = await h.app.inject({ method: 'POST', url: `${BASE}/rules/bulk`, cookies: admin, payload: { ids, action: 'delete' } });
+    expect(deleted.statusCode, deleted.body).toBe(200);
+    const operationId = (deleted.json() as { data: { operationId: string } }).data.operationId;
+    // A second deletion whose 180 days have already passed: the job's to purge, but not while off.
+    const expired = randomUUID();
+    await sql(
+      `insert into url_redirect_operations (id, kind, rule_count, revert_state, expires_at, created_at)
+       values (?, 'bulk_delete', 1, '[]', now() - interval '1 day', now() - interval '181 days')`,
+      [expired],
+    );
+
+    const url = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
+    const connection = new Redis(url, { maxRetriesPerRequest: null });
+    const workerConnection = new Redis(url, { maxRetriesPerRequest: null });
+    const prefix = `bull-213-off-undo-${tag}`;
+    const queue = new Queue(URL_REDIRECTS_MAINTENANCE_QUEUE, { connection, prefix });
+    const ran: string[] = [];
+    const processor = h.container.resolve<(job: Pick<Job, 'name'>) => Promise<void>>('urlRedirectMaintenanceProcessor');
+    const worker = defineModuleWorker(
+      'url_redirects',
+      new Worker(
+        URL_REDIRECTS_MAINTENANCE_QUEUE,
+        async (job) => {
+          await processor(job);
+          ran.push(job.name);
+        },
+        { connection: workerConnection, prefix, concurrency: 1 },
+      ),
+    );
+    const settle = async (ms: number, expected: number) => {
+      const deadline = Date.now() + ms;
+      while (Date.now() < deadline && ran.length < expected) await new Promise((resolve) => setTimeout(resolve, 25));
+      return ran.length;
+    };
+    const remaining = async () => (await sql<Array<{ id: string }>>(`select id from url_redirect_operations where id in (?, ?)`, [operationId, expired])).map((r) => r.id).sort();
+    try {
+      await worker.waitUntilReady();
+      await withModuleOff('url_redirects', 'deactivated', async () => {
+        await queue.add(MAINTENANCE_DAILY_JOB, {});
+        expect(await settle(3_000, 1), 'the daily job ran while the module was off').toBe(0);
+        const counts = await queue.getJobCounts('waiting', 'active', 'delayed', 'failed');
+        expect(counts['failed']).toBe(0);
+        expect(await remaining()).toEqual([operationId, expired].sort());
+        const undo = await h.app.inject({ method: 'POST', url: `${BASE}/operations/${operationId}/undo`, cookies: admin });
+        expect(undo.statusCode).toBe(503);
+      });
+      expect(await settle(30_000, 1)).toBe(1);
+      expect(await remaining()).toEqual([operationId]);
+    } finally {
+      await worker.close();
+      await queue.obliterate({ force: true }).catch(() => undefined);
+      await queue.close();
+      await connection.quit();
+      await workerConnection.quit();
+    }
+
+    const undo = await h.app.inject({ method: 'POST', url: `${BASE}/operations/${operationId}/undo`, cookies: admin });
+    expect(undo.statusCode, undo.body).toBe(200);
+    expect(undo.json().data).toMatchObject({ operationId, undoStatus: 'reverted', restored: 2 });
+    for (const id of ids) expect((await h.app.inject({ method: 'GET', url: `${BASE}/rules/${id}`, cookies: admin })).statusCode).toBe(200);
+  }, 60_000);
+});

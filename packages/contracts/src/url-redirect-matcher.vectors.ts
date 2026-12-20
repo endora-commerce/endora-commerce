@@ -275,6 +275,14 @@ export function matcherVectors(): readonly MatcherVector[] {
     add('§3.1 step 6 identity: the lower id first', [low, high], req('/a/yy'), redirect(low.id, '/low'));
   }
 
+  {
+    // Research R-22 §4: a rule restored by the undo of a bulk delete keeps its `created_at`, so it
+    // wins over a rule of equal specificity created while it was deleted — though its id sorts after.
+    const restored = vectorRule({ id: '00000000-0000-4000-8000-00000000aab9', matchType: 'pattern', sourcePath: '/r/*z', createdAt: '2026-02-01T00:00:00.000Z', target: { kind: 'path', path: '/restored' } });
+    const createdMeanwhile = vectorRule({ id: '00000000-0000-4000-8000-00000000aab1', matchType: 'pattern', sourcePath: '/r/z*', createdAt: '2026-12-18T00:00:00.000Z', target: { kind: 'path', path: '/meanwhile' } });
+    add('R-22 §4 a restored rule keeps its age: the older of two equal patterns first', [restored, createdMeanwhile], req('/r/zz'), redirect(restored.id, '/restored'));
+  }
+
   // --- Language rules, 410, protected paths, the lazy set ----------------------------------------
   {
     const r = vectorRule({ sourcePath: '/c/power-tools', languageCode: 'en', target: { kind: 'path', path: '/c/tools' } });
