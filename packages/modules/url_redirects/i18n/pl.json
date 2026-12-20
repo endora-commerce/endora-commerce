@@ -65,6 +65,7 @@
   "warnings.KEEP_REMAINDER_CHAIN_LEFT": "Po tej zmianie sam stary adres przekierowania, które zachowuje resztę adresu, przechodziłby przez dwa przekierowania, a spłaszczenie tego nie naprawi. Dodaj dokładne przekierowanie z tego starego adresu na stronę docelową albo ustaw w następnym przekierowaniu zachowanie reszty adresu.",
   "warnings.LAZY_RULE_OVER_LIVE_PAGE": "Cel widzą tylko niektórzy kupujący, więc przekierowanie działa tylko tam, gdzie strony nie znaleziono, i nie ukryje strony pod tym adresem.",
   "warnings.TARGET_MOVED": "Ścieżka docelowa jest starym adresem przeniesionej strony. Wskaż w przekierowaniu samą stronę.",
+  "warnings.LAZY_RULE_BEHIND_LANGUAGE_REDIRECT": "To przekierowanie działa tylko tam, gdzie nie znaleziono strony, a w tym kanale sprzedaży adres bez języka najpierw prowadzi do adresu z językiem, więc przekierowanie nigdy nie zadziała. Użyj {prefixedSource} jako starego adresu albo ustaw język {languageCode}.",
   "pages.rules.title": "Przekierowania URL",
   "pages.newRule.title": "Nowe przekierowanie URL",
   "pages.notFound.title": "Nieznalezione adresy",

@@ -133,9 +133,22 @@ export async function refusalSentence(
   return refusalMessage(issue);
 }
 
-/** A warning's sentence in `language`, from `warnings.<CODE>` of this module's bundle (T081a). */
-export async function warningSentence(code: string, language: TranslationLanguage = LANGUAGE_FALLBACK, translate?: RuleMessageTranslate): Promise<string> {
-  const sentence = translate === undefined ? null : await translate(`warnings.${code}`, language);
+/**
+ * A warning's sentence in `language`, from `warnings.<CODE>` of this module's bundle (T081a); its
+ * `details` fill the sentence's `{name}`s (T153).
+ */
+export async function warningSentence(
+  code: string,
+  language: TranslationLanguage = LANGUAGE_FALLBACK,
+  translate?: RuleMessageTranslate,
+  details?: UrlRedirectIssue['details'],
+): Promise<string> {
+  const sentence =
+    translate === undefined
+      ? null
+      : details === undefined
+        ? await translate(`warnings.${code}`, language)
+        : await translate(`warnings.${code}`, language, sentenceParams(details));
   return sentence ?? WARNING_FALLBACK;
 }
 

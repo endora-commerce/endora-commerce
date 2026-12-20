@@ -344,7 +344,11 @@ function bundleTranslate(asked: string[] = []): RuleMessageTranslate {
   };
 }
 
-function world(seed: { rules?: UrlRedirectRule[] } = { rules: seedRules() }, translate: RuleMessageTranslate | undefined = bundleTranslate()) {
+function world(
+  seed: { rules?: UrlRedirectRule[] } = { rules: seedRules() },
+  translate: RuleMessageTranslate | undefined = bundleTranslate(),
+  channelList: readonly RuleImportChannel[] = CHANNELS,
+) {
   const db = memoryOrm(seed);
   const calls: SourceCalls = { resolveKeys: [] };
   const registry = new UrlAddressSourceRegistry();
@@ -394,7 +398,7 @@ function world(seed: { rules?: UrlRedirectRule[] } = { rules: seedRules() }, tra
       return out as never;
     },
   };
-  const channels = async () => CHANNELS;
+  const channels = async () => channelList;
   const validator = new RuleValidator({ channels, settings, registry, store: createRuleValidatorStore(() => db.em) });
   const rules = new RuleService({
     emFactory: () => db.em,
@@ -696,6 +700,26 @@ describe('importRules — sentences in the request\'s language (213 T081a)', () 
     expect(pick(report, 15)?.message).toBe(en['import.refusal.DUPLICATE_IN_FILE']);
     expect(pick(report, 8)?.warningMessages).toEqual([{ code: 'URL_REDIRECT_SHADOWS_LIVE_PAGE', message: en['warnings.URL_REDIRECT_SHADOWS_LIVE_PAGE'] }]);
     expect(new Set(asked)).toEqual(new Set(['en']));
+  });
+
+  it('fills a warning\'s sentence from its details: a lazy rule behind the language redirect (T153)', async () => {
+    const closed = '21300000-0000-4000-8000-0000000074c9';
+    const channels: RuleImportChannel[] = [
+      ...CHANNELS,
+      { id: closed, code: 'members', active: true, anonymousAccess: false, defaultLanguage: 'en', prefixDefaultLanguage: true, languages: ['en', 'de'] },
+    ];
+    const report = await run(world({ rules: [] }, bundleTranslate(), channels), [csvRow({ source: '/members-old', channel: 'members', target_type: 'path', target: '/members-new' })], {
+      dryRun: true,
+      language: 'pl',
+    });
+    const pl = BUNDLES['pl'] as Record<string, string>;
+    expect(pick(report, 1)?.warningMessages).toEqual([
+      {
+        code: 'LAZY_RULE_BEHIND_LANGUAGE_REDIRECT',
+        message: fill(pl['warnings.LAZY_RULE_BEHIND_LANGUAGE_REDIRECT'] as string, { prefixedSource: '/en/members-old', languageCode: 'en' }),
+      },
+    ]);
+    expect(pick(report, 1)?.warningMessages?.[0]?.message).not.toMatch(/\{\w+\}/);
   });
 
   it('falls back to the English of issues.ts when the bundle has no sentence', async () => {

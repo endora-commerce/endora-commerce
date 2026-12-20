@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   addressClassKey,
+  channelUrlLanguages,
   urlRedirectListResponseSchema,
   urlRedirectRuleSchema,
   urlRedirectValidateResponseSchema,
@@ -34,6 +35,8 @@ const BASE = '/api/v1/admin/url-redirects';
 const TEST_ENTITY_TYPE = 'url_redirects_test_page';
 const VISIBLE_ENTITY = randomUUID();
 const HIDDEN_ENTITY = randomUUID();
+/** An entity only some buyers may see: a rule targeting it can only answer in the lazy tier. */
+const RESTRICTED_ENTITY = randomUUID();
 
 describe('url_redirects rules API (213 T019)', () => {
   let h: BackendServerHandle;
@@ -80,7 +83,12 @@ describe('url_redirects rules API (213 T019)', () => {
       changeEvents: [],
       tracksMoves: false,
       compileAddresses: async (_channel, ids) =>
-        new Map(ids.map((id) => [id, { visibility: 'public' as const, paths: new Map([[language, `/page-${id.slice(0, 8)}`]]) }])),
+        new Map(
+          ids.map((id) => [
+            id,
+            { visibility: id === RESTRICTED_ENTITY ? ('restricted' as const) : ('public' as const), paths: new Map([[language, `/page-${id.slice(0, 8)}`]]) },
+          ]),
+        ),
       visibleAddress: async () => null,
       classifyPaths: async (_channel, items) =>
         new Map<string, AddressClass>(
@@ -284,6 +292,56 @@ describe('url_redirects rules API (213 T019)', () => {
       (await h.app.inject({ method: 'GET', url: `${BASE}/rules?q=valid-${tag}`, cookies: READER })).json(),
     );
     expect(listed.data).toEqual([]);
+  });
+
+  describe('a lazy rule behind the language redirect (213 T153, ruling 2 on #2750)', () => {
+    const CODE = 'LAZY_RULE_BEHIND_LANGUAGE_REDIRECT';
+    const restricted = { kind: 'entity', entityType: TEST_ENTITY_TYPE, entityId: RESTRICTED_ENTITY };
+    let prefixedSource: (source: string) => string;
+
+    beforeAll(async () => {
+      // The default channel prefixes its default language: an unprefixed address is sent on to it first.
+      const channel = await h.em().findOneOrFail(SalesChannel, { id: channelId });
+      expect(channel.prefixDefaultLanguage).toBe(true);
+      const own = channelUrlLanguages(channel).find((l) => l.isDefault);
+      prefixedSource = (source) => `/${own?.prefix}${source}`;
+    });
+
+    const validate = async (payload: Record<string, unknown>) => {
+      const res = await h.app.inject({ method: 'POST', url: `${BASE}/rules/validate`, cookies: READER, payload });
+      expect(res.statusCode, res.body).toBe(200);
+      return urlRedirectValidateResponseSchema.parse(res.json().data);
+    };
+
+    it('warns at validate time, naming the prefixed source and the language, and not for a language rule or a public rule', async () => {
+      const source = `/lazy-lang-${tag}`;
+      const answer = await validate(body(source, restricted));
+      expect(answer.refusals).toEqual([]);
+      expect(answer.warnings).toEqual([
+        { code: CODE, details: { salesChannelId: channelId, prefixedSource: prefixedSource(source), languageCode: language } },
+      ]);
+      expect((await validate(body(source, restricted, { languageCode: language }))).warnings.map((w) => w.code)).not.toContain(CODE);
+      expect((await validate(body(prefixedSource(source), restricted))).warnings.map((w) => w.code)).not.toContain(CODE);
+      expect((await validate(body(source))).warnings.map((w) => w.code)).not.toContain(CODE);
+    });
+
+    it('saves the rule on create and on update: a warning, never a refusal, and validate warns for the stored rule too', async () => {
+      const source = `/lazy-save-${tag}`;
+      const created = await create(body(source, restricted));
+      expect(created.statusCode, created.body).toBe(201);
+      const rule = urlRedirectRuleSchema.parse(created.json().data);
+      const warned = await validate({ ...body(source, restricted), id: rule.id });
+      expect(warned.warnings.map((w) => w.code)).toEqual([CODE]);
+
+      const updated = await h.app.inject({
+        method: 'PATCH',
+        url: `${BASE}/rules/${rule.id}`,
+        cookies: ADMIN,
+        payload: { ...body(source, restricted, { statusCode: 302 }), expectedVersion: rule.version },
+      });
+      expect(updated.statusCode, updated.body).toBe(200);
+      expect(updated.json().data).toMatchObject({ version: rule.version + 1, statusCode: 302, languageCode: null });
+    });
   });
 
   it('refuses a chain and a loop, and flattens a chain on request', async () => {

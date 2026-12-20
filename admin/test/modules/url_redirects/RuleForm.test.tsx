@@ -195,7 +195,7 @@ const setTrail = (update: (now: PageCrumbTrail | null) => PageCrumbTrail | null)
   trails.push(trail);
 };
 
-function render(path: string, permissions: readonly string[] = WRITE) {
+function render(path: string, permissions: readonly string[] = WRITE, bundle: Record<string, Record<string, string>> = {}) {
   return renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={[path]}>
@@ -209,7 +209,7 @@ function render(path: string, permissions: readonly string[] = WRITE) {
       </MemoryRouter>,
       { session: adminSession({ permissions }) },
     ),
-    {},
+    bundle,
   );
 }
 
@@ -322,6 +322,27 @@ describe('RuleForm (T065)', () => {
     await waitFor(() => expect(descriptionOf(field('form.field.source'))).toContain(k('errors.URL_REDIRECT_SOURCE_PROTECTED')));
     expect(within(check).getByText(k('warnings.LAZY_RULE_OVER_LIVE_PAGE'))).toBeInTheDocument();
     expect(within(check).getByText(k('warnings.TARGET_MOVED'))).toBeInTheDocument();
+  });
+
+  it('fills a warning\'s sentence from its details: the prefixed source and the language (T153)', async () => {
+    state.validate = {
+      refusals: [],
+      warnings: [
+        {
+          code: 'LAZY_RULE_BEHIND_LANGUAGE_REDIRECT',
+          details: { salesChannelId: CHANNEL_A, prefixedSource: '/en/old', languageCode: 'en-US' },
+        },
+      ],
+      normalizedSource: '/old',
+      resolvedTarget: [],
+    };
+    render('/url-redirects/new', WRITE, {
+      [MODULE]: { 'warnings.LAZY_RULE_BEHIND_LANGUAGE_REDIRECT': 'Use {prefixedSource} or the language {languageCode}.' },
+    });
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    await fillPathRule();
+    const check = await checkRegion();
+    expect(await within(check).findByText('Use /en/old or the language en-US.')).toBeInTheDocument();
   });
 
   it('names each rule of a loop by its source followed by its language, in cycle order', async () => {
