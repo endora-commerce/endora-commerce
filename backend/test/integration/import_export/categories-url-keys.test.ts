@@ -287,7 +287,7 @@ describe('214 T046 — the categories file writes URL keys through the one write
     const started = performance.now();
     const { report, body } = await importCsv(lines);
     const elapsed = performance.now() - started;
-    console.log(`[214 T046] 5 000-row categories import: ${Math.round(elapsed)} ms`);
+    console.warn(`[214 T046] 5 000-row categories import: ${Math.round(elapsed)} ms`);
     expect(report.errors, body.slice(0, 500)).toEqual([]);
     expect(report.imported).toBe(5_000);
     expect(report.fieldErrors ?? []).toEqual([]);
