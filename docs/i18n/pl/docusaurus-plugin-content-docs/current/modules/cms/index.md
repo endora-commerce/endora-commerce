@@ -395,7 +395,7 @@ sprzedaży, ze slugów, pod którymi kanał udostępnia strony; nigdy nie jest
 zapisywana. Dlatego:
 
 - **Zmiana sluga albo przeniesienie rodzica przenosi każdą zagnieżdżoną stronę
-  pod nim.** Gdy [Przekierowania URL](../url-redirects.md) (`url_redirects`) są
+  pod nim.** Gdy *Przekierowania URL* (`url_redirects`) są
   włączone, stary adres strony i każdej zagnieżdżonej strony, która przeniosła
   się razem z nią, dostaje w ciągu kilku sekund automatyczne trwałe (308)
   przekierowanie na stronę, w każdym kanale sprzedaży i języku, w którym strona

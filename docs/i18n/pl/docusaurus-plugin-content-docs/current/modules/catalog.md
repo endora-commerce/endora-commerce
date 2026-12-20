@@ -260,7 +260,7 @@ powstaje z nazwy w trakcie jej wpisywania; wpisanie własnego to wyłącza.
 
 Zmiana sluga zapisanej kategorii zmienia jej adres w sklepie (`/c/…`). Stary adres odpowiada
 wtedy „nie znaleziono”: nie zostaje z niego żadne przekierowanie. Aby nadal działał, dodaj w
-[Przekierowaniach URL](./url-redirects.md) regułę ze starego adresu na kategorię.
+*Przekierowaniach URL* regułę ze starego adresu na kategorię.
 
 Kategoria ma **nazwę w każdym języku, który oferują aktywne kanały sprzedaży** — po jednym polu na język, wszystkie
 widoczne naraz. Nazwa zapisana w języku, którego żaden aktywny kanał już nie oferuje, zostaje w edytorze tylko do

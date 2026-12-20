@@ -254,7 +254,7 @@ made from the name as you type it; type your own to stop that.
 
 Changing a saved category's slug changes its storefront address (`/c/…`). The old address then
 answers "not found": no redirect is left from it. To keep it working, add a rule in
-[URL redirects](./url-redirects.md) from the old address to the category.
+*URL redirects* from the old address to the category.
 
 The category has a **name for every language your active sales channels offer**, one field each, all shown at
 once. A name stored in a language no active channel offers any more stays in the editor, read-only and marked

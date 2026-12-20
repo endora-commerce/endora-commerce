@@ -629,7 +629,7 @@ marks every channel's cached sitemap stale. While URL redirects is off, every ad
 before.
 
 The redirects that products and blog posts keep from their former URL keys follow this module's
-switch; the rules of [URL redirects](./url-redirects.md) do not. Switching `seo` off does not stop
+switch; the rules of *URL redirects* do not. Switching `seo` off does not stop
 those rules, and switching URL redirects off does not stop the product and blog redirects: the two
 switches are independent.
 

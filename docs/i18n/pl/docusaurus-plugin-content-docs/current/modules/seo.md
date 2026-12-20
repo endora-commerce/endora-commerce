@@ -646,7 +646,7 @@ przekierowania obowiązująca w kanale by przekierowała, jest w tym języku pom
 nieaktualne. Gdy Przekierowania URL są wyłączone, mapa zawiera wszystkie adresy, jak dotąd.
 
 Przekierowania, które produkty i wpisy na blogu zachowują ze swoich dawnych kluczy URL, zależą od
-przełącznika tego modułu; reguły [Przekierowań URL](./url-redirects.md) nie. Wyłączenie `seo` nie
+przełącznika tego modułu; reguły *Przekierowań URL* nie. Wyłączenie `seo` nie
 zatrzymuje tych reguł, a wyłączenie Przekierowań URL nie zatrzymuje przekierowań produktów i bloga:
 oba przełączniki są niezależne.
 

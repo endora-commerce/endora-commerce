@@ -86,7 +86,7 @@ if you put the value back.
   browser languages — nothing indexed or bookmarked breaks.
 - **Switching it off** makes the unprefixed address the default language again; the
   prefixed one answers a permanent redirect to it.
-- **[URL redirects](../url-redirects.md) rules** follow the switch only when they name a
+- **Rules of _URL redirects_** follow the switch only when they name a
   language. A rule without a language matches the address exactly as the browser sends it, so
   a rule on `/p/wiertarka` keeps matching that address after the switch moves the page to
   `/pl/p/wiertarka`; a rule for the default language matches `/p/wiertarka` within that

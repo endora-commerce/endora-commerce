@@ -134,7 +134,7 @@ ostrzeżenie; znika, jeśli przywrócisz poprzednią wartość.
   działać.
 - **Wyłączenie** sprawia, że adres bez prefiksu znów oznacza język domyślny; adres z
   prefiksem odpowiada trwałym przekierowaniem na niego.
-- **Reguły [Przekierowań URL](../url-redirects.md)** podążają za przełącznikiem tylko wtedy,
+- **Reguły _Przekierowań URL_** podążają za przełącznikiem tylko wtedy,
   gdy wskazują język. Reguła bez języka dopasowuje adres dokładnie taki, jaki wysyła
   przeglądarka, więc reguła na `/p/wiertarka` nadal dopasowuje ten adres, gdy przełącznik
   przeniesie stronę pod `/pl/p/wiertarka`; reguła dla języka domyślnego dopasowuje

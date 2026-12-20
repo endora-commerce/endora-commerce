@@ -380,7 +380,7 @@ slug. The path is computed when the page is read, per sales channel, from the
 slug each channel serves a page under; it is never stored. So:
 
 - **Renaming or moving a parent moves every nested page below it.** While
-  [URL redirects](../url-redirects.md) (`url_redirects`) is on, the old address
+  *URL redirects* (`url_redirects`) is on, the old address
   of the page and of every nested page that moved with it gets an automatic
   permanent (308) redirect to the page, in every sales channel and language it
   was served in, within seconds; a renamed page's own slug gets one too.
