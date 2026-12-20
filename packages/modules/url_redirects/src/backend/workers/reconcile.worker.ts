@@ -1,5 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
+import type { UrlAddressSource } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import { PENDING_ALL, type AddressReconcileService, type ReconcileState } from '../services/address-reconcile.js';
 
@@ -50,9 +51,27 @@ export function createReconcileQueue(connection: Redis): ReconcileQueue {
 }
 
 /**
- * The fast path's producer: a change event of a tracking source puts the type in its pending set
- * and asks for the type's drain. The owners' events name no id this module can read today — the
- * CMS event names slugs — so the member is {@link PENDING_ALL}, which drains the whole type.
+ * What a change event puts in the type's pending set (T089a): the ids the owner's own source reads
+ * from the event's payload — this module never reads an owner's payload (principle I). `[]`: the
+ * event cannot move an address. {@link PENDING_ALL}, which drains the whole type, for a source
+ * without `changedIds`, one that answers `'*'`, and one whose answer is not a list of ids.
+ */
+export function pendingMembers(source: UrlAddressSource, event: string, payload: unknown): readonly string[] {
+  if (source.changedIds === undefined) return [PENDING_ALL];
+  let answer: unknown;
+  try {
+    answer = source.changedIds(event, payload);
+  } catch {
+    return [PENDING_ALL];
+  }
+  if (!Array.isArray(answer) || !answer.every((id): id is string => typeof id === 'string')) return [PENDING_ALL];
+  return [...new Set(answer)];
+}
+
+/**
+ * The fast path's producer: a change event of a tracking source puts the ids it may have moved in
+ * the type's pending set ({@link pendingMembers}) and asks for the type's drain. A change that
+ * names no id queues nothing.
  */
 export class ReconcileScheduler {
   constructor(
@@ -65,6 +84,7 @@ export class ReconcileScheduler {
 
   /** A change event of the type: the periodic pass repairs whatever this fails to queue. */
   async changed(entityType: string, ids: readonly string[] = [PENDING_ALL]): Promise<void> {
+    if (ids.length === 0) return;
     try {
       await this.deps.state.addPending(entityType, ids);
       await this.enqueue(entityType, RECONCILE_DELAY_MS);

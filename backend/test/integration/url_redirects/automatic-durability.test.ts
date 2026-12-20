@@ -16,6 +16,11 @@ import { cmsPageSeeder, rulesLockHarness, type CmsPageSeeder } from './helpers.j
  * nothing of it is written, its ids wait in the set, a drain is asked for 30 s later, and the move is
  * recorded then.
  *
+ * T089a: the `cms_page` source says which pages a change may have moved. A block, template, hook or
+ * assets change queues nothing; a page change that names its pages puts only those ids in the set,
+ * and the drain reconciles them and their descendants; a page change that names none still puts
+ * `*` there, and the drain reconciles every page.
+ *
  * A recording queue stands in for BullMQ, and the test runs the job's drain itself, as the worker
  * would. The pending set lives under a key prefix of this file's own, so a parallel file's drain
  * cannot take its ids. The category variants of these cases are T041b's (ruling 2026-12-19).
@@ -42,7 +47,18 @@ describe('url_redirects automatic redirects — a lost event loses no move (213 
   const tag = randomUUID().slice(0, 8);
   const prefix = `url_redirects:test-${tag}:`;
   const channelId = randomUUID();
-  const ids = { parent: randomUUID(), child: randomUUID(), one: randomUUID(), two: randomUUID(), left: randomUUID(), held: randomUUID() };
+  const ids = {
+    parent: randomUUID(),
+    child: randomUUID(),
+    one: randomUUID(),
+    two: randomUUID(),
+    left: randomUUID(),
+    held: randomUUID(),
+    namedParent: randomUUID(),
+    namedChild: randomUUID(),
+    unnamed: randomUUID(),
+    whole: randomUUID(),
+  };
   const slug = (name: string) => `${name}-${tag}`;
   const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
   const reconcile = () =>
@@ -57,13 +73,16 @@ describe('url_redirects automatic redirects — a lost event loses no move (213 
       )) as Array<{ source_path: string; target_entity_id: string }>
     ).map((row) => `${row.source_path} -> ${row.target_entity_id}`);
 
-  const emitPageChange = (name: string) =>
+  const emitPageChange = (name: string) => emitChange({ kind: 'page', slugs: [name] });
+
+  const emitChange = (change: Record<string, unknown>) =>
     h.eventBus.emit(CMS_CONTENT_CHANGED_EVENT as never, {
       eventId: randomUUID(),
       occurredAt: new Date().toISOString(),
-      kind: 'page',
-      slugs: [name],
+      ...change,
     } as never);
+
+  const pendingKey = () => `${prefix}reconcile-pending:cms_page`;
 
   beforeAll(async () => {
     h = await setupBackendServer({ moduleOverrides: { urlRedirectReconcileQueue: queue, urlRedirectReconcileKeyPrefix: prefix } });
@@ -79,6 +98,10 @@ describe('url_redirects automatic redirects — a lost event loses no move (213 
     await pages.page(ids.two, slug('two'));
     await pages.page(ids.left, slug('left'));
     await pages.page(ids.held, slug('held'));
+    await pages.page(ids.namedParent, slug('named'));
+    await pages.page(ids.namedChild, slug('named-child'), { parent: ids.namedParent });
+    await pages.page(ids.unnamed, slug('unnamed'));
+    await pages.page(ids.whole, slug('whole'));
     // The first observation of every page: known rows, no rule.
     await reconcile().periodic();
     expect(await automaticRules()).toEqual([]);
@@ -163,4 +186,46 @@ describe('url_redirects automatic redirects — a lost event loses no move (213 
     await reconcile().drain('cms_page');
     expect(await automaticRules()).toContain(`/${slug('held')} -> ${ids.held}`);
   }, 60_000);
+
+  // T089a: the owner's source says which pages an event may have moved.
+  it('queues no cms_page reconcile for a block, template, hook or assets change', async () => {
+    const changes = [
+      { kind: 'block', codes: ['footer'] },
+      { kind: 'template' },
+      { kind: 'hook', codes: ['header'] },
+      { kind: 'assets', assetIds: [randomUUID()] },
+    ];
+    // Dispatched in a bus scope, which awaits every handler — the subscriber has answered by now.
+    await h.eventBus.run(async () => {
+      for (const change of changes) emitChange(change);
+    });
+    expect(jobs).toEqual([]);
+    expect(await h.redis.scard(pendingKey())).toBe(0);
+  });
+
+  it('reconciles only the named page and its descendants for a page change that names its pages', async () => {
+    await pages.rename(ids.namedParent, slug('named-new'));
+    await pages.rename(ids.unnamed, slug('unnamed-new'));
+    emitChange({ kind: 'page', slugs: [slug('named-new')], pageIds: [ids.namedParent] });
+    await vi.waitFor(() => expect(jobs).toHaveLength(1));
+    expect(await h.redis.smembers(pendingKey())).toEqual([ids.namedParent]);
+    await reconcile().drain('cms_page');
+    const rules = await automaticRules();
+    expect(rules).toContain(`/${slug('named')} -> ${ids.namedParent}`);
+    expect(rules).toContain(`/${slug('named')}/${slug('named-child')} -> ${ids.namedChild}`);
+    expect(rules).not.toContain(`/${slug('unnamed')} -> ${ids.unnamed}`);
+    // The page no event named is the periodic pass's.
+    await reconcile().periodic();
+    expect(await automaticRules()).toContain(`/${slug('unnamed')} -> ${ids.unnamed}`);
+  });
+
+  it('reconciles every page for a page change that names no page', async () => {
+    await pages.rename(ids.whole, slug('whole-new'));
+    emitPageChange(slug('whole-new'));
+    await vi.waitFor(() => expect(jobs).toHaveLength(1));
+    expect(await h.redis.smembers(pendingKey())).toEqual(['*']);
+    await reconcile().drain('cms_page');
+    expect(await automaticRules()).toContain(`/${slug('whole')} -> ${ids.whole}`);
+    expect(await h.redis.scard(pendingKey())).toBe(0);
+  });
 });

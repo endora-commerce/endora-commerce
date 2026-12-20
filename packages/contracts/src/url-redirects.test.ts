@@ -228,6 +228,15 @@ describe('UrlAddressSource (research R-19)', () => {
     expect(parseUrlAddressSource(named)).toBe(named);
     expect(() => parseUrlAddressSource({ ...base, labels: 'names' } as unknown as UrlAddressSource)).toThrow(/labels/);
   });
+  // T089a: which ids an event may have moved — absent, the whole type; `[]`, none.
+  it('accepts a source with or without changedIds, and refuses changedIds that are not a method', () => {
+    const narrowing: UrlAddressSource = { ...base, changedIds: (_event, _payload) => [] };
+    expect(parseUrlAddressSource(narrowing)).toBe(narrowing);
+    expect(narrowing.changedIds?.('cms.page.updated.v1', {})).toEqual([]);
+    const whole: UrlAddressSource = { ...base, changedIds: () => '*' };
+    expect(whole.changedIds?.('cms.page.updated.v1', {})).toBe('*');
+    expect(() => parseUrlAddressSource({ ...base, changedIds: ['a'] } as unknown as UrlAddressSource)).toThrow(/changedIds/);
+  });
 });
 
 describe('error codes', () => {

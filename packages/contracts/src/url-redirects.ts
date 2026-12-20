@@ -904,6 +904,14 @@ export interface UrlAddressSource {
   readonly entityType: string;
   /** Events after which the map must recompile and the named entities be reconciled. */
   readonly changeEvents: readonly string[];
+  /**
+   * Optional (T089a): which entities of this type one of {@link UrlAddressSource.changeEvents}
+   * may have moved, read from the event's payload by the owner, who alone knows its shape. `[]`:
+   * the event cannot move an address, and nothing is reconciled for it. Ids: those entities, and
+   * with them their dependents (`addressesOf` with `includeDependents`). `'*'`: every entity of the
+   * type. Without it, every change event reconciles the whole type.
+   */
+  changedIds?(event: string, payload: unknown): readonly string[] | '*';
   /** `true` ⇒ `url_redirects` records automatic redirects for this type (research R-8). */
   readonly tracksMoves: boolean;
   /** Per id, its addresses and visibility on the channel; an id not on the channel is absent. */
@@ -955,6 +963,7 @@ export function parseUrlAddressSource<T extends UrlAddressSource>(source: T): T 
     if (!isFunction(source[method])) problems.push(method);
   }
   if (source.labels !== undefined && !isFunction(source.labels)) problems.push('labels (a method when present)');
+  if (source.changedIds !== undefined && !isFunction(source.changedIds)) problems.push('changedIds (a method when present)');
   if (source.tracksMoves) {
     if (!isFunction(source.addressesOf)) problems.push('addressesOf (required with tracksMoves)');
     if (!isFunction(source.listAddresses)) problems.push('listAddresses (required with tracksMoves)');

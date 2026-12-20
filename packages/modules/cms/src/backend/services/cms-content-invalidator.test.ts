@@ -85,6 +85,17 @@ describe('CmsContentInvalidator', () => {
     expect(r.published).toEqual([{ kind: 'page', slugs: ['zone', 'zone/leaf'], addressesMoved: true }]);
   });
 
+  it('names the pages it wrote by id when the write says which (213 T089a)', async () => {
+    const r = recorder();
+    await new CmsContentInvalidator(r.cache, r.publish).pagesChanged(['about'], { pageIds: ['p-1', 'p-2', 'p-1'] });
+    await new CmsContentInvalidator(r.cache, r.publish).pagesChanged(['zone/leaf'], { addressesMoved: true, pageIds: ['p-3'] });
+
+    expect(r.published).toEqual([
+      { kind: 'page', slugs: ['about'], pageIds: ['p-1', 'p-2'] },
+      { kind: 'page', slugs: ['zone/leaf'], addressesMoved: true, pageIds: ['p-3'] },
+    ]);
+  });
+
   it('says nothing when a page write names no slug', async () => {
     const r = recorder();
     await new CmsContentInvalidator(r.cache, r.publish).pagesChanged(['', '']);
