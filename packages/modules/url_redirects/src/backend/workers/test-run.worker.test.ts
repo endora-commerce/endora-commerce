@@ -106,6 +106,20 @@ describe('executeTestRun (213 T103)', () => {
     expect(finished).toEqual([[RUN, 'completed']]);
   });
 
+  it('keeps a path that starts with // or /\\ on the run origin, as a path (review of #2770)', async () => {
+    const { store } = memoryStore();
+    const seen: URL[] = [];
+    await executeTestRun(
+      deps(store, (input) => {
+        seen.push(input.url);
+        return completed(input.url.href);
+      }, { concurrency: 1 }),
+      { runId: RUN, rows: [{ url: '//other.example/x' }, { url: 'https://shop.example//other.example/x?q=1' }, { url: '/\\other.example/x' }] },
+    );
+    expect(seen.map((url) => url.origin)).toEqual([OWN, OWN, OWN]);
+    expect(seen.map((url) => url.href)).toEqual([`${OWN}//other.example/x`, `${OWN}//other.example/x?q=1`, `${OWN}//other.example/x`]);
+  });
+
   it('compares the final address with the expected target after normalisation', async () => {
     const { store, results } = memoryStore();
     await executeTestRun(
