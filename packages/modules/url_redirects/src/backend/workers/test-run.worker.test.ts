@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { URL_REDIRECT_TEST_MAX_HOPS, URL_REDIRECT_TEST_REQUESTS_MAX, URL_REDIRECT_TEST_RUN_RETENTION_DAYS, type UrlRedirectTestResult } from '@endora-commerce/contracts';
 import type { FollowInput, FollowResult } from '../services/tester-http.js';
-import { MAINTENANCE_DAILY_TASKS, runTestRunExpiry, TEST_RUN_EXPIRY_BATCH } from './maintenance.worker.js';
+import { TEST_RUN_STALE_AFTER_MS } from '../commands/test-run.commands.js';
+import { MAINTENANCE_DAILY_TASKS, runTestRunExpiry, TEST_RUN_EXPIRY_BATCH, UrlRedirectMaintenanceService } from './maintenance.worker.js';
 import {
   executeTestRun,
   HostRateLimiter,
@@ -329,5 +330,29 @@ describe('the daily expiry of live runs (213 T103, data-model.md §5)', () => {
     });
     expect(asked).toEqual([500, 500, 500]);
     expect(deleted).toBe(1_201);
+  });
+});
+
+describe('the daily close of stale live runs (213 T103, review of #2770)', () => {
+  it('runs before the expiry, and marks failed the runs queued or running for longer than 6 hours', async () => {
+    expect(TEST_RUN_STALE_AFTER_MS).toBe(6 * 60 * 60 * 1000);
+    expect(MAINTENANCE_DAILY_TASKS.indexOf('test_run_stale')).toBeGreaterThanOrEqual(0);
+    expect(MAINTENANCE_DAILY_TASKS.indexOf('test_run_stale')).toBeLessThan(MAINTENANCE_DAILY_TASKS.indexOf('test_run_expiry'));
+    const cutoffs: Date[] = [];
+    const service = new UrlRedirectMaintenanceService({
+      registry: { list: () => [] },
+      trackedIds: async () => [],
+      purge: async () => ({ entities: 0 }) as never,
+      log: { error: () => undefined },
+      failStaleTestRuns: async (cutoff) => {
+        cutoffs.push(cutoff);
+        return 2;
+      },
+    });
+    const now = new Date('2026-12-20T12:00:00.000Z');
+    expect(await service.failStaleTestRuns(now)).toBe(2);
+    expect(cutoffs).toEqual([new Date('2026-12-20T06:00:00.000Z')]);
+    await service.run();
+    expect(cutoffs).toHaveLength(2);
   });
 });
