@@ -315,6 +315,8 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
           );
           for (const category of categories) created.set(category.id, category);
         } catch (error) {
+          // A switched-off owner is the run's answer, never this row's (`check:port-catches`).
+          rethrowIfModuleDisabled(error);
           if (!(error instanceof HttpError)) throw error;
           const details = error.details as { conflicts?: Array<{ key: string }> } | undefined;
           const at = [...firstCreate.values()].find((plan) => details?.conflicts?.some((conflict) => conflict.key === plan.slug));
@@ -365,6 +367,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
             try {
               effects = await this.categoryUrlKeys.lockAndCheck(em, category.id, writes, keyOptions());
             } catch (error) {
+              rethrowIfModuleDisabled(error);
               if (!(error instanceof HttpError)) throw error;
               return refuse(index, `${error.code}: ${error.message}`, error.code);
             }
