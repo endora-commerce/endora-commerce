@@ -116,6 +116,49 @@ export interface RuleValidationOptions {
   readonly existing?: { readonly salesChannelId: string | null; readonly matchType: 'exact' | 'prefix' | 'pattern' } | null;
 }
 
+/** The stored columns {@link RuleValidator.revalidateStored} reads: a rule row, or its audit state. */
+export interface StoredRuleShape {
+  readonly salesChannelId?: string | null;
+  readonly languageCode?: string | null;
+  readonly matchType: 'exact' | 'prefix' | 'pattern';
+  readonly sourceDisplay: string;
+  readonly queryHandling: 'ignore' | 'pass' | 'match';
+  readonly applies: 'always' | 'if_not_found';
+  readonly statusCode: 301 | 302 | 307 | 308 | 410;
+  readonly targetKind: 'path' | 'url' | 'entity' | 'none';
+  readonly targetPath?: string | null;
+  readonly targetUrl?: string | null;
+  readonly targetEntityType?: string | null;
+  readonly targetEntityId?: string | null;
+  readonly keepRemainder: boolean;
+  readonly enabled: boolean;
+  readonly note?: string | null;
+}
+
+/** A stored rule as the input a save would have sent for it. */
+function storedInput(row: StoredRuleShape): UrlRedirectRuleInput {
+  const target: UrlRedirectRuleInput['target'] =
+    row.targetKind === 'path'
+      ? { kind: 'path', path: row.targetPath ?? '', keepRemainder: row.keepRemainder }
+      : row.targetKind === 'url'
+        ? { kind: 'url', url: row.targetUrl ?? '' }
+        : row.targetKind === 'entity'
+          ? { kind: 'entity', entityType: (row.targetEntityType ?? '') as never, entityId: row.targetEntityId ?? '' }
+          : { kind: 'none' };
+  return {
+    salesChannelId: row.salesChannelId ?? null,
+    languageCode: row.languageCode ?? null,
+    matchType: row.matchType,
+    source: row.sourceDisplay,
+    queryHandling: row.queryHandling,
+    applies: row.applies,
+    statusCode: row.statusCode,
+    target,
+    enabled: row.enabled,
+    note: row.note ?? null,
+  };
+}
+
 const RESERVED_SEGMENTS = 'cms.reserved_slug_segments';
 const BLOG_PREFIX = 'blog.url_prefix';
 const BLOG_PREFIX_BY_LANGUAGE = 'blog.url_prefix_by_language';
@@ -197,44 +240,8 @@ export class RuleValidator {
       return { refusals: [issue('UNKNOWN_SALES_CHANNEL', { salesChannelId: input.salesChannelId })], warnings, normalized: null };
     }
 
-    // --- The source -------------------------------------------------------------------------
-    // Stored with its case (owner ruling OD-2); the folded form is what an insensitive channel matches.
-    const source = normalizeSource(input.source, {
-      matchType: input.matchType,
-      queryHandling: input.queryHandling,
-      caseSensitive: true,
-    });
-    const folded = source.ok
-      ? normalizeSource(input.source, { matchType: input.matchType, queryHandling: input.queryHandling, caseSensitive: false })
-      : source;
-    let sourcePath: string | null = null;
-    let sourcePathFolded: string | null = null;
-    let sourceSegments: readonly string[] = [];
-    let sourceQuery: QueryPair[] | null = null;
-    let sourceQueryKey = '';
-    let captureCount = 0;
-    if (!folded.ok) {
-      const { code, ...details } = folded.problem;
-      refusals.push(issue(code, details));
-    } else if (source.ok) {
-      sourcePath = source.source.path;
-      sourcePathFolded = folded.source.path;
-      sourceSegments = source.source.segments;
-      sourceQuery = input.queryHandling === 'match' ? source.source.query.map(([k, v]) => [k, v] as const) : null;
-      sourceQueryKey = source.source.queryKey;
-      captureCount = source.source.captureCount;
-      const reserved = await this.reservedSegments();
-      const first = percentDecode(sourceSegments[0] ?? '')?.toLowerCase() ?? '';
-      if (reserved.has(first)) refusals.push(issue('URL_REDIRECT_SOURCE_PROTECTED', { segment: first }));
-    }
-
-    // --- The language -----------------------------------------------------------------------
-    if (input.languageCode !== null && !scoped.some((c) => c.languages.includes(input.languageCode as string))) {
-      refusals.push(issue('URL_REDIRECT_LANGUAGE_NOT_SERVED', { languageCode: input.languageCode }));
-    }
-
-    // --- The target -------------------------------------------------------------------------
-    const target = await this.validateTarget(input, captureCount, channels, refusals);
+    const standalone = await this.standaloneChecks(input, scoped, channels, refusals);
+    const { sourcePath, sourcePathFolded, sourceQuery, sourceQueryKey, target } = standalone;
 
     // --- The natural key --------------------------------------------------------------------
     let hash: string | null = null;
@@ -310,6 +317,131 @@ export class RuleValidator {
           }
         : null;
     return { refusals, warnings, normalized };
+  }
+
+  /**
+   * A stored rule judged as a save would judge it today, but for what depends on other rules — the
+   * natural key, case variants, the limits and the graph — and the live-address confirmation, which
+   * was given when it was saved (research R-22 §3 step 4; T138, review N8): the source (a reserved
+   * storefront segment, FR-013), the language, the target (FR-019, FR-020, an entity target that
+   * no longer exists) and the channel. What a bulk enable and the undo of a bulk delete run on the
+   * rules they put back in force.
+   */
+  async revalidateStored(row: StoredRuleShape, channels?: readonly RuleValidatorChannel[]): Promise<UrlRedirectIssue[]> {
+    const all = channels ?? (await this.deps.channels());
+    const salesChannelId = row.salesChannelId ?? null;
+    const scoped = salesChannelId === null ? all.filter((c) => c.active) : all.filter((c) => c.id === salesChannelId);
+    if (salesChannelId !== null && scoped.length === 0) return [issue('UNKNOWN_SALES_CHANNEL', { salesChannelId })];
+    const refusals: UrlRedirectIssue[] = [];
+    await this.standaloneChecks(storedInput(row), scoped, all, refusals);
+    return refusals;
+  }
+
+  /**
+   * Which of `candidates`, taken in the order given, fit within each channel's limits (research
+   * R-22 §3 step 6): every rule already stored counts on its channel and an all-channels rule on
+   * every active channel; a candidate is accepted while each channel it applies to stays within
+   * {@link URL_REDIRECT_RULES_PER_CHANNEL} rules and {@link URL_REDIRECT_PATTERNS_PER_CHANNEL}
+   * prefix and pattern rules. A candidate already stored under its id (`stored`) is counted where
+   * it stands and adds nothing. Answers the refusal of each candidate left out, by id. Read on `em`,
+   * the write transaction holding `url_redirects:rules`.
+   */
+  async limitAdmission(
+    candidates: ReadonlyArray<{
+      readonly id: string;
+      readonly salesChannelId: string | null;
+      readonly matchType: 'exact' | 'prefix' | 'pattern';
+      readonly stored?: boolean;
+    }>,
+    em: EntityManager,
+    channels?: readonly RuleValidatorChannel[],
+  ): Promise<Map<string, UrlRedirectIssue>> {
+    const refused = new Map<string, UrlRedirectIssue>();
+    if (candidates.length === 0) return refused;
+    const all = channels ?? (await this.deps.channels());
+    const covered = (salesChannelId: string | null) => (salesChannelId === null ? all.filter((c) => c.active) : all.filter((c) => c.id === salesChannelId));
+    const ids = new Set<string>();
+    for (const candidate of candidates) for (const channel of covered(candidate.salesChannelId)) ids.add(channel.id);
+    const counts = new Map<string, { rules: number; patterns: number }>();
+    for (const [id, count] of await this.deps.store.countInForce([...ids], em)) counts.set(id, { ...count });
+    for (const candidate of candidates) {
+      if (candidate.stored === true) continue;
+      const on = covered(candidate.salesChannelId);
+      const pattern = candidate.matchType !== 'exact';
+      let refusal: UrlRedirectIssue | null = null;
+      for (const channel of on) {
+        const count = counts.get(channel.id) ?? { rules: 0, patterns: 0 };
+        if (count.rules >= URL_REDIRECT_RULES_PER_CHANNEL) {
+          refusal = issue('URL_REDIRECT_LIMIT_REACHED', { limit: 'rules', max: URL_REDIRECT_RULES_PER_CHANNEL });
+          break;
+        }
+        if (pattern && count.patterns >= URL_REDIRECT_PATTERNS_PER_CHANNEL) {
+          refusal = issue('URL_REDIRECT_LIMIT_REACHED', { limit: 'patterns', max: URL_REDIRECT_PATTERNS_PER_CHANNEL });
+          break;
+        }
+      }
+      if (refusal !== null) {
+        refused.set(candidate.id, refusal);
+        continue;
+      }
+      for (const channel of on) {
+        const count = counts.get(channel.id) ?? { rules: 0, patterns: 0 };
+        counts.set(channel.id, { rules: count.rules + 1, patterns: count.patterns + (pattern ? 1 : 0) });
+      }
+    }
+    return refused;
+  }
+
+  /** The source, the language and the target: the checks that read no other rule. */
+  private async standaloneChecks(
+    input: UrlRedirectRuleInput,
+    scoped: readonly RuleValidatorChannel[],
+    channels: readonly RuleValidatorChannel[],
+    refusals: UrlRedirectIssue[],
+  ): Promise<{
+    sourcePath: string | null;
+    sourcePathFolded: string | null;
+    sourceQuery: QueryPair[] | null;
+    sourceQueryKey: string;
+    target: { ok: boolean; url: string | null; restrictedOn: string[]; unavailableOn: string[] };
+  }> {
+    // --- The source -------------------------------------------------------------------------
+    // Stored with its case (owner ruling OD-2); the folded form is what an insensitive channel matches.
+    const source = normalizeSource(input.source, {
+      matchType: input.matchType,
+      queryHandling: input.queryHandling,
+      caseSensitive: true,
+    });
+    const folded = source.ok
+      ? normalizeSource(input.source, { matchType: input.matchType, queryHandling: input.queryHandling, caseSensitive: false })
+      : source;
+    let sourcePath: string | null = null;
+    let sourcePathFolded: string | null = null;
+    let sourceQuery: QueryPair[] | null = null;
+    let sourceQueryKey = '';
+    let captureCount = 0;
+    if (!folded.ok) {
+      const { code, ...details } = folded.problem;
+      refusals.push(issue(code, details));
+    } else if (source.ok) {
+      sourcePath = source.source.path;
+      sourcePathFolded = folded.source.path;
+      sourceQuery = input.queryHandling === 'match' ? source.source.query.map(([k, v]) => [k, v] as const) : null;
+      sourceQueryKey = source.source.queryKey;
+      captureCount = source.source.captureCount;
+      const reserved = await this.reservedSegments();
+      const first = percentDecode(source.source.segments[0] ?? '')?.toLowerCase() ?? '';
+      if (reserved.has(first)) refusals.push(issue('URL_REDIRECT_SOURCE_PROTECTED', { segment: first }));
+    }
+
+    // --- The language -----------------------------------------------------------------------
+    if (input.languageCode !== null && !scoped.some((c) => c.languages.includes(input.languageCode as string))) {
+      refusals.push(issue('URL_REDIRECT_LANGUAGE_NOT_SERVED', { languageCode: input.languageCode }));
+    }
+
+    // --- The target -------------------------------------------------------------------------
+    const target = await this.validateTarget(input, captureCount, channels, refusals);
+    return { sourcePath, sourcePathFolded, sourceQuery, sourceQueryKey, target };
   }
 
   /**

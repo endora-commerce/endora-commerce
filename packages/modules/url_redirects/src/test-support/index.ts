@@ -13,4 +13,5 @@ export const volatileTables: readonly string[] = [
   'url_redirect_test_runs',
   'url_redirect_test_results',
   'url_redirect_known_addresses',
+  'url_redirect_operations',
 ];

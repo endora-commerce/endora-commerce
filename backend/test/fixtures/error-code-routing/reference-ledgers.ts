@@ -2969,6 +2969,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '§5, T105), which did not exist when the prefix chain was deleted: a tester list over 10 000 ' +
       'addresses, or a live run over the per-administrator or per-instance count.',
   },
+  URL_REDIRECT_OPERATION_NOT_FOUND: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, contracts/admin-api.md ' +
+      '§2a, T123), which did not exist when the prefix chain was deleted: the undo of a bulk ' +
+      'deletion that does not exist or is past its 180 days.',
+  },
+  URL_REDIRECT_OPERATION_ALREADY_UNDONE: {
+    to: 'url_redirects',
+    reason:
+      'Minted with the `url_redirects` module (`specs/213-url-redirects/`, contracts/admin-api.md ' +
+      '§2a, T123), which did not exist when the prefix chain was deleted: the undo of a bulk ' +
+      'deletion whose every rule is already restored.',
+  },
   FORM_NOT_FOUND: {
     to: 'forms',
     reason:

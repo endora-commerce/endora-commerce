@@ -56,6 +56,8 @@
   "errors.URL_REDIRECT_BULK_CHANGE_IN_PROGRESS": "Przekierowania są właśnie zmieniane hurtowo, na przykład przez import. Spróbuj ponownie za chwilę.",
   "errors.URL_REDIRECT_TEST_HOST_NOT_ALLOWED": "Adres do testowania nie jest ani sklepem tego kanału sprzedaży, ani hostem z listy hostów dozwolonych dla testera, albo ten host wskazuje na adres sieci prywatnej, na który wdrożenie nie zezwala.",
   "errors.URL_REDIRECT_TEST_LIMIT_REACHED": "Masz już uruchomiony test na żywo, w tej instancji działają już dwa, albo lista ma więcej niż 10 000 adresów. Poczekaj na zakończenie testu albo podziel listę.",
+  "errors.URL_REDIRECT_OPERATION_NOT_FOUND": "To zbiorcze usunięcie nie istnieje albo ma więcej niż 180 dni i nie można go już cofnąć.",
+  "errors.URL_REDIRECT_OPERATION_ALREADY_UNDONE": "Wszystkie przekierowania z tego zbiorczego usunięcia zostały już przywrócone.",
   "warnings.OVERRIDES_ENTITY_REDIRECT": "Ten adres jest dawnym adresem produktu lub wpisu bloga; przekierowanie zastępuje własne przekierowanie platformy.",
   "warnings.SHADOWED_BY_LIVE_PAGE": "Pod tym adresem jest strona, więc przekierowanie nie działa, dopóki strona istnieje.",
   "warnings.TARGET_UNAVAILABLE": "Cel nie jest dostępny w tym kanale sprzedaży; przekierowanie nie działa, dopóki nie będzie.",

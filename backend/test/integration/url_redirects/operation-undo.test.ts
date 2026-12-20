@@ -38,7 +38,7 @@ describe('url_redirects undo of a bulk delete, with real transactions (213 T118,
   let channelId: string;
   let channelCode: string;
   let whileHeld: RulesLockHarness['whileHeld'];
-  const sql = <T = unknown>(text: string, params: unknown[] = []) => h.em().fork().getConnection().execute<T>(text, params);
+  const sql = <T extends object = Record<string, unknown>[]>(text: string, params: unknown[] = []) => h.em().fork().getConnection().execute<T>(text, params);
 
   beforeAll(async () => {
     h = await setupBackendServer();

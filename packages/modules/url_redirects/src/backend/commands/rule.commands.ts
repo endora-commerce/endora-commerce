@@ -6,6 +6,7 @@ import {
   type UrlRedirectRulesChangedEvent,
 } from '@endora-commerce/contracts';
 import type { Command, CommandEvent, RevertHandlers, RevertRecord } from '@endora-commerce/platform/commands';
+import { OPERATION_RETENTION_DAYS, UrlRedirectOperation } from '../entities/url-redirect-operation.entity.js';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import { refusalError } from '../services/issues.js';
 import type { NormalizedRule } from '../services/rule-validator.js';
@@ -22,13 +23,14 @@ import { resolveNotFoundEntry } from './not-found.commands.js';
  * is among them); the bus dispatches it after commit and drops it on rollback.
  *
  * **None of them is `reversible`** (ruling Q3, research R-15). That flag marks the commands wired
- * into feature 054's stored-revert undo, and PR-1 adds no such surface: single-rule
- * create/update/delete are not operator-undoable; bulk delete gets an operator undo per owner
- * ruling OD-1 (2026-12-17), specified in a separate amendment. The results still carry the
- * per-record {@link RevertRecord}s, and {@link ruleRevertHandlers} restore them through the
- * platform's `applyUndo` — create undone deletes the rule, update and delete undone restore its
- * values; a rule whose `version` moved since is refused as a conflict, never overwritten — because
- * an import's undo (PR-6) reuses them over `url_redirect_imports.pre_state`.
+ * into feature 054's stored-revert undo: single-rule create/update/delete are not
+ * operator-undoable. A bulk delete keeps its undo state in its own `url_redirect_operations` row,
+ * written in the same Command (owner ruling OD-1, research R-22), which
+ * `url_redirect.operation.undo` restores. The results carry the per-record {@link RevertRecord}s,
+ * and {@link ruleRevertHandlers} restore them through the platform's `applyUndo` — create undone
+ * deletes the rule, update and delete undone restore its values; a rule whose `version` moved
+ * since is refused as a conflict, never overwritten — for that undo and for an import's
+ * (`url_redirect_imports.pre_state`).
  *
  * Validation, the graph check and the shadowing confirmation are the service's, before the
  * Command; the Command re-checks only what a concurrent writer can change under it — the natural
@@ -106,6 +108,8 @@ export interface RuleWriteResult {
 
 export interface BulkRuleWriteResult extends RuleWriteResult {
   readonly affected: number;
+  /** The `url_redirect_operations` row a delete recorded for its undo; `null` for enable, disable and a delete of nothing. */
+  readonly operationId: string | null;
 }
 
 /** A flattening rewrite of an upstream rule (research R-12 step 4), applied in the same Command. */
@@ -197,17 +201,25 @@ export function bump(row: UrlRedirectRule): void {
   row.updatedAt = new Date();
 }
 
+/** What a re-created rule must not lose beside its audit projection (research R-22 §4). */
+export interface RuleTelemetry {
+  readonly createdAt: string;
+  readonly hitCount: string;
+  readonly lastHitAt: string | null;
+}
+
 /**
- * The undo state of one rule. Besides the audit projection, `before` keeps what a re-created rule
- * must not lose (review nit): its creation time — which decides precedence between equal rules —
- * and its telemetry.
+ * The undo state of one rule. Besides the audit projection, `before.telemetry` keeps what a
+ * re-created rule must not lose (review nit; research R-22 §4): its creation time — which decides
+ * precedence between equal rules — and its hit count and last hit. It lives in the undo state only,
+ * never in an audit entry.
  */
 export function revertRecord(id: string, before: Record<string, unknown> | null, after: UrlRedirectRule | null, row?: UrlRedirectRule): RevertRecord {
   const kept =
     before === null || row === undefined
       ? {}
       : {
-          kept: {
+          telemetry: {
             createdAt: row.createdAt.toISOString(),
             hitCount: String(row.hitCount ?? '0'),
             lastHitAt: row.lastHitAt == null ? null : row.lastHitAt.toISOString(),
@@ -382,22 +394,29 @@ export interface BulkUpdateRulesInput {
   readonly guard?: RuleWriteGuard;
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+
 /**
  * Enables, disables or deletes up to 1 000 rules by id in one Command and one audit entry, with
  * every touched rule's full state. Ids that name no rule, and rules already in the asked state,
  * are skipped; a bulk that changes nothing records and announces nothing.
+ *
+ * A delete also writes one `url_redirect_operations` row (owner ruling OD-1, research R-22 §1)
+ * holding every deleted rule's {@link RevertRecord} with its telemetry, for 180 days; the audit
+ * entry is recorded under that row's id, so the deletion and its undo are found under one id.
  */
 export function makeBulkUpdateRulesCommand(input: BulkUpdateRulesInput): Command<BulkRuleWriteResult> {
+  const operationId = input.action === 'delete' ? randomUUID() : null;
   return {
     action: 'url_redirect.bulk_update',
     objectType: 'url_redirect',
-    objectId: randomUUID(),
-    run: async ({ em }) => {
+    objectId: operationId ?? randomUUID(),
+    run: async ({ em, actor }) => {
       await input.guard?.(em);
       const rows = await em.find(UrlRedirectRule, { id: { $in: [...input.ids] } });
       const touched = input.action === 'delete' ? rows : rows.filter((row) => row.enabled !== (input.action === 'enable'));
       if (touched.length === 0) {
-        return { result: { rule: null, revert: [], salesChannelIds: [], affected: 0 }, skipAudit: true };
+        return { result: { rule: null, revert: [], salesChannelIds: [], affected: 0, operationId: null }, skipAudit: true };
       }
       const before = touched.map(ruleAuditState);
       const revert: RevertRecord[] = [];
@@ -411,9 +430,23 @@ export function makeBulkUpdateRulesCommand(input: BulkUpdateRulesInput): Command
           revert.push(revertRecord(row.id, before[i] ?? null, row, row));
         }
       }
+      if (operationId !== null) {
+        const createdAt = new Date();
+        em.persist(
+          em.create(UrlRedirectOperation, {
+            id: operationId,
+            kind: 'bulk_delete',
+            ruleCount: touched.length,
+            revertState: revert,
+            requestedByAdminUserId: actor.actorAdminUserId,
+            expiresAt: new Date(createdAt.getTime() + OPERATION_RETENTION_DAYS * DAY_MS),
+            createdAt,
+          }),
+        );
+      }
       await em.flush();
       return {
-        result: { rule: null, revert, salesChannelIds: channelsOf(touched), affected: touched.length },
+        result: { rule: null, revert, salesChannelIds: channelsOf(touched), affected: touched.length, operationId },
         before: { action: input.action, rules: before },
         after: { action: input.action, rules: input.action === 'delete' ? [] : touched.map(ruleAuditState) },
       };
@@ -458,7 +491,7 @@ const RULE_REVERT_HANDLERS: Required<Pick<RevertHandlers, 'equals' | 'matchesBef
     });
     for (const key of RESTORABLE) (target as unknown as Record<string, unknown>)[key] = before[key] ?? null;
     if (row === null) {
-      const kept = rec.before['kept'] as { createdAt: string; hitCount: string; lastHitAt: string | null } | undefined;
+      const kept = rec.before['telemetry'] as RuleTelemetry | undefined;
       const now = new Date();
       target.createdAt = kept === undefined ? now : new Date(kept.createdAt);
       target.updatedAt = now;

@@ -329,6 +329,10 @@ function world() {
       db.rules.push(...rows);
       return rows;
     },
+    /** Many rows, one at a time: a spread of 100 000 arguments exceeds the call stack. */
+    seedAll(rows: readonly UrlRedirectRule[]): void {
+      for (const row of rows) db.rules.push(row);
+    },
     /** Bulk-deletes `ids` through the Command and answers the operation id. */
     async bulkDelete(ids: readonly string[]): Promise<string> {
       const result = await asSystem(() => db.bus.run(makeBulkUpdateRulesCommand({ ids, action: 'delete' })));
@@ -603,10 +607,18 @@ describe('url_redirect.operation.undo — loop and chain (213 T118)', () => {
 
 describe('url_redirect.operation.undo — no_longer_valid (213 T118, T138)', () => {
   it.each([
-    ['URL_REDIRECT_SOURCE_PROTECTED', { source: '/members/area', target: '/x' }, (s: WorldState) => s.reserved.push('members')],
-    ['URL_REDIRECT_TARGET_OFFSITE', { source: '/out', targetUrl: 'https://partner.example/x' }, (s: WorldState) => void (s.hosts = '')],
-    ['URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', { source: '/to-product', entityId: ENTITY }, (s: WorldState) => s.missing.push(ENTITY)],
-    ['URL_REDIRECT_LANGUAGE_NOT_SERVED', { source: '/sprache', target: '/x', language: 'de' }, (s: WorldState) => void (s.languages[RETAIL] = ['en'])],
+    ['URL_REDIRECT_SOURCE_PROTECTED', { source: '/members/area', target: '/x' }, (s: WorldState): void => {
+      s.reserved.push('members');
+    }],
+    ['URL_REDIRECT_TARGET_OFFSITE', { source: '/out', targetUrl: 'https://partner.example/x' }, (s: WorldState): void => {
+      s.hosts = '';
+    }],
+    ['URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', { source: '/to-product', entityId: ENTITY }, (s: WorldState): void => {
+      s.missing.push(ENTITY);
+    }],
+    ['URL_REDIRECT_LANGUAGE_NOT_SERVED', { source: '/sprache', target: '/x', language: 'de' }, (s: WorldState): void => {
+      s.languages[RETAIL] = ['en'];
+    }],
   ] as const)('refuses %s and restores the rest', async (code, fields, change) => {
     const w = world();
     const [refused, fine] = w.seed(rule(fields as RuleFields), rule({ source: '/still-fine', target: '/x' })) as [UrlRedirectRule, UrlRedirectRule];
@@ -658,7 +670,7 @@ describe('url_redirect.operation.undo — the limit in creation order (213 T118,
     const operationId = await w.bulkDelete(rows.map((row) => row.id));
     // Fill the channel to two places short of its limit, counting what is left on it.
     const left = w.rules.filter((row) => row.salesChannelId === RETAIL || row.salesChannelId === null).length;
-    w.seed(...fillers(URL_REDIRECT_RULES_PER_CHANNEL - 2 - left, RETAIL));
+    w.seedAll(fillers(URL_REDIRECT_RULES_PER_CHANNEL - 2 - left, RETAIL));
     const answer = await w.undo(operationId);
     const oldest = [rows[3], rows[1]].map((row) => row?.id as string);
     expect(answer.restored).toBe(2);
@@ -690,7 +702,7 @@ describe('url_redirect.operation.undo — the limit in creation order (213 T118,
       rule({ source: '/local', target: '/x', channel: WHOLESALE, createdAt: '2026-01-02T00:00:00Z' }),
     ) as [UrlRedirectRule, UrlRedirectRule];
     const operationId = await w.bulkDelete([shared.id, local.id]);
-    w.seed(...fillers(URL_REDIRECT_RULES_PER_CHANNEL - 1, WHOLESALE));
+    w.seedAll(fillers(URL_REDIRECT_RULES_PER_CHANNEL - 1, WHOLESALE));
     const answer = await w.undo(operationId);
     expect(w.find(shared.id)).toBeDefined();
     expect(answer.conflicts).toEqual([{ ruleId: local.id, sourceDisplay: '/local', reason: 'no_longer_valid', details: { code: 'URL_REDIRECT_LIMIT_REACHED' } }]);

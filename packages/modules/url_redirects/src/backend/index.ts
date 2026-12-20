@@ -33,6 +33,7 @@ import { UrlRedirectRule } from './entities/url-redirect-rule.entity.js';
 import { UrlRedirectTestResult } from './entities/url-redirect-test-result.entity.js';
 import { UrlRedirectTestRun } from './entities/url-redirect-test-run.entity.js';
 import { registerUrlRedirectAdminRoutes } from './routes.admin.js';
+import { BulkDeletionService } from './services/bulk-deletion.service.js';
 import { registerUrlRedirectStatusRoutes } from './routes.status.js';
 import { registerUrlRedirectStorefrontRoutes } from './routes.storefront.js';
 import { registerUrlRedirectTesterRoutes } from './routes.tester.js';
@@ -88,7 +89,9 @@ import {
 } from './workers/reconcile.worker.js';
 import type { Job } from 'bullmq';
 import {
+  clearImportPreStateBatch,
   createMaintenanceQueue,
+  deleteExpiredOperations,
   deleteExpiredTestRuns,
   markStaleTestRunsFailed,
   startMaintenanceWorker,
@@ -114,6 +117,8 @@ export interface UrlRedirectsCradle {
   readonly urlRedirectRuleValidator: RuleValidator;
   readonly urlRedirectRuleService: RuleService;
   readonly urlRedirectImportService: RuleImportService;
+  /** The bulk deletions an operator can undo (owner ruling OD-1, research R-22). */
+  readonly urlRedirectBulkDeletionService: BulkDeletionService;
   readonly redis: Redis;
   readonly redisSubscriber: Redis;
   readonly eventBus: EventBus;
@@ -338,6 +343,9 @@ export function registerModule(ctx: ModuleContext): void {
           trackedIds: (entityType, after, limit) => trackedEntityIds(emFactory(), entityType, after, limit),
           purge: (input) => commandBus.run(makePurgeAutomaticCommand(input)),
           deleteExpiredTestRuns: (limit) => deleteExpiredTestRuns(emFactory(), limit),
+          // Bulk deletions past their 180 days, and imports' undo state of the same age (research R-22 §2).
+          deleteExpiredOperations: (limit) => deleteExpiredOperations(emFactory(), limit),
+          clearImportPreStates: (cutoff, limit) => clearImportPreStateBatch(emFactory(), cutoff, limit),
           failStaleTestRuns: (cutoff) => markStaleTestRunsFailed(emFactory(), cutoff),
           log: { error: (obj, msg) => ctx.log.error(obj, msg) },
           // The storefront's telemetry, every five minutes, and the not-found log's expiry (T095).
@@ -485,6 +493,20 @@ export function registerModule(ctx: ModuleContext): void {
           }),
       )
       .singleton(),
+
+    // The undo of a bulk delete (owner ruling OD-1; research R-22).
+    urlRedirectBulkDeletionService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, urlRedirectRuleValidator, urlRedirectRuleService }: UrlRedirectsCradle) =>
+          new BulkDeletionService({
+            emFactory,
+            commandBus,
+            validator: urlRedirectRuleValidator,
+            channels,
+            graph: (drafts, em, removal, locked) => urlRedirectRuleService.checkGraph(drafts, em, removal, locked),
+          }),
+      )
+      .singleton(),
   });
 
   /**
@@ -575,6 +597,7 @@ export function registerModule(ctx: ModuleContext): void {
     await registerUrlRedirectAdminRoutes(app, {
       rules: urlRedirectRuleService,
       imports: ctx.cradle<UrlRedirectsCradle>().urlRedirectImportService,
+      deletions: ctx.cradle<UrlRedirectsCradle>().urlRedirectBulkDeletionService,
       notFound: ctx.cradle<UrlRedirectsCradle>().urlRedirectNotFoundLogService,
       requireAdmin,
       resolveAdminContext: adminContextResolver,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
-  clearImportPreStates,
+  clearImportPreStateBatch,
   deleteExpiredOperations,
   IMPORT_PRE_STATE_RETENTION_DAYS,
   MAINTENANCE_DAILY_TASKS,
@@ -79,7 +79,7 @@ describe('the daily clear of old import pre-states (213 T121, data-model.md §3)
           return { id: row.id };
         });
     });
-    const cleared = await runImportPreStateExpiry({ clear: (cutoff, limit) => clearImportPreStates(em, cutoff, limit), now: () => now });
+    const cleared = await runImportPreStateExpiry({ clear: (cutoff, limit) => clearImportPreStateBatch(em, cutoff, limit), now: () => now });
     expect(cleared).toBe(1_201);
     expect(statements).toHaveLength(3);
     expect(old.every((row) => row.preState === null)).toBe(true);

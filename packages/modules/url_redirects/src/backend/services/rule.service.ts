@@ -594,13 +594,22 @@ export class RuleService {
 
   /**
    * Enabling puts rules back into the graph, so they meet the graph check a save meets (review
-   * item 1) — before the Command, and again under the lock inside it. The per-channel limits count
-   * every stored rule, enabled or not, so enabling adds nothing to them.
+   * item 1) — before the Command, and again under the lock inside it — and the refusals a save
+   * would answer for them today (`RuleValidator.revalidateStored`; T138, review N8), each naming the
+   * rule. The per-channel limits count every stored rule, enabled or not, so enabling adds nothing
+   * to them. A delete answers the id of the bulk deletion its undo is run by (owner ruling OD-1).
    */
-  async bulk(body: UrlRedirectBulkBody): Promise<{ affected: number }> {
+  async bulk(body: UrlRedirectBulkBody): Promise<{ affected: number; operationId: string | null }> {
     const check = async (em: EntityManager, locked = false): Promise<void> => {
       const rows = await em.find(UrlRedirectRule, { id: { $in: [...body.ids] }, enabled: false });
       if (rows.length === 0) return;
+      if (!locked) {
+        const channels = await this.deps.channels();
+        for (const row of rows) {
+          const [refusal] = await this.deps.validator.revalidateStored({ ...row, enabled: true }, channels);
+          if (refusal !== undefined) throw refusalError({ code: refusal.code, details: { ...refusal.details, ruleId: row.id } });
+        }
+      }
       // Inside the write transaction: the folded natural keys first, then the rules' lock (R-22 §3 step 1).
       if (locked) {
         await lockNaturalKeys(em, rows.map(foldedKeyOf));
@@ -636,7 +645,7 @@ export class RuleService {
             await this.assertRemovalSafe(em, body.ids, action, true);
           };
     const result = await this.deps.commandBus.run(makeBulkUpdateRulesCommand({ ids: body.ids, action, guard }));
-    return { affected: result.affected };
+    return { affected: result.affected, operationId: result.operationId };
   }
 
   /** Which rule answers an address on a channel, what it does, and whether the address is live. */

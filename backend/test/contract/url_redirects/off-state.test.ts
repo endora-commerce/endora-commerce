@@ -357,7 +357,7 @@ describe('url_redirects off-state — bulk deletions and their undo (213 T120, O
   const BASE = '/api/v1/admin/url-redirects';
   const tag = randomUUID().slice(0, 8);
   let channelId: string;
-  const sql = <T = unknown>(text: string, params: unknown[] = []) => h.em().getConnection().execute<T>(text, params);
+  const sql = <T extends object = Record<string, unknown>[]>(text: string, params: unknown[] = []) => h.em().getConnection().execute<T>(text, params);
 
   beforeAll(async () => {
     h = await setupBackendServer();
