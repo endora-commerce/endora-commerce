@@ -1216,6 +1216,11 @@ export interface OrderReturnRefund {
    * or the `not_due` 0.115.0 recorded for it). The correction
    * issued after it accounts for this refund, so the invoice does not count it
    * as refunded. Absent: `false`.
+   *
+   * Issue #2787 — a return's refund too: `awaiting_invoice` of either kind,
+   * and, while the order has no VAT invoice yet, the `not_due` or
+   * `not_requested` a return (or the `not_requested` a complaint) recorded
+   * before 0.117.0, which are corrected after the invoice as well.
    */
   awaitingCorrection?: boolean;
 }
@@ -1324,7 +1329,15 @@ export interface ReturnCaseCommandPort {
    * Issue #2754 — issue the corrections the order's settled complaints still
    * wait for: a complaint settled with money before the order's first VAT
    * invoice (`awaiting_invoice`, or `not_due` as 0.115.0 recorded it), and one
-   * whose correction failed after it. Each goes through
+   * whose correction failed after it.
+   *
+   * Issue #2787 — returns too, one correction per return case: a return settled
+   * with money before the first VAT invoice (`awaiting_invoice`, or the
+   * `not_due` / `not_requested` recorded before 0.117.0) and one whose
+   * correction failed. A line returned in full before the invoice gets one
+   * correction carrying the complaint money on it as well; such a complaint
+   * gets no document of its own and is recorded `issued` with that document's
+   * id. Documents are issued in the order the refunds were recorded. Each goes through
    * `correctiveInvoicePort.createCorrection`, with the input the settlement
    * builds, and its outcome is recorded on the refund by the Command
    * `return_case.corrective_invoice.record` — `issued`, or `failed` with the
@@ -1529,6 +1542,36 @@ export interface CorrectiveInvoiceLine {
    * credited. The document stores quantity 0.
    */
   basis?: CorrectionLineBasis;
+  /**
+   * Issue #2787 (Q-B) — the complaints settled before the first VAT invoice
+   * whose money this `returned_goods` line also credits: the line came back in
+   * full after them, so one correction takes it to zero (or to the fee). Used
+   * only for the line's name; `amount` already includes their money.
+   */
+  includedComplaints?: CorrectionIncludedComplaint[];
+  /**
+   * Issue #2787 — the amount withheld from the refund of this `returned_goods`
+   * line, gross, which stays on the invoice as a fee included in the sale. Used
+   * only for the line's name: it is never credited and never validated against
+   * `amount`.
+   */
+  fee?: CorrectionLineFee;
+}
+
+/** Issue #2787 — a complaint a returned line folds in, as its name states it. */
+export interface CorrectionIncludedComplaint {
+  /** The complaint's RMA number. Absent: the name states only the day. */
+  caseReference?: string;
+  /** The day the complaint was agreed (`YYYY-MM-DD`), used only for the name. */
+  agreedOn: string;
+}
+
+/** Issue #2787 — the fee withheld on a returned line, as its name states it. */
+export interface CorrectionLineFee {
+  /** Gross, in the correction's currency. Never credited. */
+  amount: number;
+  /** Why it was withheld. Absent: the generic return-related fee wording. */
+  reason?: string;
 }
 
 export interface CorrectiveInvoiceInput {
@@ -1562,6 +1605,13 @@ export interface CorrectiveInvoiceInput {
    * Absent: the label names no date.
    */
   reductionAgreedOn?: string;
+  /**
+   * Issue #2787 — the day the return was settled (`YYYY-MM-DD`, in the shop's
+   * time zone). Used only for the name of a `returned_goods` line, which then
+   * states the return and that day. Absent: the line carries the bare product
+   * name.
+   */
+  returnedOn?: string;
   /**
    * Issue #876 — the order's charges this correction credits, gross: a
    * consumer's withdrawal from the whole sale refunds the delivery and the

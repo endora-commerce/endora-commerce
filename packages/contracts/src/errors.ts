@@ -606,6 +606,13 @@ export const ERROR_CODES = {
   /** 409 — another return of the order is being settled; retryable (`details.orderId`). */
   RETURN_SETTLEMENT_IN_PROGRESS: 'RETURN_SETTLEMENT_IN_PROGRESS',
   /**
+   * 409 — issue #2787: the case's correction cannot be issued by the platform,
+   * because the order's VAT invoice was issued before 0.117.0 without the line
+   * it would correct; it needs a manual correction (`details.returnCaseId`,
+   * `invoiceId`).
+   */
+  RETURN_CORRECTION_MANUAL_REQUIRED: 'RETURN_CORRECTION_MANUAL_REQUIRED',
+  /**
    * 422 — a refund above what may be refunded, for a line (`details.returnCaseItemId`)
    * or a charge (token `delivery` / `surcharge`); `requested`, `maximum` as
    * two-decimal strings and `currency`.
