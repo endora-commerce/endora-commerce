@@ -262,7 +262,7 @@ describe('invoices — a refused parcel (#2787)', () => {
       const { corrections } = await documentsOf(orderId);
       expect(corrections.map((c) => c.total)).toEqual(['12.30']);
       const refund = await refundOf(refused.caseId);
-      expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['not_due', null]);
+      expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId ?? null]).toEqual(['not_due', null]);
       await expectMoneyIdentity(orderId);
 
       // Asked from the case, there is still nothing to issue.

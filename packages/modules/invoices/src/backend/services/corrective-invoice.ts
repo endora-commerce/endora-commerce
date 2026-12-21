@@ -852,6 +852,12 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const prose = (key: InvoicesProseKey, params: ProseParams) => invoicesProse(this.lineProse.translate, key, language, params);
     const rma = input.caseReference;
     const params: ProseParams = { date, product: line.productName, ...(rma ? { rma } : {}) };
+    // Issue #2787 (accountant's ruling of 2026-12-20) — goods the invoice
+    // covers whose parcel was refused and never delivered: the line says so,
+    // with the return and the day it was settled, never a day of receipt.
+    if (input.deliveryRefused === true) {
+      return (await prose(rma ? 'lines.deliveryRefused' : 'lines.deliveryRefusedUnreferenced', params)).slice(0, 512);
+    }
     const complaints = line.includedComplaints ?? [];
     if (complaints.length > 0) {
       const named: string[] = [];

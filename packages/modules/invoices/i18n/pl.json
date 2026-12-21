@@ -101,6 +101,8 @@
   "lines.returnedGoodsAfterComplaintUnreferenced": "Zwrot towaru po reklamacji (reklamacja {complaints}; zwrot z dnia {date}): {product}",
   "lines.returnedGoodsAfterComplaintFee": "Zwrot towaru po reklamacji (reklamacja {complaints}; zwrot {rma} z dnia {date}; potrącono {amount} {currency} brutto: {feeReason}): {product}",
   "lines.returnedGoodsAfterComplaintFeeUnreferenced": "Zwrot towaru po reklamacji (reklamacja {complaints}; zwrot z dnia {date}; potrącono {amount} {currency} brutto: {feeReason}): {product}",
+  "lines.deliveryRefused": "Odmowa przyjęcia przesyłki (zwrot {rma} z dnia {date}): {product}",
+  "lines.deliveryRefusedUnreferenced": "Odmowa przyjęcia przesyłki (zwrot z dnia {date}): {product}",
   "lines.complaintAgreed": "{rma} uzgodniona {date}",
   "lines.complaintAgreedUnreferenced": "uzgodniona {date}",
   "lines.returnFeeReason": "opłata związana ze zwrotem towaru",

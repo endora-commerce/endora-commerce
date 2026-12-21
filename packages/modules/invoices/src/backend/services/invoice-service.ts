@@ -269,8 +269,16 @@ export class InvoiceService {
     // full dropping out, the delivery and surcharge less what a consumer's
     // withdrawal refunded of them (issue #876), and the kept goods' share of
     // the discount (ruling Q3).
+    //
+    // Issue #2787 (PR 2, accountant's ruling of 2026-12-20) — the one thing a
+    // VAT invoice leaves off: goods whose parcel was refused and never
+    // delivered (`deliveryRefused`). No delivery, no tax point, and no
+    // correction follows, so the #435 composition — the quantity, the discount
+    // and the charges those cases carried back, and what they withheld as part
+    // of the price (#854) — applies to them, and to them alone.
     const fullValue = kind === 'invoice';
-    const returned = fullValue ? [] : ((await this.returnRefunds?.returnedQuantitiesFor(orderId)) ?? []);
+    const allReturned = (await this.returnRefunds?.returnedQuantitiesFor(orderId)) ?? [];
+    const returned = fullValue ? allReturned.filter((r) => r.deliveryRefused === true) : allReturned;
     const raw: RawOrderLine[] = keptOrderLines(items, returned).map(({ item: it, quantity }) => ({
       name: it.productSnapshot?.name ?? names['lines.item'],
       unit: it.packagingUnitSnapshot?.name ?? names['lines.unit.piece'],
@@ -292,7 +300,9 @@ export class InvoiceService {
     // return withheld: more refunded is a `price_reduction` line stored with
     // quantity 0. A VAT invoice carries neither (issues #2754, #2787): it
     // charges the goods at full value, and the corrections issued straight
-    // after it credit what was refunded, leaving what was withheld charged.
+    // after it credit what was refunded, leaving what was withheld charged —
+    // save what a refused parcel withheld, whose goods it leaves off and which
+    // no correction follows: that stays a `retained` line, as #854 had it.
     const reductions = kind === 'proforma' ? ((await this.returnRefunds?.priceReductionsFor(orderId)) ?? []) : [];
     for (const adjustment of priceAdjustmentLines(items, returned, reductions)) {
       const product = adjustment.item.productSnapshot?.name ?? names['lines.item'];
@@ -338,11 +348,10 @@ export class InvoiceService {
     // out. What is left is a delivery the operator reduced to the standard
     // price (art. 13(2)), or one a business customer's return kept.
     // A VAT invoice charges them in full (issue #2787): the correction that
-    // follows it credits what a withdrawal refunded.
-    const refundedCharges = (fullValue ? null : await this.returnRefunds?.refundedChargesFor(orderId)) ?? {
-      delivery: '0',
-      surcharge: '0',
-    };
+    // follows it credits what a withdrawal refunded — less what a refused
+    // parcel's case refunded of them, which no correction follows.
+    const charges = returned.length > 0 || !fullValue ? await this.returnRefunds?.refundedChargesFor(orderId) : undefined;
+    const refundedCharges = (fullValue ? charges?.deliveryRefused : charges) ?? { delivery: '0', surcharge: '0' };
     const deliveryTotal = maxDecimal(moneyDifference(roundHalfUp(order.deliveryTotal ?? 0), refundedCharges.delivery), '0.00');
     if (Number(deliveryTotal) > 0) {
       raw.push({
@@ -370,6 +379,11 @@ export class InvoiceService {
         lineKind: 'payment_surcharge',
       });
     }
+    // Whether anything is left to sell: a product line, an amount withheld on
+    // a return (issue #854: part of the goods' price), the delivery or the
+    // payment surcharge. A negative line is not a sale: neither a price
+    // reduction left alone (issue #1364) nor a discount line alone (F4).
+    const keptSale = raw.some((l) => compareDecimals(l.netValue, 0) >= 0);
     // The discount the settled returns did not carry back (issue #435,
     // product-owner ruling Q3 of 2026-11-07): their refunds already gave the
     // buyer the rest, so the invoice of the kept goods, like what was paid,
@@ -421,12 +435,22 @@ export class InvoiceService {
     // refused, in full or in part: its refunds wait for the corrections that
     // follow the invoice, so they are not counted here, and the invoice
     // documents the sale as delivered.
-    if (kind === 'invoice' && position.refundedInFull) {
+    //
+    // Save an order refused in full (PR 2): every product line's parcel
+    // refused and never delivered, and no delivery or surcharge kept. Nothing
+    // was delivered, so there is no sale to document, whether or not the
+    // refund has been paid out yet — refused the same way 0.116.0 refused an
+    // order returned in full (product-owner ruling on F4, review of PR #865),
+    // and named for the goods rather than the money: the refunds that cover
+    // the order are those cases'.
+    if (kind === 'invoice' && (!keptSale || position.refundedInFull)) {
       throw new HttpError(
         422,
         ERROR_CODES.INVOICE_ORDER_REFUNDED,
-        'The order was refunded in full before it was invoiced, so there is no sale left to invoice.',
-        { reason: 'refunded_in_full' },
+        !keptSale
+          ? 'Every parcel of the order was refused and never delivered, so there is no sale to invoice.'
+          : 'The order was refunded in full before it was invoiced, so there is no sale left to invoice.',
+        { reason: !keptSale ? 'returned_in_full' : 'refunded_in_full' },
       );
     }
     const paidTotal = position.paid;
