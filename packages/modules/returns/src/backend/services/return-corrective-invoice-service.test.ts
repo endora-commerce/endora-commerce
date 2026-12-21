@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CorrectiveInvoiceInput, CorrectiveInvoicePort } from '@endora-commerce/contracts';
+import type { CorrectiveInvoiceInput, CorrectiveInvoicePort, OrderReturnContext } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
@@ -18,16 +19,46 @@ function matches(row: Row, where: Row): boolean {
 
 /** An entity manager over three in-memory tables; `failOn` makes one read throw. */
 function memoryEm(tables: Map<unknown, Row[]>, failOn?: (entity: unknown, where: Row) => boolean): () => EntityManager {
+  const find = async (entity: unknown, where: Row) => {
+    if (failOn?.(entity, where)) throw new Error('connection reset');
+    return (tables.get(entity) ?? []).filter((row) => matches(row, where));
+  };
   const em = {
-    find: async (entity: unknown, where: Row) => {
-      if (failOn?.(entity, where)) throw new Error('connection reset');
-      return (tables.get(entity) ?? []).filter((row) => matches(row, where));
-    },
+    find,
+    findOne: async (entity: unknown, where: Row) => (await find(entity, where))[0] ?? null,
+    getConnection: () => ({
+      transactional: async <T,>(work: (lock: unknown) => Promise<T>) => work({}),
+      execute: async () => [],
+    }),
   } as unknown as EntityManager;
   return () => em;
 }
 
 const ORDER = 'order-1';
+const day = (d: number) => new Date(Date.UTC(2026, 11, d, 10));
+/** The order's first VAT invoice, issued on 15 December. */
+const INVOICED = { issuedAt: day(15) };
+
+/** Widget (oi-1) 3 × 10.00 and Gadget (oi-2) 1 × 20.00, both at 23 %: 61.50 paid. */
+const CONTEXT = {
+  salesChannelId: 'channel-1',
+  customerAccountId: 'cust-1',
+  organizationId: 'org-1',
+  payerOrganizationId: null,
+  currency: 'PLN',
+  completingStatusEnteredAt: day(1),
+  placedAt: day(1),
+  paymentMethodId: null,
+  vatMethod: 'per_rate',
+  productsPaidTotal: '61.50',
+  discountTotal: '0.00',
+  deliveryTotal: '0.00',
+  paymentSurcharge: '0.00',
+  lines: [
+    { orderItemId: 'oi-1', productId: 'p-1', name: 'Widget', purchasedQty: 3, paidUnitAmount: 12.3, paidLineAmount: 36.9, unitNetPrice: '10.00', taxRate: '0.2300', returnableAtPurchase: true },
+    { orderItemId: 'oi-2', productId: 'p-2', name: 'Gadget', purchasedQty: 1, paidUnitAmount: 24.6, paidLineAmount: 24.6, unitNetPrice: '20.00', taxRate: '0.2300', returnableAtPurchase: true },
+  ],
+} satisfies OrderReturnContext;
 
 function complaintCase(id: string, over: Row = {}): Row {
   return {
@@ -37,18 +68,22 @@ function complaintCase(id: string, over: Row = {}): Row {
     salesChannelId: 'channel-1',
     currency: 'PLN',
     rmaNumber: `RMA-${id}`,
+    statusCode: 'resolved',
+    resolutionType: 'refund',
     approvedDeliveryRefund: '0.00',
     approvedSurchargeRefund: '0.00',
-    resolvedAt: new Date('2026-12-10T10:00:00.000Z'),
+    resolvedAt: day(10),
     ...over,
   };
 }
 
-function refundRow(id: string, caseId: string, outcome: string): Row {
-  return { id, returnCaseId: caseId, amount: '12.30', correctiveInvoiceOutcome: outcome, createdAt: new Date('2026-12-10T10:00:00.000Z') };
+const returnCase = (id: string, over: Row = {}): Row => complaintCase(id, { kind: 'return', ...over });
+
+function refundRow(id: string, caseId: string, outcome: string, over: Row = {}): Row {
+  return { id, returnCaseId: caseId, amount: '12.30', correctiveInvoiceOutcome: outcome, createdAt: day(10), ...over };
 }
 
-function itemRow(caseId: string): Row {
+function itemRow(caseId: string, over: Row = {}): Row {
   return {
     id: `item-${caseId}`,
     returnCaseId: caseId,
@@ -56,7 +91,9 @@ function itemRow(caseId: string): Row {
     productName: 'Widget',
     quantity: 1,
     approvedRefundAmount: '12.30',
+    defaultRefundAmount: '12.30',
     defaultDiscountAmount: '0.00',
+    ...over,
   };
 }
 
@@ -65,29 +102,46 @@ function service(options: {
   failOn?: (entity: unknown, where: Row) => boolean;
   run?: (command: Command<unknown>) => Promise<unknown>;
   timeZone?: string;
+  firstInvoice?: { issuedAt: Date } | null;
+  refuse?: (input: CorrectiveInvoiceInput) => unknown;
 }) {
   const issued: CorrectiveInvoiceInput[] = [];
+  const invoiced = options.firstInvoice === undefined ? INVOICED : options.firstInvoice;
   const correctiveInvoice: CorrectiveInvoicePort = {
     createCorrection: async (input) => {
+      const refusal = options.refuse?.(input);
+      if (refusal) throw refusal;
       issued.push(input);
+      if (!invoiced) return { issued: false, reason: 'order_not_invoiced' };
       return { issued: true, invoiceId: `inv-${input.idempotencyKey}`, number: `KOR/${input.idempotencyKey}`, status: 'ready' };
     },
     validateCorrection: async () => undefined,
   } as CorrectiveInvoicePort;
   const commands: Array<Command<unknown>> = [];
+  const recorded: Array<{ objectId: string; after: unknown }> = [];
   const resolveTimeZone = vi.fn(async () => options.timeZone ?? 'Europe/Warsaw');
   const svc = new ReturnCorrectiveInvoiceService({
     emFactory: memoryEm(options.tables, options.failOn),
     commandBus: {
       run: async <T,>(command: Command<T>): Promise<T> => {
         commands.push(command as Command<unknown>);
-        return (options.run ? options.run(command as Command<unknown>) : undefined) as T;
+        if (options.run) return (await options.run(command as Command<unknown>)) as T;
+        // What the Command records, read off a refund row it finds in the tables.
+        const em = {
+          findOneOrFail: async (_entity: unknown, where: Row) => (options.tables.get(Refund) ?? []).find((r) => r['id'] === where['id']),
+          flush: async () => undefined,
+        };
+        const outcome = await command.run({ em, actor: { kind: 'system' } } as never);
+        recorded.push({ objectId: command.objectId as string, after: outcome.after });
+        return outcome.result;
       },
     },
     correctiveInvoice,
     resolveTimeZone,
+    orderContext: { getReturnContext: async () => CONTEXT },
+    firstInvoice: async () => invoiced,
   } as unknown as ReturnCorrectiveInvoiceServiceDeps);
-  return { svc, issued, commands, resolveTimeZone };
+  return { svc, issued, commands, recorded, resolveTimeZone };
 }
 
 /**
@@ -132,23 +186,195 @@ describe('ReturnCorrectiveInvoiceService.issuePendingCorrectiveInvoices', () => 
     expect(issued).toEqual([]);
   });
 
-  // The coordinator's ruling on point 3: 0.115.0 stored a complaint settled
-  // before the invoice as `not_due`; it is picked up like `awaiting_invoice`.
-  it('picks up a complaint refund 0.115.0 left on `not_due`, and records it issued', async () => {
+  // Issue #2787 (Q-6) — before the first VAT invoice nothing waives a
+  // correction: a complaint 0.115.0 left on `not_due` and a return 0.116.0
+  // left on `not_due` are both picked up after that invoice.
+  it('picks up a complaint and a return left on `not_due`, and records both issued', async () => {
     const tables = new Map<unknown, Row[]>([
-      [ReturnCase, [complaintCase('c1'), { ...complaintCase('c2'), kind: 'return' }]],
-      [Refund, [refundRow('r1', 'c1', 'not_due'), refundRow('r2', 'c2', 'not_due')]],
+      [ReturnCase, [complaintCase('c1'), returnCase('c2', { resolvedAt: day(11) })]],
+      [Refund, [refundRow('r1', 'c1', 'not_due'), refundRow('r2', 'c2', 'not_due', { createdAt: day(11) })]],
       [ReturnCaseItem, [itemRow('c1'), itemRow('c2')]],
     ]);
     const { svc, issued, commands } = service({ tables });
 
     await expect(svc.issuePendingCorrectiveInvoices(ORDER)).resolves.toEqual({
-      issued: [{ returnCaseId: 'c1', invoiceId: 'inv-c1', number: 'KOR/c1' }],
+      issued: [
+        { returnCaseId: 'c1', invoiceId: 'inv-c1', number: 'KOR/c1' },
+        { returnCaseId: 'c2', invoiceId: 'inv-c2', number: 'KOR/c2' },
+      ],
       failed: [],
     });
-    // The return on `not_due` is never asked for a correction.
-    expect(issued.map((i) => i.idempotencyKey)).toEqual(['c1']);
-    expect(commands.map((c) => [c.action, c.objectId])).toEqual([['return_case.corrective_invoice.record', 'c1']]);
+    expect(issued.map((i) => i.idempotencyKey)).toEqual(['c1', 'c2']);
+    expect(commands.map((c) => [c.action, c.objectId])).toEqual([
+      ['return_case.corrective_invoice.record', 'c1'],
+      ['return_case.corrective_invoice.record', 'c2'],
+    ]);
+  });
+
+  it('picks up a refund the operator opted out of before the invoice (Q-6)', async () => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [returnCase('c1'), complaintCase('c2', { resolvedAt: day(11) })]],
+      [Refund, [refundRow('r1', 'c1', 'not_requested'), refundRow('r2', 'c2', 'not_requested', { createdAt: day(11) })]],
+      [ReturnCaseItem, [itemRow('c1'), itemRow('c2', { orderItemId: 'oi-2', productName: 'Gadget' })]],
+    ]);
+    const { svc, issued } = service({ tables });
+
+    const out = await svc.issuePendingCorrectiveInvoices(ORDER);
+    expect(out.issued.map((i) => i.returnCaseId)).toEqual(['c1', 'c2']);
+    expect(issued.map((i) => i.idempotencyKey)).toEqual(['c1', 'c2']);
+  });
+
+  it('corrects a return and a complaint settled before the invoice, oldest refund first', async () => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [returnCase('ret', { resolvedAt: day(9) }), complaintCase('cmp', { resolvedAt: day(5) })]],
+      [
+        Refund,
+        [
+          refundRow('r-ret', 'ret', 'awaiting_invoice', { createdAt: day(9), amount: '24.60' }),
+          refundRow('r-cmp', 'cmp', 'awaiting_invoice', { createdAt: day(5), amount: '3.00' }),
+        ],
+      ],
+      [
+        ReturnCaseItem,
+        [
+          itemRow('ret', { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '24.60', defaultRefundAmount: '24.60' }),
+          itemRow('cmp', { approvedRefundAmount: '3.00' }),
+        ],
+      ],
+    ]);
+    const { svc, issued } = service({ tables });
+
+    const out = await svc.issuePendingCorrectiveInvoices(ORDER);
+    expect(out.failed).toEqual([]);
+    expect(issued.map((i) => [i.idempotencyKey, i.total, i.lines.map((l) => l.basis)])).toEqual([
+      ['cmp', 3, ['price_reduction']],
+      ['ret', 24.6, ['returned_goods']],
+    ]);
+    expect(issued[1]).toMatchObject({ caseReference: 'RMA-ret', returnedOn: '2026-12-09' });
+  });
+
+  // Q-B — a line returned in full after a complaint on it: one correction.
+  it('folds a complaint on a line returned in full into the return, and records it issued with that document', async () => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [complaintCase('cmp', { resolvedAt: day(5) }), returnCase('ret', { resolvedAt: day(9) })]],
+      [
+        Refund,
+        [
+          refundRow('r-cmp', 'cmp', 'awaiting_invoice', { createdAt: day(5), amount: '4.60' }),
+          refundRow('r-ret', 'ret', 'awaiting_invoice', { createdAt: day(9), amount: '20.00' }),
+        ],
+      ],
+      [
+        ReturnCaseItem,
+        [
+          itemRow('cmp', { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '4.60', defaultRefundAmount: '24.60' }),
+          itemRow('ret', { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '20.00', defaultRefundAmount: '24.60' }),
+        ],
+      ],
+    ]);
+    const { svc, issued, recorded } = service({ tables });
+
+    await expect(svc.issuePendingCorrectiveInvoices(ORDER)).resolves.toEqual({
+      issued: [
+        { returnCaseId: 'ret', invoiceId: 'inv-ret', number: 'KOR/ret' },
+        { returnCaseId: 'cmp', invoiceId: 'inv-ret', number: 'KOR/ret' },
+      ],
+      failed: [],
+    });
+    expect(issued).toHaveLength(1);
+    expect(issued[0]!.total).toBe(24.6);
+    // The ceiling took the complaint money off the default: nothing was withheld, so no fee.
+    expect(issued[0]!.lines).toEqual([
+      {
+        orderItemId: 'oi-2',
+        productName: 'Gadget',
+        quantity: 1,
+        amount: 24.6,
+        basis: 'returned_goods',
+        includedComplaints: [{ caseReference: 'RMA-cmp', agreedOn: '2026-12-05' }],
+      },
+    ]);
+    expect(recorded).toEqual([
+      { objectId: 'ret', after: { refundId: 'r-ret', correctiveInvoice: 'issued', correctiveInvoiceId: 'inv-ret', trigger: 'invoice_issued' } },
+      {
+        objectId: 'cmp',
+        after: {
+          refundId: 'r-cmp',
+          correctiveInvoice: 'issued',
+          correctiveInvoiceId: 'inv-ret',
+          trigger: 'invoice_issued',
+          includedInReturnCaseIds: ['ret'],
+        },
+      },
+    ]);
+  });
+
+  it('names the fee the operator withheld on a returned line, not the ceiling cut', async () => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [complaintCase('cmp', { resolvedAt: day(5) }), returnCase('ret', { resolvedAt: day(9) })]],
+      [
+        Refund,
+        [
+          refundRow('r-cmp', 'cmp', 'awaiting_invoice', { createdAt: day(5), amount: '4.60' }),
+          refundRow('r-ret', 'ret', 'awaiting_invoice', { createdAt: day(9), amount: '15.00' }),
+        ],
+      ],
+      [
+        ReturnCaseItem,
+        [
+          itemRow('cmp', { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '4.60', defaultRefundAmount: '24.60' }),
+          itemRow('ret', { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '15.00', defaultRefundAmount: '24.60' }),
+        ],
+      ],
+    ]);
+    const { svc, issued } = service({ tables });
+
+    await svc.issuePendingCorrectiveInvoices(ORDER);
+    expect(issued[0]!.lines[0]).toMatchObject({ amount: 19.6, fee: { amount: 5 } });
+    expect(issued[0]!.total).toBe(19.6);
+  });
+
+  it('records every refund a refused document carries as failed, and goes on', async () => {
+    const tables = new Map<unknown, Row[]>([
+      [
+        ReturnCase,
+        [complaintCase('cmp', { resolvedAt: day(5) }), returnCase('ret', { resolvedAt: day(9) }), returnCase('ret2', { resolvedAt: day(11) })],
+      ],
+      [
+        Refund,
+        [
+          refundRow('r-cmp', 'cmp', 'awaiting_invoice', { createdAt: day(5), amount: '4.60' }),
+          refundRow('r-ret', 'ret', 'awaiting_invoice', { createdAt: day(9), amount: '20.00' }),
+          refundRow('r-ret2', 'ret2', 'awaiting_invoice', { createdAt: day(11) }),
+        ],
+      ],
+      [
+        ReturnCaseItem,
+        [
+          itemRow('cmp', { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '4.60', defaultRefundAmount: '24.60' }),
+          itemRow('ret', { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '20.00', defaultRefundAmount: '24.60' }),
+          itemRow('ret2'),
+        ],
+      ],
+    ]);
+    const { svc, recorded } = service({
+      tables,
+      refuse: (input) =>
+        input.idempotencyKey === 'ret' ? new HttpError(422, 'INVOICE_CORRECTION_EXCEEDS_RATE_REMAINING', 'Too much.') : undefined,
+    });
+
+    await expect(svc.issuePendingCorrectiveInvoices(ORDER)).resolves.toEqual({
+      issued: [{ returnCaseId: 'ret2', invoiceId: 'inv-ret2', number: 'KOR/ret2' }],
+      failed: [
+        { returnCaseId: 'ret', code: 'INVOICE_CORRECTION_EXCEEDS_RATE_REMAINING' },
+        { returnCaseId: 'cmp', code: 'INVOICE_CORRECTION_EXCEEDS_RATE_REMAINING' },
+      ],
+    });
+    expect(recorded.map((r) => [r.objectId, (r.after as { correctiveInvoice: string }).correctiveInvoice])).toEqual([
+      ['ret', 'failed'],
+      ['ret2', 'issued'],
+      ['cmp', 'failed'],
+    ]);
   });
 
   // Review of #2756, point 4 — the agreed date is the shop's calendar day.
@@ -156,7 +382,7 @@ describe('ReturnCorrectiveInvoiceService.issuePendingCorrectiveInvoices', () => 
     const tables = new Map<unknown, Row[]>([
       // 00:30 on 1 December in Warsaw.
       [ReturnCase, [complaintCase('c1', { resolvedAt: new Date('2026-11-30T23:30:00.000Z') })]],
-      [Refund, [refundRow('r1', 'c1', 'awaiting_invoice')]],
+      [Refund, [refundRow('r1', 'c1', 'awaiting_invoice', { createdAt: new Date('2026-11-30T23:30:00.000Z') })]],
       [ReturnCaseItem, [itemRow('c1')]],
     ]);
     const { svc, issued, resolveTimeZone } = service({ tables, timeZone: 'Europe/Warsaw' });
@@ -164,5 +390,77 @@ describe('ReturnCorrectiveInvoiceService.issuePendingCorrectiveInvoices', () => 
     await svc.issuePendingCorrectiveInvoices(ORDER);
     expect(issued.map((i) => i.reductionAgreedOn)).toEqual(['2026-12-01']);
     expect(resolveTimeZone).toHaveBeenCalledWith('channel-1');
+  });
+});
+
+/** Issue #2787 — *Issue corrective invoice* on a return case, and on a complaint folded into one. */
+describe('ReturnCorrectiveInvoiceService.issueForCase (#2787)', () => {
+  const RET = '00000000-0000-4000-8000-000000002787';
+  const CMP = '00000000-0000-4000-8000-000000002788';
+
+  function foldedIn(retOutcome: string, cmpOutcome: string) {
+    return new Map<unknown, Row[]>([
+      [ReturnCase, [complaintCase(CMP, { resolvedAt: day(5) }), returnCase(RET, { resolvedAt: day(9) })]],
+      [
+        Refund,
+        [
+          refundRow('r-cmp', CMP, cmpOutcome, { createdAt: day(5), amount: '4.60' }),
+          refundRow('r-ret', RET, retOutcome, { createdAt: day(9), amount: '20.00' }),
+        ],
+      ],
+      [
+        ReturnCaseItem,
+        [
+          itemRow(CMP, { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '4.60', defaultRefundAmount: '24.60' }),
+          itemRow(RET, { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '20.00', defaultRefundAmount: '24.60' }),
+        ],
+      ],
+    ]);
+  }
+
+  it('issues a failed return correction from the return case', async () => {
+    const { svc, issued } = service({ tables: foldedIn('failed', 'failed') });
+    await expect(svc.issueForCase(RET)).resolves.toEqual({ outcome: 'issued', invoiceId: `inv-${RET}` });
+    expect(issued.map((i) => [i.idempotencyKey, i.total])).toEqual([[RET, 24.6]]);
+  });
+
+  it('issues the return correction a failed complaint is folded into from the complaint', async () => {
+    const { svc, issued, recorded } = service({ tables: foldedIn('failed', 'failed') });
+    await expect(svc.issueForCase(CMP)).resolves.toEqual({ outcome: 'issued', invoiceId: `inv-${RET}` });
+    expect(issued.map((i) => i.idempotencyKey)).toEqual([RET]);
+    expect(recorded.map((r) => r.objectId)).toEqual([RET, CMP]);
+  });
+
+  it('answers that a return still waits while the order has no VAT invoice, a legacy one too', async () => {
+    for (const outcome of ['awaiting_invoice', 'not_due', 'not_requested']) {
+      const { svc, issued, commands } = service({ tables: foldedIn(outcome, 'awaiting_invoice'), firstInvoice: null });
+      await expect(svc.issueForCase(RET)).resolves.toEqual({ outcome: 'awaiting_invoice', invoiceId: null });
+      expect(issued).toEqual([]);
+      expect(commands).toEqual([]);
+    }
+  });
+
+  it("leaves a return's `not_due` final once the order was invoiced", async () => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [returnCase(RET, { resolvedAt: day(9) })]],
+      [Refund, [refundRow('r-ret', RET, 'not_due', { createdAt: day(9) })]],
+      [ReturnCaseItem, [itemRow(RET)]],
+    ]);
+    const { svc, issued } = service({ tables });
+    await expect(svc.issueForCase(RET)).rejects.toMatchObject({ statusCode: 409, code: 'INVALID_TRANSITION' });
+    expect(issued).toEqual([]);
+  });
+
+  // Q-4 (a), owner — a 0.116.0 invoice left the returned line off, so the
+  // complaint on it cannot be corrected here: the accountant corrects it.
+  it('refuses a complaint on a line a return took off a 0.116.0 invoice, for a manual correction', async () => {
+    const { svc, issued, commands } = service({ tables: foldedIn('not_due', 'failed') });
+    await expect(svc.issueForCase(CMP)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'RETURN_CORRECTION_MANUAL_REQUIRED',
+      details: expect.objectContaining({ returnCaseId: CMP }),
+    });
+    expect(issued).toEqual([]);
+    expect(commands).toEqual([]);
   });
 });

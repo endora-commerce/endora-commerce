@@ -326,3 +326,69 @@ describe('invoicePaidPosition — a complaint whose correction waits for the inv
     });
   });
 });
+
+/**
+ * Issue #2787 — a full gateway refund marks the order `refunded`, and the mark
+ * was the larger of what was recorded and everything received. With the
+ * return refunds deferred to the corrections that follow a full-value VAT
+ * invoice, the mark is capped by them: it refunds only what is not deferred,
+ * so an order returned in full before its first VAT invoice is invoiced, not
+ * refused as refunded in full.
+ */
+describe('invoicePaidPosition — the refunded mark and the deferred refunds (#2787)', () => {
+  const awaiting = (over: Partial<OrderReturnRefund>): OrderReturnRefund => refund({ awaitingCorrection: true, ...over });
+
+  it('does not count a deferred gateway refund through the mark on a VAT invoice', () => {
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentStatus: 'refunded',
+          paymentKind: 'gateway',
+          payments: { captured: '100.00', refunded: '100.00' },
+          returnRefunds: [awaiting({ amount: '100.00' })],
+          excludeAwaitingCorrection: true,
+        }),
+      ),
+    ).toEqual({ paid: '100.00', refunded: '0.00', refundedInFull: false });
+  });
+
+  it('counts through the mark only what the deferred refunds do not cover', () => {
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentStatus: 'refunded',
+          paymentKind: 'gateway',
+          payments: { captured: '110.00', refunded: '110.00' },
+          returnRefunds: [awaiting({ amount: '80.00' }), awaiting({ amount: '20.00' })],
+          excludeAwaitingCorrection: true,
+          orderTotal: '110.00',
+        }),
+      ),
+    ).toEqual({ paid: '100.00', refunded: '10.00', refundedInFull: false });
+  });
+
+  it('keeps the mark whole when nothing is deferred, and on a proforma', () => {
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentStatus: 'refunded',
+          paymentKind: 'gateway',
+          payments: { captured: '100.00', refunded: '100.00' },
+          returnRefunds: [awaiting({ amount: '100.00' })],
+        }),
+      ),
+    ).toEqual({ paid: '0.00', refunded: '100.00', refundedInFull: true });
+  });
+
+  it('caps the mark of an order paid with nothing captured the same way', () => {
+    expect(
+      invoicePaidPosition(
+        input({
+          paymentStatus: 'refunded',
+          returnRefunds: [awaiting({ amount: '100.00', settlementState: 'issued' })],
+          excludeAwaitingCorrection: true,
+        }),
+      ),
+    ).toEqual({ paid: '100.00', refunded: '0.00', refundedInFull: false });
+  });
+});
