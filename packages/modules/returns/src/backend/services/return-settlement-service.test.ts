@@ -283,7 +283,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
   const oneBolt: Line = { orderItemId: A, quantity: 1, defaultRefundAmount: '10.01', defaultDiscountAmount: '2.31' };
 
   it('RD1 — 5.00 approved of a 10.01 default sends the whole 2.31, the figure the read port reports', async () => {
-    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [5] });
+    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [5], deductions: [{ deductionReason: 'Opened' }] });
     expect(asked.total).toBe(5);
     expect(asked.lines).toEqual([expect.objectContaining({ orderItemId: A, amount: 5, basis: 'returned_goods', discount: 2.31 })]);
     const read = settledReturnLine({ defaultRefundAmount: '10.01', defaultDiscountAmount: '2.31', approvedRefundAmount: '5.00' });
@@ -291,7 +291,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
   });
 
   it('RD2 — 0.00 approved still sends the whole 2.31', async () => {
-    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [0] });
+    const asked = await correctionAsked({ order: discountedBolts(), kind: 'return', lines: [oneBolt], approved: [0], deductions: [{ deductionReason: 'Opened' }] });
     expect(asked.total).toBe(0);
     expect(asked.lines).toEqual([expect.objectContaining({ amount: 0, basis: 'returned_goods', discount: 2.31 })]);
   });
@@ -307,6 +307,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
       kind: 'return',
       lines: [{ orderItemId: A, quantity: 2, defaultRefundAmount: '22.05', defaultDiscountAmount: '2.58' }],
       approved: [15],
+      deductions: [{ deductionReason: 'Opened' }],
       history: [
         {
           id: COMPLAINT_ID,

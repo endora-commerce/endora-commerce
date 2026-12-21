@@ -50,6 +50,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'ceilingBoundItemIds',
   'refundedCharges',
   'hasNote',
+  // Issue #2787 (PR 3): the kind of what was withheld, by line id — never the amount or the reason.
+  'deductions',
   // `return_case.attachment.add`: the file by id and its type code, never its name.
   'attachmentId',
   'type',

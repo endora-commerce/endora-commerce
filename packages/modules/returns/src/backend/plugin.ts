@@ -320,7 +320,6 @@ export function returnsModule(
   const deliveryRefusedService = new ReturnDeliveryRefusedService({
     commandBus: options.commandBus,
     graphService,
-    withheldItemIds: (id) => settlementService.withheldItemIds(id),
   });
   const correctiveInvoiceService = new ReturnCorrectiveInvoiceService({
     emFactory,
