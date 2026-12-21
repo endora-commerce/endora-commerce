@@ -50,6 +50,7 @@ const EXPECTED_ACTIONS = [
   'return_shipment.receive',
   'return_case.alternative_consent.record',
   'return_case.alternative_consent.revoke',
+  'return_case.delivery_refused.set',
   'return_case.erase_personal_data',
   'return_case.guest_data.erase',
   'return_case.tracking_link.reissue',
@@ -320,11 +321,16 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const consentGivenAt = new Date().toISOString();
     await ok(admin('POST', `/api/v1/admin/returns/${caseId}/alternative-consent`, { resolution: 'credit', consentGivenAt, note: S.consentNote }));
     await ok(admin('DELETE', `/api/v1/admin/returns/${caseId}/alternative-consent`));
+    // Issue #2787 — the refused-parcel mark: a boolean before and after.
+    await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/delivery-refused`, { deliveryRefused: true }));
     const detail = dataOf<{ items: Array<{ id: string }> }>(await ok(admin('GET', `/api/v1/admin/returns/${caseId}`)));
+    // A refused parcel is refunded in full (issue #2787, coordinator's ruling on PR 2): the
+    // settlement approves the line's default, which the line's sentinel amount gives.
+    const prefill = dataOf<{ items: Array<{ defaultRefundAmount: number }> }>(await ok(admin('GET', `/api/v1/admin/returns/${caseId}/settlement`)));
     await ok(
       admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
         resolutionType: 'refund',
-        lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: 47.47 }],
+        lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: prefill.items[0]!.defaultRefundAmount }],
         refundPaymentMethodId: randomUUID(),
         createCorrectiveInvoice: false,
       }),
@@ -339,8 +345,10 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
       'return_case.alternative_consent.record',
       'return_case.alternative_consent.revoke',
       'return_case.create',
+      'return_case.delivery_refused.set',
     ]);
     expectCaseEntriesClean(entries, [personalId, consumer.id, consumer.email, 47.47]);
+    expect(only(entries, 'return_case.delivery_refused.set').stateAfter).toEqual({ deliveryRefused: true });
     expect(only(entries, 'return_case.create').stateAfter).toMatchObject({ consumerWithdrawal: true });
     expect(only(entries, 'return_case.alternative_consent.record').stateAfter).toEqual({ resolution: 'credit', at: consentGivenAt, source: 'operator_recorded' });
     expect(only(entries, 'return_case.alternative_consent.revoke').stateAfter).toEqual({ resolution: null, at: null, source: null });

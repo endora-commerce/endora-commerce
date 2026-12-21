@@ -227,6 +227,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`VALIDATION_FAILED` with `details.code = \'correction_exceeds_charge_remaining\'`; the ' +
       'token is now the charge. The noun is the corrective invoice',
   },
+  INVOICE_CORRECTION_EMPTY: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2787 for a correction with no line and no charge, which would credit ' +
+      'nothing: the invoices boundary refuses it, whoever asks, so no empty corrective invoice ' +
+      'is issued. Before it, such a correction was issued empty. New with the code; no earlier answer.',
+  },
   AMOUNT_PRECISION_EXCEEDED: {
     to: '_i18n',
     reason:
@@ -1430,6 +1437,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #625 (#86) for a settlement refused because another settlement of the same ' +
       'order holds its lock; retryable. It was `409 VALIDATION_FAILED` with `details.code` ' +
       '`settlement_in_progress`.',
+  },
+  RETURN_CORRECTION_MANUAL_REQUIRED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2787 for the corrective invoice of a complaint the platform cannot issue: ' +
+      'the order was invoiced before 0.117.0 without the line a return took back, so the correction ' +
+      'is issued manually. New with the code; no earlier answer.',
+  },
+  RETURN_CORRECTION_NO_LINES: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2787 for the corrective invoice of a money case with no goods line and no ' +
+      'charge, which would credit nothing: no document is asked for and the refund stays failed. ' +
+      'Before it, such a case was issued an empty correction. New with the code; no earlier answer.',
   },
   RETURN_REFUND_EXCEEDS_PAID: {
     to: 'returns',

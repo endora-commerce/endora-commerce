@@ -115,6 +115,9 @@ Wpisz w komórkę:
 | `-5%`, `+20%` | rabat 5 %, narzut 20 % |
 | `-3`, `+3` | korektę kwotową −3 albo +3 |
 
+Zapisana cena jest pokazywana z separatorem dziesiętnym Twojego języka panelu — przecinkiem po polsku
+lub niemiecku, kropką po angielsku — a przy wpisywaniu komórka przyjmuje oba.
+
 Komórka pokazuje rodzaj ceny słowami i ikoną, nigdy samym kolorem. Procent mówi, od czego jest
 liczony: *ceny bazowej* w cenniku katalogowym, *ceny katalogowej* w cenniku dla kupujących lub
 promocyjnym, *ceny bazowej produktu* w linii wariantu cennika cen bazowych. Wartość, której nie da się

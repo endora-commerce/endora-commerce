@@ -76,45 +76,54 @@ Zamówienie **zwrócone w całości przed wystawieniem faktury** — zwroty są 
 i pokrywają całą kwotę zamówienia — nie jest fakturowane: nie ma już sprzedaży do udokumentowania.
 Wystawienie zwraca `422 INVOICE_ORDER_REFUNDED` i nie pobiera numeru; automatyczne wystawianie
 pomija zamówienie i zapisuje powód w logu. Zamówienie zwrócone tylko częściowo jest fakturowane,
-z zatrzymaną kwotą jako zapłaconą. Zamówienie, którego **towary zwrócono w całości** przed
-wystawieniem faktury — każda pozycja produktu wróciła w rozliczonych zwrotach, nic z nich nie
-zatrzymano, a dostawa ani dopłata za płatność nie zostały zatrzymane — traktowane jest tak samo, niezależnie od tego, czy pieniądze
-zostały już wypłacone (zwrot wciąż czeka na wykonanie przez człowieka albo na potwierdzenie bramki
-płatności). Gdy dostawa lub dopłata zostaje zatrzymana, faktura jest wystawiana tylko z tą pozycją.
-Odstąpienie konsumenta od całego zamówienia zwraca obie (zob. *Zwroty*), więc zamówienie B2C
-zwrócone w całości zwykle nie zostawia niczego i wystawienie jest odrzucane. Dostawa obniżona przez
-operatora do ceny zwykłej zostawia różnicę, która trafia na fakturę sama.
+z zatrzymaną kwotą jako zapłaconą. Zwroty pieniędzy za zwroty towaru i reklamacje rozliczone przed
+fakturą się tu nie liczą: dokumentują je ich korekty, wystawiane zaraz po fakturze (poniżej).
 
-Faktura wystawiona **po rozliczeniu zwrotu** obejmuje tylko to, co kupujący zatrzymał: nie ma
-jeszcze faktury do skorygowania, więc sama faktura dokumentuje sprzedaż, która pozostała. Każda
-pozycja zamówienia jest fakturowana w zamówionej ilości pomniejszonej o ilość z rozliczonych zwrotów
-zamówienia (rodzaju *zwrot*, rozliczonych zwrotem pieniędzy albo środkami na koncie), niezależnie od
-tego, czy pieniądze zostały już wypłacone; pozycja zwrócona w całości jest pomijana. Wymiana i
-naprawa nie zmieniają żadnej pozycji; reklamacja jest korygowana zaraz po fakturze (poniżej). Pozycje dostawy i dopłaty za płatność są takie
-jak w zamówieniu, pomniejszone o to, co z nich zwróciło odstąpienie konsumenta; pozycja, z której
-nic nie zostało, jest pomijana. Pozycja rabatu obejmuje tylko część przypadającą na zatrzymane towary: rabat
-zamówienia pomniejszony o część, którą rozliczone zwroty oddały wraz ze zwrotem pieniędzy, i jest
-pomijana, gdy nic z niego nie zostaje. VAT nadal liczy się dla każdej stawki od sumy wartości netto,
-więc faktura co do grosza równa się temu, co pozostało zapłacone. Faktura proforma obejmuje te same
-zatrzymane pozycje i nie jest odrzucana dla zamówienia zwróconego w całości. Gdy moduł `returns` jest
-wyłączony, każda pozycja jest fakturowana w zamówionej ilości.
+**Pierwsza faktura VAT zamówienia dokumentuje sprzedaż tak, jak została dostarczona** (decyzja
+księgowej z 2026-12-20, zgłoszenie #2787): każda pozycja zamówienia w zamówionej ilości, cały rabat
+zamówienia, dostawa i dopłata za płatność, niezależnie od tego, co wróciło przed fakturą. Momentem
+powstania obowiązku podatkowego była dostawa, więc **zwrot rozliczony przed fakturą** — rodzaju
+*zwrot*, rozliczony zwrotem pieniędzy albo środkami na koncie, niezależnie od tego, czy pieniądze
+zostały już wypłacone — dokumentuje faktura korygująca wystawiana zaraz po niej, jedna na sprawę
+zwrotu, tak jak dla zwrotu rozliczonego po fakturze (*Faktury korygujące*, poniżej). Zamówienie
+zwrócone w całości przed wystawieniem faktury jest fakturowane w całości i korygowane do zera albo
+do tego, co zatrzymano. Faktura nie odejmuje zwrotu pieniędzy za taki zwrot od tego, co zapłacono:
+rozlicza go korekta, a oznaczenie operatora *zwrócone* też go nie liczy. Wymiana i naprawa niczego
+nie zmieniają. Gdy moduł `returns` jest wyłączony, korekta nie jest wystawiana. Faktury wystawione
+przed 0.117.0 obejmowały tylko pozycje, które kupujący zatrzymał, i nie są zmieniane.
+
+Wyjątkiem jest **przesyłka, której przyjęcia odmówiono i która nie została doręczona** (zgłoszenie
+#2787). Operator oznacza taką sprawę zwrotu jako *Odmowa przyjęcia przesyłki — towar niedoręczony*
+przed jej rozliczeniem (zob. *Zwroty*). Towar, który nie dotarł do kupującego, nie został sprzedany,
+więc pierwsza faktura VAT pomija ilości, których przyjęcia odmówiono, razem z przypadającym na nie
+rabatem oraz dostawą i dopłatą zwróconymi przy odmowie, a korekta za nie nie jest wystawiana: korekta
+sprawy jest *niewymagana*, a jej zwrot pieniędzy liczy się na fakturze jako zwrócony, jak każdy inny.
+Przesyłka, której przyjęcia odmówiono, jest w 0.117.0 zwracana w całości: bez dostawy nie ma opłaty do
+naliczenia, więc niczego nie można na niej zatrzymać (zob. *Zwroty*), a faktura VAT niczego za nią nie
+nalicza. Tak składane są tylko sprawy z odmową przyjęcia;
+każdy inny zwrot jest nadal korygowany po fakturze. Zamówienie, którego przyjęcia odmówiono w całości,
+nie ma sprzedaży do zafakturowania: wystawienie odpowiada `422 INVOICE_ORDER_REFUNDED` z
+`details.reason` `returned_in_full`. Gdy zamówienie ma już fakturę VAT, odmowa jest korygowana jak
+każdy zwrot, z nazwą wskazującą odmowę (*Faktury korygujące*, poniżej).
+
+**Faktura proforma** jest wezwaniem do zapłaty, a nie dokumentem VAT, i nadal obejmuje tylko to, co
+kupujący zatrzymał: każdą pozycję zamówienia w zamówionej ilości pomniejszonej o to, co zabrały
+rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i dopłatę pomniejszone o to,
+co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
+jest odrzucana dla zamówienia zwróconego w całości.
 
 **Kwota zatrzymana przy zwrocie** — operator zatwierdził mniej niż domyślny zwrot, na przykład aby
 zatrzymać opłatę manipulacyjną — jest częścią ceny towarów według ich stawki VAT (decyzja właściciela
-z 2026-11-07). Faktura nalicza ją w osobnej pozycji *Kwota zatrzymana przy zwrocie: produkt*
-(`line_kind: retained`), jednej dla każdej pozycji zamówienia, z której coś zatrzymano, według stawki
-VAT tej pozycji. Jej kwota brutto to to, co zatrzymano; jej wartość netto to ta, przy której wiersz
-VAT stawki równa się kwocie brutto zatrzymanych towarów powiększonej o tę kwotę, według tej samej
-metody liczenia VAT dla każdej stawki. Na przykład z 3 × 10,00 netto przy 23 % wraca jedna sztuka,
-jej domyślny zwrot to 12,30, a zatwierdzono 10,00: faktura obejmuje dwie zatrzymane sztuki i *Kwotę
-zatrzymaną przy zwrocie* 1,87 netto i 2,30 brutto, a wiersz 23 % to 41,87 netto i 9,63 VAT — 51,50,
-czyli to, co pozostało zapłacone. Dla nielicznych kwot, których żadna wartość netto nie daje według
-tej reguły (0,03 przy 23 %), używana jest najbliższa wartość netto, a wiersz różni się o 0,01.
-Zatrzymana kwota nie niesie części rabatu zamówienia: zwrócone towary oddają całą swoją część.
-Zamówienie, którego wszystkie pozycje wróciły, jest fakturowane, gdy coś z nich zatrzymano, i
-obejmuje tylko te pozycje. Gdy reklamacja zwróciła już część wartości pozycji, a zwrot tej pozycji
-został z tego powodu obniżony, faktura nalicza to, co zatrzymano, a korekta reklamacji wystawiona po
-niej uznaje pieniądze z reklamacji; faktura proforma rozlicza oba w tej samej pozycji (poniżej).
+z 2026-11-07): opłatą wliczoną w sprzedaż. Na fakturze VAT po prostu zostaje naliczona, bo korekta
+zwrotu uznaje tylko to, co zwrócono, a pozycja korekty ją podaje, brutto: *Zwrot towaru (zwrot RMA-…
+z dnia 2026-12-11; potrącono 2,30 PLN brutto: opłata związana ze zwrotem towaru): produkt*. To, o ile
+obniżono zwrot pieniędzy za zwrot, bo reklamacja zwróciła już część wartości pozycji (limit pozycji),
+to pieniądze z reklamacji, a nie opłata, i nie jest podawane. Faktura proforma nalicza zatrzymaną
+kwotę w osobnej pozycji *Kwota zatrzymana przy zwrocie: produkt* (`line_kind: retained`) według
+stawki VAT tej pozycji; jej wartość netto to ta, przy której wiersz VAT stawki równa się kwocie
+brutto zatrzymanych towarów powiększonej o tę kwotę, według tej samej metody liczenia VAT dla każdej
+stawki. Zatrzymana kwota nie niesie części rabatu zamówienia: zwrócone towary oddają całą swoją
+część.
 
 **Reklamacja, za którą zwrócono pieniądze przed wystawieniem faktury**, jest obniżką ceny udzieloną
 po dostawie. Faktura VAT nalicza towary w pełnej wartości, a faktura korygująca reklamacji jest
@@ -159,7 +168,17 @@ dostają fakturę korygującą (`kind: correction`), jedną na sprawę. Korekta 
 według stawki VAT pozycji faktury, którą koryguje, i nigdy więcej niż to, co z faktury pozostało.
 Wymiana albo naprawa nie przenosi pieniędzy i nie powoduje korekty.
 
-**Zwrot** uznaje towary, które wróciły. Na fakturze wystawionej przy metodzie VAT liczonego dla każdej
+**Zwrot** uznaje towary, które wróciły. Jego pozycja podaje zwrot i dzień jego rozliczenia w strefie
+czasowej sklepu (`returns.time_zone`), nigdy dzień przyjęcia towaru: *Zwrot towaru (zwrot RMA-… z dnia
+2026-12-11): produkt*, a gdy coś zatrzymano — opłatę i jej podstawę, brutto (zob. wyżej). Gdy pozycja
+wróciła w całości przed pierwszą fakturą po reklamacji na nią, sprawa zwrotu, która ją dopełnia,
+wystawia jedną korektę, uznającą razem jej zwrot pieniędzy i pieniądze z reklamacji, o nazwie *Zwrot
+towaru po reklamacji (reklamacja RMA-… uzgodniona 2026-12-03; zwrot RMA-… z dnia 2026-12-11):
+produkt*; ta reklamacja nie dostaje własnej korekty dla tej pozycji. **Przesyłka, której przyjęcia
+odmówiono i która nie została doręczona**, rozliczona po fakturze, zeruje swój towar tak samo, a jej
+pozycja wskazuje odmowę, nigdy przyjęcie towaru: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia
+2026-12-12): produkt*, a na fakturze po angielsku *Delivery refused (return RMA-… of 2026-12-12):
+product*; datą jest znów dzień rozliczenia sprawy w `returns.time_zone`. Na fakturze wystawionej przy metodzie VAT liczonego dla każdej
 stawki korekta wynika z tego, co faktura zatrzymuje:
 
 - Gdy sprawa zwraca kwotę domyślną, faktura zatrzymuje w każdej stawce dokładnie VAT od sumy wartości
@@ -209,6 +228,7 @@ Pozostałe odmowy wystawienia faktury i korekty (zgłoszenie #633; każda była 
 | NIP sprzedawcy i dane firmy nie są skonfigurowane | `422 INVOICE_SELLER_DATA_MISSING` | `setting` |
 | Korekta w innej walucie niż korygowana faktura | `422 INVOICE_CORRECTION_CURRENCY_MISMATCH` | `requestedCurrency`, `invoiceCurrency`, `originalInvoiceId` |
 | Suma korekty wyższa niż to, co uznają jej pozycje i opłaty, albo (`details.code: below_charges`) niższa niż same opłaty | `400 INVOICE_CORRECTION_TOTAL_EXCEEDS_LINES` | `total`, `linesTotal`, `currency` |
+| Korekta bez pozycji i bez opłaty, która niczego by nie korygowała (zgłoszenie #2787); numer nie jest pobierany, niezależnie od tego, kto o nią prosi | `422 INVOICE_CORRECTION_EMPTY` | `originalInvoiceId` |
 
 **Kwota do zapłaty** to kwota brutto pomniejszona o to, co zapłacono, i nigdy nie jest ujemna. Gdy
 zapłacono więcej niż kwota brutto, do zapłaty jest 0, a faktura podaje różnicę jako **nadpłatę**

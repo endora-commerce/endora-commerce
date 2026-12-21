@@ -564,6 +564,11 @@ export const ERROR_CODES = {
    * (`details.chargeKind`, `remaining`, `currency`).
    */
   INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING: 'INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING',
+  /**
+   * 422 — issue #2787: the correction has no line and no charge, so it would
+   * credit nothing; nothing is issued (`details.originalInvoiceId`).
+   */
+  INVOICE_CORRECTION_EMPTY: 'INVOICE_CORRECTION_EMPTY',
   INVALID_TRANSITION: 'INVALID_TRANSITION',
 
   // Returns 155 — a `return`-kind case naming an order line recorded as not
@@ -605,6 +610,19 @@ export const ERROR_CODES = {
   RETURN_DELIVERY_METHOD_UNAVAILABLE: 'RETURN_DELIVERY_METHOD_UNAVAILABLE',
   /** 409 — another return of the order is being settled; retryable (`details.orderId`). */
   RETURN_SETTLEMENT_IN_PROGRESS: 'RETURN_SETTLEMENT_IN_PROGRESS',
+  /**
+   * 409 — issue #2787: the case's correction cannot be issued by the platform,
+   * because the order's VAT invoice was issued before 0.117.0 without the line
+   * it would correct; it needs a manual correction (`details.returnCaseId`,
+   * `invoiceId`).
+   */
+  RETURN_CORRECTION_MANUAL_REQUIRED: 'RETURN_CORRECTION_MANUAL_REQUIRED',
+  /**
+   * 422 — issue #2787: the case's corrective invoice would credit nothing, because
+   * the case has a refund but no goods line and refunds no charge; nothing is issued
+   * and the outcome stays `failed` until the case is repaired (`details.returnCaseId`).
+   */
+  RETURN_CORRECTION_NO_LINES: 'RETURN_CORRECTION_NO_LINES',
   /**
    * 422 — a refund above what may be refunded, for a line (`details.returnCaseItemId`)
    * or a charge (token `delivery` / `surcharge`); `requested`, `maximum` as

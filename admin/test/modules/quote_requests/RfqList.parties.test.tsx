@@ -157,9 +157,9 @@ describe('RfqList — payer, contact and currency (199 T046)', () => {
 
   it('keeps each total in its own currency and adds none up across currencies', async () => {
     await renderList();
-    expect(within(rowOf('RFQ-3')).getByText(/100,00 EUR/)).toBeInTheDocument();
-    expect(within(rowOf('RFQ-2')).getByText(/50,00 PLN/)).toBeInTheDocument();
-    expect(screen.queryByText(/150,00/)).toBeNull();
+    expect(within(rowOf('RFQ-3')).getByText(/100\.00 EUR/)).toBeInTheDocument();
+    expect(within(rowOf('RFQ-2')).getByText(/50\.00 PLN/)).toBeInTheDocument();
+    expect(screen.queryByText(/150[.,]00/)).toBeNull();
   });
 
   it('sends a well-formed currency only, says why a short one is not sent, and shows it as a filter', async () => {

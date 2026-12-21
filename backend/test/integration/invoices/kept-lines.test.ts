@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, moneyDifference } from '@endora-commerce/contracts';
+import { moneyDifference, moneySum } from '@endora-commerce/contracts';
 import { CreditLimit, Invoice, InvoiceLine, Order, OrderItem, Payment, Refund, ReturnCase, ReturnCaseItem } from '../../helpers/package-entities.js';
 import type { RefundRow } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
@@ -30,16 +30,19 @@ let CH: string;
 const AWAITING_INVOICE = 'awaiting_invoice' as string as RefundRow['correctiveInvoiceOutcome'];
 
 /**
- * Issue #435 — an invoice issued after a return was settled, but before any
- * invoice existed, lists only the lines the buyer kept (product-owner ruling of
- * 2026-11-07). There is no invoice to correct at that point (#135), so the
- * invoice itself documents the sale that is left: for each order line, the
- * quantity of settled `return`-kind cases resolved with a refund or a credit is
- * taken off, whether or not the money has been paid out. A replacement or a
- * repair changes nothing, and with `returns` switched off nothing can say what
- * came back, so every line is invoiced as before.
+ * Issue #435 listed only the lines the buyer kept on an invoice issued after a
+ * return was settled. Issue #2787 (accountant's ruling of 2026-12-20)
+ * supersedes it for the VAT invoice: the tax point was the delivery, so the
+ * order's first VAT invoice documents the sale as delivered — every line at
+ * its ordered quantity, the whole discount, the delivery — and each return
+ * settled with a refund or a credit before it, whether or not the money has
+ * been paid out, is documented by a corrective invoice issued straight after
+ * it. The invoice less its corrections is what was paid less what was
+ * refunded. A replacement or a repair changes nothing, and with `returns`
+ * switched off nothing can say what came back, so no correction follows. The
+ * proforma, no VAT document, still lists the kept lines.
  */
-describe('invoices — an invoice issued after a return lists the kept lines (#435)', () => {
+describe('invoices — an invoice issued after a return is at full value, and corrected (#435, #2787)', () => {
   let h: BackendServerHandle;
 
   beforeAll(async () => {
@@ -351,6 +354,38 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
     });
   }
 
+  /**
+   * The money identity (#2787): the invoice less its corrections is what was
+   * received less every refund the order's cases recorded.
+   */
+  async function expectMoneyIdentity(orderId: string, received: string): Promise<void> {
+    const { invoiced, refunded } = await withSystemScope('test: read the documents and refunds', async () => {
+      const em = h.em().fork();
+      const original = await em.findOneOrFail(Invoice, { orderId, kind: 'invoice' });
+      const corrections = await em.find(Invoice, { originalInvoiceId: original.id, kind: 'correction' });
+      const cases = await em.find(ReturnCase, { orderId });
+      const refunds = await em.find(Refund, { returnCaseId: { $in: cases.map((c) => c.id) } });
+      return {
+        invoiced: moneyDifference(original.total, moneySum(['0', ...corrections.map((c) => c.total)])),
+        refunded: moneySum(['0', ...refunds.map((r) => r.amount)]),
+      };
+    });
+    expect(invoiced).toBe(moneyDifference(received, refunded));
+  }
+
+  /** The names of the order's correction lines, oldest correction first. */
+  async function correctionLineNames(orderId: string): Promise<string[]> {
+    return withSystemScope('test: read the correction lines', async () => {
+      const em = h.em().fork();
+      const corrections = await em.find(Invoice, { orderId, kind: 'correction' }, { orderBy: { issuedAt: 'asc', number: 'asc' } });
+      const out: string[] = [];
+      for (const c of corrections) {
+        for (const l of await em.find(InvoiceLine, { invoiceId: c.id }, { orderBy: { ordinal: 'asc' } })) out.push(l.name);
+      }
+      return out;
+    });
+  }
+
   async function issueInvoice(orderId: string): Promise<IssuedInvoice> {
     const res = await h.app.inject({
       method: 'POST',
@@ -365,7 +400,7 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
   const linesOf = (invoice: IssuedInvoice) =>
     invoice.lines.map((l) => [l.name, l.quantity, l.netValue, l.grossValue]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 
-  it('invoices the kept quantity of a line returned in part and refunded in full, equal to what was paid', async () => {
+  it('invoices a line returned in part at full value, and a correction credits the unit returned', async () => {
     const { orderId, widget } = await seedOrder();
     const caseId = await settleReturn(orderId, widget, 1, 'refund');
     // The whole default refund of the returned unit, issued: a bank-transfer
@@ -378,23 +413,30 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
     const invoice = await issueInvoice(orderId);
     expect(linesOf(invoice)).toEqual([
       ['Gadget', 1, 20, 24.6],
-      ['Widget', 2, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
     ]);
-    expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 40, vatAmount: 9.2, grossTotal: 49.2 }]);
-    // 61.50 received less the 12.30 refunded: the invoice and the payment agree to the cent.
-    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([49.2, 49.2, 0, 0]);
+    expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 50, vatAmount: 11.5, grossTotal: 61.5 }]);
+    // The refund is the correction's: the invoice states paid what it charges.
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([61.5, 61.5, 0, 0]);
+    expect(await correctionTotals(orderId)).toEqual([['12.30', '10.00', '2.30']]);
+    await expectMoneyIdentity(orderId, '61.50');
   });
 
-  it('drops a line returned in full', async () => {
+  it('keeps a line returned in full on the invoice, and its correction credits it', async () => {
     const { orderId, gadget } = await seedOrder();
     await settleReturn(orderId, gadget, 1, 'credit');
 
     const invoice = await issueInvoice(orderId);
-    expect(linesOf(invoice)).toEqual([['Widget', 3, 30, 36.9]]);
-    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([36.9, 36.9, 0, 0]);
+    expect(linesOf(invoice)).toEqual([
+      ['Gadget', 1, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
+    ]);
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([61.5, 61.5, 0, 0]);
+    expect(await correctionTotals(orderId)).toEqual([['24.60', '20.00', '4.60']]);
+    await expectMoneyIdentity(orderId, '61.50');
   });
 
-  it('takes off a refund still waiting for a person, which the paid side does not yet deduct', async () => {
+  it('corrects a refund still waiting for a person the same way', async () => {
     const { orderId, widget } = await seedOrder();
     const caseId = await settleReturn(orderId, widget, 1, 'refund');
     // A refund waiting for a person to make it (`pending_manual`, as a credit
@@ -408,10 +450,10 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
     const invoice = await issueInvoice(orderId);
     expect(linesOf(invoice)).toEqual([
       ['Gadget', 1, 20, 24.6],
-      ['Widget', 2, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
     ]);
-    // The money side is `invoicePaidPosition`'s, unchanged: a pending refund is not deducted.
-    expect([invoice.grossTotal, invoice.paidTotal, invoice.overpayment]).toEqual([49.2, 61.5, 12.3]);
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.overpayment]).toEqual([61.5, 61.5, 0]);
+    expect(await correctionTotals(orderId)).toEqual([['12.30', '10.00', '2.30']]);
   });
 
   it('changes nothing for a replacement', async () => {
@@ -445,9 +487,9 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
   });
 
   // Ruling Q1 (c) of 2026-11-07 — the refund is the drop in the kept goods'
-  // value, so the kept invoice and what was paid agree to the cent where the
-  // returned unit's own value would leave a cent over.
-  it('3 × 10.01 at 23 %, 1 returned: refunds 12.32 and invoices 24.62 — 20.02 net, 4.60 VAT — what was paid', async () => {
+  // value, so the invoice less its correction and what was paid agree to the
+  // cent where the returned unit's own value would leave a cent over.
+  it('3 × 10.01 at 23 %, 1 returned: refunds 12.32, invoices 36.94 and corrects 12.32 — 24.62 left, what was paid', async () => {
     const { orderId, item } = await seedTenOhOne();
     const caseId = await settleReturn(orderId, item, 1, 'refund');
     const refund = await withSystemScope('test: read the refund', () =>
@@ -456,25 +498,33 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
     expect(refund.amount).toBe('12.32');
 
     const invoice = await issueInvoice(orderId);
-    expect(linesOf(invoice)).toEqual([['Bolt', 2, 20.02, 24.62]]);
-    expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 20.02, vatAmount: 4.6, grossTotal: 24.62 }]);
-    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([24.62, 24.62, 0, 0]);
+    expect(linesOf(invoice)).toEqual([['Bolt', 3, 30.03, 36.94]]);
+    expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 30.03, vatAmount: 6.91, grossTotal: 36.94 }]);
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([36.94, 36.94, 0, 0]);
+    expect(await correctionTotals(orderId)).toEqual([['12.32', '10.01', '2.31']]);
+    await expectMoneyIdentity(orderId, '36.94');
   });
 
-  it('two partial returns: the invoice of the one unit kept is what was paid', async () => {
+  it('two partial returns: one correction each, and the one unit kept is what was paid', async () => {
     const { orderId, item } = await seedTenOhOne();
     await settleReturn(orderId, item, 1, 'refund');
     await settleReturn(orderId, item, 1, 'credit');
 
     const invoice = await issueInvoice(orderId);
-    expect(linesOf(invoice)).toEqual([['Bolt', 1, 10.01, 12.31]]);
-    // 36.94 − 12.32 − 12.31.
-    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([12.31, 12.31, 0, 0]);
+    expect(linesOf(invoice)).toEqual([['Bolt', 3, 30.03, 36.94]]);
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([36.94, 36.94, 0, 0]);
+    // 36.94 − 12.32 − 12.31 = 12.31.
+    expect(await correctionTotals(orderId)).toEqual([
+      ['12.32', '10.01', '2.31'],
+      ['12.31', '10.01', '2.30'],
+    ]);
+    await expectMoneyIdentity(orderId, '36.94');
   });
 
-  // Ruling Q3 of 2026-11-07 — the discount line carries only the kept goods'
-  // share: the order discount less what the settled returns carried back.
-  it('a discounted order: the discount line is what the refunds did not take back, and the invoice is what was paid', async () => {
+  // Ruling Q3 of 2026-11-07 — the returned goods carry their share of the
+  // discount back: the invoice takes the whole discount off, and the
+  // correction credits the goods and that share.
+  it('a discounted order: the whole discount on the invoice, the returned share credited back', async () => {
     // 36.94 less a 6.94 discount: 30.00 paid. The returned unit refunds 10.01 and carries 2.31 of the discount.
     const { orderId, item } = await seedTenOhOne('6.94');
     const caseId = await settleReturn(orderId, item, 1, 'refund');
@@ -485,50 +535,55 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
 
     const invoice = await issueInvoice(orderId);
     expect(linesOf(invoice)).toEqual([
-      ['Bolt', 2, 20.02, 24.62],
+      ['Bolt', 3, 30.03, 36.94],
       // Named in the invoice's language (owner answer N5).
-      ['Rabat', 1, -4.63, -4.63],
+      ['Rabat', 1, -6.94, -6.94],
     ]);
-    // 24.62 − 4.63 = 19.99 = 30.00 − 10.01.
-    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([19.99, 19.99, 0, 0]);
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([30, 30, 0, 0]);
+    // 30.00 − 10.01 = 19.99 left, what is left paid.
+    expect((await correctionTotals(orderId)).map(([total]) => total)).toEqual(['10.01']);
+    await expectMoneyIdentity(orderId, '30.00');
   });
 
   // Issue #854, owner ruling of 2026-11-07 — the amount withheld on a return is
-  // part of the goods' price, at the goods' VAT rate: the invoice charges it on
-  // a line of its own at the rate of the line it was withheld from, so it no
-  // longer shows as an overpayment with no VAT on it.
-  describe('an amount withheld on a return (#854)', () => {
-    it('charges what the operator withheld of a line returned in part at the line rate', async () => {
+  // part of the goods' price, at the goods' VAT rate. Since #2787 it simply
+  // stays on the full-value invoice: the correction credits only what was
+  // refunded, and its line names the fee, gross (never a price reduction).
+  describe('an amount withheld on a return (#854, #2787)', () => {
+    it('leaves what the operator withheld of a line returned in part on the invoice, and names it', async () => {
       const { orderId, widget } = await seedOrder();
       // The returned widget's default is 12.30; the operator keeps a 2.30 handling fee.
       await settleReturn(orderId, widget, 1, 'refund', () => 10);
 
       const invoice = await issueInvoice(orderId);
       expect(linesOf(invoice)).toEqual([
-        ['Gadget', 1, 20, 24.6],
-        ['Kwota zatrzymana przy zwrocie: Widget', 1, 1.87, 2.3],
-        ['Widget', 2, 20, 24.6],
-      ]);
-      // 40.00 net kept + what 2.30 gross needs at 23 %: 51.50 = 41.87 + 9.63.
-      expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 41.87, vatAmount: 9.63, grossTotal: 51.5 }]);
-      // 61.50 received less the 10.00 refunded.
-      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([51.5, 51.5, 0, 0]);
+      ['Gadget', 1, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
+    ]);
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([61.5, 61.5, 0, 0]);
+      // 61.50 − 10.00 = 51.50 left: the 2.30 withheld stays sold, with its VAT.
+      expect((await correctionTotals(orderId)).map(([total]) => total)).toEqual(['10.00']);
+      const [name] = await correctionLineNames(orderId);
+      expect(name).toContain('; potrącono 2,30 PLN brutto: opłata związana ze zwrotem towaru): Widget');
+      expect(name).not.toContain('Obniżka ceny');
+      await expectMoneyIdentity(orderId, '61.50');
     });
 
-    it('charges it for a line returned in full, which drops out', async () => {
+    it('leaves it for a line returned in full', async () => {
       const { orderId, gadget } = await seedOrder();
       await settleReturn(orderId, gadget, 1, 'refund', () => 20);
 
       const invoice = await issueInvoice(orderId);
       expect(linesOf(invoice)).toEqual([
-        ['Kwota zatrzymana przy zwrocie: Gadget', 1, 3.74, 4.6],
-        ['Widget', 3, 30, 36.9],
-      ]);
-      expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 33.74, vatAmount: 7.76, grossTotal: 41.5 }]);
-      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([41.5, 41.5, 0, 0]);
+      ['Gadget', 1, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
+    ]);
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([61.5, 61.5, 0, 0]);
+      expect(await correctionTotals(orderId)).toEqual([['20.00', '16.26', '3.74']]);
+      await expectMoneyIdentity(orderId, '61.50');
     });
 
-    it('invoices an order returned in full when something was withheld: that much was sold', async () => {
+    it('invoices an order returned in full when something was withheld, and corrects it down to that much', async () => {
       const { orderId, widget, gadget } = await seedOrder();
       await settleReturn(orderId, widget, 3, 'refund', () => 30);
       await settleReturn(orderId, gadget, 1, 'refund');
@@ -536,47 +591,48 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
       const res = await issueRaw(orderId);
       expect(res.statusCode, res.body).toBe(201);
       const invoice = (res.json() as { data: IssuedInvoice }).data;
-      expect(linesOf(invoice)).toEqual([['Kwota zatrzymana przy zwrocie: Widget', 1, 5.61, 6.9]]);
-      // 61.50 − 30.00 − 24.60.
-      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([6.9, 6.9, 0, 0]);
+      expect(linesOf(invoice)).toEqual([
+      ['Gadget', 1, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
+    ]);
+      // 61.50 − 30.00 − 24.60 = 6.90 left, sold.
+      expect((await correctionTotals(orderId)).map(([total]) => total)).toEqual(['30.00', '24.60']);
+      await expectMoneyIdentity(orderId, '61.50');
     });
 
-    it('a discounted order: what was withheld carries no discount, and the returned goods take their whole share back', async () => {
+    it('a discounted order: the fee is what was withheld, and the returned goods take their whole share back', async () => {
       // 36.94 less 6.94: 30.00 paid. The returned unit's default is 10.01 and carries 2.31; 5.00 approved.
       const { orderId, item } = await seedTenOhOne('6.94');
       await settleReturn(orderId, item, 1, 'refund', () => 5);
 
       const invoice = await issueInvoice(orderId);
       expect(linesOf(invoice)).toEqual([
-        ['Bolt', 2, 20.02, 24.62],
-        ['Kwota zatrzymana przy zwrocie: Bolt', 1, 4.07, 5.01],
-        ['Rabat', 1, -4.63, -4.63],
+        ['Bolt', 3, 30.03, 36.94],
+        ['Rabat', 1, -6.94, -6.94],
       ]);
-      // 29.63 − 4.63 = 25.00 = 30.00 − 5.00.
-      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([25, 25, 0, 0]);
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([30, 30, 0, 0]);
+      // 30.00 − 5.00 = 25.00 left.
+      expect((await correctionTotals(orderId)).map(([total]) => total)).toEqual(['5.00']);
+      expect((await correctionLineNames(orderId))[0]).toContain('; potrącono 5,01 PLN brutto: ');
+      await expectMoneyIdentity(orderId, '30.00');
     });
 
-    it('a later return corrects such an invoice, and what was withheld stays on it', async () => {
+    it('a later return is corrected at its settlement, and what was withheld stays on the invoice', async () => {
       const { orderId, widget } = await seedOrder();
       await settleReturn(orderId, widget, 1, 'refund', () => 10);
       const invoice = await issueInvoice(orderId);
-      expect(invoice.grossTotal).toBe(51.5);
+      expect(invoice.grossTotal).toBe(61.5);
 
       // A second widget comes back after the invoice, at its 12.30 default.
       await settleReturn(orderId, widget, 1, 'refund');
-      const em = h.em().fork();
-      const original = await em.findOneOrFail(Invoice, { orderId, kind: 'invoice' });
-      const corrections = await em.find(Invoice, { originalInvoiceId: original.id, kind: 'correction' });
-      expect(corrections.map((c) => [c.total, c.netTotal, c.taxTotal])).toEqual([['12.30', '10.00', '2.30']]);
-      // Left: 1 widget, the gadget and the 2.30 withheld — 39.20 = 31.87 + 7.33,
-      // which is 61.50 − 10.00 − 12.30.
-      expect(moneyDifference(original.total, corrections[0]!.total)).toBe('39.20');
-      expect(moneyDifference(original.netTotal ?? '0', corrections[0]!.netTotal ?? '0')).toBe('31.87');
+      expect((await correctionTotals(orderId)).map(([total]) => total)).toEqual(['10.00', '12.30']);
+      // Left: 1 widget, the gadget and the 2.30 withheld — 39.20, which is 61.50 − 10.00 − 12.30.
+      await expectMoneyIdentity(orderId, '61.50');
     });
 
-    // Issue #2754 — the complaint money is not netted against it: the invoice
-    // keeps what was withheld, and the complaint's correction follows it.
-    it('a complaint refunded first: the invoice keeps what was withheld and the correction credits the complaint', async () => {
+    // Issue #2754 — the complaint money is not netted against it: the
+    // complaint's correction and the return's follow the invoice.
+    it('a complaint refunded first: the ceiling-capped return is no fee, and both are corrected', async () => {
       const { orderId, widget } = await seedOrder();
       // A complaint on one widget refunded 20.00 first, issued: a bank transfer.
       await seedComplaint(orderId, widget, { approved: '20.00' });
@@ -590,15 +646,15 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
 
       const invoice = await issueInvoice(orderId);
       expect(linesOf(invoice)).toEqual([
-        ['Gadget', 1, 20, 24.6],
-        ['Kwota zatrzymana przy zwrocie: Widget', 1, 6.26, 7.7],
-        ['Widget', 1, 10, 12.3],
-      ]);
-      expect(invoice.vatSummary).toEqual([{ taxRate: 0.23, netTotal: 36.26, vatAmount: 8.34, grossTotal: 44.6 }]);
-      // 61.50 − 16.90: the complaint's 20.00 is the correction's, not the invoice's.
-      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([44.6, 44.6, 0, 0]);
-      // 44.60 − 20.00 = 24.60 left, what is left paid.
-      expect(await correctionTotals(orderId)).toEqual([['20.00', '16.26', '3.74']]);
+      ['Gadget', 1, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
+    ]);
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([61.5, 61.5, 0, 0]);
+      // 61.50 − 20.00 − 16.90 = 24.60 left, what is left paid.
+      expect((await correctionTotals(orderId)).map(([total]) => total)).toEqual(['20.00', '16.90']);
+      // The line ceiling's cut is the complaint's money, not a fee.
+      expect((await correctionLineNames(orderId))[1]).not.toContain('potrącono');
+      await expectMoneyIdentity(orderId, '61.50');
     });
 
     // Issue #939 — a return the line ceiling capped, on a discounted order. The
@@ -626,16 +682,15 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
       const invoice = await issueInvoice(orderId);
       expect(linesOf(invoice)).toEqual([
         ['Gadget', 1, 20, 24.6],
-        // 8.93 withheld, carrying no discount.
-        ['Kwota zatrzymana przy zwrocie: Widget', 1, 7.26, 8.93],
-        // 6.15 − 2.46: the whole default discount of the two widgets came back.
-        // Scaled by 13.21 / 22.14 it would be 1.47, and this line −4.68.
-        ['Rabat', 1, -3.69, -3.69],
-        ['Widget', 1, 10, 12.3],
+        ['Rabat', 1, -6.15, -6.15],
+        ['Widget', 3, 30, 36.9],
       ]);
-      // 55.35 − 13.21 = 42.14 paid and invoiced; the complaint's 20.00 is the correction's.
-      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([42.14, 42.14, 0, 0]);
-      expect(await correctionTotals(orderId)).toEqual([['20.00', '16.26', '3.74']]);
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([55.35, 55.35, 0, 0]);
+      // 55.35 − 20.00 − 13.21 = 22.14 left. The return's correction carries the
+      // two widgets' whole default discount (2.46) back, not a share scaled by
+      // 13.21 / 22.14.
+      expect((await correctionTotals(orderId)).map(([total]) => total)).toEqual(['20.00', '13.21']);
+      await expectMoneyIdentity(orderId, '55.35');
     });
   });
 
@@ -708,27 +763,30 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
       });
     }
 
-    it('nets nothing on the VAT invoice: what a return withheld stays on it, and the complaint is corrected', async () => {
+    it('nets nothing on the VAT invoice: the complaint and the return are corrected, the fee named', async () => {
       const { orderId, widget } = await seedOrder();
       await seedComplaint(orderId, widget, { approved: '20.00' });
-      // Two widgets back, default 24.60; the operator approves 4.60 and withholds 20.00.
+      // Two widgets back, default 24.60 capped at 16.90 by the line ceiling;
+      // the operator approves 4.60 and withholds 12.30.
       await settleReturn(orderId, widget, 2, 'refund', () => 4.6);
 
       const invoice = await issueInvoice(orderId);
       expect(linesOf(invoice)).toEqual([
-        ['Gadget', 1, 20, 24.6],
-        ['Kwota zatrzymana przy zwrocie: Widget', 1, 16.26, 20],
-        ['Widget', 1, 10, 12.3],
-      ]);
-      // 61.50 − 4.60; then 56.90 − 20.00 = 36.90, what is left paid.
-      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([56.9, 56.9, 0, 0]);
-      expect(await correctionTotals(orderId)).toEqual([['20.00', '16.26', '3.74']]);
+      ['Gadget', 1, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
+    ]);
+      expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue, invoice.overpayment]).toEqual([61.5, 61.5, 0, 0]);
+      // 61.50 − 20.00 − 4.60 = 36.90, what is left paid.
+      expect((await correctionTotals(orderId)).map(([total]) => total)).toEqual(['20.00', '4.60']);
+      expect((await correctionLineNames(orderId))[1]).toContain('; potrącono 12,30 PLN brutto: ');
+      await expectMoneyIdentity(orderId, '61.50');
     });
 
-    // Open item (#2754): with the goods line gone, the complaint's correction has
-    // no line to mirror. The invoice of what was withheld stands, the correction
-    // is refused and the refund records `failed`, so an operator sees it.
-    it('a full return after a complaint: the invoice of what was withheld stands and the correction is recorded failed', async () => {
+    // Issue #2787 (Q-B, closing #2757's case) — the line came back in full
+    // after the complaint: the return case that completes it carries the
+    // complaint money in one correction that takes the line to zero, and the
+    // complaint's refund is recorded issued with that document.
+    it('a full return after a complaint: one correction carries both, and the complaint is issued with it', async () => {
       const { orderId, widget, gadget } = await seedOrder();
       await seedComplaint(orderId, widget, { approved: '20.00' });
       // Every unit back, the refunds waiting for a person: the widgets' 36.90
@@ -766,33 +824,25 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
 
       const res = await issueRaw(orderId);
       expect(res.statusCode, res.body).toBe(201);
-      const body = res.json() as { data: IssuedInvoice; corrections: { issued: unknown[]; failed: Array<{ code: string }> } };
-      expect(linesOf(body.data)).toEqual([['Kwota zatrzymana przy zwrocie: Widget', 1, 16.26, 20]]);
-      expect([body.corrections.issued, body.corrections.failed.map((f) => f.code)]).toEqual([[], [ERROR_CODES.VALIDATION_FAILED]]);
+      const body = res.json() as {
+        data: IssuedInvoice;
+        corrections: { issued: Array<{ returnCaseId: string; invoiceId: string }>; failed: Array<{ code: string }> };
+      };
+      expect(linesOf(body.data)).toEqual([
+      ['Gadget', 1, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
+    ]);
+      expect(body.corrections.failed).toEqual([]);
+      // 16.90 + 20.00 on the widgets, 24.60 on the gadget: the order at zero.
+      expect((await correctionTotals(orderId)).map(([total]) => total).sort()).toEqual(['24.60', '36.90']);
       const complaint = await withSystemScope('test: read the complaint refund', async () => {
         const em = h.em().fork();
         const rc = await em.findOneOrFail(ReturnCase, { orderId, kind: 'complaint' });
         return em.findOneOrFail(Refund, { returnCaseId: rc.id });
       });
-      expect(complaint.correctiveInvoiceOutcome).toBe('failed');
-    });
-
-    it('a reduction left alone on a line returned in full is no sale either', async () => {
-      const { orderId, widget, gadget } = await seedOrder();
-      await seedComplaint(orderId, widget, { approved: '20.00' });
-      // Every unit back at its whole default, nothing withheld: the complaint
-      // money alone is left on the widget line.
-      await seedFullReturn(
-        orderId,
-        [
-          { orderItemId: widget, quantity: 3, amount: '36.90' },
-          { orderItemId: gadget, quantity: 1, amount: '24.60' },
-        ],
-        'pending_manual',
-      );
-      const res = await issueRaw(orderId);
-      expect(res.statusCode, res.body).toBe(422);
-      expect((res.json() as { error: { details: { reason?: string } } }).error.details.reason).toBe('returned_in_full');
+      expect(complaint.correctiveInvoiceOutcome).toBe('issued');
+      expect(body.corrections.issued.find((c) => c.invoiceId === complaint.correctiveInvoiceId)).toBeDefined();
+      await expectMoneyIdentity(orderId, '61.50');
     });
 
     it('a proforma carries the reduction the same way', async () => {
@@ -853,10 +903,10 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
 
   // Review of PR #865, F3 — a settlement holds the order's `return_cases` lock
   // from before it moves money until it has recorded the resolution. An
-  // invoice issued inside that window used to read the case unsettled, list
-  // every line, and leave the settlement's correction `not_due`: no document
-  // ever took the returned goods off. Issuing takes the same lock.
-  it('waits for a settlement of the order in progress, then lists only the kept lines', async () => {
+  // invoice issued inside that window used to read the case unsettled and
+  // leave its correction undone. Issuing takes the same lock, and corrects the
+  // return it waited for straight after the invoice.
+  it('waits for a settlement of the order in progress, then corrects it after the invoice', async () => {
     const { orderId, widget } = await seedOrder();
     const other = h.em().fork();
     await other.begin();
@@ -906,24 +956,26 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
     const invoice = await issuing!;
     expect(linesOf(invoice)).toEqual([
       ['Gadget', 1, 20, 24.6],
-      ['Widget', 2, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
     ]);
-    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue]).toEqual([49.2, 49.2, 0]);
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue]).toEqual([61.5, 61.5, 0]);
+    expect((await correctionTotals(orderId)).map(([total]) => total)).toEqual(['12.30']);
+    await expectMoneyIdentity(orderId, '61.50');
   });
 
-  // Product-owner ruling on F4 (review of PR #865) — an order returned in full
-  // before it is invoiced has no sale left to document, whether or not the
-  // refund has been paid out: the invoice is refused as for an order refunded
-  // in full, before a number is drawn.
-  async function expectReturnedInFullRefused(orderId: string): Promise<void> {
+  // Issue #2787 (Q-2 (a)) — an order returned in full before it is invoiced
+  // was refused (product-owner ruling on F4, review of PR #865). The tax point
+  // was the delivery, so it is invoiced at full value now, whether or not the
+  // refund has been paid out, and its corrections take it to zero.
+  async function expectReturnedInFullCorrected(orderId: string, received: string): Promise<IssuedInvoice> {
     const res = await issueRaw(orderId);
-    expect(res.statusCode, res.body).toBe(422);
-    expect((res.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.INVOICE_ORDER_REFUNDED);
-    const issued = await h.em().fork().find(Invoice, { orderId, kind: 'invoice' });
-    expect(issued, 'nothing issued, no number drawn').toHaveLength(0);
+    expect(res.statusCode, res.body).toBe(201);
+    expect((await correctionTotals(orderId)).map(([total]) => total).sort()).toEqual(['24.60', '36.90']);
+    await expectMoneyIdentity(orderId, received);
+    return (res.json() as { data: IssuedInvoice }).data;
   }
 
-  it('refuses to invoice an order returned in full whose refund waits for a person', async () => {
+  it('invoices an order returned in full whose refund waits for a person, and corrects it to zero', async () => {
     const { orderId, widget, gadget } = await seedOrder();
     await seedFullReturn(
       orderId,
@@ -933,10 +985,11 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
       ],
       'pending_manual',
     );
-    await expectReturnedInFullRefused(orderId);
+    const invoice = await expectReturnedInFullCorrected(orderId, '61.50');
+    expect([invoice.grossTotal, invoice.paidTotal]).toEqual([61.5, 61.5]);
   });
 
-  it('refuses it as well for a gateway order whose refund waits for the gateway’s webhook', async () => {
+  it('does so as well for a gateway order whose refund waits for the gateway’s webhook', async () => {
     const { orderId, widget, gadget } = await seedOrder({ kind: 'gateway' });
     // Captured, and nothing refunded on the payment yet: the webhook has not arrived.
     const em = h.em().fork();
@@ -957,10 +1010,11 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
       ],
       'issued',
     );
-    await expectReturnedInFullRefused(orderId);
+    const invoice = await expectReturnedInFullCorrected(orderId, '61.50');
+    expect([invoice.grossTotal, invoice.paidTotal]).toEqual([61.5, 61.5]);
   });
 
-  it('invoices only the delivery an order returned in full keeps', async () => {
+  it('keeps the delivery of an order returned in full: the corrections leave it', async () => {
     const { orderId, widget, gadget } = await seedOrder({ deliveryTotal: '10.00' });
     await seedFullReturn(
       orderId,
@@ -970,11 +1024,8 @@ describe('invoices — an invoice issued after a return lists the kept lines (#4
       ],
       'pending_manual',
     );
-    const res = await issueRaw(orderId);
-    expect(res.statusCode, res.body).toBe(201);
-    const invoice = (res.json() as { data: IssuedInvoice }).data;
-    expect(invoice.lines.map((l) => [l.quantity, l.netValue, l.grossValue])).toEqual([[1, 10, 10]]);
-    expect(invoice.grossTotal).toBe(10);
+    const invoice = await expectReturnedInFullCorrected(orderId, '71.50');
+    expect(invoice.grossTotal).toBe(71.5);
   });
 
   it('still issues a proforma for an order returned in full', async () => {

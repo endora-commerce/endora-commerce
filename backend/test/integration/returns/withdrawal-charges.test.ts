@@ -245,7 +245,18 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
     return h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${orderId}/invoices`, cookies: ADMIN_COOKIE, payload: { kind: 'invoice' } });
   }
 
-  it('a full return in one case refunds 123.00 + 15.99 = 138.99, and the order is not invoiced afterwards', async () => {
+  /** The order's VAT invoice and its one correction, with the correction's lines. */
+  async function documentsOf(orderId: string) {
+    return withSystemScope('test: read the documents', async () => {
+      const em = h.em().fork();
+      const original = await em.findOneOrFail(Invoice, { orderId, kind: 'invoice' });
+      const correction = await em.findOneOrFail(Invoice, { originalInvoiceId: original.id, kind: 'correction' });
+      const lines = await em.find(InvoiceLine, { invoiceId: correction.id }, { orderBy: { ordinal: 'asc' } });
+      return { original, correction, lines: lines.map((l) => [l.taxRate, l.netValue, l.grossValue, l.lineKind ?? null]) };
+    });
+  }
+
+  it('a full return in one case refunds 123.00 + 15.99 = 138.99, and the invoice issued afterwards is corrected to 0', async () => {
     const { orderId, item } = await seedOrder();
     const rc = await openCase(orderId, [{ orderItemId: item, quantity: 2 }]);
     // The case shows the delivery refund from the start (provisional basis).
@@ -264,9 +275,17 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
       chargeRefunds: { delivery: 15.99, surcharge: 0 },
     });
 
-    // Nothing kept and everything refunded: there is no sale left to invoice.
+    // Issue #2787 — the sale is invoiced as delivered, the delivery included,
+    // and the withdrawal's correction, issued straight after it, credits the
+    // goods and the delivery: as when the invoice came first.
     const invoice = await issueInvoice(orderId);
-    expect(invoice.statusCode, invoice.body).toBe(422);
+    expect(invoice.statusCode, invoice.body).toBe(201);
+    const { original, correction, lines } = await documentsOf(orderId);
+    expect([original.total, correction.total]).toEqual(['138.99', '138.99']);
+    expect(lines).toEqual([
+      ['0.2300', '100.00', '123.00', null],
+      ['0.0000', '15.99', '15.99', 'delivery'],
+    ]);
   });
 
   it('E3 — the payment surcharge is refunded as well: 123.00 + 15.99 + 2.50 = 141.49', async () => {
@@ -297,7 +316,7 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
     expectChargeRefusal(res, '15.99');
   });
 
-  it('art. 13(2) — a premium delivery of 29.99 reduced to 15.99: the kept-lines invoice prints the delivery 14.00 alone', async () => {
+  it('art. 13(2) — a premium delivery of 29.99 reduced to 15.99: the invoice charges it, the correction leaves 14.00 of it', async () => {
     const { orderId, item } = await seedOrder({ delivery: '29.99' });
     const rc = await openCase(orderId, [{ orderItemId: item, quantity: 2 }]);
     expect((await settle(rc.id, { deliveryRefundAmount: 15.99 })).totalRefundAmount).toBe(138.99);
@@ -307,8 +326,15 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
     const invoice = (res.json() as {
       data: { grossTotal: number; paidTotal: number; amountDue: number; lines: Array<{ netValue: number; grossValue: number; orderItemId?: string | null }> };
     }).data;
-    expect(invoice.lines.map((l) => l.grossValue)).toEqual([14]);
-    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue]).toEqual([14, 14, 0]);
+    expect(invoice.lines.map((l) => l.grossValue)).toEqual([123, 29.99]);
+    // The withdrawal's refund is the correction's (#2787): the invoice states paid what it charges.
+    expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue]).toEqual([152.99, 152.99, 0]);
+    const { original, correction, lines } = await documentsOf(orderId);
+    expect(lines).toEqual([
+      ['0.2300', '100.00', '123.00', null],
+      ['0.0000', '15.99', '15.99', 'delivery'],
+    ]);
+    expect(moneyDifference(original.total, correction.total)).toBe('14.00');
   });
 
   it('invoice issued first: the correction credits 23 % 100.00 / 23.00 and the 0 % delivery 15.99, and the invoice nets to 0', async () => {

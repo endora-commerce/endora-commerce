@@ -41,6 +41,8 @@ const MAX_PAGE_SIZE = 100;
 
 const READ_PERMISSION = 'translations:read';
 const WRITE_PERMISSION = 'translations:write';
+/** The storefront catalogue's one namespace, as the summary lists it (`STOREFRONT_NAMESPACE` on the backend). */
+const STOREFRONT_NAMESPACE = 'storefront';
 
 /** The statuses that need an operator — the stale-override report (FR-043). */
 const ATTENTION_STATUSES = ['base_changed', 'incompatible', 'orphaned'] as const satisfies readonly TranslationOverrideStatus[];
@@ -311,7 +313,13 @@ export function TranslationsPage(): ReactNode {
   );
 
   // The summary names its modules in the reader's language (issue #2480); an id it does not name is shown as is.
-  const moduleName = useCallback((id: string): string => summary?.moduleNames[id] ?? id, [summary]);
+  // The storefront's catalogue is one namespace, not a module, so the summary names nothing for it; it reads as
+  // the storefront surface's own label (issue #2519).
+  const moduleName = useCallback(
+    (id: string): string =>
+      summary?.moduleNames[id] ?? (id === STOREFRONT_NAMESPACE ? t('translations.surface.storefront') : id),
+    [summary, t],
+  );
   const languageSummary = summary?.languages.find((entry) => entry.language === language);
   const modules = useMemo(() => {
     const ids = new Set<string>();

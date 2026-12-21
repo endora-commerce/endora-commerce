@@ -16,6 +16,7 @@ import type {
   SalesChannelListResponse,
   SettlementPrefill,
   SettlementResult,
+  SetDeliveryRefusedRequest,
 } from '@endora-commerce/contracts';
 
 import type { DeliveryMethodOption } from '../labels.js';
@@ -94,6 +95,14 @@ export const returnsClient = {
   /** Issue #2754 — issue a complaint's corrective invoice that failed after the order's VAT invoice. */
   issueCorrectiveInvoice: (id: string): Promise<ReturnCaseCorrectiveInvoice> =>
     unwrap(apiClient.post<Wrap<ReturnCaseCorrectiveInvoice>>(`/api/v1/admin/returns/${id}/corrective-invoice`, {})),
+
+  /** Issue #2787 — mark a return's parcel refused and never delivered, or clear the mark, before settlement. */
+  setDeliveryRefused: (id: string, deliveryRefused: boolean): Promise<ReturnCaseDetail> =>
+    unwrap(
+      apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/delivery-refused`, {
+        deliveryRefused,
+      } satisfies SetDeliveryRefusedRequest),
+    ),
 
   // The consumer's consent to another resolution (issue #905)
   recordAlternativeConsent: (id: string, body: RecordAlternativeConsentRequest): Promise<ReturnCaseDetail> =>

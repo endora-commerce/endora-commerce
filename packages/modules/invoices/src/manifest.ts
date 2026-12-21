@@ -348,6 +348,7 @@ export const manifest = defineModuleManifest({
       code: 'INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING',
       tokens: ['delivery', 'payment_surcharge'],
     },
+    { code: 'INVOICE_CORRECTION_EMPTY' },
   ],
   actions: [
     {

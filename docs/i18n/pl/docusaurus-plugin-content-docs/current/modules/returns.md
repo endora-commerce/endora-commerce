@@ -42,6 +42,7 @@ Trasy administracyjne są chronione przez `returns:read` (odczyt) i `returns:wri
 | `POST /api/v1/admin/returns/:id/reject` | administrator | Odrzucenie z obowiązkowym powodem |
 | `POST /api/v1/admin/returns/:id/transition` | administrator | Kontrolowana zmiana statusu |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | administrator | Wstępne wypełnienie / wykonanie rozliczenia |
+| `PUT /api/v1/admin/returns/:id/delivery-refused` | administrator | Oznaczenie, że przyjęcia przesyłki zwrotu odmówiono i towar nie został doręczony, albo usunięcie oznaczenia, przed rozliczeniem (zob. *Odmowa przyjęcia przesyłki*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | administrator | Zapisanie / wycofanie zgody konsumenta na inne rozliczenie niż zwrot pieniędzy (zob. *Odstąpienie konsumenta od umowy*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | administrator | Lista / dodanie komentarza (widoczność i powiadomienie; zob. *Powiadomienia*) |
 | `GET /api/v1/admin/returns/notification-health` | administrator | Gdzie wiadomość o nowym zgłoszeniu nie trafia do nikogo (zob. *Powiadomienia*) |
@@ -124,6 +125,10 @@ trafia do dziennika audytu — z informacją, czy podano powód (`hasReason`), n
 Klient i gość czytają status w języku strony, dowolnym języku włączonym na ekranie Języki: jego
 nazwę w tym języku, potem nazwę zapisaną dla tego samego języka głównego, potem nazwę domyślną,
 potem nazwę angielską, a na końcu kod.
+
+W panelu status i powód zwrotu nazywa się w każdym języku włączonym na ekranie Języki: edytor ma
+jedno pole na każdy język, a jedna nazwa wystarczy. Nazwa zapisana w języku, który nie jest już
+włączony, jest nadal pokazana, a zapis ją zachowuje.
 
 ## Powiadomienia
 
@@ -371,6 +376,8 @@ zaznacza, a bez tego sprawa jest odrzucana — albo jest *Tylko informacją*.
 - Zmiana treści lub linku klauzuli rozpoczyna nową wersję. Klient, który wysyła formularz, gdy
   warunki się zmieniły, jest proszony o ponowne przeczytanie i akceptację
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
+- Edytor ma kartę dla każdego języka włączonego na ekranie Języki oraz dla każdego innego języka,
+  który klauzula już zawiera.
 - Etykieta i treść są wymagane w języku domyślnym. Klient widzi je razem w języku strony —
   dowolnym języku włączonym na ekranie Języki — potem w języku zapisanym dla tego samego języka
   głównego, potem po angielsku, a na końcu w pierwszym języku, który ma obie. Sprawa zapisuje
@@ -454,13 +461,21 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,
   które nigdy nie zostało zafakturowane, nie ma dokumentu VAT do skorygowania, więc korekta nie
   powstaje: rozliczenie się udaje, zwrot jest zapisany w sprawie i w rekordzie płatności, a wynik
-  zawiera `correctiveInvoice: { issued: false, reason: "order_not_invoiced" }`. Korekta reklamacji
-  nie przepada: czeka na pierwszą fakturę VAT zamówienia (zob. *Zwrot pieniędzy z reklamacji jest
-  obniżką ceny*). Faktura wystawiona później obejmuje tylko to, co kupujący zatrzymał: zwrot rozliczony zwrotem pieniędzy albo
-  środkami na koncie zmniejsza ilość w pozycji zamówienia, pozycja zwrócona w całości jest
-  pomijana, a rabat, który niosły zwrócone towary, zmniejsza pozycję rabatu na fakturze. To, co
-  zatrzymano — kwota domyślna pomniejszona o kwotę zatwierdzoną — jest fakturowane jako część ceny towarów według stawki VAT pozycji (zob.
-  *Faktury*). Na zamówieniu, które
+  zawiera `correctiveInvoice: { issued: false, reason: "order_not_invoiced" }`. Korekta nie
+  przepada: czeka na pierwszą fakturę VAT zamówienia, korekta zwrotu tak samo jak korekta reklamacji
+  (zgłoszenie #2787). Ta faktura dokumentuje sprzedaż tak, jak została dostarczona, każdą pozycję w
+  zamówionej ilości, a korekta każdego zwrotu rozliczonego przed nią jest wystawiana zaraz po niej,
+  jedna na sprawę zwrotu; do tego czasu sprawa pokazuje, że faktura korygująca czeka. Przed fakturą
+  korekta jest obowiązkowa: rozliczenie pokazuje *Wystaw fakturę korygującą* jako zaznaczone i
+  wyłączone, z podpowiedzią wyjaśniającą dlaczego. Pozycja korekty podaje zwrot i dzień kalendarzowy
+  jego rozliczenia w strefie czasowej sklepu (`returns.time_zone`). To, co zatrzymano — efektywna
+  kwota domyślna pomniejszona o kwotę zatwierdzoną — jest opłatą wliczoną w sprzedaż: zostaje na
+  fakturze według stawki VAT pozycji, a pozycja korekty ją podaje, brutto. Rozliczenie mówi o tym,
+  gdy tylko pozycja zwrotu zostanie zatwierdzona poniżej kwoty domyślnej, i że odszkodowanie lub kara
+  umowna wymagają noty księgowej wystawionej poza systemem. Gdy pozycja wróciła w całości przed
+  fakturą po reklamacji na nią, sprawa zwrotu, która ją dopełnia, uwzględnia pieniądze z reklamacji
+  w tej samej korekcie, a reklamacja nie dostaje własnej korekty dla tej pozycji; jej sprawa pokazuje
+  korektę jako wystawioną z tym dokumentem. Na zamówieniu, które
   zostało zafakturowane, korekta zwrotu uznaje zwrócone towary i zostawia na fakturze VAT dla każdej
   stawki od wartości netto, które kupujący zatrzymał. Zwrócone towary oddają całą swoją część rabatu
   zamówienia, niezależnie od zatwierdzonej kwoty: korekta uznaje towary w wysokości zatwierdzonej
@@ -485,7 +500,15 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   czeka, a jedna sprawa nigdy nie dostaje dwóch korekt. Reklamacja rozliczona pieniędzmi przed
   pierwszą fakturą VAT zamówienia w wersji 0.115.0, której sprawa podaje, że faktura korygująca nie
   była wymagana, jest traktowana jak oczekująca: korygowana po pierwszej fakturze VAT zamówienia albo
-  ze sprawy, gdy zamówienie już ją ma. Zwrot z taką odpowiedzią jest ostateczny.
+  ze sprawy, gdy zamówienie już ją ma. Na zamówieniu jeszcze bez faktury zwrot rozliczony przed
+  0.117.0 z taką odpowiedzią oraz sprawa, której korektę operator wyłączył, są pokazywane jako
+  oczekujące i korygowane po pierwszej fakturze; na zamówieniu zafakturowanym przed 0.117.0 są
+  ostateczne. Reklamacji na pozycji, którą zwrot zdjął z faktury wystawionej przed 0.117.0, platforma
+  nie skoryguje: *Wystaw fakturę korygującą* odmawia z kodem `409 RETURN_CORRECTION_MANUAL_REQUIRED`,
+  do ręcznej korekty. Sprawa ze zwrotem pieniędzy, ale bez pozycji produktu i bez zwróconej opłaty —
+  której nie tworzy żadna ścieżka zgłoszenia, tylko wiersze zapisane z pominięciem API — nigdy nie
+  dostaje korekty, która niczego by nie korygowała: jej wynik jest zapisywany jako nieudany z kodem
+  `RETURN_CORRECTION_NO_LINES`, a *Wystaw fakturę korygującą* wystawia ją po naprawieniu sprawy.
 - **Domyślna kwota zwrotu jest przeliczana przy rozliczeniu** — kwota, którą sprawa pokazuje po
   otwarciu, jest wstępna. Rozliczenie przelicza ją, jedno rozliczenie zamówienia naraz, na podstawie
   spraw rozliczonych do tej chwili. Towary z tego, co kupujący zatrzymuje, zdejmuje tylko zwrot
@@ -538,10 +561,9 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
 
   W zamówieniu z fakturą korekta zwraca dostawę i dopłatę w osobnych wierszach, ze stawką VAT,
   z jaką faktura je naliczyła (dziś 0 %). Gdy wszystko wróciło i zostało zwrócone, faktura po
-  korekcie wynosi zero. W zamówieniu bez faktury wystawiona później faktura nalicza tylko to, co
-  zostało z każdej opłaty, i pomija wiersz, z którego nic nie zostało. Dostawa ekspresowa obniżona
-  do ceny zwykłej trafia więc na fakturę sama, na kwotę różnicy. Gdy zwrócono wszystko, nie
-  zostaje żadna sprzedaż i wystawienie faktury jest odrzucane.
+  korekcie wynosi zero. W zamówieniu bez faktury wystawiona później faktura nalicza dostawę i
+  dopłatę w całości, a korekta odstąpienia, wystawiana zaraz po niej, uznaje je tak samo
+  (zgłoszenie #2787). Dostawa ekspresowa obniżona do ceny zwykłej zostawia więc różnicę na fakturze.
 
   Sprawy rozliczone przed tą zmianą pozostają bez zmian. Jak znaleźć zamówienia B2C zwrócone
   w całości bez zwrotu kosztu dostawy, opisuje przewodnik aktualizacji.
@@ -568,6 +590,40 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   odpowiada `{ data: { deleted: <id> } }`. Widoki zapisane przed wprowadzeniem tych reguł zachowują
   nazwy w zapisanej postaci — także puste i zdublowane — dopóki właściciel ich nie zmieni lub nie
   usunie; zmiana, która nie dotyczy nazwy, nigdy nie jest z tego powodu odrzucana.
+
+## Odmowa przyjęcia przesyłki {#parcel-refused}
+
+Kupujący, który odmawia przyjęcia przesyłki, nigdy nie otrzymuje towaru, a faktura zamówienia nie może
+dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787) sprawa zwrotu to zapisuje.
+
+- **Oznaczenie.** Na stronie sprawy operator z uprawnieniem `returns:write` włącza w karcie *Sprawa*
+  przełącznik *Odmowa przyjęcia przesyłki — towar niedoręczony*, zanim sprawa zostanie rozliczona.
+  Przełącznik zapisuje zmianę od razu i informuje o tym obok siebie, a nagłówek sprawy pokazuje
+  *Odmowa przyjęcia*, dopóki oznaczenie jest włączone. Wyłączenie działa tak samo. Odczyt sprawy w
+  panelu administracyjnym zawiera oznaczenie jako `deliveryRefused`; odczyt sprawy w sklepie go nie
+  zawiera.
+- **Tylko zwrot zamówienia z platformy.** Reklamacja nigdy go nie oferuje, a trasa odrzuca ją z
+  `422 VALIDATION_FAILED`, `details.code` `delivery_refused_not_a_return`.
+- **Ustalane przy rozliczeniu.** Po rozliczeniu sprawy oznaczenie jest pokazywane jako fakt i nie
+  można go zmienić: `409 INVALID_TRANSITION`, `details.code` `delivery_refused_frozen`. Sprawa w
+  statusie końcowym też jest na nie zamknięta (`details.code` `delivery_refused_closed`). Bez `returns:write`
+  jest tylko do odczytu.
+- **Przed pierwszą fakturą VAT zamówienia** faktura pomija ilości, których przyjęcia odmówiono, razem
+  z przypadającym na nie rabatem oraz dostawą i dopłatą zwróconymi przy odmowie, a korekta za nie nie
+  jest wystawiana, niezależnie od *Wystaw fakturę korygującą*. Korekta sprawy jest *niewymagana* i taka
+  pozostaje; *Wystaw fakturę korygującą* nie jest oferowane. Zwrot pieniędzy nie czeka na korektę.
+  Zamówienie, którego przyjęcia odmówiono w całości, nie jest fakturowane.
+- **Zwrot w całości.** Przesyłka, której przyjęcia odmówiono, nie została doręczona, więc w 0.117.0
+  niczego nie można na niej zatrzymać jako opłaty: każda pozycja jest zwracana w kwocie domyślnej.
+  Oznaczenie sprawy, której pozycja jest zatwierdzona poniżej kwoty domyślnej, i rozliczenie
+  oznaczonej sprawy zwrotem pieniędzy albo kredytem poniżej kwoty domyślnej pozycji są odrzucane z
+  `422 VALIDATION_FAILED`, `details.code` `delivery_refused_withheld` i `returnCaseItemId` pozycji,
+  zanim zostaną przekazane jakiekolwiek pieniądze. Strona sprawy podaje wyjście: zwróć każdą pozycję w
+  pełnej kwocie albo nie oznaczaj odmowy przyjęcia. Mówi to, gdy tylko pozycja przesyłki z odmową
+  zostanie zatwierdzona poniżej kwoty domyślnej.
+- **Po pierwszej fakturze VAT zamówienia** towar jest na niej, więc odmowa jest korygowana jak każdy
+  zwrot, według wyboru operatora, a pozycja korekty ją wskazuje: *Odmowa przyjęcia przesyłki (zwrot
+  RMA-… z dnia 2026-12-12): produkt*, gdzie datą jest dzień rozliczenia sprawy w `returns.time_zone`.
 
 ## Odmowy
 
@@ -757,7 +813,9 @@ identyfikator albo rodzaj; `return.status_changed` zapisuje status i to, czy pod
 pozostawiona przez 0.115.0 jako `not_due` korekta reklamacji, zwrot pieniędzy i korektę przez identyfikator oraz to, czy wystawiła ją faktura
 zamówienia, czy operator. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
-ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Wybór metody dostawy zwrotu
+ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Oznaczenie odmowy przyjęcia przesyłki albo
+jego usunięcie (`return_case.delivery_refused.set`) zapisuje oznaczenie przed zmianą i po niej; żądanie,
+które niczego nie zmienia, niczego nie zapisuje. Wybór metody dostawy zwrotu
 (`return_case.select_delivery_method`) zapisuje identyfikator metody i to, kto ponosi koszt, nigdy
 sam koszt, który jest w sprawie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały
 zapisane.
@@ -891,6 +949,10 @@ do śledzenia. `return_case_comments` dostaje `author_guest`; `return_case_attac
 gościa, która przesłała plik, i `uploaded_by_guest`. Migracja tworzy `return_guest_verifications`:
 jeden wiersz na każdy żądany link, który po wykorzystaniu staje się sesją gościa i przechowuje tylko
 skrót tokenu sesji. Jej wycofanie jest odrzucane, dopóki istnieje sprawa gościa.
+
+Migracja `20261221T093810_returns_case_delivery_refused.ts` dodaje `return_cases.delivery_refused`,
+`false` dla każdej istniejącej sprawy (zob. *Odmowa przyjęcia przesyłki*). Jej wycofanie usuwa kolumnę
+i oznaczenia.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

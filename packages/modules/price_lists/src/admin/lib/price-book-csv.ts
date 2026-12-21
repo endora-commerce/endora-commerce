@@ -28,6 +28,15 @@ import { readDecimalText } from './price-cell.js';
  */
 
 export type CsvLanguage = 'en' | 'pl';
+
+/**
+ * The fixed CSV format an admin language reads and writes: Polish columns and a
+ * decimal comma for `pl`, English otherwise (deliberately two formats, unlike the
+ * grid, whose separator follows every admin language — issue #2598).
+ */
+export function csvLanguageOf(adminLanguage: string): CsvLanguage {
+  return adminLanguage.split('-', 1)[0]!.toLowerCase() === 'pl' ? 'pl' : 'en';
+}
 export type CsvEncoding = 'utf-8' | 'windows-1250';
 export type CsvSeparator = ';' | ',';
 

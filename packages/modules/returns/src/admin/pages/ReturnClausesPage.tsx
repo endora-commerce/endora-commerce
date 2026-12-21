@@ -23,14 +23,22 @@ import {
   RowActionMenu,
   RowActionMenuItem,
   SalesChannelPicker,
+  useTranslationLanguageOffer,
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { LANGUAGE_FALLBACK, SUPPORTED_LANGUAGES, type ReturnCaseClauseDto } from '@endora-commerce/contracts';
+import { LANGUAGE_FALLBACK, type ReturnCaseClauseDto } from '@endora-commerce/contracts';
 import { returnsClient, type ClauseBody } from '../api/returns-client.js';
 
-const LANGUAGES: string[] = [...SUPPORTED_LANGUAGES];
+/**
+ * The languages a clause is written in (issue #2713; owner ruling of 2026-12-15 on #2583):
+ * the default language first, then every enabled translation language and every language
+ * the clause already holds — not only English and Polish.
+ */
+function clauseLanguages(offered: readonly string[]): string[] {
+  return Array.from(new Set([LANGUAGE_FALLBACK, ...offered]));
+}
 const TEXT_MAX = 5000;
 /** The language strip's ids: its tabs name the per-language fields below them (`aria-controls`). */
 const LANGUAGE_TABS_ID = 'return-clause-language';
@@ -70,6 +78,9 @@ function filled(values: Record<string, string>): Record<string, string> {
 export function ReturnClausesPage(): ReactNode {
   const tr = useTranslation('returns');
   const { language } = useTranslationContext();
+  // The "missing" badge counts the enabled languages, once they are known.
+  const enabled = useTranslationLanguageOffer([]);
+  const missingIn = enabled.degraded === null ? clauseLanguages(enabled.editable) : [];
   const [clauses, setClauses] = useState<ReturnCaseClauseDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ clause: ReturnCaseClauseDto | null } | null>(null);
@@ -94,7 +105,7 @@ export function ReturnClausesPage(): ReactNode {
       header: tr('clauses.col.label'),
       primary: true,
       render: (c) => {
-        const missing = LANGUAGES.filter((l) => !c.label[l] || !c.text[l]);
+        const missing = missingIn.filter((l) => !c.label[l] || !c.text[l]);
         return (
           <span className="flex flex-wrap items-center gap-2">
             <span>{c.label[LANGUAGE_FALLBACK] ?? Object.values(c.label)[0]}</span>
@@ -216,6 +227,10 @@ function ClauseDialog(props: {
       : EMPTY,
   );
   const [language, setLanguage] = useState<string>(LANGUAGE_FALLBACK);
+  const offer = useTranslationLanguageOffer(
+    clause ? Object.keys({ ...clause.label, ...clause.text, ...(clause.linkUrl ?? {}) }) : [],
+  );
+  const languages = clauseLanguages(offer.editable);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const labelRef = useRef<HTMLInputElement>(null);
@@ -285,7 +300,7 @@ function ClauseDialog(props: {
           </Alert>
         )}
         <ContentLanguageTabs
-          languages={LANGUAGES}
+          languages={languages}
           activeLanguage={language}
           onChange={setLanguage}
           idBase={LANGUAGE_TABS_ID}

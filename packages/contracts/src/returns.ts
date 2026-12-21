@@ -403,6 +403,15 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * filed. `null` for a case filed before the classification existed.
    */
   consumerWithdrawal: z.boolean().nullable(),
+  /**
+   * Issue #2787 — the operator marked the case *Parcel refused — never
+   * delivered*: a return whose goods never reached the buyer. Settable until
+   * the case is settled. Before the order's first VAT invoice those goods stay
+   * off it and no correction follows; once an invoice covers them, the
+   * correction says the parcel was refused. Optional on the wire, so an older
+   * producer still parses; absent reads as `false`.
+   */
+  deliveryRefused: z.boolean().optional(),
   /** The consumer's consent to a resolution other than a refund, when one is on record (design D1). */
   alternativeResolutionConsent: alternativeResolutionConsentSchema.nullable(),
   /** When the case entered `authorized`; null while it has not. */
@@ -995,6 +1004,19 @@ export const recordAlternativeConsentRequestSchema = z.object({
 export type RecordAlternativeConsentRequest = z.infer<typeof recordAlternativeConsentRequestSchema>;
 
 /**
+ * `PUT /api/v1/admin/returns/:id/delivery-refused` (issue #2787): the operator
+ * marks a return case *Parcel refused — never delivered*, or clears the mark.
+ * Refused once the case is settled (`409 INVALID_TRANSITION`,
+ * `details.code: 'delivery_refused_frozen'`) or closed (`case_closed`), and on a
+ * complaint (`422 VALIDATION_FAILED`, `delivery_refused_not_a_return`). Answers
+ * the case detail.
+ */
+export const setDeliveryRefusedRequestSchema = z.object({
+  deliveryRefused: z.boolean(),
+});
+export type SetDeliveryRefusedRequest = z.infer<typeof setDeliveryRefusedRequestSchema>;
+
+/**
  * What became of the corrective invoice a settlement asked for (#135).
  *
  * Both outcomes are stated. A settled return on an order that was never
@@ -1216,6 +1238,11 @@ export interface OrderReturnRefund {
    * or the `not_due` 0.115.0 recorded for it). The correction
    * issued after it accounts for this refund, so the invoice does not count it
    * as refunded. Absent: `false`.
+   *
+   * Issue #2787 — a return's refund too: `awaiting_invoice` of either kind,
+   * and, while the order has no VAT invoice yet, the `not_due` or
+   * `not_requested` a return (or the `not_requested` a complaint) recorded
+   * before 0.117.0, which are corrected after the invoice as well.
    */
   awaitingCorrection?: boolean;
 }
@@ -1249,6 +1276,15 @@ export interface OrderReturnedQuantity {
    * nothing was withheld.
    */
   retained?: string;
+  /**
+   * Issue #2787 — `true` on a row that counts only cases the operator marked
+   * *Parcel refused — never delivered*: those goods never reached the buyer, so
+   * the first VAT invoice leaves them off and no correction follows it. Such
+   * quantities are reported in a row of their own, so a line may appear twice,
+   * once with the flag and once without. Absent: delivered goods given back,
+   * which a VAT invoice keeps at full value and a correction credits.
+   */
+  deliveryRefused?: true;
 }
 
 /**
@@ -1282,6 +1318,11 @@ export interface ReturnRefundReadPort {
    * The quantity of each order line that came back, one entry per line with
    * any (issue #435), so an invoice issued after a return — when there is no
    * invoice to correct yet — lists only what the buyer kept.
+   *
+   * Issue #2787 — one entry per line and per refusal: what cases marked
+   * *Parcel refused — never delivered* gave back is a row of its own, flagged
+   * `deliveryRefused`, so a VAT invoice leaves those goods off and keeps the
+   * rest at full value. A reader summing per line still gets the total.
    */
   listReturnedQuantities(orderId: string): Promise<OrderReturnedQuantity[]>;
   /**
@@ -1324,7 +1365,15 @@ export interface ReturnCaseCommandPort {
    * Issue #2754 — issue the corrections the order's settled complaints still
    * wait for: a complaint settled with money before the order's first VAT
    * invoice (`awaiting_invoice`, or `not_due` as 0.115.0 recorded it), and one
-   * whose correction failed after it. Each goes through
+   * whose correction failed after it.
+   *
+   * Issue #2787 — returns too, one correction per return case: a return settled
+   * with money before the first VAT invoice (`awaiting_invoice`, or the
+   * `not_due` / `not_requested` recorded before 0.117.0) and one whose
+   * correction failed. A line returned in full before the invoice gets one
+   * correction carrying the complaint money on it as well; such a complaint
+   * gets no document of its own and is recorded `issued` with that document's
+   * id. Documents are issued in the order the refunds were recorded. Each goes through
    * `correctiveInvoicePort.createCorrection`, with the input the settlement
    * builds, and its outcome is recorded on the refund by the Command
    * `return_case.corrective_invoice.record` — `issued`, or `failed` with the
@@ -1355,6 +1404,12 @@ export interface OrderPriceReduction {
 export interface OrderRefundedCharges {
   delivery: string;
   surcharge: string;
+  /**
+   * Issue #2787 — the part of `delivery` and `surcharge` refunded by cases
+   * marked *Parcel refused — never delivered*, included in both. A VAT invoice
+   * leaves only this part off its charges. Absent: no such case counts.
+   */
+  deliveryRefused?: { delivery: string; surcharge: string };
 }
 
 // --- the other three consumer-declared seams ---------------------------------
@@ -1529,6 +1584,36 @@ export interface CorrectiveInvoiceLine {
    * credited. The document stores quantity 0.
    */
   basis?: CorrectionLineBasis;
+  /**
+   * Issue #2787 (Q-B) — the complaints settled before the first VAT invoice
+   * whose money this `returned_goods` line also credits: the line came back in
+   * full after them, so one correction takes it to zero (or to the fee). Used
+   * only for the line's name; `amount` already includes their money.
+   */
+  includedComplaints?: CorrectionIncludedComplaint[];
+  /**
+   * Issue #2787 — the amount withheld from the refund of this `returned_goods`
+   * line, gross, which stays on the invoice as a fee included in the sale. Used
+   * only for the line's name: it is never credited and never validated against
+   * `amount`.
+   */
+  fee?: CorrectionLineFee;
+}
+
+/** Issue #2787 — a complaint a returned line folds in, as its name states it. */
+export interface CorrectionIncludedComplaint {
+  /** The complaint's RMA number. Absent: the name states only the day. */
+  caseReference?: string;
+  /** The day the complaint was agreed (`YYYY-MM-DD`), used only for the name. */
+  agreedOn: string;
+}
+
+/** Issue #2787 — the fee withheld on a returned line, as its name states it. */
+export interface CorrectionLineFee {
+  /** Gross, in the correction's currency. Never credited. */
+  amount: number;
+  /** Why it was withheld. Absent: the generic return-related fee wording. */
+  reason?: string;
 }
 
 export interface CorrectiveInvoiceInput {
@@ -1562,6 +1647,21 @@ export interface CorrectiveInvoiceInput {
    * Absent: the label names no date.
    */
   reductionAgreedOn?: string;
+  /**
+   * Issue #2787 — the day the return was settled (`YYYY-MM-DD`, in the shop's
+   * time zone). Used only for the name of a `returned_goods` line, which then
+   * states the return and that day. Absent: the line carries the bare product
+   * name.
+   */
+  returnedOn?: string;
+  /**
+   * Issue #2787 — the return's parcel was refused and never delivered: a
+   * `returned_goods` line is named as a refused delivery (the
+   * `lines.deliveryRefused` key), with the return and `returnedOn`. Used only
+   * for the name.
+   * Absent: goods delivered and given back.
+   */
+  deliveryRefused?: true;
   /**
    * Issue #876 — the order's charges this correction credits, gross: a
    * consumer's withdrawal from the whole sale refunds the delivery and the
