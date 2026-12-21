@@ -98,7 +98,7 @@ export function SalesChannelEditPage(): ReactNode {
       try {
         const created = await salesChannelsClient.create({
           code: value.code,
-          name: { 'en-US': value.name },
+          name: value.name,
           ...(value.themeCode ? { themeCode: value.themeCode } : {}),
           languages: value.languages,
           defaultLanguage: value.defaultLanguage,
@@ -349,7 +349,7 @@ function ChannelEditSection({
               try {
                 const updated = await salesChannelsClient.update(channel.code, {
                   expectedVersion: channel.version,
-                  name: { 'en-US': value.name },
+                  name: value.name,
                   ...(value.themeCode !== undefined ? { themeCode: value.themeCode || null } : {}),
                   languages: value.languages,
                   defaultLanguage: value.defaultLanguage,

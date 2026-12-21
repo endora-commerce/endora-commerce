@@ -30,6 +30,18 @@ const client = vi.hoisted(() => ({
 }));
 vi.mock('../../../../packages/modules/blog/src/admin/api/blog-client', () => ({ blogClient: client }));
 
+/** The sales channels' languages the tag's name fields follow (#2601); unread unless a test sets them. */
+const channels = vi.hoisted(() => ({ languages: null as string[] | null }));
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  const get = async (url: string): Promise<unknown> => {
+    if (channels.languages && url.startsWith('/api/v1/admin/sales-channels?')) return { items: [{ code: 'web', defaultLanguage: 'en-US' }] };
+    if (channels.languages && url === '/api/v1/admin/sales-channels/web') return { code: 'web', languages: channels.languages };
+    throw new Error('offline');
+  };
+  return { ...actual, apiClient: { ...actual.apiClient, get } };
+});
+
 const { BlogPostListPage } = await import('../../../../packages/modules/blog/src/admin/pages/BlogPostListPage');
 const { BlogTagListPage } = await import('../../../../packages/modules/blog/src/admin/pages/BlogTagListPage');
 const { BlogCategoryTreePage } = await import('../../../../packages/modules/blog/src/admin/pages/BlogCategoryTreePage');
@@ -37,6 +49,8 @@ const { BlogCategoryTreePage } = await import('../../../../packages/modules/blog
 const read = (path: string): Record<string, string> =>
   JSON.parse(readFileSync(resolve(process.cwd(), path), 'utf8')) as Record<string, string>;
 const en = read('../packages/modules/blog/i18n/en.json');
+/** The English name field of the per-language name (#2601). */
+const NAME_EN_US = en['tagList.nameLabelIn']!.replace('{language}', 'English (United States)');
 const pl = read('../packages/modules/blog/i18n/pl.json');
 const core = read('../packages/modules/_i18n/i18n/en.json');
 
@@ -84,6 +98,7 @@ async function openRowMenu(name: string): Promise<void> {
 }
 
 beforeEach(() => {
+  channels.languages = null;
   for (const fn of Object.values(client)) fn.mockReset();
   client.listPosts.mockResolvedValue({ data: [post()], pagination: pagination(1) });
   client.listTags.mockResolvedValue({ data: [tag()], pagination: pagination(1) });
@@ -104,7 +119,7 @@ describe('blog lists — copy', () => {
       expect(pl[`${list}.cardTitle`], list).toBeUndefined();
     }
     // The locale is not copy (CONTENT-21).
-    expect(en['tagList.descriptionLabel']).not.toMatch(/en-US/);
+    expect(en['tagList.descriptionLabelIn']).not.toMatch(/en-US/);
   });
 });
 
@@ -174,11 +189,11 @@ describe('blog tag list', () => {
   it('draws no form above the list; "New tag" opens it in a dialog', async () => {
     mount(<BlogTagListPage />);
     await screen.findByText('Comparison');
-    expect(screen.queryByRole('textbox', { name: en['tagList.nameLabel']! })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: NAME_EN_US })).not.toBeInTheDocument();
     expect(screen.getAllByRole('heading')).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: en['tagList.newTag']! }));
     const dialog = await screen.findByRole('dialog', { name: en['tagList.newTag']! });
-    await userEvent.type(within(dialog).getByRole('textbox', { name: en['tagList.nameLabel']! }), 'Buyer guides');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: NAME_EN_US }), 'Buyer guides');
     // The code follows the name (Tesler).
     expect((within(dialog).getByRole('textbox', { name: en['tagList.codeLabel']! }) as HTMLInputElement).value).toBe('buyer-guides');
     await userEvent.click(within(dialog).getByRole('button', { name: en['tagList.createTag']! }));
@@ -193,7 +208,7 @@ describe('blog tag list', () => {
     await openRowMenu('Comparison');
     await userEvent.click(await screen.findByRole('menuitem', { name: en['listActions.edit']! }));
     const dialog = await screen.findByRole('dialog', { name: en['tagList.editTag']! });
-    const name = within(dialog).getByRole('textbox', { name: en['tagList.nameLabel']! }) as HTMLInputElement;
+    const name = within(dialog).getByRole('textbox', { name: NAME_EN_US }) as HTMLInputElement;
     expect(name.value).toBe('Comparison');
     await userEvent.clear(name);
     await userEvent.type(name, 'Comparisons');
@@ -203,12 +218,36 @@ describe('blog tag list', () => {
     );
   });
 
+  it('names a tag in every channel language and keeps a stored one no channel offers (#2601)', async () => {
+    channels.languages = ['de-DE', 'en-US'];
+    client.listTags.mockResolvedValue({ data: [tag({ name: { 'en-US': 'Comparison', 'fr-FR': 'Comparaison' } })], pagination: pagination(1) });
+    mount(<BlogTagListPage />);
+    await openRowMenu('Comparison');
+    await userEvent.click(await screen.findByRole('menuitem', { name: en['listActions.edit']! }));
+    const dialog = await screen.findByRole('dialog', { name: en['tagList.editTag']! });
+    const nameIn = (language: string): string => en['tagList.nameLabelIn']!.replace('{language}', language);
+    const descriptionIn = (language: string): string => en['tagList.descriptionLabelIn']!.replace('{language}', language);
+    expect(await within(dialog).findByRole('textbox', { name: nameIn('French (France)') })).toHaveAttribute('readonly');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: nameIn('German (Germany)') }), 'Vergleich');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: descriptionIn('German (Germany)') }), 'Produkte im Vergleich');
+    await userEvent.click(within(dialog).getByRole('button', { name: en['tagList.saveTag']! }));
+    await waitFor(() =>
+      expect(client.patchTag).toHaveBeenCalledWith(
+        TAG_ID,
+        expect.objectContaining({
+          name: { 'en-US': 'Comparison', 'fr-FR': 'Comparaison', 'de-DE': 'Vergleich' },
+          description: { 'de-DE': 'Produkte im Vergleich' },
+        }),
+      ),
+    );
+  });
+
   it('links an invalid field to its error instead of a banner', async () => {
     mount(<BlogTagListPage />);
     await userEvent.click(await screen.findByRole('button', { name: en['tagList.newTag']! }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: en['tagList.createTag']! }));
-    const nameInput = within(dialog).getByRole('textbox', { name: en['tagList.nameLabel']! });
+    const nameInput = within(dialog).getByRole('textbox', { name: NAME_EN_US });
     expect(nameInput).toHaveAttribute('aria-invalid', 'true');
     expect(client.createTag).not.toHaveBeenCalled();
   });

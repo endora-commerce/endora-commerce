@@ -603,6 +603,7 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_DELIVERY_METHOD_UNAVAILABLE' },
     { code: 'RETURN_SETTLEMENT_IN_PROGRESS' },
     { code: 'RETURN_CORRECTION_MANUAL_REQUIRED' },
+    { code: 'RETURN_CORRECTION_NO_LINES' },
     { code: 'RETURN_REFUND_EXCEEDS_PAID', tokens: ['delivery', 'surcharge'] },
     { code: 'RETURN_REFUND_GATEWAY_FAILED' },
     { code: 'RETURN_STATUS_CODE_TAKEN' },

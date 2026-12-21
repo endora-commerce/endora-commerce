@@ -391,6 +391,18 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
     const carried = new Set(absorbed.map((a) => a.caseId));
     for (const job of jobs) {
       let doc: DocumentResult;
+      if (job.input.lines.length === 0 && job.input.charges === undefined) {
+        // Nothing to credit — a money case with no goods line and no charge,
+        // which only rows written past the API can be (review of #2806): never
+        // asked for, since the corrective path would issue an empty document.
+        const error = nothingToCredit(job.owner.rc.id);
+        doc = { outcome: 'failed', code: error.code, error };
+        documents.set(job.owner.rc.id, doc);
+        if (job.owner.pending && !carried.has(job.owner.rc.id)) {
+          results.set(job.owner.rc.id, await this.#settle(job.owner.rc, job.owner.refund, doc, trigger, options));
+        }
+        continue;
+      }
       try {
         const result = await this.deps.correctiveInvoice.createCorrection(job.input);
         // Still no VAT invoice to correct: nothing changes, it goes on waiting.
@@ -486,6 +498,22 @@ async function loadOrderRefunds(em: EntityManager, orderId: string): Promise<Ord
 /** The code a failed correction is reported with: the refusal's own, else `INTERNAL`. */
 function codeOf(error: unknown): string {
   return error instanceof HttpError ? error.code : ERROR_CODES.INTERNAL;
+}
+
+/**
+ * A correction that would credit nothing (review of #2806). Every case filed
+ * against an order has a line naming its order line (`lines` is `min(1)`), and
+ * a charge is refunded only by the case completing a withdrawal, which has its
+ * goods; so this is a row written past the API. It stays `failed` until the
+ * case is repaired, and is then issued from it.
+ */
+function nothingToCredit(returnCaseId: string): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.RETURN_CORRECTION_NO_LINES,
+    'This case has a refund but no product line and refunds no charge, so its corrective invoice would credit nothing.',
+    { returnCaseId },
+  );
 }
 
 function notPending(): HttpError {

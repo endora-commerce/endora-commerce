@@ -228,7 +228,7 @@ describe('ChannelIdentityForm — sections (#1552)', () => {
     const locales = region(en['identity.section.locales']!);
     const storefront = region(en['identity.section.storefront']!);
     expect(identity.contains(document.getElementById('sc-code'))).toBe(true);
-    expect(identity.contains(document.getElementById('sc-name'))).toBe(true);
+    expect(identity.contains(document.getElementById('sc-name-en-US'))).toBe(true);
     expect(identity.contains(document.getElementById('sc-theme'))).toBe(true);
     expect(locales.contains(document.getElementById('sc-languages'))).toBe(true);
     expect(locales.contains(document.getElementById('sc-default-curr'))).toBe(true);

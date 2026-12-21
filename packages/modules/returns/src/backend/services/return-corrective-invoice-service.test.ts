@@ -186,6 +186,46 @@ describe('ReturnCorrectiveInvoiceService.issuePendingCorrectiveInvoices', () => 
     expect(issued).toEqual([]);
   });
 
+  // Review of #2806 — a money case with no goods line (only rows written past
+  // the API: every order case is filed with at least one line naming its order
+  // line). Its correction would credit nothing, so it is never asked for: the
+  // refund is recorded `failed` by the Command, with its own code, and the
+  // other cases are corrected all the same.
+  it.each([
+    ['return', returnCase],
+    ['complaint', complaintCase],
+  ] as const)('records a %s with no line failed with RETURN_CORRECTION_NO_LINES, asking for no document', async (_kind, make) => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [make('c1'), returnCase('c2', { resolvedAt: day(11) })]],
+      [Refund, [refundRow('r1', 'c1', 'awaiting_invoice'), refundRow('r2', 'c2', 'awaiting_invoice', { createdAt: day(11) })]],
+      [ReturnCaseItem, [itemRow('c2')]],
+    ]);
+    const { svc, issued, recorded } = service({ tables });
+
+    await expect(svc.issuePendingCorrectiveInvoices(ORDER)).resolves.toEqual({
+      issued: [{ returnCaseId: 'c2', invoiceId: 'inv-c2', number: 'KOR/c2' }],
+      failed: [{ returnCaseId: 'c1', code: 'RETURN_CORRECTION_NO_LINES' }],
+    });
+    expect(issued.map((i) => i.idempotencyKey)).toEqual(['c2']);
+    expect(recorded.find((r) => r.objectId === 'c1')?.after).toMatchObject({ correctiveInvoice: 'failed' });
+    expect(tables.get(Refund)!.find((r) => r['id'] === 'r1')!['correctiveInvoiceOutcome']).toBe('failed');
+  });
+
+  it('asks for a return with no goods line that refunds a charge: the correction credits the charge', async () => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [returnCase('c1', { approvedDeliveryRefund: '15.99' })]],
+      [Refund, [refundRow('r1', 'c1', 'awaiting_invoice', { amount: '15.99' })]],
+      [ReturnCaseItem, []],
+    ]);
+    const { svc, issued } = service({ tables });
+
+    await expect(svc.issuePendingCorrectiveInvoices(ORDER)).resolves.toEqual({
+      issued: [{ returnCaseId: 'c1', invoiceId: 'inv-c1', number: 'KOR/c1' }],
+      failed: [],
+    });
+    expect(issued).toEqual([expect.objectContaining({ lines: [], total: 15.99, charges: { delivery: 15.99 } })]);
+  });
+
   // Issue #2787 (Q-6) — before the first VAT invoice nothing waives a
   // correction: a complaint 0.115.0 left on `not_due` and a return 0.116.0
   // left on `not_due` are both picked up after that invoice.
@@ -438,6 +478,26 @@ describe('ReturnCorrectiveInvoiceService.issueForCase (#2787)', () => {
       expect(issued).toEqual([]);
       expect(commands).toEqual([]);
     }
+  });
+
+  it('refuses a failed case with no line with RETURN_CORRECTION_NO_LINES, keeps it failed, and issues it once repaired', async () => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [returnCase(RET, { resolvedAt: day(9) })]],
+      [Refund, [refundRow('r-ret', RET, 'failed', { createdAt: day(9) })]],
+      [ReturnCaseItem, []],
+    ]);
+    const { svc, issued, recorded } = service({ tables });
+    await expect(svc.issueForCase(RET)).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'RETURN_CORRECTION_NO_LINES',
+      details: { returnCaseId: RET },
+    });
+    expect(issued).toEqual([]);
+    expect(recorded.map((r) => r.after)).toEqual([expect.objectContaining({ correctiveInvoice: 'failed' })]);
+
+    tables.get(ReturnCaseItem)!.push(itemRow(RET));
+    await expect(svc.issueForCase(RET)).resolves.toEqual({ outcome: 'issued', invoiceId: `inv-${RET}` });
+    expect(issued.map((i) => i.idempotencyKey)).toEqual([RET]);
   });
 
   it("leaves a return's `not_due` final once the order was invoiced", async () => {

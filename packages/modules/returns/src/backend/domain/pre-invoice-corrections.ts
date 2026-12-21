@@ -160,7 +160,10 @@ export function planPreInvoiceCorrections(input: {
     if (c.kind === 'complaint') {
       const carriedElsewhere = absorbedLines.get(c.id) ?? new Set<string>();
       const lines = c.lines.filter((l) => !carriedElsewhere.has(l.orderItemId));
-      if (lines.length === 0) continue;
+      // Every line carried elsewhere: nothing of its own. A complaint with no
+      // line at all still gets its (empty) document, which its caller refuses
+      // and records, rather than leaving it waiting unseen (review of #2806).
+      if (lines.length === 0 && c.lines.length > 0) continue;
       documents.push({
         caseId: c.id,
         refundId: c.refund.id,

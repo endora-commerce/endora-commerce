@@ -228,4 +228,12 @@ describe('planPreInvoiceCorrections (#2787)', () => {
     expect(out.documents.map((d) => [d.caseId, d.pending, d.input.total])).toEqual([['r1', true, 24.6]]);
     expect(out.absorbed).toEqual([{ caseId: 'c1', refundId: 'refund-c1', carriedBy: ['r1'], ownDocument: false }]);
   });
+
+  // Review of #2806 — a money case with no line (rows written past the API)
+  // still gets its document, empty, so its caller refuses it and records it
+  // failed rather than leaving it waiting unseen.
+  it('keeps a document for a complaint with no line, so it is reported rather than left waiting', () => {
+    const out = plan([kase('c1', 'complaint', 5, [], { refund: { id: 'refund-c1', amount: '4.60', createdAt: at(5), pending: true } })]);
+    expect(out.documents.map((d) => [d.caseId, d.pending, d.input.lines, d.input.total])).toEqual([['c1', true, [], 0]]);
+  });
 });

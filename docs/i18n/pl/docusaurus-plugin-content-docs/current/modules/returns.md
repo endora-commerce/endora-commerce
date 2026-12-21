@@ -126,6 +126,10 @@ Klient i gość czytają status w języku strony, dowolnym języku włączonym n
 nazwę w tym języku, potem nazwę zapisaną dla tego samego języka głównego, potem nazwę domyślną,
 potem nazwę angielską, a na końcu kod.
 
+W panelu status i powód zwrotu nazywa się w każdym języku włączonym na ekranie Języki: edytor ma
+jedno pole na każdy język, a jedna nazwa wystarczy. Nazwa zapisana w języku, który nie jest już
+włączony, jest nadal pokazana, a zapis ją zachowuje.
+
 ## Powiadomienia
 
 Każda z poniższych wiadomości to wiadomość transakcyjna, którą operator edytuje i może wyłączyć w
@@ -372,6 +376,8 @@ zaznacza, a bez tego sprawa jest odrzucana — albo jest *Tylko informacją*.
 - Zmiana treści lub linku klauzuli rozpoczyna nową wersję. Klient, który wysyła formularz, gdy
   warunki się zmieniły, jest proszony o ponowne przeczytanie i akceptację
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
+- Edytor ma kartę dla każdego języka włączonego na ekranie Języki oraz dla każdego innego języka,
+  który klauzula już zawiera.
 - Etykieta i treść są wymagane w języku domyślnym. Klient widzi je razem w języku strony —
   dowolnym języku włączonym na ekranie Języki — potem w języku zapisanym dla tego samego języka
   głównego, potem po angielsku, a na końcu w pierwszym języku, który ma obie. Sprawa zapisuje
@@ -499,7 +505,10 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   oczekujące i korygowane po pierwszej fakturze; na zamówieniu zafakturowanym przed 0.117.0 są
   ostateczne. Reklamacji na pozycji, którą zwrot zdjął z faktury wystawionej przed 0.117.0, platforma
   nie skoryguje: *Wystaw fakturę korygującą* odmawia z kodem `409 RETURN_CORRECTION_MANUAL_REQUIRED`,
-  do ręcznej korekty.
+  do ręcznej korekty. Sprawa ze zwrotem pieniędzy, ale bez pozycji produktu i bez zwróconej opłaty —
+  której nie tworzy żadna ścieżka zgłoszenia, tylko wiersze zapisane z pominięciem API — nigdy nie
+  dostaje korekty, która niczego by nie korygowała: jej wynik jest zapisywany jako nieudany z kodem
+  `RETURN_CORRECTION_NO_LINES`, a *Wystaw fakturę korygującą* wystawia ją po naprawieniu sprawy.
 - **Domyślna kwota zwrotu jest przeliczana przy rozliczeniu** — kwota, którą sprawa pokazuje po
   otwarciu, jest wstępna. Rozliczenie przelicza ją, jedno rozliczenie zamówienia naraz, na podstawie
   spraw rozliczonych do tej chwili. Towary z tego, co kupujący zatrzymuje, zdejmuje tylko zwrot

@@ -138,6 +138,11 @@ enabled on the Languages screen: its name in that language, then a name stored
 for the same primary language, then its default name, then its English name,
 then its code.
 
+In the admin, a status and a return reason are named in every language enabled on
+the Languages screen: the editor has one field per language, and one name is
+enough. A name stored in a language that is no longer enabled is still shown, and
+a save keeps it.
+
 ## Notifications
 
 Every e-mail below is a transactional e-mail an operator edits, and may switch
@@ -406,6 +411,8 @@ ticks it, and the case is refused without it — or *Information only*.
 - Changing a clause's text or link starts a new revision. A customer who submits
   while the terms changed is asked to read and accept them again
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
+- The editor has a tab for every language enabled on the Languages screen, and for
+  any other language the clause already holds.
 - The label and the text are required in the default language. The customer sees
   them together in the language of the page — any language enabled on the
   Languages screen — then in a language stored for the same primary language, then
@@ -554,7 +561,12 @@ still names.
   invoice; on an order invoiced before 0.117.0 they are final. A complaint on a
   line a return took off an invoice issued before 0.117.0 cannot be corrected by
   the platform: *Issue corrective invoice* refuses it with
-  `409 RETURN_CORRECTION_MANUAL_REQUIRED`, for a manual correction.
+  `409 RETURN_CORRECTION_MANUAL_REQUIRED`, for a manual correction. A case
+  with a refund but no product line and no charge refunded — which no filing
+  path creates, only rows written past the API — is never issued a correction
+  that would credit nothing: its outcome is recorded failed with
+  `RETURN_CORRECTION_NO_LINES`, and *Issue corrective invoice* issues it once
+  the case is repaired.
 - **The default refund is recomputed at settlement** — the figure a case shows
   when it is opened is provisional. The settlement recomputes it, one
   settlement of an order at a time, from the cases settled by then. Only a

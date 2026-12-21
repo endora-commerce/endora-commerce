@@ -32,7 +32,9 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   return {
     ...actual,
     apiClient: {
-      get: (...args: unknown[]) => api.get(...args),
+      // The enabled translation languages the name fields follow (#2713).
+      get: (...args: unknown[]) =>
+        args[0] === '/api/v1/admin/i18n/languages' ? Promise.resolve({ data: [{ code: 'en' }, { code: 'pl' }] }) : api.get(...args),
       post: (...args: unknown[]) => api.post(...args),
       put: (...args: unknown[]) => api.put(...args),
       patch: (...args: unknown[]) => api.patch(...args),
@@ -315,7 +317,7 @@ describe('ReturnReasonsPage in Polish (#1472)', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: 'Nowy powód' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Nowy powód' }));
-    await userEvent.type(dialog.getByLabelText(/^Etykieta \(po angielsku\)/), 'Wrong size');
+    await userEvent.type(dialog.getByLabelText(/^Etykieta — angielski/), 'Wrong size');
     await userEvent.selectOptions(dialog.getByLabelText('Dotyczy'), 'return');
     await userEvent.clear(dialog.getByLabelText('Waga sortowania'));
     await userEvent.type(dialog.getByLabelText('Waga sortowania'), '5');
@@ -542,7 +544,7 @@ describe('ReturnStatusesConfigPage in Polish (#1472)', () => {
     await screen.findByText('received');
     await userEvent.click(screen.getByRole('button', { name: 'Nowy status' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Nowy status' }));
-    await userEvent.type(dialog.getByLabelText(/^Nazwa \(po angielsku\)/), 'In inspection');
+    await userEvent.type(dialog.getByLabelText(/^Nazwa — angielski/), 'In inspection');
     expect((dialog.getByLabelText(/^Kod nowego statusu/) as HTMLInputElement).value).toBe('in_inspection');
     api.post.mockResolvedValueOnce({ data: GRAPH });
     await userEvent.click(dialog.getByRole('button', { name: 'Dodaj status' }));

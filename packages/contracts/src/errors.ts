@@ -613,6 +613,12 @@ export const ERROR_CODES = {
    */
   RETURN_CORRECTION_MANUAL_REQUIRED: 'RETURN_CORRECTION_MANUAL_REQUIRED',
   /**
+   * 422 — issue #2787: the case's corrective invoice would credit nothing, because
+   * the case has a refund but no goods line and refunds no charge; nothing is issued
+   * and the outcome stays `failed` until the case is repaired (`details.returnCaseId`).
+   */
+  RETURN_CORRECTION_NO_LINES: 'RETURN_CORRECTION_NO_LINES',
+  /**
    * 422 — a refund above what may be refunded, for a line (`details.returnCaseItemId`)
    * or a charge (token `delivery` / `surcharge`); `requested`, `maximum` as
    * two-decimal strings and `currency`.
