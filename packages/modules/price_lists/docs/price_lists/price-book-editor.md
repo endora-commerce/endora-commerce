@@ -112,6 +112,9 @@ Type into a cell:
 | `-5%`, `+20%` | a 5 % discount, a 20 % surcharge |
 | `-3`, `+3` | an amount adjustment of −3 or +3 |
 
+A stored price is shown with the decimal separator of your admin language — a comma in Polish or
+German, a point in English — and the cell reads either when you type.
+
 The cell shows the kind in words and with an icon, never by colour alone. A percentage says what it
 is taken off: *of base* in a catalogue book, *of catalogue price* in a buyer or sale book, *of the
 product's base* on a variant line of a base book. A value that cannot be read, has too many

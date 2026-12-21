@@ -49,7 +49,7 @@ export function PriceExplainerPage(): ReactNode {
   const api = usePriceBooksApi();
   const { hasPermission } = useAuth();
   const { language: adminLanguage } = useTranslationContext();
-  const language: PriceCellLanguage = adminLanguage === 'pl' ? 'pl' : 'en';
+  const language: PriceCellLanguage = adminLanguage;
   const localizedName = useLocalizedName();
   const [params] = useSearchParams();
   const id = useId();

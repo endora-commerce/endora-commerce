@@ -39,7 +39,7 @@ import {
   historyQuantityText,
 } from '../lib/history-labels.js';
 import type { PriceBooksApi } from '../lib/price-books-api.js';
-import type { PriceCellLanguage } from '../lib/price-cell.js';
+import { decimalSeparatorOf, type PriceCellLanguage } from '../lib/price-cell.js';
 import { usePriceBooksApi } from '../lib/use-price-books-api.js';
 
 /**
@@ -84,8 +84,7 @@ const historyHref = (bookId: string, productId?: string): string =>
   `/price-lists/${encodeURIComponent(bookId)}?${new URLSearchParams(productId ? { tab: 'history', product: productId } : { tab: 'history' }).toString()}`;
 
 function useLanguage(): PriceCellLanguage {
-  const { language } = useTranslationContext();
-  return language === 'pl' ? 'pl' : 'en';
+  return useTranslationContext().language;
 }
 
 export function PriceHistory({ book, productId }: { readonly book: PriceBook; readonly productId: string | null }): ReactNode {
@@ -170,7 +169,7 @@ function BookChanges({ book }: { readonly book: PriceBook }): ReactNode {
   const renderValue = (field: string, raw: unknown): ReactNode => {
     if (raw === null || raw === undefined) return <span className="text-muted-foreground">{t('history.none')}</span>;
     if (field === 'audience') return historyAudienceText(t, raw as PriceBookHistoryAudience, memberName);
-    if (field === 'amountMultiplier') return `× ${String(raw).replace('.', language === 'pl' ? ',' : '.')}`;
+    if (field === 'amountMultiplier') return `× ${String(raw).replace('.', decimalSeparatorOf(language))}`;
     return String(raw);
   };
 

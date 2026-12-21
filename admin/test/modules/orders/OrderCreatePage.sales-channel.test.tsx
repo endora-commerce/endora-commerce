@@ -121,7 +121,7 @@ beforeEach(() => {
   });
 });
 
-function renderPage(entry: string): void {
+function renderPage(entry: string, language: 'en' | 'de' = 'en'): void {
   renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={[entry]}>
@@ -133,6 +133,7 @@ function renderPage(entry: string): void {
       },
     ),
     BUNDLE,
+    { language: language as never },
   );
 }
 
@@ -251,5 +252,23 @@ describe('OrderCreatePage — the sales channel (#515)', () => {
       await screen.findByText("This sales channel is not one of the organization's active sales channels. Choose one of them."),
     ).toBeInTheDocument();
     expect(navigateSpy).not.toHaveBeenCalled();
+  });
+
+  it('names the channel and the methods in the admin language, German included (#2602)', async () => {
+    const german = { ...RETAIL, name: { 'en-US': 'Retail', 'de-DE': 'Einzelhandel' } };
+    getSpy.mockImplementation((path: string) => {
+      if (path.includes('/addresses')) return Promise.resolve({ data: { personal: [], organization: [ORG_ADDRESS] } });
+      if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
+      if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
+      if (path === CHANNELS_URL) return Promise.resolve(orgSalesChannels([german], [german.id], ORG));
+      if (path.startsWith('/api/v1/admin/payment-methods')) {
+        return Promise.resolve({ data: [{ id: 'pay-1', code: 'PM', name: { 'en-US': 'Payment 1', 'de-DE': 'Zahlung 1' }, status: 'active' }] });
+      }
+      return Promise.resolve({ data: [] });
+    });
+    renderPage('/orders/new?customerAccountId=cust-1', 'de');
+    await waitFor(() => expect(byId('salesChannelId')).toHaveValue('Einzelhandel'));
+    await userEvent.click(byId('paymentMethodId'));
+    expect(await screen.findByRole('option', { name: /Zahlung 1/ })).toBeInTheDocument();
   });
 });
