@@ -274,8 +274,10 @@ export class InvoiceService {
     // VAT invoice leaves off: goods whose parcel was refused and never
     // delivered (`deliveryRefused`). No delivery, no tax point, and no
     // correction follows, so the #435 composition — the quantity, the discount
-    // and the charges those cases carried back, and what they withheld as part
-    // of the price (#854) — applies to them, and to them alone.
+    // and the charges those cases carried back — applies to them, and to them
+    // alone. Nothing withheld on them is charged: with no supply there is no
+    // fee with VAT, and `returns` refuses to withhold on a refused parcel
+    // until a deduction can be declared as damages (PR 3).
     const fullValue = kind === 'invoice';
     const allReturned = (await this.returnRefunds?.returnedQuantitiesFor(orderId)) ?? [];
     const returned = fullValue ? allReturned.filter((r) => r.deliveryRefused === true) : allReturned;
@@ -300,11 +302,10 @@ export class InvoiceService {
     // return withheld: more refunded is a `price_reduction` line stored with
     // quantity 0. A VAT invoice carries neither (issues #2754, #2787): it
     // charges the goods at full value, and the corrections issued straight
-    // after it credit what was refunded, leaving what was withheld charged —
-    // save what a refused parcel withheld, whose goods it leaves off and which
-    // no correction follows: that stays a `retained` line, as #854 had it.
+    // after it credit what was refunded, leaving what was withheld charged.
+    // Nor does it for a refused parcel, whose goods it leaves off (above).
     const reductions = kind === 'proforma' ? ((await this.returnRefunds?.priceReductionsFor(orderId)) ?? []) : [];
-    for (const adjustment of priceAdjustmentLines(items, returned, reductions)) {
+    for (const adjustment of fullValue ? [] : priceAdjustmentLines(items, returned, reductions)) {
       const product = adjustment.item.productSnapshot?.name ?? names['lines.item'];
       const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
       if (adjustment.kind === 'retained') {

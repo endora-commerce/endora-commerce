@@ -644,6 +644,20 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       );
     }
 
+    // Issue #2787 — a correction with no line and no charge credits nothing:
+    // a document that corrects nothing is never issued, whoever asks for it.
+    const chargeAsked = [input.charges?.delivery, input.charges?.surcharge].some(
+      (amount) => amount !== undefined && compareDecimals(amount, 0) > 0,
+    );
+    if (input.lines.length === 0 && !chargeAsked) {
+      throw new HttpError(
+        422,
+        ERROR_CODES.INVOICE_CORRECTION_EMPTY,
+        'A corrective invoice needs a line or a charge to credit; this one credits nothing, so it was not issued.',
+        { originalInvoiceId: original.id },
+      );
+    }
+
     // The correction belongs to the corrected document's channel — that is the
     // numbering series it continues.
     const salesChannelId = original.salesChannelId ?? null;

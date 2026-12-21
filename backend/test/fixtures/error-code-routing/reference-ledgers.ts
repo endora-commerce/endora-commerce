@@ -227,6 +227,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`VALIDATION_FAILED` with `details.code = \'correction_exceeds_charge_remaining\'`; the ' +
       'token is now the charge. The noun is the corrective invoice',
   },
+  INVOICE_CORRECTION_EMPTY: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2787 for a correction with no line and no charge, which would credit ' +
+      'nothing: the invoices boundary refuses it, whoever asks, so no empty corrective invoice ' +
+      'is issued. Before it, such a correction was issued empty. New with the code; no earlier answer.',
+  },
   AMOUNT_PRECISION_EXCEEDED: {
     to: '_i18n',
     reason:
