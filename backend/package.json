@@ -207,7 +207,7 @@
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/swagger": "^9.9.5",
     "@fastify/type-provider-zod": "^1.0.4",
-    "@google-cloud/storage": "^7.19.0",
+    "@google-cloud/storage": "^9.1.0",
     "@mikro-orm/core": "^7.2.13",
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/migrations": "^7.2.13",
