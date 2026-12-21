@@ -5,6 +5,8 @@ import type {
   CorrectiveInvoiceInput,
   CorrectiveInvoicePort,
   CreditTopupPort,
+  DebitNoteOutcome,
+  DebitNotePort,
   DeductionKind,
   OrderReturnContext,
   OrderReturnContextPort,
@@ -16,12 +18,14 @@ import type {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
 import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
-import { buildCorrectionInput } from './correction-input.js';
+import { buildCorrectionInput, isoDay } from './correction-input.js';
+import { debitNoteInputOf } from './return-debit-note-service.js';
 import { allowedDeductionKinds, withheldAmount } from '../domain/deduction-split.js';
 import { withheldOnRefusedParcel } from './return-delivery-refused-service.js';
 import { isLineReturnable } from './return-eligibility.js';
@@ -88,6 +92,11 @@ export interface ReturnSettlementServiceDeps {
    * damages are documented on, is present. Absent: never.
    */
   debitNoteAvailable?: () => boolean;
+  /**
+   * Issue #2787 (PR 3) — `invoices`' debit notes (`degrades-without`): asked
+   * only while {@link debitNoteAvailable} says `invoices` is present.
+   */
+  debitNote?: DebitNotePort;
 }
 
 /** The order's two charges as recomputed for this case (issue #876). */
@@ -578,6 +587,7 @@ export class ReturnSettlementService {
     // The settlement's moment: the case is resolved at it, and a complaint's
     // price reduction is agreed at it (issue #2754), which its correction names.
     const resolvedAt = new Date();
+    const timeZone = await this.deps.resolveTimeZone(rc.salesChannelId);
     // One builder for every correction a case asks for (issue #2754): this
     // settlement's, and the one issued straight after the order's first VAT
     // invoice for a complaint settled before it.
@@ -611,9 +621,22 @@ export class ReturnSettlementService {
       deliveryRefund,
       surchargeRefund,
       agreedAt: resolvedAt,
-      timeZone: await this.deps.resolveTimeZone(rc.salesChannelId),
+      timeZone,
     });
     if (wantsCorrection) await this.deps.correctiveInvoice.validateCorrection(correctionInput);
+    // Issue #2787 (PR 3) — the debit note the damages are documented by,
+    // validated before any money moves as the correction is: damages are
+    // never withheld without their note. With `invoices` off the settlement
+    // stands and the note is recorded `unavailable`, for an operator to issue.
+    const debitNoteInput = debitNoteInputOf(
+      rc,
+      items
+        .filter((it) => deductions.has(it.id))
+        .map((it) => ({ orderItemId: orderItemIdOf(it), productName: it.productName, ...deductions.get(it.id)! })),
+      isoDay(resolvedAt, timeZone),
+    );
+    const debitNote = debitNoteInput && this.deps.debitNoteAvailable?.() === true ? this.deps.debitNote : undefined;
+    if (debitNoteInput && debitNote) await debitNote.validateForReturn(debitNoteInput);
 
     // Step 2 — every external effect, money first, then the document. A refusal
     // from any of them propagates with the case still in `received` and nothing
@@ -658,6 +681,26 @@ export class ReturnSettlementService {
       }
 
       if (wantsCorrection) correction = await this.deps.correctiveInvoice.createCorrection(correctionInput);
+    }
+
+    // Issue #2787 (PR 3) — the note, after the money and the correction it
+    // refers to. Money has moved by now, so a refusal leaves the settlement
+    // standing and the note `failed`, for an operator to issue again; the note
+    // is keyed by the case, so a retry never issues a second one.
+    let debitNoteOutcome: { outcome: DebitNoteOutcome; id: string | null; number: string | null } | null = null;
+    if (debitNoteInput) {
+      if (!debitNote) {
+        debitNoteOutcome = { outcome: 'unavailable', id: null, number: null };
+      } else {
+        try {
+          const note = await debitNote.issueForReturn(debitNoteInput);
+          debitNoteOutcome = { outcome: 'issued', id: note.id, number: note.number };
+        } catch (error) {
+          // A switched-off `invoices` is a presence answer, never a failed note.
+          rethrowIfModuleDisabled(error);
+          debitNoteOutcome = { outcome: 'failed', id: null, number: null };
+        }
+      }
     }
 
     // Step 3 — the outcomes, as the values the row and the response carry.
@@ -751,6 +794,11 @@ export class ReturnSettlementService {
           target.defaultSurchargeRefund = charges.surcharge.default;
           target.approvedSurchargeRefund = surchargeRefund;
           target.resolvedAt = resolvedAt;
+          if (debitNoteOutcome) {
+            target.debitNoteOutcome = debitNoteOutcome.outcome;
+            target.debitNoteId = debitNoteOutcome.id;
+            target.debitNoteNumber = debitNoteOutcome.number;
+          }
 
           for (const it of await tx.find(ReturnCaseItem, { returnCaseId: id })) {
             const approved = approvedByItemId.get(it.id);
@@ -799,6 +847,10 @@ export class ReturnSettlementService {
       // Issue #2787 (PR 3) — the kind of each deduction, by line; never its
       // amount or the operator's reason (#470).
       ...(deductions.size > 0 ? { deductions: [...deductions].map(([itemId, d]) => ({ itemId, kind: d.kind })) } : {}),
+      // The note's outcome and id, never its number.
+      ...(debitNoteOutcome
+        ? { debitNote: debitNoteOutcome.outcome, ...(debitNoteOutcome.id ? { debitNoteId: debitNoteOutcome.id } : {}) }
+        : {}),
     });
 
     // Step 5 — after commit.
