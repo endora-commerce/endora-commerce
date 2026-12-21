@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { moneyDifference, moneySum } from '@endora-commerce/contracts';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
-import { Invoice, InvoiceLine, Order, OrderItem, Refund, ReturnCase } from '../../helpers/package-entities.js';
+import { Invoice, InvoiceLine, Order, OrderItem, Refund, ReturnCase, ReturnCaseItem } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -499,6 +499,101 @@ describe('invoices — a return settled before the first VAT invoice is correcte
       expect(corrections.map((c) => c.total)).toEqual(['12.30']);
       expect((retried.json() as { data: unknown }).data).toEqual({ outcome: 'issued', invoiceId: corrections[0]!.id });
       await expectMoneyIdentity(orderId);
+    });
+  });
+
+  // Review of #2806 — a return case with a refund and no goods line. No filing
+  // path makes one (`lines` is `min(1)` and every line of an order's case names
+  // its order line); only rows written past the API do. Its correction names
+  // nothing to credit, so it is never asked for: the refund is recorded
+  // `failed`, by the Command, with its own code, and the operator issues it
+  // from the case once the case is repaired.
+  describe('a return case with a refund and no goods line (rows written past the API)', () => {
+    async function lineless(orderId: string): Promise<string> {
+      return withSystemScope('test: a case with no line', async () => {
+        const em = h.em().fork();
+        const rc = em.create(ReturnCase, {
+          kind: 'return',
+          orderId,
+          salesChannelId: CH,
+          customerAccountId: TEST_CUSTOMER_ID,
+          organizationId: TEST_ORGANIZATION_ID,
+          statusCode: 'resolved',
+          resolutionType: 'refund',
+          currency: 'PLN',
+          submittedAt: new Date(),
+          resolvedAt: new Date(),
+        } as never);
+        em.create(Refund, {
+          returnCaseId: (rc as { id: string }).id,
+          resolutionType: 'refund',
+          amount: '12.30',
+          currency: 'PLN',
+          settlementState: 'issued',
+          correctiveInvoiceOutcome: 'awaiting_invoice',
+        } as never);
+        await em.flush();
+        return (rc as { id: string }).id;
+      });
+    }
+
+    const auditOf = (caseId: string) =>
+      withSystemScope('test: read the audit', () =>
+        h.em().fork().find(AuditLogEntry, { action: 'return_case.corrective_invoice.record', objectId: caseId }, { orderBy: { actedAt: 'asc' } }),
+      );
+
+    it('records it failed through the Command, asks for no document, and issues it from the case once repaired', async () => {
+      const { orderId, widget } = await seedOrder();
+      const caseId = await lineless(orderId);
+
+      const issued = await issue(orderId);
+      expect(issued.data.paidTotal).toBe(61.5);
+      expect(issued.corrections).toEqual({ issued: [], failed: [{ returnCaseId: caseId, code: 'RETURN_CORRECTION_NO_LINES' }] });
+      expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('failed');
+      expect((await documentsOf(orderId)).corrections).toHaveLength(0);
+      const recorded = await auditOf(caseId);
+      expect(recorded).toHaveLength(1);
+      expect((recorded[0]!.after as { correctiveInvoice?: string }).correctiveInvoice).toBe('failed');
+
+      // The operator's retry, before the case is repaired: refused with the same code, nothing issued.
+      const refusedAgain = await h.app.inject({ method: 'POST', url: `/api/v1/admin/returns/${caseId}/corrective-invoice`, cookies: ADMIN_COOKIE });
+      expect(refusedAgain.statusCode, refusedAgain.body).toBe(422);
+      expect((refusedAgain.json() as { error: { code: string } }).error.code).toBe('RETURN_CORRECTION_NO_LINES');
+      expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('failed');
+      expect((await documentsOf(orderId)).corrections).toHaveLength(0);
+
+      // Repaired — the line the refund paid for written back — the same action issues it.
+      await withSystemScope('test: repair the case', async () => {
+        const em = h.em().fork();
+        em.create(ReturnCaseItem, {
+          returnCaseId: caseId,
+          orderItemId: widget,
+          productName: 'Widget',
+          quantity: 1,
+          reasonId: await anyReasonId(h.em()),
+          defaultRefundAmount: '12.30',
+          defaultDiscountAmount: '0.00',
+          approvedRefundAmount: '12.30',
+        } as never);
+        await em.flush();
+      });
+      const retried = await h.app.inject({ method: 'POST', url: `/api/v1/admin/returns/${caseId}/corrective-invoice`, cookies: ADMIN_COOKIE });
+      expect(retried.statusCode, retried.body).toBe(200);
+      const { corrections } = await documentsOf(orderId);
+      expect(corrections.map((c) => c.total)).toEqual(['12.30']);
+      expect((retried.json() as { data: unknown }).data).toEqual({ outcome: 'issued', invoiceId: corrections[0]!.id });
+      expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('issued');
+      await expectMoneyIdentity(orderId);
+    });
+
+    it('does not hold back the corrections of the other cases', async () => {
+      const { orderId, widget } = await seedOrder();
+      const { caseId: returned } = await settleCase(orderId, 'return', [{ orderItemId: widget, quantity: 1 }]);
+      const caseId = await lineless(orderId);
+      const issued = await issue(orderId);
+      expect(issued.corrections?.issued.map((c) => c.returnCaseId)).toEqual([returned]);
+      expect(issued.corrections?.failed).toEqual([{ returnCaseId: caseId, code: 'RETURN_CORRECTION_NO_LINES' }]);
+      expect((await refundOf(returned)).correctiveInvoiceOutcome).toBe('issued');
     });
   });
 
