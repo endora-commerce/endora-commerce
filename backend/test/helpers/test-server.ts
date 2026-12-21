@@ -779,6 +779,10 @@ const SEEDED_TABLES = [
   'invoice_ledger_document_maps',
   'invoice_ledger_client_maps',
   'invoice_ledger_activation_lock',
+  // Issue #2787 (PR 3) — a debit note names its sales channel without a foreign
+  // key, so the channels' truncate does not reach it while it empties the
+  // number counters: kept, it would collide with the next note's number.
+  'debit_notes',
   'invoices',
   'payments',
   'order_items',
