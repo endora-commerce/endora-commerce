@@ -16,8 +16,9 @@ import { slugify } from '@endora-commerce/contracts';
  *    SQL-side copy of it exists — and de-duplicated on the result. The category the storefront
  *    served at a spelling keeps it; every other member becomes `<parent's final slug>-<slug>`
  *    (cut to 160, trailing hyphens trimmed), else `-2`, `-3` …; a root takes `-2`, `-3` …. Every
- *    change is one record row (reason, `tie`, `legacy_redirect`) and one `NOTICE`, raised by a
- *    closing `do` block over the rows this run inserted, so the plan and its echo cannot disagree.
+ *    change is one record row (reason, `tie` and the other category of the tie, `legacy_redirect`)
+ *    and one `NOTICE`, raised by a closing `do` block over the rows this run inserted, so the plan
+ *    and its echo cannot disagree.
  * 4. `categories_parent_slug_unique` (per parent) is replaced by `categories_slug_live_unique` —
  *    a Global key is unique among all live categories.
  *
@@ -61,6 +62,13 @@ export interface UpgradeRename {
   newSlug: string;
   reason: UpgradeRenameReason;
   tie: boolean;
+  /**
+   * The other category of a tie, `null` when `tie` is false (coordinator ruling Q1, 2026-12-21; US3
+   * scenario 4): for a member the keep decision went against by `created_at` / `id`, the keeper;
+   * else, for the category the storefront served at the old spelling, the first holder it was tied
+   * with; else that served holder.
+   */
+  tieCategoryId: string | null;
   legacyRedirect: boolean;
   /** Whether the category keeps its group's spelling (applied after the others, see `up()`). */
   keeper: boolean;
@@ -142,10 +150,14 @@ export function planCategorySlugUpgrade(rows: readonly UpgradeCategoryRow[]): Up
     const first = holders.get(slug)?.[0];
     return first && at(first.id).reachable ? first.id : null;
   };
-  const tieAt = (slug: string): boolean => {
+  /**
+   * `tieAt(s)` of data-model §5 as the holder it names: the first holder of `slug`, in the tree's
+   * order, the served one was tied with; `null` when there is none.
+   */
+  const tiedWithServedAt = (slug: string): string | null => {
     const served = servedAt(slug);
-    if (served === null) return false;
-    return (holders.get(slug) ?? []).some((other) => other.id !== served && tieBetween(served, other.id));
+    if (served === null) return null;
+    return (holders.get(slug) ?? []).find((other) => other.id !== served && tieBetween(served, other.id))?.id ?? null;
   };
 
   const target = (row: UpgradeCategoryRow): string => {
@@ -204,12 +216,23 @@ export function planCategorySlugUpgrade(rows: readonly UpgradeCategoryRow[]): Up
     const reason: UpgradeRenameReason = grammatical ? 'duplicate' : final === key ? 'grammar' : 'grammar_and_duplicate';
     const decidedByOrder =
       keeper.id !== row.id && classOf(keeper, key) === classOf(row, key) && tieBetween(keeper.id, row.id);
+    // The other category of the tie (ruling Q1): the keeper the decision went to, else the holder
+    // the storefront served at the old spelling, else — this row being that holder — its partner.
+    const tiedWithServed = tiedWithServedAt(row.slug);
+    const tieCategoryId = decidedByOrder
+      ? keeper.id
+      : tiedWithServed === null
+        ? null
+        : servedAt(row.slug) === row.id
+          ? tiedWithServed
+          : servedAt(row.slug);
     plan.push({
       categoryId: row.id,
       oldSlug: row.slug,
       newSlug: final,
       reason,
-      tie: decidedByOrder || tieAt(row.slug),
+      tie: tieCategoryId !== null,
+      tieCategoryId,
       legacyRedirect: !grammatical && servedAt(row.slug) === row.id,
       keeper: keeper.id === row.id,
     });
@@ -261,6 +284,7 @@ export class Migration20261217T205641CatalogCategoryUrlKeys extends Migration {
         "new_slug" varchar(160) not null,
         "reason" varchar(24) not null,
         "tie" boolean not null,
+        "tie_category_id" uuid null,
         "legacy_redirect" boolean not null,
         "legacy_redirect_disabled_at" timestamptz null,
         "legacy_redirect_revert" jsonb null,
@@ -275,6 +299,10 @@ export class Migration20261217T205641CatalogCategoryUrlKeys extends Migration {
     // The former-spelling disable's revert record (audit-state §4); `if not exists` for a table an
     // earlier run of this migration created without it (`down()` keeps the table).
     await this.execute(`alter table "category_upgrade_slug_renames" add column if not exists "legacy_redirect_revert" jsonb null;`);
+    // The other category of a tie (coordinator ruling Q1, 2026-12-21; US3 scenario 4) — no foreign
+    // key, as `category_id`: the record outlives a later delete of either. `if not exists` for the
+    // same reason as the column above.
+    await this.execute(`alter table "category_upgrade_slug_renames" add column if not exists "tie_category_id" uuid null;`);
     await this.execute(
       `create index if not exists "category_upgrade_slug_renames_category_idx" on "category_upgrade_slug_renames" ("category_id");`,
     );
@@ -337,9 +365,9 @@ export class Migration20261217T205641CatalogCategoryUrlKeys extends Migration {
         }
         await this.execute(
           `insert into "category_upgrade_slug_renames"
-             ("category_id", "old_slug", "new_slug", "reason", "tie", "legacy_redirect", "renamed_at")
-           values (?, ?, ?, ?, ?, ?, ?::timestamptz)`,
-          [change.categoryId, change.oldSlug, change.newSlug, change.reason, change.tie, change.legacyRedirect, renamedAt],
+             ("category_id", "old_slug", "new_slug", "reason", "tie", "tie_category_id", "legacy_redirect", "renamed_at")
+           values (?, ?, ?, ?, ?, ?, ?, ?::timestamptz)`,
+          [change.categoryId, change.oldSlug, change.newSlug, change.reason, change.tie, change.tieCategoryId, change.legacyRedirect, renamedAt],
         );
       }
       await this.execute(`

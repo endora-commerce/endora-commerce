@@ -158,6 +158,19 @@ export const categoryUpgradeRenameSchema = z.object({
   reason: categoryUpgradeRenameReasonSchema,
   /** Review S1 — the storefront's order between this category and another holder was undefined. */
   tie: z.boolean(),
+  /**
+   * The other category of a tie, which the category panel names (coordinator ruling Q1,
+   * 2026-12-21; US3 scenario 4). `category` is that category as it is now — its names and Global
+   * key — and `null` once it was deleted. The field is `null` when `tie` is false or the record
+   * predates the ruling; additive, so a response without it still parses.
+   */
+  tieWith: z
+    .object({
+      categoryId: uuidSchema,
+      category: z.object({ name: z.record(z.string(), z.string()), slug: z.string() }).nullable(),
+    })
+    .nullable()
+    .optional(),
   /** The old spelling answers a 308 to this category (research R-21). */
   legacyRedirect: z.boolean(),
   /**

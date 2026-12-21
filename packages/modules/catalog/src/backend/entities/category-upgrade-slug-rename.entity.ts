@@ -18,8 +18,8 @@ import type { RevertRecord } from '@endora-commerce/platform/commands';
  * - the `category.former_spelling.disable` Command and its undo (`legacyRedirect`,
  *   `legacyRedirectDisabledAt`, `legacyRedirectRevert`; research R-21 point 3).
  *
- * `categoryId` has no foreign key: the record outlives a later delete of the category. Platform-
- * global, like `categories`.
+ * `categoryId` and `tieCategoryId` have no foreign key: the record outlives a later delete of either
+ * category. Platform-global, like `categories`.
  */
 @GlobalEntity()
 @Entity({ tableName: 'category_upgrade_slug_renames' })
@@ -44,6 +44,14 @@ export class CategoryUpgradeSlugRename {
   /** The storefront's order between this category and another holder was undefined (review S1). */
   @Property({ type: 'boolean' })
   tie!: boolean;
+
+  /**
+   * The other category of the tie, which the category panel's warning names (coordinator ruling
+   * Q1, 2026-12-21; US3 scenario 4); `null` when `tie` is false. No foreign key, as `categoryId`:
+   * the record outlives a later delete of that category.
+   */
+  @Property({ type: 'uuid', nullable: true })
+  tieCategoryId: string | null = null;
 
   /**
    * `oldSlug` is outside the key grammar and the storefront served this category there: the

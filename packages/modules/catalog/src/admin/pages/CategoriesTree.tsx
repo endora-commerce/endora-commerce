@@ -790,6 +790,10 @@ function CategoriesTreeScreen({
                     canWrite={canWrite}
                     urlKeyErrors={urlKeyErrors}
                     urlKeysRevision={urlKeysRevision}
+                    onOpenCategory={(id): void => {
+                      // Ruling Q1 — the tie warning's link; through the unsaved-changes guard, as a row's name.
+                      if (categoryById.has(id)) requestEdit(id);
+                    }}
                     saveSession={session.handle}
                     changeCount={totalUnsaved}
                     saving={saving || session.saving}
@@ -985,6 +989,7 @@ function EditForm({
   canWrite,
   urlKeyErrors,
   urlKeysRevision,
+  onOpenCategory,
   saveSession,
   changeCount,
   saving,
@@ -1008,6 +1013,8 @@ function EditForm({
   urlKeyErrors: Readonly<Record<string, string>>;
   /** Feature 214 — changes after each category write: the URL-key section reads again. */
   urlKeysRevision: number;
+  /** Feature 214 (ruling Q1) — opens another category in the panel: the URL-key tie warning's link. */
+  onOpenCategory: (categoryId: string) => void;
   /** The editor's save session, handed to `category.editor.after` (FR-050). */
   saveSession: EditorSaveSessionHandle;
   /** The form's own changes plus every participant's. */
@@ -1072,6 +1079,7 @@ function EditForm({
         }}
         errors={urlKeyErrors}
         reloadKey={urlKeysRevision}
+        onOpenCategory={onOpenCategory}
       />
       <div className="space-y-2">
         <Label htmlFor={`${fieldId}-parent`}>{t('categories.field.parent')}</Label>

@@ -41,6 +41,11 @@ categoryUrlKeysResponseSchema = z.object({ data: z.object({
     oldSlug: z.string(), newSlug: z.string(), renamedAt: isoDateTimeSchema,
     reason: z.enum(['grammar', 'duplicate', 'grammar_and_duplicate']),
     tie: z.boolean(),                // review S1: the storefront's order was undefined — check it
+    /** Ruling Q1 (2026-12-21; US3 scenario 4) — the other category of a tie, `null` when not a tie or
+     *  not recorded; `category` is `null` once it was deleted. Additive: optional in the schema. */
+    tieWith: z.object({ categoryId: uuidSchema,
+      category: z.object({ name: z.record(z.string(), z.string()), slug: z.string() }).nullable(),
+    }).nullable().optional(),
     legacyRedirect: z.boolean(),     // the old spelling answers a 308 to this category (research R-21)
     /** Where the old spelling leads now: one entry per sales channel, at that channel's default
      *  language (delta review F4); empty when `legacyRedirect` is false. */

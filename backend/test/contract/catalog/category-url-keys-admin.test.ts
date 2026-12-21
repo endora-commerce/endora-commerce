@@ -118,6 +118,46 @@ describe('214 T018 — category URL keys on the admin API', () => {
     expect(body.data.upgradeRenames[0]!.legacyRedirectPaths).toEqual(
       expect.arrayContaining([{ channelId: web, languageCode: 'pl-PL', path: `/pl/c/${k('renamed')}` }]),
     );
+    expect(body.data.upgradeRenames[0]!.tieWith).toBeNull();
+  });
+
+  // Ruling Q1 (2026-12-21; US3 scenario 4) — a tie names the other category, while it exists.
+  it('GET names the other category of a tie, and only its id once that category is deleted', async () => {
+    const renamed = await createdId(k('tie-renamed'));
+    const other = await createdId(k('tie-kept'), {}, 'Kept holder');
+    const renameId = randomUUID();
+    await h.em().fork().getConnection().execute(
+      `insert into "category_upgrade_slug_renames" ("id", "category_id", "old_slug", "new_slug", "reason", "tie", "tie_category_id", "legacy_redirect", "renamed_at")
+       values (?, ?, ?, ?, 'duplicate', true, ?, false, now())`,
+      [renameId, renamed, k('tie-kept'), k('tie-renamed'), other],
+    );
+    const live = categoryUrlKeysResponseSchema.parse((await read(renamed, READER)).json());
+    expect(live.data.upgradeRenames).toHaveLength(1);
+    expect(live.data.upgradeRenames[0]).toMatchObject({ id: renameId, tie: true, legacyRedirect: false });
+    expect(live.data.upgradeRenames[0]!.tieWith).toEqual({
+      categoryId: other,
+      category: { name: { 'en-US': 'Kept holder', 'pl-PL': 'Kept holder PL' }, slug: k('tie-kept') },
+    });
+
+    expect((await h.app.inject({ method: 'DELETE', url: `${URL}/${other}`, ...ADMIN })).statusCode).toBe(204);
+    const gone = categoryUrlKeysResponseSchema.parse((await read(renamed, READER)).json());
+    expect(gone.data.upgradeRenames[0]!.tieWith).toEqual({ categoryId: other, category: null });
+
+    // Removed outright (the record has no foreign key): the same.
+    await h.em().fork().getConnection().execute(`delete from "categories" where "id" = ?`, [other]);
+    const removed = categoryUrlKeysResponseSchema.parse((await read(renamed, READER)).json());
+    expect(removed.data.upgradeRenames[0]!.tieWith).toEqual({ categoryId: other, category: null });
+  });
+
+  it('GET answers tieWith null for a tie recorded without the other category', async () => {
+    const id = await createdId(k('tie-unknown'));
+    await h.em().fork().getConnection().execute(
+      `insert into "category_upgrade_slug_renames" ("id", "category_id", "old_slug", "new_slug", "reason", "tie", "legacy_redirect", "renamed_at")
+       values (?, ?, ?, ?, 'duplicate', true, false, now())`,
+      [randomUUID(), id, k('tie-unknown-old'), k('tie-unknown')],
+    );
+    const body = categoryUrlKeysResponseSchema.parse((await read(id)).json());
+    expect(body.data.upgradeRenames[0]).toMatchObject({ tie: true, tieWith: null });
   });
 
   it('an orphan row of a language the channel dropped reads applies: false', async () => {

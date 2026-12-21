@@ -337,7 +337,8 @@ category_url_keys`; no number is chosen):
    to `created_at`/`id`, the record row carries `tie = true`: the migration may have kept the slug on
    the category production was *not* showing;
 5. **records every change** in `category_upgrade_slug_renames` (category id, old slug, new slug,
-   `reason` ∈ `grammar` | `duplicate` | `grammar_and_duplicate`, `tie`, `legacy_redirect`,
+   `reason` ∈ `grammar` | `duplicate` | `grammar_and_duplicate`, `tie`, `tie_category_id` — the
+   other category of the tie, coordinator ruling Q1 of 2026-12-21 — `legacy_redirect`,
    `renamed_at`, `announced_at`) and raises one PostgreSQL `NOTICE` per row (best effort);
    `legacy_redirect` is true on the row of the category the storefront served at an old spelling
    outside the grammar — the row the resolve's legacy step reads (R-21);

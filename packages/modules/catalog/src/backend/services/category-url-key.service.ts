@@ -560,7 +560,20 @@ export class CategoryUrlKeyService {
       return { ...row, applies };
     });
     const renames = await em.find(CategoryUpgradeSlugRename, { categoryId }, { orderBy: { renamedAt: 'asc', id: 'asc' }, refresh: true });
+    // The other category of a tie, as it is now (coordinator ruling Q1, 2026-12-21): a deleted one —
+    // soft, or removed outright — keeps only its id, and the panel's warning says it is gone.
+    const tieIds = [...new Set(renames.flatMap((rename) => (rename.tie && rename.tieCategoryId ? [rename.tieCategoryId] : [])))];
+    const tied =
+      tieIds.length === 0
+        ? new Map<string, Category>()
+        : new Map(
+            (await em.find(Category, { id: { $in: tieIds }, deletedAt: null }, { fields: ['id', 'name', 'slug'], refresh: true })).map(
+              (other) => [other.id, other] as const,
+            ),
+          );
     const upgradeRenames = renames.map((rename) => {
+      const tieWithId = rename.tie ? rename.tieCategoryId : null;
+      const other = tieWithId ? tied.get(tieWithId) : undefined;
       const legacyRedirect = rename.legacyRedirect && rename.legacyRedirectDisabledAt == null;
       return {
         id: rename.id,
@@ -569,6 +582,7 @@ export class CategoryUrlKeyService {
         renamedAt: new Date(rename.renamedAt).toISOString(),
         reason: rename.reason,
         tie: rename.tie,
+        tieWith: tieWithId ? { categoryId: tieWithId, category: other ? { name: { ...other.name }, slug: other.slug } : null } : null,
         legacyRedirect,
         legacyRedirectPaths: legacyRedirect
           ? channels.map((channel) => {
