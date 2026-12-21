@@ -178,6 +178,8 @@ async function issueThroughRoute(returns: ReturnRefundsLookup) {
     documents: { render: async () => { throw new Error('not rendered in this test'); } },
     emailDispatcher: { dispatch, sendOnIssueEnabled: async () => true } as unknown as InvoiceEmailDispatcher,
     resolveAdminUserId: () => null,
+    debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); } },
+    debitNoteProse: { language: 'en' },
   };
   const app: FastifyInstance = Fastify();
   app.decorateRequest('responseLanguage', async () => 'en');

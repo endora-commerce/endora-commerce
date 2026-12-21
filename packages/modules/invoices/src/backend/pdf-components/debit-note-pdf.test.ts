@@ -40,6 +40,11 @@ const NOTE: DebitNote = {
     postalCode: '00-002',
     city: 'Warsaw',
     country: 'PL',
+    bankName: '',
+    bankAccount: '',
+    swift: '',
+    email: '',
+    phone: '',
   },
   buyer: {
     name: 'Buyer S.A.',

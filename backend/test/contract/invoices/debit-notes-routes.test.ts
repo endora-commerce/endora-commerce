@@ -23,11 +23,18 @@ describe('GET /api/v1/admin/debit-notes (#2787, PR 3)', () => {
   let noteId: string;
   const returnCaseId = randomUUID();
   let rep: { cookies: { b2b_session: string }; undo: () => void };
+  let governor: { cookies: { b2b_session: string }; undo: () => void };
 
   beforeAll(async () => {
     h = await setupBackendServer();
     await setSellerSettings(h);
-    ({ orderId, itemIds } = await seedInvoiceableOrder(h.em()));
+    // A sales representative confined to another Organization, while a second governs the
+    // order's own: a representative reaches every Organization nobody else governs, so the
+    // note's order is out of reach only once someone else governs it.
+    const orderOrganizationId = await seedCrmOrganization(h.em(), `dn-${randomUUID().slice(0, 6)}`);
+    ({ orderId, itemIds } = await seedInvoiceableOrder(h.em(), { organizationId: orderOrganizationId }));
+    governor = await seedCrmSalesRep(h.em(), [orderOrganizationId], ['invoices:read']);
+    rep = await seedCrmSalesRep(h.em(), [await seedCrmOrganization(h.em(), `dn-${randomUUID().slice(0, 6)}`)], ['invoices:read']);
     const port = h.container.resolve<DebitNotePort>('debitNotePort');
     noteId = (
       await port.issueForReturn({
@@ -39,12 +46,11 @@ describe('GET /api/v1/admin/debit-notes (#2787, PR 3)', () => {
         lines: [{ orderItemId: itemIds[0]!, productName: 'Example Server', amount: '20.00', reason: 'Scratched housing' }],
       })
     ).id;
-    // A sales representative confined to another Organization: the note's order is out of reach.
-    rep = await seedCrmSalesRep(h.em(), [await seedCrmOrganization(h.em(), `dn-${randomUUID().slice(0, 6)}`)], ['invoices:read']);
   });
 
   afterAll(async () => {
     rep?.undo();
+    governor?.undo();
     await teardownBackendServer(h);
   });
 
@@ -94,6 +100,8 @@ describe('GET /api/v1/admin/debit-notes (#2787, PR 3)', () => {
     const list = await get(`/api/v1/admin/debit-notes?filter[orderId]=${orderId}`, rep.cookies);
     expect(list.statusCode, list.body).toBe(200);
     expect(adminDebitNoteListResponseSchema.parse(list.json()).data).toEqual([]);
+    // The representative who governs the order's Organization reads it.
+    expect((await get(`/api/v1/admin/debit-notes/${noteId}`, governor.cookies)).statusCode).toBe(200);
   });
 
   it('answers 404 for an unknown or malformed id', async () => {
