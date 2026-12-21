@@ -17,7 +17,7 @@ import {
 } from '@endora-commerce/contracts';
 import { Link } from 'react-router-dom';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
-import { StickyFormActions } from '@endora-commerce/admin-kit/components';
+import { LocalizedTextFields, StickyFormActions, localizedTextToSave, useChannelLanguages, type ContentLanguageOffer } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
   AlertDescription,
@@ -57,9 +57,9 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
  * entry again does not restore it either: the form does not remember a choice
  * it has just reported as gone.
  *
- * The i18n display name is captured as a single `en-US` string for
- * v1 (matches the test-server seed). A multi-locale editor lands as
- * a follow-up — the contract already supports the wider shape.
+ * The display name is edited per language (issue #2601): one field per
+ * language this channel or any active channel offers, and per language a name
+ * is already stored in; a save keeps every language.
  */
 
 /**
@@ -81,7 +81,8 @@ function listDictionary<T>(entry: 'languages' | 'currencies', pageSize: number):
 
 export interface ChannelIdentityFormValue {
   code: string;
-  name: string;
+  /** The name in every language the form holds — the stored ones it does not draw included (#2601). */
+  name: Record<string, string>;
   themeCode: string;
   languages: string[];
   defaultLanguage: string;
@@ -142,9 +143,12 @@ export interface ChannelIdentityFormProps {
   after?: ReactNode;
 }
 
-function pickEnglishName(name: Record<string, string> | undefined): string {
-  if (!name) return '';
-  return name['en-US'] ?? name['en'] ?? Object.values(name)[0] ?? '';
+/** Two per-language names hold the same text in the same languages, blanks ignored. */
+function sameNames(a: Record<string, string>, b: Record<string, string>): boolean {
+  const left = localizedTextToSave(a);
+  const right = localizedTextToSave(b);
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => left[key] === right[key]);
 }
 
 export function ChannelIdentityForm({
@@ -167,7 +171,7 @@ export function ChannelIdentityForm({
   const tc = useTranslation('core');
   const { tPlural } = useTranslationContext();
   const [code, setCode] = useState(initial?.code ?? '');
-  const [name, setName] = useState(pickEnglishName(initial?.name));
+  const [name, setName] = useState<Record<string, string>>(() => ({ ...(initial?.name ?? {}) }));
   const [themeCode, setThemeCode] = useState(initial?.themeCode ?? '');
   const [languages, setLanguages] = useState<string[]>(initial?.languages ?? ['en-US']);
   const [defaultLanguage, setDefaultLanguage] = useState(
@@ -205,7 +209,7 @@ export function ChannelIdentityForm({
       ): V =>
         reseedKeepsEdits && was !== undefined && !same(current, was) && same(was, now) ? current : now;
       setCode(follow(code, before?.code, initial.code));
-      setName(follow(name, before ? pickEnglishName(before.name) : undefined, pickEnglishName(initial.name)));
+      setName(follow(name, before ? { ...before.name } : undefined, { ...initial.name }, sameNames));
       setThemeCode(follow(themeCode, before ? (before.themeCode ?? '') : undefined, initial.themeCode ?? ''));
       setLanguages(follow(languages, before?.languages, initial.languages, sameList));
       setDefaultLanguage(follow(defaultLanguage, before?.defaultLanguage, initial.defaultLanguage));
@@ -270,6 +274,24 @@ export function ChannelIdentityForm({
     if (!next.includes(defaultCurrency)) setDefaultCurrency('');
   };
 
+  // Issue #2601 — the name is written in this channel's languages (as the form holds them), in
+  // every active channel's, and in any language it is already stored in. All of them stay
+  // editable: an administrator reads a channel by its name in the admin language, whatever
+  // languages the channel itself sells in.
+  const channelLanguages = useChannelLanguages();
+  const nameOffer: ContentLanguageOffer = {
+    editable: Array.from(
+      new Set([
+        ...languages,
+        ...(channelLanguages.status === 'ready' ? channelLanguages.languages : []),
+        ...Object.keys(seededFrom?.name ?? {}),
+      ]),
+    ).filter(Boolean),
+    outside: [],
+    degraded: null,
+  };
+  const nameGiven = Object.keys(localizedTextToSave(name)).length > 0;
+
   const languagesMissing = languages.length === 0;
   const currenciesMissing = currencies.length === 0;
   // With nothing selected there is nothing to choose a default from, so the
@@ -283,7 +305,7 @@ export function ChannelIdentityForm({
   const hostChangeCount =
     mode === 'edit' && seededFrom
       ? [
-          name !== pickEnglishName(seededFrom.name),
+          !sameNames(name, seededFrom.name),
           themeCode !== (seededFrom.themeCode ?? ''),
           !sameList(languages, seededFrom.languages),
           defaultLanguage !== seededFrom.defaultLanguage,
@@ -323,7 +345,7 @@ export function ChannelIdentityForm({
       if (invalid || nothingToSave) return;
       onSubmit({
         code: code.trim(),
-        name: name.trim(),
+        name: localizedTextToSave(Object.fromEntries(Object.entries(name).map(([lang, text]) => [lang, text.trim()]))),
         themeCode: themeCode.trim(),
         languages,
         defaultLanguage: defaultLanguage.trim(),
@@ -399,15 +421,15 @@ export function ChannelIdentityForm({
                 />
               </FormField>
 
-              <FormField label={t('identity.name.label')}>
-                <Input
-                  id="sc-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={t('identity.name.placeholder')}
-                  required
-                />
-              </FormField>
+<LocalizedTextFields
+                idBase="sc-name"
+                offer={nameOffer}
+                values={name}
+                // A channel is named in at least one language: the first field asks while none has one.
+                requireFirst={!nameGiven}
+                onChange={(lang, value): void => setName((previous) => ({ ...previous, [lang]: value }))}
+                fieldLabel={(language): string => t('identity.name.labelIn', { language })}
+              />
 
               {/*
                 Free text, and never a closed list — feature 102 / D-199.

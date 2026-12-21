@@ -444,6 +444,8 @@
   "localizedTextFields.outside.badge": "Poza kanałami",
   "localizedTextFields.outside.hint": "Żaden kanał sprzedaży nie oferuje tego języka. Tylko do odczytu.",
   "localizedTextFields.nameIn": "Nazwa — {language}",
+  "localizedTextFields.languages.loading": "Wczytywanie włączonych języków…",
+  "localizedTextFields.languages.failed": "Nie udało się odczytać włączonych języków. Pokazano angielski, Twój język i zapisane.",
   "boardCardFields.shown.title": "Widoczne na karcie",
   "boardCardFields.shown.count": "{count} z {max}",
   "boardCardFields.shown.empty": "Nie wybrano żadnego pola: karta pokazuje sam tytuł.",

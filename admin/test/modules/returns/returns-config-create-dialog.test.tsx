@@ -27,13 +27,17 @@ vi.mock('echarts', () => {
 });
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+/** The enabled translation languages (the Languages screen) the name fields follow (#2713). */
+const enabled = vi.hoisted(() => ({ languages: [{ code: 'en' }, { code: 'pl' }] }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
   return {
     ...actual,
     apiClient: {
-      get: (...args: unknown[]) => api.get(...args),
+      // The enabled translation languages the name fields follow (#2713).
+      get: (...args: unknown[]) =>
+        args[0] === '/api/v1/admin/i18n/languages' ? Promise.resolve({ data: enabled.languages }) : api.get(...args),
       post: (...args: unknown[]) => api.post(...args),
       put: (...args: unknown[]) => api.put(...args),
       patch: (...args: unknown[]) => api.patch(...args),
@@ -64,6 +68,7 @@ function render(node: React.ReactElement): void {
 
 beforeEach(() => {
   permissions = ['*'];
+  enabled.languages = [{ code: 'en' }, { code: 'pl' }];
   api.get.mockReset();
   api.post.mockReset();
   api.patch.mockReset();
@@ -87,7 +92,7 @@ describe('ReturnReasonsPage — create in a dialog', () => {
     mount();
     await screen.findByText('Uszkodzony');
     expect(screen.getByRole('banner').contains(screen.getByRole('button', { name: 'Nowy powód' }))).toBe(true);
-    expect(screen.queryByLabelText(/^Etykieta \(po angielsku\)/)).toBeNull();
+    expect(screen.queryByLabelText(/^Etykieta — angielski/)).toBeNull();
   });
 
   it('creates a reason in the dialog, closes it, says so and returns focus to "New reason"', async () => {
@@ -96,7 +101,7 @@ describe('ReturnReasonsPage — create in a dialog', () => {
     const opener = screen.getByRole('button', { name: 'Nowy powód' });
     await userEvent.click(opener);
     const dialog = await screen.findByRole('dialog', { name: 'Nowy powód' });
-    await userEvent.type(within(dialog).getByLabelText(/^Etykieta \(po angielsku\)/), 'Wrong size');
+    await userEvent.type(within(dialog).getByLabelText(/^Etykieta — angielski/), 'Wrong size');
     await userEvent.selectOptions(within(dialog).getByLabelText('Dotyczy'), 'return');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Dodaj powód' }));
     expect(api.post).toHaveBeenCalledWith('/api/v1/admin/returns/reasons', {
@@ -114,7 +119,7 @@ describe('ReturnReasonsPage — create in a dialog', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: 'Nowy powód' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nowy powód' });
-    await userEvent.type(within(dialog).getByLabelText(/^Etykieta \(po polsku\)/), 'Zły rozmiar');
+    await userEvent.type(within(dialog).getByLabelText(/^Etykieta — polski/), 'Zły rozmiar');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Dodaj powód' }));
     expect(api.post).toHaveBeenCalledWith('/api/v1/admin/returns/reasons', {
       label: { pl: 'Zły rozmiar' },
@@ -133,9 +138,9 @@ describe('ReturnReasonsPage — create in a dialog', () => {
     const edit = screen.getByRole('button', { name: 'Edytuj: Damaged' });
     await userEvent.click(edit);
     const dialog = await screen.findByRole('dialog', { name: 'Edytuj powód' });
-    expect((within(dialog).getByLabelText(/^Etykieta \(po angielsku\)/) as HTMLInputElement).value).toBe('Damaged');
+    expect((within(dialog).getByLabelText(/^Etykieta — angielski/) as HTMLInputElement).value).toBe('Damaged');
     expect((within(dialog).getByLabelText('Dotyczy') as HTMLSelectElement).value).toBe('complaint');
-    await userEvent.type(within(dialog).getByLabelText(/^Etykieta \(po polsku\)/), 'Uszkodzony');
+    await userEvent.type(within(dialog).getByLabelText(/^Etykieta — polski/), 'Uszkodzony');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Zapisz' }));
     expect(api.patch).toHaveBeenCalledWith('/api/v1/admin/returns/reasons/r1', {
       label: { en: 'Damaged', de: 'Beschädigt', pl: 'Uszkodzony' },
@@ -147,14 +152,26 @@ describe('ReturnReasonsPage — create in a dialog', () => {
     await waitFor(() => expect(document.activeElement).toBe(edit));
   });
 
+  it('offers a label field per enabled language, German included, and names the missing ones (#2713)', async () => {
+    enabled.languages = [{ code: 'en' }, { code: 'pl' }, { code: 'de' }];
+    mount();
+    // The list's badge counts the enabled languages, German included.
+    expect(await screen.findByText('Brak: niemiecki')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Nowy powód' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nowy powód' });
+    await userEvent.type(await within(dialog).findByLabelText(/^Etykieta — niemiecki/), 'Falsche Größe');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Dodaj powód' }));
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/returns/reasons', expect.objectContaining({ label: { de: 'Falsche Größe' } }));
+  });
+
   it('refuses an empty label at its field and sends nothing', async () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: 'Nowy powód' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nowy powód' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Dodaj powód' }));
-    const field = within(dialog).getByLabelText(/^Etykieta \(po angielsku\)/);
+    const field = within(dialog).getByLabelText(/^Etykieta — angielski/);
     expect(field.getAttribute('aria-invalid')).toBe('true');
-    expect(within(dialog).getByText('Podaj etykietę po angielsku lub po polsku.')).toBeTruthy();
+    expect(within(dialog).getByText('Podaj etykietę w co najmniej jednym języku.')).toBeTruthy();
     expect(api.post).not.toHaveBeenCalled();
   });
 
@@ -163,11 +180,11 @@ describe('ReturnReasonsPage — create in a dialog', () => {
     api.post.mockRejectedValueOnce(new Error('boom'));
     await userEvent.click(await screen.findByRole('button', { name: 'Nowy powód' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nowy powód' });
-    await userEvent.type(within(dialog).getByLabelText(/^Etykieta \(po angielsku\)/), 'Wrong size');
+    await userEvent.type(within(dialog).getByLabelText(/^Etykieta — angielski/), 'Wrong size');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Dodaj powód' }));
     expect(await within(dialog).findByRole('alert')).toBeTruthy();
     expect(within(dialog).getByRole('alert').textContent).not.toBe('');
-    expect((within(dialog).getByLabelText(/^Etykieta \(po angielsku\)/) as HTMLInputElement).value).toBe('Wrong size');
+    expect((within(dialog).getByLabelText(/^Etykieta — angielski/) as HTMLInputElement).value).toBe('Wrong size');
   });
 
   it('with no reason yet, the empty state carries the one "New reason"', async () => {
@@ -315,10 +332,10 @@ describe('ReturnStatusesConfigPage — create in a dialog', () => {
   it('creates a status from the header through a dialog, the code following the name', async () => {
     mount();
     await screen.findByText('received');
-    expect(screen.queryByLabelText(/^Nazwa \(po angielsku\)/)).toBeNull();
+    expect(screen.queryByLabelText(/^Nazwa — angielski/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Nowy status' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nowy status' });
-    await userEvent.type(within(dialog).getByLabelText(/^Nazwa \(po angielsku\)/), 'In inspection');
+    await userEvent.type(within(dialog).getByLabelText(/^Nazwa — angielski/), 'In inspection');
     expect((within(dialog).getByLabelText(/^Kod nowego statusu/) as HTMLInputElement).value).toBe('in_inspection');
     api.post.mockResolvedValueOnce({ data: GRAPH });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Dodaj status' }));
@@ -335,7 +352,7 @@ describe('ReturnStatusesConfigPage — create in a dialog', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: 'Nowy status' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nowy status' });
-    await userEvent.type(within(dialog).getByLabelText(/^Nazwa \(po polsku\)/), 'W oględzinach');
+    await userEvent.type(within(dialog).getByLabelText(/^Nazwa — polski/), 'W oględzinach');
     expect((within(dialog).getByLabelText(/^Kod nowego statusu/) as HTMLInputElement).value).toBe('w_ogledzinach');
     api.post.mockResolvedValueOnce({ data: GRAPH });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Dodaj status' }));
@@ -354,7 +371,7 @@ describe('ReturnStatusesConfigPage — create in a dialog', () => {
     await userEvent.click(edit);
     const dialog = await screen.findByRole('dialog', { name: 'Edytuj status' });
     expect(within(dialog).queryByLabelText(/^Kod nowego statusu/)).toBeNull();
-    await userEvent.type(within(dialog).getByLabelText(/^Nazwa \(po polsku\)/), 'Odebrane');
+    await userEvent.type(within(dialog).getByLabelText(/^Nazwa — polski/), 'Odebrane');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Zapisz' }));
     expect(api.patch).toHaveBeenCalledWith('/api/v1/admin/returns/statuses/received', {
       name: { en: 'Received', pl: 'Odebrane' },
@@ -370,8 +387,8 @@ describe('ReturnStatusesConfigPage — create in a dialog', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Nowy status' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Dodaj status' }));
-    expect(within(dialog).getByLabelText(/^Nazwa \(po angielsku\)/).getAttribute('aria-invalid')).toBe('true');
-    expect(within(dialog).getByText('Podaj nazwę po angielsku lub po polsku.')).toBeTruthy();
+    expect(within(dialog).getByLabelText(/^Nazwa — angielski/).getAttribute('aria-invalid')).toBe('true');
+    expect(within(dialog).getByText('Podaj nazwę w co najmniej jednym języku.')).toBeTruthy();
     expect(api.post).not.toHaveBeenCalled();
   });
 
@@ -380,7 +397,7 @@ describe('ReturnStatusesConfigPage — create in a dialog', () => {
     api.post.mockRejectedValueOnce(new Error('boom'));
     await userEvent.click(await screen.findByRole('button', { name: 'Nowy status' }));
     const dialog = await screen.findByRole('dialog');
-    await userEvent.type(within(dialog).getByLabelText(/^Nazwa \(po angielsku\)/), 'In inspection');
+    await userEvent.type(within(dialog).getByLabelText(/^Nazwa — angielski/), 'In inspection');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Dodaj status' }));
     await waitFor(() => expect(within(dialog).getByRole('alert').textContent).not.toBe(''));
     expect(screen.getByRole('dialog')).toBeTruthy();

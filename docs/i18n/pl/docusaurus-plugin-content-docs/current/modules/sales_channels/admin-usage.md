@@ -21,8 +21,8 @@ automatycznie dostaje kanał `default`).
 1. Kliknij **+ New channel**.
 2. Wypełnij pola:
    - **Code** — identyfikator techniczny małymi literami; po utworzeniu nie można go zmienić.
-   - **Display name** — obecnie jeden tekst w `en-US`; obsługa wielu języków zostanie dodana
-     później.
+   - **Display name** — jedno pole na każdy język: języki tego kanału, każdego aktywnego kanału
+     oraz każdy język, w którym nazwa jest już zapisana. Wystarczy jedna, a zapis zachowuje wszystkie.
    - **Theme code** *(opcjonalne)* — identyfikator, na podstawie którego storefront wybiera motyw.
    - **Languages** — lista wielokrotnego wyboru z wyszukiwaniem, obejmująca aktywne wpisy
      Słownika języków. Wpisz fragment kodu (`pl-`) albo nazwy (`Polish`, `Polski`), aby zawęzić
