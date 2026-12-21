@@ -13,9 +13,10 @@ export interface InvoicePaidInput {
   /** The money-moving resolutions of the order's settled return cases; empty when `returns` is absent. */
   readonly returnRefunds: readonly OrderReturnRefund[];
   /**
-   * Issue #2754 — a VAT invoice: the refunds of complaints whose correction is
-   * issued straight after it (`awaitingCorrection`) are not netted out, since
-   * the correction documents them. A proforma, which shows the reduction, nets
+   * Issues #2754, #2787 — a VAT invoice: the refunds of cases whose
+   * correction is issued straight after it (`awaitingCorrection`) are not
+   * netted out, since the correction documents them; nor does an operator's
+   * refunded mark count them. A proforma, which shows the reduction, nets
    * them as any other.
    */
   readonly excludeAwaitingCorrection?: boolean;
@@ -59,8 +60,8 @@ export interface InvoicePaidPosition {
  * **Paid** is received less refunded, and never below 0: a credit-limit top-up
  * for an order on credit terms reduces nothing that was paid.
  *
- * **A VAT invoice a complaint's correction follows** (issue #2754): the
- * complaint's refund is left out of both — of the refunds outside `payments`,
+ * **A VAT invoice a correction follows** (issues #2754, #2787): the refund
+ * of a complaint or a return settled before it is left out of both — of the refunds outside `payments`,
  * and of what `payments` recorded — so the invoice states paid what it
  * charges, and the correction after it states the refund. Out of what
  * `payments` recorded, per refund and whatever its settlement state: every
@@ -126,7 +127,21 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
   // transfer outside every module (owner ruling on PR #434). It is the larger of
   // what is already recorded and what was received, never their sum, so a
   // gateway refund already on the payment row is not counted twice.
-  if (input.paymentStatus === 'refunded' && compareDecimals(refunded, received) < 0) refunded = received;
+  //
+  // Issue #2787 — less the refunds deferred to the corrections that follow a
+  // VAT invoice: those document them, so the mark refunds only what they do
+  // not cover. A full gateway refund of an order returned in full before its
+  // first invoice then leaves the invoice issued at full value and paid, and
+  // its corrections take it to zero. A failed refund moved no money.
+  if (input.paymentStatus === 'refunded') {
+    const deferredTotal = moneySum(
+      input.returnRefunds
+        .filter((refund) => deferred(refund) && refund.settlementState !== 'failed')
+        .map((refund) => refund.amount),
+    );
+    const marked = atLeastZero(moneyDifference(received, deferredTotal));
+    if (compareDecimals(refunded, marked) < 0) refunded = marked;
+  }
 
   const kept = moneyDifference(received, refunded);
   return {
