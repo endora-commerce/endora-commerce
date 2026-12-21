@@ -61,7 +61,7 @@ export function DeliveryRefusedField(props: {
         await onChanged(detail);
         status.show(detail.deliveryRefused === true ? tr('detail.deliveryRefused.markedInfo') : tr('detail.deliveryRefused.clearedInfo'));
       } catch (err) {
-        onError(err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed'));
+        onError(withheldOnRefusedParcel(err, tr) ?? (err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed')));
       } finally {
         setBusy(false);
       }
@@ -84,4 +84,21 @@ export function DeliveryRefusedField(props: {
       </dd>
     </>
   );
+}
+
+/**
+ * Coordinator's ruling on PR 2 (issue #2787) — a refused parcel is refunded in
+ * full: the backend refuses an amount withheld on one, from the mark and from
+ * the settlement, with `VALIDATION_FAILED` and `details.code`
+ * `delivery_refused_withheld`. That code is never translated by the envelope,
+ * so the operator's sentence, with the way out, is this module's. `null` for
+ * any other error.
+ */
+export function withheldOnRefusedParcel(
+  err: unknown,
+  tr: (key: string, params?: Record<string, string | number>) => string,
+): string | null {
+  if (!(err instanceof ApiError)) return null;
+  const details = err.envelope.error.details as { code?: unknown } | undefined;
+  return details?.code === 'delivery_refused_withheld' ? tr('detail.deliveryRefused.withheld') : null;
 }

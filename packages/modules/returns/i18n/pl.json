@@ -262,6 +262,7 @@
   "detail.deliveryRefused.badge": "Odmowa przyjęcia",
   "detail.deliveryRefused.markedInfo": "Oznaczono odmowę przyjęcia przesyłki.",
   "detail.deliveryRefused.clearedInfo": "Usunięto oznaczenie odmowy przyjęcia przesyłki.",
+  "detail.deliveryRefused.withheld": "Przesyłka, której przyjęcia odmówiono, jest zwracana w całości: zwróć każdą pozycję w pełnej kwocie albo nie oznaczaj odmowy przyjęcia.",
   "auditLog.return_case.delivery_refused.set": "Zmieniono oznaczenie odmowy przyjęcia przesyłki zwrotu",
   "detail.settlement.correctiveInvoiceRequired": "Wymagana: do zamówienia nie wystawiono jeszcze faktury VAT, więc faktura korygująca zostanie wystawiona zaraz po niej.",
   "detail.settlement.reducedRefundFee": "Obniżona kwota zostanie rozliczona jako opłata wliczona w sprzedaż (z VAT) na fakturze lub korekcie. Odszkodowanie lub kara umowna wymagają noty księgowej wystawionej poza systemem.",

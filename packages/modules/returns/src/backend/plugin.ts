@@ -317,7 +317,11 @@ export function returnsModule(
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
-  const deliveryRefusedService = new ReturnDeliveryRefusedService({ commandBus: options.commandBus, graphService });
+  const deliveryRefusedService = new ReturnDeliveryRefusedService({
+    commandBus: options.commandBus,
+    graphService,
+    withheldItemIds: (id) => settlementService.withheldItemIds(id),
+  });
   const correctiveInvoiceService = new ReturnCorrectiveInvoiceService({
     emFactory,
     commandBus: options.commandBus,

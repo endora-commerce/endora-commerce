@@ -9,7 +9,7 @@ import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow }
 import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
-import { DeliveryRefusedField } from '../components/DeliveryRefusedField.js';
+import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
 import { CONSUMER_WITHDRAWAL_PANEL_ID, ConsumerWithdrawalPanel } from './ConsumerWithdrawalPanel.js';
 
 import type {
@@ -631,8 +631,12 @@ export function ReturnDetail(): ReactNode {
               </Alert>
             )}
             {refundReduced && (
+              // Issue #2787 — on a refused parcel nothing may be withheld (it is
+              // refunded in full), so the warning says that, not the fee.
               <Alert variant="warning" live="polite" id={reducedRefundWarningId}>
-                <AlertDescription>{tr('detail.settlement.reducedRefundFee')}</AlertDescription>
+                <AlertDescription>
+                  {rc.deliveryRefused === true ? tr('detail.deliveryRefused.withheld') : tr('detail.settlement.reducedRefundFee')}
+                </AlertDescription>
               </Alert>
             )}
             {!rc.offPlatform && (
@@ -785,9 +789,10 @@ export function ReturnDetail(): ReactNode {
                     if (settled.refund?.settlementState !== 'failed') actionsStatus.show(t('returns.detail.settlement.done'));
                   } catch (err) {
                     setError(
-                      err instanceof ApiError
+                      withheldOnRefusedParcel(err, tr) ??
+                      (err instanceof ApiError
                         ? err.envelope.error.message
-                        : t('returns.detail.actionFailed'),
+                        : t('returns.detail.actionFailed')),
                     );
                   }
                 })()

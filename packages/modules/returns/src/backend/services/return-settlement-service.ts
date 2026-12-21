@@ -22,6 +22,7 @@ import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
 import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
 import { buildCorrectionInput } from './correction-input.js';
 import { withheldAmount } from '../domain/deduction-split.js';
+import { withheldOnRefusedParcel } from './return-delivery-refused-service.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
@@ -162,6 +163,18 @@ export function creditTopupOrganizationId(
  */
 export class ReturnSettlementService {
   constructor(private readonly deps: ReturnSettlementServiceDeps) {}
+
+  /**
+   * Issue #2787 — the lines of an open case on which an amount is withheld
+   * below the effective default, read as the prefill maps the stored approved
+   * amounts. A refused parcel may not carry one (`ReturnDeliveryRefusedService`).
+   */
+  async withheldItemIds(id: string): Promise<string[]> {
+    const prefill = await this.getPrefill(id);
+    return prefill.items
+      .filter((it) => compareDecimals(withheldAmount(it.defaultRefundAmount, it.approvedRefundAmount), 0) > 0)
+      .map((it) => it.returnCaseItemId);
+  }
 
   async getPrefill(id: string): Promise<SettlementPrefill> {
     const em = this.deps.emFactory();
@@ -478,6 +491,13 @@ export class ReturnSettlementService {
       approvedByItemId.set(it.id, Number(outcome.approved));
     }
     const approvedOf = (it: ReturnCaseItem): number => approvedByItemId.get(it.id)!;
+    // Coordinator's ruling on PR 2 (issue #2787) — a refused parcel was never
+    // delivered: nothing may be withheld on it as a fee with VAT until a
+    // deduction can be declared as damages (PR 3). Refused before any money moves.
+    if (rc.deliveryRefused === true && (input.resolutionType === 'refund' || input.resolutionType === 'credit')) {
+      const withheld = items.find((it) => compareDecimals(withheldAmount(defaultOf(it).effective, approvedOf(it)), 0) > 0);
+      if (withheld) throw withheldOnRefusedParcel(withheld.id);
+    }
     // Issue #876 — the order's delivery cost and payment surcharge, recomputed
     // under the lock from the cases settled by now: only a consumer's
     // withdrawal that completes the order has a cap above 0, and within the
