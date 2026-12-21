@@ -102,6 +102,13 @@ describe('returns off-state (Constitution XVII)', () => {
           payload: { resolution: 'credit', consentGivenAt: '2026-11-08T10:00:00.000Z', note: 'off-state probe' },
         },
         { method: 'DELETE', url: `/api/v1/admin/returns/${ABSENT_CASE_ID}/alternative-consent`, cookies: admin },
+        // Issue #2787 — the refused-parcel mark goes with the module, on both axes.
+        {
+          method: 'PUT',
+          url: `/api/v1/admin/returns/${ABSENT_CASE_ID}/delivery-refused`,
+          cookies: admin,
+          payload: { deliveryRefused: true },
+        },
         // `specs/180-off-platform-complaints/` T038 — the writes that produce a
         // notification job, and the recipients health read, go with the module.
         {

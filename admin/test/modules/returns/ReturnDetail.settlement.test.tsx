@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
  * Issue #150 — the settlement screen makes the corrective invoice legible.
@@ -118,12 +119,16 @@ beforeEach(() => {
 });
 
 function renderDetail(): void {
+  // The page reads the operator's permissions (issue #2787: the refused-parcel mark).
   renderWithI18n(
-    <MemoryRouter initialEntries={['/returns/r1']}>
-      <Routes>
-        <Route path="/returns/:id" element={<ReturnDetail />} />
-      </Routes>
-    </MemoryRouter>,
+    withSession(
+      <MemoryRouter initialEntries={['/returns/r1']}>
+        <Routes>
+          <Route path="/returns/:id" element={<ReturnDetail />} />
+        </Routes>
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['returns:read'] }), presence: modulePresence({ present: ['returns'] }) },
+    ),
     BUNDLE,
   );
 }

@@ -12,6 +12,7 @@ import {
   productVisibilityLineRefusalOf,
   readReturnTo,
   refusedLineKeys,
+  useAdminName,
   useAuth,
   useUnsavedChangesPrompt,
   formatMoney as formatMoneyShared,
@@ -201,19 +202,19 @@ export function orderChannelChoices(
   return { options, preselected: options.length === 1 ? options[0]!.id : '' };
 }
 
-function toMethodOptions(methods: readonly MethodSummary[]): ComboboxOption<string>[] {
+function toMethodOptions(methods: readonly MethodSummary[], name: AdminName): ComboboxOption<string>[] {
   return methods.map((m) => ({
     value: m.id,
-    label: localizedLabel(m.name, m.code),
+    label: name(m.name, m.code),
     description: m.code,
   }));
 }
 
-/** Sales-channel / method names are localized maps; pick a display string. */
-function localizedLabel(name: Record<string, string> | undefined | null, fallback: string): string {
-  if (!name) return fallback;
-  return name['en-US'] ?? Object.values(name)[0] ?? fallback;
-}
+/**
+ * Sales-channel / method names are localized maps, named in the admin's language, any enabled
+ * one (`useAdminName`, issue #2602) — not `en-US` first whatever the admin reads.
+ */
+type AdminName = ReturnType<typeof useAdminName>;
 
 interface AdminCustomerListItem {
   id: string;
@@ -643,6 +644,7 @@ const EMPTY_VALUES: Record<string, unknown> = {};
 export function OrderCreatePage(): ReactNode {
   const t = useTranslation('core');
   const { language } = useTranslationContext();
+  const adminName = useAdminName();
   // Feature 175 (FR-017, FR-039) — the order's custom fields, embedded in the
   // form: their bag travels as `customFieldValues` in the create and a refusal
   // is said at the field it names. Their definitions are `custom_fields:read`'s,
@@ -771,20 +773,20 @@ export function OrderCreatePage(): ReactNode {
   }, [organizationId, channelsAttempt, openedWith.salesChannelId]);
   const channelOptions = useMemo<ComboboxOption<string>[]>(
     () =>
-      (channelChoices ?? []).map((c) => ({ value: c.id, label: localizedLabel(c.name, c.code), description: c.code })),
-    [channelChoices],
+      (channelChoices ?? []).map((c) => ({ value: c.id, label: adminName(c.name, c.code), description: c.code })),
+    [channelChoices, adminName],
   );
   // The active methods as loaded; the two selects offer the ones the chosen
   // channel offers, so the lists follow the channel select.
   const [paymentMethods, setPaymentMethods] = useState<MethodSummary[]>([]);
   const [deliveryMethods, setDeliveryMethods] = useState<MethodSummary[]>([]);
   const paymentOptions = useMemo(
-    () => toMethodOptions(methodsOfferedInChannel(paymentMethods, salesChannelId)),
-    [paymentMethods, salesChannelId],
+    () => toMethodOptions(methodsOfferedInChannel(paymentMethods, salesChannelId), adminName),
+    [paymentMethods, salesChannelId, adminName],
   );
   const deliveryOptions = useMemo(
-    () => toMethodOptions(methodsOfferedInChannel(deliveryMethods, salesChannelId)),
-    [deliveryMethods, salesChannelId],
+    () => toMethodOptions(methodsOfferedInChannel(deliveryMethods, salesChannelId), adminName),
+    [deliveryMethods, salesChannelId, adminName],
   );
   // Changing the channel can take the chosen method out of the list. Clear it
   // then, so the form does not go on submitting a method the select no longer

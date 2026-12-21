@@ -311,19 +311,22 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
   });
 
   // Ruling Q2 = A — the correction accounts for the complaint refund, so the
-  // first invoice does not net it out of what was paid. A return refunded
-  // before the invoice still is: its goods are not on the invoice.
-  it('does not net the complaint refund out of the first invoice paidTotal', async () => {
+  // first invoice does not net it out of what was paid. Since issue #2787 a
+  // return refunded before the invoice is not netted either: the invoice is at
+  // full value and the return's own correction follows it.
+  it('does not net the complaint refund, nor a return refund, out of the first invoice paidTotal', async () => {
     const { orderId, widget, gadget } = await seedOrder();
     await settleCase(orderId, widget, 'complaint', 12.3);
     await settleCase(orderId, gadget, 'return');
 
     const issued = await issue(orderId);
-    expect(linesOf(issued.data.lines)).toEqual([['Widget', 3, 30, 36.9]]);
-    // 61.50 received, less the gadget's 24.60 return refund; the complaint's 12.30 is not taken off.
-    expect([issued.data.grossTotal, issued.data.paidTotal, issued.data.amountDue]).toEqual([36.9, 36.9, 0]);
+    expect(linesOf(issued.data.lines)).toEqual([
+      ['Gadget', 1, 20, 24.6],
+      ['Widget', 3, 30, 36.9],
+    ]);
+    expect([issued.data.grossTotal, issued.data.paidTotal, issued.data.amountDue]).toEqual([61.5, 61.5, 0]);
     const { corrections } = await correctionsOf(orderId);
-    expect(corrections.map((c) => c.total)).toEqual(['12.30']);
+    expect(corrections.map((c) => c.total)).toEqual(['12.30', '24.60']);
   });
 
   // (b) — the same flow with a proforma.
@@ -453,17 +456,18 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
       expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('issued');
     });
 
-    it('leaves a return on `not_due` untouched, after the invoice and from the case', async () => {
+    // Issue #2787 — a return settled before the order's first VAT invoice is
+    // corrected after it as well; one 0.116.0 left on `not_due` is picked up.
+    it('corrects a return left on `not_due` after the first invoice too', async () => {
       const { orderId, gadget } = await seedOrder();
       const { caseId } = await settleCase(orderId, gadget, 'return');
-      expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('not_due');
+      expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('awaiting_invoice');
+      await asLegacyNotDue(caseId);
 
       const issued = await issue(orderId);
-      expect(issued.corrections).toEqual({ issued: [], failed: [] });
-      expect(await h.em().fork().find(Invoice, { orderId, kind: 'correction' })).toHaveLength(0);
-      const res = await issueCorrection(caseId);
-      expect(res.statusCode, res.body).toBe(409);
-      expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('not_due');
+      expect(issued.corrections?.issued.map((c) => c.returnCaseId)).toEqual([caseId]);
+      expect(await h.em().fork().find(Invoice, { orderId, kind: 'correction' })).toHaveLength(1);
+      expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('issued');
     });
   });
 

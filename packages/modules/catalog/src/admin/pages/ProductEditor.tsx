@@ -24,6 +24,7 @@ import {
   ApiError,
   apiClient,
   refusedFieldPath,
+  useAdminName,
   useAuth,
   INERT_SAVE_SESSION,
   SaveSessionProvider,
@@ -58,9 +59,12 @@ import {
 import {
   DeclaredFormProvider,
   DeclaredFormSection,
+  LocalizedTextFields,
   ModalDialog,
   ProductPicker,
   SaveSessionSummary,
+  localizedTextToSave,
+  useContentLanguageOffer,
   useUnsavedChangesGuard,
   type UnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
@@ -2437,6 +2441,7 @@ interface AdminBundleSlot {
 function BundleSlotsSection({ productId, readOnly = false }: { productId: string; readOnly?: boolean }): ReactNode {
   const t = useTranslation('catalog');
   const { ask, dialog: removalDialog } = useConfirmRemoval();
+  const adminName = useAdminName();
   const [slots, setSlots] = useState<AdminBundleSlot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -2469,7 +2474,7 @@ function BundleSlotsSection({ productId, readOnly = false }: { productId: string
   }, [refresh]);
 
   const handleCreateSlot = useCallback(
-    async (input: { name: string; minQuantity: string; maxQuantity: string }): Promise<void> => {
+    async (input: { name: Record<string, string>; minQuantity: string; maxQuantity: string }): Promise<void> => {
       begin();
       const min = Number(input.minQuantity);
       const max = Number(input.maxQuantity);
@@ -2481,18 +2486,18 @@ function BundleSlotsSection({ productId, readOnly = false }: { productId: string
         await apiClient.post(
           `/api/v1/admin/catalog/products/${productId}/bundle-slots`,
           {
-            name: { 'en-US': input.name },
+            name: input.name,
             ...(Number.isFinite(min) ? { minQuantity: min } : {}),
             maxQuantity: max,
           },
         );
-        showStatus(t('productEditor.bundle.success.addSlot', { name: input.name }));
+        showStatus(t('productEditor.bundle.success.addSlot', { name: adminName(input.name, '') }));
         await refresh();
       } catch (err) {
         setError(err instanceof ApiError ? err.envelope.error.message : t('productEditor.bundle.error.addSlot'));
       }
     },
-    [productId, refresh, begin, showStatus, t],
+    [productId, refresh, begin, showStatus, t, adminName],
   );
 
   const handleDeleteSlot = useCallback(
@@ -2599,7 +2604,7 @@ function BundleSlotRow({
 }): ReactNode {
   const t = useTranslation('catalog');
   const [optionId, setOptionId] = useState('');
-  const slotName = slot.name['en-US'] ?? Object.values(slot.name)[0] ?? '—';
+  const slotName = useAdminName()(slot.name, '—');
 
   return (
     <li className="py-3 first:pt-0 last:pb-0">
@@ -2697,10 +2702,12 @@ function BundleSlotRow({
 function CreateBundleSlotInline({
   onCreate,
 }: {
-  onCreate: (input: { name: string; minQuantity: string; maxQuantity: string }) => Promise<void>;
+  onCreate: (input: { name: Record<string, string>; minQuantity: string; maxQuantity: string }) => Promise<void>;
 }): ReactNode {
   const t = useTranslation('catalog');
-  const [name, setName] = useState('');
+  // One field per language the sales channels offer (#2600), not an English one only.
+  const [names, setNames] = useState<Record<string, string>>({});
+  const nameOffer = useContentLanguageOffer([]);
   const [minQuantity, setMinQuantity] = useState('0');
   const [maxQuantity, setMaxQuantity] = useState('1');
 
@@ -2710,13 +2717,13 @@ function CreateBundleSlotInline({
       role="group"
       aria-label={t('productEditor.bundle.addTitle')}
     >
-      <div className="space-y-1 md:col-span-2">
-        <Label htmlFor="bsname">{t('productEditor.bundle.field.slotName')}</Label>
-        <Input
-          id="bsname"
-          value={name}
-          onChange={(e): void => setName(e.target.value)}
-          placeholder={t('productEditor.bundle.field.slotNamePlaceholder')}
+      <div className="md:col-span-4">
+        <LocalizedTextFields
+          idBase="bsname"
+          offer={nameOffer}
+          values={names}
+          onChange={(language, value): void => setNames((previous) => ({ ...previous, [language]: value }))}
+          fieldLabel={(language): string => t('productEditor.bundle.field.slotNameIn', { language })}
         />
       </div>
       <div className="space-y-1">
@@ -2745,9 +2752,10 @@ function CreateBundleSlotInline({
           variant="outline"
           className="max-lg:min-h-11"
           onClick={() => {
-            if (!name) return;
+            const name = localizedTextToSave(names);
+            if (Object.keys(name).length === 0) return;
             void onCreate({ name, minQuantity, maxQuantity }).then(() => {
-              setName('');
+              setNames({});
               setMinQuantity('0');
               setMaxQuantity('1');
             });

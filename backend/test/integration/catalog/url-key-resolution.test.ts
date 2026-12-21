@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ERROR_CODES,
+  PRODUCT_URL_KEY_MAX,
   productKeyResolutionSchema,
   productPath,
   type ProductKeyResolution,
@@ -222,6 +223,15 @@ describe('URL-key resolution at (C, L) (spec 163, T107)', () => {
   });
 
   // -- Feature 167 (FR-024, research R-9): a key of another channel language ----
+
+  // Issue #2741 — a key as long as the column holds reaches the route; the router
+  // used to refuse any parameter over 100 characters before the handler ran.
+  it('serves a key of 160 characters, the longest a key may be', async () => {
+    const key = `${'a'.repeat(PRODUCT_URL_KEY_MAX - run.length - 1)}-${run}`;
+    expect(key).toHaveLength(PRODUCT_URL_KEY_MAX);
+    const p = await insertProduct(key);
+    await expectServed(key, c1, 'en-US', p);
+  });
 
   it('redirects (not permanently) a current key of another channel language to the key of L', async () => {
     const p = await insertProduct(k('grinder'));

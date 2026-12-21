@@ -132,6 +132,12 @@ export interface ReturnCaseServiceDeps {
    * retention, for the detail's *erasure due* date. Absent: the setting's default.
    */
   guestRetentionDays?: () => Promise<number>;
+  /**
+   * Issue #2787 — whether the order still waits for its first VAT invoice: an
+   * outcome recorded before 0.117.0 that is corrected after that invoice (Q-6)
+   * is shown waiting for it. Absent: shown as recorded.
+   */
+  awaitingFirstInvoice?: (orderId: string) => Promise<boolean>;
 }
 
 /** The live guest session a guest filing comes from (`specs/181-guest-complaints/` research R-4). */
@@ -1020,6 +1026,20 @@ export class ReturnCaseService {
     };
   }
 
+  /**
+   * Issue #2787 (Q-6) — a return's `not_due` or an opt-out (`not_requested`)
+   * of either kind, recorded before 0.117.0 on an order that has no VAT
+   * invoice yet, is corrected after that invoice: it is shown waiting for it.
+   */
+  private async correctiveOutcomeShown(rc: ReturnCase, refund: Refund): Promise<Refund['correctiveInvoiceOutcome']> {
+    const outcome = refund.correctiveInvoiceOutcome;
+    // A refused parcel's `not_due` is final: its goods stay off the first VAT invoice.
+    if (rc.deliveryRefused === true) return outcome;
+    const legacy = outcome === 'not_requested' || (outcome === 'not_due' && rc.kind === 'return');
+    if (!legacy || rc.orderId == null || !this.deps.awaitingFirstInvoice) return outcome;
+    return (await this.deps.awaitingFirstInvoice(rc.orderId)) ? 'awaiting_invoice' : outcome;
+  }
+
   private async mapDetail(
     em: EntityManager,
     id: string,
@@ -1101,7 +1121,7 @@ export class ReturnCaseService {
       // replacement or repair, which corrects no document at all.
       correctiveInvoice: refund
         ? {
-            outcome: refund.correctiveInvoiceOutcome,
+            outcome: await this.correctiveOutcomeShown(rc, refund),
             invoiceId: refund.correctiveInvoiceId ?? null,
           }
         : null,
@@ -1111,6 +1131,8 @@ export class ReturnCaseService {
         surcharge: Number(rc.approvedSurchargeRefund),
       },
       consumerWithdrawal: rc.consumerWithdrawal ?? null,
+      // Issue #2787 — the refused-parcel mark, on the operator's view only.
+      ...(opts.customerView ? {} : { deliveryRefused: rc.deliveryRefused === true }),
       alternativeResolutionConsent: alternativeResolutionConsentOf(rc, opts),
       authorizedAt: rc.authorizedAt ? rc.authorizedAt.toISOString() : null,
       authorizedBy,

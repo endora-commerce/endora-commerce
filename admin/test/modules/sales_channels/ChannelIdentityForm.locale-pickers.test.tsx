@@ -455,7 +455,8 @@ describe('the submitted value', () => {
     expect(submitted).toEqual([
       {
         code: 'pl_retail',
-        name: 'PL retail',
+        // Every stored language, as a map (#2601).
+        name: { 'en-US': 'PL retail' },
         themeCode: '',
         languages: ['pl-PL', 'en-US'],
         defaultLanguage: 'pl-PL',
@@ -468,10 +469,22 @@ describe('the submitted value', () => {
     ]);
   });
 
+  it('names the channel in each of its languages and keeps a stored one it no longer sells in (#2601)', async () => {
+    const { submitted } = await renderForm({
+      initial: channel({ languages: ['pl-PL', 'de-DE'], name: { 'en-US': 'PL retail', 'pl-PL': 'Detal PL' } }),
+    });
+    expect((field('sc-name-pl-PL') as HTMLInputElement).value).toBe('Detal PL');
+    // A language the channel no longer sells in stays editable: an administrator reads the name in theirs.
+    expect((field('sc-name-en-US') as HTMLInputElement).readOnly).toBe(false);
+    fireEvent.change(field('sc-name-de-DE'), { target: { value: 'Einzelhandel' } });
+    submit();
+    expect(submitted[0]!.name).toEqual({ 'en-US': 'PL retail', 'pl-PL': 'Detal PL', 'de-DE': 'Einzelhandel' });
+  });
+
   it('starts a new channel from a valid pair of defaults', async () => {
     const { submitted } = await renderForm();
     fireEvent.change(field('sc-code'), { target: { value: 'new-one' } });
-    fireEvent.change(field('sc-name'), { target: { value: 'New one' } });
+    fireEvent.change(field('sc-name-en-US'), { target: { value: 'New one' } });
     expect(submitButton('Create channel').disabled).toBe(false);
     submit();
     expect(submitted[0]!.languages).toEqual(['en-US']);

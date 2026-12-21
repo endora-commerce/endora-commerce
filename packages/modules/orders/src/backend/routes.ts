@@ -679,7 +679,9 @@ export async function registerOrderRoutes(
     async (request) => {
       const query = adminOrdersListQuerySchema.parse(request.query);
       const scope = await resolveListScope(request);
-      const result = await deps.orderListService.list(query, scope).catch(refuseUnavailableCustomFieldFilter);
+      const result = await deps.orderListService
+        .list(query, scope, await request.responseLanguage())
+        .catch(refuseUnavailableCustomFieldFilter);
       return {
         data: result.rows,
         pagination: { page: query.page, pageSize: query.pageSize, total: result.total },

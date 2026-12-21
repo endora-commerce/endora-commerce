@@ -183,7 +183,7 @@ An administrator with `blog.write` gets a menu (⋮) at the end of each row.
 
 **Delete** asks for confirmation and sends the version the list read. A deleted post disappears from the storefront and from every post that lists it as related (detach-on-delete, above). If the delete fails, most likely because someone changed the post since the list was read, the dialog stays open and asks you to reload the list and try again.
 
-**Tags: Edit and Delete.** **New tag** in the header, and **Edit** in a row, open the same dialog with three fields: name, code and description. While you create a tag, its code follows the name (`Buyer guides` → `buyer-guides`) until you type a code of your own. Each problem is shown at its field:
+**Tags: Edit and Delete.** **New tag** in the header, and **Edit** in a row, open the same dialog with a name and a description per language the sales channels offer, and a code. A name or description stored in a language no channel offers is shown read-only and kept on save. While you create a tag, its code follows the name in your admin language (`Buyer guides` → `buyer-guides`) until you type a code of your own. Each problem is shown at its field:
 
 - an empty name: *Enter a name*;
 - a code that is not lower-case letters, digits and hyphens (up to 64, starting and ending with a letter or digit);

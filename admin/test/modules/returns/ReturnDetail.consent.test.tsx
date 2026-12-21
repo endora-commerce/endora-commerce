@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
  * Issue #905, PR 2 (design D1, §6) — the settlement form of a consumer
@@ -179,12 +180,16 @@ beforeEach(() => {
 });
 
 function renderDetail(): void {
+  // The page reads the operator's permissions (issue #2787: the refused-parcel mark).
   renderWithI18n(
-    <MemoryRouter initialEntries={['/returns/r1']}>
-      <Routes>
-        <Route path="/returns/:id" element={<ReturnDetail />} />
-      </Routes>
-    </MemoryRouter>,
+    withSession(
+      <MemoryRouter initialEntries={['/returns/r1']}>
+        <Routes>
+          <Route path="/returns/:id" element={<ReturnDetail />} />
+        </Routes>
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['returns:read'] }), presence: modulePresence({ present: ['returns'] }) },
+    ),
     BUNDLE,
   );
 }

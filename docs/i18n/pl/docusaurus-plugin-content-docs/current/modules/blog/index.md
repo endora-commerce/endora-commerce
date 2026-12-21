@@ -184,7 +184,7 @@ Administrator z uprawnieniem `blog.write` ma na końcu każdego wiersza menu (�
 
 **Usuń** prosi o potwierdzenie i wysyła wersję odczytaną przez listę. Usunięty wpis znika ze sklepu i z każdego wpisu, który wskazuje go jako powiązany (odłączenie przy usunięciu, powyżej). Jeśli usunięcie się nie powiedzie, najczęściej dlatego, że ktoś zmienił wpis po odczytaniu listy, okno zostaje otwarte i prosi o odświeżenie listy i ponowną próbę.
 
-**Tagi: Edytuj i Usuń.** **Nowy tag** w nagłówku i **Edytuj** w wierszu otwierają to samo okno z trzema polami: nazwa, kod i opis. Podczas tworzenia tagu kod podąża za nazwą (`Poradniki` → `poradniki`), dopóki nie wpiszesz własnego. Każdy problem jest pokazany przy swoim polu:
+**Tagi: Edytuj i Usuń.** **Nowy tag** w nagłówku i **Edytuj** w wierszu otwierają to samo okno z nazwą i opisem w każdym języku oferowanym przez kanały sprzedaży oraz z kodem. Nazwa lub opis zapisane w języku, którego nie oferuje żaden kanał, są pokazane tylko do odczytu i zachowane przy zapisie. Podczas tworzenia tagu kod podąża za nazwą w języku Twojego panelu (`Poradniki` → `poradniki`), dopóki nie wpiszesz własnego. Każdy problem jest pokazany przy swoim polu:
 
 - pusta nazwa: *Podaj nazwę*;
 - kod, który nie składa się z małych liter, cyfr i łączników (do 64, zaczyna się i kończy literą lub cyfrą);

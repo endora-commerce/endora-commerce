@@ -22,8 +22,9 @@ type Rows = Map<string, { net: string; vat: string; gross: string }>;
 /**
  * Issue #873 — a correction is anchored on what the invoice keeps. An order
  * invoiced first and then returned (corrections) ends with the same per-rate
- * figures, to the cent, as the same order returned first and then invoiced (a
- * kept-lines invoice, #435), and both equal what is left paid.
+ * figures, to the cent, as the same order returned first and then invoiced
+ * (since #2787 a full-value invoice and the corrections issued straight after
+ * it; a kept-lines invoice, #435, before), and both equal what is left paid.
  *
  * Issue #885 — a complaint settled with money after invoicing is a price
  * reduction: the correction credits the approved amount at the line's rate,
@@ -265,16 +266,18 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
         const cases = s.cases(x.items);
         for (const [k, lines] of cases.entries()) {
           await settleCase(x.orderId, lines);
-          // Y: the same first k + 1 returns, then invoiced — the invoice lists the kept lines.
+          // Y: the same first k + 1 returns, then invoiced — the invoice at full
+          // value, and the corrections issued straight after it (#2787).
           const y = await s.seed();
           for (const earlier of s.cases(y.items).slice(0, k + 1)) await settleCase(y.orderId, earlier);
-          const yInvoice = await issueInvoice(y.orderId);
+          await issueInvoice(y.orderId);
+          const yKept = await keptRows(y.orderId);
 
           const xKept = await keptRows(x.orderId);
-          expect(xKept.rows, `after case ${k + 1}`).toEqual(rowsOf(yInvoice));
-          expect(xKept.gross).toBe(roundHalfUp(yInvoice.total));
+          expect(xKept.rows, `after case ${k + 1}`).toEqual(yKept.rows);
+          expect(xKept.gross).toBe(yKept.gross);
           expect(await leftPaid(x.orderId, x.total)).toBe(xKept.gross);
-          expect(await leftPaid(y.orderId, y.total)).toBe(roundHalfUp(yInvoice.total));
+          expect(await leftPaid(y.orderId, y.total)).toBe(yKept.gross);
         }
       });
     }
@@ -559,14 +562,16 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
       const corrections = await h.em().fork().find(Invoice, { originalInvoiceId: invoice.id, kind: 'correction' });
       expect(corrections).toHaveLength(2);
 
-      // The same two cases before invoicing: the same gross; case 1's residual, −2.31 × (1 − 5.00 / 10.01) = −1.16,
-      // stays on the discount line of the corrected invoice, and its counterpart at 23 %.
+      // The same two cases before invoicing, corrected after it (#2787): the same gross; case 1's
+      // residual, −2.31 × (1 − 5.00 / 10.01) = −1.16, stays on the discount line of the invoice
+      // corrected before the fix, and its counterpart at 23 %.
       const y = await seedDiscountedBolts();
       await settleCase(y.orderId, oneBolt(y.items), { amounts: [5] });
       await settleCase(y.orderId, oneBolt(y.items), { amounts: [4] });
-      const yInvoice = await issueInvoice(y.orderId);
-      const yRows = rowsOf(yInvoice);
-      expect(roundHalfUp(yInvoice.total)).toBe(kept.gross);
+      await issueInvoice(y.orderId);
+      const yKept = await keptRows(y.orderId);
+      const yRows = yKept.rows;
+      expect(yKept.gross).toBe(kept.gross);
       expect(moneyDifference(kept.rows.get('0.0000')!.gross, yRows.get('0.0000')!.gross)).toBe('-1.16');
       expect(moneyDifference(kept.rows.get('0.2300')!.gross, yRows.get('0.2300')!.gross)).toBe('1.16');
     });

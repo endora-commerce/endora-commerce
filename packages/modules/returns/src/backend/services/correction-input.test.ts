@@ -74,6 +74,10 @@ describe('buildCorrectionInput (#2754)', () => {
       total: 30.69,
       currency: 'PLN',
       idempotencyKey: 'case-3',
+      // Issue #2787 (Q-7) — a return's correction names the case and the day it
+      // was settled, after the invoice as before it.
+      caseReference: 'RMA-3',
+      returnedOn: '2026-12-10',
       charges: { delivery: 10 },
     });
   });
@@ -104,5 +108,85 @@ describe('buildCorrectionInput (#2754)', () => {
         timeZone,
       }).reductionAgreedOn,
     ).toBe('2026-06-01');
+  });
+
+  // Issue #2787 — the reason a returned line is credited for: the fee withheld
+  // on it (a gross amount, informational) and the complaints a line returned in
+  // full folds in.
+  it('names the fee a return withheld, and the complaints a line folds in, without changing the credit', () => {
+    const input = build({
+      rc: { id: 'case-6', kind: 'return', orderId: 'order-1', currency: 'PLN', rmaNumber: null },
+      lines: [
+        {
+          orderItemId: 'A',
+          productName: 'Bolt',
+          quantity: 1,
+          amount: 9.03,
+          discount: '0.00',
+          withheld: '2.00',
+          includedComplaints: [{ caseReference: 'RMA-1', agreedOn: '2026-12-01' }],
+        },
+        { orderItemId: 'B', productName: 'Washer', quantity: 1, amount: 4.83, discount: '0.00', withheld: '0.00' },
+      ],
+      total: 13.86,
+      deliveryRefund: '0.00',
+      surchargeRefund: '0.00',
+      agreedAt: new Date('2026-11-30T23:30:00.000Z'),
+      timeZone,
+    });
+    expect(input.lines).toEqual([
+      {
+        orderItemId: 'A',
+        productName: 'Bolt',
+        quantity: 1,
+        amount: 9.03,
+        basis: 'returned_goods',
+        includedComplaints: [{ caseReference: 'RMA-1', agreedOn: '2026-12-01' }],
+        fee: { amount: 2 },
+      },
+      { orderItemId: 'B', productName: 'Washer', quantity: 1, amount: 4.83, basis: 'returned_goods' },
+    ]);
+    expect(input.total).toBe(13.86);
+    expect(input.caseReference).toBeUndefined();
+    expect(input.returnedOn).toBe('2026-12-01');
+  });
+
+  it('a complaint names no fee and no return day', () => {
+    const input = build({
+      rc: { id: 'case-7', kind: 'complaint', orderId: 'order-1', currency: 'PLN', rmaNumber: 'RMA-7' },
+      lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 6.15, discount: '0.00', withheld: '1.00' }],
+      total: 6.15,
+      deliveryRefund: '0.00',
+      surchargeRefund: '0.00',
+      agreedAt,
+      timeZone,
+    });
+    expect(input.lines[0]).not.toHaveProperty('fee');
+    expect(input.returnedOn).toBeUndefined();
+  });
+
+  // Issue #2787 (PR 2) — goods a VAT invoice already covers, never delivered:
+  // the correction zeroing them says the parcel was refused.
+  it('says a refused parcel was never delivered, on a return only', () => {
+    const refused = build({
+      rc: { id: 'case-8', kind: 'return', orderId: 'order-1', currency: 'PLN', rmaNumber: 'RMA-8', deliveryRefused: true },
+      lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 12.3, discount: '0.00' }],
+      total: 12.3,
+      deliveryRefund: '0.00',
+      surchargeRefund: '0.00',
+      agreedAt,
+      timeZone,
+    });
+    expect(refused).toMatchObject({ deliveryRefused: true, returnedOn: '2026-12-10', caseReference: 'RMA-8' });
+    const delivered = build({
+      rc: { id: 'case-9', kind: 'return', orderId: 'order-1', currency: 'PLN', rmaNumber: 'RMA-9' },
+      lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 12.3, discount: '0.00' }],
+      total: 12.3,
+      deliveryRefund: '0.00',
+      surchargeRefund: '0.00',
+      agreedAt,
+      timeZone,
+    });
+    expect(delivered).not.toHaveProperty('deliveryRefused');
   });
 });
