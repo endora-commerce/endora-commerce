@@ -51,6 +51,7 @@
   "errors.RETURN_DELIVERY_METHOD_UNAVAILABLE": "This return delivery method is not available. Choose another one.",
   "errors.RETURN_SETTLEMENT_IN_PROGRESS": "Another return of this order is being settled. Try again in a moment.",
   "errors.RETURN_CORRECTION_MANUAL_REQUIRED": "This order's VAT invoice was issued without the line this case would correct, so the platform cannot issue its corrective invoice. Issue it manually.",
+  "errors.RETURN_CORRECTION_NO_LINES": "This case has a refund but no product line and refunds no charge, so its corrective invoice would credit nothing. It was not issued.",
   "errors.RETURN_REFUND_EXCEEDS_PAID": "The refund of {requested} {currency} for this line is more than the {maximum} {currency} that can be refunded.",
   "errors.RETURN_REFUND_EXCEEDS_PAID.delivery": "The refund of {requested} {currency} for delivery is more than the {maximum} {currency} that can be refunded.",
   "errors.RETURN_REFUND_EXCEEDS_PAID.surcharge": "The refund of {requested} {currency} for the payment surcharge is more than the {maximum} {currency} that can be refunded.",

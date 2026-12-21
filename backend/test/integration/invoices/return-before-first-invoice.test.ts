@@ -553,7 +553,7 @@ describe('invoices — a return settled before the first VAT invoice is correcte
       expect((await documentsOf(orderId)).corrections).toHaveLength(0);
       const recorded = await auditOf(caseId);
       expect(recorded).toHaveLength(1);
-      expect((recorded[0]!.after as { correctiveInvoice?: string }).correctiveInvoice).toBe('failed');
+      expect((recorded[0]!.stateAfter as { correctiveInvoice?: string }).correctiveInvoice).toBe('failed');
 
       // The operator's retry, before the case is repaired: refused with the same code, nothing issued.
       const refusedAgain = await h.app.inject({ method: 'POST', url: `/api/v1/admin/returns/${caseId}/corrective-invoice`, cookies: ADMIN_COOKIE });

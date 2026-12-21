@@ -51,6 +51,7 @@
   "errors.RETURN_DELIVERY_METHOD_UNAVAILABLE": "Ta metoda dostawy zwrotu nie jest dostępna. Wybierz inną.",
   "errors.RETURN_SETTLEMENT_IN_PROGRESS": "Trwa rozliczanie innego zwrotu z tego zamówienia. Spróbuj ponownie za chwilę.",
   "errors.RETURN_CORRECTION_MANUAL_REQUIRED": "Faktura VAT tego zamówienia została wystawiona bez pozycji, którą korygowałaby ta sprawa, więc platforma nie wystawi jej faktury korygującej. Wystaw ją ręcznie.",
+  "errors.RETURN_CORRECTION_NO_LINES": "Ta sprawa ma zwrot pieniędzy, ale nie ma pozycji produktu ani zwracanej opłaty, więc jej faktura korygująca niczego by nie korygowała. Nie została wystawiona.",
   "errors.RETURN_REFUND_EXCEEDS_PAID": "Zwrot {requested} {currency} za tę pozycję przekracza kwotę {maximum} {currency}, którą można zwrócić.",
   "errors.RETURN_REFUND_EXCEEDS_PAID.delivery": "Zwrot {requested} {currency} za dostawę przekracza kwotę {maximum} {currency}, którą można zwrócić.",
   "errors.RETURN_REFUND_EXCEEDS_PAID.surcharge": "Zwrot {requested} {currency} za dopłatę za płatność przekracza kwotę {maximum} {currency}, którą można zwrócić.",
