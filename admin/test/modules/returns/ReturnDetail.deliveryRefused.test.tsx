@@ -66,6 +66,7 @@ const BUNDLE = {
     'returns.detail.correctiveInvoice.notDue.order_not_invoiced',
     'returns.detail.actionFailed',
     'returns.detail.settlement.settle',
+    'returns.detail.settlement.createCorrectiveInvoice',
   ]),
   ...passthroughBundle('returns', [
     LABEL,
@@ -83,14 +84,16 @@ const BUNDLE = {
     'detail.settlement.deductionKind.damages',
     'detail.settlement.deductionKind.legend',
     'detail.settlement.deductionReason',
+    'detail.settlement.correctiveInvoiceRequired',
+    'detail.settlement.correctiveInvoiceRequiredDeliveryRefused',
   ]),
 };
 
-function stub(detail: Record<string, unknown>, terminal = false, items: unknown[] = []): void {
+function stub(detail: Record<string, unknown>, terminal = false, items: unknown[] = [], correctiveInvoiceRequired = false): void {
   api.get.mockImplementation((path: string) => {
     if (path === '/api/v1/admin/returns/r1') return Promise.resolve({ data: detail });
     if (path === '/api/v1/admin/returns/r1/settlement') {
-      return Promise.resolve({ data: { currency: 'PLN', resolutionOptions: ['refund'], items, correctiveInvoiceRequired: false } });
+      return Promise.resolve({ data: { currency: 'PLN', resolutionOptions: ['refund'], items, correctiveInvoiceRequired } });
     }
     if (path === '/api/v1/admin/returns/statuses') {
       return Promise.resolve({
@@ -236,5 +239,25 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'returns.detail.settlement.settle' }));
     expect(await screen.findAllByText(WITHHELD)).not.toHaveLength(0);
     expect(screen.queryByText('Thrower English')).not.toBeInTheDocument();
+  });
+
+  // Coordinator's ruling (issue #2787) — a refused parcel settled after the
+  // order's first VAT invoice: the correction is fixed on, and the hint says
+  // it is because that invoice covers goods never delivered — not the hint of
+  // a case settled before the invoice.
+  it('fixes the correction on after the invoice and says why for a refused parcel', async () => {
+    const items = [{ returnCaseItemId: 'i1', productName: 'Bolt', quantity: 1, defaultRefundAmount: 12.3, approvedRefundAmount: 12.3 }];
+    stub({ ...OPEN, deliveryRefused: true }, false, items, true);
+    api.post.mockResolvedValue({ data: { resolutionType: 'refund', correctiveInvoice: { issued: true, invoiceId: 'c1', number: 'FK/1' } } });
+    render();
+    const option = await screen.findByLabelText('returns.detail.settlement.createCorrectiveInvoice');
+    expect(option).toBeChecked();
+    expect(option).toBeDisabled();
+    const hint = screen.getByText('detail.settlement.correctiveInvoiceRequiredDeliveryRefused');
+    expect(option.getAttribute('aria-describedby')).toBe(hint.id);
+    expect(screen.queryByText('detail.settlement.correctiveInvoiceRequired')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'returns.detail.settlement.settle' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0]![1]).toMatchObject({ createCorrectiveInvoice: true });
   });
 });

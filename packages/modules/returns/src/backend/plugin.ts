@@ -107,6 +107,12 @@ export interface ReturnsModuleOptions {
    */
   awaitingFirstInvoice: (orderId: string) => Promise<boolean>;
   /**
+   * Issue #2787 (coordinator's ruling) — whether the platform issued the
+   * order's first VAT invoice: a refused parcel settled after it must have its
+   * correction. `false` while `invoices` is off.
+   */
+  firstInvoiceIssued: (orderId: string) => Promise<boolean>;
+  /**
    * Issue #2787 — the order's first VAT invoice and when it was issued: a
    * refund recorded before it is corrected straight after it. Read through
    * `invoices`' published reader when an operator issues a correction.
@@ -318,6 +324,7 @@ export function returnsModule(
     correctiveInvoice: options.correctiveInvoice,
     creditTopup: options.creditTopup,
     awaitingFirstInvoice: options.awaitingFirstInvoice,
+    firstInvoiceIssued: options.firstInvoiceIssued,
     orderContext,
     isPersonalOrganization,
     resolveTimeZone,

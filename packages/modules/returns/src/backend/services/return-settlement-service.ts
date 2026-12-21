@@ -63,6 +63,13 @@ export interface ReturnSettlementServiceDeps {
    */
   awaitingFirstInvoice: (orderId: string) => Promise<boolean>;
   /**
+   * Whether the platform issued the order's first VAT invoice, through the
+   * same published reader (issue #2787, coordinator's ruling): a refused parcel
+   * settled after it must have its correction, so `createCorrectiveInvoice:
+   * false` is ignored for it. `false` while `invoices` is off.
+   */
+  firstInvoiceIssued: (orderId: string) => Promise<boolean>;
+  /**
    * `orders`' return context (a hard manifest dependency): the order facts the
    * default refund is recomputed from at settlement (issue #875), and the
    * order's own payment method, which the refund of a consumer withdrawal
@@ -207,8 +214,9 @@ export class ReturnSettlementService {
       consentRequiredFor: consentRequiredFor(consentStateOf(rc)),
       defaultRefundPaymentMethodId: order?.paymentMethodId ?? null,
       // Issue #2754 — on an open case: whether the form may switch the
-      // correction off. Not for a complaint the order's VAT invoice is not
-      // issued for yet: its correction follows that invoice, mandatorily.
+      // correction off. Not for a case the order's VAT invoice is not issued
+      // for yet: its correction follows that invoice, mandatorily; nor for a
+      // refused parcel that invoice already covers (issue #2787).
       ...(rc.resolutionType == null ? { correctiveInvoiceRequired: await this.#correctionRequired(rc) } : {}),
       // Issue #2787 (PR 3) — on an open return: what an amount withheld on a
       // line may be declared as, and whether the debit note damages need can
@@ -246,12 +254,17 @@ export class ReturnSettlementService {
    * VAT invoice is corrected after it: that invoice documents the sale at full
    * value, from the delivery, and the correction must follow it — a
    * complaint's price reduction and a return of goods alike — so the operator
-   * cannot switch it off. After the invoice the choice is theirs.
+   * cannot switch it off. After the invoice the choice is theirs, except for a
+   * refused parcel.
    */
   async #correctionRequired(rc: ReturnCase): Promise<boolean> {
-    // Issue #2787 — a refused parcel's goods stay off that invoice and nothing
-    // corrects them, so nothing is mandatory.
-    if (rc.orderId == null || rc.deliveryRefused === true) return false;
+    if (rc.orderId == null) return false;
+    // Issue #2787 — a refused parcel is the other way round. Before the first
+    // VAT invoice its goods stay off that invoice and nothing corrects them,
+    // so nothing is mandatory. After the first VAT invoice the platform issued
+    // (coordinator's ruling), that invoice covers goods never delivered, so
+    // their correction is mandatory, as Q-6 makes it before the invoice.
+    if (rc.deliveryRefused === true) return this.deps.firstInvoiceIssued(rc.orderId);
     return this.deps.awaitingFirstInvoice(rc.orderId);
   }
 
@@ -580,8 +593,9 @@ export class ReturnSettlementService {
     // The correction this settlement will ask for, built once and validated
     // **before** any money moves (issue #417, review of PR #423): a correction
     // that cannot be made must never follow a refund that was.
-    // A case settled before the order's first VAT invoice has its correction
-    // whatever the caller asked (issues #2754, #2787): it is mandatory.
+    // A case settled before the order's first VAT invoice, and a refused parcel
+    // settled after it, has its correction whatever the caller asked (issues
+    // #2754, #2787): it is mandatory.
     const wantsCorrection =
       movesMoney && ((input.createCorrectiveInvoice ?? true) || (await this.#correctionRequired(rc)));
     // The settlement's moment: the case is resolved at it, and a complaint's

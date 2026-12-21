@@ -773,6 +773,9 @@ export function ReturnDetail(): ReactNode {
                     Issue #2754 — a complaint settled before the order's first VAT
                     invoice is a price reduction the correction after that invoice
                     documents: the option is fixed on, and the hint says why.
+                    Issue #2787 — so is a refused parcel's after that invoice,
+                    which covers goods never delivered; required, it can only be
+                    that one, so the mark picks the hint.
                   */}
                   <Checkbox
                     id="createCorrectiveInvoice"
@@ -785,7 +788,9 @@ export function ReturnDetail(): ReactNode {
                 </label>
                 {correctionRequired && (
                   <p id={correctionRequiredHintId} className="text-xs text-muted-foreground">
-                    {tr('detail.settlement.correctiveInvoiceRequired')}
+                    {rc.deliveryRefused === true
+                      ? tr('detail.settlement.correctiveInvoiceRequiredDeliveryRefused')
+                      : tr('detail.settlement.correctiveInvoiceRequired')}
                   </p>
                 )}
               </div>

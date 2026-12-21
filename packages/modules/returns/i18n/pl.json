@@ -284,6 +284,7 @@
   "errors.deduction_reason_required": "Podaj, co potrącono w tej pozycji.",
   "errors.deduction_not_applicable": "W tej pozycji nic nie potrącono, więc nie wybiera się rodzaju potrącenia.",
   "auditLog.return_case.debit_note.record": "Wystawiono notę księgową zwrotu",
+  "detail.settlement.correctiveInvoiceRequiredDeliveryRefused": "Wymagana: odmówiono przyjęcia przesyłki i towar nie został doręczony, a faktura VAT zamówienia już go obejmuje, więc faktura korygująca go z niej usuwa.",
   "detail.purchaseCard": "Zakup",
   "detail.purchaseDate": "Data zakupu",
   "detail.purchaseNumber": "Numer paragonu lub faktury",
