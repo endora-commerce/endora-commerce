@@ -5,9 +5,8 @@ import type { InvoiceBuyer, SellerCompanyData } from '@endora-commerce/contracts
 import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 
 /**
- * DebitNote — issue #2787 (PR 3). The debit note ("nota księgowa
- * (obciążeniowa)") documenting damages, or a contractual penalty, withheld on
- * a return. Outside VAT: not an `Invoice` kind, never in an invoice list, a
+ * DebitNote — issue #2787 (PR 3). The debit note ("nota księgowa (obciążeniowa)")
+ * documenting damages, or a contractual penalty, withheld on a return. Outside VAT: not an `Invoice` kind, never in an invoice list, a
  * ledger or e-invoicing, numbered in a series of its own (`debit_note`).
  *
  * Frozen at issue — everything its PDF is drawn from is stored with it. One
