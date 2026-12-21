@@ -193,7 +193,7 @@ describe('blog tag list', () => {
     expect(screen.getAllByRole('heading')).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: en['tagList.newTag']! }));
     const dialog = await screen.findByRole('dialog', { name: en['tagList.newTag']! });
-    await userEvent.type(within(dialog).getByRole('textbox', { name: NAME_EN_US }), 'Buyer guides');
+    await userEvent.type(await within(dialog).findByRole('textbox', { name: NAME_EN_US }), 'Buyer guides');
     // The code follows the name (Tesler).
     expect((within(dialog).getByRole('textbox', { name: en['tagList.codeLabel']! }) as HTMLInputElement).value).toBe('buyer-guides');
     await userEvent.click(within(dialog).getByRole('button', { name: en['tagList.createTag']! }));
@@ -208,8 +208,9 @@ describe('blog tag list', () => {
     await openRowMenu('Comparison');
     await userEvent.click(await screen.findByRole('menuitem', { name: en['listActions.edit']! }));
     const dialog = await screen.findByRole('dialog', { name: en['tagList.editTag']! });
-    const name = within(dialog).getByRole('textbox', { name: NAME_EN_US }) as HTMLInputElement;
-    expect(name.value).toBe('Comparison');
+    // The per-language fields render once the channel languages load (#2601), so wait for them (#2808).
+    const name = (await within(dialog).findByRole('textbox', { name: NAME_EN_US })) as HTMLInputElement;
+    await waitFor(() => expect(name.value).toBe('Comparison'));
     await userEvent.clear(name);
     await userEvent.type(name, 'Comparisons');
     await userEvent.click(within(dialog).getByRole('button', { name: en['tagList.saveTag']! }));
@@ -247,8 +248,8 @@ describe('blog tag list', () => {
     await userEvent.click(await screen.findByRole('button', { name: en['tagList.newTag']! }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: en['tagList.createTag']! }));
-    const nameInput = within(dialog).getByRole('textbox', { name: NAME_EN_US });
-    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    const nameInput = await within(dialog).findByRole('textbox', { name: NAME_EN_US });
+    await waitFor(() => expect(nameInput).toHaveAttribute('aria-invalid', 'true'));
     expect(client.createTag).not.toHaveBeenCalled();
   });
 
