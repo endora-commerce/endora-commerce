@@ -110,12 +110,13 @@ export interface ProductUrlKeyWrite {
  *
  * `prefix` names the key space: the product keys' by default; feature 214's category writer passes
  * its own (`catalog.category-url-key:`), so a product and a category key of one text never wait
- * on each other — they live under different first path segments (FR-006).
+ * on each other — they live under different first path segments (FR-006). `timeout` is the wait per
+ * lock, 5 s; only the category writer's tests shorten it.
  */
-export async function lockUrlKeys(em: EntityManager, keys: readonly string[], prefix: string = LOCK_PREFIX): Promise<void> {
+export async function lockUrlKeys(em: EntityManager, keys: readonly string[], prefix: string = LOCK_PREFIX, timeout: string = '5s'): Promise<void> {
   const sorted = [...new Set(keys)].sort();
   if (sorted.length === 0) return;
-  await em.execute(`set local lock_timeout = '5s'`);
+  await em.execute(`select set_config('lock_timeout', ?, true)`, [timeout]);
   for (const key of sorted) {
     await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`${prefix}${key}`]);
   }

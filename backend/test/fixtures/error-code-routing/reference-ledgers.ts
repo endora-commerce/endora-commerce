@@ -3095,8 +3095,18 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by feature 214 (coordinator ruling on PR-6) for a categories file past the lock bound ' +
       'that waited its 30 s for the category key namespace exclusively, held by another such file ' +
-      'or by key writes in flight; the whole file is refused. The noun is the category URL key ' +
-      'namespace, a `catalog` lock; the one raise site is the category key writer.',
+      'or by key writes in flight; the whole file is refused. A smaller file that waited out the ' +
+      'namespace shared is refused the same way (ruling after PR #2809). The noun is the category ' +
+      'URL key namespace, a `catalog` lock; the raise sites are the category key writer and the ' +
+      'categories import.',
+  },
+  CATEGORY_URL_KEY_WRITE_CONTENDED: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (ruling after PR #2809) for a category key write that waited its 5 s ' +
+      'for the category row lock or one of its key locks, held by another save of the same category ' +
+      'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
+      'key writer.',
   },
   CATEGORY_NOT_FOUND: {
     to: 'catalog',

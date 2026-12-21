@@ -125,17 +125,43 @@ describe('214 — a key write that times out waiting for a categories file is re
     expectImportInProgress(await whileImporting(command as Command<unknown>));
   }, 30_000);
 
-  it('a smaller categories file (the shared path) reports it as its row error and applies nothing', async () => {
+  it('a smaller categories file (the shared path) is refused as a whole, CATEGORIES_IMPORT_IN_PROGRESS, and imports nothing', async () => {
     const files = new CatalogBulkImportService(bus, h.salesChannels.membershipService, undefined, undefined, writer);
-    const report = await h.orm.em.fork().transactional(async (importing) => {
+    const outcome = await h.orm.em.fork().transactional(async (importing) => {
       await lockCategoryUrlKeyNamespace(importing);
       return withSystemScope('feature 214 test — a small file during a large one', () =>
-        files.importCategories([{ id: categoryId, slug: `${p}-stored`, urlKeys: [{ channelId, languageCode: null, key: `${p}-file-key`, column: `urlKey@${p}-web` }] }]),
+        files.importCategories([
+          { slug: `${p}-small-new`, name: { 'en-US': 'T214 small' } },
+          { id: categoryId, slug: `${p}-stored`, urlKeys: [{ channelId, languageCode: null, key: `${p}-file-key`, column: `urlKey@${p}-web` }] },
+        ]),
+      ).then(
+        (report: unknown) => report,
+        (error: unknown) => error,
       );
     });
-    expect(report.imported).toBe(0);
-    expect(report.errors).toEqual([expect.objectContaining({ index: 0, code: ERROR_CODES.CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS })]);
+    expect(outcome).toBeInstanceOf(HttpError);
+    expect((outcome as HttpError).statusCode).toBe(409);
+    expect((outcome as HttpError).code).toBe(ERROR_CODES.CATEGORIES_IMPORT_IN_PROGRESS);
     expect(await storedSlug()).toBe(`${p}-stored`);
+    const created = await h.orm.em.fork().getConnection().execute<Array<{ n: number }>>(`select count(*)::int as "n" from "categories" where "slug" = ?`, [`${p}-small-new`]);
+    expect(created[0]!.n).toBe(0);
+  }, 30_000);
+
+  it('a smaller file whose only rows change keys of existing categories is refused the same way', async () => {
+    const files = new CatalogBulkImportService(bus, h.salesChannels.membershipService, undefined, undefined, writer);
+    const outcome = await h.orm.em.fork().transactional(async (importing) => {
+      await lockCategoryUrlKeyNamespace(importing);
+      return withSystemScope('feature 214 test — a small key-only file during a large one', () =>
+        files.importCategories([
+          { id: categoryId, slug: `${p}-stored`, urlKeys: [{ channelId, languageCode: null, key: `${p}-file-key`, column: `urlKey@${p}-web` }] },
+        ]),
+      ).then(
+        (report: unknown) => report,
+        (error: unknown) => error,
+      );
+    });
+    expect(outcome).toBeInstanceOf(HttpError);
+    expect((outcome as HttpError).code).toBe(ERROR_CODES.CATEGORIES_IMPORT_IN_PROGRESS);
   }, 30_000);
 
   it('once the file is done, the same write goes through', async () => {

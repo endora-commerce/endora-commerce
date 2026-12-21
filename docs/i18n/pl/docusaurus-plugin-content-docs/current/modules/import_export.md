@@ -102,13 +102,19 @@ zmieniający klucz URL albo klucz kanału, utworzenie lub usunięcie kategorii, 
 przez integrację i mniejszy plik kategorii. Zapis, który nie zmienia żadnego klucza, na przykład nowa
 nazwa, nie czeka. Zapis, który po 30 sekundach nadal czeka, jest odrzucany z
 `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` i niczego nie zapisuje; panel informuje, że trwa import
-pliku kategorii, a zapis można powtórzyć po jego zakończeniu. Mniejszy plik odrzucony w ten sposób
-zgłasza ten kod jako błąd wiersza i niczego nie importuje.
+pliku kategorii, a zapis można powtórzyć po jego zakończeniu. Mniejszy plik, który po 30 sekundach
+nadal czeka, jest odrzucany w całości z `409 CATEGORIES_IMPORT_IN_PROGRESS`: nic nie zostaje
+zaimportowane i nie ma raportu.
 
 Duży plik również czeka, do 30 sekund, na inny duży plik albo na zapis zmian kluczy. Duży plik, który
 w tym czasie nie może się rozpocząć, jest odrzucany w całości z `409 CATEGORIES_IMPORT_IN_PROGRESS`:
 nic nie zostaje zaimportowane i nie ma raportu, jak przy każdym innym odrzuceniu całego pliku.
 Zaimportuj go ponownie za chwilę, a duże pliki kategorii importuj po jednym.
+
+Plik, który zmienia klucze kategorii, gdy trwa inny zapis tej kategorii albo tego samego klucza,
+czeka na niego do 5 sekund. Plik, który nadal czeka, jest odrzucany w całości z
+`409 CATEGORY_URL_KEY_WRITE_CONTENDED`: nic nie zostaje zaimportowane i nie ma raportu. Zaimportuj go
+ponownie za chwilę.
 
 Import jest jedną zmianą zapisaną w dzienniku audytu (`catalog.categories.import`); jej wpis liczy
 zapisane i odrzucone klucze. Każda kategoria, której klucze się zmieniły, jest ogłaszana raz, więc

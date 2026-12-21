@@ -149,7 +149,10 @@ podanego dwa razy. Gdy trwa import pliku kategorii z więcej niż 64 kluczami,
 wywołanie, które zmienia klucz, czeka na niego do 30 sekund; potem jest
 odrzucane z `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, niczego nie zapisuje i
 można je wysłać ponownie po zakończeniu importu. Wywołanie, którego wszystkie
-klucze są równe zapisanym, nie czeka.
+klucze są równe zapisanym, nie czeka. Wywołanie, które czeka dłużej niż 5 sekund
+na inny zapis tej samej kategorii albo klucza, który zapisuje, jest odrzucane z
+`409 CATEGORY_URL_KEY_WRITE_CONTENDED`, niczego nie zapisuje i można je wysłać
+ponownie za chwilę.
 
 Wywołanie, które zmienia klucz, to jeden wpis `category.url_keys.set` z
 kluczami przed i po zmianie oraz kluczami, których nie zapisano; ogłasza

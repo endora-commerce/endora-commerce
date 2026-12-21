@@ -42,6 +42,7 @@ import { ProductValueOverride } from '../entities/product-value-override.entity.
 import {
   CATEGORY_URL_KEY_LOCKS_MAX,
   CategoryUrlKeyService,
+  categoriesImportInProgress,
   type CategoryInit,
 } from './category-url-key.service.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
@@ -358,6 +359,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
           // A switched-off owner is the run's answer, never this row's (`check:port-catches`).
           rethrowIfModuleDisabled(error);
           if (!(error instanceof HttpError)) throw error;
+          rethrowIfFileWide(error);
           const details = error.details as { conflicts?: Array<{ key: string }> } | undefined;
           const at = [...firstCreate.values()].find((plan) => details?.conflicts?.some((conflict) => conflict.key === plan.slug));
           refuse(at?.index ?? [...firstCreate.values()][0]!.index, `${error.code}: ${error.message}`, error.code);
@@ -413,6 +415,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
             } catch (error) {
               rethrowIfModuleDisabled(error);
               if (!(error instanceof HttpError)) throw error;
+              rethrowIfFileWide(error);
               return refuse(index, `${error.code}: ${error.message}`, error.code);
             }
             record(index, writes, effects.outcomes);
@@ -670,6 +673,18 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
  * or several cells map (one field at two scopes), the column is left out rather than guessed. Not a
  * field error: the rule discarded the row's whole Command, so nothing of the row applied.
  */
+/**
+ * The writer's lock waits that refuse a categories file as a whole, never one row's error (coordinator
+ * ruling after PR #2809): a smaller file that waited out the namespace, which a single write answers
+ * `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, is refused `CATEGORIES_IMPORT_IN_PROGRESS` like a large
+ * file; a row or key lock that ran out, `CATEGORY_URL_KEY_WRITE_CONTENDED`, is thrown as it is. The
+ * thrown error rolls back what the run wrote, and the import answers no report.
+ */
+function rethrowIfFileWide(error: HttpError): void {
+  if (error.code === ERROR_CODES.CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS) throw categoriesImportInProgress();
+  if (error.code === ERROR_CODES.CATEGORY_URL_KEY_WRITE_CONTENDED) throw error;
+}
+
 function ruleRefusalOf(index: number, error: HttpError, cells: readonly ProductImportCell[]): BulkImportRowError {
   const entries = Array.isArray(error.details) ? (error.details as unknown[]) : [];
   const details: BulkImportRowErrorDetail[] = [];

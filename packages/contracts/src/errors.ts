@@ -197,6 +197,12 @@ export const ERROR_CODES = {
    */
   CATEGORIES_IMPORT_IN_PROGRESS: 'CATEGORIES_IMPORT_IN_PROGRESS',
   /**
+   * 409 — a category URL key write waited its 5 s for the category row or for one of its key locks,
+   * which another save of the same category or key holds (feature 214). Nothing was written;
+   * retryable. A categories file that meets it is refused as a whole. No details.
+   */
+  CATEGORY_URL_KEY_WRITE_CONTENDED: 'CATEGORY_URL_KEY_WRITE_CONTENDED',
+  /**
    * 404 — no live, reachable category answers the key or id (feature 214: the storefront resolve and
    * the former-spelling route).
    */

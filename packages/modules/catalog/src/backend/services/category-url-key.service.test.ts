@@ -295,24 +295,55 @@ describe('a wait for the namespace that runs out (the import-in-progress refusal
     expect(await waits(new CategoryUrlKeyService({ namespaceLockTimeout: '200ms' }))).toEqual(['200ms']);
   });
 
-  it('a key lock timing out (its 5 s) is not the import refusal: the error passes through', async () => {
+  it('a key lock timing out (its 5 s) is refused 409 CATEGORY_URL_KEY_WRITE_CONTENDED, not the import refusal', async () => {
     const { em } = timingOut((sql, params) => sql.includes('pg_advisory_xact_lock(') && String(params[0]).startsWith(CATEGORY_URL_KEY_LOCK_PREFIX));
     const error = await lockCategoryUrlKeys(em, ['a']).then(
       () => null,
       (err: unknown) => err,
     );
-    expect(error).not.toBeInstanceOf(HttpError);
-    expect((error as { code?: string }).code).toBe('55P03');
+    expect(error).toBeInstanceOf(HttpError);
+    expect((error as HttpError).statusCode).toBe(409);
+    expect((error as HttpError).code).toBe(ERROR_CODES.CATEGORY_URL_KEY_WRITE_CONTENDED);
   });
 
-  it('the category row lock timing out (its 5 s) is not the import refusal either', async () => {
+  it('the category row lock timing out (its 5 s) is refused CATEGORY_URL_KEY_WRITE_CONTENDED too', async () => {
     const { em } = timingOut((sql) => sql.includes('for no key update'));
     const error = await new CategoryUrlKeyService().releaseAll(em, C1).then(
       () => null,
       (err: unknown) => err,
     );
-    expect(error).not.toBeInstanceOf(HttpError);
-    expect((error as { code?: string }).code).toBe('55P03');
+    expect(error).toBeInstanceOf(HttpError);
+    expect((error as HttpError).statusCode).toBe(409);
+    expect((error as HttpError).code).toBe(ERROR_CODES.CATEGORY_URL_KEY_WRITE_CONTENDED);
+  });
+
+  it('any other failure of a key or row lock passes through unchanged', async () => {
+    const em = {
+      execute: async (sql: string, params: unknown[] = []) => {
+        if (sql.includes('pg_advisory_xact_lock(') && String(params[0]).startsWith(CATEGORY_URL_KEY_LOCK_PREFIX)) {
+          throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+        }
+        return [];
+      },
+    } as unknown as EntityManager;
+    await expect(lockCategoryUrlKeys(em, ['a'])).rejects.toMatchObject({ code: '40P01' });
+  });
+
+  it('the row and key locks wait the writer\'s key timeout, 5 s by default', async () => {
+    const waits = async (service: CategoryUrlKeyService): Promise<unknown[][]> => {
+      const seen: unknown[][] = [];
+      const em = {
+        execute: async (sql: string, params: unknown[] = []) => {
+          if (sql.includes('lock_timeout')) seen.push(params);
+          if (sql.includes('for no key update')) throw Object.assign(new Error('timeout'), { code: '55P03' });
+          return [];
+        },
+      } as unknown as EntityManager;
+      await service.releaseAll(em, C1).catch(() => undefined);
+      return seen;
+    };
+    expect(await waits(new CategoryUrlKeyService())).toEqual([['30s'], ['5s']]);
+    expect(await waits(new CategoryUrlKeyService({ keyLockTimeout: '200ms' }))).toEqual([['30s'], ['200ms']]);
   });
 
   it("the categories file's own exclusive wait timing out is refused 409 CATEGORIES_IMPORT_IN_PROGRESS, for the whole file", async () => {

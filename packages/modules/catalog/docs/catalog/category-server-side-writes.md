@@ -145,7 +145,10 @@ While a categories file of more than 64 keys is importing, a call that changes
 a key waits for it for up to 30 seconds; after that it is refused with
 `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, writes nothing, and can be sent
 again once the import has finished. A call whose keys all equal the stored
-ones does not wait.
+ones does not wait. A call that waits more than 5 seconds for another save of
+the same category, or of a key it writes, is refused with
+`409 CATEGORY_URL_KEY_WRITE_CONTENDED`, writes nothing, and can be sent again
+in a moment.
 
 A call that changes a key is one `category.url_keys.set` entry, recording the
 keys before and after and the keys that were not written; it announces
