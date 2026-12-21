@@ -2,6 +2,8 @@
 '@endora-commerce/mod-returns': minor
 ---
 
+**BREAKING:** `POST /api/v1/admin/returns/:id/settlement` now requires `deductionReason` (1–200 characters) on every return line approved below its default, with or without `deductionKind`; without it the request answers `422 VALIDATION_FAILED`, `details.code` `deduction_reason_required`, `details.returnCaseItemId`. A client that settled a reduced line with `lines: [{ "returnCaseItemId": "…", "approvedRefundAmount": 80 }]` must now send `lines: [{ "returnCaseItemId": "…", "approvedRefundAmount": 80, "deductionReason": "Damaged packaging" }]` (and `"deductionKind": "damages"` for damages; no kind is a fee). Ruled under D-307.
+
 Issue #2787: the operator says whether an amount withheld on a return line is a fee or damages, and damages get a debit note.
 
 - The settlement asks, for each return line approved below its default, *Fee / part of the sale (with VAT)* or *Damages / contractual penalty (debit note, outside VAT)*, with neither preselected, and *What was withheld*, required. A fee stays on the invoice and the correction names it with the operator's reason. Damages are credited with the goods in full and documented on a debit note issued by invoices, checked before any money moves and issued after the refund and the correction.
