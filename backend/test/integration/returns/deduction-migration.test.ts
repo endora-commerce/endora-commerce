@@ -75,7 +75,7 @@ async function insertCase(em: EntityManager): Promise<string> {
     `insert into "return_cases"
        ("id", "kind", "order_id", "purchase_date", "organization_id", "customer_account_id", "sales_channel_id",
         "status_code", "currency", "submitted_at", "created_at", "updated_at")
-     values (?, 'return', null, current_date, ?, ?, ?, 'new', 'PLN', now(), now(), now())`,
+     values (?, 'complaint', null, current_date, ?, ?, ?, 'new', 'PLN', now(), now(), now())`,
     [id, randomUUID(), randomUUID(), randomUUID()],
   );
   return id;
@@ -145,6 +145,9 @@ describe('#2787 (PR 3) — the deduction kind and the debit note on a return cas
     expect(await columns(db.em(), 'return_cases', CASE_COLUMNS)).toEqual([]);
     const caseId = await insertCase(db.em());
     const itemId = await insertItem(db.em(), caseId);
+    // The line's foreign key to its case is deferred; its check must fire
+    // before `up()` alters the table inside the same transaction.
+    await db.em().execute('set constraints all immediate');
 
     await run('up');
     expect(await columns(db.em(), 'return_case_items', ITEM_COLUMNS)).toEqual(EXPECTED_ITEM_COLUMNS);
