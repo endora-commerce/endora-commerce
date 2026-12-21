@@ -286,8 +286,9 @@ describe('214 T046 — the categories file writes URL keys through the one write
       const keys = i < 300 ? [k(`lk-${i}-c`), k(`lk-${i}-cl`)] : ['', ''];
       lines.push(`${k(`lk-${i}`)},,0,L${i},${keys.join(',')}`);
     }
+    // Every backend is counted: the poller's own queries take no advisory lock, and its connection
+    // is a pooled one, so excluding the pid it first ran on could exclude the importing backend.
     const poller = h.em().fork().getConnection();
-    const own = (await poller.execute<Array<{ pid: number }>>('select pg_backend_pid() as "pid"'))[0]!.pid;
     let most = 0;
     let polling = true;
     const poll = (async () => {
@@ -295,11 +296,10 @@ describe('214 T046 — the categories file writes URL keys through the one write
         const held = await poller.execute<Array<{ n: number }>>(
           `select coalesce(max(n), 0)::int as "n" from (
              select l."pid", count(*) as n from pg_locks l
-              where l."locktype" = 'advisory' and l."granted" and l."pid" <> ?
+              where l."locktype" = 'advisory' and l."granted"
                 and l."database" = (select "oid" from pg_database where "datname" = current_database())
                 and ((l."classid"::bigint << 32) | l."objid"::bigint) <> hashtextextended('catalog.category-tree', 0)
               group by l."pid") per_backend`,
-          [own],
         );
         most = Math.max(most, held[0]!.n);
         await new Promise((resolve) => setTimeout(resolve, 5));
