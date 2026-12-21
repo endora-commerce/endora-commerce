@@ -187,3 +187,71 @@ describe('invoices — the first VAT invoice is issued at full value (#2787)', (
     ]);
   });
 });
+
+/**
+ * Issue #2787 (PR 2, accountant's ruling of 2026-12-20) — a parcel refused and
+ * never delivered: there was no delivery, so no tax point, and the first VAT
+ * invoice leaves those goods off. The #435 composition — the quantity less
+ * what came back, the discount and the charges those cases carried back, what
+ * was withheld as part of the price — now applies to them alone. Their refunds
+ * are not deferred, so no correction follows. An order refused in full keeps
+ * the refusal 0.116.0 gave an order returned in full.
+ */
+describe('invoices — a refused parcel stays off the first VAT invoice (#2787)', () => {
+  const refused = (over: Partial<ReturnRefundsLookup> = {}): ReturnRefundsLookup => ({
+    refundsFor: async () => [{ resolutionType: 'refund', amount: '27.70', settlementState: 'issued' }],
+    returnedQuantitiesFor: async () => [
+      // Delivered and given back: stays on the invoice, a correction follows.
+      { orderItemId: 'oi-1', quantity: 1, discount: '1.00', retained: '0.00' },
+      // Never delivered: off the invoice.
+      { orderItemId: 'oi-1', quantity: 1, discount: '0.90', retained: '0.00', deliveryRefused: true },
+      { orderItemId: 'oi-2', quantity: 1, discount: '2.10', retained: '0.00', deliveryRefused: true },
+    ],
+    refundedChargesFor: async () => ({
+      delivery: '10.00',
+      surcharge: '0.00',
+      deliveryRefused: { delivery: '10.00', surcharge: '0.00' },
+    }),
+    priceReductionsFor: async () => [],
+    issuePendingCorrections: async () => ({ issued: [], failed: [] }),
+    ...over,
+  });
+
+  it('leaves the refused quantities, their discount and their charges off; keeps everything delivered at full value', async () => {
+    const { lines } = await issued('invoice', refused());
+    expect(lines).toEqual([
+      ['Widget', '2', '24.60', 'goods'],
+      ['Payment method surcharge', '1', '2.00', 'payment_surcharge'],
+      ['Discount', '1', '-2.00', 'discount'],
+    ]);
+  });
+
+  it('refuses an order refused in full, as an order returned in full was', async () => {
+    const all = refused({
+      returnedQuantitiesFor: async () => [
+        { orderItemId: 'oi-1', quantity: 3, discount: '2.90', retained: '0.00', deliveryRefused: true },
+        { orderItemId: 'oi-2', quantity: 1, discount: '2.10', retained: '0.00', deliveryRefused: true },
+      ],
+      refundedChargesFor: async () => ({
+        delivery: '10.00',
+        surcharge: '2.00',
+        deliveryRefused: { delivery: '10.00', surcharge: '2.00' },
+      }),
+      refundsFor: async () => [{ resolutionType: 'refund', amount: '68.50', settlementState: 'pending_manual' }],
+    });
+    await expect(issued('invoice', all)).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'INVOICE_ORDER_REFUNDED',
+      details: { reason: 'returned_in_full' },
+    });
+  });
+
+  it('keeps the proforma composing every return as before', async () => {
+    const { lines } = await issued('proforma', refused({ refundsFor: async () => [] }));
+    expect(lines).toEqual([
+      ['Widget', '1', '12.30', 'goods'],
+      ['Payment method surcharge', '1', '2.00', 'payment_surcharge'],
+      ['Discount', '1', '-1.00', 'discount'],
+    ]);
+  });
+});

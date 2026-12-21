@@ -41,7 +41,7 @@ describe('returns — guest cases and the Principle XI matrix (181 T045)', () =>
   const jobs: CapturedReturnsJob[] = [];
   const CODES = ['returns:read', 'returns:write', 'returns:erase_personal_data'];
 
-  const inject = (method: 'GET' | 'POST' | 'DELETE', url: string, cookies: Record<string, string>, payload?: object) =>
+  const inject = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, cookies: Record<string, string>, payload?: object) =>
     h.app.inject({ method, url, cookies, ...(payload !== undefined ? { payload } : {}) });
   const errorOf = (res: { json: () => unknown }) => (res.json() as { error?: { code: string } }).error;
 
@@ -111,7 +111,7 @@ describe('returns — guest cases and the Principle XI matrix (181 T045)', () =>
   });
 
   /** Every admin route that names one case: `[method, path suffix, body]`. */
-  const caseRoutes = (attachmentId: () => string): Array<[string, 'GET' | 'POST' | 'DELETE', string, object | undefined]> => [
+  const caseRoutes = (attachmentId: () => string): Array<[string, 'GET' | 'POST' | 'PUT' | 'DELETE', string, object | undefined]> => [
     ['detail', 'GET', '', undefined],
     ['comments', 'GET', '/comments', undefined],
     ['add a comment', 'POST', '/comments', { body: 'Hello', isCustomerVisible: false, notifyCustomer: false }],
@@ -123,6 +123,7 @@ describe('returns — guest cases and the Principle XI matrix (181 T045)', () =>
     ['shipments', 'GET', '/shipments', undefined],
     ['add a shipment', 'POST', '/shipments', { direction: 'replacement' }],
     ['revoke the consent', 'DELETE', '/alternative-consent', undefined],
+    ['mark the parcel refused', 'PUT', '/delivery-refused', { deliveryRefused: true }],
     ['open a file', 'GET', `/attachments/${attachmentId()}/file`, undefined],
     ['reissue the tracking link', 'POST', '/guest/tracking-link', {}],
     ['erase personal data', 'POST', '/guest/erase', { confirm: true }],

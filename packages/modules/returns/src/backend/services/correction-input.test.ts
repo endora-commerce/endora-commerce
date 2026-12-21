@@ -164,4 +164,29 @@ describe('buildCorrectionInput (#2754)', () => {
     expect(input.lines[0]).not.toHaveProperty('fee');
     expect(input.returnedOn).toBeUndefined();
   });
+
+  // Issue #2787 (PR 2) — goods a VAT invoice already covers, never delivered:
+  // the correction zeroing them says the parcel was refused.
+  it('says a refused parcel was never delivered, on a return only', () => {
+    const refused = build({
+      rc: { id: 'case-8', kind: 'return', orderId: 'order-1', currency: 'PLN', rmaNumber: 'RMA-8', deliveryRefused: true },
+      lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 12.3, discount: '0.00' }],
+      total: 12.3,
+      deliveryRefund: '0.00',
+      surchargeRefund: '0.00',
+      agreedAt,
+      timeZone,
+    });
+    expect(refused).toMatchObject({ deliveryRefused: true, returnedOn: '2026-12-10', caseReference: 'RMA-8' });
+    const delivered = build({
+      rc: { id: 'case-9', kind: 'return', orderId: 'order-1', currency: 'PLN', rmaNumber: 'RMA-9' },
+      lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 12.3, discount: '0.00' }],
+      total: 12.3,
+      deliveryRefund: '0.00',
+      surchargeRefund: '0.00',
+      agreedAt,
+      timeZone,
+    });
+    expect(delivered).not.toHaveProperty('deliveryRefused');
+  });
 });
