@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FileText, Mail, ShieldOff, Store, UserRound } from 'lucide-react';
 import { ApiError, apiBaseUrl, formatDateTime, formatMoney, useAuth } from '@endora-commerce/admin-kit/lib';
@@ -10,6 +10,7 @@ import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
+import { DeductionKindField, deductionRefusal, type DeclaredDeduction } from '../components/DeductionKindField.js';
 import { CONSUMER_WITHDRAWAL_PANEL_ID, ConsumerWithdrawalPanel } from './ConsumerWithdrawalPanel.js';
 
 import type {
@@ -90,7 +91,7 @@ export function ReturnDetail(): ReactNode {
   const consentHintId = useId();
   const correctionRequiredHintId = useId();
   const refundWarningId = useId();
-  const reducedRefundWarningId = useId();
+  const debitNoteWarningId = useId();
   const paymentMethodHintId = useId();
   const commentBoxId = useId();
   const commentVisibleId = useId();
@@ -143,6 +144,13 @@ export function ReturnDetail(): ReactNode {
   // did; the control exists because "not requested" is one of the three
   // outcomes below and an operator has to be able to reach it deliberately.
   const [createCorrectiveInvoice, setCreateCorrectiveInvoice] = useState(true);
+  // Issue #2787 (PR 3) — what each reduced return line withheld, as declared
+  // here, and which part the last attempt to settle found missing.
+  const [declared, setDeclared] = useState<Record<string, DeclaredDeduction>>({});
+  const [deductionMissing, setDeductionMissing] = useState<{ itemId: string; part: 'kind' | 'reason' } | null>(null);
+  const deductionKindRef = useRef<HTMLInputElement>(null);
+  const deductionReasonRef = useRef<HTMLInputElement>(null);
+  const debitNoteStatus = useInlineStatus();
   const [settlement, setSettlement] = useState<SettlementResult | null>(null);
   // 180 FR-B33a — how an off-platform case was settled outside the platform.
   const [resolutionNote, setResolutionNote] = useState('');
@@ -179,6 +187,8 @@ export function ReturnDetail(): ReactNode {
         // stored at 0, so nothing is refunded for it unless the operator sets it.
         setApproved(Object.fromEntries(pf.items.map((it) => [it.returnCaseItemId, it.approvedRefundAmount])));
         setApprovedCharges({});
+        setDeclared({});
+        setDeductionMissing(null);
         // Issue #905 (design D1) — a refund to the order's own payment method.
         setResolution(pf.defaultResolution ?? 'refund');
         setPaymentMethodId(pf.defaultRefundPaymentMethodId ?? '');
@@ -277,15 +287,38 @@ export function ReturnDetail(): ReactNode {
     orderMethodId !== null &&
     paymentMethodId.trim() !== '' &&
     paymentMethodId.trim() !== orderMethodId;
-  // Issue #2787 (interim, until a deduction can be declared as damages) — an
-  // amount withheld on a return is settled as a fee with VAT; the operator is
-  // told so as soon as a line is approved below its default.
-  const refundReduced =
-    rc.kind === 'return' &&
-    (resolution === 'refund' || resolution === 'credit') &&
-    (prefill?.items ?? []).some(
-      (it) => (approved[it.returnCaseItemId] ?? it.defaultRefundAmount) < it.defaultRefundAmount,
-    );
+  // Issue #2787 (PR 3) — the return lines approved below their default,
+  // whose deduction the operator declares: a fee or damages, and why.
+  const movesMoney = resolution === 'refund' || resolution === 'credit';
+  const reducedLines = movesMoney
+    ? (prefill?.items ?? []).filter(
+        (it) =>
+          it.allowedDeductionKinds !== undefined &&
+          (approved[it.returnCaseItemId] ?? it.defaultRefundAmount) < it.defaultRefundAmount,
+      )
+    : [];
+  const reducedIds = new Set(reducedLines.map((it) => it.returnCaseItemId));
+  // The debit note cannot be issued now: said once damages are chosen.
+  const debitNoteUnavailable =
+    prefill?.debitNoteAvailable === false && reducedLines.some((it) => declared[it.returnCaseItemId]?.kind === 'damages');
+  const declare = (itemId: string, next: DeclaredDeduction): void => {
+    setDeclared((prev) => ({ ...prev, [itemId]: next }));
+    if (deductionMissing?.itemId === itemId) setDeductionMissing(null);
+  };
+  // Issue #2787 (PR 3) — a debit note the settlement could not issue, issued from here.
+  const issueDebitNote = (): void => {
+    void (async () => {
+      setError(null);
+      debitNoteStatus.clear();
+      try {
+        const note = await returnsClient.issueDebitNote(id);
+        await refresh();
+        debitNoteStatus.show(tr('detail.debitNote.issuedInfo', { number: note.number ?? '' }));
+      } catch (err) {
+        setError(err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed'));
+      }
+    })();
+  };
   // While the list loads the order's own method is offered unnamed; when it
   // cannot be read the field takes an id instead.
   const methodChoices =
@@ -506,6 +539,15 @@ export function ReturnDetail(): ReactNode {
                   <TableCell>
                     {it.productName}
                     {it.returnableAtPurchase === false ? notReturnableBadge : null}
+                    {it.deduction && (
+                      // Issue #2787 (PR 3) — what the settlement withheld on the line, and why.
+                      <p className="text-xs text-muted-foreground">
+                        {tr(`detail.deduction.${it.deduction.kind}`, {
+                          amount: formatMoney(it.deduction.amount, rc.currency),
+                          reason: it.deduction.reason ?? '—',
+                        })}
+                      </p>
+                    )}
                     <LineAttachments rc={rc} itemId={it.id} productName={it.productName} />
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{it.quantity}</TableCell>
@@ -630,13 +672,9 @@ export function ReturnDetail(): ReactNode {
                 <AlertDescription>{tr('settlement.refundMethodDiffers')}</AlertDescription>
               </Alert>
             )}
-            {refundReduced && (
-              // Issue #2787 — on a refused parcel nothing may be withheld (it is
-              // refunded in full), so the warning says that, not the fee.
-              <Alert variant="warning" live="polite" id={reducedRefundWarningId}>
-                <AlertDescription>
-                  {rc.deliveryRefused === true ? tr('detail.deliveryRefused.withheld') : tr('detail.settlement.reducedRefundFee')}
-                </AlertDescription>
+            {debitNoteUnavailable && (
+              <Alert variant="warning" live="polite" id={debitNoteWarningId}>
+                <AlertDescription>{tr('detail.settlement.debitNoteUnavailable')}</AlertDescription>
               </Alert>
             )}
             {!rc.offPlatform && (
@@ -650,7 +688,8 @@ export function ReturnDetail(): ReactNode {
               </TableHeader>
               <TableBody>
                 {prefill.items.map((it) => (
-                  <TableRow key={it.returnCaseItemId}>
+                  <Fragment key={it.returnCaseItemId}>
+                  <TableRow>
                     <TableCell>
                       {it.productName}
                       {notReturnableItemIds.has(it.returnCaseItemId) ? notReturnableBadge : null}
@@ -662,7 +701,6 @@ export function ReturnDetail(): ReactNode {
                         step="0.01"
                         min="0"
                         aria-label={tr('settlement.approvedFor', { product: it.productName })}
-                        aria-describedby={refundReduced ? reducedRefundWarningId : undefined}
                         className="h-8 w-28 px-2"
                         value={approved[it.returnCaseItemId] ?? 0}
                         onChange={(e) =>
@@ -671,6 +709,24 @@ export function ReturnDetail(): ReactNode {
                       />
                     </TableCell>
                   </TableRow>
+                  {reducedIds.has(it.returnCaseItemId) && (
+                    <TableRow>
+                      <TableCell colSpan={3}>
+                        <DeductionKindField
+                          itemId={it.returnCaseItemId}
+                          productName={it.productName}
+                          allowed={it.allowedDeductionKinds ?? []}
+                          value={declared[it.returnCaseItemId] ?? {}}
+                          onChange={(next) => declare(it.returnCaseItemId, next)}
+                          missing={deductionMissing?.itemId === it.returnCaseItemId ? deductionMissing.part : null}
+                          {...(deductionMissing?.itemId === it.returnCaseItemId
+                            ? { kindRef: deductionKindRef, reasonRef: deductionReasonRef }
+                            : {})}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  </Fragment>
                 ))}
                 {/*
                   Issue #876 — a consumer's withdrawal that completes the order
@@ -761,13 +817,31 @@ export function ReturnDetail(): ReactNode {
                     }
                     return;
                   }
+                  // Issue #2787 (PR 3) — every reduced line says what it withheld
+                  // and why before anything is sent; the first that does not is
+                  // pointed out, and focus goes to what it lacks.
+                  for (const it of reducedLines) {
+                    const said = declared[it.returnCaseItemId] ?? {};
+                    const part = !said.kind ? 'kind' : !said.reason?.trim() ? 'reason' : null;
+                    if (part) {
+                      setDeductionMissing({ itemId: it.returnCaseItemId, part });
+                      requestAnimationFrame(() => (part === 'kind' ? deductionKindRef : deductionReasonRef).current?.focus());
+                      return;
+                    }
+                  }
+                  setDeductionMissing(null);
                   try {
                     const settled = await returnsClient.settle(id, {
                       resolutionType: resolution,
-                      lines: prefill.items.map((it) => ({
-                        returnCaseItemId: it.returnCaseItemId,
-                        approvedRefundAmount: approved[it.returnCaseItemId] ?? 0,
-                      })),
+                      lines: prefill.items.map((it) => {
+                        const said = reducedIds.has(it.returnCaseItemId) ? declared[it.returnCaseItemId] : undefined;
+                        return {
+                          returnCaseItemId: it.returnCaseItemId,
+                          approvedRefundAmount: approved[it.returnCaseItemId] ?? 0,
+                          ...(said?.kind ? { deductionKind: said.kind } : {}),
+                          ...(said?.reason?.trim() ? { deductionReason: said.reason.trim() } : {}),
+                        };
+                      }),
                       ...(resolution === 'refund' && paymentMethodId.trim()
                         ? { refundPaymentMethodId: paymentMethodId.trim() }
                         : {}),
@@ -790,6 +864,7 @@ export function ReturnDetail(): ReactNode {
                   } catch (err) {
                     setError(
                       withheldOnRefusedParcel(err, tr) ??
+                      deductionRefusal(err, tr) ??
                       (err instanceof ApiError
                         ? err.envelope.error.message
                         : t('returns.detail.actionFailed')),
@@ -889,6 +964,8 @@ export function ReturnDetail(): ReactNode {
           </CardContent>
         </Card>
       )}
+
+      {rc.debitNote && <DebitNoteCard note={rc.debitNote} onIssue={issueDebitNote} status={debitNoteStatus.props} />}
 
       {/* Shipments */}
       <Card data-shipments-card="">
@@ -1152,6 +1229,57 @@ function IssueCorrectiveInvoiceAction({ label, onIssue }: { label: string; onIss
         {label}
       </Button>
     </div>
+  );
+}
+
+/**
+ * Issue #2787 (PR 3) — the debit note the case's damages are documented by,
+ * as the case recorded it: issued, with its PDF for a reader of invoices; or
+ * not issued — it failed, or invoices was off — with *Issue debit note* for a
+ * holder of `returns:write`.
+ */
+function DebitNoteCard({
+  note,
+  onIssue,
+  status,
+}: {
+  note: NonNullable<ReturnCaseDetail['debitNote']>;
+  onIssue: () => void;
+  status: Parameters<typeof InlineStatus>[0];
+}): ReactNode {
+  const tr = useTranslation('returns');
+  const { hasPermission } = useAuth();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{tr('detail.debitNote.title')}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        {note.outcome === 'issued' ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{tr('detail.debitNote.issued', { number: note.number ?? '' })}</span>
+            {note.id && hasPermission('invoices:read') && (
+              <Button asChild variant="outline" size="sm">
+                <a href={`${apiBaseUrl}/api/v1/admin/debit-notes/${note.id}/pdf`} target="_blank" rel="noreferrer">
+                  <FileText className="size-4" aria-hidden="true" />
+                  {tr('detail.debitNote.download')}
+                </a>
+              </Button>
+            )}
+          </div>
+        ) : (
+          <>
+            <p>{note.outcome === 'failed' ? tr('detail.debitNote.failed') : tr('detail.debitNote.unavailable')}</p>
+            {hasPermission('returns:write') && (
+              <Button size="sm" onClick={onIssue}>
+                {tr('detail.debitNote.issue')}
+              </Button>
+            )}
+          </>
+        )}
+        <InlineStatus {...status} />
+      </CardContent>
+    </Card>
   );
 }
 
