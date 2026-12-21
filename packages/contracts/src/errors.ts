@@ -185,6 +185,12 @@ export const ERROR_CODES = {
    */
   CATEGORY_URL_KEY_TAKEN: 'CATEGORY_URL_KEY_TAKEN',
   /**
+   * 409 — a category URL key write waited its 30 s for the category key namespace, which a categories
+   * file of more than 64 keys holds while it imports (feature 214). Nothing was written; retryable
+   * once the file finishes. No details.
+   */
+  CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS: 'CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS',
+  /**
    * 404 — no live, reachable category answers the key or id (feature 214: the storefront resolve and
    * the former-spelling route).
    */

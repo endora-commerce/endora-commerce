@@ -193,6 +193,25 @@ describe('CategoriesTree — URL keys in the edit panel (feature 214, US4)', () 
     expect(field).toHaveAttribute('aria-invalid', 'true');
   });
 
+  it('a save refused while a categories file imports says so, marks no cell, and keeps the edit staged', async () => {
+    // The backend answers in the request's language from the module's bundle (errors.<CODE>).
+    const sentence = tr('errors.CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS');
+    patchSpy.mockRejectedValue(
+      new ApiError(409, { error: { code: 'CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS', message: sentence, requestId: 'r' } } as never),
+    );
+    renderTree();
+    const form = await openEdit();
+    await openSection(form);
+    const retail = within(form).getByRole('group', { name: 'retail' });
+    fireEvent.click(within(retail).getAllByRole('checkbox')[0]!);
+    fireEvent.change(within(retail).getByLabelText(tr('categories.urlKeys.channelKey')), { target: { value: 'meble' } });
+    fireEvent.click(within(form).getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(within(retail).getByLabelText(tr('categories.urlKeys.channelKey'))).not.toHaveAttribute('aria-invalid', 'true');
+    expect(within(form).getByLabelText('URL key')).not.toHaveAttribute('aria-invalid', 'true');
+    expect(within(form).getByRole('button', { name: /^Save/ })).toHaveTextContent('Save 1 change');
+  });
+
   it('without catalog:write the URL key and the section are read-only', async () => {
     renderTree(['catalog:read']);
     const form = await openEdit();
