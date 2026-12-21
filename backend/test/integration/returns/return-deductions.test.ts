@@ -271,6 +271,38 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
     await expectMoneyIdentity(orderId);
   });
 
+  // A debit note is the seller's accounting document, never a document of the
+  // buyer's order: the customer's invoice list and download never carry it.
+  it('the customer never sees the note: not in the order’s invoices, not downloadable by its id', async () => {
+    const { orderId, gadget } = await seedOrder();
+    const invoice = await issueInvoice(orderId);
+    const { caseId, itemId } = await receivedReturn(orderId, gadget);
+    await settled(caseId, itemId, { kind: 'damages', reason: 'Scratched housing' });
+    const note = await noteOf(caseId);
+    expect(note).not.toBeNull();
+
+    const customer = (url: string) => h.app.inject({ method: 'GET', url, cookies: CUSTOMER_COOKIE });
+    const list = await customer(`/api/v1/orders/${orderId}/invoices`);
+    expect(list.statusCode, list.body).toBe(200);
+    const rows = (list.json() as { data: Array<{ id: string; kind: string; number: string }> }).data;
+    // The list is reachable and holds the order's VAT documents — so the note's absence is not an empty answer.
+    expect(rows.map((r) => r.id)).toContain(invoice.id);
+    expect(rows.map((r) => r.kind).sort()).toEqual(['correction', 'invoice']);
+    expect(rows.map((r) => r.id)).not.toContain(note!.id);
+    expect(rows.map((r) => r.number)).not.toContain(note!.number);
+
+    const pdf = await customer(`/api/v1/orders/${orderId}/invoices/${note!.id}/pdf`);
+    expect(pdf.statusCode).toBe(404);
+    expect(pdf.headers['content-type']).not.toContain('application/pdf');
+    const invoicePdf = await customer(`/api/v1/orders/${orderId}/invoices/${invoice.id}/pdf`);
+    expect(invoicePdf.statusCode).toBe(200);
+
+    const saleDocuments = await customer('/api/v1/account/organization/invoices');
+    expect(saleDocuments.statusCode, saleDocuments.body).toBe(200);
+    expect(saleDocuments.body).not.toContain(note!.id);
+    expect(saleDocuments.body).not.toContain(note!.number);
+  });
+
   it('a fee stays in the sale: the correction leaves it, named with the operator’s reason, and no note', async () => {
     const { orderId, gadget } = await seedOrder();
     await issueInvoice(orderId);
