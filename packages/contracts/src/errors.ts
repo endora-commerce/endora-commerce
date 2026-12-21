@@ -191,6 +191,12 @@ export const ERROR_CODES = {
    */
   CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS: 'CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS',
   /**
+   * 409 — a categories file of more than 64 keys waited its 30 s for the category key namespace, held
+   * by another such file or by key writes in flight (feature 214). The whole file is refused and
+   * nothing is imported; retryable. No details.
+   */
+  CATEGORIES_IMPORT_IN_PROGRESS: 'CATEGORIES_IMPORT_IN_PROGRESS',
+  /**
    * 404 — no live, reachable category answers the key or id (feature 214: the storefront resolve and
    * the former-spelling route).
    */

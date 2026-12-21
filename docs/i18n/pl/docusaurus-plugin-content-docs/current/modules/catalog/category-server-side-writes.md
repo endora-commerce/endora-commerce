@@ -146,9 +146,10 @@ zapisuje: `404 NOT_FOUND` dla nieznanej lub usuniętej kategorii,
 `422 SCOPE_INVALID` dla kanału, który nie istnieje, albo języka, którego nie
 oferuje, oraz `422 VALIDATION_FAILED` dla klucza spoza gramatyki albo zakresu
 podanego dwa razy. Gdy trwa import pliku kategorii z więcej niż 64 kluczami,
-wywołanie czeka na niego do 30 sekund; potem jest odrzucane z
-`409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, niczego nie zapisuje i można je
-wysłać ponownie po zakończeniu importu.
+wywołanie, które zmienia klucz, czeka na niego do 30 sekund; potem jest
+odrzucane z `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, niczego nie zapisuje i
+można je wysłać ponownie po zakończeniu importu. Wywołanie, którego wszystkie
+klucze są równe zapisanym, nie czeka.
 
 Wywołanie, które zmienia klucz, to jeden wpis `category.url_keys.set` z
 kluczami przed i po zmianie oraz kluczami, których nie zapisano; ogłasza

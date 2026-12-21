@@ -315,14 +315,31 @@ describe('a wait for the namespace that runs out (the import-in-progress refusal
     expect((error as { code?: string }).code).toBe('55P03');
   });
 
-  it('nor is the categories file\'s own exclusive wait: only a writer waiting for a file is told a file is importing', async () => {
+  it("the categories file's own exclusive wait timing out is refused 409 CATEGORIES_IMPORT_IN_PROGRESS, for the whole file", async () => {
     const { em } = timingOut((sql, params) => sql.includes('pg_advisory_xact_lock(') && params[0] === CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY);
     const error = await lockCategoryUrlKeyNamespace(em).then(
       () => null,
       (err: unknown) => err,
     );
-    expect(error).not.toBeInstanceOf(HttpError);
-    expect((error as { code?: string }).code).toBe('55P03');
+    expect(error).toBeInstanceOf(HttpError);
+    expect((error as HttpError).statusCode).toBe(409);
+    expect((error as HttpError).code).toBe(ERROR_CODES.CATEGORIES_IMPORT_IN_PROGRESS);
+  });
+
+  it("the file's exclusive wait is the writer's namespace timeout, 30 s by default", async () => {
+    const waits = async (take: (em: EntityManager) => Promise<unknown>): Promise<unknown[]> => {
+      const seen: unknown[][] = [];
+      const em = {
+        execute: async (sql: string, params: unknown[] = []) => {
+          if (sql.includes('lock_timeout')) seen.push(params);
+          return [];
+        },
+      } as unknown as EntityManager;
+      await take(em);
+      return seen[0] ?? [];
+    };
+    expect(await waits((em) => new CategoryUrlKeyService().lockNamespace(em))).toEqual(['30s']);
+    expect(await waits((em) => new CategoryUrlKeyService({ namespaceLockTimeout: '200ms' }).lockNamespace(em))).toEqual(['200ms']);
   });
 
   it('any other failure of the namespace statement passes through unchanged', async () => {

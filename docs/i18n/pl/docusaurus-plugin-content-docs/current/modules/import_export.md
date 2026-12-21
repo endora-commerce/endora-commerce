@@ -97,12 +97,18 @@ dwa pliki.
 
 **Duży plik zajmuje klucze kategorii na czas importu.** Plik, który zapisuje więcej niż 64 klucze,
 rezerwuje wszystkie klucze URL kategorii na cały czas importu, zamiast po jednym kluczu. W tym czasie
-każdy inny zapis klucza kategorii czeka na niego do 30 sekund: zapis edytora kategorii, utworzenie lub
-usunięcie kategorii, zapis klucza przez integrację i mniejszy plik kategorii. Zapis, który po 30
-sekundach nadal czeka, jest odrzucany z `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` i niczego nie
-zapisuje; panel informuje, że trwa import pliku kategorii, a zapis można powtórzyć po jego
-zakończeniu. Mniejszy plik odrzucony w ten sposób zgłasza ten kod jako błąd wiersza i niczego nie
-importuje. Duże pliki kategorii importuj wtedy, gdy nikt nie edytuje kategorii.
+każdy zapis, który zmienia klucz kategorii, czeka na niego do 30 sekund: zapis edytora kategorii
+zmieniający klucz URL albo klucz kanału, utworzenie lub usunięcie kategorii, nowy klucz zapisywany
+przez integrację i mniejszy plik kategorii. Zapis, który nie zmienia żadnego klucza, na przykład nowa
+nazwa, nie czeka. Zapis, który po 30 sekundach nadal czeka, jest odrzucany z
+`409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` i niczego nie zapisuje; panel informuje, że trwa import
+pliku kategorii, a zapis można powtórzyć po jego zakończeniu. Mniejszy plik odrzucony w ten sposób
+zgłasza ten kod jako błąd wiersza i niczego nie importuje.
+
+Duży plik również czeka, do 30 sekund, na inny duży plik albo na zapis zmian kluczy. Duży plik, który
+w tym czasie nie może się rozpocząć, jest odrzucany w całości z `409 CATEGORIES_IMPORT_IN_PROGRESS`:
+nic nie zostaje zaimportowane i nie ma raportu, jak przy każdym innym odrzuceniu całego pliku.
+Zaimportuj go ponownie za chwilę, a duże pliki kategorii importuj po jednym.
 
 Import jest jedną zmianą zapisaną w dzienniku audytu (`catalog.categories.import`); jej wpis liczy
 zapisane i odrzucone klucze. Każda kategoria, której klucze się zmieniły, jest ogłaszana raz, więc

@@ -1103,8 +1103,10 @@ away and gives it to a new category (P4-5); slugs are matched normalised, among 
     file at or under the bound keeps per-key locks, so it blocks only the keys it touches. A shared
     wait that runs out is refused `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (PR-6), which says a
     categories file is importing, rather than the `55P03` that answered `500 INTERNAL`; only that wait
-    is mapped — a 5 s key or row lock timing out waits on another single write, and the file's own
-    exclusive wait is not a writer waiting for a file.
+    is mapped — a 5 s key or row lock timing out waits on another single write. The file's own
+    exclusive wait running out refuses the whole file `409 CATEGORIES_IMPORT_IN_PROGRESS`, and a
+    write whose keys all equal the stored ones takes no lock at all, so an ordinary edit never waits
+    (coordinator ruling on PR-6).
   - **Rejected: a fixed set of hash buckets** (e.g. 64, locked in sorted order). This bounds every
     writer structurally, but a single writer can lock its buckets only after it has read the category
     under its row lock, while a file holding buckets then wants rows. That is the same row-then-key

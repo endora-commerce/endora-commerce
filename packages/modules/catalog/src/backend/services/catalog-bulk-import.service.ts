@@ -42,7 +42,6 @@ import { ProductValueOverride } from '../entities/product-value-override.entity.
 import {
   CATEGORY_URL_KEY_LOCKS_MAX,
   CategoryUrlKeyService,
-  lockCategoryUrlKeyNamespace,
   type CategoryInit,
 } from './category-url-key.service.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
@@ -331,7 +330,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         // exclusively, first, so it never upgrades a shared hold, and the writer locks no key one by
         // one; otherwise the writer takes the namespace shared and each key, as any single write does.
         const namespace =
-          (await categoryKeyLockBound(em, plans)) > CATEGORY_URL_KEY_LOCKS_MAX ? await lockCategoryUrlKeyNamespace(em) : undefined;
+          (await categoryKeyLockBound(em, plans)) > CATEGORY_URL_KEY_LOCKS_MAX ? await this.categoryUrlKeys.lockNamespace(em) : undefined;
 
         // Pass three — the new categories with their Global keys, in one writer call (one lock pass,
         // one read, one flush): a taken key is the row error of the first row naming it.
