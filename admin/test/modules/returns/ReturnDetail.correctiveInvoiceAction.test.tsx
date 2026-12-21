@@ -57,6 +57,7 @@ const BASE = {
 
 const ACTION = 'detail.correctiveInvoice.issueAction';
 const HINT = 'detail.settlement.correctiveInvoiceRequired';
+const REDUCED = 'detail.settlement.reducedRefundFee';
 
 const BUNDLE = {
   ...passthroughBundle('core', [
@@ -77,6 +78,7 @@ const BUNDLE = {
     ACTION,
     'detail.correctiveInvoice.issuedInfo',
     HINT,
+    REDUCED,
   ]),
 };
 
@@ -194,5 +196,84 @@ describe('ReturnDetail — the settlement of a complaint before the first VAT in
     const option = await screen.findByLabelText('returns.detail.settlement.createCorrectiveInvoice');
     expect(option).toBeEnabled();
     expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * Issue #2787 — a return settled before the order's first VAT invoice is
+ * corrected after it too, so its correction is issued from the case as a
+ * complaint's is.
+ */
+describe('ReturnDetail — Issue corrective invoice on a return (#2787)', () => {
+  it.each([
+    ['waiting for the first VAT invoice', 'awaiting_invoice'],
+    ['failed after it', 'failed'],
+  ])('is offered for a return whose correction is %s', async (_label, outcome) => {
+    stub({ ...BASE, kind: 'return', correctiveInvoice: { outcome, invoiceId: null } });
+    render(['returns:read', 'returns:write']);
+    expect(await screen.findByRole('button', { name: ACTION })).toBeInTheDocument();
+  });
+});
+
+/**
+ * Issue #2787 (owner's variant c, interim step) — until the deduction kind
+ * ships, an amount withheld on a return is settled as a fee with VAT; damages
+ * or a contractual penalty need a debit note issued outside the system. The
+ * settlement says so the moment a return line is approved below its default.
+ */
+describe('ReturnDetail — a return refund reduced below its default (#2787)', () => {
+  const RECEIVED = {
+    ...BASE,
+    kind: 'return',
+    statusCode: 'received',
+    statusLabel: 'Received',
+    resolutionType: null,
+    items: [
+      {
+        id: 'it1',
+        orderItemId: '00000000-0000-4000-8000-000000000004',
+        productId: '00000000-0000-4000-8000-000000000005',
+        productName: 'Widget',
+        quantity: 1,
+        reasonId: '00000000-0000-4000-8000-000000000006',
+        description: null,
+        defaultRefundAmount: 12.3,
+        approvedRefundAmount: 12.3,
+      },
+    ],
+  };
+  const PREFILL = {
+    currency: 'PLN',
+    resolutionOptions: ['refund', 'credit', 'replacement', 'repair'],
+    correctiveInvoiceRequired: true,
+    items: [{ returnCaseItemId: 'it1', productName: 'Widget', quantity: 1, defaultRefundAmount: 12.3, approvedRefundAmount: 12.3 }],
+  };
+
+  it('says how the reduced amount is settled once a line goes below its default', async () => {
+    stub(RECEIVED, PREFILL);
+    render(['returns:read', 'returns:write']);
+    const [amount] = await screen.findAllByRole('spinbutton');
+    if (!amount) throw new Error('no amount input');
+    expect(screen.queryByText(REDUCED)).not.toBeInTheDocument();
+
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '10');
+    const warning = await screen.findByText(REDUCED);
+    expect(warning.closest('[role="status"], [role="alert"]')).not.toBeNull();
+    expect(amount.getAttribute('aria-describedby') ?? '').toContain(warning.closest('[id]')!.id);
+
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '12.3');
+    await waitFor(() => expect(screen.queryByText(REDUCED)).not.toBeInTheDocument());
+  });
+
+  it('says nothing for a complaint, whose amount is a price reduction', async () => {
+    stub({ ...RECEIVED, kind: 'complaint' }, PREFILL);
+    render(['returns:read', 'returns:write']);
+    const [amount] = await screen.findAllByRole('spinbutton');
+    if (!amount) throw new Error('no amount input');
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '10');
+    expect(screen.queryByText(REDUCED)).not.toBeInTheDocument();
   });
 });

@@ -89,6 +89,7 @@ export function ReturnDetail(): ReactNode {
   const consentHintId = useId();
   const correctionRequiredHintId = useId();
   const refundWarningId = useId();
+  const reducedRefundWarningId = useId();
   const paymentMethodHintId = useId();
   const commentBoxId = useId();
   const commentVisibleId = useId();
@@ -275,6 +276,15 @@ export function ReturnDetail(): ReactNode {
     orderMethodId !== null &&
     paymentMethodId.trim() !== '' &&
     paymentMethodId.trim() !== orderMethodId;
+  // Issue #2787 (interim, until a deduction can be declared as damages) — an
+  // amount withheld on a return is settled as a fee with VAT; the operator is
+  // told so as soon as a line is approved below its default.
+  const refundReduced =
+    rc.kind === 'return' &&
+    (resolution === 'refund' || resolution === 'credit') &&
+    (prefill?.items ?? []).some(
+      (it) => (approved[it.returnCaseItemId] ?? it.defaultRefundAmount) < it.defaultRefundAmount,
+    );
   // While the list loads the order's own method is offered unnamed; when it
   // cannot be read the field takes an id instead.
   const methodChoices =
@@ -290,12 +300,14 @@ export function ReturnDetail(): ReactNode {
         });
   // Issue #2754 — the settlement cannot opt this case out of its correction.
   const correctionRequired = prefill?.correctiveInvoiceRequired === true;
-  // A complaint's correction an operator may issue from here: waiting for the
-  // order's first VAT invoice, failed after it, or left `not_due` by 0.115.0.
+  // A correction an operator may issue from here (issues #2754, #2787):
+  // waiting for the order's first VAT invoice or failed after it, for a return
+  // as for a complaint, or a complaint's left `not_due` by 0.115.0.
   const correctionOutcome = rc.correctiveInvoice?.outcome;
   const correctionIssuable =
-    rc.kind === 'complaint' &&
-    (correctionOutcome === 'awaiting_invoice' || correctionOutcome === 'failed' || correctionOutcome === 'not_due');
+    correctionOutcome === 'awaiting_invoice' ||
+    correctionOutcome === 'failed' ||
+    (rc.kind === 'complaint' && correctionOutcome === 'not_due');
   const issueCorrectiveInvoice = (): void => {
     void (async () => {
       setError(null);
@@ -602,6 +614,11 @@ export function ReturnDetail(): ReactNode {
                 <AlertDescription>{tr('settlement.refundMethodDiffers')}</AlertDescription>
               </Alert>
             )}
+            {refundReduced && (
+              <Alert variant="warning" live="polite" id={reducedRefundWarningId}>
+                <AlertDescription>{tr('detail.settlement.reducedRefundFee')}</AlertDescription>
+              </Alert>
+            )}
             {!rc.offPlatform && (
             <Table>
               <TableHeader>
@@ -625,6 +642,7 @@ export function ReturnDetail(): ReactNode {
                         step="0.01"
                         min="0"
                         aria-label={tr('settlement.approvedFor', { product: it.productName })}
+                        aria-describedby={refundReduced ? reducedRefundWarningId : undefined}
                         className="h-8 w-28 px-2"
                         value={approved[it.returnCaseItemId] ?? 0}
                         onChange={(e) =>

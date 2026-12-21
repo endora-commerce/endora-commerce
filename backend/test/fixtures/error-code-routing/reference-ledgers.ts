@@ -1431,6 +1431,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'order holds its lock; retryable. It was `409 VALIDATION_FAILED` with `details.code` ' +
       '`settlement_in_progress`.',
   },
+  RETURN_CORRECTION_MANUAL_REQUIRED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2787 for the corrective invoice of a complaint the platform cannot issue: ' +
+      'the order was invoiced before 0.117.0 without the line a return took back, so the correction ' +
+      'is issued manually. New with the code; no earlier answer.',
+  },
+  RETURN_CORRECTION_NO_LINES: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2787 for the corrective invoice of a money case with no goods line and no ' +
+      'charge, which would credit nothing: no document is asked for and the refund stays failed. ' +
+      'Before it, such a case was issued an empty correction. New with the code; no earlier answer.',
+  },
   RETURN_REFUND_EXCEEDS_PAID: {
     to: 'returns',
     reason:

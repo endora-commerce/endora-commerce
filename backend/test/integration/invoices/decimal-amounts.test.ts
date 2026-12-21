@@ -292,9 +292,13 @@ describe('invoices — exact decimal amounts (#417)', () => {
 
   // Issue #428 point 1 — a refund made outside `payments` (the settlement of a
   // return refunded by bank transfer, or credited to the credit limit) is part
-  // of what was refunded, exactly once.
+  // of what was refunded, exactly once. Since #2787 a VAT invoice leaves a
+  // return's refund settled before it to the correction issued after it
+  // (`return-before-first-invoice.test.ts`), so the rule is measured on the
+  // proforma, which states paid what was kept.
   async function issueWithReturnRefunds(
     options: {
+      documentKind?: 'invoice' | 'proforma';
       paymentStatus?: 'paid' | 'deferred' | 'refunded';
       kind?: 'bank_transfer' | 'credit_limit' | 'gateway';
       payments?: Array<{ status: string; amount: string; refundedAmount?: string }>;
@@ -344,7 +348,7 @@ describe('invoices — exact decimal amounts (#417)', () => {
       method: 'POST',
       url: `/api/v1/admin/orders/${orderId}/invoices`,
       cookies: ADMIN_COOKIE,
-      payload: { kind: 'invoice' },
+      payload: { kind: options.documentKind ?? 'invoice' },
     });
     return res;
   }
@@ -356,7 +360,7 @@ describe('invoices — exact decimal amounts (#417)', () => {
   }
 
   it('deducts a manual bank-transfer refund of a return settled before invoicing', async () => {
-    expect(await paidAfterReturns({ refunds: [{ resolutionType: 'refund', amount: '15.00' }] })).toEqual([
+    expect(await paidAfterReturns({ documentKind: 'proforma', refunds: [{ resolutionType: 'refund', amount: '15.00' }] })).toEqual([
       40.8, 25.8, 15,
     ]);
   });
@@ -364,6 +368,7 @@ describe('invoices — exact decimal amounts (#417)', () => {
   it('deducts a credit-limit top-up of a return settled before invoicing', async () => {
     expect(
       await paidAfterReturns({
+        documentKind: 'proforma',
         kind: 'gateway',
         payments: [{ status: 'paid', amount: '40.80' }],
         refunds: [{ resolutionType: 'credit', amount: '10.00' }],
@@ -374,6 +379,7 @@ describe('invoices — exact decimal amounts (#417)', () => {
   it('counts a gateway refund once although the return and the payment both record it', async () => {
     expect(
       await paidAfterReturns({
+        documentKind: 'proforma',
         kind: 'gateway',
         payments: [{ status: 'partially_refunded', amount: '40.80', refundedAmount: '10.00' }],
         refunds: [{ resolutionType: 'refund', amount: '10.00' }],
@@ -396,15 +402,16 @@ describe('invoices — exact decimal amounts (#417)', () => {
     expect([data.grossTotal, data.paidTotal, data.amountDue]).toEqual([40.8, 40.8, 0]);
   });
 
-  it('refuses to invoice an order refunded in full by manual refunds', async () => {
-    const res = await issueWithReturnRefunds({
-      refunds: [
-        { resolutionType: 'refund', amount: '30.00' },
-        { resolutionType: 'refund', amount: '10.80' },
-      ],
-    });
-    expect(res.statusCode, res.body).toBe(422);
-    expect((res.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.INVOICE_ORDER_REFUNDED);
+  it('states nothing paid on a proforma of an order refunded in full by manual refunds', async () => {
+    expect(
+      await paidAfterReturns({
+        documentKind: 'proforma',
+        refunds: [
+          { resolutionType: 'refund', amount: '30.00' },
+          { resolutionType: 'refund', amount: '10.80' },
+        ],
+      }),
+    ).toEqual([40.8, 0, 40.8]);
   });
 
   it('refuses to invoice an order an operator marked refunded with nothing captured', async () => {

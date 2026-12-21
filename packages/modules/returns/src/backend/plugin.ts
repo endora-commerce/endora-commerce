@@ -27,7 +27,7 @@ import { ReturnCaseService, organizationWasConsumerAt } from './services/return-
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
-import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
+import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
 import { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
 import { ReturnShipmentService } from './services/return-shipment-service.js';
@@ -103,6 +103,12 @@ export interface ReturnsModuleOptions {
    * say then, and the correction is not mandatory.
    */
   awaitingFirstInvoice: (orderId: string) => Promise<boolean>;
+  /**
+   * Issue #2787 — the order's first VAT invoice and when it was issued: a
+   * refund recorded before it is corrected straight after it. Read through
+   * `invoices`' published reader when an operator issues a correction.
+   */
+  firstInvoice: (orderId: string) => Promise<FirstInvoice | null>;
   /** Best-effort customer notifications on authorize/reject. */
   notifier?: ReturnNotifier;
   /**
@@ -264,6 +270,8 @@ export function returnsModule(
     ...(options.guest && guestAccess ? { guest: { access: guestAccess, links: options.guest.links } } : {}),
     // 181 (admin-api.md A2) — the detail's *erasure due* date, clamped as the sweep reads it.
     guestRetentionDays: createGuestRetentionReader(settingsService),
+    // Issue #2787 — a legacy outcome on an order not invoiced yet is shown waiting.
+    awaitingFirstInvoice: options.awaitingFirstInvoice,
   });
 
   const deliveryMethodService = new ReturnDeliveryMethodService({
@@ -312,6 +320,8 @@ export function returnsModule(
     commandBus: options.commandBus,
     correctiveInvoice: options.correctiveInvoice,
     resolveTimeZone,
+    orderContext,
+    firstInvoice: options.firstInvoice,
   });
 
   // 180 §C1 (research R-21): the toggles, whether the confirmation is on (D-11), the

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { moneySum } from '@endora-commerce/contracts';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
+import { Refund } from '../entities/refund.entity.js';
 import { complaintMoney, type OrderCases } from './default-refund-service.js';
 import { ReturnRefundReadService } from './return-refund-read-service.js';
 
@@ -105,5 +106,44 @@ describe('ReturnRefundReadService.listPriceReductions (#1364)', () => {
   it('answers nothing for an order without cases', async () => {
     const read = new ReturnRefundReadService(() => fakeEm());
     expect(await read.listPriceReductions('another-order')).toEqual([]);
+  });
+});
+
+/**
+ * Issue #2787 — a return settled before the order's first VAT invoice is
+ * corrected after it, as a complaint is, so its refund is deferred out of that
+ * invoice's paid amount too. A legacy outcome — a return's `not_due` or an
+ * opt-out (`not_requested`) — waits as well while the order has no VAT invoice
+ * (Q-6), and is final once it has one.
+ */
+describe('ReturnRefundReadService.listForOrder — the refunds a correction will document (#2787)', () => {
+  const cases = [
+    { id: 'ret-await', orderId: ORDER, kind: 'return' },
+    { id: 'ret-legacy', orderId: ORDER, kind: 'return' },
+    { id: 'ret-optout', orderId: ORDER, kind: 'return' },
+    { id: 'ret-issued', orderId: ORDER, kind: 'return' },
+    { id: 'cmp-optout', orderId: ORDER, kind: 'complaint' },
+    { id: 'cmp-legacy', orderId: ORDER, kind: 'complaint' },
+  ];
+  const refunds = [
+    { id: 'f1', returnCaseId: 'ret-await', correctiveInvoiceOutcome: 'awaiting_invoice' },
+    { id: 'f2', returnCaseId: 'ret-legacy', correctiveInvoiceOutcome: 'not_due' },
+    { id: 'f3', returnCaseId: 'ret-optout', correctiveInvoiceOutcome: 'not_requested' },
+    { id: 'f4', returnCaseId: 'ret-issued', correctiveInvoiceOutcome: 'issued' },
+    { id: 'f5', returnCaseId: 'cmp-optout', correctiveInvoiceOutcome: 'not_requested' },
+    { id: 'f6', returnCaseId: 'cmp-legacy', correctiveInvoiceOutcome: 'not_due' },
+  ].map((r) => ({ ...r, resolutionType: 'refund', amount: '1.00', settlementState: 'issued' }));
+  const em = {
+    find: async (entity: unknown) => (entity === ReturnCase ? cases : entity === Refund ? refunds : []),
+  } as unknown as EntityManager;
+
+  it('defers every refund whose correction waits for the first invoice, a legacy one too', async () => {
+    const read = new ReturnRefundReadService(() => em, async () => true);
+    expect((await read.listForOrder(ORDER)).map((r) => r.awaitingCorrection === true)).toEqual([true, true, true, false, true, true]);
+  });
+
+  it("keeps a return's legacy outcome and an opt-out final once the order has its VAT invoice", async () => {
+    const read = new ReturnRefundReadService(() => em, async () => false);
+    expect((await read.listForOrder(ORDER)).map((r) => r.awaitingCorrection === true)).toEqual([true, false, false, false, false, true]);
   });
 });

@@ -507,14 +507,23 @@ still names.
   An order that was never invoiced has no VAT document to correct, so none is
   issued: the settlement succeeds, the refund is recorded on the return case and
   the payment record, and the result states `correctiveInvoice: { issued: false,
-  reason: "order_not_invoiced" }`. A complaint's correction is not dropped: it
-  waits for the order's first VAT invoice (see *A complaint refund is a price
-  reduction*). The invoice issued later lists only what the
-  buyer kept: a return settled with a refund or a credit takes its quantity off
-  the order line, a line returned in full is left off, and the discount the
-  returned goods carried comes off the invoice's discount line. What was
-  withheld — the default less the approved amount — is invoiced as part of the goods' price at the line's VAT
-  rate (see *Invoices*). On an order that was
+  reason: "order_not_invoiced" }`. The correction is not dropped: it waits for
+  the order's first VAT invoice, a return's as a complaint's (issue #2787). That
+  invoice documents the sale as delivered, every line at its ordered quantity,
+  and the correction of each return settled before it is issued straight after
+  it, one per return case; until then the case shows its corrective invoice as
+  waiting. Before the invoice the correction is mandatory: the settlement shows
+  *Create corrective invoice* ticked and disabled, with a hint saying why. The
+  correction's line names the return and the calendar day it was settled in the
+  shop's `returns.time_zone`. What was withheld — the effective default less the
+  approved amount — is a fee included in the sale: it stays on the invoice at
+  the line's VAT rate, and the line names it, gross. The settlement says so as
+  soon as a return line is approved below its default, and that damages or a
+  contractual penalty need an accounting note issued outside the platform. When
+  a line came back in full before the invoice after a complaint on it, the
+  return case that completes the line carries the complaint money in the same
+  correction, and the complaint gets none of its own for that line; its case
+  shows the correction as issued with that document. On an order that was
   invoiced, a return's correction credits the returned goods and leaves on the
   invoice the VAT per rate on the nets the buyer kept. The returned goods carry
   their whole share of the order discount back, whatever amount was approved:
@@ -545,7 +554,18 @@ still names.
   A complaint settled with money before the order's first VAT invoice under
   0.115.0, whose case says no corrective invoice was due, is treated the same
   way as a waiting one: corrected after the order's first VAT invoice, or from
-  the case when the order already has it. A return with that answer is final.
+  the case when the order already has it. On an order not invoiced yet, a
+  return settled before 0.117.0 with that answer, and a case whose correction
+  the operator switched off, are shown waiting and corrected after the first
+  invoice; on an order invoiced before 0.117.0 they are final. A complaint on a
+  line a return took off an invoice issued before 0.117.0 cannot be corrected by
+  the platform: *Issue corrective invoice* refuses it with
+  `409 RETURN_CORRECTION_MANUAL_REQUIRED`, for a manual correction. A case
+  with a refund but no product line and no charge refunded — which no filing
+  path creates, only rows written past the API — is never issued a correction
+  that would credit nothing: its outcome is recorded failed with
+  `RETURN_CORRECTION_NO_LINES`, and *Issue corrective invoice* issues it once
+  the case is repaired.
 - **The default refund is recomputed at settlement** — the figure a case shows
   when it is opened is provisional. The settlement recomputes it, one
   settlement of an order at a time, from the cases settled by then. Only a
@@ -607,10 +627,10 @@ still names.
   On an invoiced order, the correction credits the delivery and the surcharge on
   lines of their own, at the VAT rate the invoice charged them at (0 % today).
   When everything came back and was refunded, the invoice nets to zero. On an
-  order not invoiced yet, the invoice issued later charges only what is left of
-  each charge, and leaves a line out when nothing is left. So a premium delivery
-  reduced to the standard price is invoiced alone for the difference. When
-  everything was refunded, there is no sale left and the invoice is refused.
+  order not invoiced yet, the invoice issued later charges the delivery and the
+  surcharge in full, and the withdrawal's correction issued straight after it
+  credits them the same way (issue #2787). So a premium delivery reduced to the
+  standard price leaves the difference on the invoice.
 
   Cases settled before this behaviour existed are not changed. To find B2C
   orders that were returned in full without a delivery refund, see the upgrade

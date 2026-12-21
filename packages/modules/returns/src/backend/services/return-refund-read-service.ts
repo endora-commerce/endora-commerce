@@ -16,11 +16,20 @@ import { MONEY_RESOLUTIONS, entersKeptState } from '../domain/kept-state.js';
 import { complaintMoney, isOrderCaseItem, loadOrderCases } from './default-refund-service.js';
 
 /**
- * A complaint's correction that waits for the order's first VAT invoice:
- * `awaiting_invoice`, and the legacy `not_due` 0.115.0 recorded for the same
- * complaint, which `returnCaseCommandPort` picks up after that invoice too.
+ * A correction that waits for the order's first VAT invoice, whichever the
+ * case's kind (issues #2754, #2787): `awaiting_invoice`. A complaint's
+ * `not_due`, which 0.115.0 recorded for the same complaint, is read the same.
  */
-const AWAITING: ReadonlyArray<Refund['correctiveInvoiceOutcome']> = ['awaiting_invoice', 'not_due'];
+const AWAITING: ReadonlyArray<Refund['correctiveInvoiceOutcome']> = ['awaiting_invoice'];
+
+/**
+ * Issue #2787 (Q-6) — outcomes recorded before 0.117.0 that wait too while the
+ * order has no VAT invoice: a return's `not_due` (0.116.0 netted it out of the
+ * invoice instead) and an opt-out (`not_requested`) of either kind. Nothing
+ * waives the correction of a return after delivery, so they are corrected
+ * after the first invoice; once the order has one, they are final.
+ */
+const AWAITING_BEFORE_INVOICE: ReadonlyArray<Refund['correctiveInvoiceOutcome']> = ['not_due', 'not_requested'];
 
 /**
  * `returnRefundReadPort` — what the order's settled return cases refunded
@@ -31,7 +40,14 @@ const AWAITING: ReadonlyArray<Refund['correctiveInvoiceOutcome']> = ['awaiting_i
  * reports.
  */
 export class ReturnRefundReadService implements ReturnRefundReadPort {
-  constructor(private readonly emFactory: () => EntityManager) {}
+  constructor(
+    private readonly emFactory: () => EntityManager,
+    /**
+     * Whether the order still waits for its first VAT invoice (issue #2787),
+     * asked only when a legacy outcome needs it. Absent: never.
+     */
+    private readonly awaitingFirstInvoice?: (orderId: string) => Promise<boolean>,
+  ) {}
 
   /** The org-scoped load of the order's cases is the scope: refunds are read only for those cases. */
   async listForOrder(orderId: string): Promise<OrderReturnRefund[]> {
@@ -43,18 +59,29 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
       { returnCaseId: { $in: cases.map((c) => c.id) } },
       { orderBy: { createdAt: 'asc', id: 'asc' } },
     );
-    // Issue #2754 — a complaint's refund whose correction waits for the order's
+    // Issues #2754, #2787 — a refund whose correction waits for the order's
     // first VAT invoice: that invoice is issued at full value and the correction
     // after it accounts for the money, so the invoice does not net it out.
     const complaints = new Set(cases.filter((c) => c.kind === 'complaint').map((c) => c.id));
-    return refunds.map((refund) => ({
-      resolutionType: refund.resolutionType,
-      amount: refund.amount,
-      settlementState: refund.settlementState,
-      ...(complaints.has(refund.returnCaseId) && AWAITING.includes(refund.correctiveInvoiceOutcome)
-        ? { awaitingCorrection: true }
-        : {}),
-    }));
+    let beforeInvoice: boolean | undefined;
+    const waits = async (refund: Refund): Promise<boolean> => {
+      const outcome = refund.correctiveInvoiceOutcome;
+      if (AWAITING.includes(outcome)) return true;
+      if (outcome === 'not_due' && complaints.has(refund.returnCaseId)) return true;
+      if (!AWAITING_BEFORE_INVOICE.includes(outcome) || !this.awaitingFirstInvoice) return false;
+      beforeInvoice ??= await this.awaitingFirstInvoice(orderId);
+      return beforeInvoice;
+    };
+    const out: OrderReturnRefund[] = [];
+    for (const refund of refunds) {
+      out.push({
+        resolutionType: refund.resolutionType,
+        amount: refund.amount,
+        settlementState: refund.settlementState,
+        ...((await waits(refund)) ? { awaitingCorrection: true } : {}),
+      });
+    }
+    return out;
   }
 
   /**
