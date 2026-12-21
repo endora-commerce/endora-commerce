@@ -53,6 +53,8 @@ function harness(getReturnContext: OrderReturnContextPort['getReturnContext']) {
     correctiveInvoice: { validateCorrection: vi.fn(), createCorrection: vi.fn() },
     creditTopup: { creditFromReturn: vi.fn() },
     orderContext: { getReturnContext: vi.fn(getReturnContext) },
+    // Issue #2787 — the prefill asks for a return too whether its correction is mandatory.
+    awaitingFirstInvoice: vi.fn(async () => false),
     commandBus: { run: vi.fn() },
   };
   const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);

@@ -12,6 +12,12 @@ export interface RecordCorrectiveInvoiceInput {
   readonly refundId: string;
   readonly next: { outcome: 'issued'; invoiceId: string } | { outcome: 'failed' };
   readonly trigger: CorrectiveInvoiceTrigger;
+  /**
+   * Issue #2787 (Q-B) — the return cases whose corrections carry this
+   * complaint's money: its line came back in full before the first VAT
+   * invoice. Ids only. Absent: the refund has a correction of its own.
+   */
+  readonly includedInReturnCaseIds?: readonly string[];
 }
 
 /**
@@ -40,6 +46,9 @@ export function makeRecordCorrectiveInvoiceCommand(input: RecordCorrectiveInvoic
           correctiveInvoice: next.outcome,
           ...(next.outcome === 'issued' ? { correctiveInvoiceId: next.invoiceId } : {}),
           trigger: input.trigger,
+          ...(input.includedInReturnCaseIds && input.includedInReturnCaseIds.length > 0
+            ? { includedInReturnCaseIds: [...input.includedInReturnCaseIds] }
+            : {}),
         },
       };
     },

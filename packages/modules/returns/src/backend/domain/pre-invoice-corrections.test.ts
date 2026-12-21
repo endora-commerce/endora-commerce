@@ -208,10 +208,24 @@ describe('planPreInvoiceCorrections (#2787)', () => {
   it('names a waiting complaint on a line a final return took off the invoice for a manual correction', () => {
     const out = plan([
       kase('c1', 'complaint', 5, [line('Y', 1, '4.60')]),
-      kase('r1', 'return', 10, [line('Y', 1, '20.00')], { refund: { id: 'refund-r1', amount: '20.00', createdAt: at(10), pending: false } }),
+      kase('r1', 'return', 10, [line('Y', 1, '20.00')], {
+        refund: { id: 'refund-r1', amount: '20.00', createdAt: at(10), pending: false, final: true },
+      }),
     ]);
     expect(out.manualCorrection).toEqual(['c1']);
     expect(out.documents.map((d) => [d.caseId, d.pending])).toEqual([['r1', false]]);
     expect(out.absorbed).toEqual([]);
+  });
+
+  // A retry: the completer's correction was issued, the complaint's recording
+  // failed. The same document carries it again, under the same key.
+  it('keeps a waiting complaint on the correction of a completer already issued', () => {
+    const out = plan([
+      kase('c1', 'complaint', 5, [line('Y', 1, '4.60')]),
+      kase('r1', 'return', 10, [line('Y', 1, '20.00')], { refund: { id: 'refund-r1', amount: '20.00', createdAt: at(10), pending: false } }),
+    ]);
+    expect(out.manualCorrection).toEqual([]);
+    expect(out.documents.map((d) => [d.caseId, d.pending, d.input.total])).toEqual([['r1', true, 24.6]]);
+    expect(out.absorbed).toEqual([{ caseId: 'c1', refundId: 'refund-c1', carriedBy: ['r1'], ownDocument: false }]);
   });
 });

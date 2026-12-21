@@ -21,6 +21,7 @@ import { Refund } from '../entities/refund.entity.js';
 import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
 import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
 import { buildCorrectionInput } from './correction-input.js';
+import { withheldAmount } from '../domain/deduction-split.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
@@ -217,13 +218,14 @@ export class ReturnSettlementService {
   }
 
   /**
-   * Issue #2754 — a complaint settled with money before the order's first VAT
-   * invoice is a price reduction granted after delivery: that invoice is issued
-   * at full value and the correction must follow it, so the operator cannot
-   * switch it off. After the invoice, and for a return, the choice is theirs.
+   * Issues #2754, #2787 — a case settled with money before the order's first
+   * VAT invoice is corrected after it: that invoice documents the sale at full
+   * value, from the delivery, and the correction must follow it — a
+   * complaint's price reduction and a return of goods alike — so the operator
+   * cannot switch it off. After the invoice the choice is theirs.
    */
   async #correctionRequired(rc: ReturnCase): Promise<boolean> {
-    if (rc.kind !== 'complaint' || rc.orderId == null) return false;
+    if (rc.orderId == null) return false;
     return this.deps.awaitingFirstInvoice(rc.orderId);
   }
 
@@ -539,8 +541,8 @@ export class ReturnSettlementService {
     // The correction this settlement will ask for, built once and validated
     // **before** any money moves (issue #417, review of PR #423): a correction
     // that cannot be made must never follow a refund that was.
-    // A complaint settled before the order's first VAT invoice has its
-    // correction whatever the caller asked (issue #2754): it is mandatory.
+    // A case settled before the order's first VAT invoice has its correction
+    // whatever the caller asked (issues #2754, #2787): it is mandatory.
     const wantsCorrection =
       movesMoney && ((input.createCorrectiveInvoice ?? true) || (await this.#correctionRequired(rc)));
     // The settlement's moment: the case is resolved at it, and a complaint's
@@ -562,6 +564,9 @@ export class ReturnSettlementService {
         quantity: it.quantity,
         amount: approvedOf(it),
         discount: returnedLineDiscount(defaultOf(it).discount),
+        // Issue #2787 — what the operator withheld below the effective default,
+        // named on a return line as a fee; the ceiling's cut is not one.
+        withheld: withheldAmount(defaultOf(it).effective, approvedOf(it)),
       })),
       total,
       deliveryRefund,
@@ -675,11 +680,10 @@ export class ReturnSettlementService {
             number: correction.number,
           };
         } else {
-          // Issue #2754 — a complaint is a price reduction granted after
-          // delivery: the first VAT invoice is issued at full value and its
-          // correction follows that invoice. A return's goods drop off that
-          // invoice instead (#435), so nothing is ever due for it.
-          refundFields.correctiveInvoiceOutcome = rc.kind === 'complaint' ? 'awaiting_invoice' : 'not_due';
+          // Issues #2754, #2787 — the first VAT invoice is issued at full
+          // value, from the delivery, and the correction of a complaint's price
+          // reduction or of a return's goods follows that invoice.
+          refundFields.correctiveInvoiceOutcome = 'awaiting_invoice';
           result.correctiveInvoiceId = null;
           result.correctiveInvoice = { issued: false, reason: correction.reason };
         }

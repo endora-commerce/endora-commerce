@@ -22,3 +22,21 @@ export function createAwaitingFirstInvoiceReader(deps: {
     return !invoices.some((invoice) => invoice.kind === 'invoice');
   };
 }
+
+/**
+ * Issue #2787 — the order's first VAT invoice, through the same published
+ * reader: when it was issued, which is what tells a refund recorded before it
+ * (corrected straight after it) from one recorded after it. `null` while there
+ * is none. Read only where `invoices` is asked to correct anything, so a
+ * switched-off owner answers through the port's own refusal.
+ */
+export function createFirstInvoiceReader(deps: {
+  invoices: Pick<InvoiceReadPort, 'listForOrder'>;
+}): (orderId: string) => Promise<{ id: string; issuedAt: Date } | null> {
+  return async (orderId) => {
+    const invoices = (await deps.invoices.listForOrder(orderId)).filter((invoice) => invoice.kind === 'invoice');
+    if (invoices.length === 0) return null;
+    const first = invoices.reduce((a, b) => (b.issuedAt.getTime() < a.issuedAt.getTime() ? b : a));
+    return { id: first.id, issuedAt: first.issuedAt };
+  };
+}
