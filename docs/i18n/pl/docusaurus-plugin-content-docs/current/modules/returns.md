@@ -622,8 +622,11 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
   pełnej kwocie albo nie oznaczaj odmowy przyjęcia. Mówi to, gdy tylko pozycja przesyłki z odmową
   zostanie zatwierdzona poniżej kwoty domyślnej.
 - **Po pierwszej fakturze VAT zamówienia** towar jest na niej, więc odmowa jest korygowana jak każdy
-  zwrot, według wyboru operatora, a pozycja korekty ją wskazuje: *Odmowa przyjęcia przesyłki (zwrot
-  RMA-… z dnia 2026-12-12): produkt*, gdzie datą jest dzień rozliczenia sprawy w `returns.time_zone`.
+  zwrot, a korekta jest obowiązkowa: towar niedoręczony nie może zostać na fakturze. Rozliczenie
+  pokazuje *Wystaw fakturę korygującą* jako zaznaczone i wyłączone, z podpowiedzią wyjaśniającą
+  dlaczego, i pomija prośbę o jej wyłączenie (`correctiveInvoiceRequired: true`). Pozycja korekty
+  wskazuje odmowę: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia 2026-12-12): produkt*, gdzie datą
+  jest dzień rozliczenia sprawy w `returns.time_zone`.
 
 ## Odmowy
 

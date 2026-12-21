@@ -24,6 +24,27 @@ export function createAwaitingFirstInvoiceReader(deps: {
 }
 
 /**
+ * Issue #2787 (coordinator's ruling) — whether the platform issued the order's
+ * first VAT invoice: a row of kind `invoice` for the order, through the same
+ * published reader. A refused parcel settled after it must have its correction,
+ * because that invoice covers goods never delivered; the settlement and its
+ * prefill ask here.
+ *
+ * `false` while `invoices` is off, as {@link createAwaitingFirstInvoiceReader}
+ * is: nothing can say, and the operator's choice on the settlement stands.
+ */
+export function createFirstInvoiceIssuedReader(deps: {
+  isPresent: () => boolean;
+  invoices: Pick<InvoiceReadPort, 'listForOrder'>;
+}): (orderId: string) => Promise<boolean> {
+  return async (orderId) => {
+    if (!deps.isPresent()) return false;
+    const invoices = await deps.invoices.listForOrder(orderId);
+    return invoices.some((invoice) => invoice.kind === 'invoice');
+  };
+}
+
+/**
  * Issue #2787 — the order's first VAT invoice, through the same published
  * reader: when it was issued, which is what tells a refund recorded before it
  * (corrected straight after it) from one recorded after it. `null` while there
