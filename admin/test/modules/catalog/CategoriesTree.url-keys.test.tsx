@@ -1,0 +1,218 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import {
+  adminSession,
+  everyDeclaredModule,
+  modulePresence,
+  renderWithSession,
+} from '../../helpers/render-with-session';
+
+/**
+ * Feature 214, US4 (T041; `specs/214-category-url-keys/contracts/admin-api.md` §2, §3) — the
+ * category editor relabels its slug "URL key" (the Global key) and mounts the URL-key section.
+ * Key edits are part of the editor's one Save: they count in its unsaved changes and travel as
+ * `channelUrlKeys` in the same `PATCH`. A taken key is shown under its cell, naming the holder.
+ * Without `catalog:write` the URL key and the section are read-only (FR-022). The create form keeps
+ * the Global key only (architect ruling, 2026-12-20): per-channel keys are edited once the category
+ * exists.
+ */
+
+const getSpy = vi.fn();
+const postSpy = vi.fn();
+const patchSpy = vi.fn();
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
+    '@endora-commerce/admin-kit/lib',
+  );
+  return {
+    ...actual,
+    apiClient: {
+      get: (...args: unknown[]) => getSpy(...args),
+      post: (...args: unknown[]) => postSpy(...args),
+      put: vi.fn(),
+      patch: (...args: unknown[]) => patchSpy(...args),
+      delete: vi.fn(),
+    },
+  };
+});
+
+const { CategoriesTree } = await import('../../../../packages/modules/catalog/src/admin/pages/CategoriesTree');
+const { ApiError } = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
+  '@endora-commerce/admin-kit/lib',
+);
+
+const read = (path: string): Record<string, string> =>
+  JSON.parse(readFileSync(resolve(process.cwd(), path), 'utf8')) as Record<string, string>;
+const en = read('../packages/modules/catalog/i18n/en.json');
+const coreEn = read('../packages/modules/_i18n/i18n/en.json');
+const bundle = { catalog: en, core: coreEn };
+
+function tr(key: string, values: Record<string, string> = {}): string {
+  const raw = en[key];
+  if (raw === undefined) throw new Error(`missing catalog key ${key}`);
+  return raw.replace(/\{(\w+)\}/g, (_m, name: string) => values[name] ?? `{${name}}`);
+}
+
+const FURNITURE = '33333333-3333-4333-8333-333333333301';
+const LIGHTING = '33333333-3333-4333-8333-333333333302';
+const RETAIL = '11111111-1111-4111-8111-111111111101';
+const CATEGORIES_URL = '/api/v1/admin/catalog/categories';
+
+const urlKeys = {
+  globalKey: 'furniture',
+  channelKeys: [],
+  effective: [
+    { channelId: RETAIL, channelCode: 'retail', languageCode: 'en-US', key: 'furniture', source: 'global', path: '/c/furniture' },
+  ],
+  upgradeRenames: [],
+};
+
+function renderTree(permissions: readonly string[] = ['catalog:read', 'catalog:write']): void {
+  renderWithSession(
+    <MemoryRouter initialEntries={['/catalog/categories']}>
+      <CategoriesTree />
+    </MemoryRouter>,
+    {
+      session: adminSession({ permissions }),
+      presence: modulePresence({ present: everyDeclaredModule() }),
+      contributions: [],
+      bundle,
+    },
+  );
+}
+
+async function openEdit(): Promise<HTMLFormElement> {
+  fireEvent.click(await screen.findByRole('button', { name: 'Furniture' }));
+  const field = await screen.findByLabelText('URL key');
+  return field.closest('form') as HTMLFormElement;
+}
+
+async function openSection(form: HTMLElement): Promise<void> {
+  fireEvent.click(await within(form).findByRole('button', { name: new RegExp(tr('categories.urlKeys.title')) }));
+}
+
+beforeEach(() => {
+  getSpy.mockReset().mockImplementation(async (url: string) => {
+    if (url === CATEGORIES_URL) {
+      return {
+        data: [
+          { id: FURNITURE, parentCategoryId: null, name: { 'en-US': 'Furniture' }, slug: 'furniture', sortOrder: 0, isActive: true },
+          { id: LIGHTING, parentCategoryId: null, name: { 'en-US': 'Lighting' }, slug: 'lighting', sortOrder: 1, isActive: true },
+        ],
+      };
+    }
+    if (url === `${CATEGORIES_URL}/${FURNITURE}/url-keys`) return { data: urlKeys };
+    throw new Error(`unexpected request: ${url}`);
+  });
+  postSpy.mockReset().mockResolvedValue({ data: { id: '00000000-0000-4000-8000-00000000c001' } });
+  patchSpy.mockReset().mockResolvedValue({ data: {} });
+});
+afterEach(() => cleanup());
+
+describe('CategoriesTree — URL keys in the edit panel (feature 214, US4)', () => {
+  it('calls the slug "URL key" in the panel and in the tree, and mounts the section', async () => {
+    renderTree();
+    expect(await screen.findByRole('columnheader', { name: 'URL key' })).toBeInTheDocument();
+    const form = await openEdit();
+    expect((within(form).getByLabelText('URL key') as HTMLInputElement).value).toBe('furniture');
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith(`${CATEGORIES_URL}/${FURNITURE}/url-keys`));
+    expect(await within(form).findByRole('button', { name: new RegExp(tr('categories.urlKeys.title')) })).toBeInTheDocument();
+  });
+
+  it('a key edit counts in the Save and travels as channelUrlKeys in the one PATCH', async () => {
+    renderTree();
+    const form = await openEdit();
+    await openSection(form);
+    const retail = within(form).getByRole('group', { name: 'retail' });
+    const channel = within(retail).getByLabelText(tr('categories.urlKeys.channelKey')) as HTMLInputElement;
+    // Inherited: untick "use the key above", then type an own key.
+    fireEvent.click(within(retail).getAllByRole('checkbox')[0]!);
+    fireEvent.change(channel, { target: { value: 'Meble' } });
+    const save = within(form).getByRole('button', { name: /^Save/ });
+    expect(save).toHaveTextContent('Save 1 change');
+    fireEvent.click(save);
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+    expect(patchSpy.mock.calls[0]![0]).toBe(`${CATEGORIES_URL}/${FURNITURE}`);
+    expect(patchSpy.mock.calls[0]![1]).toMatchObject({
+      slug: 'furniture',
+      channelUrlKeys: [{ channelId: RETAIL, languageCode: null, key: 'meble' }],
+    });
+  });
+
+  it('a key another category holds is shown under its cell, naming the holder, and the panel stays open', async () => {
+    patchSpy.mockRejectedValue(
+      new ApiError(409, {
+        error: {
+          code: 'CATEGORY_URL_KEY_TAKEN',
+          message: 'This URL key is already used by another category in this sales channel.',
+          requestId: 'r',
+          details: {
+            conflicts: [{ channelId: RETAIL, languageCode: null, key: 'lighting', heldByCategoryId: LIGHTING, heldByCategoryName: 'Lighting' }],
+          },
+        },
+      } as never),
+    );
+    renderTree();
+    const form = await openEdit();
+    await openSection(form);
+    const retail = within(form).getByRole('group', { name: 'retail' });
+    fireEvent.click(within(retail).getAllByRole('checkbox')[0]!);
+    fireEvent.change(within(retail).getByLabelText(tr('categories.urlKeys.channelKey')), { target: { value: 'lighting' } });
+    fireEvent.click(within(form).getByRole('button', { name: /^Save/ }));
+    const message = tr('categories.urlKeys.error.taken', { holder: 'Lighting', key: 'lighting' });
+    expect(await within(form).findByText(message)).toBeInTheDocument();
+    expect(within(retail).getByLabelText(tr('categories.urlKeys.channelKey'))).toHaveAttribute('aria-invalid', 'true');
+    // Still staged: the Save still counts the edit.
+    expect(within(form).getByRole('button', { name: /^Save/ })).toHaveTextContent('Save 1 change');
+  });
+
+  it('a Global key another category holds is shown under the URL key field', async () => {
+    patchSpy.mockRejectedValue(
+      new ApiError(409, {
+        error: {
+          code: 'CATEGORY_SLUG_TAKEN',
+          message: 'The URL key lighting is already used by another category.',
+          requestId: 'r',
+          details: {
+            slug: 'lighting',
+            conflicts: [{ channelId: null, languageCode: null, key: 'lighting', heldByCategoryId: LIGHTING, heldByCategoryName: 'Lighting' }],
+          },
+        },
+      } as never),
+    );
+    renderTree();
+    const form = await openEdit();
+    const field = within(form).getByLabelText('URL key');
+    fireEvent.change(field, { target: { value: 'lighting' } });
+    fireEvent.click(within(form).getByRole('button', { name: /^Save/ }));
+    expect(await within(form).findByText(tr('categories.urlKeys.error.taken', { holder: 'Lighting', key: 'lighting' }))).toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('without catalog:write the URL key and the section are read-only', async () => {
+    renderTree(['catalog:read']);
+    const form = await openEdit();
+    expect(within(form).getByLabelText('URL key')).toHaveAttribute('readonly');
+    await openSection(form);
+    const retail = within(form).getByRole('group', { name: 'retail' });
+    expect(within(retail).queryAllByRole('checkbox')).toHaveLength(0);
+    expect(within(retail).getByLabelText(tr('categories.urlKeys.channelKey'))).toHaveAttribute('readonly');
+  });
+
+  it('the create form names the Global key "URL key" and sends no per-channel keys', async () => {
+    renderTree();
+    fireEvent.click(await screen.findByRole('button', { name: en['categories.action.newRoot']! }));
+    const field = await screen.findByLabelText('URL key');
+    const form = field.closest('form') as HTMLFormElement;
+    expect(within(form).queryByRole('button', { name: new RegExp(tr('categories.urlKeys.title')) })).toBeNull();
+    fireEvent.change(field, { target: { value: 'garden' } });
+    fireEvent.click(within(form).getByRole('button', { name: en['categories.action.create']! }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    expect(postSpy.mock.calls[0]![1]).not.toHaveProperty('channelUrlKeys');
+    expect(postSpy.mock.calls[0]![1]).toMatchObject({ slug: 'garden' });
+  });
+});
