@@ -10,6 +10,8 @@ export interface CorrectionInputCase {
   orderId: string;
   currency: string;
   rmaNumber?: string | null;
+  /** Issue #2787 — the case is marked *Parcel refused — never delivered*. Ignored for a complaint. */
+  deliveryRefused?: boolean;
 }
 
 /** One line of the case, at the amount the settlement approved. */
@@ -95,6 +97,8 @@ export function buildCorrectionInput(input: {
     ...(priceReduction
       ? { reductionAgreedOn: isoDay(input.agreedAt, input.timeZone) }
       : { returnedOn: isoDay(input.agreedAt, input.timeZone) }),
+    // Issue #2787 — goods an invoice covers whose parcel was refused: the line says so.
+    ...(!priceReduction && input.rc.deliveryRefused === true ? { deliveryRefused: true as const } : {}),
     // Issue #876 — the charges a consumer's completing withdrawal refunds,
     // credited on the invoice's delivery and surcharge lines.
     ...(delivery || surcharge

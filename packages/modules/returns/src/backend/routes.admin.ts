@@ -17,6 +17,7 @@ import {
   returnStatusUpdateSchema,
   returnTransitionsSetSchema,
   settlementRequestSchema,
+  setDeliveryRefusedRequestSchema,
   updateReturnSavedViewRequestSchema,
   createReturnCaseClauseRequestSchema,
   updateReturnCaseClauseRequestSchema,
@@ -30,6 +31,7 @@ import type { ReturnAuthorizationService } from './services/return-authorization
 import type { ReturnCommentService } from './services/return-comment-service.js';
 import type { ReturnSettlementService } from './services/return-settlement-service.js';
 import type { ReturnConsentService } from './services/return-consent-service.js';
+import type { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import type { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import type { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
 import type { ReturnShipmentService } from './services/return-shipment-service.js';
@@ -56,6 +58,8 @@ export interface ReturnsAdminRoutesDeps {
   commentService: ReturnCommentService;
   settlementService: ReturnSettlementService;
   consentService: ReturnConsentService;
+  /** Issue #2787 — the refused-parcel mark, Command `return_case.delivery_refused.set`. */
+  deliveryRefusedService: ReturnDeliveryRefusedService;
   /** Issue #2754 — the operator's *Issue corrective invoice* on a complaint whose correction waits or failed. */
   correctiveInvoiceService: ReturnCorrectiveInvoiceService;
   deliveryMethodService: ReturnDeliveryMethodService;
@@ -90,6 +94,7 @@ export async function registerReturnsAdminRoutes(
     commentService,
     settlementService,
     consentService,
+    deliveryRefusedService,
     correctiveInvoiceService,
     deliveryMethodService,
     shipmentService,
@@ -439,6 +444,20 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write') },
     async (request) => {
       await consentService.revoke(request.params.id);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- The refused parcel (issue #2787) -------------------------------------
+  // *Parcel refused — never delivered*, set or cleared until the case is
+  // settled; a case action like any other, so `returns:write`. Answers the
+  // case detail.
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/delivery-refused',
+    { preHandler: requireAdmin('returns:write'), schema: { body: setDeliveryRefusedRequestSchema } },
+    async (request) => {
+      const body = setDeliveryRefusedRequestSchema.parse(request.body);
+      await deliveryRefusedService.set(request.params.id, body.deliveryRefused);
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
   );

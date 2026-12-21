@@ -34,6 +34,7 @@ import { Migration20261217T180428ReturnsChildForeignKeys } from './20261217T1804
 import { Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys } from './20261217T193830_returns_case_attachment_and_order_foreign_keys.js';
 import { Migration20261218T200247ReturnsLineForeignKeys } from './20261218T200247_returns_line_foreign_keys.js';
 import { Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting } from './20261218T210555_returns_refund_corrective_invoice_awaiting.js';
+import { Migration20261221T093810ReturnsCaseDeliveryRefused } from './20261221T093810_returns_case_delivery_refused.js';
 
 export const migrations = [
   Migration20260625T144227ReturnsInit,
@@ -48,6 +49,7 @@ export const migrations = [
   Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys,
   Migration20261218T200247ReturnsLineForeignKeys,
   Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting,
+  Migration20261221T093810ReturnsCaseDeliveryRefused,
 ];
 
 export {
@@ -63,4 +65,5 @@ export {
   Migration20261217T193830ReturnsCaseAttachmentAndOrderForeignKeys,
   Migration20261218T200247ReturnsLineForeignKeys,
   Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting,
+  Migration20261221T093810ReturnsCaseDeliveryRefused,
 };

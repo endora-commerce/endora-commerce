@@ -64,6 +64,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'resolution',
   'at',
   'source',
+  // `return_case.delivery_refused.set` (issue #2787): the refused-parcel mark, a boolean.
+  'deliveryRefused',
   // `return_case.erase_personal_data` / `.guest_data.erase`: counts, the trigger code and the
   // names of the fields cleared.
   'caseCount',

@@ -87,7 +87,7 @@ describe('returns — the refused-parcel mark (#2787)', () => {
     h.app.inject({ method, url, cookies: ADMIN_COOKIE, ...(payload ? { payload } : {}) });
   const mark = (id: string, deliveryRefused: unknown) => admin('PUT', `/api/v1/admin/returns/${id}/delivery-refused`, { deliveryRefused });
   const entriesOf = (id: string) =>
-    h.em().fork().find(AuditLogEntry, { action: 'return_case.delivery_refused.set', objectId: id }, { orderBy: { createdAt: 'asc' } });
+    h.em().fork().find(AuditLogEntry, { action: 'return_case.delivery_refused.set', objectId: id }, { orderBy: { actedAt: 'asc' } });
 
   it('marks and clears the case, answers its detail, and records one entry per change with the flag only', async () => {
     const id = await received();

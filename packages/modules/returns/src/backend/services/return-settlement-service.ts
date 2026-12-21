@@ -225,7 +225,9 @@ export class ReturnSettlementService {
    * cannot switch it off. After the invoice the choice is theirs.
    */
   async #correctionRequired(rc: ReturnCase): Promise<boolean> {
-    if (rc.orderId == null) return false;
+    // Issue #2787 — a refused parcel's goods stay off that invoice and nothing
+    // corrects them, so nothing is mandatory.
+    if (rc.orderId == null || rc.deliveryRefused === true) return false;
     return this.deps.awaitingFirstInvoice(rc.orderId);
   }
 
@@ -552,7 +554,14 @@ export class ReturnSettlementService {
     // settlement's, and the one issued straight after the order's first VAT
     // invoice for a complaint settled before it.
     const correctionInput: CorrectiveInvoiceInput = buildCorrectionInput({
-      rc: { id: rc.id, kind: rc.kind, orderId: orderIdOf(rc), currency: rc.currency, rmaNumber: rc.rmaNumber ?? null },
+      rc: {
+        id: rc.id,
+        kind: rc.kind,
+        orderId: orderIdOf(rc),
+        currency: rc.currency,
+        rmaNumber: rc.rmaNumber ?? null,
+        deliveryRefused: rc.deliveryRefused === true,
+      },
       // The approved amount for this settlement, which is not on the row yet:
       // the rows are written in step 4. A returned line carries back its
       // whole recomputed default discount, whatever was approved (issue
@@ -682,8 +691,11 @@ export class ReturnSettlementService {
         } else {
           // Issues #2754, #2787 — the first VAT invoice is issued at full
           // value, from the delivery, and the correction of a complaint's price
-          // reduction or of a return's goods follows that invoice.
-          refundFields.correctiveInvoiceOutcome = 'awaiting_invoice';
+          // reduction or of a return's goods follows that invoice. A parcel
+          // refused and never delivered is the exception (accountant's ruling
+          // of 2026-12-20): no tax point, so its goods stay off that invoice and
+          // nothing is ever due for them.
+          refundFields.correctiveInvoiceOutcome = rc.deliveryRefused === true ? 'not_due' : 'awaiting_invoice';
           result.correctiveInvoiceId = null;
           result.correctiveInvoice = { issued: false, reason: correction.reason };
         }

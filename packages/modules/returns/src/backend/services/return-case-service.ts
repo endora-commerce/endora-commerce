@@ -1033,6 +1033,8 @@ export class ReturnCaseService {
    */
   private async correctiveOutcomeShown(rc: ReturnCase, refund: Refund): Promise<Refund['correctiveInvoiceOutcome']> {
     const outcome = refund.correctiveInvoiceOutcome;
+    // A refused parcel's `not_due` is final: its goods stay off the first VAT invoice.
+    if (rc.deliveryRefused === true) return outcome;
     const legacy = outcome === 'not_requested' || (outcome === 'not_due' && rc.kind === 'return');
     if (!legacy || rc.orderId == null || !this.deps.awaitingFirstInvoice) return outcome;
     return (await this.deps.awaitingFirstInvoice(rc.orderId)) ? 'awaiting_invoice' : outcome;
@@ -1129,6 +1131,8 @@ export class ReturnCaseService {
         surcharge: Number(rc.approvedSurchargeRefund),
       },
       consumerWithdrawal: rc.consumerWithdrawal ?? null,
+      // Issue #2787 — the refused-parcel mark, on the operator's view only.
+      ...(opts.customerView ? {} : { deliveryRefused: rc.deliveryRefused === true }),
       alternativeResolutionConsent: alternativeResolutionConsentOf(rc, opts),
       authorizedAt: rc.authorizedAt ? rc.authorizedAt.toISOString() : null,
       authorizedBy,
