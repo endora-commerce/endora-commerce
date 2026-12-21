@@ -39,7 +39,13 @@ import { ProductChannelScope } from '../entities/product-channel-scope.entity.js
 import { ProductChannelLanguageScope } from '../entities/product-channel-language-scope.entity.js';
 import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductValueOverride } from '../entities/product-value-override.entity.js';
-import { CategoryUrlKeyService, type CategoryInit } from './category-url-key.service.js';
+import {
+  CATEGORY_URL_KEY_LOCKS_MAX,
+  CategoryUrlKeyService,
+  lockCategoryUrlKeyNamespace,
+  type CategoryInit,
+} from './category-url-key.service.js';
+import { uuidArrayLiteral } from './sql-id-arrays.js';
 import { withDeferredCategoryRevalidation, type CategoryRevalidator } from './category-revalidation-batch.js';
 import { firstDuplicateCell, planScopedImport, runScopedImport, type ScopedImportDeps } from './scoped-values-import.js';
 
@@ -105,6 +111,33 @@ interface CategoryKeySnapshot {
 type RowKeyWrite = CategoryUrlKeyWrite & { column?: string };
 
 /** The key writes of a row that change something — a write equal to the stored key is not sent. */
+/**
+ * Review of PR #2797 — an upper bound of the key locks the categories file would take one by one in
+ * its transaction: each new category's Global key, and per row that may write keys (a rename or key
+ * cells) both Global keys, its cells and the stored keys of its category. Rows whose writes turn out
+ * to change nothing count too; the bound only decides between per-key locks and the namespace.
+ */
+async function categoryKeyLockBound(
+  em: EntityManager,
+  plans: ReadonlyArray<{ row: CategoryImportRow; slug: string; target: Category | null; createdId: string | null }>,
+): Promise<number> {
+  let bound = new Set(plans.flatMap((plan) => (plan.createdId !== null ? [plan.slug] : []))).size;
+  const targets = new Set<string>();
+  for (const plan of plans) {
+    const cells = plan.row.urlKeys?.length ?? 0;
+    const renames = plan.target !== null && plan.slug !== plan.target.slug;
+    if (cells === 0 && !renames) continue;
+    bound += 2 + cells;
+    if (plan.target) targets.add(plan.target.id);
+  }
+  if (bound > CATEGORY_URL_KEY_LOCKS_MAX || targets.size === 0) return bound;
+  const stored = await em.execute<Array<{ n: number }>>(
+    `select count(*)::int as "n" from "category_url_keys" where "category_id" = any(?::uuid[])`,
+    [uuidArrayLiteral([...targets])],
+  );
+  return bound + (stored[0]?.n ?? 0);
+}
+
 function changedKeyWrites(state: CategoryKeySnapshot, slug: string, urlKeys: readonly CategoryImportUrlKey[]): RowKeyWrite[] {
   const out: RowKeyWrite[] = [];
   if (slug !== state.slug) out.push({ channelId: null, languageCode: null, key: slug, column: 'slug' });
@@ -293,6 +326,13 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
           throw new CategoryImportRefusal({ imported: 0, errors: [{ index, reason, ...(code !== undefined ? { code } : {}) }] });
         };
 
+        // Review of PR #2797 — the file's key locks are bounded. Past CATEGORY_URL_KEY_LOCKS_MAX
+        // (an upper bound, before any category key lock), the file takes the category key namespace
+        // exclusively, first, so it never upgrades a shared hold, and the writer locks no key one by
+        // one; otherwise the writer takes the namespace shared and each key, as any single write does.
+        const namespace =
+          (await categoryKeyLockBound(em, plans)) > CATEGORY_URL_KEY_LOCKS_MAX ? await lockCategoryUrlKeyNamespace(em) : undefined;
+
         // Pass three — the new categories with their Global keys, in one writer call (one lock pass,
         // one read, one flush): a taken key is the row error of the first row naming it.
         const firstCreate = new Map<string, Planned>();
@@ -312,6 +352,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
               };
               return { init, slug };
             }),
+            { ...(namespace ? { namespace } : {}) },
           );
           for (const category of categories) created.set(category.id, category);
         } catch (error) {
@@ -341,7 +382,11 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         const keyCounts = { written: 0, skipped: 0, fresh: 0 };
         /** Category id → whether its Global key changed, for every category whose keys changed. */
         const touched = new Map<string, boolean>();
-        const keyOptions = () => ({ mode: 'integration' as const, limit: Math.max(0, CATEGORY_URL_KEYS_PER_RUN_MAX - keyCounts.fresh) });
+        const keyOptions = () => ({
+          mode: 'integration' as const,
+          limit: Math.max(0, CATEGORY_URL_KEYS_PER_RUN_MAX - keyCounts.fresh),
+          ...(namespace ? { namespace } : {}),
+        });
         const record = (index: number, writes: readonly RowKeyWrite[], outcomes: readonly CategoryUrlKeyWriteOutcome[]) => {
           outcomes.forEach((outcome, position) => {
             if (outcome.written) {

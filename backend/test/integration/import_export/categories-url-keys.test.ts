@@ -287,7 +287,7 @@ describe('214 T046 — the categories file writes URL keys through the one write
       lines.push(`${k(`lk-${i}`)},,0,L${i},${keys.join(',')}`);
     }
     const poller = h.em().fork().getConnection();
-    const [{ pid: own }] = await poller.execute<Array<{ pid: number }>>('select pg_backend_pid() as "pid"');
+    const own = (await poller.execute<Array<{ pid: number }>>('select pg_backend_pid() as "pid"'))[0]!.pid;
     let most = 0;
     let polling = true;
     const poll = (async () => {

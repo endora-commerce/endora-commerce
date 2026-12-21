@@ -216,7 +216,7 @@ describe('the lock bound (review of PR #2797)', () => {
     } as unknown as EntityManager;
     return { em, statements };
   }
-  const advisory = (statements: ReadonlyArray<{ sql: string }>) => statements.filter((s) => s.sql.includes('pg_advisory'));
+  const advisory = (statements: ReadonlyArray<{ sql: string; params: unknown[] }>) => statements.filter((s) => s.sql.includes('pg_advisory'));
 
   it('a single-key writer takes the namespace shared first, then each key in sorted order', async () => {
     const { em, statements } = recording();
