@@ -3090,6 +3090,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'exclusively. The noun is the category URL key namespace, a `catalog` lock; the one raise ' +
       'site is the category key writer.',
   },
+  CATEGORIES_IMPORT_IN_PROGRESS: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (coordinator ruling on PR-6) for a categories file past the lock bound ' +
+      'that waited its 30 s for the category key namespace exclusively, held by another such file ' +
+      'or by key writes in flight; the whole file is refused. The noun is the category URL key ' +
+      'namespace, a `catalog` lock; the one raise site is the category key writer.',
+  },
   CATEGORY_NOT_FOUND: {
     to: 'catalog',
     reason:

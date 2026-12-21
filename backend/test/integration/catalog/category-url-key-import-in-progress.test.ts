@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -7,6 +8,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { CommandBus } from '../../../src/commands/index.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import {
+  CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY,
   CategoryUrlKeyService,
   lockCategoryUrlKeyNamespace,
 } from '../../../../packages/modules/catalog/dist/backend/services/category-url-key.service.js';
@@ -143,5 +145,90 @@ describe('214 — a key write that times out waiting for a categories file is re
     );
     const result = await withSystemScope('feature 214 test — after the categories file', () => bus.run(command));
     expect(result.outcomes).toEqual([{ channelId, languageCode: null, key: `${p}-after`, written: true }]);
+  }, 30_000);
+
+  /**
+   * Coordinator ruling on PR-6 — a write whose keys all equal the stored ones takes no namespace and
+   * no key lock, so an ordinary edit (the editor always sends the URL key) does not wait for a large
+   * categories file. Runs after the case above, which gave the category its Channel key.
+   */
+  it('an update whose slug and Channel key are unchanged goes through at once while a file holds the namespace', async () => {
+    const patient = new CategoryUrlKeyService({ namespaceLockTimeout: '3s' });
+    const command = makeUpdateCategoryCommand(
+      {
+        linkableAssets: () => {
+          throw new Error('not reached');
+        },
+        urlKeys: patient,
+      },
+      {
+        categoryId,
+        patch: { slug: `${p}-stored`, channelUrlKeys: [{ channelId, key: `${p}-after` }], name: { 'en-US': 'T214 renamed' } },
+      },
+    );
+    const started = Date.now();
+    expect(await whileImporting(command as Command<unknown>)).toBeNull();
+    expect(Date.now() - started).toBeLessThan(1_000);
+    const rows = await h.orm.em.fork().getConnection().execute<Array<{ name: Record<string, string> }>>(`select "name" from "categories" where "id" = ?`, [categoryId]);
+    expect(rows[0]!.name['en-US']).toBe('T214 renamed');
+  }, 30_000);
+
+  it('the same update with a changed slug still waits and is refused CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS', async () => {
+    const command = makeUpdateCategoryCommand(
+      {
+        linkableAssets: () => {
+          throw new Error('not reached');
+        },
+        urlKeys: writer,
+      },
+      { categoryId, patch: { slug: `${p}-changed`, name: { 'en-US': 'T214 again' } } },
+    );
+    expectImportInProgress(await whileImporting(command as Command<unknown>));
+    expect(await storedSlug()).toBe(`${p}-stored`);
+  }, 30_000);
+
+  /**
+   * Coordinator ruling on PR-6 — a categories file past the lock bound waits for the namespace
+   * exclusively; one that runs out of that wait is refused as a whole,
+   * `409 CATEGORIES_IMPORT_IN_PROGRESS`, never a 500 and never a row error.
+   */
+  const largeFile = (tag: string) =>
+    Array.from({ length: 65 }, (_, i) => ({ slug: `${p}-${tag}-${i}`, name: { 'en-US': `T214 ${tag} ${i}` } }));
+
+  async function largeFileWhile(hold: (holder: EntityManager) => Promise<unknown>, tag: string): Promise<unknown> {
+    const files = new CatalogBulkImportService(bus, h.salesChannels.membershipService, undefined, undefined, writer);
+    return h.orm.em.fork().transactional(async (holder) => {
+      await hold(holder);
+      return withSystemScope('feature 214 test — a large file waiting', () => files.importCategories(largeFile(tag))).then(
+        (report: unknown) => report,
+        (error: unknown) => error,
+      );
+    });
+  }
+
+  const created = async (tag: string): Promise<number> => {
+    const rows = await h.orm.em.fork().getConnection().execute<Array<{ n: number }>>(`select count(*)::int as "n" from "categories" where "slug" like ?`, [`${p}-${tag}-%`]);
+    return rows[0]!.n;
+  };
+
+  function expectFileRefused(error: unknown): void {
+    expect(error).toBeInstanceOf(HttpError);
+    expect((error as HttpError).statusCode).toBe(409);
+    expect((error as HttpError).code).toBe(ERROR_CODES.CATEGORIES_IMPORT_IN_PROGRESS);
+  }
+
+  it('a large file waiting for another large file is refused as a whole, CATEGORIES_IMPORT_IN_PROGRESS', async () => {
+    expectFileRefused(await largeFileWhile((holder) => lockCategoryUrlKeyNamespace(holder), 'second'));
+    expect(await created('second')).toBe(0);
+  }, 30_000);
+
+  it('a large file waiting for a single key write in flight is refused the same way', async () => {
+    expectFileRefused(
+      await largeFileWhile(
+        (holder) => holder.execute('select pg_advisory_xact_lock_shared(hashtextextended(?, 0))', [CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY]),
+        'behind',
+      ),
+    );
+    expect(await created('behind')).toBe(0);
   }, 30_000);
 });

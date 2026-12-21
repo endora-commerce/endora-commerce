@@ -79,6 +79,12 @@ const NAMESPACE_LOCK_TIMEOUT = '30s';
 
 const NAMESPACE_ISSUER = Symbol('CategoryUrlKeyNamespaceLock');
 
+/** PostgreSQL's `lock_not_available`, raised when `lock_timeout` elapses. */
+const LOCK_NOT_AVAILABLE = '55P03';
+
+const lockNotAvailable = (err: unknown): boolean =>
+  ((err as { code?: unknown })?.code ?? (err as { cause?: { code?: unknown } })?.cause?.code) === LOCK_NOT_AVAILABLE;
+
 /**
  * Proof that the transaction of one entity manager holds {@link CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY}
  * exclusively: only {@link lockCategoryUrlKeyNamespace} makes one, and a writer handed one for
@@ -104,17 +110,22 @@ export class CategoryUrlKeyNamespaceLock {
  * already holding it shared would upgrade, and two upgrading transactions deadlock. A writer handed
  * the answer takes no per-key lock.
  */
-export async function lockCategoryUrlKeyNamespace(em: EntityManager): Promise<CategoryUrlKeyNamespaceLock> {
-  await em.execute(`set local lock_timeout = '${NAMESPACE_LOCK_TIMEOUT}'`);
-  await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY]);
+export async function lockCategoryUrlKeyNamespace(em: EntityManager, timeout: string = NAMESPACE_LOCK_TIMEOUT): Promise<CategoryUrlKeyNamespaceLock> {
+  await em.execute(`select set_config('lock_timeout', ?, true)`, [timeout]);
+  try {
+    await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY]);
+  } catch (err) {
+    // Another large file, or key writes in flight, held the namespace past the wait: the file as a
+    // whole is refused (coordinator ruling on PR-6), never a 500 and never one row's error.
+    if (!lockNotAvailable(err)) throw err;
+    throw new HttpError(
+      409,
+      ERROR_CODES.CATEGORIES_IMPORT_IN_PROGRESS,
+      'Another categories file is being imported, or category URL keys are being saved. Nothing from this file was imported; import it again in a moment.',
+    );
+  }
   return new CategoryUrlKeyNamespaceLock(NAMESPACE_ISSUER, em);
 }
-
-/** PostgreSQL's `lock_not_available`, raised when `lock_timeout` elapses. */
-const LOCK_NOT_AVAILABLE = '55P03';
-
-const lockNotAvailable = (err: unknown): boolean =>
-  ((err as { code?: unknown })?.code ?? (err as { cause?: { code?: unknown } })?.cause?.code) === LOCK_NOT_AVAILABLE;
 
 /**
  * Every other writer: the namespace **shared**, before the category lock and the key locks. Only an
@@ -387,6 +398,14 @@ export class CategoryUrlKeyService {
   }
 
   /**
+   * The bulk path's exclusive namespace ({@link lockCategoryUrlKeyNamespace}), waiting at most this
+   * writer's namespace timeout.
+   */
+  async lockNamespace(em: EntityManager): Promise<CategoryUrlKeyNamespaceLock> {
+    return lockCategoryUrlKeyNamespace(em, this.#namespaceTimeout);
+  }
+
+  /**
    * The one key write, on the caller's `em` inside the caller's transaction: locks the category,
    * reads it, plans, locks the key texts, checks
    * I-1 – I-3 under the locks, writes and flushes. A taken key throws (`interactive`:
@@ -402,8 +421,36 @@ export class CategoryUrlKeyService {
     // The namespace before the category lock (review of PR #2797), so a write never holds a category
     // row while it waits for a categories file that will want that row.
     if (options.namespace) options.namespace.assertHeldBy(em);
-    else await lockNamespaceShared(em, this.#namespaceTimeout);
+    else {
+      // Coordinator ruling on PR-6: writes that change no key take no lock at all, so an ordinary
+      // edit — the editor always sends the URL key — never waits for a categories file.
+      const unchanged = await this.#unchanged(em, categoryId, writes);
+      if (unchanged) return unchanged;
+      await lockNamespaceShared(em, this.#namespaceTimeout);
+    }
     return this.#write(em, categoryId, writes, options);
+  }
+
+  /**
+   * The effects of `writes` when none of them changes a key, read without any lock; `null` when one
+   * does. Unlocked is safe: a write that changes nothing writes nothing, so it orders before any
+   * concurrent key write — and one that reads a key changed meanwhile sees a change and locks. The
+   * plan refuses exactly what the locked path refuses (grammar, scope, an unknown category).
+   */
+  async #unchanged(em: EntityManager, categoryId: string, writes: readonly CategoryUrlKeyWrite[]): Promise<CategoryUrlKeyEffects | null> {
+    const category = await liveCategory(em, categoryId);
+    const before = { slug: category.slug, rows: keyRowsOf(await em.find(CategoryUrlKey, { categoryId }, { refresh: true })) };
+    const plan = planCategoryUrlKeyWrites(before, writes, await this.#channels(em));
+    const state = { slug: before.slug, urlKeys: categoryKeyList(before.rows) };
+    if (plan.slug !== before.slug || JSON.stringify(categoryKeyList(plan.rows)) !== JSON.stringify(state.urlKeys)) return null;
+    return {
+      changed: false,
+      slugChanged: false,
+      keysChanged: false,
+      before: state,
+      after: state,
+      outcomes: plan.writes.map((write) => ({ ...write, written: true })),
+    };
   }
 
   /** {@link lockAndCheck} under the namespace, which the caller holds (shared, or exclusive with `options.namespace`). */

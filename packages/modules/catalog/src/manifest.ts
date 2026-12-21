@@ -638,10 +638,11 @@ export const manifest = defineModuleManifest({
    * its admin writes. Each arrives with a token-free sentence in both bundles —
    * their `details` carry channel ids, keys and product names, never a `code`.
    *
-   * **Three were minted by feature 214** (`specs/214-category-url-keys/`
-   * `contracts/admin-api.md` §3, §3a): `CATEGORY_URL_KEY_TAKEN`, `CATEGORY_NOT_FOUND` and
+   * **Four were minted by feature 214** (`specs/214-category-url-keys/`
+   * `contracts/admin-api.md` §3, §3a): `CATEGORY_URL_KEY_TAKEN`, `CATEGORY_NOT_FOUND`,
    * `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (a key write that waited out a categories file holding the
-   * key namespace), D-121 T1 — category keys are rows of this module. Its third, the redirect-shadow refusal, is declared by
+   * key namespace) and `CATEGORIES_IMPORT_IN_PROGRESS` (a large categories file that waited out
+   * another one, or key writes in flight), D-121 T1 — category keys are rows of this module. Its third, the redirect-shadow refusal, is declared by
    * the change that raises it (PR-5, over spec 213's rule read port): a declared code nothing
    * raises fails `check:error-translations` (P7). Each arrives with a sentence in both bundles. The same
    * feature gives `SCOPE_INVALID` the token `category`, carried in the category key writer's
@@ -694,6 +695,8 @@ export const manifest = defineModuleManifest({
     { code: 'CATEGORY_URL_KEY_TAKEN' },
     // Feature 214 — a key write that waited its 30 s for a categories file holding the key namespace.
     { code: 'CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS' },
+    // Feature 214 — a large categories file that waited its 30 s for the key namespace, refused whole.
+    { code: 'CATEGORIES_IMPORT_IN_PROGRESS' },
     // Issue #1218 (#86) — a capability a stored content attribute holds off.
     { code: 'CONTENT_ATTRIBUTE_CAPABILITY_LOCKED' },
     { code: 'FIELD_IMMUTABLE' },

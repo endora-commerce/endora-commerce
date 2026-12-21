@@ -828,6 +828,7 @@
   "errors.MIN_ORDER_QUANTITY_NOT_SUPPORTED_FOR_TYPE": "Minimalna ilość zamówienia dotyczy tylko produktów prostych i konfigurowalnych, więc nie można jej ustawić dla tego produktu.",
   "errors.CATEGORY_SLUG_TAKEN": "Klucz URL {slug} jest już używany przez inną kategorię. Klucz URL kategorii musi być unikalny wśród wszystkich kategorii. Wybierz inny klucz URL.",
   "errors.CATEGORY_URL_KEY_TAKEN": "Ten klucz URL jest już używany przez inną kategorię w tym kanale sprzedaży. Klucz URL należy do jednej kategorii w kanale, we wszystkich językach. Wybierz inny klucz URL.",
+  "errors.CATEGORIES_IMPORT_IN_PROGRESS": "Trwa import innego pliku kategorii albo zapis kluczy URL kategorii. Z tego pliku nic nie zostało zaimportowane; zaimportuj go ponownie za chwilę.",
   "errors.CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS": "Trwa import pliku kategorii. Zapis kluczy URL czeka na jego zakończenie; spróbuj ponownie za chwilę.",
   "errors.CATEGORY_NOT_FOUND": "Ta kategoria nie istnieje lub została usunięta.",
   "errors.SCOPE_INVALID.category": "Ten klucz URL dotyczy kanału sprzedaży, który nie istnieje, albo języka, którego ten kanał nie obsługuje. Wybierz jeden z języków kanału i zapisz ponownie.",
