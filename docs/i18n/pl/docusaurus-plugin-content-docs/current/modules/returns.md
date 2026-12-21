@@ -454,13 +454,21 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,
   które nigdy nie zostało zafakturowane, nie ma dokumentu VAT do skorygowania, więc korekta nie
   powstaje: rozliczenie się udaje, zwrot jest zapisany w sprawie i w rekordzie płatności, a wynik
-  zawiera `correctiveInvoice: { issued: false, reason: "order_not_invoiced" }`. Korekta reklamacji
-  nie przepada: czeka na pierwszą fakturę VAT zamówienia (zob. *Zwrot pieniędzy z reklamacji jest
-  obniżką ceny*). Faktura wystawiona później obejmuje tylko to, co kupujący zatrzymał: zwrot rozliczony zwrotem pieniędzy albo
-  środkami na koncie zmniejsza ilość w pozycji zamówienia, pozycja zwrócona w całości jest
-  pomijana, a rabat, który niosły zwrócone towary, zmniejsza pozycję rabatu na fakturze. To, co
-  zatrzymano — kwota domyślna pomniejszona o kwotę zatwierdzoną — jest fakturowane jako część ceny towarów według stawki VAT pozycji (zob.
-  *Faktury*). Na zamówieniu, które
+  zawiera `correctiveInvoice: { issued: false, reason: "order_not_invoiced" }`. Korekta nie
+  przepada: czeka na pierwszą fakturę VAT zamówienia, korekta zwrotu tak samo jak korekta reklamacji
+  (zgłoszenie #2787). Ta faktura dokumentuje sprzedaż tak, jak została dostarczona, każdą pozycję w
+  zamówionej ilości, a korekta każdego zwrotu rozliczonego przed nią jest wystawiana zaraz po niej,
+  jedna na sprawę zwrotu; do tego czasu sprawa pokazuje, że faktura korygująca czeka. Przed fakturą
+  korekta jest obowiązkowa: rozliczenie pokazuje *Wystaw fakturę korygującą* jako zaznaczone i
+  wyłączone, z podpowiedzią wyjaśniającą dlaczego. Pozycja korekty podaje zwrot i dzień kalendarzowy
+  jego rozliczenia w strefie czasowej sklepu (`returns.time_zone`). To, co zatrzymano — efektywna
+  kwota domyślna pomniejszona o kwotę zatwierdzoną — jest opłatą wliczoną w sprzedaż: zostaje na
+  fakturze według stawki VAT pozycji, a pozycja korekty ją podaje, brutto. Rozliczenie mówi o tym,
+  gdy tylko pozycja zwrotu zostanie zatwierdzona poniżej kwoty domyślnej, i że odszkodowanie lub kara
+  umowna wymagają noty księgowej wystawionej poza systemem. Gdy pozycja wróciła w całości przed
+  fakturą po reklamacji na nią, sprawa zwrotu, która ją dopełnia, uwzględnia pieniądze z reklamacji
+  w tej samej korekcie, a reklamacja nie dostaje własnej korekty dla tej pozycji; jej sprawa pokazuje
+  korektę jako wystawioną z tym dokumentem. Na zamówieniu, które
   zostało zafakturowane, korekta zwrotu uznaje zwrócone towary i zostawia na fakturze VAT dla każdej
   stawki od wartości netto, które kupujący zatrzymał. Zwrócone towary oddają całą swoją część rabatu
   zamówienia, niezależnie od zatwierdzonej kwoty: korekta uznaje towary w wysokości zatwierdzonej
@@ -485,7 +493,12 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   czeka, a jedna sprawa nigdy nie dostaje dwóch korekt. Reklamacja rozliczona pieniędzmi przed
   pierwszą fakturą VAT zamówienia w wersji 0.115.0, której sprawa podaje, że faktura korygująca nie
   była wymagana, jest traktowana jak oczekująca: korygowana po pierwszej fakturze VAT zamówienia albo
-  ze sprawy, gdy zamówienie już ją ma. Zwrot z taką odpowiedzią jest ostateczny.
+  ze sprawy, gdy zamówienie już ją ma. Na zamówieniu jeszcze bez faktury zwrot rozliczony przed
+  0.117.0 z taką odpowiedzią oraz sprawa, której korektę operator wyłączył, są pokazywane jako
+  oczekujące i korygowane po pierwszej fakturze; na zamówieniu zafakturowanym przed 0.117.0 są
+  ostateczne. Reklamacji na pozycji, którą zwrot zdjął z faktury wystawionej przed 0.117.0, platforma
+  nie skoryguje: *Wystaw fakturę korygującą* odmawia z kodem `409 RETURN_CORRECTION_MANUAL_REQUIRED`,
+  do ręcznej korekty.
 - **Domyślna kwota zwrotu jest przeliczana przy rozliczeniu** — kwota, którą sprawa pokazuje po
   otwarciu, jest wstępna. Rozliczenie przelicza ją, jedno rozliczenie zamówienia naraz, na podstawie
   spraw rozliczonych do tej chwili. Towary z tego, co kupujący zatrzymuje, zdejmuje tylko zwrot
@@ -538,10 +551,9 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
 
   W zamówieniu z fakturą korekta zwraca dostawę i dopłatę w osobnych wierszach, ze stawką VAT,
   z jaką faktura je naliczyła (dziś 0 %). Gdy wszystko wróciło i zostało zwrócone, faktura po
-  korekcie wynosi zero. W zamówieniu bez faktury wystawiona później faktura nalicza tylko to, co
-  zostało z każdej opłaty, i pomija wiersz, z którego nic nie zostało. Dostawa ekspresowa obniżona
-  do ceny zwykłej trafia więc na fakturę sama, na kwotę różnicy. Gdy zwrócono wszystko, nie
-  zostaje żadna sprzedaż i wystawienie faktury jest odrzucane.
+  korekcie wynosi zero. W zamówieniu bez faktury wystawiona później faktura nalicza dostawę i
+  dopłatę w całości, a korekta odstąpienia, wystawiana zaraz po niej, uznaje je tak samo
+  (zgłoszenie #2787). Dostawa ekspresowa obniżona do ceny zwykłej zostawia więc różnicę na fakturze.
 
   Sprawy rozliczone przed tą zmianą pozostają bez zmian. Jak znaleźć zamówienia B2C zwrócone
   w całości bez zwrotu kosztu dostawy, opisuje przewodnik aktualizacji.
