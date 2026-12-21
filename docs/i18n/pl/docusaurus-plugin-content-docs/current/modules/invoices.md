@@ -98,8 +98,9 @@ przed jej rozliczeniem (zob. *Zwroty*). Towar, który nie dotarł do kupującego
 więc pierwsza faktura VAT pomija ilości, których przyjęcia odmówiono, razem z przypadającym na nie
 rabatem oraz dostawą i dopłatą zwróconymi przy odmowie, a korekta za nie nie jest wystawiana: korekta
 sprawy jest *niewymagana*, a jej zwrot pieniędzy liczy się na fakturze jako zwrócony, jak każdy inny.
-To, co zatrzymano na pozycji z odmową, pozostaje naliczone w osobnej pozycji *Kwota zatrzymana przy zwrocie*
-(`line_kind: retained`) według stawki VAT tej pozycji. Tak składane są tylko sprawy z odmową przyjęcia;
+Przesyłka, której przyjęcia odmówiono, jest w 0.117.0 zwracana w całości: bez dostawy nie ma opłaty do
+naliczenia, więc niczego nie można na niej zatrzymać (zob. *Zwroty*), a faktura VAT niczego za nią nie
+nalicza. Tak składane są tylko sprawy z odmową przyjęcia;
 każdy inny zwrot jest nadal korygowany po fakturze. Zamówienie, którego przyjęcia odmówiono w całości,
 nie ma sprzedaży do zafakturowania: wystawienie odpowiada `422 INVOICE_ORDER_REFUNDED` z
 `details.reason` `returned_in_full`. Gdy zamówienie ma już fakturę VAT, odmowa jest korygowana jak
@@ -227,6 +228,7 @@ Pozostałe odmowy wystawienia faktury i korekty (zgłoszenie #633; każda była 
 | NIP sprzedawcy i dane firmy nie są skonfigurowane | `422 INVOICE_SELLER_DATA_MISSING` | `setting` |
 | Korekta w innej walucie niż korygowana faktura | `422 INVOICE_CORRECTION_CURRENCY_MISMATCH` | `requestedCurrency`, `invoiceCurrency`, `originalInvoiceId` |
 | Suma korekty wyższa niż to, co uznają jej pozycje i opłaty, albo (`details.code: below_charges`) niższa niż same opłaty | `400 INVOICE_CORRECTION_TOTAL_EXCEEDS_LINES` | `total`, `linesTotal`, `currency` |
+| Korekta bez pozycji i bez opłaty, która niczego by nie korygowała (zgłoszenie #2787); numer nie jest pobierany, niezależnie od tego, kto o nią prosi | `422 INVOICE_CORRECTION_EMPTY` | `originalInvoiceId` |
 
 **Kwota do zapłaty** to kwota brutto pomniejszona o to, co zapłacono, i nigdy nie jest ujemna. Gdy
 zapłacono więcej niż kwota brutto, do zapłaty jest 0, a faktura podaje różnicę jako **nadpłatę**

@@ -612,8 +612,15 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
   z przypadającym na nie rabatem oraz dostawą i dopłatą zwróconymi przy odmowie, a korekta za nie nie
   jest wystawiana, niezależnie od *Wystaw fakturę korygującą*. Korekta sprawy jest *niewymagana* i taka
   pozostaje; *Wystaw fakturę korygującą* nie jest oferowane. Zwrot pieniędzy nie czeka na korektę.
-  To, co zatrzymano na pozycji z odmową, pozostaje na fakturze (zob. *Faktury*). Zamówienie, którego
-  przyjęcia odmówiono w całości, nie jest fakturowane.
+  Zamówienie, którego przyjęcia odmówiono w całości, nie jest fakturowane.
+- **Zwrot w całości.** Przesyłka, której przyjęcia odmówiono, nie została doręczona, więc w 0.117.0
+  niczego nie można na niej zatrzymać jako opłaty: każda pozycja jest zwracana w kwocie domyślnej.
+  Oznaczenie sprawy, której pozycja jest zatwierdzona poniżej kwoty domyślnej, i rozliczenie
+  oznaczonej sprawy zwrotem pieniędzy albo kredytem poniżej kwoty domyślnej pozycji są odrzucane z
+  `422 VALIDATION_FAILED`, `details.code` `delivery_refused_withheld` i `returnCaseItemId` pozycji,
+  zanim zostaną przekazane jakiekolwiek pieniądze. Strona sprawy podaje wyjście: zwróć każdą pozycję w
+  pełnej kwocie albo nie oznaczaj odmowy przyjęcia. Mówi to, gdy tylko pozycja przesyłki z odmową
+  zostanie zatwierdzona poniżej kwoty domyślnej.
 - **Po pierwszej fakturze VAT zamówienia** towar jest na niej, więc odmowa jest korygowana jak każdy
   zwrot, według wyboru operatora, a pozycja korekty ją wskazuje: *Odmowa przyjęcia przesyłki (zwrot
   RMA-… z dnia 2026-12-12): produkt*, gdzie datą jest dzień rozliczenia sprawy w `returns.time_zone`.

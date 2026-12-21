@@ -688,9 +688,17 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
   surcharge the refusal refunded, and no corrective invoice is issued for them,
   whatever *Create corrective invoice* says. The case's correction is *not due*
   and stays so; *Issue corrective invoice* is not offered. Its refund is not
-  held back for a correction. What was withheld on a refused line stays on the
-  invoice (see *Invoices*). An order whose every parcel was refused is not
+  held back for a correction. An order whose every parcel was refused is not
   invoiced.
+- **Refunded in full.** A refused parcel was never delivered, so in 0.117.0
+  nothing may be withheld on it as a fee: every line is refunded at its
+  default. Marking a case whose line is approved below its default, and
+  settling a marked case with a refund or a credit below a line's default, are
+  refused with `422 VALIDATION_FAILED`, `details.code`
+  `delivery_refused_withheld` and the line's `returnCaseItemId`, before any
+  money moves. The case page says the way out: refund every line in full, or do
+  not mark the parcel refused. It says so as soon as a refused parcel's line is
+  approved below its default.
 - **After the order's first VAT invoice** the goods are on it, so the refusal is
   corrected like any return, at the operator's choice, and the correction's line
   names it: *Delivery refused (return RMA-… of 2026-12-12): product* on an

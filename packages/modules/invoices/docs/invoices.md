@@ -106,9 +106,10 @@ settling it (see *Returns*). Goods that never reached the buyer were never
 sold, so the first VAT invoice leaves the refused quantities off, with the
 discount they carried and the delivery and surcharge the refusal refunded, and
 no corrective invoice follows for them: the case's correction is *not due*, and
-its refund counts as refunded on the invoice like any other. What was withheld
-on a refused line stays charged on a *Retained on return* line
-(`line_kind: retained`) at the line's VAT rate. Only refused cases are composed
+its refund counts as refunded on the invoice like any other. A refused parcel
+is refunded in full in 0.117.0: with no supply there is no fee to charge, so
+nothing may be withheld on it (see *Returns*), and the VAT invoice charges
+nothing for it. Only refused cases are composed
 this way; every other return is still corrected after the invoice. An order
 whose every parcel was refused has no sale to invoice: issuing answers
 `422 INVOICE_ORDER_REFUNDED` with `details.reason` `returned_in_full`. When the
@@ -260,6 +261,7 @@ The other refusals of issuance and correction (issue #633; each was
 | The seller's VAT number and company data are not configured | `422 INVOICE_SELLER_DATA_MISSING` | `setting` |
 | A correction in another currency than the corrected invoice's | `422 INVOICE_CORRECTION_CURRENCY_MISMATCH` | `requestedCurrency`, `invoiceCurrency`, `originalInvoiceId` |
 | A correction total above what its lines and charges credit, or (`details.code: below_charges`) below the charges alone | `400 INVOICE_CORRECTION_TOTAL_EXCEEDS_LINES` | `total`, `linesTotal`, `currency` |
+| A correction with no line and no charge, which would credit nothing (issue #2787); no number is drawn, whoever asks | `422 INVOICE_CORRECTION_EMPTY` | `originalInvoiceId` |
 
 The **amount due** is the gross less what was paid, and never negative. When
 more was paid than the gross, the amount due is 0 and the invoice states the
