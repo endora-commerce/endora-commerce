@@ -253,7 +253,7 @@
   "detail.correctiveInvoice.stillAwaiting": "The order has no VAT invoice yet: the corrective invoice is issued straight after it.",
   "detail.correctiveInvoice.deliveryRefusedNotDue": "Not due: the parcel was refused and never delivered, so the goods stay off the order's VAT invoice and there is nothing to correct.",
   "detail.deliveryRefused.label": "Parcel refused — never delivered",
-  "detail.deliveryRefused.hint": "The customer refused the parcel and it came back undelivered. Before the order's first VAT invoice the goods are left off it and no corrective invoice is issued; after it, the corrective invoice gives the refusal as its reason. Fixed once the case is settled.",
+  "detail.deliveryRefused.hint": "Before the first VAT invoice the goods stay off it, with no correction.",
   "detail.deliveryRefused.yes": "Yes",
   "detail.deliveryRefused.no": "No",
   "detail.deliveryRefused.frozen": "Fixed when the case was settled.",

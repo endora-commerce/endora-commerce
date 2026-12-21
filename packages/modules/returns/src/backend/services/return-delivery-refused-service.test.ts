@@ -92,7 +92,7 @@ describe('ReturnDeliveryRefusedService (#2787)', () => {
     await expect(service.set(ID, true)).rejects.toMatchObject({
       statusCode: 409,
       code: 'INVALID_TRANSITION',
-      details: { code: 'case_closed' },
+      details: { code: 'delivery_refused_closed' },
     });
   });
 

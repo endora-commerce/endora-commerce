@@ -597,7 +597,7 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
   `422 VALIDATION_FAILED`, `details.code` `delivery_refused_not_a_return`.
 - **Ustalane przy rozliczeniu.** Po rozliczeniu sprawy oznaczenie jest pokazywane jako fakt i nie
   można go zmienić: `409 INVALID_TRANSITION`, `details.code` `delivery_refused_frozen`. Sprawa w
-  statusie końcowym też jest na nie zamknięta (`details.code` `case_closed`). Bez `returns:write`
+  statusie końcowym też jest na nie zamknięta (`details.code` `delivery_refused_closed`). Bez `returns:write`
   jest tylko do odczytu.
 - **Przed pierwszą fakturą VAT zamówienia** faktura pomija ilości, których przyjęcia odmówiono, razem
   z przypadającym na nie rabatem oraz dostawą i dopłatą zwróconymi przy odmowie, a korekta za nie nie

@@ -670,7 +670,7 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
 - **Fixed at settlement.** Once the case is settled the mark is shown as a fact
   and cannot change: `409 INVALID_TRANSITION`, `details.code`
   `delivery_refused_frozen`. A case in a terminal status is closed to it too
-  (`details.code` `case_closed`). Without `returns:write` it is read-only.
+  (`details.code` `delivery_refused_closed`). Without `returns:write` it is read-only.
 - **Before the order's first VAT invoice** the invoice leaves the refused
   quantities off, with the discount they carried and the delivery and
   surcharge the refusal refunded, and no corrective invoice is issued for them,

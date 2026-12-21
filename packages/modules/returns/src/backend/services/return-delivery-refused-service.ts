@@ -61,7 +61,7 @@ export class ReturnDeliveryRefusedService {
         }
         if ((await this.deps.graphService.loadGraph()).isTerminal(rc.statusCode)) {
           throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, 'This case is closed, so whether its parcel was refused can no longer change.', {
-            code: 'case_closed',
+            code: 'delivery_refused_closed',
           });
         }
         if (rc.deliveryRefused === deliveryRefused) return { result: undefined, skipAudit: true };
