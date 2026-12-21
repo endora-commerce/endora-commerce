@@ -95,13 +95,17 @@ export interface BulkImportReport {
   errors: BulkImportRowError[];
   /**
    * Feature 174 (`contracts/import-profiles-and-csv.md` §2.3) — products imports only: the
-   * per-column count of `NULL` and `INHERIT` cells (shown before "Apply" after a dry run), the
-   * run warnings (unmapped source locales, FR-041) and the per-row field errors (refusals of the
-   * write encoding; the row's other fields apply).
+   * per-column count of `NULL` and `INHERIT` cells (shown before "Apply" after a dry run).
    */
   cellCounts?: Array<{ column: string; null: number; inherit: number }>;
   /** The run warnings of products and categories imports; nothing they name was refused. */
   warnings?: BulkImportWarning[];
+  /**
+   * Products and categories imports: the cells refused one by one, the row's other fields applying.
+   * Products (feature 174): refusals of the write encoding and `URL_KEY_TAKEN`. Categories (feature
+   * 214): a URL key not written — `CATEGORY_URL_KEY_TAKEN`, `CATEGORY_SLUG_TAKEN` (a rename) or
+   * `limit_reached`.
+   */
   fieldErrors?: Array<{ index: number; column: string; code: string }>;
   /**
    * Feature 174 — products imports only: how many `errors` / `fieldErrors` the report left out

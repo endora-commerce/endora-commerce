@@ -292,6 +292,10 @@ and `keysInChannel` of `url-key.service.ts` are reused (they are typed on `KeyRo
 A writer-ownership test (`category-url-key-writer-ownership.test.ts`, the T149 precedent) fails when
 any other file in `catalog` writes `category_url_keys` or assigns `Category.slug`.
 
+**Amended by P4-11** (review of PR #2797; *Implementation notes — PR-4* below): every writer takes the
+category key namespace `catalog.category-url-keys` shared before its key locks, and a categories file
+past 64 key locks takes it exclusively instead of locking each key.
+
 **Rationale**: the product writer's lessons (advisory locks in sorted order, constraint as backstop,
 one place for the rules) apply unchanged; reusing the product service itself is not possible — it
 is built around product membership, hidden products and governed channels.
@@ -1004,3 +1008,113 @@ make, or make differently. Each is local to PR-1 unless it says otherwise.
   and in a file importing the `Category` entity flags any `.slug =` and `assign(…slug…)`, besides
   `nativeUpdate` / `upsert` / `insert` / the query builder anywhere. The announce boot hook is
   `enqueueCategoryUpgradeAnnounceOnBoot`, tested on its own.
+
+## Implementation notes — PR-4
+
+Decisions taken while implementing PR-4 (Phase 6 of `tasks.md`) that the documents above do not
+make, or make differently.
+
+**Status: P4-1 – P4-10 decided by the coordinator, 2026-12-21.** In particular:
+`exportCategoryUrlKeys` is an additive port method and catalog is its only implementer (P4-1); new
+categories are created first, and the docs carry the note to split a file that both renames a key
+away and gives it to a new category (P4-5); slugs are matched normalised, among live categories only
+(P4-6); a Global key change through the file announces both `category.url_keys.updated.v1` and
+`category.updated.v1` (P4-8). P4-11 was added by the review of PR #2797.
+
+- **P4-1 — the export reads own keys through a new port method.** No published read answered a
+  category's **own** Channel and Channel × language keys (`effectiveUrlKeys` answers the effective
+  key, which cannot tell an own key from an inherited one). `CatalogBulkImportPort` gains
+  `exportCategoryUrlKeys(): Promise<CategoryUrlKeyExportRow[]>`, the categories twin of
+  `exportScopedValues`; the export reads the channels from `salesChannels.listAll()` as the
+  products export does, and a key of a language its channel no longer offers has no column.
+- **P4-2 — `CategoryImportRow.urlKeys` entries echo their file column.** They are
+  `CategoryImportUrlKey` (`CategoryUrlKeyWrite` on a channel, plus an optional `column`), the
+  `ProductImportCell.column` precedent, so a refused key's `fieldErrors` entry names the header as
+  the file spells it. A refused Global key is reported under `slug`; the adapter renames it
+  `urlKey` for a file that used the alias.
+- **P4-3 — file-level refusals share one error.** `ImportFileError` (import_export's `adapter.ts`)
+  is what the service answers `400 VALIDATION_FAILED` with one `header` issue per entry;
+  `ProductsFileError` extends it, so its message and answer are unchanged. The adapter field
+  `importHeaderAliases` (`{ slug: ['urlKey'] }`) lets the service's required-header check accept the
+  alias while `importHeader`, which the admin screen lists, still names `slug`.
+- **P4-4 — the grammar helpers are shared, not copied.** `products-csv-grammar.ts` exports
+  `scopeColumnPattern`, `channelsByCode`, `resolveScopeColumn` and `scopeColumnKey`, which
+  `parseProductsHeader` now uses too; the products file's messages are unchanged.
+- **P4-5 — new categories are created first, in one writer call.** Creating them one by one
+  through `createCategory` cost ~7 ms a row (5 000 rows: 134 s against SC-006's 30 s). The writer
+  gains `createCategories` (one lock pass, one I-2 read with `= any(?::text[])`, one flush; a taken
+  key refuses `409 CATEGORY_SLUG_TAKEN` naming every conflict, in either mode), and the import
+  creates the file's new categories before it applies renames and scoped keys in file order. So a
+  new category cannot take a Global key a rename in the same file gives up; the docs say to split
+  such a change. Measured: 5 000 rows with four key columns, 15.4 s.
+- **P4-6 — slugs are matched normalised, among live categories.** A row's `slug` and
+  `parent_slug` are compared after `normaliseCategoryUrlKey` (stored slugs are in the grammar since
+  the upgrade), so `Buty` names `buty` instead of creating a second category (plan.md § *Release
+  gate*, part 3). A slug outside the grammar after normalisation is a row error. The import read
+  every category before, soft-deleted ones included, so a row could update a deleted category that
+  shared its slug; it reads live ones only now.
+- **P4-7 — no-op writes are not sent.** The import compares each row's keys with the stored ones
+  and calls the writer only with writes that change something, so an unchanged file takes no key
+  lock, writes no key, records no key counts and emits nothing. The audit entry gains
+  `urlKeys: { written, skipped }` only when the file wrote or refused a key.
+- **P4-8 — events.** `category.url_keys.updated.v1` once per category whose keys changed, and
+  `category.updated.v1` beside it when the Global key changed (ports-and-events §5, "a Global key
+  change through any writer"), emitted inside the Command so the bus delivers them on commit. A new
+  category that got only its Global key announces nothing, as the import never announced a created
+  category. The run collects catalog's own `catalog:categories` revalidations and posts the tag
+  once (`withDeferredCategoryRevalidation`, N-19).
+- **P4-9 — the writer-ownership test missed the bulk import.** Its `create(Category, { … slug })`
+  pattern (`[^}]*`) stopped at the first nested `}`, so `em.create(Category, { id, ...(p ? {
+  parentCategoryId: p } : {}), slug })` read clean and the exception for
+  `catalog-bulk-import.service.ts` was never exercised. The test now reads each call's whole
+  argument list, pinned by two sample writes, and the exception is removed (review of PR #2719,
+  item 5).
+- **P4-10 — no shadow warnings here.** The `url_key_shadows_redirect` report warning needs spec
+  213's `rulesAtSources` (issue #2682) and stays with T066/T067 in PR-5.
+- **P4-11 — the categories file's key locks are bounded (review of PR #2797).** R-7's one lock per
+  key, all held to the end of the file's one transaction, grew with the file: 1 200 rows with 600
+  scoped keys held 1 800 advisory locks at once. Each occupies a slot of the server's shared lock
+  table, which holds `max_locks_per_transaction` × (`max_connections` + `max_prepared_transactions`)
+  slots, ~6 400 on a stock server, so a 5 000-row file with Channel × language keys could fail with
+  "out of shared memory" and starve every other session while it ran.
+  - **Chosen: one coarse namespace lock, shared and exclusive.** Every category key writer takes
+    `catalog.category-url-keys` first: **shared** before its category row lock and its per-key locks
+    (the admin create, update and delete, the port's `setUrlKeys`, a small file). A categories file
+    whose upper bound of per-key locks exceeds `CATEGORY_URL_KEY_LOCKS_MAX` (64) takes it
+    **exclusively**, and the writer then takes no per-key lock. The bound is computed before any
+    category key lock: each new Global key, plus, per row that renames or carries key cells, both
+    Global keys, its cells and its category's stored keys. The file then holds one category key
+    lock, however large it is. The writer takes no per-key lock only when it is handed a
+    `CategoryUrlKeyNamespaceLock`. Only `lockCategoryUrlKeyNamespace` makes one, and a writer handed
+    one taken on another entity manager refuses it.
+  - **Why it conflicts correctly.** Shared holders run side by side and still serialise on their keys,
+    as before. The exclusive holder waits for every shared holder and they for it, so a single-key
+    write and a bulk write of one key never both pass their checks. That covers I-2 and I-3 (a Global
+    key against a key row), which no constraint backs.
+  - **Why it is deadlock-free.** The order is always the category tree lock (when taken), then the
+    namespace, then the category row, then the keys in sorted order. The file decides between shared
+    and exclusive before it takes any category key lock, so no transaction upgrades a shared hold; two
+    upgrading transactions would deadlock. The namespace comes before the row lock, so a single write
+    never holds a category row while it waits for a file that will want that row.
+  - **Its cost.** While a large file runs, single-key writes wait for it. The namespace therefore
+    waits up to 30 s, the SC-006 ceiling of a whole 5 000-row file, rather than the 5 s of a key lock,
+    which would refuse every admin key save during an import. The key and row locks keep their 5 s. A
+    file at or under the bound keeps per-key locks, so it blocks only the keys it touches.
+  - **Rejected: a fixed set of hash buckets** (e.g. 64, locked in sorted order). This bounds every
+    writer structurally, but a single writer can lock its buckets only after it has read the category
+    under its row lock, while a file holding buckets then wants rows. That is the same row-then-key
+    inversion, and the file would need all buckets anyway to be deadlock-free, which is the exclusive
+    namespace by another name, with false sharing between unrelated keys besides.
+  - **Rejected: escalating to the exclusive mode once a transaction passes the bound.** A shared hold
+    upgraded mid-transaction deadlocks against another upgrader.
+  - **Left as it is.** A single write still locks its own keys one by one. Their number is bounded by
+    one category's scopes (both Global keys, plus its own and planned rows on channels × languages),
+    not by a file. The product key writer (`lockUrlKeys` for `catalog.url-key:`) is unchanged. Its
+    file applies one product per Command (feature 174), so its locks do not accumulate.
+  - **Tests.** `category-url-key.service.test.ts` checks the order of statements: the shared namespace
+    then sorted keys, the exclusive namespace and nothing else for 5 000 keys, and the refusal of a
+    foreign lock. `category-url-key-concurrency.test.ts` checks a bulk write and a single write of one
+    key in both orders: the second waits and is refused, and exactly one category holds the key. It
+    also checks one advisory lock for 200 bulk keys through `pg_locks`. `categories-url-keys.test.ts`
+    polls `pg_locks` from another connection during a 1 200-row file and sees at most one category key
+    lock held by the importing backend, against 1 800 before.

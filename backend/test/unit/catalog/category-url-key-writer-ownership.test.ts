@@ -34,8 +34,6 @@ const KEY_EXCEPTIONS: Record<string, string> = {
   [MIGRATION]:
     'the upgrade data step (research R-8) runs once inside the migration transaction, before any Command Bus exists — plan.md § Complexity Tracking (Constitution XIII)',
   'packages/modules/catalog/src/backend/demo/': 'development fixture data seeded by the demo composition, never a request or a worker',
-  'packages/modules/catalog/src/backend/services/catalog-bulk-import.service.ts':
-    'the categories file still assigns a new category its slug until it is routed through the writer in PR-4 (T048–T050)',
 };
 
 /** Files that write the rename record — the migration creates its rows, the announcer marks them announced. */
@@ -51,7 +49,6 @@ const KEY_WRITES: ReadonlyArray<[string, RegExp]> = [
   ['sql:categories.slug', /update\s+"?categories"?\s+set\b[^;`]*\bslug\b/i],
   ['orm:create key row', /\.create\(\s*CategoryUrlKey\b/],
   ['orm:category.slug =', /\b(category|categories?\[\w+\]|cat|c|row|root|created|node)\.slug\s*=(?!=)/],
-  ['orm:create(Category, { slug })', /\.create\(\s*Category\s*,\s*\{[^}]*\bslug\b/],
   ['orm:nativeUpdate/upsert/insert(Category, … slug)', /\b(nativeUpdate|upsert|upsertMany|insert|insertMany)\(\s*Category\s*,[^;]*?\bslug\b/],
   ['orm:query builder update slug', /createQueryBuilder\(\s*Category\b[^;]*?\.update\(\s*\{[^}]*\bslug\b/],
 ];
@@ -63,9 +60,31 @@ const CATEGORY_FILE_KEY_WRITES: ReadonlyArray<[string, RegExp]> = [
   ['orm:assign(…, { slug })', /\bassign\(\s*(?:[^,()]+,\s*)?\{[^}]*\bslug\b/],
 ];
 
+/**
+ * The argument list of every `.create(Category, …)` call in `text`, up to its matching parenthesis —
+ * so a `slug` after a nested object (`{ ...(p ? { parentCategoryId: p } : {}), slug }`) is still
+ * inside it (PR-4: a `[^}]*` pattern stopped at the nested brace and read the bulk import clean).
+ */
+function createCategoryArguments(text: string): string[] {
+  const out: string[] = [];
+  const start = /\.create\(\s*Category\s*,/g;
+  for (let match = start.exec(text); match !== null; match = start.exec(text)) {
+    let depth = 1;
+    let at = match.index + match[0].length;
+    const from = at;
+    for (; at < text.length && depth > 0; at += 1) {
+      if (text[at] === '(') depth += 1;
+      else if (text[at] === ')') depth -= 1;
+    }
+    out.push(text.slice(from, at));
+  }
+  return out;
+}
+
 /** Every kind of key write `text` holds. */
 function keyWriteKinds(text: string): string[] {
   const kinds = KEY_WRITES.filter(([, pattern]) => pattern.test(text)).map(([kind]) => kind);
+  if (createCategoryArguments(text).some((args) => /\bslug\b/.test(args))) kinds.push('orm:create(Category, { slug })');
   if (IMPORTS_CATEGORY.test(text)) kinds.push(...CATEGORY_FILE_KEY_WRITES.filter(([, pattern]) => pattern.test(text)).map(([kind]) => kind));
   return kinds;
 }
@@ -96,6 +115,8 @@ describe('214 T016 — the key-write patterns catch every ORM and SQL spelling (
     ['any receiver', `${header}entity.slug = next;`],
     ['an indexed receiver', `${header}list[i].slug = next;`],
     ['em.assign', `${header}em.assign(entity, { name, slug: next });`],
+    ['create(Category) with a slug', `em.create(Category, { id, slug: row.slug, name });`],
+    ['create(Category) with a slug after a nested object', `em.create(Category, { id, ...(p !== null ? { parentCategoryId: p } : {}), slug: row.slug });`],
     ['wrap().assign', `${header}wrap(entity).assign({ slug });`],
     ['nativeUpdate', `em.nativeUpdate(Category, { id }, { slug: next });`],
     ['upsert', `await em.upsert(Category, { id, slug: next, name });`],
@@ -108,6 +129,10 @@ describe('214 T016 — the key-write patterns catch every ORM and SQL spelling (
 
   it('does not flag a product slug write in a file that never imports the Category entity', () => {
     expect(keyWriteKinds(`product.slug = next; em.assign(product, { slug });`)).toEqual([]);
+  });
+
+  it('does not flag a create(Category) without a slug, nor a slug after the call', () => {
+    expect(keyWriteKinds(`em.create(Category, { id, ...(p ? { parentCategoryId: p } : {}) }); log({ slug });`)).toEqual([]);
   });
 });
 

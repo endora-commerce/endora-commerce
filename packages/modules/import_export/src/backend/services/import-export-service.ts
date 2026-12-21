@@ -10,9 +10,8 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { effectiveState } from '@endora-commerce/platform/kernel';
-import type { AdapterImportReport, ImportExportAdapter, ImportExportPorts } from './adapter.js';
+import { ImportFileError, type AdapterImportReport, type ImportExportAdapter, type ImportExportPorts } from './adapter.js';
 import { productsAdapter } from './adapters/products.adapter.js';
-import { ProductsFileError } from './adapters/products-csv-grammar.js';
 import { categoriesAdapter } from './adapters/categories.adapter.js';
 import { stockAdapter } from './adapters/stock.adapter.js';
 import { customersAdapter } from './adapters/customers.adapter.js';
@@ -190,7 +189,8 @@ export class ImportExportService {
     }
     const rawHeader = parsed[0]!.map((h) => h.trim());
     for (const required of adapter.importHeader) {
-      if (!rawHeader.includes(required)) {
+      const spellings = [required, ...(adapter.importHeaderAliases?.[required] ?? [])];
+      if (!spellings.some((spelling) => rawHeader.includes(spelling))) {
         throw new HttpError(
           400,
           ERROR_CODES.VALIDATION_FAILED,
@@ -231,7 +231,7 @@ export class ImportExportService {
         header: rawHeader,
       });
     } catch (err) {
-      if (err instanceof ProductsFileError) {
+      if (err instanceof ImportFileError) {
         throw new HttpError(
           400,
           ERROR_CODES.VALIDATION_FAILED,

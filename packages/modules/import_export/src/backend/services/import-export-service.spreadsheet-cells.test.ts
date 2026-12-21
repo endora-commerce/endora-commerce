@@ -27,7 +27,10 @@ const CATEGORY = {
 function categoryPorts(imported: unknown[][] = []): Ports {
   return {
     catalogCategories: { listAll: async () => [CATEGORY] },
+    // Feature 214 — the URL-key columns: no channel, so none.
+    salesChannels: { listAll: async () => [] },
     catalogBulkImport: {
+      exportCategoryUrlKeys: async () => [],
       importCategories: async (rows: unknown[]) => {
         imported.push(rows);
         return { imported: rows.length, errors: [] };
@@ -49,7 +52,7 @@ describe('export centre — cells a spreadsheet would read as a formula', () => 
     const report = await service.importFromCsv('categories', csv);
     expect(report.errors).toEqual([]);
     expect(imported[0]).toEqual([
-      { slug: 'tools', parentSlug: null, sortOrder: 0, name: { 'en-US': '=HYPERLINK("http://x","y")' }, isActive: true },
+      { id: CATEGORY.id, slug: 'tools', parentSlug: null, sortOrder: 0, name: { 'en-US': '=HYPERLINK("http://x","y")' }, isActive: true },
     ]);
   });
 
