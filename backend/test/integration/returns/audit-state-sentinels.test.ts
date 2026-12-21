@@ -15,6 +15,8 @@ import {
   RETURNS_CONFIGURATION_AUDIT_KEYS,
 } from '../../../../packages/modules/returns/src/backend/services/return-audit-state.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { setSellerSettings } from '../invoices/helpers.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { SMALL_PDF, allowOffPlatform, complaintReasonId, file, noOrderBody, upload } from './off-platform-fixtures.js';
 import { allowGuests, fileGuestCase, trackComment, trackUpload } from './guest-fixtures.js';
 import { makeMember, makeOrganization, orderPlacedBy, releaseMembers, submitCase, type ReturnsFixtureMember } from './organization-fixtures.js';
@@ -56,6 +58,7 @@ const EXPECTED_ACTIONS = [
   'return_case.tracking_link.reissue',
   'return_case.comment.add_by_guest',
   'return_case.merge_reassign',
+  'return_case.debit_note.record',
   // The platform-global workflow configuration.
   'return_case_clause.create',
   'return_case_clause.update',
@@ -297,27 +300,38 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const { id: caseId, items } = dataOf<{ id: string; items: Array<{ id: string; orderItemId: string }> }>(filed);
     await ok(admin('POST', `/api/v1/admin/returns/${caseId}/authorize`));
     await ok(admin('POST', `/api/v1/admin/returns/${caseId}/transition`, { to: 'received' }));
-    await ok(
-      admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
-        resolutionType: 'refund',
-        refundPaymentMethodId: randomUUID(),
-        lines: [
-          { returnCaseItemId: items[0]!.id, approvedRefundAmount: 100, deductionKind: 'damages', deductionReason: S.damagesReason },
-          { returnCaseItemId: items[1]!.id, approvedRefundAmount: 100, deductionKind: 'fee', deductionReason: S.feeReason },
-        ],
-      }),
-    );
+    // Settled while `invoices` is off: the note is `unavailable`, and the operator
+    // issues it once `invoices` is back (`return_case.debit_note.record`). The
+    // note's seller is configured, so the note can be issued at all.
+    await setSellerSettings(h);
+    await withModuleOff('invoices', 'deactivated', async () => {
+      await ok(
+        admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
+          resolutionType: 'refund',
+          refundPaymentMethodId: randomUUID(),
+          createCorrectiveInvoice: false,
+          lines: [
+            { returnCaseItemId: items[0]!.id, approvedRefundAmount: 100, deductionKind: 'damages', deductionReason: S.damagesReason },
+            { returnCaseItemId: items[1]!.id, approvedRefundAmount: 100, deductionKind: 'fee', deductionReason: S.feeReason },
+          ],
+        }),
+      );
+    });
+    const issued = dataOf<{ outcome: string; id: string; number: string }>(await ok(admin('POST', `/api/v1/admin/returns/${caseId}/debit-note`)));
+    expect(issued.outcome).toBe('issued');
 
     const entries = await entriesOf([caseId]);
     expectCaseEntriesClean(entries, [lineAmount]);
-    const { deductions } = only(entries, 'return.settled').stateAfter as { deductions: unknown[] };
-    expect(deductions).toHaveLength(2);
-    expect(deductions).toEqual(
+    const settled = only(entries, 'return.settled').stateAfter as { deductions: unknown[]; debitNote: unknown };
+    expect(settled.deductions).toHaveLength(2);
+    expect(settled.deductions).toEqual(
       expect.arrayContaining([
         { itemId: items[0]!.id, kind: 'damages' },
         { itemId: items[1]!.id, kind: 'fee' },
       ]),
     );
+    expect(settled.debitNote).toBe('unavailable');
+    expect(only(entries, 'return_case.debit_note.record').stateAfter).toEqual({ debitNote: 'issued', debitNoteId: issued.id });
   });
 
   it('a case without a platform order — its contact, lines, comment and proof, settled outside with a note', async () => {

@@ -649,4 +649,93 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
     const complaint = await settled({ kind: 'complaint' }).service.getPrefill(CASE_ID);
     expect(complaint.items.every((it) => it.allowedDeductionKinds === undefined)).toBe(true);
   });
+
+  // T12 — the debit note damages are documented by: validated before any money
+  // moves, issued after the refund and the correction, its outcome stored on
+  // the case in the settlement's unit of work and named in its audit entry.
+  describe('the debit note (#2787, PR 3)', () => {
+    const DAMAGES = [{ approvedRefundAmount: 8, deductionKind: 'damages', deductionReason: 'Scratched housing' }, {}];
+
+    it('validates the note before the refund, and issues it after the refund and the correction', async () => {
+      const { service, rc, deps } = settled();
+      rc['rmaNumber'] = 'RMA-7';
+      await settle(service, DAMAGES);
+      const input = {
+        returnCaseId: CASE_ID,
+        orderId: ORDER_ID,
+        currency: 'PLN',
+        rmaNumber: 'RMA-7',
+        settledOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        lines: [{ orderItemId: A, productName: 'Bolt', amount: '2.00', reason: 'Scratched housing' }],
+      };
+      expect(deps.debitNote.validateForReturn).toHaveBeenCalledWith(input);
+      expect(deps.debitNote.issueForReturn).toHaveBeenCalledWith(input);
+      const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder[0]!;
+      expect(order(deps.debitNote.validateForReturn)).toBeLessThan(order(deps.paymentRefund.refund));
+      expect(order(deps.paymentRefund.refund)).toBeLessThan(order(deps.correctiveInvoice.createCorrection));
+      expect(order(deps.correctiveInvoice.createCorrection)).toBeLessThan(order(deps.debitNote.issueForReturn));
+      expect(order(deps.debitNote.issueForReturn)).toBeLessThan(order(deps.commandBus.run));
+    });
+
+    it('stores the note on the case, and names its outcome and id in the audit entry', async () => {
+      const { service, rc, audited } = settled();
+      await settle(service, DAMAGES);
+      expect(rc).toMatchObject({
+        debitNoteOutcome: 'issued',
+        debitNoteId: 'eeeeeeee-0000-4000-8000-0000000000d1',
+        debitNoteNumber: 'NK 1/2026',
+      });
+      expect(audited.find((a) => a.action === 'return.settled')!.after).toMatchObject({
+        debitNote: 'issued',
+        debitNoteId: 'eeeeeeee-0000-4000-8000-0000000000d1',
+      });
+    });
+
+    it('marks the note of a refused parcel as one', async () => {
+      const { service, deps } = settled({ deliveryRefused: true });
+      await settle(service, [{ approvedRefundAmount: 8, deductionKind: 'damages', deductionReason: 'Not collected' }, {}]);
+      expect(deps.debitNote.issueForReturn).toHaveBeenCalledWith(expect.objectContaining({ deliveryRefused: true }));
+    });
+
+    it('a refusal of the note before the money refuses the settlement, with nothing moved', async () => {
+      const { service, deps } = settled();
+      deps.debitNote.validateForReturn.mockRejectedValueOnce(Object.assign(new Error('no seller'), { statusCode: 422 }));
+      await expect(settle(service, DAMAGES)).rejects.toThrow('no seller');
+      expect(deps.paymentRefund.refund).not.toHaveBeenCalled();
+      expect(deps.commandBus.run).not.toHaveBeenCalled();
+    });
+
+    it('a note that fails after the refund leaves the settlement standing, recorded as failed', async () => {
+      const { service, rc, deps, audited } = settled();
+      deps.debitNote.issueForReturn.mockRejectedValueOnce(new Error('numbering down'));
+      await expect(settle(service, DAMAGES)).resolves.toMatchObject({ totalRefundAmount: 18 });
+      expect(rc).toMatchObject({ debitNoteOutcome: 'failed', debitNoteId: null, debitNoteNumber: null });
+      expect(audited.find((a) => a.action === 'return.settled')!.after).toMatchObject({ debitNote: 'failed' });
+    });
+
+    it('a switched-off invoices met while issuing is a presence answer, never a failed note', async () => {
+      const { service, deps } = settled();
+      deps.debitNote.issueForReturn.mockRejectedValueOnce(new ModuleDisabledError('invoices'));
+      await expect(settle(service, DAMAGES)).rejects.toBeInstanceOf(ModuleDisabledError);
+    });
+
+    it('with invoices absent, settles and records the note as unavailable, asking nothing', async () => {
+      const { service, rc, deps, audited } = settled();
+      deps.debitNoteAvailable.mockReturnValue(false);
+      await settle(service, DAMAGES);
+      expect(deps.debitNote.validateForReturn).not.toHaveBeenCalled();
+      expect(deps.debitNote.issueForReturn).not.toHaveBeenCalled();
+      expect(rc).toMatchObject({ debitNoteOutcome: 'unavailable', debitNoteId: null, debitNoteNumber: null });
+      expect(audited.find((a) => a.action === 'return.settled')!.after).toMatchObject({ debitNote: 'unavailable' });
+    });
+
+    it('asks for no note, and records none, when only a fee is withheld', async () => {
+      const { service, rc, deps, audited } = settled();
+      await settle(service, [{ approvedRefundAmount: 8, deductionReason: 'Opened' }, {}]);
+      expect(deps.debitNote.validateForReturn).not.toHaveBeenCalled();
+      expect(deps.debitNote.issueForReturn).not.toHaveBeenCalled();
+      expect(rc['debitNoteOutcome'] ?? null).toBeNull();
+      expect(audited.find((a) => a.action === 'return.settled')!.after).not.toHaveProperty('debitNote');
+    });
+  });
 });
