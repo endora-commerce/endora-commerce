@@ -564,6 +564,11 @@ export const ERROR_CODES = {
    * (`details.chargeKind`, `remaining`, `currency`).
    */
   INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING: 'INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING',
+  /**
+   * 422 — issue #2787: the correction has no line and no charge, so it would
+   * credit nothing; nothing is issued (`details.originalInvoiceId`).
+   */
+  INVOICE_CORRECTION_EMPTY: 'INVOICE_CORRECTION_EMPTY',
   INVALID_TRANSITION: 'INVALID_TRANSITION',
 
   // Returns 155 — a `return`-kind case naming an order line recorded as not

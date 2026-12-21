@@ -8393,6 +8393,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/delivery-refused": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/guest/erase": {
       "post": {
         "responses": {

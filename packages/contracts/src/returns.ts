@@ -403,6 +403,15 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * filed. `null` for a case filed before the classification existed.
    */
   consumerWithdrawal: z.boolean().nullable(),
+  /**
+   * Issue #2787 — the operator marked the case *Parcel refused — never
+   * delivered*: a return whose goods never reached the buyer. Settable until
+   * the case is settled. Before the order's first VAT invoice those goods stay
+   * off it and no correction follows; once an invoice covers them, the
+   * correction says the parcel was refused. Optional on the wire, so an older
+   * producer still parses; absent reads as `false`.
+   */
+  deliveryRefused: z.boolean().optional(),
   /** The consumer's consent to a resolution other than a refund, when one is on record (design D1). */
   alternativeResolutionConsent: alternativeResolutionConsentSchema.nullable(),
   /** When the case entered `authorized`; null while it has not. */
@@ -995,6 +1004,19 @@ export const recordAlternativeConsentRequestSchema = z.object({
 export type RecordAlternativeConsentRequest = z.infer<typeof recordAlternativeConsentRequestSchema>;
 
 /**
+ * `PUT /api/v1/admin/returns/:id/delivery-refused` (issue #2787): the operator
+ * marks a return case *Parcel refused — never delivered*, or clears the mark.
+ * Refused once the case is settled (`409 INVALID_TRANSITION`,
+ * `details.code: 'delivery_refused_frozen'`) or closed (`case_closed`), and on a
+ * complaint (`422 VALIDATION_FAILED`, `delivery_refused_not_a_return`). Answers
+ * the case detail.
+ */
+export const setDeliveryRefusedRequestSchema = z.object({
+  deliveryRefused: z.boolean(),
+});
+export type SetDeliveryRefusedRequest = z.infer<typeof setDeliveryRefusedRequestSchema>;
+
+/**
  * What became of the corrective invoice a settlement asked for (#135).
  *
  * Both outcomes are stated. A settled return on an order that was never
@@ -1254,6 +1276,15 @@ export interface OrderReturnedQuantity {
    * nothing was withheld.
    */
   retained?: string;
+  /**
+   * Issue #2787 — `true` on a row that counts only cases the operator marked
+   * *Parcel refused — never delivered*: those goods never reached the buyer, so
+   * the first VAT invoice leaves them off and no correction follows it. Such
+   * quantities are reported in a row of their own, so a line may appear twice,
+   * once with the flag and once without. Absent: delivered goods given back,
+   * which a VAT invoice keeps at full value and a correction credits.
+   */
+  deliveryRefused?: true;
 }
 
 /**
@@ -1287,6 +1318,11 @@ export interface ReturnRefundReadPort {
    * The quantity of each order line that came back, one entry per line with
    * any (issue #435), so an invoice issued after a return — when there is no
    * invoice to correct yet — lists only what the buyer kept.
+   *
+   * Issue #2787 — one entry per line and per refusal: what cases marked
+   * *Parcel refused — never delivered* gave back is a row of its own, flagged
+   * `deliveryRefused`, so a VAT invoice leaves those goods off and keeps the
+   * rest at full value. A reader summing per line still gets the total.
    */
   listReturnedQuantities(orderId: string): Promise<OrderReturnedQuantity[]>;
   /**
@@ -1368,6 +1404,12 @@ export interface OrderPriceReduction {
 export interface OrderRefundedCharges {
   delivery: string;
   surcharge: string;
+  /**
+   * Issue #2787 — the part of `delivery` and `surcharge` refunded by cases
+   * marked *Parcel refused — never delivered*, included in both. A VAT invoice
+   * leaves only this part off its charges. Absent: no such case counts.
+   */
+  deliveryRefused?: { delivery: string; surcharge: string };
 }
 
 // --- the other three consumer-declared seams ---------------------------------
@@ -1612,6 +1654,14 @@ export interface CorrectiveInvoiceInput {
    * name.
    */
   returnedOn?: string;
+  /**
+   * Issue #2787 — the return's parcel was refused and never delivered: a
+   * `returned_goods` line is named as a refused delivery (the
+   * `lines.deliveryRefused` key), with the return and `returnedOn`. Used only
+   * for the name.
+   * Absent: goods delivered and given back.
+   */
+  deliveryRefused?: true;
   /**
    * Issue #876 — the order's charges this correction credits, gross: a
    * consumer's withdrawal from the whole sale refunds the delivery and the

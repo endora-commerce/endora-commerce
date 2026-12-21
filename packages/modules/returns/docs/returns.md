@@ -43,6 +43,7 @@ Admin routes are gated by `returns:read` (read) / `returns:write` (mutations).
 | `POST /api/v1/admin/returns/:id/reject` | admin | Reject with a mandatory reason |
 | `POST /api/v1/admin/returns/:id/transition` | admin | Guarded status transition |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | admin | Prefill / execute settlement |
+| `PUT /api/v1/admin/returns/:id/delivery-refused` | admin | Mark a return's parcel refused and never delivered, or clear the mark, before settlement (see *A parcel refused and never delivered*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | admin | Record / revoke the consumer's consent to a resolution other than a refund (see *Consumer withdrawal*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | admin | List / add comment (visibility + notify; see *Notifications*) |
 | `GET /api/v1/admin/returns/notification-health` | admin | Where the new-case e-mail goes to nobody (see *Notifications*) |
@@ -663,6 +664,47 @@ still names.
   including blank names and duplicates — until their owner renames or deletes
   them; a change that leaves the name alone is never refused for it.
 
+## A parcel refused and never delivered {#parcel-refused}
+
+A buyer who refuses a parcel at the door never takes delivery of the goods, and
+the order's invoice must not document a sale that did not happen. Since 0.117.0
+(issue #2787) a return case records that.
+
+- **Marking it.** On the case page an operator with `returns:write` switches on
+  *Parcel refused — never delivered* in the *Case* card, before the case is
+  settled. The switch saves at once and says so beside itself, and the case's
+  header shows *Parcel refused* while the mark is on. Switching it off works
+  the same way. The admin read carries the mark as `deliveryRefused`; the
+  storefront's read of the case does not.
+- **Only a return of a platform order.** A complaint never offers it, and the
+  route refuses one with `422 VALIDATION_FAILED`, `details.code`
+  `delivery_refused_not_a_return`.
+- **Fixed at settlement.** Once the case is settled the mark is shown as a fact
+  and cannot change: `409 INVALID_TRANSITION`, `details.code`
+  `delivery_refused_frozen`. A case in a terminal status is closed to it too
+  (`details.code` `delivery_refused_closed`). Without `returns:write` it is read-only.
+- **Before the order's first VAT invoice** the invoice leaves the refused
+  quantities off, with the discount they carried and the delivery and
+  surcharge the refusal refunded, and no corrective invoice is issued for them,
+  whatever *Create corrective invoice* says. The case's correction is *not due*
+  and stays so; *Issue corrective invoice* is not offered. Its refund is not
+  held back for a correction. An order whose every parcel was refused is not
+  invoiced.
+- **Refunded in full.** A refused parcel was never delivered, so in 0.117.0
+  nothing may be withheld on it as a fee: every line is refunded at its
+  default. Marking a case whose line is approved below its default, and
+  settling a marked case with a refund or a credit below a line's default, are
+  refused with `422 VALIDATION_FAILED`, `details.code`
+  `delivery_refused_withheld` and the line's `returnCaseItemId`, before any
+  money moves. The case page says the way out: refund every line in full, or do
+  not mark the parcel refused. It says so as soon as a refused parcel's line is
+  approved below its default.
+- **After the order's first VAT invoice** the goods are on it, so the refusal is
+  corrected like any return, at the operator's choice, and the correction's line
+  names it: *Delivery refused (return RMA-… of 2026-12-12): product* on an
+  English invoice, and the Polish equivalent on a Polish one, the date being
+  the day the case was settled in `returns.time_zone`.
+
 ## Refusals
 
 Each refusal below has its own code and a sentence in English and Polish,
@@ -882,7 +924,9 @@ waiting, failed or 0.115.0 `not_due` correction moved to, with the refund and th
 and whether the order's invoice or an operator issued it. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
-is not recorded anywhere else. Choosing a return delivery method
+is not recorded anywhere else. Marking a parcel
+refused, or clearing the mark (`return_case.delivery_refused.set`), records the
+mark before and after; a request that changes nothing records nothing. Choosing a return delivery method
 (`return_case.select_delivery_method`) records the method's id and who bears the
 cost, never the cost, which is on the case. Entries recorded before this change keep
 what they were written with.
@@ -1029,6 +1073,10 @@ guest session that uploaded a file and `uploaded_by_guest`. It creates
 `return_guest_verifications`, one row per link requested, which becomes the guest
 session once redeemed and holds only a hash of the session token. Rolling it back is
 refused while a guest case exists.
+
+Migration `20261221T093810_returns_case_delivery_refused.ts` adds
+`return_cases.delivery_refused`, `false` for every existing case (see *A parcel
+refused and never delivered*). Rolling it back drops the column and the marks.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

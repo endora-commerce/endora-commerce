@@ -958,6 +958,8 @@
   "errors.INVALID_TRANSITION.case_closed": "This case is closed, so its consent can no longer change.",
   "errors.INVALID_TRANSITION.consent_frozen": "The return is settled, so the consumer's consent it was settled under can no longer change.",
   "errors.INVALID_TRANSITION.corrective_invoice_not_pending": "This case has no corrective invoice waiting to be issued.",
+  "errors.INVALID_TRANSITION.delivery_refused_closed": "This case is closed, so whether its parcel was refused can no longer change.",
+  "errors.INVALID_TRANSITION.delivery_refused_frozen": "The case is settled, so whether its parcel was refused can no longer change.",
   "errors.MODULE_DISABLED": "The \"{module}\" module is off, so this action was refused. Check its state on the Modules screen.",
   "errors.NOT_FOUND": "Resource not found.",
   "errors.ORDER_STALE": "The list was changed by someone else since you loaded it. Reload it and change the order again.",

@@ -22,6 +22,7 @@ import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
 import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
 import { buildCorrectionInput } from './correction-input.js';
 import { withheldAmount } from '../domain/deduction-split.js';
+import { withheldOnRefusedParcel } from './return-delivery-refused-service.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
@@ -163,6 +164,18 @@ export function creditTopupOrganizationId(
 export class ReturnSettlementService {
   constructor(private readonly deps: ReturnSettlementServiceDeps) {}
 
+  /**
+   * Issue #2787 — the lines of an open case on which an amount is withheld
+   * below the effective default, read as the prefill maps the stored approved
+   * amounts. A refused parcel may not carry one (`ReturnDeliveryRefusedService`).
+   */
+  async withheldItemIds(id: string): Promise<string[]> {
+    const prefill = await this.getPrefill(id);
+    return prefill.items
+      .filter((it) => compareDecimals(withheldAmount(it.defaultRefundAmount, it.approvedRefundAmount), 0) > 0)
+      .map((it) => it.returnCaseItemId);
+  }
+
   async getPrefill(id: string): Promise<SettlementPrefill> {
     const em = this.deps.emFactory();
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
@@ -225,7 +238,9 @@ export class ReturnSettlementService {
    * cannot switch it off. After the invoice the choice is theirs.
    */
   async #correctionRequired(rc: ReturnCase): Promise<boolean> {
-    if (rc.orderId == null) return false;
+    // Issue #2787 — a refused parcel's goods stay off that invoice and nothing
+    // corrects them, so nothing is mandatory.
+    if (rc.orderId == null || rc.deliveryRefused === true) return false;
     return this.deps.awaitingFirstInvoice(rc.orderId);
   }
 
@@ -476,6 +491,13 @@ export class ReturnSettlementService {
       approvedByItemId.set(it.id, Number(outcome.approved));
     }
     const approvedOf = (it: ReturnCaseItem): number => approvedByItemId.get(it.id)!;
+    // Coordinator's ruling on PR 2 (issue #2787) — a refused parcel was never
+    // delivered: nothing may be withheld on it as a fee with VAT until a
+    // deduction can be declared as damages (PR 3). Refused before any money moves.
+    if (rc.deliveryRefused === true && (input.resolutionType === 'refund' || input.resolutionType === 'credit')) {
+      const withheld = items.find((it) => compareDecimals(withheldAmount(defaultOf(it).effective, approvedOf(it)), 0) > 0);
+      if (withheld) throw withheldOnRefusedParcel(withheld.id);
+    }
     // Issue #876 — the order's delivery cost and payment surcharge, recomputed
     // under the lock from the cases settled by now: only a consumer's
     // withdrawal that completes the order has a cap above 0, and within the
@@ -552,7 +574,14 @@ export class ReturnSettlementService {
     // settlement's, and the one issued straight after the order's first VAT
     // invoice for a complaint settled before it.
     const correctionInput: CorrectiveInvoiceInput = buildCorrectionInput({
-      rc: { id: rc.id, kind: rc.kind, orderId: orderIdOf(rc), currency: rc.currency, rmaNumber: rc.rmaNumber ?? null },
+      rc: {
+        id: rc.id,
+        kind: rc.kind,
+        orderId: orderIdOf(rc),
+        currency: rc.currency,
+        rmaNumber: rc.rmaNumber ?? null,
+        deliveryRefused: rc.deliveryRefused === true,
+      },
       // The approved amount for this settlement, which is not on the row yet:
       // the rows are written in step 4. A returned line carries back its
       // whole recomputed default discount, whatever was approved (issue
@@ -682,8 +711,11 @@ export class ReturnSettlementService {
         } else {
           // Issues #2754, #2787 — the first VAT invoice is issued at full
           // value, from the delivery, and the correction of a complaint's price
-          // reduction or of a return's goods follows that invoice.
-          refundFields.correctiveInvoiceOutcome = 'awaiting_invoice';
+          // reduction or of a return's goods follows that invoice. A parcel
+          // refused and never delivered is the exception (accountant's ruling
+          // of 2026-12-20): no tax point, so its goods stay off that invoice and
+          // nothing is ever due for them.
+          refundFields.correctiveInvoiceOutcome = rc.deliveryRefused === true ? 'not_due' : 'awaiting_invoice';
           result.correctiveInvoiceId = null;
           result.correctiveInvoice = { issued: false, reason: correction.reason };
         }

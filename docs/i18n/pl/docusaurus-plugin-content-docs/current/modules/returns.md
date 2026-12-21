@@ -42,6 +42,7 @@ Trasy administracyjne są chronione przez `returns:read` (odczyt) i `returns:wri
 | `POST /api/v1/admin/returns/:id/reject` | administrator | Odrzucenie z obowiązkowym powodem |
 | `POST /api/v1/admin/returns/:id/transition` | administrator | Kontrolowana zmiana statusu |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | administrator | Wstępne wypełnienie / wykonanie rozliczenia |
+| `PUT /api/v1/admin/returns/:id/delivery-refused` | administrator | Oznaczenie, że przyjęcia przesyłki zwrotu odmówiono i towar nie został doręczony, albo usunięcie oznaczenia, przed rozliczeniem (zob. *Odmowa przyjęcia przesyłki*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | administrator | Zapisanie / wycofanie zgody konsumenta na inne rozliczenie niż zwrot pieniędzy (zob. *Odstąpienie konsumenta od umowy*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | administrator | Lista / dodanie komentarza (widoczność i powiadomienie; zob. *Powiadomienia*) |
 | `GET /api/v1/admin/returns/notification-health` | administrator | Gdzie wiadomość o nowym zgłoszeniu nie trafia do nikogo (zob. *Powiadomienia*) |
@@ -590,6 +591,40 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   nazwy w zapisanej postaci — także puste i zdublowane — dopóki właściciel ich nie zmieni lub nie
   usunie; zmiana, która nie dotyczy nazwy, nigdy nie jest z tego powodu odrzucana.
 
+## Odmowa przyjęcia przesyłki {#parcel-refused}
+
+Kupujący, który odmawia przyjęcia przesyłki, nigdy nie otrzymuje towaru, a faktura zamówienia nie może
+dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787) sprawa zwrotu to zapisuje.
+
+- **Oznaczenie.** Na stronie sprawy operator z uprawnieniem `returns:write` włącza w karcie *Sprawa*
+  przełącznik *Odmowa przyjęcia przesyłki — towar niedoręczony*, zanim sprawa zostanie rozliczona.
+  Przełącznik zapisuje zmianę od razu i informuje o tym obok siebie, a nagłówek sprawy pokazuje
+  *Odmowa przyjęcia*, dopóki oznaczenie jest włączone. Wyłączenie działa tak samo. Odczyt sprawy w
+  panelu administracyjnym zawiera oznaczenie jako `deliveryRefused`; odczyt sprawy w sklepie go nie
+  zawiera.
+- **Tylko zwrot zamówienia z platformy.** Reklamacja nigdy go nie oferuje, a trasa odrzuca ją z
+  `422 VALIDATION_FAILED`, `details.code` `delivery_refused_not_a_return`.
+- **Ustalane przy rozliczeniu.** Po rozliczeniu sprawy oznaczenie jest pokazywane jako fakt i nie
+  można go zmienić: `409 INVALID_TRANSITION`, `details.code` `delivery_refused_frozen`. Sprawa w
+  statusie końcowym też jest na nie zamknięta (`details.code` `delivery_refused_closed`). Bez `returns:write`
+  jest tylko do odczytu.
+- **Przed pierwszą fakturą VAT zamówienia** faktura pomija ilości, których przyjęcia odmówiono, razem
+  z przypadającym na nie rabatem oraz dostawą i dopłatą zwróconymi przy odmowie, a korekta za nie nie
+  jest wystawiana, niezależnie od *Wystaw fakturę korygującą*. Korekta sprawy jest *niewymagana* i taka
+  pozostaje; *Wystaw fakturę korygującą* nie jest oferowane. Zwrot pieniędzy nie czeka na korektę.
+  Zamówienie, którego przyjęcia odmówiono w całości, nie jest fakturowane.
+- **Zwrot w całości.** Przesyłka, której przyjęcia odmówiono, nie została doręczona, więc w 0.117.0
+  niczego nie można na niej zatrzymać jako opłaty: każda pozycja jest zwracana w kwocie domyślnej.
+  Oznaczenie sprawy, której pozycja jest zatwierdzona poniżej kwoty domyślnej, i rozliczenie
+  oznaczonej sprawy zwrotem pieniędzy albo kredytem poniżej kwoty domyślnej pozycji są odrzucane z
+  `422 VALIDATION_FAILED`, `details.code` `delivery_refused_withheld` i `returnCaseItemId` pozycji,
+  zanim zostaną przekazane jakiekolwiek pieniądze. Strona sprawy podaje wyjście: zwróć każdą pozycję w
+  pełnej kwocie albo nie oznaczaj odmowy przyjęcia. Mówi to, gdy tylko pozycja przesyłki z odmową
+  zostanie zatwierdzona poniżej kwoty domyślnej.
+- **Po pierwszej fakturze VAT zamówienia** towar jest na niej, więc odmowa jest korygowana jak każdy
+  zwrot, według wyboru operatora, a pozycja korekty ją wskazuje: *Odmowa przyjęcia przesyłki (zwrot
+  RMA-… z dnia 2026-12-12): produkt*, gdzie datą jest dzień rozliczenia sprawy w `returns.time_zone`.
+
 ## Odmowy
 
 Każda odmowa poniżej ma własny kod i zdanie po angielsku i po polsku, które wymienia wartości z
@@ -778,7 +813,9 @@ identyfikator albo rodzaj; `return.status_changed` zapisuje status i to, czy pod
 pozostawiona przez 0.115.0 jako `not_due` korekta reklamacji, zwrot pieniędzy i korektę przez identyfikator oraz to, czy wystawiła ją faktura
 zamówienia, czy operator. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
-ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Wybór metody dostawy zwrotu
+ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Oznaczenie odmowy przyjęcia przesyłki albo
+jego usunięcie (`return_case.delivery_refused.set`) zapisuje oznaczenie przed zmianą i po niej; żądanie,
+które niczego nie zmienia, niczego nie zapisuje. Wybór metody dostawy zwrotu
 (`return_case.select_delivery_method`) zapisuje identyfikator metody i to, kto ponosi koszt, nigdy
 sam koszt, który jest w sprawie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały
 zapisane.
@@ -912,6 +949,10 @@ do śledzenia. `return_case_comments` dostaje `author_guest`; `return_case_attac
 gościa, która przesłała plik, i `uploaded_by_guest`. Migracja tworzy `return_guest_verifications`:
 jeden wiersz na każdy żądany link, który po wykorzystaniu staje się sesją gościa i przechowuje tylko
 skrót tokenu sesji. Jej wycofanie jest odrzucane, dopóki istnieje sprawa gościa.
+
+Migracja `20261221T093810_returns_case_delivery_refused.ts` dodaje `return_cases.delivery_refused`,
+`false` dla każdej istniejącej sprawy (zob. *Odmowa przyjęcia przesyłki*). Jej wycofanie usuwa kolumnę
+i oznaczenia.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

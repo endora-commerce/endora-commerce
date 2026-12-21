@@ -63,10 +63,14 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
     // first VAT invoice: that invoice is issued at full value and the correction
     // after it accounts for the money, so the invoice does not net it out.
     const complaints = new Set(cases.filter((c) => c.kind === 'complaint').map((c) => c.id));
+    // Issue #2787 — a refused parcel's goods stay off the first VAT invoice and
+    // nothing corrects them: its `not_due` is final, never a legacy outcome.
+    const refused = new Set(cases.filter((c) => c.deliveryRefused === true).map((c) => c.id));
     let beforeInvoice: boolean | undefined;
     const waits = async (refund: Refund): Promise<boolean> => {
       const outcome = refund.correctiveInvoiceOutcome;
       if (AWAITING.includes(outcome)) return true;
+      if (refused.has(refund.returnCaseId)) return false;
       if (outcome === 'not_due' && complaints.has(refund.returnCaseId)) return true;
       if (!AWAITING_BEFORE_INVOICE.includes(outcome) || !this.awaitingFirstInvoice) return false;
       beforeInvoice ??= await this.awaitingFirstInvoice(orderId);
@@ -94,6 +98,10 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
    * buyer, and a complaint is not a withdrawal from the sale, so none counts.
    * It is the kept state the default refund is computed on (`kept-state.ts`,
    * issues #874 and #875), so the invoice and the refunds count the same cases.
+   *
+   * Issue #2787 — what cases marked *Parcel refused — never delivered* gave
+   * back is a row of its own per line, flagged `deliveryRefused`, after the
+   * line's row of delivered goods: a VAT invoice leaves only those goods off.
    */
   async listReturnedQuantities(orderId: string): Promise<OrderReturnedQuantity[]> {
     const em = this.emFactory();
@@ -101,14 +109,20 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
       await em.find(ReturnCase, { orderId, kind: 'return', resolutionType: { $in: [...MONEY_RESOLUTIONS] } })
     ).filter(entersKeptState);
     if (cases.length === 0) return [];
+    const refused = new Set(cases.filter((c) => c.deliveryRefused === true).map((c) => c.id));
     const items = await em.find(
       ReturnCaseItem,
       { returnCaseId: { $in: cases.map((c) => c.id) } },
       { orderBy: { orderItemId: 'asc', id: 'asc' } },
     );
-    const byLine = new Map<string, { quantity: number; discounts: string[]; retained: string[] }>();
+    const byLine = new Map<
+      string,
+      { orderItemId: string; deliveryRefused: boolean; quantity: number; discounts: string[]; retained: string[] }
+    >();
     for (const item of items.filter(isOrderCaseItem)) {
-      const line = byLine.get(item.orderItemId) ?? { quantity: 0, discounts: [], retained: [] };
+      const deliveryRefused = refused.has(item.returnCaseId);
+      const key = `${item.orderItemId}|${deliveryRefused ? 1 : 0}`;
+      const line = byLine.get(key) ?? { orderItemId: item.orderItemId, deliveryRefused, quantity: 0, discounts: [], retained: [] };
       line.quantity += item.quantity;
       // The discount the settled refund carried — the figure the settlement
       // hands a correction for the invoice's discount line (product-owner
@@ -117,15 +131,19 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
       const settled = settledReturnLine(item);
       line.discounts.push(settled.discount);
       line.retained.push(settled.retained);
-      byLine.set(item.orderItemId, line);
+      byLine.set(key, line);
     }
-    return [...byLine]
-      .filter(([, line]) => line.quantity > 0)
-      .map(([orderItemId, line]) => ({
-        orderItemId,
+    return [...byLine.values()]
+      .filter((line) => line.quantity > 0)
+      .sort((a, b) =>
+        a.orderItemId < b.orderItemId ? -1 : a.orderItemId > b.orderItemId ? 1 : Number(a.deliveryRefused) - Number(b.deliveryRefused),
+      )
+      .map((line) => ({
+        orderItemId: line.orderItemId,
         quantity: line.quantity,
         discount: moneySum(line.discounts),
         retained: moneySum(line.retained),
+        ...(line.deliveryRefused ? { deliveryRefused: true as const } : {}),
       }));
   }
 
@@ -135,15 +153,28 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
    * cases as {@link listReturnedQuantities} — so an invoice issued afterwards
    * charges only what is left of each. Only the case that completes a
    * consumer's withdrawal refunds either.
+   *
+   * Issue #2787 — the part refunded by cases marked *Parcel refused — never
+   * delivered* is reported again as `deliveryRefused`, when one counts: a VAT
+   * invoice leaves only that part off its charges.
    */
   async listRefundedCharges(orderId: string): Promise<OrderRefundedCharges> {
     const em = this.emFactory();
     const cases = (
       await em.find(ReturnCase, { orderId, kind: 'return', resolutionType: { $in: [...MONEY_RESOLUTIONS] } })
     ).filter(entersKeptState);
+    const refused = cases.filter((c) => c.deliveryRefused === true);
     return {
       delivery: moneySum(cases.map((c) => c.approvedDeliveryRefund)),
       surcharge: moneySum(cases.map((c) => c.approvedSurchargeRefund)),
+      ...(refused.length > 0
+        ? {
+            deliveryRefused: {
+              delivery: moneySum(refused.map((c) => c.approvedDeliveryRefund)),
+              surcharge: moneySum(refused.map((c) => c.approvedSurchargeRefund)),
+            },
+          }
+        : {}),
     };
   }
 

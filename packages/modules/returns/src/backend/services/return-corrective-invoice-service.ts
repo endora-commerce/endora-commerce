@@ -201,8 +201,10 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
       const invoice = await this.deps.firstInvoice(orderId);
       if (!invoice) {
         // Still no VAT invoice: the correction is issued straight after it,
-        // whatever was recorded before 0.117.0 (Q-6).
-        if (WAITING.includes(refund.correctiveInvoiceOutcome) || LEGACY_BEFORE_INVOICE.includes(refund.correctiveInvoiceOutcome)) {
+        // whatever was recorded before 0.117.0 (Q-6) — except a refused
+        // parcel's, whose goods stay off that invoice (issue #2787).
+        const legacy = LEGACY_BEFORE_INVOICE.includes(refund.correctiveInvoiceOutcome) && rc.deliveryRefused !== true;
+        if (WAITING.includes(refund.correctiveInvoiceOutcome) || legacy) {
           return { outcome: 'awaiting_invoice', invoiceId: null };
         }
         throw notPending();
@@ -263,10 +265,25 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
       });
 
     const before = (refund: Refund) => !invoice || refund.createdAt.getTime() < invoice.issuedAt.getTime();
+    // Issue #2787 — a parcel refused and never delivered, settled before the
+    // first VAT invoice: that invoice left its goods off, and nothing corrects
+    // them. It takes no part in the plan, and a line the invoice lists is
+    // shorter by what it took (so "returned in full" is judged against it).
+    const ordered = new Map(context.lines.map((l) => [l.orderItemId, l.purchasedQty] as const));
+    const refusedBefore = new Set(
+      [...order.refunds.values()]
+        .filter((refund) => before(refund) && order.cases.get(refund.returnCaseId)!.deliveryRefused === true)
+        .map((refund) => refund.returnCaseId),
+    );
+    for (const it of items.filter((i) => refusedBefore.has(i.returnCaseId))) {
+      const left = ordered.get(it.orderItemId);
+      if (left !== undefined) ordered.set(it.orderItemId, left - it.quantity);
+    }
     const planCases: PlanCase[] = [];
     const after: Job[] = [];
     for (const refund of [...order.refunds.values()].sort(byCreation)) {
       const rc = order.cases.get(refund.returnCaseId)!;
+      if (refusedBefore.has(rc.id)) continue;
       const pending = isPending(rc, refund, invoice, mode);
       const withheld = rc.kind === 'return' ? withheldOf(rc) : new Map<string, string>();
       const lines = items
@@ -303,7 +320,14 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
         after.push({
           owner: { rc, refund, pending },
           input: buildCorrectionInput({
-            rc: { id: rc.id, kind: rc.kind, orderId, currency: rc.currency, rmaNumber: rc.rmaNumber ?? null },
+            rc: {
+              id: rc.id,
+              kind: rc.kind,
+              orderId,
+              currency: rc.currency,
+              rmaNumber: rc.rmaNumber ?? null,
+              deliveryRefused: rc.deliveryRefused === true,
+            },
             lines: lines.map((l) => ({ ...l, amount: Number(l.approved) })),
             total: Number(refund.amount),
             deliveryRefund: rc.approvedDeliveryRefund,
@@ -315,11 +339,7 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
       }
     }
 
-    const plan = planPreInvoiceCorrections({
-      cases: planCases,
-      orderedQuantities: new Map(context.lines.map((l) => [l.orderItemId, l.purchasedQty] as const)),
-      timeZone,
-    });
+    const plan = planPreInvoiceCorrections({ cases: planCases, orderedQuantities: ordered, timeZone });
     let documents = plan.documents.filter((d) => d.pending);
     if (only) {
       // The documents the case takes part in: its own, those that carry it,
@@ -454,6 +474,8 @@ type Absorbed = PlanAbsorbed & { rc: ReturnCase; refund: Refund };
 function isPending(rc: ReturnCase, refund: Refund, invoice: FirstInvoice | null, mode: Mode): boolean {
   const outcome = refund.correctiveInvoiceOutcome;
   if (WAITING.includes(outcome)) return true;
+  // Issue #2787 — a refused parcel's `not_due` is final, never a legacy outcome.
+  if (rc.deliveryRefused === true) return false;
   if (outcome === 'not_due' && rc.kind === 'complaint') return true;
   if (!LEGACY_BEFORE_INVOICE.includes(outcome)) return false;
   // Before 0.117.0's first invoice only: the issuance that follows it corrects them.

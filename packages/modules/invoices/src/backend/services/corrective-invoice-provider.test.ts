@@ -389,3 +389,80 @@ describe('CorrectiveInvoiceProvider — the reason a returned line names (issue 
     expect(correction.total).toBe('10.32');
   });
 });
+
+/**
+ * Issue #2787 (PR 2, accountant's ruling of 2026-12-20) — goods a VAT invoice
+ * already covers (issued before dispatch, say) whose parcel was refused and
+ * never delivered: the correction zeroing them says so, with the return and
+ * the day it was settled — never a day the goods were received.
+ */
+describe('CorrectiveInvoiceProvider — a refused parcel (issue #2787)', () => {
+  const refused = (extra: Partial<CorrectiveInvoiceInput> = {}): CorrectiveInvoiceInput => ({
+    orderId: ORDER_ID,
+    lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 12.32, basis: 'returned_goods' }],
+    total: 12.32,
+    currency: 'PLN',
+    caseReference: 'RMA-2026-0003',
+    returnedOn: '2026-12-12',
+    deliveryRefused: true,
+    ...extra,
+  });
+
+  async function nameOf(input: CorrectiveInvoiceInput, language: 'pl' | 'en' = 'pl'): Promise<string> {
+    const store = fakeStore();
+    const { p } = provider(store, language);
+    const result = await p.createCorrection(input);
+    return linesOf(store, (result as { invoiceId: string }).invoiceId)[0]!.name as string;
+  }
+
+  it('names the refusal, the return and the day it was settled', async () => {
+    expect(await nameOf(refused())).toBe('Odmowa przyjęcia przesyłki (zwrot RMA-2026-0003 z dnia 2026-12-12): Bolt');
+    expect(await nameOf(refused(), 'en')).toBe('Delivery refused (return RMA-2026-0003 of 2026-12-12): Bolt');
+    const { caseReference: _omitted, ...unreferenced } = refused();
+    expect(await nameOf(unreferenced)).toBe('Odmowa przyjęcia przesyłki (zwrot z dnia 2026-12-12): Bolt');
+  });
+
+  it('never claims the goods were received', async () => {
+    expect(await nameOf(refused())).not.toMatch(/przyjęcie towaru/);
+  });
+
+  it('keeps the bare product name without a return day', async () => {
+    const { returnedOn: _omitted, ...before } = refused();
+    expect(await nameOf(before)).toBe('Bolt');
+  });
+});
+
+describe('CorrectiveInvoiceProvider — a correction that credits nothing (issue #2787)', () => {
+  const empty = (extra: Partial<CorrectiveInvoiceInput> = {}): CorrectiveInvoiceInput => ({
+    orderId: ORDER_ID,
+    lines: [],
+    total: 0,
+    currency: 'PLN',
+    caseReference: 'RMA-2026-0009',
+    ...extra,
+  });
+
+  it('refuses one with no line and no charge, before a number is drawn, whoever asks', async () => {
+    const store = fakeStore();
+    const { p, audit } = provider(store);
+    const before = store.invoices.length;
+    for (const run of [() => p.createCorrection(empty()), () => p.validateCorrection(empty())]) {
+      const err = await refusal(run);
+      expect(err.statusCode).toBe(422);
+      expect(err.code).toBe('INVOICE_CORRECTION_EMPTY');
+      expect(err.details).toEqual({ originalInvoiceId: 'inv-1' });
+    }
+    // Charges of 0 are no charge.
+    const zeroCharges = await refusal(() => p.createCorrection(empty({ charges: { delivery: 0, surcharge: 0 } })));
+    expect(zeroCharges.code).toBe('INVOICE_CORRECTION_EMPTY');
+    expect(store.invoices).toHaveLength(before);
+    expect(audit).toEqual([]);
+  });
+
+  it('still answers an order with no invoice as not invoiced: there is no document to refuse', async () => {
+    const store = fakeStore();
+    store.invoices.splice(0, store.invoices.length);
+    const { p } = provider(store);
+    await expect(p.createCorrection(empty())).resolves.toEqual({ issued: false, reason: 'order_not_invoiced' });
+  });
+});

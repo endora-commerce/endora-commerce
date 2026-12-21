@@ -147,3 +147,82 @@ describe('ReturnRefundReadService.listForOrder — the refunds a correction will
     expect((await read.listForOrder(ORDER)).map((r) => r.awaitingCorrection === true)).toEqual([true, false, false, false, false, true]);
   });
 });
+
+/**
+ * Issue #2787 (PR 2) — a return case marked *Parcel refused — never delivered*.
+ * The goods never reached the buyer, so the order's first VAT invoice leaves
+ * them off (the #435 composition, now for these alone) and no correction
+ * follows it: the quantities and the charges such a case gave back are
+ * reported apart, flagged, and its `not_due` is final, never deferred.
+ */
+describe('ReturnRefundReadService — a refused parcel (#2787)', () => {
+  const settled = (id: string, deliveryRefused: boolean, over: Record<string, unknown> = {}) => ({
+    id,
+    orderId: ORDER,
+    kind: 'return',
+    statusCode: 'resolved',
+    resolutionType: 'refund',
+    deliveryRefused,
+    approvedDeliveryRefund: '0.00',
+    approvedSurchargeRefund: '0.00',
+    ...over,
+  });
+  const line = (id: string, returnCaseId: string, orderItemId: string, quantity: number, over: Record<string, unknown> = {}) => ({
+    id,
+    returnCaseId,
+    orderItemId,
+    quantity,
+    approvedRefundAmount: '10.00',
+    defaultRefundAmount: '10.00',
+    defaultDiscountAmount: '0.00',
+    ...over,
+  });
+  const cases = [
+    settled('kept', false),
+    settled('refused', true, { approvedDeliveryRefund: '9.99', approvedSurchargeRefund: '1.50' }),
+    settled('refused-open', true, { statusCode: 'received', resolutionType: null }),
+  ];
+  const items = [
+    line('i1', 'kept', 'A-line', 1, { defaultDiscountAmount: '1.00' }),
+    line('i2', 'refused', 'A-line', 2, { defaultDiscountAmount: '2.00', approvedRefundAmount: '8.00' }),
+    line('i3', 'refused', 'B-line', 1),
+    line('i4', 'refused-open', 'B-line', 1),
+  ];
+  const refunds = [
+    { id: 'f1', returnCaseId: 'kept', correctiveInvoiceOutcome: 'not_due' },
+    { id: 'f2', returnCaseId: 'refused', correctiveInvoiceOutcome: 'not_due' },
+  ].map((r) => ({ ...r, resolutionType: 'refund', amount: '1.00', settlementState: 'issued' }));
+  const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
+    Object.entries(where).every(([k, v]) =>
+      v && typeof v === 'object' && '$in' in v ? (v.$in as unknown[]).includes(row[k]) : row[k] === v,
+    );
+  const em = {
+    find: async (entity: unknown, where: Record<string, unknown>) =>
+      ((entity === ReturnCase ? cases : entity === ReturnCaseItem ? items : entity === Refund ? refunds : []) as Array<
+        Record<string, unknown>
+      >).filter((r) => matches(r, where)),
+  } as unknown as EntityManager;
+
+  it('reports what a refused parcel gave back in rows of its own, flagged', async () => {
+    const read = new ReturnRefundReadService(() => em);
+    expect(await read.listReturnedQuantities(ORDER)).toEqual([
+      { orderItemId: 'A-line', quantity: 1, discount: '1.00', retained: '0.00' },
+      { orderItemId: 'A-line', quantity: 2, discount: '2.00', retained: '2.00', deliveryRefused: true },
+      { orderItemId: 'B-line', quantity: 1, discount: '0.00', retained: '0.00', deliveryRefused: true },
+    ]);
+  });
+
+  it('reports the charges a refused parcel refunded, within the totals', async () => {
+    const read = new ReturnRefundReadService(() => em);
+    expect(await read.listRefundedCharges(ORDER)).toEqual({
+      delivery: '9.99',
+      surcharge: '1.50',
+      deliveryRefused: { delivery: '9.99', surcharge: '1.50' },
+    });
+  });
+
+  it("never defers a refused parcel's refund: its `not_due` is final, before the invoice too", async () => {
+    const read = new ReturnRefundReadService(() => em, async () => true);
+    expect((await read.listForOrder(ORDER)).map((r) => r.awaitingCorrection === true)).toEqual([true, false]);
+  });
+});

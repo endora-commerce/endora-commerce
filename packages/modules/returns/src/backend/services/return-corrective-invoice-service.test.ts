@@ -524,3 +524,110 @@ describe('ReturnCorrectiveInvoiceService.issueForCase (#2787)', () => {
     expect(commands).toEqual([]);
   });
 });
+
+/**
+ * Issue #2787 (PR 2) — a return case marked *Parcel refused — never delivered*
+ * and settled before the order's first VAT invoice: the goods are left off
+ * that invoice, so no correction follows it. Its `not_due` is final, never the
+ * legacy outcome the issuance picks up, and the line it took off is shorter on
+ * the invoice by what it took.
+ */
+describe('ReturnCorrectiveInvoiceService — a refused parcel (#2787)', () => {
+  const REFUSED = '00000000-0000-4000-8000-000000002790';
+
+  it('never corrects a refused parcel settled before the invoice, and corrects a delivered return beside it', async () => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [returnCase('refused', { resolvedAt: day(3), deliveryRefused: true }), returnCase('ret', { resolvedAt: day(9) })]],
+      [
+        Refund,
+        [
+          refundRow('r-refused', 'refused', 'not_due', { createdAt: day(3), amount: '24.60' }),
+          refundRow('r-ret', 'ret', 'awaiting_invoice', { createdAt: day(9) }),
+        ],
+      ],
+      [
+        ReturnCaseItem,
+        [
+          itemRow('refused', { orderItemId: 'oi-2', productName: 'Gadget', approvedRefundAmount: '24.60', defaultRefundAmount: '24.60' }),
+          itemRow('ret'),
+        ],
+      ],
+    ]);
+    const { svc, issued, commands } = service({ tables });
+
+    await expect(svc.issuePendingCorrectiveInvoices(ORDER)).resolves.toEqual({
+      issued: [{ returnCaseId: 'ret', invoiceId: 'inv-ret', number: 'KOR/ret' }],
+      failed: [],
+    });
+    expect(issued.map((i) => i.idempotencyKey)).toEqual(['ret']);
+    expect(commands.map((c) => c.objectId)).toEqual(['ret']);
+  });
+
+  it('counts a line as returned in full against what the invoice lists of it, less the refused units', async () => {
+    // Widget 3: 2 refused (off the invoice), a complaint on the third, then the third returned.
+    const tables = new Map<unknown, Row[]>([
+      [
+        ReturnCase,
+        [
+          returnCase('refused', { resolvedAt: day(2), deliveryRefused: true }),
+          complaintCase('cmp', { resolvedAt: day(5) }),
+          returnCase('ret', { resolvedAt: day(9) }),
+        ],
+      ],
+      [
+        Refund,
+        [
+          refundRow('r-refused', 'refused', 'not_due', { createdAt: day(2), amount: '24.60' }),
+          refundRow('r-cmp', 'cmp', 'awaiting_invoice', { createdAt: day(5), amount: '3.00' }),
+          refundRow('r-ret', 'ret', 'awaiting_invoice', { createdAt: day(9), amount: '9.30' }),
+        ],
+      ],
+      [
+        ReturnCaseItem,
+        [
+          itemRow('refused', { quantity: 2, approvedRefundAmount: '24.60', defaultRefundAmount: '24.60' }),
+          itemRow('cmp', { approvedRefundAmount: '3.00' }),
+          itemRow('ret', { approvedRefundAmount: '9.30', defaultRefundAmount: '9.30' }),
+        ],
+      ],
+    ]);
+    const { svc, issued } = service({ tables });
+
+    const out = await svc.issuePendingCorrectiveInvoices(ORDER);
+    expect(out.failed).toEqual([]);
+    expect(out.issued.map((i) => [i.returnCaseId, i.invoiceId]).sort()).toEqual([
+      ['cmp', 'inv-ret'],
+      ['ret', 'inv-ret'],
+    ]);
+    expect(issued.map((i) => i.idempotencyKey)).toEqual(['ret']);
+    expect(issued[0]!.lines[0]).toMatchObject({ includedComplaints: [{ caseReference: 'RMA-cmp', agreedOn: '2026-12-05' }] });
+  });
+
+  it('answers that a refused parcel settled before the invoice has no correction pending, with or without an invoice', async () => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [returnCase(REFUSED, { resolvedAt: day(3), deliveryRefused: true })]],
+      [Refund, [refundRow('r-refused', REFUSED, 'not_due', { createdAt: day(3) })]],
+      [ReturnCaseItem, [itemRow(REFUSED)]],
+    ]);
+    for (const firstInvoice of [null, INVOICED]) {
+      const { svc, issued } = service({ tables, firstInvoice });
+      await expect(svc.issueForCase(REFUSED)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'INVALID_TRANSITION',
+        details: { code: 'corrective_invoice_not_pending' },
+      });
+      expect(issued).toEqual([]);
+    }
+  });
+
+  it('issues a refused parcel settled after the invoice whose correction failed, saying so', async () => {
+    const tables = new Map<unknown, Row[]>([
+      [ReturnCase, [returnCase(REFUSED, { resolvedAt: day(20), deliveryRefused: true })]],
+      [Refund, [refundRow('r-refused', REFUSED, 'failed', { createdAt: day(20) })]],
+      [ReturnCaseItem, [itemRow(REFUSED)]],
+    ]);
+    const { svc, issued } = service({ tables });
+    await expect(svc.issueForCase(REFUSED)).resolves.toEqual({ outcome: 'issued', invoiceId: `inv-${REFUSED}` });
+    expect(issued[0]).toMatchObject({ deliveryRefused: true, returnedOn: '2026-12-20' });
+  });
+});

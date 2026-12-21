@@ -29,6 +29,7 @@ import { ReturnCommentService } from './services/return-comment-service.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
 import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
+import { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
 import { ReturnShipmentService } from './services/return-shipment-service.js';
 import { ReturnReasonService } from './services/return-reason-service.js';
@@ -315,6 +316,12 @@ export function returnsModule(
     commandBus: options.commandBus,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
+  // Issue #2787 — the refused-parcel mark, a Command of its own.
+  const deliveryRefusedService = new ReturnDeliveryRefusedService({
+    commandBus: options.commandBus,
+    graphService,
+    withheldItemIds: (id) => settlementService.withheldItemIds(id),
+  });
   const correctiveInvoiceService = new ReturnCorrectiveInvoiceService({
     emFactory,
     commandBus: options.commandBus,
@@ -389,6 +396,7 @@ export function returnsModule(
     commentService,
     settlementService,
     consentService,
+    deliveryRefusedService,
     correctiveInvoiceService,
     deliveryMethodService,
     shipmentService,

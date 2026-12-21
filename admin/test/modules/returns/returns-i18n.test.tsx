@@ -152,11 +152,14 @@ describe('ReturnDetail in Polish (#1472)', () => {
       return Promise.resolve({ data: [] });
     });
     renderWithI18n(
-      <MemoryRouter initialEntries={['/returns/r1']}>
-        <Routes>
-          <Route path="/returns/:id" element={<ReturnDetail />} />
-        </Routes>
-      </MemoryRouter>,
+      withSession(
+        <MemoryRouter initialEntries={['/returns/r1']}>
+          <Routes>
+            <Route path="/returns/:id" element={<ReturnDetail />} />
+          </Routes>
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['*'] }) },
+      ),
       BUNDLE,
       { language: 'pl' },
     );
@@ -226,11 +229,14 @@ describe('ReturnDetail in Polish (#1472)', () => {
       return Promise.resolve({ data: [] });
     });
     renderWithI18n(
-      <MemoryRouter initialEntries={['/returns/r1']}>
-        <Routes>
-          <Route path="/returns/:id" element={<ReturnDetail />} />
-        </Routes>
-      </MemoryRouter>,
+      withSession(
+        <MemoryRouter initialEntries={['/returns/r1']}>
+          <Routes>
+            <Route path="/returns/:id" element={<ReturnDetail />} />
+          </Routes>
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['*'] }) },
+      ),
       BUNDLE,
       { language: 'pl' },
     );
@@ -432,11 +438,14 @@ describe('ReturnDetail status badge in Polish (#1815)', () => {
       return Promise.resolve({ data: [] });
     });
     renderWithI18n(
-      <MemoryRouter initialEntries={['/returns/r1']}>
-        <Routes>
-          <Route path="/returns/:id" element={<ReturnDetail />} />
-        </Routes>
-      </MemoryRouter>,
+      withSession(
+        <MemoryRouter initialEntries={['/returns/r1']}>
+          <Routes>
+            <Route path="/returns/:id" element={<ReturnDetail />} />
+          </Routes>
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['*'] }) },
+      ),
       BUNDLE,
       { language: 'pl' },
     );
