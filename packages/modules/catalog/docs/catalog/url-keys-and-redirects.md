@@ -249,11 +249,20 @@ the URL key or a per-channel key, deleting a category, `setUrlKeys` with a new k
 categories file. A write that changes no key does not wait: a Save of the name alone goes through at
 once, although the editor always sends the URL key. A write still waiting after 30 seconds is
 refused with `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` and writes nothing; the editor shows the
-message and keeps your changes, so Save again once the import has finished.
+message and keeps your changes, so Save again once the import has finished. A smaller categories
+file still waiting after 30 seconds is refused as a whole with `409 CATEGORIES_IMPORT_IN_PROGRESS`
+and imports nothing.
 
 A large categories file waits too, for up to 30 seconds, while another large file imports or key
 changes are being saved. One that cannot start in that time is refused as a whole with
 `409 CATEGORIES_IMPORT_IN_PROGRESS` and imports nothing; import it again in a moment.
+
+**Two saves of the same keys** wait for each other. A write that changes the keys of a category, or
+deletes it, waits for up to 5 seconds while another save of that category, or of a key it writes, is
+in progress. A write still waiting after 5 seconds is refused with
+`409 CATEGORY_URL_KEY_WRITE_CONTENDED` and writes nothing; the editor shows the message and keeps
+your changes, so Save again in a moment. A categories file that meets such a wait is refused as a
+whole with the same code and imports nothing.
 
 ### Categories files {#categories-files}
 
@@ -337,7 +346,8 @@ again does not add rules for changes made while it was off; rules made before ke
 | `CATEGORY_NOT_FOUND` | 404 | The category of a former-spelling disable does not exist |
 | `VALIDATION_FAILED` | 400 | A key outside the grammar, or more entries than a request may carry |
 | `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | A categories file of more than 64 keys was importing, and the write, which changed a key, waited 30 seconds for it; nothing was written, so send it again once the import has finished |
-| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | A categories file of more than 64 keys waited 30 seconds for another such file or for key changes being saved; the whole file was refused and nothing was imported |
+| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | A categories file waited 30 seconds: a file of 64 keys or fewer for a larger one, a file of more than 64 keys for another such file or for key changes being saved; the whole file was refused and nothing was imported |
+| `CATEGORY_URL_KEY_WRITE_CONTENDED` | 409 | The write waited 5 seconds for another save of the same category or of a key it writes; nothing was written, so send it again in a moment. A categories file refused this way imports nothing |
 
 Each entry of `details.conflicts` carries the key, its channel and language (`null` for a Global
 key) and the holding category (`heldByCategoryId`, `heldByCategoryName`).

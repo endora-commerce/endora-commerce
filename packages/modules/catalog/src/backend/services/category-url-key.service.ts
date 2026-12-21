@@ -77,6 +77,17 @@ export const CATEGORY_URL_KEY_LOCKS_MAX = 64;
  */
 const NAMESPACE_LOCK_TIMEOUT = '30s';
 
+/** How long a writer waits for its category row lock and for each key lock. */
+const KEY_LOCK_TIMEOUT = '5s';
+
+/** The waits of one writer: the namespace's and the row and key locks'. Tests shorten them. */
+interface LockTimeouts {
+  namespace: string;
+  key: string;
+}
+
+const DEFAULT_TIMEOUTS: LockTimeouts = { namespace: NAMESPACE_LOCK_TIMEOUT, key: KEY_LOCK_TIMEOUT };
+
 const NAMESPACE_ISSUER = Symbol('CategoryUrlKeyNamespaceLock');
 
 /** PostgreSQL's `lock_not_available`, raised when `lock_timeout` elapses. */
@@ -118,21 +129,44 @@ export async function lockCategoryUrlKeyNamespace(em: EntityManager, timeout: st
     // Another large file, or key writes in flight, held the namespace past the wait: the file as a
     // whole is refused (coordinator ruling on PR-6), never a 500 and never one row's error.
     if (!lockNotAvailable(err)) throw err;
-    throw new HttpError(
-      409,
-      ERROR_CODES.CATEGORIES_IMPORT_IN_PROGRESS,
-      'Another categories file is being imported, or category URL keys are being saved. Nothing from this file was imported; import it again in a moment.',
-    );
+    throw categoriesImportInProgress();
   }
   return new CategoryUrlKeyNamespaceLock(NAMESPACE_ISSUER, em);
+}
+
+/**
+ * `409 CATEGORIES_IMPORT_IN_PROGRESS`: a categories file waited past its time for the key namespace.
+ * The file is refused as a whole — the large file's own exclusive wait, and a smaller file's shared
+ * wait, which the bulk import turns into this rather than one row's error.
+ */
+export function categoriesImportInProgress(): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.CATEGORIES_IMPORT_IN_PROGRESS,
+    'Another categories file is being imported, or category URL keys are being saved. Nothing from this file was imported; import it again in a moment.',
+  );
+}
+
+/**
+ * `409 CATEGORY_URL_KEY_WRITE_CONTENDED`: the 5 s category row lock or a key lock ran out behind
+ * another save of the same category or key — `55P03` mapped here rather than reaching the envelope
+ * as `500 INTERNAL`. Anything else the lock statement throws passes through unchanged.
+ */
+function writeContendedOr(err: unknown): unknown {
+  if (!lockNotAvailable(err)) return err;
+  return new HttpError(
+    409,
+    ERROR_CODES.CATEGORY_URL_KEY_WRITE_CONTENDED,
+    "Another save of this category's URL keys is in progress; try again in a moment.",
+  );
 }
 
 /**
  * Every other writer: the namespace **shared**, before the category lock and the key locks. Only an
  * exclusive holder — a categories file past {@link CATEGORY_URL_KEY_LOCKS_MAX} — makes it wait, so
  * a wait that runs out is refused `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, which says so, rather
- * than `55P03` reaching the envelope as `500 INTERNAL`. The 5 s category and key locks after it keep
- * their own error: what they wait for is another single write, not a file.
+ * than `55P03` reaching the envelope as `500 INTERNAL`. The 5 s category and key locks after it have
+ * their own code, `CATEGORY_URL_KEY_WRITE_CONTENDED`: what they wait for is another single write, not a file.
  */
 async function lockNamespaceShared(em: EntityManager, timeout: string = NAMESPACE_LOCK_TIMEOUT): Promise<void> {
   await em.execute(`select set_config('lock_timeout', ?, true)`, [timeout]);
@@ -149,12 +183,21 @@ async function lockNamespaceShared(em: EntityManager, timeout: string = NAMESPAC
 }
 
 /** The key locks under a namespace already held: none when held exclusively, else each key, sorted. */
-async function lockKeysUnder(em: EntityManager, keys: readonly string[], namespace: CategoryUrlKeyNamespaceLock | undefined): Promise<void> {
+async function lockKeysUnder(
+  em: EntityManager,
+  keys: readonly string[],
+  namespace: CategoryUrlKeyNamespaceLock | undefined,
+  timeout: string = KEY_LOCK_TIMEOUT,
+): Promise<void> {
   if (namespace) {
     namespace.assertHeldBy(em);
     return;
   }
-  await lockUrlKeys(em, keys, CATEGORY_URL_KEY_LOCK_PREFIX);
+  try {
+    await lockUrlKeys(em, keys, CATEGORY_URL_KEY_LOCK_PREFIX, timeout);
+  } catch (err) {
+    throw writeContendedOr(err);
+  }
 }
 
 /**
@@ -167,10 +210,10 @@ export async function lockCategoryUrlKeys(
   em: EntityManager,
   keys: readonly string[],
   namespace?: CategoryUrlKeyNamespaceLock,
-  namespaceTimeout: string = NAMESPACE_LOCK_TIMEOUT,
+  timeouts: LockTimeouts = DEFAULT_TIMEOUTS,
 ): Promise<void> {
-  if (!namespace) await lockNamespaceShared(em, namespaceTimeout);
-  await lockKeysUnder(em, keys, namespace);
+  if (!namespace) await lockNamespaceShared(em, timeouts.namespace);
+  await lockKeysUnder(em, keys, namespace, timeouts.key);
 }
 
 /** How many category ids one `$in` of a read carries: a caller may pass any number. */
@@ -362,10 +405,14 @@ const keyRowsOf = (rows: readonly CategoryUrlKey[]): KeyRowLike[] =>
  * so a key write waiting behind a delete reads the category as gone. The order is always this lock,
  * then the key locks — the delete's release takes them in the same order.
  */
-async function lockCategory(em: EntityManager, categoryId: string): Promise<void> {
+async function lockCategory(em: EntityManager, categoryId: string, timeout: string = KEY_LOCK_TIMEOUT): Promise<void> {
   if (!isUuidShape(categoryId)) return;
-  await em.execute(`set local lock_timeout = '5s'`);
-  await em.execute(`select 1 from "categories" where "id" = ? for no key update`, [categoryId]);
+  await em.execute(`select set_config('lock_timeout', ?, true)`, [timeout]);
+  try {
+    await em.execute(`select 1 from "categories" where "id" = ? for no key update`, [categoryId]);
+  } catch (err) {
+    throw writeContendedOr(err);
+  }
 }
 
 /** The live category a key write or read targets: `404 NOT_FOUND` (the category routes' code) otherwise. */
@@ -387,14 +434,18 @@ interface Conflict {
 // --- The service ---------------------------------------------------------------------
 
 export class CategoryUrlKeyService {
-  readonly #namespaceTimeout: string;
+  readonly #timeouts: LockTimeouts;
 
   /**
-   * `namespaceLockTimeout` — how long a writer waits for the namespace held shared (a Postgres
+   * `keyLockTimeout` — how long it waits for its category row lock and each key lock (`5s` by
+   * default). `namespaceLockTimeout` — how long a writer waits for the namespace held shared (a Postgres
    * interval, `30s` by default). Only tests shorten it, to reach the refusal without a 30 s wait.
    */
-  constructor(options: { namespaceLockTimeout?: string } = {}) {
-    this.#namespaceTimeout = options.namespaceLockTimeout ?? NAMESPACE_LOCK_TIMEOUT;
+  constructor(options: { namespaceLockTimeout?: string; keyLockTimeout?: string } = {}) {
+    this.#timeouts = {
+      namespace: options.namespaceLockTimeout ?? NAMESPACE_LOCK_TIMEOUT,
+      key: options.keyLockTimeout ?? KEY_LOCK_TIMEOUT,
+    };
   }
 
   /**
@@ -402,7 +453,7 @@ export class CategoryUrlKeyService {
    * writer's namespace timeout.
    */
   async lockNamespace(em: EntityManager): Promise<CategoryUrlKeyNamespaceLock> {
-    return lockCategoryUrlKeyNamespace(em, this.#namespaceTimeout);
+    return lockCategoryUrlKeyNamespace(em, this.#timeouts.namespace);
   }
 
   /**
@@ -426,7 +477,7 @@ export class CategoryUrlKeyService {
       // edit — the editor always sends the URL key — never waits for a categories file.
       const unchanged = await this.#unchanged(em, categoryId, writes);
       if (unchanged) return unchanged;
-      await lockNamespaceShared(em, this.#namespaceTimeout);
+      await lockNamespaceShared(em, this.#timeouts.namespace);
     }
     return this.#write(em, categoryId, writes, options);
   }
@@ -462,14 +513,14 @@ export class CategoryUrlKeyService {
   ): Promise<CategoryUrlKeyEffects> {
     // command-coverage-ignore: runs only on the caller's Command `em` (create, update, url_keys.set).
     // The category lock first, then every read: the state below is what the last write committed.
-    await lockCategory(em, categoryId);
+    await lockCategory(em, categoryId, this.#timeouts.key);
     const category = await liveCategory(em, categoryId);
     const ownRows = await em.find(CategoryUrlKey, { categoryId }, { refresh: true });
     const channels = await this.#channels(em);
     const before = { slug: category.slug, rows: keyRowsOf(ownRows) };
     const plan = planCategoryUrlKeyWrites(before, writes, channels);
 
-    await lockKeysUnder(em, [before.slug, plan.slug, ...before.rows.map((row) => row.key), ...plan.rows.map((row) => row.key)], options.namespace);
+    await lockKeysUnder(em, [before.slug, plan.slug, ...before.rows.map((row) => row.key), ...plan.rows.map((row) => row.key)], options.namespace, this.#timeouts.key);
     const conflicts = await this.#conflicts(em, categoryId, before, plan.writes);
 
     let kept = plan.writes.map((_, index) => index);
@@ -536,7 +587,7 @@ export class CategoryUrlKeyService {
     const channels = await this.#channels(em);
     const global = normalisedKey(slug);
     const plan = planCategoryUrlKeyWrites({ slug: global, rows: [] }, writes, channels);
-    await lockCategoryUrlKeys(em, [plan.slug, ...plan.rows.map((row) => row.key)], options.namespace, this.#namespaceTimeout);
+    await lockCategoryUrlKeys(em, [plan.slug, ...plan.rows.map((row) => row.key)], options.namespace, this.#timeouts);
     const empty = { slug: '', rows: [] };
     const conflicts = await this.#conflicts(em, init.id, empty, [{ channelId: null, languageCode: null, key: plan.slug }, ...plan.writes]);
     const globalConflicts = conflicts.filter((conflict) => conflict.index === 0);
@@ -577,7 +628,7 @@ export class CategoryUrlKeyService {
     if (twice !== undefined) {
       throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'Two new categories cannot share one URL key.', { field: 'slug', key: twice });
     }
-    await lockCategoryUrlKeys(em, keys, options.namespace, this.#namespaceTimeout);
+    await lockCategoryUrlKeys(em, keys, options.namespace, this.#timeouts);
     // I-2 for every key at once: another live category's Global key, or its key row on any channel.
     const holders = await em.execute<Array<{ key: string; id: string }>>(
       `select c."slug" as "key", c."id"::text as "id" from "categories" c where c."slug" = any(?::text[]) and c."deleted_at" is null
@@ -606,11 +657,11 @@ export class CategoryUrlKeyService {
   async releaseAll(em: EntityManager, categoryId: string): Promise<CategoryKeyList> {
     // command-coverage-ignore: runs only on the caller's Command `em` (category.delete).
     // The same order as a key write: the namespace shared, the category lock, the read, the key locks.
-    await lockNamespaceShared(em, this.#namespaceTimeout);
-    await lockCategory(em, categoryId);
+    await lockNamespaceShared(em, this.#timeouts.namespace);
+    await lockCategory(em, categoryId, this.#timeouts.key);
     const rows = await em.find(CategoryUrlKey, { categoryId }, { refresh: true });
     if (rows.length === 0) return [];
-    await lockKeysUnder(em, rows.map((row) => row.key), undefined);
+    await lockKeysUnder(em, rows.map((row) => row.key), undefined, this.#timeouts.key);
     const released = categoryKeyList(keyRowsOf(rows));
     for (const row of rows) em.remove(row);
     await em.flush();
