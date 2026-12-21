@@ -3,7 +3,14 @@ import { ChevronDown, ChevronRight, RotateCw, TriangleAlert } from 'lucide-react
 import { CATEGORY_URL_KEY_MAX, slugify, type ScopedFieldView, type ScopedWriteOp } from '@endora-commerce/contracts';
 import { formatDate } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, EditorSection, Input } from '@endora-commerce/admin-kit/ui';
-import { ImmediateBadge, ScopedField, contentLanguageName, useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import {
+  ImmediateBadge,
+  ScopedField,
+  adminLanguageToLocale,
+  contentLanguageName,
+  pickCategoryDisplayName,
+  useConfirmDialog,
+} from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   GLOBAL_URL_KEY_SCOPE,
@@ -19,8 +26,10 @@ import {
  * category panel's URL keys below the "URL key" field (the Global key, edited by the panel itself):
  *
  * - what the upgrade changed on this category, with its reason and, for a tie, the warning that
- *   the storefront's order was undefined (ruling OQ-1, review S1). The other category is not named:
- *   the record does not keep it (architect ruling, 2026-12-20);
+ *   the storefront's order was undefined, naming the other category (ruling OQ-1, review S1; US3
+ *   scenario 4, coordinator ruling Q1 of 2026-12-21) with a link that opens it where the host can
+ *   (`onOpenCategory`); once it was deleted the warning says so, and a record without it keeps
+ *   the unnamed warning;
  * - the read-only "Former spellings (upgrade)" list — each old spelling, where it leads on every
  *   channel and when it changed — whose *Disable* applies at once, outside the Save (ruling OQ-5);
  * - a collapsed "Different address per sales channel or language" section: a `ScopedField` per
@@ -46,6 +55,8 @@ export interface CategoryUrlKeysSectionProps {
   errors: Readonly<Record<string, string>>;
   /** Changed by the panel after it wrote the category: the keys are read again. */
   reloadKey?: number;
+  /** Opens another category in the panel — the tie warning's link; without it the name is plain text. */
+  onOpenCategory?(categoryId: string): void;
 }
 
 type Phase =
@@ -133,6 +144,43 @@ function channelBlocks(data: CategoryUrlKeys, globalKey: string): ChannelBlock[]
   return [...blocks.values()];
 }
 
+/**
+ * The tie warning of one upgrade rename (ruling OQ-1, review S1): names the other category and links
+ * it when the host can open it (US3 scenario 4, coordinator ruling Q1 of 2026-12-21); says it was
+ * deleted once it is gone; and, for a record without the other category, keeps the unnamed warning.
+ */
+function TieWarning({
+  rename,
+  onOpenCategory,
+}: {
+  rename: CategoryUrlKeys['upgradeRenames'][number];
+  onOpenCategory: ((categoryId: string) => void) | undefined;
+}): ReactNode {
+  const t = useTranslation('catalog');
+  const { language } = useTranslationContext();
+  const tieWith = rename.tieWith ?? null;
+  if (tieWith === null) return <p>{t('categories.urlKeys.upgrade.tie')}</p>;
+  if (tieWith.category === null) return <p>{t('categories.urlKeys.upgrade.tieDeleted')}</p>;
+  const name = pickCategoryDisplayName(tieWith.category.name, tieWith.category.slug, adminLanguageToLocale(language));
+  return (
+    <>
+      <p>{t('categories.urlKeys.upgrade.tieWith', { name })}</p>
+      {onOpenCategory ? (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="h-auto px-0 max-lg:min-h-11"
+          data-tie-open=""
+          onClick={(): void => onOpenCategory(tieWith.categoryId)}
+        >
+          {t('categories.urlKeys.upgrade.tieOpen', { name })}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
 export function CategoryUrlKeysSection({
   categoryId,
   globalKey,
@@ -141,6 +189,7 @@ export function CategoryUrlKeysSection({
   onStage,
   errors,
   reloadKey = 0,
+  onOpenCategory,
 }: CategoryUrlKeysSectionProps): ReactNode {
   const t = useTranslation('catalog');
   const { language, tPlural } = useTranslationContext();
@@ -262,7 +311,7 @@ export function CategoryUrlKeysSection({
           <AlertDescription className="space-y-1">
             <p className="font-medium">{t('categories.urlKeys.upgrade.notice', { old: rename.oldSlug, new: rename.newSlug })}</p>
             <p>{t(`categories.urlKeys.upgrade.reason.${rename.reason}`)}</p>
-            {rename.tie ? <p>{t('categories.urlKeys.upgrade.tie')}</p> : null}
+            {rename.tie ? <TieWarning rename={rename} onOpenCategory={onOpenCategory} /> : null}
           </AlertDescription>
         </Alert>
       ))}
