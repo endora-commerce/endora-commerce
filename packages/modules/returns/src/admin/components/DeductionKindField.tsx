@@ -86,7 +86,7 @@ export function DeductionKindField(props: DeductionKindFieldProps): ReactNode {
         />
         {missing === 'reason' && (
           <p id={reasonErrorId} className="text-sm text-destructive">
-            {tr('errors.deduction_reason_required')}
+            {tr('detail.settlement.deductionReasonRequired')}
           </p>
         )}
       </div>
@@ -101,7 +101,7 @@ export function DeductionKindField(props: DeductionKindFieldProps): ReactNode {
 export function deductionRefusal(err: unknown, tr: (key: string) => string): string | null {
   if (!(err instanceof ApiError)) return null;
   const code = (err.envelope.error.details as { code?: unknown } | undefined)?.code;
-  if (code === 'deduction_reason_required') return tr('errors.deduction_reason_required');
-  if (code === 'deduction_not_applicable') return tr('errors.deduction_not_applicable');
+  if (code === 'deduction_reason_required') return tr('detail.settlement.deductionReasonRequired');
+  if (code === 'deduction_not_applicable') return tr('detail.settlement.deductionNotApplicable');
   return null;
 }

@@ -99,7 +99,7 @@ const FEE = 'detail.settlement.deductionKind.fee';
 const DAMAGES = 'detail.settlement.deductionKind.damages';
 const REASON = 'detail.settlement.deductionReason';
 const KIND_REQUIRED = 'detail.settlement.deductionKind.required';
-const REASON_REQUIRED = 'errors.deduction_reason_required';
+const REASON_REQUIRED = 'detail.settlement.deductionReasonRequired';
 const REFUSED_ONLY = 'detail.settlement.deductionKind.refusedDamagesOnly';
 const UNAVAILABLE = 'detail.settlement.debitNoteUnavailable';
 
@@ -129,7 +129,7 @@ const BUNDLE = {
     REASON_REQUIRED,
     REFUSED_ONLY,
     UNAVAILABLE,
-    'errors.deduction_not_applicable',
+    'detail.settlement.deductionNotApplicable',
     'detail.deliveryRefused.withheld',
     'detail.deduction.fee',
     'detail.deduction.damages',
