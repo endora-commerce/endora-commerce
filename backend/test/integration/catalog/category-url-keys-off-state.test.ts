@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { categoryKeyResolutionSchema, type CategoryKeyResolution } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { withModuleOff } from '../../helpers/off-state.js';
+import { withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 
 /**
  * Feature 214 (T035; research R-13; Constitution XVII; ruling OQ-5 condition 5) — category URL keys
  * with their neighbours switched off:
+ *
+ * Each module is switched off on both axes — deactivated while the platform offers it, and
+ * platform-unavailable:
  *
  * - `seo` off: the resolve's 307 and 308 answers, the legacy spelling's 308 included, are unchanged;
  * - `megamenu` off: a key write succeeds and no menu revalidation is posted;
@@ -17,6 +20,7 @@ import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
  *   interplay (PR-5, T054) and are asserted there.
  */
 const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
+const AXES: readonly OffStateAxis[] = ['deactivated', 'platform-unavailable'];
 
 describe('214 T035 — category URL keys with seo, megamenu, search or url_redirects off', () => {
   let h: BackendServerHandle;
@@ -111,7 +115,7 @@ describe('214 T035 — category URL keys with seo, megamenu, search or url_redir
     await teardownBackendServer(h);
   });
 
-  it('seo off: every 307 and 308 answer, the legacy spelling\'s included, is the one seo on gives', async () => {
+  it.each(AXES)('seo off (%s): every 307 and 308 answer, the legacy spelling\'s included, is the one seo on gives', async (axis) => {
     const on = await answers();
     expect(on.map((answer) => [answer.kind, answer.kind === 'redirect' ? answer.permanent : null])).toEqual([
       ['redirect', true],
@@ -119,7 +123,7 @@ describe('214 T035 — category URL keys with seo, megamenu, search or url_redir
       ['redirect', true],
       ['category', null],
     ]);
-    const off = await withModuleOff('seo', 'deactivated', answers);
+    const off = await withModuleOff('seo', axis, answers);
     expect(off).toEqual(on);
     expect(await answers()).toEqual(on);
   });
@@ -135,14 +139,14 @@ describe('214 T035 — category URL keys with seo, megamenu, search or url_redir
     });
   });
 
-  it('megamenu off: a key write succeeds and posts no menu revalidation; on, it posts one', async () => {
-    await withModuleOff('megamenu', 'deactivated', async () => {
+  it.each(AXES)('megamenu off (%s): a key write succeeds and posts no menu revalidation; on, it posts one', async (axis) => {
+    await withModuleOff('megamenu', axis, async () => {
       menuPosts.length = 0;
       const res = await h.app.inject({
         method: 'PATCH',
         url: `/api/v1/admin/catalog/categories/${drills}`,
         ...ADMIN,
-        payload: { channelUrlKeys: [{ channelId: web.id, key: k('drills-web') }] },
+        payload: { channelUrlKeys: [{ channelId: web.id, key: k(`drills-web-${axis}`) }] },
       });
       expect(res.statusCode, res.body).toBe(200);
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -160,7 +164,7 @@ describe('214 T035 — category URL keys with seo, megamenu, search or url_redir
     await expect.poll(() => menuPosts.length).toBeGreaterThan(0);
   });
 
-  it('search off: filter[category] by the Global key still narrows', async () => {
+  it.each(AXES)('search off (%s): filter[category] by the Global key still narrows', async (axis) => {
     const listed = async (): Promise<string[]> => {
       const res = await h.app.inject({
         method: 'GET',
@@ -171,6 +175,6 @@ describe('214 T035 — category URL keys with seo, megamenu, search or url_redir
       return (res.json() as { data: Array<{ slug: string }> }).data.map((product) => product.slug);
     };
     expect(await listed()).toEqual([k('drill-x')]);
-    expect(await withModuleOff('search', 'deactivated', listed)).toEqual([k('drill-x')]);
+    expect(await withModuleOff('search', axis, listed)).toEqual([k('drill-x')]);
   });
 });
