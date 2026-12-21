@@ -569,6 +569,11 @@ export const ERROR_CODES = {
    * credit nothing; nothing is issued (`details.originalInvoiceId`).
    */
   INVOICE_CORRECTION_EMPTY: 'INVOICE_CORRECTION_EMPTY',
+  /**
+   * 422 — issue #2787 (PR 3): a return's debit note has no line with an amount
+   * above 0, so nothing is issued (`details.returnCaseId`).
+   */
+  DEBIT_NOTE_EMPTY: 'DEBIT_NOTE_EMPTY',
   INVALID_TRANSITION: 'INVALID_TRANSITION',
 
   // Returns 155 — a `return`-kind case naming an order line recorded as not
