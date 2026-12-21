@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { CategoryUrlKeyService } from '../../../../packages/modules/catalog/src/backend/services/category-url-key.service.js';
+import {
+  CategoryUrlKeyService,
+  lockCategoryUrlKeyNamespace,
+} from '../../../../packages/modules/catalog/src/backend/services/category-url-key.service.js';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /**
@@ -131,6 +135,87 @@ describe('214 T012 — concurrent writes of one key never both succeed (SC-004)'
     );
     expect(secondAfter).toMatchObject({ urlKeys: [{ channelId, languageCode: null, key: `${p}-new` }] });
     expect(await ownRows(a)).toEqual([{ language_code: null, key: `${p}-new` }]);
+  }, 30_000);
+
+  /**
+   * Review of PR #2797 — the bulk path (the categories file past the lock bound) takes the category
+   * key namespace **exclusively** and no per-key lock; every other writer takes it **shared** before
+   * anything else. So a single-key write and a bulk write never both pass their checks on one key:
+   * whichever holds the namespace first commits, and the other waits for it, then reads the key
+   * taken. Deterministic: the first side holds its transaction open while the second starts.
+   */
+  const holders = async (key: string) =>
+    db.orm.em
+      .fork()
+      .getConnection()
+      .execute<Array<{ id: string }>>(
+        `select c."id"::text as "id" from "categories" c where c."slug" = ? and c."deleted_at" is null
+         union all
+         select k."category_id"::text from "category_url_keys" k join "categories" c on c."id" = k."category_id"
+          where k."key" = ? and c."deleted_at" is null`,
+        [key, key],
+      );
+
+  /** A bulk create of one category with Global key `key`, holding the namespace exclusively. */
+  async function bulkCreate(em: Parameters<CategoryUrlKeyService['createCategories']>[0], key: string): Promise<string> {
+    const namespace = await lockCategoryUrlKeyNamespace(em);
+    const id = randomUUID();
+    categories.push(id);
+    await writer.createCategories(em, [{ init: { id, name: { 'en-US': 'T214 bulk' } }, slug: key }], { namespace });
+    return id;
+  }
+
+  it('a bulk write holding the namespace, then a single-key write of its key: the single write waits and is refused', async () => {
+    const [a] = await pair(902);
+    const key = `${p}-bulk-first`;
+    let single: Promise<boolean> | undefined;
+    const bulkId = await db.orm.em.fork().transactional(async (em) => {
+      const id = await bulkCreate(em, key);
+      single = attempt(a, { channelId, key });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return id;
+    });
+    expect(await single).toBe(false);
+    expect((await holders(key)).map((row) => row.id)).toEqual([bulkId]);
+  }, 30_000);
+
+  it('a single-key write in flight, then a bulk write of its key: the bulk write waits and is refused', async () => {
+    const [a] = await pair(903);
+    const key = `${p}-single-first`;
+    let bulk: Promise<unknown> | undefined;
+    await db.orm.em.fork().transactional(async (em) => {
+      await writer.lockAndCheck(em, a, [{ channelId, languageCode: null, key }], { mode: 'interactive' });
+      bulk = db.orm.em
+        .fork()
+        .transactional((em2) => bulkCreate(em2, key))
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    const error = await bulk;
+    expect(error).toBeInstanceOf(HttpError);
+    expect((error as HttpError).code).toBe(ERROR_CODES.CATEGORY_SLUG_TAKEN);
+    expect((await holders(key)).map((row) => row.id)).toEqual([a]);
+  }, 30_000);
+
+  it('a bulk write takes no per-key lock: one advisory lock for any number of keys', async () => {
+    const keys = Array.from({ length: 200 }, (_, i) => `${p}-many-${i}`);
+    const held = await db.orm.em.fork().transactional(async (em) => {
+      const namespace = await lockCategoryUrlKeyNamespace(em);
+      const ids = keys.map(() => randomUUID());
+      categories.push(...ids);
+      await writer.createCategories(
+        em,
+        keys.map((slug, i) => ({ init: { id: ids[i]!, name: { 'en-US': 'T214 many' } }, slug })),
+        { namespace },
+      );
+      return em.execute<Array<{ n: number }>>(
+        `select count(*)::int as "n" from pg_locks where "locktype" = 'advisory' and "pid" = pg_backend_pid()`,
+      );
+    });
+    expect(held[0]!.n).toBe(1);
   }, 30_000);
 
   it('a Channel key: exactly one of two racing writes wins, 50 rounds', async () => {

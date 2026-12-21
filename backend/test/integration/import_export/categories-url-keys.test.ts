@@ -271,6 +271,49 @@ describe('214 T046 — the categories file writes URL keys through the one write
     expect(rowsAgain.filter((row) => row[1]!.startsWith(`${prefix}-rt-`))).toEqual(mine);
   });
 
+  /**
+   * Review of PR #2797 — a key advisory lock per key, all in the file's one transaction, grows with
+   * the file: a 5 000-row file with channel × language keys can exhaust the shared lock table
+   * (`max_locks_per_transaction` × connections, ~6 400 on a stock server) and holds it against
+   * every other session meanwhile. A file past the bound takes the category key namespace instead.
+   * Watched from another connection: the advisory locks the importing backend holds in this
+   * database, the category tree lock (issue #1999) aside, polled through the run — they only grow
+   * until the commit, so the last poll before it sees the most.
+   */
+  it('a large file holds at most one category key advisory lock, however many keys it writes', async () => {
+    const lines = [`slug,parent_slug,sort_order,name_en,urlKey@${channel.code},urlKey@${channel.code}/${language}`];
+    for (let i = 0; i < 1_200; i += 1) {
+      const keys = i < 300 ? [k(`lk-${i}-c`), k(`lk-${i}-cl`)] : ['', ''];
+      lines.push(`${k(`lk-${i}`)},,0,L${i},${keys.join(',')}`);
+    }
+    const poller = h.em().fork().getConnection();
+    const [{ pid: own }] = await poller.execute<Array<{ pid: number }>>('select pg_backend_pid() as "pid"');
+    let most = 0;
+    let polling = true;
+    const poll = (async () => {
+      while (polling) {
+        const held = await poller.execute<Array<{ n: number }>>(
+          `select coalesce(max(n), 0)::int as "n" from (
+             select l."pid", count(*) as n from pg_locks l
+              where l."locktype" = 'advisory' and l."granted" and l."pid" <> ?
+                and l."database" = (select "oid" from pg_database where "datname" = current_database())
+                and ((l."classid"::bigint << 32) | l."objid"::bigint) <> hashtextextended('catalog.category-tree', 0)
+              group by l."pid") per_backend`,
+          [own],
+        );
+        most = Math.max(most, held[0]!.n);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    })();
+    const { report, body } = await importCsv(lines);
+    polling = false;
+    await poll;
+    expect(report.errors, body.slice(0, 500)).toEqual([]);
+    expect(report.imported).toBe(1_200);
+    expect(most, 'category key advisory locks held at once by the importing transaction').toBeGreaterThan(0);
+    expect(most, 'category key advisory locks held at once by the importing transaction').toBeLessThanOrEqual(1);
+  }, 120_000);
+
   it('5 000 rows with four key columns import in under 30 s and round-trip cell-identical (SC-006)', async () => {
     const other = channel.languages.find((code) => code !== language)!;
     const columns = [`urlKey@${channel.code}`, `urlKey@${channel.code}/${language}`, `urlKey@${channel.code}/${other}`];

@@ -4,8 +4,12 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
   CATEGORY_URL_KEY_LOCK_PREFIX,
+  CATEGORY_URL_KEY_LOCKS_MAX,
+  CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY,
   CATEGORY_URL_KEY_READ_CHUNK,
   CategoryUrlKeyService,
+  lockCategoryUrlKeyNamespace,
+  lockCategoryUrlKeys,
   categoryKeyList,
   categoryKeySource,
   effectiveCategoryKeyAt,
@@ -198,6 +202,47 @@ describe('categoryKeyList — the audit lists, sorted by channel then language',
 describe('the advisory lock key space', () => {
   it('is the category writer\'s own, apart from the product keys\'', () => {
     expect(CATEGORY_URL_KEY_LOCK_PREFIX).toBe('catalog.category-url-key:');
+  });
+});
+
+describe('the lock bound (review of PR #2797)', () => {
+  function recording(): { em: EntityManager; statements: Array<{ sql: string; params: unknown[] }> } {
+    const statements: Array<{ sql: string; params: unknown[] }> = [];
+    const em = {
+      execute: async (sql: string, params: unknown[] = []) => {
+        statements.push({ sql, params });
+        return [];
+      },
+    } as unknown as EntityManager;
+    return { em, statements };
+  }
+  const advisory = (statements: ReadonlyArray<{ sql: string }>) => statements.filter((s) => s.sql.includes('pg_advisory'));
+
+  it('a single-key writer takes the namespace shared first, then each key in sorted order', async () => {
+    const { em, statements } = recording();
+    await lockCategoryUrlKeys(em, ['b', 'a', 'b']);
+    expect(advisory(statements).map((s) => [s.sql.includes('_shared') ? 'shared' : 'exclusive', s.params[0]])).toEqual([
+      ['shared', CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY],
+      ['exclusive', `${CATEGORY_URL_KEY_LOCK_PREFIX}a`],
+      ['exclusive', `${CATEGORY_URL_KEY_LOCK_PREFIX}b`],
+    ]);
+  });
+
+  it('the bulk path takes the namespace exclusively, once, and then no key lock however many keys', async () => {
+    const { em, statements } = recording();
+    const namespace = await lockCategoryUrlKeyNamespace(em);
+    await lockCategoryUrlKeys(em, Array.from({ length: 5_000 }, (_, i) => `k-${i}`), namespace);
+    expect(advisory(statements).map((s) => s.params[0])).toEqual([CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY]);
+    expect(advisory(statements)[0]!.sql).not.toContain('_shared');
+  });
+
+  it("refuses a namespace lock taken on another transaction's entity manager", async () => {
+    const namespace = await lockCategoryUrlKeyNamespace(recording().em);
+    await expect(lockCategoryUrlKeys(recording().em, ['a'], namespace)).rejects.toThrow(/another transaction/);
+  });
+
+  it('the bound is small: a file past it takes the namespace', () => {
+    expect(CATEGORY_URL_KEY_LOCKS_MAX).toBe(64);
   });
 });
 
