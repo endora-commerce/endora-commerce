@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
@@ -79,7 +79,10 @@ const BUNDLE = {
     'detail.deliveryRefused.clearedInfo',
     'detail.correctiveInvoice.deliveryRefusedNotDue',
     'detail.deliveryRefused.withheld',
-    'detail.settlement.reducedRefundFee',
+    'detail.settlement.deductionKind.refusedDamagesOnly',
+    'detail.settlement.deductionKind.damages',
+    'detail.settlement.deductionKind.legend',
+    'detail.settlement.deductionReason',
   ]),
 };
 
@@ -186,9 +189,9 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     expect(screen.queryByText(LABEL)).not.toBeInTheDocument();
   });
 
-  // Coordinator's ruling on PR 2 — a refused parcel is refunded in full in
-  // 0.117.0: nothing may be withheld on it. The operator is told the way out,
-  // in their language, rather than the thrower's English.
+  // Since 0.118.0 a refused parcel can withhold only damages, documented on a
+  // debit note (accountant's ruling of 2026-12-21). A refusal of anything else
+  // is said in the operator's language, rather than the thrower's English.
   const WITHHELD = 'detail.deliveryRefused.withheld';
   const withheldRefusal = (): ApiError =>
     new ApiError(422, {
@@ -205,17 +208,23 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     expect(screen.getByRole('switch', { name: LABEL })).not.toBeChecked();
   });
 
-  it('warns as soon as a refused parcel’s line is approved below its default, instead of the fee warning', async () => {
-    const items = [{ returnCaseItemId: 'i1', productName: 'Bolt', quantity: 1, defaultRefundAmount: 12.3, approvedRefundAmount: 12.3 }];
+  // Issue #2787 (PR 3) — a refused parcel can withhold only damages: the
+  // settlement offers that one kind for a reduced line, and says why.
+  it('offers only damages as soon as a refused parcel’s line is approved below its default', async () => {
+    const items = [
+      { returnCaseItemId: 'i1', productName: 'Bolt', quantity: 1, defaultRefundAmount: 12.3, approvedRefundAmount: 12.3, allowedDeductionKinds: ['damages'] },
+    ];
     stub({ ...OPEN, deliveryRefused: true }, false, items);
     render();
     const [amount] = await screen.findAllByRole('spinbutton');
     if (!amount) throw new Error('no amount input');
-    expect(screen.queryByText(WITHHELD)).not.toBeInTheDocument();
+    expect(screen.queryByText('detail.settlement.deductionKind.refusedDamagesOnly')).not.toBeInTheDocument();
     await userEvent.clear(amount);
     await userEvent.type(amount, '10');
-    expect(await screen.findByText(WITHHELD)).toBeInTheDocument();
-    expect(screen.queryByText('detail.settlement.reducedRefundFee')).not.toBeInTheDocument();
+    expect(await screen.findByText('detail.settlement.deductionKind.refusedDamagesOnly')).toBeInTheDocument();
+    const kinds = screen.getByRole('radiogroup', { name: 'detail.settlement.deductionKind.legend' });
+    expect(within(kinds).getAllByRole('radio')).toHaveLength(1);
+    expect(screen.queryByText(WITHHELD)).not.toBeInTheDocument();
   });
 
   it('says how to go on when the settlement is refused because a refused parcel withholds an amount', async () => {

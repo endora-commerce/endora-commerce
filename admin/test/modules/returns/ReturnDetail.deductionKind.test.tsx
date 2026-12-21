@@ -1,0 +1,319 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { expectNoAxeViolations } from '../../helpers/axe';
+
+/**
+ * Issue #2787 (PR 3) — what was withheld on a return line is declared at
+ * settlement: a fee, which stays in the sale with its VAT, or damages, which a
+ * debit note documents outside VAT. The choice has no default and a reason is
+ * required; a refused parcel can withhold only damages. The case then shows
+ * each line's deduction, and the debit note with its download and, when it
+ * could not be issued, a retry.
+ */
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  return {
+    ...actual,
+    apiClient: {
+      get: (...args: unknown[]) => api.get(...args),
+      post: (...args: unknown[]) => api.post(...args),
+      put: (...args: unknown[]) => api.put(...args),
+      patch: (...args: unknown[]) => api.patch(...args),
+      delete: (...args: unknown[]) => api.delete(...args),
+    },
+  };
+});
+
+const { ReturnDetail } = await import('../../../../packages/modules/returns/src/admin/pages/ReturnDetail');
+
+const NOTE_ID = '00000000-0000-4000-8000-0000000000d1';
+const PM = '00000000-0000-4000-8000-0000000000f1';
+
+const ITEM = {
+  id: 'i1',
+  orderItemId: '00000000-0000-4000-8000-000000000004',
+  productId: '00000000-0000-4000-8000-000000000005',
+  productName: 'Bolt',
+  quantity: 1,
+  reasonId: null,
+  description: null,
+  inspectionOutcome: null,
+  defaultRefundAmount: 12.3,
+  approvedRefundAmount: 12.3,
+};
+
+const RECEIVED = {
+  id: 'r1',
+  rmaNumber: 'RMA-1',
+  kind: 'return',
+  orderId: '00000000-0000-4000-8000-000000000001',
+  statusCode: 'received',
+  statusLabel: 'Received',
+  totalRefundAmount: 0,
+  currency: 'PLN',
+  submittedAt: '2026-12-01T10:00:00Z',
+  salesChannelId: '00000000-0000-4000-8000-000000000001',
+  customerAccountId: '00000000-0000-4000-8000-000000000002',
+  organizationId: '00000000-0000-4000-8000-000000000003',
+  returnDeliveryMethodId: null,
+  appliedReturnCost: 0,
+  returnCostBearer: 'customer',
+  freeReturnEligible: false,
+  resolutionType: null,
+  rejectionReason: null,
+  items: [ITEM] as unknown[],
+  comments: [],
+  correctiveInvoice: null,
+  deliveryRefused: false,
+};
+
+const PREFILL = {
+  currency: 'PLN',
+  resolutionOptions: ['refund', 'credit', 'replacement', 'repair'],
+  defaultResolution: 'refund',
+  defaultRefundPaymentMethodId: PM,
+  correctiveInvoiceRequired: false,
+  debitNoteAvailable: true,
+  items: [
+    {
+      returnCaseItemId: 'i1',
+      productName: 'Bolt',
+      quantity: 1,
+      defaultRefundAmount: 12.3,
+      approvedRefundAmount: 12.3,
+      allowedDeductionKinds: ['fee', 'damages'],
+    },
+  ],
+};
+
+const LEGEND = 'detail.settlement.deductionKind.legend';
+const FEE = 'detail.settlement.deductionKind.fee';
+const DAMAGES = 'detail.settlement.deductionKind.damages';
+const REASON = 'detail.settlement.deductionReason';
+const KIND_REQUIRED = 'detail.settlement.deductionKind.required';
+const REASON_REQUIRED = 'errors.deduction_reason_required';
+const REFUSED_ONLY = 'detail.settlement.deductionKind.refusedDamagesOnly';
+const UNAVAILABLE = 'detail.settlement.debitNoteUnavailable';
+
+const BUNDLE = {
+  ...passthroughBundle('core', [
+    'returns.detail.settlement.title',
+    'returns.detail.settlement.settle',
+    'returns.detail.settlement.done',
+    'returns.detail.settlement.resolution',
+    'returns.detail.settlement.paymentMethodId',
+    'returns.detail.settlement.maxPaid',
+    'returns.detail.settlement.createCorrectiveInvoice',
+    'returns.detail.col.product',
+    'returns.detail.col.approved',
+    'returns.detail.actionFailed',
+    'returns.detail.resolution.refund',
+    'returns.detail.resolution.credit',
+    'returns.detail.resolution.replacement',
+    'returns.detail.resolution.repair',
+  ]),
+  ...passthroughBundle('returns', [
+    LEGEND,
+    FEE,
+    DAMAGES,
+    REASON,
+    KIND_REQUIRED,
+    REASON_REQUIRED,
+    REFUSED_ONLY,
+    UNAVAILABLE,
+    'errors.deduction_not_applicable',
+    'detail.deliveryRefused.withheld',
+    'detail.deduction.fee',
+    'detail.deduction.damages',
+    'detail.debitNote.title',
+    'detail.debitNote.issued',
+    'detail.debitNote.failed',
+    'detail.debitNote.unavailable',
+    'detail.debitNote.issue',
+    'detail.debitNote.download',
+    'detail.debitNote.issuedInfo',
+    'settlement.approvedFor',
+  ]),
+};
+
+function stub(detail: Record<string, unknown>, prefill: Record<string, unknown> | null = PREFILL): void {
+  api.get.mockImplementation((path: string) => {
+    if (path === '/api/v1/admin/returns/r1') return Promise.resolve({ data: detail });
+    if (path === '/api/v1/admin/returns/r1/settlement' && prefill) return Promise.resolve({ data: prefill });
+    if (path === '/api/v1/admin/returns/statuses') {
+      return Promise.resolve({ data: { statuses: [{ code: detail['statusCode'], isTerminal: false, name: {}, defaultName: 'S' }], transitions: [] } });
+    }
+    return Promise.resolve({ data: [] });
+  });
+}
+
+function render(permissions: readonly string[] = ['returns:read', 'returns:write', 'invoices:read']): void {
+  renderWithI18n(
+    withSession(
+      <MemoryRouter initialEntries={['/returns/r1']}>
+        <Routes>
+          <Route path="/returns/:id" element={<ReturnDetail />} />
+        </Routes>
+      </MemoryRouter>,
+      { session: adminSession({ permissions }), presence: modulePresence({ present: ['returns', 'invoices'] }) },
+    ),
+    BUNDLE,
+  );
+}
+
+async function reduceTo(value: string): Promise<void> {
+  const amount = await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' });
+  await userEvent.clear(amount);
+  await userEvent.type(amount, value);
+}
+
+const settleButton = (): HTMLElement => screen.getByRole('button', { name: 'returns.detail.settlement.settle' });
+
+beforeEach(() => {
+  for (const fn of Object.values(api)) fn.mockReset();
+});
+
+describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
+  it('asks nothing while every line is refunded in full', async () => {
+    stub(RECEIVED);
+    render();
+    await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' });
+    expect(screen.queryByRole('group', { name: LEGEND })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: REASON })).not.toBeInTheDocument();
+  });
+
+  it('asks what a reduced line withheld — fee or damages, nothing chosen — and why, and retires the interim warning', async () => {
+    stub(RECEIVED);
+    render();
+    await reduceTo('10');
+    const group = await screen.findByRole('radiogroup', { name: LEGEND });
+    const options = within(group).getAllByRole('radio');
+    expect(options).toHaveLength(2);
+    expect(options[0]).toBe(within(group).getByRole('radio', { name: FEE }));
+    expect(options[1]).toBe(within(group).getByRole('radio', { name: DAMAGES }));
+    for (const option of options) expect(option).not.toBeChecked();
+    expect(screen.getByRole('textbox', { name: REASON })).toBeRequired();
+    expect(screen.queryByText('detail.settlement.reducedRefundFee')).not.toBeInTheDocument();
+    await expectNoAxeViolations(document.body);
+  });
+
+  it('blocks the settlement until both the kind and the reason are given, and says which is missing', async () => {
+    stub(RECEIVED);
+    api.post.mockResolvedValue({ data: { totalRefundAmount: 10 } });
+    render();
+    await reduceTo('10');
+    await userEvent.click(settleButton());
+    expect(await screen.findByText(KIND_REQUIRED)).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('radio', { name: DAMAGES }));
+    await userEvent.click(settleButton());
+    expect(await screen.findByText(REASON_REQUIRED)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: REASON })).toHaveAttribute('aria-invalid', 'true');
+    expect(api.post).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getByRole('textbox', { name: REASON }), 'Scratched housing');
+    await userEvent.click(settleButton());
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith(
+        '/api/v1/admin/returns/r1/settlement',
+        expect.objectContaining({
+          lines: [{ returnCaseItemId: 'i1', approvedRefundAmount: 10, deductionKind: 'damages', deductionReason: 'Scratched housing' }],
+        }),
+      ),
+    );
+  });
+
+  it('offers only damages on a refused parcel, and says why', async () => {
+    stub({ ...RECEIVED, deliveryRefused: true }, { ...PREFILL, items: [{ ...PREFILL.items[0], allowedDeductionKinds: ['damages'] }] });
+    render();
+    await reduceTo('10');
+    const group = await screen.findByRole('radiogroup', { name: LEGEND });
+    expect(within(group).getAllByRole('radio')).toHaveLength(1);
+    expect(within(group).getByRole('radio', { name: DAMAGES })).toBeInTheDocument();
+    expect(screen.getByText(REFUSED_ONLY)).toBeInTheDocument();
+  });
+
+  it('warns that the debit note will not be issued now while invoices is off, once damages are chosen', async () => {
+    stub(RECEIVED, { ...PREFILL, debitNoteAvailable: false });
+    render();
+    await reduceTo('10');
+    expect(screen.queryByText(UNAVAILABLE)).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('radio', { name: DAMAGES }));
+    expect(await screen.findByText(UNAVAILABLE)).toBeInTheDocument();
+  });
+
+  it('says a refusal of the reason in the operator’s language', async () => {
+    stub(RECEIVED);
+    api.post.mockRejectedValue(
+      new ApiError(422, { error: { code: 'VALIDATION_FAILED', message: 'Thrower English', details: { code: 'deduction_reason_required' } } } as never),
+    );
+    render();
+    await reduceTo('10');
+    await userEvent.click(await screen.findByRole('radio', { name: FEE }));
+    await userEvent.type(screen.getByRole('textbox', { name: REASON }), 'x');
+    await userEvent.click(settleButton());
+    expect(await screen.findByText(REASON_REQUIRED)).toBeInTheDocument();
+    expect(screen.queryByText('Thrower English')).not.toBeInTheDocument();
+  });
+});
+
+describe('ReturnDetail — a settled return’s deductions and debit note (#2787, PR 3)', () => {
+  const SETTLED = {
+    ...RECEIVED,
+    statusCode: 'resolved',
+    resolutionType: 'refund',
+    items: [{ ...ITEM, approvedRefundAmount: 10, deduction: { kind: 'damages', amount: 2.3, reason: 'Scratched housing' } }],
+  };
+
+  it('shows each line’s deduction: its kind, amount and reason', async () => {
+    stub(SETTLED, null);
+    render();
+    expect(await screen.findByText('detail.deduction.damages')).toBeInTheDocument();
+  });
+
+  it('shows the issued note, with its download to a reader of invoices', async () => {
+    stub({ ...SETTLED, debitNote: { outcome: 'issued', id: NOTE_ID, number: 'NK 1/2026' } }, null);
+    render();
+    expect(await screen.findByText('detail.debitNote.issued')).toBeInTheDocument();
+    const download = screen.getByRole('link', { name: /detail\.debitNote\.download/ });
+    expect(download.getAttribute('href')).toMatch(new RegExp(`/api/v1/admin/debit-notes/${NOTE_ID}/pdf$`));
+    expect(screen.queryByRole('button', { name: 'detail.debitNote.issue' })).not.toBeInTheDocument();
+    await expectNoAxeViolations(document.body);
+  });
+
+  it('offers no download without invoices:read', async () => {
+    stub({ ...SETTLED, debitNote: { outcome: 'issued', id: NOTE_ID, number: 'NK 1/2026' } }, null);
+    render(['returns:read', 'returns:write']);
+    expect(await screen.findByText('detail.debitNote.issued')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /detail\.debitNote\.download/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['failed', 'detail.debitNote.failed'],
+    ['unavailable', 'detail.debitNote.unavailable'],
+  ])('offers a note that %s to be issued again, to a holder of returns:write', async (outcome, sentence) => {
+    stub({ ...SETTLED, debitNote: { outcome, id: null, number: null } }, null);
+    api.post.mockResolvedValue({ data: { outcome: 'issued', id: NOTE_ID, number: 'NK 1/2026' } });
+    render();
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'detail.debitNote.issue' }));
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/returns/r1/debit-note', {});
+    expect(await screen.findByText('detail.debitNote.issuedInfo')).toBeInTheDocument();
+  });
+
+  it('offers no retry without returns:write', async () => {
+    stub({ ...SETTLED, debitNote: { outcome: 'failed', id: null, number: null } }, null);
+    render(['returns:read', 'invoices:read']);
+    expect(await screen.findByText('detail.debitNote.failed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'detail.debitNote.issue' })).not.toBeInTheDocument();
+  });
+});
