@@ -20,7 +20,9 @@ plakietki, do czego atrybut służy (wyszukiwanie, filtry, oś wariantu, porówn
 masowa, szybkie zamówienie, reguły promocyjne i reguły cennika). **Nowy atrybut** w nagłówku
 albo nazwa atrybutu w jego wierszu otwiera edytor atrybutu w oknie dialogowym. Jego przycisk
 **Zapisz** to jedyny zapis na tym ekranie: zastosowania włącza się i wyłącza właśnie tam, a nie
-na liście. Opcje atrybutu wyboru edytuje się w tym samym oknie i obowiązują od razu.
+na liście. Opcje atrybutu wyboru edytuje się w tym samym oknie i obowiązują od razu. Edytor ma
+jedno pole etykiety na każdy język oferowany przez aktywne kanały sprzedaży. Etykieta zapisana w
+języku, którego nie oferuje żaden kanał, jest pokazana tylko do odczytu, a **Zapisz** ją zachowuje.
 
 ## Budowa
 

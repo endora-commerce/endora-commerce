@@ -24,7 +24,9 @@ rules). **New attribute** in the header, or the attribute's name in its row,
 opens the attribute editor in a dialog. Its **Save** is the only save on the
 screen: the capabilities are switched on and off there, not in the list.
 Options of a select-style attribute are edited in the same dialog and apply
-immediately.
+immediately. The editor has one label field per language the active sales
+channels offer. A label stored in a language no channel offers is shown
+read-only, and **Save** keeps it.
 
 ## Anatomy
 

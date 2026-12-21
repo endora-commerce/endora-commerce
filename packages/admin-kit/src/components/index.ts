@@ -206,8 +206,10 @@ export type { ProductPickerProps } from './product-picker/ProductPicker.js';
 export { ScopePicker } from './scope-picker/ScopePicker.js';
 export type { ScopePickerProps, ScopePickerValue } from './scope-picker/ScopePicker.js';
 export { fetchScopeSalesChannel, listScopeSalesChannels } from './scope-picker/sales-channels-api.js';
-export { contentLanguageName, loadChannelLanguages, offerContentLanguages, useChannelLanguages } from './channel-languages/channel-languages.js';
+export { contentLanguageFallback, contentLanguageName, loadChannelLanguages, localizedTextToSave, offerContentLanguages, useChannelLanguages, useContentLanguageOffer } from './channel-languages/channel-languages.js';
 export type { ChannelLanguagesState, ContentLanguageOffer, ContentLanguageOfferDegraded } from './channel-languages/channel-languages.js';
+export { LocalizedTextFields } from './channel-languages/LocalizedTextFields.js';
+export type { LocalizedTextFieldsProps } from './channel-languages/LocalizedTextFields.js';
 export { SalesChannelPicker } from './sales-channel-picker/SalesChannelPicker.js';
 export type { SalesChannelPickerChannel, SalesChannelPickerProps } from './sales-channel-picker/SalesChannelPicker.js';
 export {
