@@ -118,11 +118,23 @@ describe('returns — the refused-parcel mark (#2787)', () => {
     const id = await received();
     expect((await mark(id, true)).statusCode).toBe(200);
     const items = ((await admin('GET', `/api/v1/admin/returns/${id}`)).json() as { data: { items: Array<{ id: string }> } }).data.items;
-    const settled = await admin('POST', `/api/v1/admin/returns/${id}/settlement`, {
-      resolutionType: 'refund',
-      lines: items.map((it) => ({ returnCaseItemId: it.id, approvedRefundAmount: 1 })),
-      refundPaymentMethodId: randomUUID(),
+    const settle = (approvedRefundAmount: number) =>
+      admin('POST', `/api/v1/admin/returns/${id}/settlement`, {
+        resolutionType: 'refund',
+        lines: items.map((it) => ({ returnCaseItemId: it.id, approvedRefundAmount })),
+        refundPaymentMethodId: randomUUID(),
+      });
+    // Coordinator's ruling on PR 2 — a refused parcel is refunded in full:
+    // nothing may be withheld on it, and nothing is settled when it is.
+    const withheld = await settle(1);
+    expect(withheld.statusCode, withheld.body).toBe(422);
+    expect((withheld.json() as { error: { code: string; details: { code: string } } }).error).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { code: 'delivery_refused_withheld', returnCaseItemId: items[0]!.id },
     });
+    const open = await withSystemScope('test: read the case', () => h.em().fork().findOneOrFail(ReturnCase, { id }));
+    expect(open.resolutionType ?? null).toBeNull();
+    const settled = await settle(24.6);
     expect(settled.statusCode, settled.body).toBe(200);
 
     const refused = await mark(id, false);

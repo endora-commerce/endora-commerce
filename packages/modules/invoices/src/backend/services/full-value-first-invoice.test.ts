@@ -255,3 +255,32 @@ describe('invoices — a refused parcel stays off the first VAT invoice (#2787)'
     ]);
   });
 });
+
+describe('invoices — a refused parcel is refunded in full (#2787, until PR 3)', () => {
+  it('never charges an amount withheld on a refused line on the VAT invoice: no retained line is composed for it', async () => {
+    const withheld: ReturnRefundsLookup = {
+      refundsFor: async () => [{ resolutionType: 'refund', amount: '25.70', settlementState: 'issued' }],
+      returnedQuantitiesFor: async () => [
+        { orderItemId: 'oi-1', quantity: 1, discount: '1.00', retained: '0.00' },
+        { orderItemId: 'oi-1', quantity: 1, discount: '0.90', retained: '0.00', deliveryRefused: true },
+        // The returns module refuses this combination; were a port to report it,
+        // the goods still stay off and nothing is charged for what was withheld.
+        { orderItemId: 'oi-2', quantity: 1, discount: '2.10', retained: '2.00', deliveryRefused: true },
+      ],
+      refundedChargesFor: async () => ({
+        delivery: '10.00',
+        surcharge: '0.00',
+        deliveryRefused: { delivery: '10.00', surcharge: '0.00' },
+      }),
+      priceReductionsFor: async () => [],
+      issuePendingCorrections: async () => ({ issued: [], failed: [] }),
+    };
+    const { lines } = await issued('invoice', withheld);
+    expect(lines.map((l) => l[3])).not.toContain('retained');
+    expect(lines).toEqual([
+      ['Widget', '2', '24.60', 'goods'],
+      ['Payment method surcharge', '1', '2.00', 'payment_surcharge'],
+      ['Discount', '1', '-2.00', 'discount'],
+    ]);
+  });
+});

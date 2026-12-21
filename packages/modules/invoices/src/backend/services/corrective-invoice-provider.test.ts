@@ -431,3 +431,38 @@ describe('CorrectiveInvoiceProvider — a refused parcel (issue #2787)', () => {
     expect(await nameOf(before)).toBe('Bolt');
   });
 });
+
+describe('CorrectiveInvoiceProvider — a correction that credits nothing (issue #2787)', () => {
+  const empty = (extra: Partial<CorrectiveInvoiceInput> = {}): CorrectiveInvoiceInput => ({
+    orderId: ORDER_ID,
+    lines: [],
+    total: 0,
+    currency: 'PLN',
+    caseReference: 'RMA-2026-0009',
+    ...extra,
+  });
+
+  it('refuses one with no line and no charge, before a number is drawn, whoever asks', async () => {
+    const store = fakeStore();
+    const { p, audit } = provider(store);
+    const before = store.invoices.length;
+    for (const run of [() => p.createCorrection(empty()), () => p.validateCorrection(empty())]) {
+      const err = await refusal(run);
+      expect(err.statusCode).toBe(422);
+      expect(err.code).toBe('INVOICE_CORRECTION_EMPTY');
+      expect(err.details).toEqual({ originalInvoiceId: 'inv-1' });
+    }
+    // Charges of 0 are no charge.
+    const zeroCharges = await refusal(() => p.createCorrection(empty({ charges: { delivery: 0, surcharge: 0 } })));
+    expect(zeroCharges.code).toBe('INVOICE_CORRECTION_EMPTY');
+    expect(store.invoices).toHaveLength(before);
+    expect(audit).toEqual([]);
+  });
+
+  it('still answers an order with no invoice as not invoiced: there is no document to refuse', async () => {
+    const store = fakeStore();
+    store.invoices.splice(0, store.invoices.length);
+    const { p } = provider(store);
+    await expect(p.createCorrection(empty())).resolves.toEqual({ issued: false, reason: 'order_not_invoiced' });
+  });
+});

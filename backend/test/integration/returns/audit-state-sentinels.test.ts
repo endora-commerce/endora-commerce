@@ -324,10 +324,13 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     // Issue #2787 — the refused-parcel mark: a boolean before and after.
     await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/delivery-refused`, { deliveryRefused: true }));
     const detail = dataOf<{ items: Array<{ id: string }> }>(await ok(admin('GET', `/api/v1/admin/returns/${caseId}`)));
+    // A refused parcel is refunded in full (issue #2787, coordinator's ruling on PR 2): the
+    // settlement approves the line's default, which the line's sentinel amount gives.
+    const prefill = dataOf<{ items: Array<{ defaultRefundAmount: number }> }>(await ok(admin('GET', `/api/v1/admin/returns/${caseId}/settlement`)));
     await ok(
       admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
         resolutionType: 'refund',
-        lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: 47.47 }],
+        lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: prefill.items[0]!.defaultRefundAmount }],
         refundPaymentMethodId: randomUUID(),
         createCorrectiveInvoice: false,
       }),

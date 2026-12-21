@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
@@ -64,6 +65,7 @@ const BUNDLE = {
     'returns.detail.correctiveInvoice.title',
     'returns.detail.correctiveInvoice.notDue.order_not_invoiced',
     'returns.detail.actionFailed',
+    'returns.detail.settlement.settle',
   ]),
   ...passthroughBundle('returns', [
     LABEL,
@@ -76,14 +78,16 @@ const BUNDLE = {
     'detail.deliveryRefused.markedInfo',
     'detail.deliveryRefused.clearedInfo',
     'detail.correctiveInvoice.deliveryRefusedNotDue',
+    'detail.deliveryRefused.withheld',
+    'detail.settlement.reducedRefundFee',
   ]),
 };
 
-function stub(detail: Record<string, unknown>, terminal = false): void {
+function stub(detail: Record<string, unknown>, terminal = false, items: unknown[] = []): void {
   api.get.mockImplementation((path: string) => {
     if (path === '/api/v1/admin/returns/r1') return Promise.resolve({ data: detail });
     if (path === '/api/v1/admin/returns/r1/settlement') {
-      return Promise.resolve({ data: { currency: 'PLN', resolutionOptions: ['refund'], items: [], correctiveInvoiceRequired: false } });
+      return Promise.resolve({ data: { currency: 'PLN', resolutionOptions: ['refund'], items, correctiveInvoiceRequired: false } });
     }
     if (path === '/api/v1/admin/returns/statuses') {
       return Promise.resolve({
@@ -180,5 +184,48 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/v1/admin/returns/r1'));
     await screen.findByText('RMA-1', { exact: false });
     expect(screen.queryByText(LABEL)).not.toBeInTheDocument();
+  });
+
+  // Coordinator's ruling on PR 2 — a refused parcel is refunded in full in
+  // 0.117.0: nothing may be withheld on it. The operator is told the way out,
+  // in their language, rather than the thrower's English.
+  const WITHHELD = 'detail.deliveryRefused.withheld';
+  const withheldRefusal = (): ApiError =>
+    new ApiError(422, {
+      error: { code: 'VALIDATION_FAILED', message: 'Thrower English', details: { code: 'delivery_refused_withheld' } },
+    } as never);
+
+  it('says how to go on when the mark is refused because an amount is withheld', async () => {
+    stub(OPEN);
+    api.put.mockRejectedValue(withheldRefusal());
+    render();
+    await userEvent.click(await screen.findByRole('switch', { name: LABEL }));
+    expect(await screen.findByText(WITHHELD)).toBeInTheDocument();
+    expect(screen.queryByText('Thrower English')).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: LABEL })).not.toBeChecked();
+  });
+
+  it('warns as soon as a refused parcel’s line is approved below its default, instead of the fee warning', async () => {
+    const items = [{ returnCaseItemId: 'i1', productName: 'Bolt', quantity: 1, defaultRefundAmount: 12.3, approvedRefundAmount: 12.3 }];
+    stub({ ...OPEN, deliveryRefused: true }, false, items);
+    render();
+    const [amount] = await screen.findAllByRole('spinbutton');
+    if (!amount) throw new Error('no amount input');
+    expect(screen.queryByText(WITHHELD)).not.toBeInTheDocument();
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '10');
+    expect(await screen.findByText(WITHHELD)).toBeInTheDocument();
+    expect(screen.queryByText('detail.settlement.reducedRefundFee')).not.toBeInTheDocument();
+  });
+
+  it('says how to go on when the settlement is refused because a refused parcel withholds an amount', async () => {
+    const items = [{ returnCaseItemId: 'i1', productName: 'Bolt', quantity: 1, defaultRefundAmount: 12.3, approvedRefundAmount: 12.3 }];
+    stub({ ...OPEN, deliveryRefused: true }, false, items);
+    api.post.mockRejectedValue(withheldRefusal());
+    render();
+    await screen.findAllByRole('spinbutton');
+    await userEvent.click(await screen.findByRole('button', { name: 'returns.detail.settlement.settle' }));
+    expect(await screen.findAllByText(WITHHELD)).not.toHaveLength(0);
+    expect(screen.queryByText('Thrower English')).not.toBeInTheDocument();
   });
 });

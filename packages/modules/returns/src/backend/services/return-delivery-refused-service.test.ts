@@ -12,7 +12,7 @@ import { ReturnDeliveryRefusedService } from './return-delivery-refused-service.
  */
 const ID = '00000000-0000-4000-8000-000000002787';
 
-function harness(rc: Record<string, unknown> | null, terminal = false) {
+function harness(rc: Record<string, unknown> | null, terminal = false, withheld: string[] = []) {
   const outcomes: Array<{ action: string; objectId: unknown; before?: unknown; after?: unknown; skipAudit?: boolean }> = [];
   let flushed = 0;
   const service = new ReturnDeliveryRefusedService({
@@ -30,6 +30,7 @@ function harness(rc: Record<string, unknown> | null, terminal = false) {
       },
     },
     graphService: { loadGraph: async () => ({ isTerminal: () => terminal }) as never },
+    withheldItemIds: async () => withheld,
   });
   return { service, outcomes, flushed: () => flushed };
 }
@@ -108,5 +109,24 @@ describe('ReturnDeliveryRefusedService (#2787)', () => {
   it('answers 404 for a case it cannot see, or a malformed id', async () => {
     await expect(harness(null).service.set(ID, true)).rejects.toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
     await expect(harness(openReturn()).service.set('nope', true)).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  // Issue #2787 (coordinator's ruling on PR 2) — a refused parcel is refunded
+  // in full until damages can be declared (PR 3): a case already withholding
+  // an amount on a line is not marked, and says how to go on.
+  it('refuses to mark a case whose line has an amount withheld, and still clears a mark', async () => {
+    const rc = openReturn();
+    const { service, outcomes } = harness(rc, false, ['item-1']);
+    await expect(service.set(ID, true)).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'VALIDATION_FAILED',
+      details: { code: 'delivery_refused_withheld', returnCaseItemId: 'item-1' },
+    });
+    expect(rc.deliveryRefused).toBe(false);
+    const marked = openReturn({ deliveryRefused: true });
+    const clearing = harness(marked, false, ['item-1']);
+    await clearing.service.set(ID, false);
+    expect(marked.deliveryRefused).toBe(false);
+    expect(outcomes).toEqual([]);
   });
 });
