@@ -700,7 +700,10 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
   not mark the parcel refused. It says so as soon as a refused parcel's line is
   approved below its default.
 - **After the order's first VAT invoice** the goods are on it, so the refusal is
-  corrected like any return, at the operator's choice, and the correction's line
+  corrected like any return, and the correction is mandatory: goods never
+  delivered cannot stay on the invoice. The settlement shows *Create corrective
+  invoice* ticked and disabled, with a hint saying why, and ignores a request to
+  switch it off (`correctiveInvoiceRequired: true`). The correction's line
   names it: *Delivery refused (return RMA-… of 2026-12-12): product* on an
   English invoice, and the Polish equivalent on a Polish one, the date being
   the day the case was settled in `returns.time_zone`.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { InvoiceRecord } from '@endora-commerce/contracts';
-import { createAwaitingFirstInvoiceReader } from './order-invoiced.js';
+import { createAwaitingFirstInvoiceReader, createFirstInvoiceIssuedReader } from './order-invoiced.js';
 
 const of = (...kinds: Array<InvoiceRecord['kind']>): InvoiceRecord[] =>
   kinds.map((kind, i) => ({ id: `inv-${i}`, kind }) as InvoiceRecord);
@@ -28,6 +28,30 @@ describe('createAwaitingFirstInvoiceReader', () => {
   it('never waits, and never asks, while invoices is off', async () => {
     const listForOrder = vi.fn(async () => of());
     const read = createAwaitingFirstInvoiceReader({ isPresent: () => false, invoices: { listForOrder } });
+    await expect(read('order-1')).resolves.toBe(false);
+    expect(listForOrder).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Issue #2787 (coordinator's ruling) — a refused parcel settled after the first
+ * VAT invoice the platform issued must have its correction. With `invoices` off
+ * nothing can say, so it is not mandatory and the operator's choice stands.
+ */
+describe('createFirstInvoiceIssuedReader', () => {
+  it('answers false while the order has no VAT invoice, a proforma notwithstanding', async () => {
+    const read = createFirstInvoiceIssuedReader({ isPresent: () => true, invoices: { listForOrder: async () => of('proforma') } });
+    await expect(read('order-1')).resolves.toBe(false);
+  });
+
+  it('answers true once the platform issued the order\'s VAT invoice', async () => {
+    const read = createFirstInvoiceIssuedReader({ isPresent: () => true, invoices: { listForOrder: async () => of('proforma', 'invoice') } });
+    await expect(read('order-1')).resolves.toBe(true);
+  });
+
+  it('answers false, and never asks, while invoices is off', async () => {
+    const listForOrder = vi.fn(async () => of('invoice'));
+    const read = createFirstInvoiceIssuedReader({ isPresent: () => false, invoices: { listForOrder } });
     await expect(read('order-1')).resolves.toBe(false);
     expect(listForOrder).not.toHaveBeenCalled();
   });

@@ -937,11 +937,14 @@ export const settlementPrefillSchema = z.object({
     })
     .optional(),
   /**
-   * Issue #2754 — `true` on an open complaint whose order has no VAT invoice
-   * yet: settled with money, it is a price reduction granted after delivery,
-   * so its corrective invoice is mandatory and issued straight after that
-   * invoice, and `createCorrectiveInvoice: false` is ignored. `false` on any
-   * other open case with an order; absent on a settled or an off-platform one.
+   * Issues #2754, #2787 — `true` on an open case whose order has no VAT
+   * invoice yet, a refused parcel excepted: settled with money, its corrective
+   * invoice is mandatory and issued straight after that invoice, and
+   * `createCorrectiveInvoice: false` is ignored. `true` as well on an open
+   * refused parcel (`deliveryRefused`) whose order already has the VAT invoice
+   * the platform issued: that invoice covers goods never delivered, so their
+   * correction is mandatory too. `false` on any other open case with an order;
+   * absent on a settled or an off-platform one.
    */
   correctiveInvoiceRequired: z.boolean().optional(),
 });

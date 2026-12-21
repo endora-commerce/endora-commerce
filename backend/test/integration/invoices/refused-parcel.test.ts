@@ -38,7 +38,9 @@ interface IssueResponse {
  *   full.
  * - **(b) a VAT invoice already covers them** (issued before dispatch): the
  *   settlement issues a correction zeroing them, whose line says the parcel
- *   was refused, with the return and the day it was settled.
+ *   was refused, with the return and the day it was settled. That correction
+ *   is mandatory (coordinator's ruling): the operator's opt-out is ignored,
+ *   while an ordinary return settled after the invoice keeps it.
  *
  * Either way the invoice less its corrections is what was paid less what was
  * refunded.
@@ -129,7 +131,7 @@ describe('invoices — a refused parcel (#2787)', () => {
   async function settleReturn(
     orderId: string,
     lines: Array<{ orderItemId: string; quantity: number }>,
-    options: { refused?: boolean } = {},
+    options: { refused?: boolean; createCorrectiveInvoice?: boolean } = {},
   ): Promise<{ caseId: string; rmaNumber: string; correctiveInvoiceId: string | null; correctiveInvoiceRequired: unknown }> {
     const reasonId = await anyReasonId(h.em());
     const created = await h.app.inject({
@@ -172,6 +174,7 @@ describe('invoices — a refused parcel (#2787)', () => {
         resolutionType: 'refund',
         lines: pf.items.map((it) => ({ returnCaseItemId: it.returnCaseItemId, approvedRefundAmount: it.defaultRefundAmount })),
         refundPaymentMethodId: randomUUID(),
+        ...(options.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: options.createCorrectiveInvoice }),
       },
     });
     expect(settled.statusCode, settled.body).toBe(200);
@@ -310,6 +313,33 @@ describe('invoices — a refused parcel (#2787)', () => {
       const refund = await refundOf(caseId);
       expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', corrections[0]!.id]);
       await expectMoneyIdentity(orderId);
+    });
+
+    // Coordinator's ruling (issue #2787) — the invoice covers goods never
+    // delivered, so their correction is mandatory: the operator's opt-out is
+    // ignored, as it is for a case settled before the first invoice (Q-6). An
+    // ordinary return settled after the invoice keeps the operator's choice.
+    it('corrects them whatever the opt-out, and leaves an ordinary return to the operator', async () => {
+      const { orderId, widget, gadget } = await seedOrder();
+      await issue(orderId);
+
+      const refused = await settleReturn(orderId, [{ orderItemId: gadget, quantity: 1 }], { refused: true, createCorrectiveInvoice: false });
+      expect(refused.correctiveInvoiceRequired).toBe(true);
+      expect(refused.correctiveInvoiceId).not.toBeNull();
+      const date = await settledOn(refused.caseId);
+
+      const delivered = await settleReturn(orderId, [{ orderItemId: widget, quantity: 1 }], { createCorrectiveInvoice: false });
+      expect(delivered.correctiveInvoiceRequired).toBe(false);
+      expect(delivered.correctiveInvoiceId).toBeNull();
+      expect((await refundOf(delivered.caseId)).correctiveInvoiceOutcome).toBe('not_requested');
+
+      const { corrections, lines } = await documentsOf(orderId);
+      expect(corrections.map((c) => c.total)).toEqual(['24.60']);
+      expect(lines.map((l) => [l.name, l.grossValue])).toEqual([
+        [`Odmowa przyjęcia przesyłki (zwrot ${refused.rmaNumber} z dnia ${date}): Gadget`, '24.60'],
+      ]);
+      const refund = await refundOf(refused.caseId);
+      expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', corrections[0]!.id]);
     });
   });
 });
