@@ -92,6 +92,19 @@ rozlicza go korekta, a oznaczenie operatora *zwrócone* też go nie liczy. Wymia
 nie zmieniają. Gdy moduł `returns` jest wyłączony, korekta nie jest wystawiana. Faktury wystawione
 przed 0.117.0 obejmowały tylko pozycje, które kupujący zatrzymał, i nie są zmieniane.
 
+Wyjątkiem jest **przesyłka, której przyjęcia odmówiono i która nie została doręczona** (zgłoszenie
+#2787). Operator oznacza taką sprawę zwrotu jako *Odmowa przyjęcia przesyłki — towar niedoręczony*
+przed jej rozliczeniem (zob. *Zwroty*). Towar, który nie dotarł do kupującego, nie został sprzedany,
+więc pierwsza faktura VAT pomija ilości, których przyjęcia odmówiono, razem z przypadającym na nie
+rabatem oraz dostawą i dopłatą zwróconymi przy odmowie, a korekta za nie nie jest wystawiana: korekta
+sprawy jest *niewymagana*, a jej zwrot pieniędzy liczy się na fakturze jako zwrócony, jak każdy inny.
+To, co zatrzymano na pozycji z odmową, pozostaje naliczone w osobnej pozycji *Kwota zatrzymana przy zwrocie*
+(`line_kind: retained`) według stawki VAT tej pozycji. Tak składane są tylko sprawy z odmową przyjęcia;
+każdy inny zwrot jest nadal korygowany po fakturze. Zamówienie, którego przyjęcia odmówiono w całości,
+nie ma sprzedaży do zafakturowania: wystawienie odpowiada `422 INVOICE_ORDER_REFUNDED` z
+`details.reason` `returned_in_full`. Gdy zamówienie ma już fakturę VAT, odmowa jest korygowana jak
+każdy zwrot, z nazwą wskazującą odmowę (*Faktury korygujące*, poniżej).
+
 **Faktura proforma** jest wezwaniem do zapłaty, a nie dokumentem VAT, i nadal obejmuje tylko to, co
 kupujący zatrzymał: każdą pozycję zamówienia w zamówionej ilości pomniejszonej o to, co zabrały
 rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i dopłatę pomniejszone o to,
@@ -160,7 +173,11 @@ czasowej sklepu (`returns.time_zone`), nigdy dzień przyjęcia towaru: *Zwrot to
 wróciła w całości przed pierwszą fakturą po reklamacji na nią, sprawa zwrotu, która ją dopełnia,
 wystawia jedną korektę, uznającą razem jej zwrot pieniędzy i pieniądze z reklamacji, o nazwie *Zwrot
 towaru po reklamacji (reklamacja RMA-… uzgodniona 2026-12-03; zwrot RMA-… z dnia 2026-12-11):
-produkt*; ta reklamacja nie dostaje własnej korekty dla tej pozycji. Na fakturze wystawionej przy metodzie VAT liczonego dla każdej
+produkt*; ta reklamacja nie dostaje własnej korekty dla tej pozycji. **Przesyłka, której przyjęcia
+odmówiono i która nie została doręczona**, rozliczona po fakturze, zeruje swój towar tak samo, a jej
+pozycja wskazuje odmowę, nigdy przyjęcie towaru: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia
+2026-12-12): produkt*, a na fakturze po angielsku *Delivery refused (return RMA-… of 2026-12-12):
+product*; datą jest znów dzień rozliczenia sprawy w `returns.time_zone`. Na fakturze wystawionej przy metodzie VAT liczonego dla każdej
 stawki korekta wynika z tego, co faktura zatrzymuje:
 
 - Gdy sprawa zwraca kwotę domyślną, faktura zatrzymuje w każdej stawce dokładnie VAT od sumy wartości

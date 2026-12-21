@@ -100,6 +100,21 @@ change nothing. With the `returns` module switched off, no correction follows.
 Invoices issued before 0.117.0 listed only the lines the buyer kept and are not
 changed.
 
+A **parcel refused and never delivered** is the exception (issue #2787). An
+operator marks such a return case *Parcel refused — never delivered* before
+settling it (see *Returns*). Goods that never reached the buyer were never
+sold, so the first VAT invoice leaves the refused quantities off, with the
+discount they carried and the delivery and surcharge the refusal refunded, and
+no corrective invoice follows for them: the case's correction is *not due*, and
+its refund counts as refunded on the invoice like any other. What was withheld
+on a refused line stays charged on a *Retained on return* line
+(`line_kind: retained`) at the line's VAT rate. Only refused cases are composed
+this way; every other return is still corrected after the invoice. An order
+whose every parcel was refused has no sale to invoice: issuing answers
+`422 INVOICE_ORDER_REFUNDED` with `details.reason` `returned_in_full`. When the
+order already has its VAT invoice, the refusal is corrected like any return,
+named as a refusal (*Corrective invoices*, below).
+
 A **proforma** is a request for payment, not a VAT document, and still lists
 only what the buyer kept: each order line at its ordered quantity less what the
 order's settled returns took back, a line returned in full left off, the
@@ -180,7 +195,12 @@ complaint on it, the return case that completes the line issues one correction
 crediting its refund and the complaint money together, named *Zwrot towaru po
 reklamacji (reklamacja RMA-… uzgodniona 2026-12-03; zwrot RMA-… z dnia
 2026-12-11): product*; that complaint gets no correction of its own for the
-line. On an invoice issued under the
+line. A **parcel refused and never delivered**, settled after the invoice,
+zeroes its goods the same way, and its line names the refusal, never a receipt
+of the goods: *Delivery refused (return RMA-… of 2026-12-12): product* on an
+English invoice, and its Polish equivalent, which states a refusal to accept
+the parcel, on a Polish one (`lines.deliveryRefused`), the date again the day
+the case was settled in `returns.time_zone`. On an invoice issued under the
 per-rate VAT method, the correction is worked out from what the invoice keeps:
 
 - When the case refunds its default amount, the invoice keeps, at each rate,
