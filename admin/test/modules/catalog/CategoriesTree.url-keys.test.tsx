@@ -203,6 +203,32 @@ describe('CategoriesTree — URL keys in the edit panel (feature 214, US4)', () 
     expect(within(retail).getByLabelText(tr('categories.urlKeys.channelKey'))).toHaveAttribute('readonly');
   });
 
+  // Ruling Q1 (2026-12-21; US3 scenario 4): the tie warning names the other category and opens it.
+  it('a tie warning names the other category, and its link opens that category in the panel', async () => {
+    const tie = {
+      id: '44444444-4444-4444-8444-444444444401',
+      oldSlug: 'lighting',
+      newSlug: 'furniture',
+      renamedAt: '2026-12-01T10:00:00.000Z',
+      reason: 'duplicate',
+      tie: true,
+      legacyRedirect: false,
+      legacyRedirectPaths: [],
+      tieWith: { categoryId: LIGHTING, category: { name: { 'en-US': 'Lighting' }, slug: 'lighting' } },
+    };
+    const base = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation(async (url: string) => {
+      if (url === `${CATEGORIES_URL}/${FURNITURE}/url-keys`) return { data: { ...urlKeys, upgradeRenames: [tie] } };
+      if (url === `${CATEGORIES_URL}/${LIGHTING}/url-keys`) return { data: { ...urlKeys, globalKey: 'lighting' } };
+      return base(url);
+    });
+    renderTree();
+    const form = await openEdit();
+    expect(await within(form).findByText(tr('categories.urlKeys.upgrade.tieWith', { name: 'Lighting' }))).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: tr('categories.urlKeys.upgrade.tieOpen', { name: 'Lighting' }) }));
+    await waitFor(() => expect((screen.getByLabelText('URL key') as HTMLInputElement).value).toBe('lighting'));
+  });
+
   it('the create form names the Global key "URL key" and sends no per-channel keys', async () => {
     renderTree();
     fireEvent.click(await screen.findByRole('button', { name: en['categories.action.newRoot']! }));

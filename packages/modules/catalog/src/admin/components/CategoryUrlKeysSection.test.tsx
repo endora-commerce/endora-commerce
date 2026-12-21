@@ -95,12 +95,21 @@ const grammarRename: Data['upgradeRenames'][number] = {
 
 interface Harness {
   stages: Array<[string, ScopedWriteOp<string> | undefined]>;
+  /** The categories the section asked the panel to open (ruling Q1's link). */
+  opened: string[];
 }
 
 function renderSection(
-  options: { canWrite?: boolean; errors?: Record<string, string>; language?: 'en' | 'pl'; staged?: Record<string, ScopedWriteOp<string>> } = {},
+  options: {
+    canWrite?: boolean;
+    errors?: Record<string, string>;
+    language?: 'en' | 'pl';
+    staged?: Record<string, ScopedWriteOp<string>>;
+    /** `false` renders the section without `onOpenCategory`, as a host that cannot navigate. */
+    canOpen?: boolean;
+  } = {},
 ): Harness {
-  const harness: Harness = { stages: [] };
+  const harness: Harness = { stages: [], opened: [] };
   function Host(): ReactNode {
     const [staged, setStaged] = useState<Record<string, ScopedWriteOp<string>>>(options.staged ?? {});
     return (
@@ -119,6 +128,7 @@ function renderSection(
           });
         }}
         errors={options.errors ?? {}}
+        {...(options.canOpen === false ? {} : { onOpenCategory: (id: string): void => void harness.opened.push(id) })}
       />
     );
   }
@@ -336,6 +346,58 @@ describe('CategoryUrlKeysSection — what the upgrade changed (ruling OQ-1, OQ-5
     expect(screen.queryByRole('heading', { name: tr('categories.urlKeys.former.title') })).toBeNull();
   });
 
+  // Ruling Q1 (2026-12-21; US3 scenario 4): the record keeps the other category of a tie.
+  const tieRename: Data['upgradeRenames'][number] = {
+    ...grammarRename,
+    oldSlug: 'akcesoria',
+    newSlug: 'ogrod-akcesoria',
+    reason: 'duplicate',
+    tie: true,
+    legacyRedirect: false,
+    legacyRedirectPaths: [],
+    tieWith: { categoryId: HOLDER, category: { name: { 'en-US': 'Garden accessories', 'pl-PL': 'Akcesoria ogrodowe' }, slug: 'akcesoria' } },
+  };
+
+  it('names the other category of a tie, and opens it in the panel', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [tieRename] }) });
+    const harness = renderSection();
+    expect(await screen.findByText(tr('categories.urlKeys.upgrade.tieWith', { name: 'Garden accessories' }))).toBeTruthy();
+    expect(screen.queryByText(tr('categories.urlKeys.upgrade.tie'))).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: tr('categories.urlKeys.upgrade.tieOpen', { name: 'Garden accessories' }) }));
+    expect(harness.opened).toEqual([HOLDER]);
+  });
+
+  it('names the other category without a link where the panel cannot open it', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [tieRename] }) });
+    renderSection({ canOpen: false });
+    expect(await screen.findByText(tr('categories.urlKeys.upgrade.tieWith', { name: 'Garden accessories' }))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: tr('categories.urlKeys.upgrade.tieOpen', { name: 'Garden accessories' }) })).toBeNull();
+  });
+
+  it('falls back to the other category’s key when it has no name', async () => {
+    getSpy.mockResolvedValue({
+      data: keysFixture({ upgradeRenames: [{ ...tieRename, tieWith: { categoryId: HOLDER, category: { name: {}, slug: 'akcesoria' } } }] }),
+    });
+    renderSection();
+    expect(await screen.findByText(tr('categories.urlKeys.upgrade.tieWith', { name: 'akcesoria' }))).toBeTruthy();
+  });
+
+  it('says the other category was deleted since, with no link, once it is gone', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [{ ...tieRename, tieWith: { categoryId: HOLDER, category: null } }] }) });
+    renderSection();
+    expect(await screen.findByText(tr('categories.urlKeys.upgrade.tieDeleted'))).toBeTruthy();
+    expect(screen.queryByText(tr('categories.urlKeys.upgrade.tie'))).toBeNull();
+    expect(screen.queryByRole('button', { name: /Garden accessories/ })).toBeNull();
+  });
+
+  it('names the other category in Polish', async () => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [tieRename] }) });
+    renderSection({ language: 'pl' });
+    expect(await screen.findByText(tr('categories.urlKeys.upgrade.tieWith', { name: 'Akcesoria ogrodowe' }, plBundle))).toBeTruthy();
+    expect(screen.getByRole('button', { name: tr('categories.urlKeys.upgrade.tieOpen', { name: 'Akcesoria ogrodowe' }, plBundle) })).toBeTruthy();
+    expect(tr('categories.urlKeys.upgrade.tieDeleted', {}, plBundle)).not.toBe(tr('categories.urlKeys.upgrade.tieDeleted'));
+  });
+
   it('lists each former spelling read-only, with where it leads on every channel and when it changed', async () => {
     getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [grammarRename] }) });
     renderSection();
@@ -457,8 +519,25 @@ describe('CategoryUrlKeysSection — loading and failure', () => {
 });
 
 describe('CategoryUrlKeysSection — accessibility and Polish (US4 scenario 6, FR-023)', () => {
-  it('is axe-clean opened, with the upgrade notice and the former spellings', async () => {
-    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [grammarRename] }) });
+  it('is axe-clean opened, with the upgrade notice, a named tie and the former spellings', async () => {
+    getSpy.mockResolvedValue({
+      data: keysFixture({
+        upgradeRenames: [
+          grammarRename,
+          {
+            ...grammarRename,
+            id: '44444444-4444-4444-8444-444444444402',
+            oldSlug: 'akcesoria',
+            newSlug: 'ogrod-akcesoria',
+            reason: 'duplicate',
+            tie: true,
+            legacyRedirect: false,
+            legacyRedirectPaths: [],
+            tieWith: { categoryId: HOLDER, category: { name: { 'en-US': 'Garden accessories' }, slug: 'akcesoria' } },
+          },
+        ],
+      }),
+    });
     const { container } = { container: document.body };
     renderSection();
     await openSection();

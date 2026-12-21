@@ -180,6 +180,37 @@ describe('categoryUrlKeysResponseSchema — GET …/categories/:id/url-keys (adm
     const { id: _id, ...noId } = rename;
     expect(categoryUrlKeysResponseSchema.safeParse({ data: { ...base, upgradeRenames: [noId] } }).success).toBe(false);
   });
+
+  // Ruling Q1 (2026-12-21; US3 scenario 4) — a tie names the other category; additive, so a rename
+  // without `tieWith` (written before the ruling) still parses.
+  it('carries the other category of a tie: its id, and its name and key while it exists', () => {
+    const O = '33333333-3333-4333-8333-333333333333';
+    const rename = {
+      id: R,
+      oldSlug: 'akcesoria',
+      newSlug: 'ogrod-akcesoria',
+      renamedAt: '2026-12-17T10:00:00.000Z',
+      reason: 'duplicate',
+      tie: true,
+      legacyRedirect: false,
+      legacyRedirectPaths: [],
+    };
+    const parse = (tieWith: unknown) =>
+      categoryUrlKeysResponseSchema.safeParse({ data: { ...base, upgradeRenames: [{ ...rename, tieWith }] } });
+    const live = parse({ categoryId: O, category: { name: { 'en-US': 'Accessories', 'pl-PL': 'Akcesoria' }, slug: 'akcesoria' } });
+    expect(live.success).toBe(true);
+    expect(live.data?.data.upgradeRenames[0]?.tieWith).toEqual({
+      categoryId: O,
+      category: { name: { 'en-US': 'Accessories', 'pl-PL': 'Akcesoria' }, slug: 'akcesoria' },
+    });
+    // Deleted since the upgrade: the id stays, the category does not.
+    expect(parse({ categoryId: O, category: null }).success).toBe(true);
+    // Not a tie, or a tie recorded before the ruling.
+    expect(parse(null).success).toBe(true);
+    expect(parse({ categoryId: 'not-a-uuid', category: null }).success).toBe(false);
+    expect(parse({ categoryId: O }).success).toBe(false);
+    expect(parse({ categoryId: O, category: { name: {}, slug: 7 } }).success).toBe(false);
+  });
 });
 
 describe('refusal details (admin-api §3)', () => {

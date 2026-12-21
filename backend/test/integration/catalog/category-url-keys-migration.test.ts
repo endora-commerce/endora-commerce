@@ -44,6 +44,8 @@ interface RenameRow {
   new_slug: string;
   reason: string;
   tie: boolean;
+  /** Ruling Q1 (2026-12-21): the other category of a tie; null when `tie` is false. */
+  tie_category_id: string | null;
   legacy_redirect: boolean;
   renamed_at: Date | string;
   announced_at: Date | string | null;
@@ -184,7 +186,7 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
       expect(await slugOf(tx, active!)).toBe(`${p}-akcesoria`);
       expect(await slugOf(tx, inactive!)).toBe(`${p}-tools-${p}-akcesoria`);
       const [row] = await renamesOf(tx, [inactive!, active!]);
-      expect(row).toMatchObject({ category_id: inactive, reason: 'duplicate', tie: false, legacy_redirect: false });
+      expect(row).toMatchObject({ category_id: inactive, reason: 'duplicate', tie: false, tie_category_id: null, legacy_redirect: false });
     });
   });
 
@@ -203,7 +205,7 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
       await tx.migrate('up');
       expect(await slugOf(tx, underFirst!)).toBe(`${p}-akcesoria`);
       expect(await slugOf(tx, underSecond!)).toBe(`${p}-second-${p}-akcesoria`);
-      expect((await renamesOf(tx, [underSecond!]))[0]).toMatchObject({ reason: 'duplicate', tie: false });
+      expect((await renamesOf(tx, [underSecond!]))[0]).toMatchObject({ reason: 'duplicate', tie: false, tie_category_id: null });
     });
   });
 
@@ -461,6 +463,7 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
       const legacy = rows.filter((row) => row.legacy_redirect);
       expect(legacy.map((row) => row.category_id)).toEqual([late]);
       expect(rows.every((row) => row.tie === false)).toBe(true);
+      expect(rows.every((row) => row.tie_category_id === null)).toBe(true);
     });
     await inTransaction(async (tx) => {
       await atPreviousMigration(tx);
@@ -477,8 +480,9 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
       await tx.migrate('up');
       const rows = await renamesOf(tx, [later!, earlier!]);
       expect(rows.find((row) => row.legacy_redirect)?.category_id).toBe(earlier);
-      expect(rows.find((row) => row.category_id === earlier)).toMatchObject({ legacy_redirect: true, tie: true, new_slug: `${p}-narzedzia` });
-      expect(rows.find((row) => row.category_id === later)).toMatchObject({ legacy_redirect: false, tie: true });
+      // Ruling Q1 (2026-12-21): each tied row names the other holder, which the panel's warning names.
+      expect(rows.find((row) => row.category_id === earlier)).toMatchObject({ legacy_redirect: true, tie: true, tie_category_id: later, new_slug: `${p}-narzedzia` });
+      expect(rows.find((row) => row.category_id === later)).toMatchObject({ legacy_redirect: false, tie: true, tie_category_id: earlier });
     });
     await inTransaction(async (tx) => {
       await atPreviousMigration(tx);
@@ -500,11 +504,16 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
       // The child of the lower-id parent, whatever its own id.
       expect(rows.find((row) => row.legacy_redirect)?.category_id).toBe(high);
       expect(rows.every((row) => row.tie)).toBe(true);
+      expect(Object.fromEntries(rows.map((row) => [row.category_id, row.tie_category_id]))).toEqual({ [high]: low, [low]: high });
     });
   });
 
   /** (q) seeds the tie fixture in the given order and answers (id → final slug, id → tie). */
-  async function tieFixture(tx: Tx, p: string, reverse: boolean): Promise<{ slugs: Record<string, string>; ties: Record<string, boolean> }> {
+  async function tieFixture(
+    tx: Tx,
+    p: string,
+    reverse: boolean,
+  ): Promise<{ slugs: Record<string, string>; ties: Record<string, boolean>; tieWith: Record<string, string | null> }> {
     const parentA = `aaaaaaaa-${p.slice(4, 8)}-4000-8000-00000000000a`;
     const parentB = `bbbbbbbb-${p.slice(4, 8)}-4000-8000-00000000000b`;
     const older = `cccccccc-${p.slice(4, 8)}-4000-8000-00000000000c`;
@@ -520,8 +529,10 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
     await tx.migrate('up');
     const ids = [parentA, parentB, older, newer];
     const slugs = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await slugOf(tx, id)] as const)));
-    const ties = Object.fromEntries((await renamesOf(tx, ids)).map((row) => [row.category_id, row.tie]));
-    return { slugs, ties };
+    const renames = await renamesOf(tx, ids);
+    const ties = Object.fromEntries(renames.map((row) => [row.category_id, row.tie]));
+    const tieWith = Object.fromEntries(renames.map((row) => [row.category_id, row.tie_category_id]));
+    return { slugs, ties, tieWith };
   }
 
   it('(q) a tie between reachable duplicates is flagged, with a deterministic winner independent of insertion order', async () => {
@@ -544,6 +555,9 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
     expect(forward!.slugs[newer]).toBe(`${p}-kit`);
     expect(forward!.slugs[older]).toBe(`${p}-b-${p}-kit`);
     expect(forward!.ties).toEqual({ [older]: true });
+    // Ruling Q1 (2026-12-21; US3 scenario 4): the record names the other category of the tie — the
+    // one that kept the slug — so the panel's warning can name it.
+    expect(forward!.tieWith).toEqual({ [older]: newer });
   });
 
   it('(q) distinct sort_order, or one the other\'s ancestor, is no tie', async () => {
@@ -561,8 +575,8 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
       const [ancestor] = await seed(tx, [{ slug: `${p}-nest`, sortOrder: 3 }]);
       const [descendant] = await seed(tx, [{ parentId: ancestor!, slug: `${p}-nest` }]);
       await tx.migrate('up');
-      expect((await renamesOf(tx, [renamed!]))[0]).toMatchObject({ tie: false });
-      expect((await renamesOf(tx, [descendant!]))[0]).toMatchObject({ tie: false, new_slug: `${p}-nest-${p}-nest` });
+      expect((await renamesOf(tx, [renamed!]))[0]).toMatchObject({ tie: false, tie_category_id: null });
+      expect((await renamesOf(tx, [descendant!]))[0]).toMatchObject({ tie: false, tie_category_id: null, new_slug: `${p}-nest-${p}-nest` });
     });
   });
 
@@ -665,7 +679,12 @@ describe('214 T007 — the category URL keys upgrade migration', () => {
       for (const pair of fixturePairs) {
         const recorded = rows.filter((row) => row.category_id === pair.id || row.category_id === pair.other_id);
         expect(recorded.length).toBeGreaterThan(0);
-        for (const row of recorded) expect(row.tie, `${pair.key}`).toBe(pair.tie);
+        for (const row of recorded) {
+          expect(row.tie, `${pair.key}`).toBe(pair.tie);
+          // Ruling Q1 (2026-12-21): a tied row names the pair's other member, as the query does.
+          const other = row.category_id === pair.id ? pair.other_id : pair.id;
+          expect(row.tie_category_id, `${pair.key}`).toBe(pair.tie ? other : null);
+        }
       }
       expect(fixturePairs.map((pair) => pair.tie).sort()).toEqual([false, true]);
     });
