@@ -265,6 +265,7 @@
   "detail.deliveryRefused.withheld": "A refused parcel is refunded in full: refund every line in full, or do not mark the parcel refused.",
   "auditLog.return_case.delivery_refused.set": "Return parcel marked refused or unmarked",
   "detail.settlement.correctiveInvoiceRequired": "Required: the order has no VAT invoice yet, so the corrective invoice is issued straight after it.",
+  "detail.settlement.correctiveInvoiceRequiredDeliveryRefused": "Required: the parcel was refused and never delivered, and the order's VAT invoice already covers the goods, so the corrective invoice removes them from it.",
   "detail.settlement.reducedRefundFee": "The reduced amount is settled as a fee included in the sale (with VAT) on the invoice or its correction. Damages or a contractual penalty need an accounting note issued outside the platform.",
   "detail.purchaseCard": "Purchase",
   "detail.purchaseDate": "Purchase date",
