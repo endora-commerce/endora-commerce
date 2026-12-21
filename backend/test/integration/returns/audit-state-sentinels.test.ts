@@ -98,11 +98,15 @@ const S = {
   guestFileName: 'S470-GUEST-FILE.pdf',
   mergeNote: 'S470-MERGE-NOTE',
   mergeFileName: 'S470-MERGE-FILE.pdf',
+  damagesReason: 'S470-REASON-DAMAGES',
+  feeReason: 'S470-REASON-FEE',
 } as const;
 /** The order line's price and the refund approved for it. */
 const LINE_AMOUNT = 4704.47;
 /** A return delivery method's cost: the configuration records it, a case's entry never does. */
 const RETURN_COST = 47047.47;
+/** Issue #2787 (PR 3) — what the operator withheld on a line: the case stores it, its entry never does. */
+const WITHHELD = 470470.47;
 
 type Entry = Pick<AuditLogEntry, 'action' | 'objectType' | 'objectId' | 'stateBefore' | 'stateAfter'>;
 
@@ -164,7 +168,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     undo.push(await allowOffPlatform(h));
     undo.push(await allowGuests(h));
     complaintReason = await complaintReasonId(h.em());
-    caseSentinels = [...Object.values(S), LINE_AMOUNT, RETURN_COST, TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID];
+    caseSentinels = [...Object.values(S), LINE_AMOUNT, RETURN_COST, WITHHELD, TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID];
   }, 5 * 60_000);
 
   afterAll(async () => {
@@ -265,6 +269,55 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     expect(of('return_case.attachment.add')[0]!.stateAfter).toEqual({ attachmentId: expect.any(String), type: 'other' });
     expect(of('return_shipment.create', shipmentId)[0]!.stateAfter).toEqual({ returnCaseId: caseId, direction: 'inbound' });
     expect(of('return.settled')[0]!.stateAfter).toMatchObject({ resolutionType: 'refund', currency: 'PLN' });
+  });
+
+  // Issue #2787 (PR 3) — the deduction a settlement stores: the entry names its
+  // kind by line, never the amount withheld or the operator's reason.
+  it('a return withholding damages and a fee — the kind by line, never the amount or the reason', async () => {
+    const lineAmount = (WITHHELD + 100).toFixed(2);
+    const { orderId, itemIds } = await seedReturnableOrder(h.em(), {
+      lines: [
+        { quantity: 1, name: S.product },
+        { quantity: 1, name: S.product },
+      ],
+    });
+    const em = h.em().fork();
+    for (const id of itemIds) await em.nativeUpdate(OrderItem, { id }, { unitPrice: lineAmount, lineTotal: lineAmount });
+    const orderTotal = (2 * (WITHHELD + 100)).toFixed(2);
+    await em.nativeUpdate(Order, { id: orderId }, { subtotal: orderTotal, total: orderTotal });
+    const reasonId = await anyReasonId(h.em());
+    const filed = await ok(
+      h.app.inject({
+        method: 'POST',
+        url: '/api/v1/returns',
+        cookies: CUSTOMER_COOKIE,
+        payload: { orderId, kind: 'return', lines: itemIds.map((orderItemId) => ({ orderItemId, quantity: 1, reasonId })) },
+      }),
+    );
+    const { id: caseId, items } = dataOf<{ id: string; items: Array<{ id: string; orderItemId: string }> }>(filed);
+    await ok(admin('POST', `/api/v1/admin/returns/${caseId}/authorize`));
+    await ok(admin('POST', `/api/v1/admin/returns/${caseId}/transition`, { to: 'received' }));
+    await ok(
+      admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
+        resolutionType: 'refund',
+        refundPaymentMethodId: randomUUID(),
+        lines: [
+          { returnCaseItemId: items[0]!.id, approvedRefundAmount: 100, deductionKind: 'damages', deductionReason: S.damagesReason },
+          { returnCaseItemId: items[1]!.id, approvedRefundAmount: 100, deductionKind: 'fee', deductionReason: S.feeReason },
+        ],
+      }),
+    );
+
+    const entries = await entriesOf([caseId]);
+    expectCaseEntriesClean(entries, [lineAmount]);
+    const { deductions } = only(entries, 'return.settled').stateAfter as { deductions: unknown[] };
+    expect(deductions).toHaveLength(2);
+    expect(deductions).toEqual(
+      expect.arrayContaining([
+        { itemId: items[0]!.id, kind: 'damages' },
+        { itemId: items[1]!.id, kind: 'fee' },
+      ]),
+    );
   });
 
   it('a case without a platform order — its contact, lines, comment and proof, settled outside with a note', async () => {
