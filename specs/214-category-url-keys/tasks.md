@@ -265,6 +265,7 @@ builds on them and this phase only verifies.
   - *PR-6 (not done):* 0.116.0 is released and the next page does not exist yet, so by coordinator ruling no `upgrading-an-instance` page is edited. The full note, English and Polish, is `specs/214-category-url-keys/upgrade-note.md`, to paste at the end of the release page open when 214 merges. It carries `TODO(T067)` lines for the redirect-shadow confirmation, and also the D-307 import-warnings break, whose note the model changeset names but no page holds.
 - [ ] T059 [P] Run `quickstart.md` end to end on a local stack; fix every divergence in docs or code.
 - [ ] T060 Final checks: `pnpm run build:packages`; `pnpm -r run typecheck`; `pnpm -r run lint`; `pnpm --filter backend run test:unit:fast`; `pnpm --filter '!backend' run test`; targeted contract/integration suites of `catalog`, `import_export`, `seo`, `megamenu`, `url_redirects`; `pnpm run check:naming && pnpm run check:language`; `check:module-docs`; grep `BT/**` for every removed or renamed path (`findCategory`, `categories_parent_slug_unique`); generators produce no diff; `pnpm changeset:status` lists the expected packages.
+  - *Coordinator ruling, after PR-6:* the final check also re-reads the category URL-keys docs — `CAT/docs/catalog/url-keys-and-redirects.md` and its Polish copy under `docs/i18n/pl/` — against the behaviour merged with 213's T041b and 214's T061 (automatic redirect rules on a key change; *When a category key changes*, *Former spellings from the upgrade*), and corrects either side where they differ.
 
 ---
 

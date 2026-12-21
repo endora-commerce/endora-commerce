@@ -141,10 +141,11 @@ Every other refusal applies to the whole call, which then writes nothing:
 `404 NOT_FOUND` for an unknown or deleted category, `422 SCOPE_INVALID` for a
 channel that does not exist or a language it does not offer, and
 `422 VALIDATION_FAILED` for a key outside the grammar or one scope named twice.
-While a categories file of more than 64 keys is importing, the call waits for
-it for up to 30 seconds; after that it is refused with
+While a categories file of more than 64 keys is importing, a call that changes
+a key waits for it for up to 30 seconds; after that it is refused with
 `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, writes nothing, and can be sent
-again once the import has finished.
+again once the import has finished. A call whose keys all equal the stored
+ones does not wait.
 
 A call that changes a key is one `category.url_keys.set` entry, recording the
 keys before and after and the keys that were not written; it announces

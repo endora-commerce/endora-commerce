@@ -250,13 +250,18 @@ najwyżej 1 000 nowych kluczy, pozostałe są zgłaszane jako `limit_reached`.
 `catalogCategoryReadPort.effectiveUrlKeys(categoryIds, channelId)` odczytuje klucz obowiązujący
 każdej kategorii w każdym języku kanału.
 
-**Podczas importu dużego pliku kategorii** zapisy kluczy czekają. Plik kategorii, który zapisuje
-więcej niż 64 klucze, przez cały import zajmuje wszystkie klucze kategorii, a każdy inny zapis klucza
-kategorii — tworzenie w panelu, aktualizacja (edytor zawsze wysyła klucz URL, więc dotyczy to każdego
-zapisu edytora), usunięcie, `setUrlKeys` i mniejszy plik kategorii — czeka na niego do 30 sekund.
-Zapis, który po 30 sekundach nadal czeka, jest odrzucany z `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`
-i niczego nie zapisuje; edytor pokazuje komunikat i zachowuje Twoje zmiany, więc zapisz ponownie po
-zakończeniu importu.
+**Podczas importu dużego pliku kategorii** zmiany kluczy czekają. Plik kategorii, który zapisuje
+więcej niż 64 klucze, przez cały import zajmuje wszystkie klucze kategorii. W tym czasie każdy zapis,
+który zmienia klucz kategorii, czeka na niego do 30 sekund: utworzenie kategorii, zapis zmieniający
+klucz URL albo klucz kanału, usunięcie kategorii, `setUrlKeys` z nowym kluczem i mniejszy plik
+kategorii. Zapis, który nie zmienia żadnego klucza, nie czeka: zapis samej nazwy przechodzi od razu,
+choć edytor zawsze wysyła klucz URL. Zapis, który po 30 sekundach nadal czeka, jest odrzucany z
+`409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` i niczego nie zapisuje; edytor pokazuje komunikat i
+zachowuje Twoje zmiany, więc zapisz ponownie po zakończeniu importu.
+
+Duży plik kategorii też czeka, do 30 sekund, gdy trwa import innego dużego pliku albo zapis zmian
+kluczy. Plik, który w tym czasie nie może się rozpocząć, jest odrzucany w całości z
+`409 CATEGORIES_IMPORT_IN_PROGRESS` i niczego nie importuje; zaimportuj go ponownie za chwilę.
 
 ### Pliki kategorii {#categories-files}
 
@@ -342,7 +347,8 @@ reguł dla zmian wprowadzonych w czasie, gdy były wyłączone; reguły utworzon
 | `NOT_FOUND` | 404 | Kategoria zapisu kluczy nie istnieje albo dawna pisownia nie jest jedną z włączonych dawnych pisowni kategorii |
 | `CATEGORY_NOT_FOUND` | 404 | Kategoria wyłączanej dawnej pisowni nie istnieje |
 | `VALIDATION_FAILED` | 400 | Klucz spoza gramatyki albo więcej wpisów, niż może zawierać żądanie |
-| `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | Trwał import pliku kategorii z więcej niż 64 kluczami, a zapis czekał na niego 30 sekund; nic nie zostało zapisane, więc wyślij go ponownie po zakończeniu importu |
+| `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | Trwał import pliku kategorii z więcej niż 64 kluczami, a zapis, który zmieniał klucz, czekał na niego 30 sekund; nic nie zostało zapisane, więc wyślij go ponownie po zakończeniu importu |
+| `CATEGORIES_IMPORT_IN_PROGRESS` | 409 | Plik kategorii z więcej niż 64 kluczami czekał 30 sekund na inny taki plik albo na zapis zmian kluczy; cały plik został odrzucony i nic nie zostało zaimportowane |
 
 Każdy wpis `details.conflicts` zawiera klucz, jego kanał i język (`null` dla klucza globalnego) oraz
 kategorię, do której należy (`heldByCategoryId`, `heldByCategoryName`).

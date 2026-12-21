@@ -144,11 +144,15 @@ slugs stay renamed and `category_upgrade_slug_renames` is kept.
   hyphens after lower-casing — `akcesoria_ogrod`, `wiertarki.html` — is a row error, and the file
   imports nothing: fix the slug in the file. A slug in another case now names the existing category
   instead of creating a second one, and a row no longer matches a deleted category.
-- **Saves wait while a large categories file imports.** A categories file that writes more than 64
-  keys holds every category key until it finishes. Meanwhile saving the category editor, creating or
-  deleting a category, an integration's key write and a smaller categories file wait up to 30
-  seconds, and are then refused with "A categories file is being imported. Saving URL keys waits for
-  it to finish; try again in a moment." Nothing is written; save again once the import has finished.
+- **Key changes wait while a large categories file imports.** A categories file that writes more
+  than 64 keys holds every category key until it finishes. Meanwhile a save that changes the URL key
+  or a per-channel key, creating or deleting a category, an integration's new key and a smaller
+  categories file wait up to 30 seconds, and are then refused with "A categories file is being
+  imported. Saving URL keys waits for it to finish; try again in a moment." Nothing is written; save
+  again once the import has finished. A save that changes no key, such as a new name, does not wait.
+- **A large categories file that cannot start is refused as a whole.** It waits up to 30 seconds for
+  another large file or for key changes being saved, then is refused with
+  `409 CATEGORIES_IMPORT_IN_PROGRESS`, and nothing is imported. Import large files one at a time.
 
 ### For API clients and integrators {#after-0-117-0-category-url-keys-api}
 
@@ -170,9 +174,11 @@ slugs stay renamed and `category_upgrade_slug_renames` is kept.
   and, for storefronts, `GET /api/v1/catalog/categories/resolve/<key>`.
 - **New error codes:** `409 CATEGORY_URL_KEY_TAKEN` (a Channel or Channel × language key another
   category holds), `404 CATEGORY_NOT_FOUND` (the resolve, and an unknown category on the
-  former-spelling route) and `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (a key write waited 30
-  seconds for a categories file of more than 64 keys; nothing was written, retry it once the import
-  has finished). Each carries a sentence in English and Polish.
+  former-spelling route), `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (a write that changes a key
+  waited 30 seconds for a categories file of more than 64 keys; nothing was written, retry it once
+  the import has finished) and `409 CATEGORIES_IMPORT_IN_PROGRESS` (the import route: a categories
+  file of more than 64 keys waited 30 seconds for another one or for key changes; the whole file was
+  refused). Each carries a sentence in English and Polish.
 - TODO(T067): `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`, `confirmRedirectShadows`, and the categories
   import's `url_key_shadows_redirect` warning.
 - **A tool that reads the categories export by position** must read it by header: `id` comes first,
@@ -357,12 +363,16 @@ slugi pozostają zmienione, a `category_upgrade_slug_renames` zostaje zachowana.
   wiersza, a plik niczego nie importuje: popraw slug w pliku. Slug w innej wielkości liter wskazuje
   teraz istniejącą kategorię, zamiast tworzyć drugą, a wiersz nie jest już dopasowywany do usuniętej
   kategorii.
-- **Zapisy czekają w czasie importu dużego pliku kategorii.** Plik kategorii, który zapisuje więcej
-  niż 64 klucze, zajmuje wszystkie klucze kategorii do końca importu. W tym czasie zapis edytora
-  kategorii, utworzenie lub usunięcie kategorii, zapis klucza przez integrację i mniejszy plik
-  kategorii czekają do 30 sekund, a potem są odrzucane komunikatem „Trwa import pliku kategorii. Zapis
-  kluczy URL czeka na jego zakończenie; spróbuj ponownie za chwilę.” Nic nie zostaje zapisane; zapisz
-  ponownie po zakończeniu importu.
+- **Zmiany kluczy czekają w czasie importu dużego pliku kategorii.** Plik kategorii, który zapisuje
+  więcej niż 64 klucze, zajmuje wszystkie klucze kategorii do końca importu. W tym czasie zapis
+  zmieniający klucz URL albo klucz kanału, utworzenie lub usunięcie kategorii, nowy klucz zapisywany
+  przez integrację i mniejszy plik kategorii czekają do 30 sekund, a potem są odrzucane komunikatem
+  „Trwa import pliku kategorii. Zapis kluczy URL czeka na jego zakończenie; spróbuj ponownie za
+  chwilę.” Nic nie zostaje zapisane; zapisz ponownie po zakończeniu importu. Zapis, który nie zmienia
+  żadnego klucza, na przykład nowa nazwa, nie czeka.
+- **Duży plik kategorii, który nie może się rozpocząć, jest odrzucany w całości.** Czeka do 30 sekund
+  na inny duży plik albo na zapis zmian kluczy, a potem jest odrzucany z
+  `409 CATEGORIES_IMPORT_IN_PROGRESS` i nic nie zostaje zaimportowane. Duże pliki importuj po jednym.
 
 ### Dla klientów API i integratorów {#after-0-117-0-category-url-keys-api}
 
@@ -384,9 +394,11 @@ slugi pozostają zmienione, a `category_upgrade_slug_renames` zostaje zachowana.
   oraz, dla sklepów, `GET /api/v1/catalog/categories/resolve/<key>`.
 - **Nowe kody błędów:** `409 CATEGORY_URL_KEY_TAKEN` (klucz kanału lub kanału × języka należący do
   innej kategorii), `404 CATEGORY_NOT_FOUND` (rozpoznawanie adresu i nieznana kategoria w punkcie
-  końcowym dawnych zapisów) oraz `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (zapis klucza czekał 30
-  sekund na plik kategorii z więcej niż 64 kluczami; nic nie zostało zapisane, ponów go po zakończeniu
-  importu). Każdy ma komunikat po angielsku i po polsku.
+  końcowym dawnych zapisów), `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (zapis zmieniający klucz
+  czekał 30 sekund na plik kategorii z więcej niż 64 kluczami; nic nie zostało zapisane, ponów go po
+  zakończeniu importu) oraz `409 CATEGORIES_IMPORT_IN_PROGRESS` (punkt końcowy importu: plik kategorii
+  z więcej niż 64 kluczami czekał 30 sekund na inny taki plik albo na zapis zmian kluczy; cały plik
+  został odrzucony). Każdy ma komunikat po angielsku i po polsku.
 - TODO(T067): `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`, `confirmRedirectShadows` i ostrzeżenie
   `url_key_shadows_redirect` importu kategorii.
 - **Narzędzie, które czyta eksport kategorii według pozycji kolumn**, musi czytać go według nagłówków:

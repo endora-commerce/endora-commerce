@@ -95,12 +95,19 @@ cannot take a Global key that a rename in the same file gives up. Import such a 
 
 **A large file holds the category keys while it imports.** A file that writes more than 64 keys
 reserves every category URL key for the whole of its import, instead of one key at a time. Meanwhile
-every other category key write waits for it for up to 30 seconds: saving the category editor,
-creating or deleting a category, an integration's key write and a smaller categories file. One still waiting
-after 30 seconds is refused with `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` and writes nothing; the
-admin says that a categories file is being imported, and the save can be repeated once it has
-finished. A smaller file refused this way reports the code as its row error and imports nothing.
-Import large categories files when nobody is editing categories.
+every write that changes a category key waits for it for up to 30 seconds: a save of the category
+editor that changes the URL key or a per-channel key, creating or deleting a category, an
+integration's new key and a smaller categories file. A save that changes no key, such as a new name,
+does not wait. One still waiting after 30 seconds is refused with
+`409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` and writes nothing; the admin says that a categories file
+is being imported, and the save can be repeated once it has finished. A smaller file refused this
+way reports the code as its row error and imports nothing.
+
+A large file waits as well, for up to 30 seconds, for another large file or for key changes being
+saved. A large file that cannot start in that time is refused as a whole with
+`409 CATEGORIES_IMPORT_IN_PROGRESS`: nothing is imported and there is no report, as for any other
+refusal of the whole file. Import it again in a moment, and import large categories files one at a
+time.
 
 The import is one audited change (`catalog.categories.import`); its record counts the keys written
 and the keys refused. Every category whose keys changed is announced once, so the storefront, the
