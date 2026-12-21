@@ -83,6 +83,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // the outcome code (`correctiveInvoice`) and the trigger code.
   'refundId',
   'correctiveInvoiceId',
+  // Issue #2787 (Q-B): the return cases whose corrections carry a complaint's money, by id.
+  'includedInReturnCaseIds',
 ]);
 
 /**
