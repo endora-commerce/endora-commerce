@@ -8,6 +8,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { withModuleOff } from '../../helpers/off-state.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
+import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from './helpers.js';
 
 const CHANNEL = 'ret-deduct';
@@ -359,6 +360,22 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
     expect((await withSystemScope('test: list the invoices', () => read.listForOrder(orderId))).map((i) => i.id)).not.toContain(issued.id);
     const invoices = await admin('GET', `/api/v1/admin/invoices?filter[orderId]=${orderId}`);
     expect((invoices.json() as { data: Array<{ id: string }> }).data.map((i) => i.id)).not.toContain(issued.id);
+  });
+
+  // Ruling Q-7 — erasing the customer clears the operator's reason on the case; the
+  // issued note is an accounting document and keeps its snapshot.
+  it('erasing the customer clears the operator’s reason on the case, and the debit note keeps its own', async () => {
+    const { orderId, gadget } = await seedOrder();
+    const { caseId, itemId, rmaNumber } = await receivedReturn(orderId, gadget);
+    await settled(caseId, itemId, { kind: 'damages', reason: 'Scratched housing' });
+    const before = await noteOf(caseId);
+
+    const erasure = h.container.resolve('returnsErasureService') as ReturnErasureService;
+    expect(await erasure.eraseForAccount(TEST_CUSTOMER_ID)).toBeGreaterThan(0);
+
+    expect((await detailOf(caseId)).items[0]!.deduction).toEqual({ kind: 'damages', amount: 9.6, reason: null });
+    expect(await noteOf(caseId)).toEqual(before);
+    expect(before!.lines[0]!.name).toBe(`Odszkodowanie (Scratched housing) — zwrot ${rmaNumber}: Gadget`);
   });
 
   it('a line settled before 0.118.0 — no kind stored — is a fee, and takes no note', async () => {
