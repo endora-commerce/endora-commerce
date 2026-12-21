@@ -112,6 +112,51 @@ nothing records nothing. The Inventory module's threshold screen writes the cate
 through this method, and its own `low_stock_threshold.update` entry records
 only the global and per-product thresholds.
 
+## URL keys {#url-keys}
+
+`setUrlKeys(id, writes, options?)` writes a category's URL keys the way an
+integration should: it never forces a key. Each write is
+`{ channelId, languageCode, key }`:
+
+- `channelId` `null` is the Global key (the category's slug), with
+  `languageCode` `null`;
+- a `channelId` with `languageCode` `null` is the Channel key, and with a
+  language it is the Channel × language key;
+- `key` `null` removes the category's own key at that scope, so the key above
+  it applies there again. The Global key cannot be removed.
+
+Keys are normalised (Unicode NFC, then lower case) and must be lower-case
+words joined by hyphens, at most 160 characters. The answer is
+`{ outcomes }`, one per write in the order given, each with the scope and the
+normalised key:
+
+- `{ written: true }` — the key is stored;
+- `{ written: false, issue: { kind: "current", heldByCategoryId } }` — another
+  live category already holds the key there, so it is not written; the call
+  goes on with the other writes;
+- `{ written: false, issue: { kind: "limit_reached" } }` — one call reserves at
+  most 1 000 new keys; the writes beyond that are not made.
+
+Every other refusal applies to the whole call, which then writes nothing:
+`404 NOT_FOUND` for an unknown or deleted category, `422 SCOPE_INVALID` for a
+channel that does not exist or a language it does not offer, and
+`422 VALIDATION_FAILED` for a key outside the grammar or one scope named twice.
+While a categories file of more than 64 keys is importing, the call waits for
+it for up to 30 seconds; after that it is refused with
+`409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, writes nothing, and can be sent
+again once the import has finished.
+
+A call that changes a key is one `category.url_keys.set` entry, recording the
+keys before and after and the keys that were not written; it announces
+`category.url_keys.updated.v1`, and `category.updated.v1` too when the Global
+key changed. A call that changes nothing records nothing. `update` with a new
+`slug` also changes the Global key, but refuses a taken one with
+`409 CATEGORY_SLUG_TAKEN` instead of reporting it.
+
+To read the keys back, `catalogCategoryReadPort.effectiveUrlKeys(categoryIds,
+channelId)` answers each category's effective key in every language of the
+channel. The key model is described in *URL keys and redirects*.
+
 ## Not offered
 
 The category's page content (its own screen), category import (the bulk

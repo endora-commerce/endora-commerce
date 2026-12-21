@@ -252,6 +252,13 @@ module is on, the category's **Price display mode**, contributed by that module 
 buttons. The **Main image** sits below them and applies at once, outside Save. In the new-category form the slug is
 made from the name as you type it; type your own to stop that.
 
+The slug field is called **URL key**: it is the category's Global key, the last segment of its storefront address
+`/c/<key>`, and it is unique among all live categories. Below it, the section **Different address per sales channel
+or language** gives the category its own key on a sales channel, or in one language of a channel; every other place
+uses the key above it. Those keys are saved by the same Save. How keys are resolved on the storefront, the former
+spellings the upgrade kept, the categories file columns and the server-side port are described in [URL keys and
+redirects](./catalog/url-keys-and-redirects.md), under *Categories*.
+
 The category has a **name for every language your active sales channels offer**, one field each, all shown at
 once. A name stored in a language no active channel offers any more stays in the editor, read-only and marked
 **Not in any channel**; saving keeps it unchanged. If the channels' languages cannot be read, the editor says so

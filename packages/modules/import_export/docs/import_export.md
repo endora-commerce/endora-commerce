@@ -93,6 +93,15 @@ in the header are compared ignoring case.
 New categories are created before the file's renames and key changes are applied, so a new category
 cannot take a Global key that a rename in the same file gives up. Import such a change as two files.
 
+**A large file holds the category keys while it imports.** A file that writes more than 64 keys
+reserves every category URL key for the whole of its import, instead of one key at a time. Meanwhile
+every other category key write waits for it for up to 30 seconds: saving the category editor,
+creating or deleting a category, an integration's key write and a smaller categories file. One still waiting
+after 30 seconds is refused with `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` and writes nothing; the
+admin says that a categories file is being imported, and the save can be repeated once it has
+finished. A smaller file refused this way reports the code as its row error and imports nothing.
+Import large categories files when nobody is editing categories.
+
 The import is one audited change (`catalog.categories.import`); its record counts the keys written
 and the keys refused. Every category whose keys changed is announced once, so the storefront, the
 menus and the sitemaps pick up its new addresses.
