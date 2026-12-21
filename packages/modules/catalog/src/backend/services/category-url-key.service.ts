@@ -363,7 +363,6 @@ export class CategoryUrlKeyService {
     writes: readonly CategoryUrlKeyWrite[],
     options: CategoryUrlKeyCheckOptions,
   ): Promise<CategoryUrlKeyEffects> {
-    // command-coverage-ignore: runs only on the caller's Command `em` (create, update, url_keys.set).
     // The namespace before the category lock (review of PR #2797), so a write never holds a category
     // row while it waits for a categories file that will want that row.
     if (options.namespace) options.namespace.assertHeldBy(em);
