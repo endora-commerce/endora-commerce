@@ -120,6 +120,7 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
               <MobileFilterSheet
                 key="mobile-filter-sheet"
                 resultCount={products.data.length}
+                locale={locale}
                 activeFilterCount={activeFilterCount}
                 clearHref={clearHref}
                 labels={filterLabels}

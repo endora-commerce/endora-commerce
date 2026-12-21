@@ -444,6 +444,8 @@
   "localizedTextFields.outside.badge": "Not in any channel",
   "localizedTextFields.outside.hint": "No sales channel offers this language. Shown as stored, read-only.",
   "localizedTextFields.nameIn": "Name — {language}",
+  "localizedTextFields.languages.loading": "Loading the enabled languages…",
+  "localizedTextFields.languages.failed": "Could not read the enabled languages. Showing English, your language and the stored ones.",
   "boardCardFields.shown.title": "Shown on the card",
   "boardCardFields.shown.count": "{count} of {max}",
   "boardCardFields.shown.empty": "No field is chosen: a card shows the title alone.",
