@@ -61,7 +61,7 @@ import { BulkChangeDialog } from './BulkChangeDialog.js';
 import { CellDetailDialog } from './CellDetailDialog.js';
 import { ImportDialog } from './ImportDialog.js';
 import { downloadText } from '../lib/download.js';
-import { exportFiles } from '../lib/price-book-csv.js';
+import { csvLanguageOf, exportFiles } from '../lib/price-book-csv.js';
 import { PRECEDENCE_ANCHOR } from './PrecedenceView.js';
 
 /**
@@ -123,7 +123,7 @@ export function PriceBookGrid(props: {
   const t = useTranslation('price_lists');
   const api = usePriceBooksApi();
   const { language: adminLanguage } = useTranslationContext();
-  const language: PriceCellLanguage = adminLanguage === 'pl' ? 'pl' : 'en';
+  const language: PriceCellLanguage = adminLanguage;
   const { hasPermission } = useAuth();
   const { book, editable } = props;
   const id = useId();
@@ -520,8 +520,8 @@ export function PriceBookGrid(props: {
 
   /**
    * The book's rows for the current filter as CSV (FR-018, T093): read 1 000
-   * at a time, written as files of at most 5 000 rows in the admin language's
-   * decimal separator.
+   * at a time, written as files of at most 5 000 rows in the CSV format of the
+   * admin language (`csvLanguageOf`: Polish, else English).
    */
   const exportRows = async (): Promise<void> => {
     setStatus(t('grid.csv.status.exporting'));
@@ -537,7 +537,7 @@ export function PriceBookGrid(props: {
         rows.push(...answer.data);
         if (answer.data.length < EXPORT_PAGE_SIZE || rows.length >= answer.meta.totalCount) break;
       }
-      const files = exportFiles(rows, { bookName: book.name, date: new Date(), language });
+      const files = exportFiles(rows, { bookName: book.name, date: new Date(), language: csvLanguageOf(language) });
       for (const file of files) downloadText(file.name, file.content);
       setStatus(
         files.length === 1
