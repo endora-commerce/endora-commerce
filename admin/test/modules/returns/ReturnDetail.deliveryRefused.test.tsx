@@ -118,7 +118,7 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     api.put.mockResolvedValue({ data: { ...OPEN, deliveryRefused: true } });
     render();
 
-    const option = await screen.findByRole('checkbox', { name: LABEL });
+    const option = await screen.findByRole('switch', { name: LABEL });
     expect(option).not.toBeChecked();
     expect(option).toHaveAccessibleDescription(HINT);
     expect(screen.queryByText('detail.deliveryRefused.badge')).not.toBeInTheDocument();
@@ -126,7 +126,7 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     await userEvent.click(option);
     expect(api.put).toHaveBeenCalledWith('/api/v1/admin/returns/r1/delivery-refused', { deliveryRefused: true });
     expect(await screen.findByText('detail.deliveryRefused.markedInfo')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: LABEL })).toBeChecked();
+    expect(screen.getByRole('switch', { name: LABEL })).toBeChecked();
     expect(screen.getByText('detail.deliveryRefused.badge')).toBeInTheDocument();
   });
 
@@ -134,7 +134,7 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     stub({ ...OPEN, deliveryRefused: true });
     api.put.mockResolvedValue({ data: { ...OPEN, deliveryRefused: false } });
     render();
-    await userEvent.click(await screen.findByRole('checkbox', { name: LABEL }));
+    await userEvent.click(await screen.findByRole('switch', { name: LABEL }));
     expect(api.put).toHaveBeenCalledWith('/api/v1/admin/returns/r1/delivery-refused', { deliveryRefused: false });
     expect(await screen.findByText('detail.deliveryRefused.clearedInfo')).toBeInTheDocument();
   });
@@ -143,9 +143,9 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     stub(OPEN);
     api.put.mockRejectedValue(new Error('network'));
     render();
-    await userEvent.click(await screen.findByRole('checkbox', { name: LABEL }));
+    await userEvent.click(await screen.findByRole('switch', { name: LABEL }));
     expect(await screen.findByText('returns.detail.actionFailed')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: LABEL })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: LABEL })).not.toBeChecked();
   });
 
   it('shows a settled case’s mark as a fact, fixed at settlement', async () => {
@@ -153,7 +153,7 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     render();
     expect(await screen.findByText('detail.deliveryRefused.yes')).toBeInTheDocument();
     expect(screen.getByText('detail.deliveryRefused.frozen')).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: LABEL })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: LABEL })).not.toBeInTheDocument();
     expect(screen.getByText('detail.deliveryRefused.badge')).toBeInTheDocument();
     // Its correction is not due, and says why: the goods were never delivered.
     expect(screen.getByText('detail.correctiveInvoice.deliveryRefusedNotDue')).toBeInTheDocument();
@@ -164,14 +164,14 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     render();
     expect(await screen.findByText('detail.deliveryRefused.no')).toBeInTheDocument();
     expect(screen.getByText('detail.deliveryRefused.closed')).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: LABEL })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: LABEL })).not.toBeInTheDocument();
   });
 
   it('shows the mark read-only without the returns write permission', async () => {
     stub({ ...OPEN, deliveryRefused: true });
     render(['returns:read']);
     expect(await screen.findByText('detail.deliveryRefused.yes')).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: LABEL })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: LABEL })).not.toBeInTheDocument();
   });
 
   it('never offers it on a complaint', async () => {

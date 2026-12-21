@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { installOffsetParentShim } from '../../helpers/layout-shim';
 
 /**
@@ -91,12 +92,16 @@ beforeEach(() => {
 });
 
 function renderDetail(): void {
+  // The page reads the operator's permissions (issue #2787: the refused-parcel mark).
   renderWithI18n(
-    <MemoryRouter initialEntries={['/returns/r1']}>
-      <Routes>
-        <Route path="/returns/:id" element={<ReturnDetail />} />
-      </Routes>
-    </MemoryRouter>,
+    withSession(
+      <MemoryRouter initialEntries={['/returns/r1']}>
+        <Routes>
+          <Route path="/returns/:id" element={<ReturnDetail />} />
+        </Routes>
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['returns:read'] }), presence: modulePresence({ present: ['returns'] }) },
+    ),
     BUNDLE,
   );
 }

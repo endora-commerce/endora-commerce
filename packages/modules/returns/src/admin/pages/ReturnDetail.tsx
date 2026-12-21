@@ -9,6 +9,7 @@ import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow }
 import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
+import { DeliveryRefusedField } from '../components/DeliveryRefusedField.js';
 import { CONSUMER_WITHDRAWAL_PANEL_ID, ConsumerWithdrawalPanel } from './ConsumerWithdrawalPanel.js';
 
 import type {
@@ -325,6 +326,17 @@ export function ReturnDetail(): ReactNode {
       }
     })();
   };
+  // Issue #2787 — the mark takes effect at once; it can change whether the
+  // settlement below may opt out of a correction, so that one fact is re-read
+  // without resetting what the operator has typed into the form.
+  const deliveryRefusedChanged = async (detail: ReturnCaseDetail): Promise<void> => {
+    setRc(detail);
+    if (!prefill) return;
+    const pf = await returnsClient.settlementPrefill(id).catch(() => null);
+    if (!pf) return;
+    setPrefill((current) => (current ? { ...current, correctiveInvoiceRequired: pf.correctiveInvoiceRequired } : current));
+    if (pf.correctiveInvoiceRequired === true) setCreateCorrectiveInvoice(true);
+  };
   const notReturnableBadge = (
     <Badge variant="warning" className="ml-2">
       {t('returns.detail.notReturnableAtPurchase')}
@@ -341,6 +353,7 @@ export function ReturnDetail(): ReactNode {
             {rc.rmaNumber ?? rc.reference} <Badge variant="secondary">{currentStatus ? returnStatusName(currentStatus, language) : rc.statusLabel}</Badge>
             <Badge variant="outline">{t(`returns.kind.${rc.kind}`)}</Badge>
             {rc.consumerWithdrawal === true && <Badge variant="warning">{tr('consent.badge')}</Badge>}
+            {rc.deliveryRefused === true && <Badge variant="warning">{tr('detail.deliveryRefused.badge')}</Badge>}
             {rc.guest && (
               // 181 FR-063 — filed by a guest without an account; text and an icon.
               <Badge variant="outline" className="gap-1">
@@ -462,6 +475,9 @@ export function ReturnDetail(): ReactNode {
                 <dt className="text-muted-foreground">{tr('detail.settledOutsideNote')}</dt>
                 <dd className="whitespace-pre-line">{rc.resolutionNote}</dd>
               </>
+            )}
+            {rc.kind === 'return' && rc.orderId && (
+              <DeliveryRefusedField rc={rc} closed={statusIsTerminal} onChanged={deliveryRefusedChanged} onError={setError} />
             )}
           </dl>
         </CardContent>
@@ -846,6 +862,11 @@ export function ReturnDetail(): ReactNode {
                 </p>
                 <IssueCorrectiveInvoiceAction label={tr('detail.correctiveInvoice.issueAction')} onIssue={issueCorrectiveInvoice} />
               </div>
+            ) : rc.deliveryRefused === true &&
+              (correctionOutcome === 'not_due' || (settlement?.correctiveInvoice && !settlement.correctiveInvoice.issued)) ? (
+              // Issue #2787 — refused goods were never delivered: no VAT invoice
+              // carries them, so there is nothing to correct.
+              <p className="text-muted-foreground">{tr('detail.correctiveInvoice.deliveryRefusedNotDue')}</p>
             ) : settlement?.correctiveInvoice && !settlement.correctiveInvoice.issued ? (
               <p className="text-muted-foreground">
                 {t(`returns.detail.correctiveInvoice.notDue.${settlement.correctiveInvoice.reason}`)}
