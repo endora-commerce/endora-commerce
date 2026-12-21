@@ -498,7 +498,10 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   oczekujące i korygowane po pierwszej fakturze; na zamówieniu zafakturowanym przed 0.117.0 są
   ostateczne. Reklamacji na pozycji, którą zwrot zdjął z faktury wystawionej przed 0.117.0, platforma
   nie skoryguje: *Wystaw fakturę korygującą* odmawia z kodem `409 RETURN_CORRECTION_MANUAL_REQUIRED`,
-  do ręcznej korekty.
+  do ręcznej korekty. Sprawa ze zwrotem pieniędzy, ale bez pozycji produktu i bez zwróconej opłaty —
+  której nie tworzy żadna ścieżka zgłoszenia, tylko wiersze zapisane z pominięciem API — nigdy nie
+  dostaje korekty, która niczego by nie korygowała: jej wynik jest zapisywany jako nieudany z kodem
+  `RETURN_CORRECTION_NO_LINES`, a *Wystaw fakturę korygującą* wystawia ją po naprawieniu sprawy.
 - **Domyślna kwota zwrotu jest przeliczana przy rozliczeniu** — kwota, którą sprawa pokazuje po
   otwarciu, jest wstępna. Rozliczenie przelicza ją, jedno rozliczenie zamówienia naraz, na podstawie
   spraw rozliczonych do tej chwili. Towary z tego, co kupujący zatrzymuje, zdejmuje tylko zwrot
