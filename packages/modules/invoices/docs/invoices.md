@@ -112,8 +112,8 @@ default refund, for example to keep a handling fee — is part of the goods'
 price, at their VAT rate (owner ruling of 2026-11-07): a fee included in the
 sale. On a VAT invoice it simply stays charged, since the return's correction
 credits only what was refunded, and the correction's line names it, gross:
-*Zwrot towaru (zwrot RMA-… z dnia 2026-12-11; potrącono 2,30 PLN brutto: opłata
-związana ze zwrotem towaru): product*. What a return's refund was lowered by
+*Returned goods (return RMA-… of 2026-12-11; 2.30 PLN gross withheld:
+return-related fee): product* on an English invoice. What a return's refund was lowered by
 because a complaint had already refunded part of the line (the line ceiling) is
 the complaint's money, not a fee, and is not named. A proforma charges a
 withheld amount on a line of its own, *Retained on return: product*

@@ -839,8 +839,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
    * document's language: the return and the day it was settled (never a day
    * the goods were received), the complaints a line returned in full folds in
    * with the day each was agreed, and the fee withheld, a gross amount in the
-   * correction's currency — "Zwrot towaru (zwrot RMA-… z dnia 2026-12-11;
-   * potrącono 2,00 PLN brutto: opłata związana ze zwrotem towaru): Widget".
+   * correction's currency — "Returned goods (return RMA-… of 2026-12-11;
+   * 2.00 PLN gross withheld: return-related fee): Widget" in English.
    * Never a price reduction: a withheld amount stays in the sale (issue #854).
    * Without the return's day — a caller built for 0.116.0 — the line keeps
    * the bare product name.
