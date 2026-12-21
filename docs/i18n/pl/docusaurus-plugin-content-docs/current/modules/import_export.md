@@ -95,6 +95,15 @@ Nowe kategorie powstają, zanim zostaną zastosowane zmiany kluczy z pliku, wię
 może przejąć globalnego klucza, który zwalnia zmiana w tym samym pliku. Taką zmianę zaimportuj jako
 dwa pliki.
 
+**Duży plik zajmuje klucze kategorii na czas importu.** Plik, który zapisuje więcej niż 64 klucze,
+rezerwuje wszystkie klucze URL kategorii na cały czas importu, zamiast po jednym kluczu. W tym czasie
+każdy inny zapis klucza kategorii czeka na niego do 30 sekund: zapis edytora kategorii, utworzenie lub
+usunięcie kategorii, zapis klucza przez integrację i mniejszy plik kategorii. Zapis, który po 30
+sekundach nadal czeka, jest odrzucany z `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` i niczego nie
+zapisuje; panel informuje, że trwa import pliku kategorii, a zapis można powtórzyć po jego
+zakończeniu. Mniejszy plik odrzucony w ten sposób zgłasza ten kod jako błąd wiersza i niczego nie
+importuje. Duże pliki kategorii importuj wtedy, gdy nikt nie edytuje kategorii.
+
 Import jest jedną zmianą zapisaną w dzienniku audytu (`catalog.categories.import`); jej wpis liczy
 zapisane i odrzucone klucze. Każda kategoria, której klucze się zmieniły, jest ogłaszana raz, więc
 sklep, menu i mapy witryny przejmują jej nowe adresy.

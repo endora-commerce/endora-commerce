@@ -115,6 +115,52 @@ Wywołanie, które niczego nie zmienia, niczego nie zapisuje w dzienniku. Ekran 
 kategorii przez tę metodę, a jego własny wpis `low_stock_threshold.update`
 obejmuje już tylko progi globalne i progi produktów.
 
+## Klucze URL {#url-keys}
+
+`setUrlKeys(id, writes, options?)` zapisuje klucze URL kategorii tak, jak
+powinna to robić integracja: nigdy nie wymusza klucza. Każdy zapis to
+`{ channelId, languageCode, key }`:
+
+- `channelId` `null` oznacza klucz globalny (slug kategorii), z
+  `languageCode` `null`;
+- `channelId` z `languageCode` `null` to klucz kanału, a z językiem — klucz
+  kanału × języka;
+- `key` `null` usuwa własny klucz kategorii w tym zakresie, więc znów
+  obowiązuje tam klucz powyżej. Klucza globalnego nie można usunąć.
+
+Klucze są normalizowane (Unicode NFC, potem małe litery) i muszą składać się z
+małych liter i cyfr połączonych łącznikami, najwyżej 160 znaków. Odpowiedź to
+`{ outcomes }`, po jednym wyniku na zapis w podanej kolejności, każdy z
+zakresem i znormalizowanym kluczem:
+
+- `{ written: true }` — klucz jest zapisany;
+- `{ written: false, issue: { kind: "current", heldByCategoryId } }` — klucz
+  ma już w tym miejscu inna nieusunięta kategoria, więc nie zostaje zapisany;
+  wywołanie przechodzi do pozostałych zapisów;
+- `{ written: false, issue: { kind: "limit_reached" } }` — jedno wywołanie
+  rezerwuje najwyżej 1 000 nowych kluczy; zapisy ponad ten limit nie są
+  wykonywane.
+
+Każde inne odrzucenie dotyczy całego wywołania, które wtedy niczego nie
+zapisuje: `404 NOT_FOUND` dla nieznanej lub usuniętej kategorii,
+`422 SCOPE_INVALID` dla kanału, który nie istnieje, albo języka, którego nie
+oferuje, oraz `422 VALIDATION_FAILED` dla klucza spoza gramatyki albo zakresu
+podanego dwa razy. Gdy trwa import pliku kategorii z więcej niż 64 kluczami,
+wywołanie czeka na niego do 30 sekund; potem jest odrzucane z
+`409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`, niczego nie zapisuje i można je
+wysłać ponownie po zakończeniu importu.
+
+Wywołanie, które zmienia klucz, to jeden wpis `category.url_keys.set` z
+kluczami przed i po zmianie oraz kluczami, których nie zapisano; ogłasza
+`category.url_keys.updated.v1`, a gdy zmienił się klucz globalny — także
+`category.updated.v1`. Wywołanie, które niczego nie zmienia, niczego nie
+zapisuje w dzienniku. `update` z nowym `slug` również zmienia klucz globalny,
+ale zajęty klucz odrzuca z `409 CATEGORY_SLUG_TAKEN`, zamiast go zgłaszać.
+
+Do odczytu kluczy służy `catalogCategoryReadPort.effectiveUrlKeys(categoryIds,
+channelId)`, który zwraca klucz obowiązujący każdej kategorii w każdym języku
+kanału. Model kluczy opisuje strona *Klucze URL i przekierowania*.
+
 ## Czego port nie oferuje
 
 Treści strony kategorii (ma własny ekran), importu kategorii (import zbiorczy),

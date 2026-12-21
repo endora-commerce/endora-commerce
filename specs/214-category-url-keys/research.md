@@ -1100,7 +1100,11 @@ away and gives it to a new category (P4-5); slugs are matched normalised, among 
   - **Its cost.** While a large file runs, single-key writes wait for it. The namespace therefore
     waits up to 30 s, the SC-006 ceiling of a whole 5 000-row file, rather than the 5 s of a key lock,
     which would refuse every admin key save during an import. The key and row locks keep their 5 s. A
-    file at or under the bound keeps per-key locks, so it blocks only the keys it touches.
+    file at or under the bound keeps per-key locks, so it blocks only the keys it touches. A shared
+    wait that runs out is refused `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (PR-6), which says a
+    categories file is importing, rather than the `55P03` that answered `500 INTERNAL`; only that wait
+    is mapped — a 5 s key or row lock timing out waits on another single write, and the file's own
+    exclusive wait is not a writer waiting for a file.
   - **Rejected: a fixed set of hash buckets** (e.g. 64, locked in sorted order). This bounds every
     writer structurally, but a single writer can lock its buckets only after it has read the category
     under its row lock, while a file holding buckets then wants rows. That is the same row-then-key

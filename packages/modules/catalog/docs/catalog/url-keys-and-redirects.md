@@ -4,6 +4,11 @@ title: URL keys and redirects
 
 # URL keys and redirects
 
+Products and categories both have URL keys: the last segment of their storefront address, set once
+for everywhere and, where needed, differently per sales channel and language. This page describes
+products first, then categories, which follow the same key model with rules of their own for
+uniqueness and for redirects.
+
 A product's storefront address is `/p/<key>`. The key follows the product scopes — Global, Channel
 and Channel × language:
 
@@ -173,6 +178,28 @@ when that was taken too), and a slug outside the key grammar was respelled. Each
 and listed as a **former spelling** of the category; the search index, menus and sitemaps catch up
 at the first boot after the upgrade.
 
+### In the category editor {#in-the-category-editor}
+
+In *Catalog → Categories*, the category editor calls the slug field **URL key**: it is the Global
+key. Below it, a section **Different address per sales channel or language**, collapsed until you
+open it, lists every sales channel with its **Channel key**, and under it each language the channel
+offers with its own key. Each field shows the storefront address in effect there and where its key
+comes from: **Uses the URL key**, **Uses the channel key** or **Own key**. A field either uses the
+key above it or holds a key of its own; clearing an own key makes the field use the key above again
+after Save.
+
+- Key edits count in the editor's unsaved changes and are written by its one **Save**, together with
+  the rest of the category. If a key is refused, nothing is saved: a key another category already
+  uses is shown under its field, naming that category.
+- A key kept for a language its channel no longer offers is marked **No longer applies**. It still
+  reserves its key until you **Remove** it.
+- Without `catalog:write` the URL key and the section are read-only.
+- The new-category form has the URL key only; set per-channel keys once the category exists.
+- A category the upgrade renamed shows a notice with its old and new key and why it changed, and a
+  warning where the storefront's order between two categories was undefined before the upgrade.
+  Its old spellings are listed under **Former spellings (upgrade)**; see
+  [Former spellings from the upgrade](#former-spellings-from-the-upgrade).
+
 ### Managing category keys
 
 `POST /api/v1/admin/catalog/categories` and `PATCH /api/v1/admin/catalog/categories/:id`
@@ -215,6 +242,85 @@ reserved per call, the rest reported as `limit_reached`. `catalogCategoryReadPor
 (categoryIds, channelId)` reads the effective key of each category in each of the channel's
 languages.
 
+**While a large categories file imports**, key writes wait. A categories file that writes more than
+64 keys holds every category key for the whole of its import, and every other category key write —
+the admin create, the update (the editor always sends the URL key, so this is any Save of the
+editor), the delete, `setUrlKeys` and a smaller categories file — waits for it for up to 30 seconds.
+A write still waiting after 30 seconds is
+refused with `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` and writes nothing; the editor shows the
+message and keeps your changes, so Save again once the import has finished.
+
+### Categories files {#categories-files}
+
+The categories file of the `import_export` module carries the same keys: `slug` (or its alias
+`urlKey`) is the Global key, one `urlKey@<channel code>` column per sales channel holds the Channel
+key, and one `urlKey@<channel code>/<language>` column per language the channel offers holds the
+Channel × language key. A cell holds the category's own key, `INHERIT` removes it, and an empty cell
+changes nothing. A row with an `id` is matched by it, so a different `slug` renames the Global key.
+The file writes keys as an integration does: a key another category holds is reported for its cell
+and not written, and the rest of the file applies. The `import_export` page describes the columns,
+the cells and the refusals.
+
+### On the storefront {#categories-on-the-storefront}
+
+`GET /api/v1/catalog/categories/resolve/:key` resolves a key at the request's sales channel and
+language; the reference storefront calls it for every `/c/<key>` page. For a key that is lower-case
+words joined by hyphens:
+
+- the category's effective key there answers `{ kind: "category", categoryId, key, globalKey, paths }`
+  and the page is served; `paths` holds the canonical address, one alternate per language of the
+  channel, and `x-default`;
+- another current key of the category at that channel and language — its Global key or its Channel
+  key where a narrower key overrides it — answers `{ kind: "redirect", path, permanent: true }`, and
+  the storefront answers **308** to the effective address;
+- the category's effective key in another language the channel offers answers the same with
+  `permanent: false`, and the storefront answers **307** to the category's address in the requested
+  language: a key used in another language today may be another category's tomorrow;
+- anything else answers `404 CATEGORY_NOT_FOUND`, and so does a category that is inactive or under
+  an inactive parent.
+
+For any other key, the resolve first looks for a [former spelling](#former-spellings-from-the-upgrade)
+recorded by the upgrade, then for the same key in lower case: `/c/Drills` answers a 308 to
+`/c/drills` and is never served. Every redirect goes straight to the category's effective address,
+so there is one hop. None of this depends on the `seo` or `url_redirects` modules.
+
+The storefront's category reads carry `urlKey`, the effective key at the request's channel and
+language, beside `slug`, which stays the Global key; build a category link with
+`categoryLogicalPath(urlKey)`. A storefront that still links `/c/<slug>` keeps working, with one 308
+where a narrower key overrides the Global key.
+
+### Former spellings from the upgrade {#former-spellings-from-the-upgrade}
+
+The one category redirect the `catalog` module owns is the **former spelling**. When the upgrade
+respelled a slug that was outside the key grammar — `Akcesoria`, `akcesoria_ogrod`,
+`wiertarki.html` — it recorded the old spelling, and that spelling keeps answering a **308** on every
+sales channel and in every language, because the slug was served everywhere before.
+
+- It leads to the category's **current** effective address at the request's channel and language,
+  worked out on each request. When you change the category's keys later, the old spelling follows,
+  still in one hop.
+- It works with the `url_redirects` and `seo` modules on or off.
+- The stored spelling is matched **exactly**, case and punctuation included: `/c/AKCESORIA_OGROD`
+  is not a former spelling of `akcesoria_ogrod`.
+- When the URL redirects module is on, its redirect rules are checked first, before the page, and
+  the category resolve runs second. A rule URL redirects made from the same old address leads to the
+  same category.
+- A former spelling never appears in a sitemap, a canonical link or a language alternate.
+
+The editor lists them under **Former spellings (upgrade)**, each with the address it leads to on
+every channel. With `catalog:write`, **Disable** switches one off at once, without Save, after a
+confirmation: the old spelling then answers not found (or a URL redirects rule, if one exists). The
+change is recorded as `category.former_spelling.disable` and can be undone.
+
+### When a category key changes {#when-a-category-key-changes}
+
+Category keys keep no redirects of their own, unlike product keys. A key change leaves a redirect
+only while the **URL redirects** module is on: it notices the change and adds an automatic rule from
+the old address to the category, which answers only where nothing else serves the old address. While
+URL redirects is off, nothing is recorded: the old address answers not found, unless it is still a
+current key of the category there, which redirects as described above. Switching URL redirects on
+again does not add rules for changes made while it was off; rules made before keep working.
+
 ### Category key errors
 
 | Code | Status | When |
@@ -225,6 +331,7 @@ languages.
 | `NOT_FOUND` | 404 | The category of a key write does not exist, or the former spelling is not one of the category's enabled former spellings |
 | `CATEGORY_NOT_FOUND` | 404 | The category of a former-spelling disable does not exist |
 | `VALIDATION_FAILED` | 400 | A key outside the grammar, or more entries than a request may carry |
+| `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | A categories file of more than 64 keys was importing, and the write waited 30 seconds for it; nothing was written, so send it again once the import has finished |
 
 Each entry of `details.conflicts` carries the key, its channel and language (`null` for a Global
 key) and the holding category (`heldByCategoryId`, `heldByCategoryName`).

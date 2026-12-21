@@ -4,6 +4,11 @@ title: Klucze URL i przekierowania
 
 # Klucze URL i przekierowania
 
+Klucze URL mają zarówno produkty, jak i kategorie: to ostatni segment ich adresu w sklepie, ustawiany
+raz dla wszystkich miejsc, a w razie potrzeby inaczej dla kanału sprzedaży i języka. Ta strona
+opisuje najpierw produkty, a potem kategorie, które korzystają z tego samego modelu kluczy, ale mają
+własne reguły unikalności i przekierowań.
+
 Adres produktu w sklepie to `/p/<klucz>`. Klucz podlega zakresom produktu — globalnemu, kanału i
 kanału × języka:
 
@@ -181,6 +186,28 @@ kategorii, której slug je łamał: duplikat, do którego sklep nie mógł dotrz
 został zapisany na nowo. Każda zmiana jest zapisana i widnieje jako **dawna pisownia** kategorii;
 indeks wyszukiwarki, menu i mapy witryny nadrabiają te zmiany przy pierwszym uruchomieniu po aktualizacji.
 
+### W edytorze kategorii {#in-the-category-editor}
+
+W *Katalog → Kategorie* edytor kategorii nazywa pole slug **Klucz URL**: to klucz globalny. Pod nim
+sekcja **Inny adres dla kanału sprzedaży lub języka**, zwinięta, dopóki jej nie otworzysz, wymienia
+każdy kanał sprzedaży z jego **kluczem kanału**, a pod nim każdy język oferowany przez kanał z jego
+własnym kluczem. Każde pole pokazuje adres obowiązujący tam w sklepie i skąd pochodzi jego klucz:
+**Używa klucza URL**, **Używa klucza kanału** albo **Własny klucz**. Pole albo używa klucza powyżej,
+albo ma własny klucz; wyczyszczenie własnego klucza sprawia, że po zapisaniu pole znów używa klucza
+powyżej.
+
+- Zmiany kluczy liczą się do niezapisanych zmian edytora i zapisuje je jego jeden przycisk **Zapisz**,
+  razem z resztą kategorii. Jeśli klucz zostanie odrzucony, nic nie jest zapisywane: klucz, którego
+  używa już inna kategoria, jest pokazywany pod jego polem wraz z nazwą tej kategorii.
+- Klucz zachowany dla języka, którego kanał już nie oferuje, jest oznaczony **Już nie obowiązuje**.
+  Nadal rezerwuje swój klucz, dopóki go nie **usuniesz**.
+- Bez `catalog:write` klucz URL i sekcja są tylko do odczytu.
+- Formularz nowej kategorii ma tylko klucz URL; klucze kanałów ustawisz, gdy kategoria już istnieje.
+- Kategoria, której nazwę zmieniła aktualizacja, pokazuje komunikat z jej starym i nowym kluczem oraz
+  powodem zmiany, a także ostrzeżenie tam, gdzie kolejność dwóch kategorii w sklepie była przed
+  aktualizacją nieokreślona. Jej dawne zapisy są wymienione w sekcji **Dawne zapisy adresu
+  (aktualizacja)**; zobacz [Dawne zapisy z aktualizacji](#former-spellings-from-the-upgrade).
+
 ### Zarządzanie kluczami kategorii
 
 `POST /api/v1/admin/catalog/categories` i `PATCH /api/v1/admin/catalog/categories/:id`
@@ -223,6 +250,88 @@ najwyżej 1 000 nowych kluczy, pozostałe są zgłaszane jako `limit_reached`.
 `catalogCategoryReadPort.effectiveUrlKeys(categoryIds, channelId)` odczytuje klucz obowiązujący
 każdej kategorii w każdym języku kanału.
 
+**Podczas importu dużego pliku kategorii** zapisy kluczy czekają. Plik kategorii, który zapisuje
+więcej niż 64 klucze, przez cały import zajmuje wszystkie klucze kategorii, a każdy inny zapis klucza
+kategorii — tworzenie w panelu, aktualizacja (edytor zawsze wysyła klucz URL, więc dotyczy to każdego
+zapisu edytora), usunięcie, `setUrlKeys` i mniejszy plik kategorii — czeka na niego do 30 sekund.
+Zapis, który po 30 sekundach nadal czeka, jest odrzucany z `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS`
+i niczego nie zapisuje; edytor pokazuje komunikat i zachowuje Twoje zmiany, więc zapisz ponownie po
+zakończeniu importu.
+
+### Pliki kategorii {#categories-files}
+
+Plik kategorii modułu `import_export` zawiera te same klucze: `slug` (albo jego alias `urlKey`) to
+klucz globalny, jedna kolumna `urlKey@<kod kanału>` na każdy kanał sprzedaży zawiera klucz kanału, a
+jedna kolumna `urlKey@<kod kanału>/<język>` na każdy język oferowany przez kanał zawiera klucz
+kanału × języka. Komórka zawiera własny klucz kategorii, `INHERIT` go usuwa, a pusta komórka niczego
+nie zmienia. Wiersz z `id` jest dopasowywany po nim, więc inny `slug` zmienia klucz globalny. Plik
+zapisuje klucze tak jak integracja: klucz należący do innej kategorii jest zgłaszany dla swojej
+komórki i nie zostaje zapisany, a reszta pliku zostaje zastosowana. Kolumny, komórki i odrzucenia
+opisuje strona modułu `import_export`.
+
+### W sklepie {#categories-on-the-storefront}
+
+`GET /api/v1/catalog/categories/resolve/:key` rozpoznaje klucz w kanale sprzedaży i języku żądania;
+sklep referencyjny wywołuje go dla każdej strony `/c/<klucz>`. Dla klucza złożonego z małych liter i
+cyfr połączonych łącznikami:
+
+- klucz obowiązujący kategorii w tym miejscu zwraca
+  `{ kind: "category", categoryId, key, globalKey, paths }` i strona jest wyświetlana; `paths`
+  zawiera adres kanoniczny, po jednym adresie alternatywnym na każdy język kanału oraz `x-default`;
+- inny bieżący klucz kategorii w tym kanale i języku — jej klucz globalny albo klucz kanału, gdy
+  zastępuje go węższy klucz — zwraca `{ kind: "redirect", path, permanent: true }`, a sklep
+  odpowiada **308** na adres obowiązujący;
+- klucz obowiązujący kategorii w innym języku oferowanym przez kanał zwraca to samo z
+  `permanent: false`, a sklep odpowiada **307** na adres kategorii w żądanym języku: klucz używany
+  dziś w innym języku jutro może należeć do innej kategorii;
+- wszystko inne zwraca `404 CATEGORY_NOT_FOUND`, tak samo jak kategoria nieaktywna lub leżąca pod
+  nieaktywną kategorią nadrzędną.
+
+Dla każdego innego klucza rozpoznawanie najpierw szuka [dawnego zapisu](#former-spellings-from-the-upgrade)
+utrwalonego przez aktualizację, a potem tego samego klucza małymi literami: `/c/Drills` odpowiada 308
+na `/c/drills` i nigdy nie jest wyświetlany. Każde przekierowanie prowadzi wprost na adres
+obowiązujący kategorii, więc jest jeden skok. Nic z tego nie zależy od modułów `seo` ani
+`url_redirects`.
+
+Odczyty kategorii w sklepie zawierają `urlKey`, klucz obowiązujący w kanale i języku żądania, obok
+pola `slug`, które pozostaje kluczem globalnym; link do kategorii buduj przez
+`categoryLogicalPath(urlKey)`. Sklep, który nadal linkuje `/c/<slug>`, działa dalej, z jednym 308
+tam, gdzie węższy klucz zastępuje klucz globalny.
+
+### Dawne zapisy z aktualizacji {#former-spellings-from-the-upgrade}
+
+Jedynym przekierowaniem kategorii, które należy do modułu `catalog`, jest **dawny zapis**. Gdy
+aktualizacja zapisała na nowo slug spoza gramatyki klucza — `Akcesoria`, `akcesoria_ogrod`,
+`wiertarki.html` — utrwaliła stary zapis, a ten nadal odpowiada **308** w każdym kanale sprzedaży i
+każdym języku, bo wcześniej slug działał wszędzie.
+
+- Prowadzi na **bieżący** adres obowiązujący kategorii w kanale i języku żądania, wyznaczany przy
+  każdym żądaniu. Gdy później zmienisz klucze kategorii, stary zapis podąża za nimi, nadal w jednym
+  skoku.
+- Działa przy włączonych i wyłączonych modułach `url_redirects` i `seo`.
+- Zapisany ciąg jest dopasowywany **dokładnie**, z wielkością liter i znakami interpunkcyjnymi:
+  `/c/AKCESORIA_OGROD` nie jest dawnym zapisem `akcesoria_ogrod`.
+- Gdy moduł Przekierowania URL jest włączony, jego reguły przekierowań są sprawdzane najpierw, przed
+  stroną, a rozpoznawanie kategorii działa jako drugie. Reguła, którą Przekierowania URL utworzyły z
+  tego samego starego adresu, prowadzi do tej samej kategorii.
+- Dawny zapis nigdy nie pojawia się w mapie witryny, linku kanonicznym ani w wersjach językowych.
+
+Edytor wymienia je w sekcji **Dawne zapisy adresu (aktualizacja)**, każdy z adresem, na który
+prowadzi w każdym kanale. Z uprawnieniem `catalog:write` przycisk **Wyłącz** wyłącza go od razu, bez
+zapisywania, po potwierdzeniu: stary zapis odpowiada wtedy „nie znaleziono” (albo regułą
+Przekierowań URL, jeśli taka istnieje). Zmiana jest zapisywana jako `category.former_spelling.disable`
+i można ją cofnąć.
+
+### Gdy zmienia się klucz kategorii {#when-a-category-key-changes}
+
+W przeciwieństwie do kluczy produktów klucze kategorii nie przechowują własnych przekierowań. Zmiana
+klucza zostawia przekierowanie tylko wtedy, gdy moduł **Przekierowania URL** jest włączony: zauważa on
+zmianę i dodaje automatyczną regułę ze starego adresu do kategorii, która działa tylko tam, gdzie pod
+starym adresem nic innego nie odpowiada. Gdy Przekierowania URL są wyłączone, nic nie jest
+zapisywane: stary adres odpowiada „nie znaleziono”, chyba że nadal jest tam bieżącym kluczem
+kategorii — wtedy przekierowuje, jak opisano wyżej. Ponowne włączenie Przekierowań URL nie dodaje
+reguł dla zmian wprowadzonych w czasie, gdy były wyłączone; reguły utworzone wcześniej działają dalej.
+
 ### Błędy kluczy kategorii
 
 | Kod | Status | Kiedy |
@@ -233,6 +342,7 @@ każdej kategorii w każdym języku kanału.
 | `NOT_FOUND` | 404 | Kategoria zapisu kluczy nie istnieje albo dawna pisownia nie jest jedną z włączonych dawnych pisowni kategorii |
 | `CATEGORY_NOT_FOUND` | 404 | Kategoria wyłączanej dawnej pisowni nie istnieje |
 | `VALIDATION_FAILED` | 400 | Klucz spoza gramatyki albo więcej wpisów, niż może zawierać żądanie |
+| `CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` | 409 | Trwał import pliku kategorii z więcej niż 64 kluczami, a zapis czekał na niego 30 sekund; nic nie zostało zapisane, więc wyślij go ponownie po zakończeniu importu |
 
 Każdy wpis `details.conflicts` zawiera klucz, jego kanał i język (`null` dla klucza globalnego) oraz
 kategorię, do której należy (`heldByCategoryId`, `heldByCategoryName`).

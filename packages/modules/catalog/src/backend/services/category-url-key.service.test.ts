@@ -246,6 +246,96 @@ describe('the lock bound (review of PR #2797)', () => {
   });
 });
 
+describe('a wait for the namespace that runs out (the import-in-progress refusal)', () => {
+  /** An `em` whose statement matching `failing` raises Postgres' `lock_not_available` (`55P03`). */
+  function timingOut(failing: (sql: string, params: unknown[]) => boolean): { em: EntityManager; statements: string[] } {
+    const statements: string[] = [];
+    const em = {
+      execute: async (sql: string, params: unknown[] = []) => {
+        statements.push(sql);
+        if (failing(sql, params)) throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+        return [];
+      },
+    } as unknown as EntityManager;
+    return { em, statements };
+  }
+  const sharedNamespace = (sql: string, params: unknown[]) => sql.includes('_lock_shared') && params[0] === CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY;
+
+  it('the shared namespace timing out is refused 409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS', async () => {
+    const { em } = timingOut(sharedNamespace);
+    const error = await lockCategoryUrlKeys(em, ['a']).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(error).toBeInstanceOf(HttpError);
+    expect((error as HttpError).statusCode).toBe(409);
+    expect((error as HttpError).code).toBe(ERROR_CODES.CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS);
+  });
+
+  it('the same refusal from the delete release, before any category or key lock', async () => {
+    const { em, statements } = timingOut(sharedNamespace);
+    await expect(new CategoryUrlKeyService().releaseAll(em, C1)).rejects.toMatchObject({ code: ERROR_CODES.CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS });
+    expect(statements.some((sql) => sql.includes('for no key update'))).toBe(false);
+  });
+
+  it('waits 30 s by default, and the injected wait when one is given', async () => {
+    const waits = async (service: CategoryUrlKeyService): Promise<unknown[]> => {
+      const seen: unknown[][] = [];
+      const em = {
+        execute: async (sql: string, params: unknown[] = []) => {
+          if (sql.includes('lock_timeout')) seen.push(params);
+          if (sharedNamespace(sql, params)) throw Object.assign(new Error('timeout'), { code: '55P03' });
+          return [];
+        },
+      } as unknown as EntityManager;
+      await service.releaseAll(em, C1).catch(() => undefined);
+      return seen[0] ?? [];
+    };
+    expect(await waits(new CategoryUrlKeyService())).toEqual(['30s']);
+    expect(await waits(new CategoryUrlKeyService({ namespaceLockTimeout: '200ms' }))).toEqual(['200ms']);
+  });
+
+  it('a key lock timing out (its 5 s) is not the import refusal: the error passes through', async () => {
+    const { em } = timingOut((sql, params) => sql.includes('pg_advisory_xact_lock(') && String(params[0]).startsWith(CATEGORY_URL_KEY_LOCK_PREFIX));
+    const error = await lockCategoryUrlKeys(em, ['a']).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(error).not.toBeInstanceOf(HttpError);
+    expect((error as { code?: string }).code).toBe('55P03');
+  });
+
+  it('the category row lock timing out (its 5 s) is not the import refusal either', async () => {
+    const { em } = timingOut((sql) => sql.includes('for no key update'));
+    const error = await new CategoryUrlKeyService().releaseAll(em, C1).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(error).not.toBeInstanceOf(HttpError);
+    expect((error as { code?: string }).code).toBe('55P03');
+  });
+
+  it('nor is the categories file\'s own exclusive wait: only a writer waiting for a file is told a file is importing', async () => {
+    const { em } = timingOut((sql, params) => sql.includes('pg_advisory_xact_lock(') && params[0] === CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY);
+    const error = await lockCategoryUrlKeyNamespace(em).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(error).not.toBeInstanceOf(HttpError);
+    expect((error as { code?: string }).code).toBe('55P03');
+  });
+
+  it('any other failure of the namespace statement passes through unchanged', async () => {
+    const em = {
+      execute: async (sql: string, params: unknown[] = []) => {
+        if (sharedNamespace(sql, params)) throw Object.assign(new Error('connection lost'), { code: '08006' });
+        return [];
+      },
+    } as unknown as EntityManager;
+    await expect(lockCategoryUrlKeys(em, ['a'])).rejects.toMatchObject({ code: '08006' });
+  });
+});
+
 describe('effectiveKeysFor — the read port asks in bounded chunks (review of PR #2719, nit)', () => {
   it('splits every $in into chunks of at most CATEGORY_URL_KEY_READ_CHUNK ids, and answers every category', async () => {
     const ids = Array.from({ length: CATEGORY_URL_KEY_READ_CHUNK * 2 + 7 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);

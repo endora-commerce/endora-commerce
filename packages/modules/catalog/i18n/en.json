@@ -828,6 +828,7 @@
   "errors.MIN_ORDER_QUANTITY_NOT_SUPPORTED_FOR_TYPE": "A minimum order quantity applies to simple and configurable products only, so it cannot be set on this product.",
   "errors.CATEGORY_SLUG_TAKEN": "The URL key {slug} is already used by another category. A category's URL key must be unique among all categories. Choose a different URL key.",
   "errors.CATEGORY_URL_KEY_TAKEN": "This URL key is already used by another category in this sales channel. A URL key belongs to one category per channel, in every language. Choose a different URL key.",
+  "errors.CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS": "A categories file is being imported. Saving URL keys waits for it to finish; try again in a moment.",
   "errors.CATEGORY_NOT_FOUND": "This category does not exist or has been deleted.",
   "errors.SCOPE_INVALID.category": "This URL key names a sales channel that does not exist, or a language that sales channel does not offer. Choose one of the channel's languages, then save again.",
   "errors.CATEGORY_HAS_CHILDREN": "Subcategories of this category: {childCount}. Move or delete them before you delete the category.",

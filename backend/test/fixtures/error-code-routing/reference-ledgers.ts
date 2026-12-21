@@ -3082,6 +3082,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'category key another live category holds on that channel, or as its Global key. The noun ' +
       'is a category URL key, a `catalog` row; the one raise site is the category key writer.',
   },
+  CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (review of PR #2797, follow-up) for a category key write that waited ' +
+      'its 30 s for the category key namespace, which a categories file past the lock bound holds ' +
+      'exclusively. The noun is the category URL key namespace, a `catalog` lock; the one raise ' +
+      'site is the category key writer.',
+  },
   CATEGORY_NOT_FOUND: {
     to: 'catalog',
     reason:
