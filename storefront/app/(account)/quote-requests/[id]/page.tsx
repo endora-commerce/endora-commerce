@@ -24,6 +24,7 @@ import { getSalesChannelAccess } from '../../../../lib/api/sales-channel';
 import { redirect } from 'next/navigation';
 import { lineAmountHalfUp } from '@endora-commerce/contracts';
 import { GroupedLineRows, quoteSectionTotals } from '../../../../components/line-groups/GroupedLineRows';
+import { quoteRequestHistory } from '../../../../lib/quote-requests/history';
 import { describeRfqDiff } from '../../../../lib/quote-requests/describe-diff';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
@@ -365,7 +366,7 @@ export default async function QuoteRequestDetailPage({
               borderLeft: '2px solid var(--line)',
             }}
           >
-            {rfq.events.map((e) => (
+            {quoteRequestHistory(rfq.events).map((e) => (
               <li
                 key={e.id}
                 style={{ padding: '10px 0 10px 16px', borderBottom: '1px dashed var(--line)' }}
