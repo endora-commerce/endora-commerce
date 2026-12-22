@@ -1,9 +1,27 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { NEWSLETTER_STOREFRONT_CACHE_TAGS, type CmsContentChange } from './storefront-cache-tags.js';
+import {
+  NEWSLETTER_STOREFRONT_CACHE_TAGS,
+  PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS,
+  type CmsContentChange,
+} from './storefront-cache-tags.js';
 
 describe('NEWSLETTER_STOREFRONT_CACHE_TAGS (specs/196-newsletter-consents/ T003)', () => {
   it('names the public consent-definitions read', () => {
     expect(NEWSLETTER_STOREFRONT_CACHE_TAGS.consents).toBe('newsletter:consents');
+  });
+});
+
+describe('PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS (specs/215-product-reviews/ T006)', () => {
+  it('names the product, listing and module-wide reads, within what Next keeps', () => {
+    const productId = '33333333-3333-4333-8333-333333333333';
+    const tags = PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS;
+    expect(tags.product(productId)).toBe(`product_reviews:product:${productId}`);
+    expect(tags.summaries).toBe('product_reviews:summaries');
+    expect(tags.all).toBe('product_reviews:all');
+    expect(tags.maxLength).toBe(256);
+    for (const tag of [tags.product(productId), tags.summaries, tags.all]) {
+      expect(tag.length).toBeLessThanOrEqual(tags.maxLength);
+    }
   });
 });
 
