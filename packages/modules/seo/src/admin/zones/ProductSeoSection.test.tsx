@@ -48,8 +48,11 @@ const view = (value: string | null, source: ScopedFieldView<string>['source']): 
   ({ value, source, levels: ['G', 'C', 'CL'], supportedHere: true, required: false }) as ScopedFieldView<string>;
 
 const META = { title: view(null, 'absent'), description: view(null, 'absent'), ogTitle: view(null, 'absent'), ogDescription: view(null, 'absent'), ogImageUrl: view(null, 'absent') };
-const RESOLVED = { title: 'Drill', description: '', openGraph: { title: 'Drill', description: '', image: null } };
+const NAME = 'Drill';
+const RESOLVED = { title: NAME, description: '', openGraph: { title: NAME, description: '', image: null } };
 
+const GLOBAL_LABEL = 'All sales channels';
+const CHANNEL_LABEL = 'Retail';
 const GLOBAL: ScopeRef = { level: 'global' };
 const CHANNEL: ScopeRef = { level: 'channel', channelId: RETAIL };
 
@@ -95,8 +98,8 @@ function props(onStage: (field: string, op: ScopedWriteOp<string> | undefined) =
   return {
     productId: PRODUCT,
     scope: options.scope ?? CHANNEL,
-    scopeLabel: options.scope?.level === 'global' ? 'All sales channels' : 'Retail',
-    parentScopeLabel: options.scope?.level === 'global' ? null : 'All sales channels',
+    scopeLabel: options.scope?.level === 'global' ? GLOBAL_LABEL : CHANNEL_LABEL,
+    parentScopeLabel: options.scope?.level === 'global' ? null : GLOBAL_LABEL,
     view: null,
     staged: options.staged ?? new Map<string, ScopedWriteOp<string>>(),
     onStage,
