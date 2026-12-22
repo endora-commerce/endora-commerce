@@ -110,7 +110,7 @@
   "directives.source.inherited_global": "From all sales channels",
   "directives.source.none": "Not set",
   "directives.canonical.kind.label": "Canonical page",
-  "directives.canonical.hint": "Choose a page rather than typing a path: its address then follows a URL key change.",
+  "directives.canonical.hint": "Choose a page, not a path: its address then follows a URL key change.",
   "directives.canonical.kind.inherit": "Not set",
   "directives.canonical.kind.self": "This page",
   "directives.canonical.kind.product": "A product",

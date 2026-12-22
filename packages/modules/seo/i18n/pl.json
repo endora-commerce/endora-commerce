@@ -110,7 +110,7 @@
   "directives.source.inherited_global": "Ze wszystkich kanałów sprzedaży",
   "directives.source.none": "Nie ustawiono",
   "directives.canonical.kind.label": "Strona kanoniczna",
-  "directives.canonical.hint": "Wybierz stronę zamiast wpisywać ścieżkę: jej adres podąży wtedy za zmianą klucza URL.",
+  "directives.canonical.hint": "Wybierz stronę, nie ścieżkę: jej adres podąży wtedy za zmianą klucza URL.",
   "directives.canonical.kind.inherit": "Nie ustawiono",
   "directives.canonical.kind.self": "Ta strona",
   "directives.canonical.kind.product": "Produkt",
