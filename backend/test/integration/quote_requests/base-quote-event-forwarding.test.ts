@@ -79,7 +79,7 @@ describe('the base of a derived quote travels to no webhook and no customer noti
     expect(createdA.statusCode, createdA.body).toBe(201);
     const { id: baseId } = (createdA.json() as { data: { id: string } }).data;
     // A number no other text can contain by chance: a bare sequence number would match any digit.
-    const a = { id: baseId, businessId: 'S213-BASE-NUMBER' };
+    const a = { id: baseId, businessId: 'S219-BASE-NUMBER' };
     await sql(`update "quote_requests" set "business_id" = ? where "id" = ?`, [a.businessId, a.id]);
     const [baseLine] = await sql<Array<{ id: string }>>(`select "id" from "quote_request_items" where "quote_request_id" = ?`, [a.id]);
 

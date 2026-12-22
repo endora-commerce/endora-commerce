@@ -12,9 +12,9 @@ import { addOrganizationChannels } from '../../helpers/sales-channel-access.js';
 import { setupVisibilityLinesFixture } from '../../helpers/visibility-lines-fixture.js';
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
-const NONE_ID = '00000000-0000-4000-8000-0000002130c1';
-const REP_ID = '00000000-0000-4000-8000-0000002130c2';
-const OTHER_REP_ID = '00000000-0000-4000-8000-0000002130c3';
+const NONE_ID = '00000000-0000-4000-8000-0000002190c1';
+const REP_ID = '00000000-0000-4000-8000-0000002190c2';
+const OTHER_REP_ID = '00000000-0000-4000-8000-0000002190c3';
 const REP = { b2b_session: `stub-219-draft-rep-${Date.now()}` };
 const WITHOUT_HANDLE = { b2b_session: `stub-219-draft-none-${Date.now()}` };
 const QR = '/api/v1/admin/quote-requests';
@@ -55,7 +55,7 @@ describe('GET /api/v1/admin/quote-requests/:id/derivation-draft', () => {
     ADMIN_COOKIES[REP.b2b_session] = { adminUserId: REP_ID };
     const other = em.create(Organization, {
       name: '219 draft elsewhere',
-      taxId: `PL213D${String(Date.now()).slice(-7)}`,
+      taxId: `PL219D${String(Date.now()).slice(-7)}`,
       status: 'active',
       vatStatus: 'vat_payer',
       registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-100', country: 'PL' },
@@ -201,7 +201,7 @@ describe('GET /api/v1/admin/quote-requests/:id/derivation-draft', () => {
       lastName: 'contact',
     });
     await em.persist(contact).flush();
-    const channel = await ensureSalesChannel(em, `s213-draft-${String(Date.now()).slice(-6)}`);
+    const channel = await ensureSalesChannel(em, `s219-draft-${String(Date.now()).slice(-6)}`);
     await addOrganizationChannels(h, TEST_ORGANIZATION_ID, [channel.code]);
     const [stored] = await sql<Array<{ customer_account_id: string; payer_organization_id: string | null; sales_channel_id: string | null }>>(
       `select "customer_account_id", "payer_organization_id", "sales_channel_id" from "quote_requests" where "id" = ?`,

@@ -22,7 +22,7 @@ describe('PUT /admin/quote-requests/:id/base-quote-choice', () => {
   const stamp = Date.now();
   const REP_SESSION = `stub-219-choice-rep-${stamp}`;
   const REP = { b2b_session: REP_SESSION };
-  const NONE_ID = '00000000-0000-4000-8000-0000002130c1';
+  const NONE_ID = '00000000-0000-4000-8000-0000002190c1';
   const NONE_SESSION = `stub-219-choice-none-${stamp}`;
 
   const sql = <T = unknown>(statement: string, params: unknown[] = []): Promise<T> =>

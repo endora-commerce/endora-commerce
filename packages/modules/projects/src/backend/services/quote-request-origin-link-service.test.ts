@@ -353,7 +353,7 @@ describe('QuoteRequestOriginLinkService on a real EventBus (FR-007)', () => {
  * creating administrator. An explicit Project origin wins.
  */
 describe('QuoteRequestOriginLinkService — the base quote’s Project', () => {
-  const BASE_ID = '00000000-0000-4000-8000-0000000213b0';
+  const BASE_ID = '00000000-0000-4000-8000-0000000219b0';
   const based = (overrides: Record<string, unknown> = {}) => payload({ origin: null, baseQuoteRequestId: BASE_ID, ...overrides });
   /** The base is held by PROJECT_ID; the new quote by nobody yet. */
   const holding = (deps: Deps, holders: Record<string, string | null> = { [BASE_ID]: PROJECT_ID }) =>

@@ -176,7 +176,7 @@ describe('creating a quote based on another one', () => {
       currency: string;
       sales_channel_id: string;
     }>;
-    const other = await ensureSalesChannel(h.em().fork(), `s213-derive-${String(Date.now()).slice(-6)}`);
+    const other = await ensureSalesChannel(h.em().fork(), `s219-derive-${String(Date.now()).slice(-6)}`);
     await sql(`update "sales_channels" set "default_currency" = 'CZK', "currencies" = '["CZK"]' where "id" = ?`, [other.id]);
     await addOrganizationChannels(h, TEST_ORGANIZATION_ID, [other.code]);
     // A carries a currency its channel would not give a new quote today.

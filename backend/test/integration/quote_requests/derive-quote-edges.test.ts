@@ -145,7 +145,7 @@ describe('quote based on another one — edge cases', () => {
     await em.persist(role).flush();
     const foreignOrg = em.create(Organization, {
       name: `219 edge foreign ${stamp}`,
-      taxId: `PL213E${String(stamp).slice(-8)}`,
+      taxId: `PL219E${String(stamp).slice(-8)}`,
       status: 'active',
       vatStatus: 'vat_payer',
       registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-100', country: 'PL' },
