@@ -117,12 +117,23 @@ describe('RobotsSelect', () => {
 });
 
 describe('CanonicalTargetField', () => {
-  function Host({ initial, onChange, refusal }: { initial: string | null; onChange: (v: string | null) => void; refusal?: string }) {
+  function Host({
+    initial,
+    onChange,
+    refusal,
+    cmsPages = true,
+  }: {
+    initial: string | null;
+    onChange: (v: string | null) => void;
+    refusal?: string;
+    cmsPages?: boolean;
+  }) {
     const [value, setValue] = useState(initial);
     return (
       <CanonicalTargetField
         page={PAGE}
         value={value}
+        cmsPages={cmsPages}
         {...(refusal !== undefined ? { refusal } : {})}
         onChange={(next) => {
           setValue(next);
@@ -171,6 +182,16 @@ describe('CanonicalTargetField', () => {
     // An unknown reason (@extensible): refused, without a reason.
     withBundle(<Host initial={`product:${TARGET}`} refusal="target_somewhere_else" onChange={() => undefined} />);
     expect(screen.getByText(tr('directives.problem.unknown'))).toBeTruthy();
+  });
+
+  it('offers CMS pages only where the host can list them, and says why a stored one cannot be changed', async () => {
+    withBundle(<Host initial={null} cmsPages={false} onChange={() => undefined} />);
+    const kinds = within(screen.getByLabelText(tr('directives.canonical.kind.label'))).getAllByRole('option').map((o) => o.textContent);
+    expect(kinds).not.toContain(tr('directives.canonical.kind.cms_page'));
+    cleanup();
+    withBundle(<Host initial={`cms_page:${TARGET}`} cmsPages={false} onChange={() => undefined} />);
+    expect(screen.getByText(tr('directives.canonical.cmsUnavailable'))).toBeTruthy();
+    expect(screen.queryByLabelText(tr('directives.canonical.target.cms_page'))).toBeNull();
   });
 
   it('has no axe violations with a path and its problem', async () => {

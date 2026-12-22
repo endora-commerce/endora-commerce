@@ -21,6 +21,11 @@ export interface CanonicalTargetFieldProps {
   onChange: (next: string | null) => void;
   /** `details.reason` of a `422 SEO_CANONICAL_INVALID` the last save was answered with. */
   refusal?: string;
+  /**
+   * Whether the CMS page picker can list pages here: `cms` present and the operator holds
+   * `cms.read`, the gate of its list endpoint — the host decides, as the SEO screen does.
+   */
+  cmsPages: boolean;
   disabled?: boolean;
 }
 
@@ -32,7 +37,7 @@ export interface CanonicalTargetFieldProps {
  * page itself are shown inline before any save; a refusal the server answered is shown the same way,
  * and one this build does not know is shown as refused, without a reason (`@extensible`).
  */
-export function CanonicalTargetField({ page, value, onChange, refusal, disabled }: CanonicalTargetFieldProps): ReactNode {
+export function CanonicalTargetField({ page, value, onChange, refusal, cmsPages, disabled }: CanonicalTargetFieldProps): ReactNode {
   const t = useTranslation('seo');
   const [kind, setKind] = useState<CanonicalKind>(() => canonicalKindOf(value));
   const [pathText, setPathText] = useState(() => (canonicalKindOf(value) === 'path' ? (value ?? '') : ''));
@@ -54,7 +59,7 @@ export function CanonicalTargetField({ page, value, onChange, refusal, disabled 
     <div className="space-y-4">
       <FormField label={t('directives.canonical.kind.label')} hint={t('directives.canonical.hint')}>
         <Select value={kind} disabled={disabled} onChange={(event) => chooseKind(event.target.value as CanonicalKind)}>
-          {CANONICAL_KINDS.map((option) => (
+          {CANONICAL_KINDS.filter((option) => option !== 'cms_page' || cmsPages || kind === 'cms_page').map((option) => (
             <option key={option} value={option}>
               {t(`directives.canonical.kind.${option}`)}
             </option>
@@ -78,7 +83,12 @@ export function CanonicalTargetField({ page, value, onChange, refusal, disabled 
         </FormField>
       ) : null}
 
-      {kind === 'product' || kind === 'category' || kind === 'cms_page' ? (
+      {kind === 'cms_page' && !cmsPages ? (
+        // A stored CMS target the picker cannot list here: kept, and said why it cannot be changed.
+        <p className="text-sm text-muted-foreground">{t('directives.canonical.cmsUnavailable')}</p>
+      ) : null}
+
+      {kind === 'product' || kind === 'category' || (kind === 'cms_page' && cmsPages) ? (
         <FormField label={t(`directives.canonical.target.${kind}`)} {...(error !== undefined ? { error } : {})}>
           {(control) =>
             kind === 'product' ? (
