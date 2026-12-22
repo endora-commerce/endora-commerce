@@ -202,14 +202,17 @@ const SUBJECTS: readonly Subject[] = [
       'appShell.nav.cmsTemplates',
       'appShell.nav.cmsHooks',
     ],
-    // Two, added after this batch: the Page Builder canvas on `catalog`'s
+    // Three, added after this batch: the Page Builder canvas on `catalog`'s
     // category content screen and on its product content screen (feature
     // 172). `catalog` is `nonDeactivatable` and `cms` is not, so it cannot take
     // `./admin-ui`'s published component the way `blog` does; the direction is
     // inverted and `cms` contributes
     // (`admin/test/modules/cms/category-content-zone.test.tsx`,
-    // `admin/test/modules/cms/product-content-zone.test.tsx`).
-    zones: ['category.content.editor', 'product.content.editor'],
+    // `admin/test/modules/cms/product-content-zone.test.tsx`). The third is the
+    // same canvas in the filter landing page editor's two content areas
+    // (`specs/218-filter-landing-pages/` T034,
+    // `admin/test/modules/cms/filter-landing-page-content-zone.test.tsx`).
+    zones: ['category.content.editor', 'product.content.editor', 'filter_landing_page.content.editor'],
     surfaceDirectories: ['cms'],
     locked: false,
   },
