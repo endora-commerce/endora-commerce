@@ -109,6 +109,13 @@ export async function seedRichListingCorpus(
     return em.create(Category, { name: { 'en-US': slug }, slug });
   });
   await em.flush();
+  // Issue #2680 — a channel with category assignments shows only the categories assigned to it
+  // (and their ancestors), so the pool is assigned to the channel its products are listed on.
+  await em.execute(
+    `insert into sales_channel_categories (sales_channel_id, category_id) values ${categories.map(() => '(?,?)').join(',')}
+     on conflict do nothing`,
+    categories.flatMap((category) => [channel.id, category.id]),
+  );
   const slugByCategoryId = new Map(categories.map((c) => [c.id, c.slug]));
 
   const restrictedProductIds: string[] = [];

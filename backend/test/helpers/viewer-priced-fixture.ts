@@ -216,6 +216,15 @@ async function seedCardReads(em: EntityManager): Promise<void> {
   await em.flush();
 
   const conn = em.getConnection();
+  // Issue #2680 — bound to the channel the cards are listed on, as a category created through the
+  // admin is bound to the default channel: once any category is assigned to a channel, that channel
+  // shows only its assigned categories.
+  const retail = await em.findOneOrFail(SalesChannel, { code: 'pl_retail' });
+  await conn.execute(
+    `insert into sales_channel_categories (sales_channel_id, category_id) values (?, ?), (?, ?), (?, ?)
+     on conflict do nothing`,
+    [PRICED_CATEGORY_A, PRICED_CATEGORY_B, SOURCE_CATEGORY].flatMap((category) => [retail.id, category.id]),
+  );
   await conn.execute(
     `insert into product_categories (product_id, category_id) values (?, ?), (?, ?), (?, ?)`,
     [

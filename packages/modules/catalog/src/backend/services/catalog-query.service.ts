@@ -1071,15 +1071,18 @@ export class CatalogQueryService {
     );
 
     const ids = [...productIds];
-    const catRows = await em.execute<{ product_id: string; slug: string }[]>(
-      `select pc.product_id::text as product_id, c.slug
+    const catRows = await em.execute<{ product_id: string; category_id: string; slug: string }[]>(
+      `select pc.product_id::text as product_id, c.id::text as category_id, c.slug
          from product_categories pc
          join categories c on c.id = pc.category_id
         where pc.product_id in (${ids.map(() => '?').join(',')})
         order by pc.product_id, pc.category_id`,
       ids,
     );
+    // Issue #2680 — a card names only the categories the request's channel shows.
+    const shownCategories = await this.#categoriesShownAmong(em, channelId, [...new Set(catRows.map((row) => row.category_id))]);
     for (const row of catRows) {
+      if (!shownCategories.has(row.category_id)) continue;
       const slugs = categorySlugsByProduct.get(row.product_id) ?? [];
       slugs.push(row.slug);
       categorySlugsByProduct.set(row.product_id, slugs);
@@ -1340,7 +1343,7 @@ export class CatalogQueryService {
     // inactive or deleted category means no row matches.
     let categoryIds: string[] | null = null;
     if (params.categorySlug) {
-      categoryIds = await this.#categoryTreeIds(em, params.categorySlug);
+      categoryIds = await this.#categoryTreeIds(em, params.categorySlug, scope.channel.id);
       if (categoryIds.length === 0) return null;
     }
 
@@ -1740,7 +1743,9 @@ export class CatalogQueryService {
     availability: PageAvailabilityScope,
     filters: ListingFilters,
   ): Promise<PriceWalkScope> {
-    const categoryIds = params.categorySlug ? await this.productIdsInCategoryTree(em, params.categorySlug) : null;
+    const categoryIds = params.categorySlug
+      ? await this.productIdsInCategoryTree(em, params.categorySlug, ctx.resolvedChannel.id)
+      : null;
     const named = params.ids && params.ids.length > 0 ? params.ids : null;
     const restrictToProductIds = named
       ? named.filter((id) => categoryIds === null || categoryIds.has(id))
@@ -2234,8 +2239,10 @@ export class CatalogQueryService {
     const categoryIds = categoryRows.map((r) => r.category_id);
     // Feature 068 — the PDP breadcrumb/category list is customer-facing: skip
     // deactivated categories, and deleted ones (never filtered here before).
+    // Issue #2680 — and categories the request's channel does not show.
+    const shownCategories = await this.#categoriesShownAmong(em, channel.id, categoryIds);
     const categories = await em.find(Category, {
-      id: { $in: categoryIds },
+      id: { $in: categoryIds.filter((id) => shownCategories.has(id)) },
       deletedAt: null,
       isActive: true,
     });
@@ -3370,8 +3377,9 @@ export class CatalogQueryService {
   private async productIdsInCategoryTree(
     em: EntityManager,
     categorySlug: string,
+    channelId: string,
   ): Promise<Set<string>> {
-    const all = await this.#categoryTreeIds(em, categorySlug);
+    const all = await this.#categoryTreeIds(em, categorySlug, channelId);
     if (all.length === 0) return new Set();
 
     const rows = await em.execute<{ product_id: string }[]>(
@@ -3383,9 +3391,10 @@ export class CatalogQueryService {
 
   /**
    * The category a slug names and every active descendant of it — empty when
-   * the slug names nothing a storefront may browse.
+   * the slug names nothing a storefront may browse. Issue #2680 — on the channel: a category the
+   * channel does not show narrows to nothing, and contributes no products to a shown ancestor.
    */
-  async #categoryTreeIds(em: EntityManager, categorySlug: string): Promise<string[]> {
+  async #categoryTreeIds(em: EntityManager, categorySlug: string, channelId: string): Promise<string[]> {
     // Feature 068 — an inactive category narrows to nothing, and an inactive
     // branch contributes no products to an active ancestor.
     const root = await em.findOne(Category, {
@@ -3408,7 +3417,8 @@ export class CatalogQueryService {
       all.push(...nextIds);
       frontier = nextIds;
     }
-    return all;
+    const shown = await this.#categoriesShownAmong(em, channelId, all);
+    return shown.has(root.id) ? all.filter((id) => shown.has(id)) : [];
   }
 
   /**
