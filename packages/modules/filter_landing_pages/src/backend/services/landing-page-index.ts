@@ -222,9 +222,10 @@ export class LandingPageIndex {
     // Step 3: the slug of another servable language of a page — temporarily to its version at L.
     for (const page of pages) {
       const other = page.versions.find((version) => !sameLanguage(version.languageCode, languageCode) && version.slug === segment.normalised);
-      if (other === undefined) continue;
       const version = atL(page);
-      return version === undefined ? null : { kind: 'redirect', path: version.path, permanent: false };
+      // Two pages may use one slug in different languages: go on to the one that has a version at L.
+      if (other === undefined || version === undefined) continue;
+      return { kind: 'redirect', path: version.path, permanent: false };
     }
     return null;
   }

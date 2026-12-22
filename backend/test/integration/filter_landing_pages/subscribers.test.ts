@@ -244,6 +244,14 @@ describe('filter_landing_pages subscribers (218 T024)', () => {
   });
 
   it('another process\'s publish drops this process\'s index', async () => {
+    // The drops of the tests above also come back over Redis. Messages arrive in order, so once the
+    // index has handled a marker published now, none of them can drop it below.
+    const { filterLandingPageIndex } = h.container.cradle as unknown as FilterLandingPagesCradle;
+    const handled = vi.spyOn(filterLandingPageIndex, 'handleMessage');
+    const marker = JSON.stringify({ salesChannelIds: [randomUUID()] });
+    await h.redis.publish(FILTER_LANDING_PAGES_CHANGED_CHANNEL, marker);
+    await until(() => handled.mock.calls.flat(), (messages) => messages.includes(marker), 'the marker');
+    handled.mockRestore();
     // A change behind the module's back (no Command, no event): the index keeps the old answer…
     expect(await resolveStatus('deep', categories['grandchild']!)).toBe(200);
     await sql(`update "filter_landing_page_languages" set "slug" = ? where "filter_landing_page_id" = ?`, [`deep-moved-${tag}`, pages['deep']]);

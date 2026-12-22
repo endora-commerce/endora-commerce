@@ -355,6 +355,16 @@ describe('resolve (contracts/storefront-api.md §3, research R-2 step 3)', () =>
     expect(await h.index.resolve(CHANNEL, SAWS, 'wiertarki-bosch', 'pl-PL')).toBeNull();
   });
 
+  it('step 3 goes on past a page with no version at L to one that has it', async () => {
+    const h = harness({
+      pages: [
+        page(P1, { versions: [version('de-DE', 'shared')] }),
+        page(P2, { signature: 'brand=makita', filters: [{ attributeKey: 'brand', values: ['makita'] }], versions: [version('pl-PL', 'makita-pl'), version('en-US', 'shared')] }),
+      ],
+    });
+    await expect(h.index.resolve(CHANNEL, DRILLS, 'shared', 'pl-PL')).resolves.toEqual({ kind: 'redirect', path: '/c/wiertarki/makita-pl', permanent: false });
+  });
+
   it('a malformed escape or a segment over 160 code points is not found, without a read', async () => {
     const h = twoLanguages();
     expect(await h.index.resolve(CHANNEL, DRILLS, 'wiertarki-%E0%A4%A', 'pl-PL')).toBeNull();
