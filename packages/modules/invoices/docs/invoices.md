@@ -110,7 +110,7 @@ sold, so the first VAT invoice leaves the refused quantities off, with the
 discount they carried and the delivery and surcharge the refusal refunded, and
 no corrective invoice follows for them: the case's correction is *not due*, and
 its refund counts as refunded on the invoice like any other. With no supply
-there is no fee to charge, so since 0.118.0 a refused parcel withholds only
+there is no fee to charge, so a refused parcel withholds only
 damages, documented on a debit note (see *Debit notes*), and the VAT invoice
 charges nothing for it. Only refused cases are composed
 this way; every other return is still corrected after the invoice. An order
@@ -134,7 +134,7 @@ sale. On a VAT invoice it simply stays charged, since the return's correction
 credits only what was refunded, and the correction's line names it, gross:
 *Returned goods (return RMA-… of 2026-12-11; 2.30 PLN gross withheld:
 opened packaging): product* on an English invoice, the basis being the
-operator's reason (*return-related fee* on a line settled before 0.118.0). What a return's refund was lowered by
+operator's reason (*return-related fee* on a line settled before 0.117.0). What a return's refund was lowered by
 because a complaint had already refunded part of the line (the line ceiling) is
 the complaint's money, not a fee, and is not named. A proforma charges a
 withheld amount on a line of its own, *Retained on return: product*
@@ -148,7 +148,7 @@ note documents the amount (below).
 ### Debit notes
 
 A debit note (*nota księgowa*) documents damages, or a contractual penalty,
-withheld on a return line, since 0.118.0 (issue #2787). It is not a VAT
+withheld on a return line, since 0.117.0 (issue #2787). It is not a VAT
 document: it carries no VAT rate, net or VAT summary, and it is never an
 invoice. The `returns` module asks for one when a settlement withholds damages,
 through `debitNotePort`, and this module checks it before any money moves and
@@ -321,7 +321,12 @@ the whole document, why it corrects and what caused it:
   middle. A correction that credits only the delivery or the surcharge states its
   return. A caller that sends no return day gets the same wording without the day,
   such as *Zwrot towaru (zwrot RMA-…)*, so every correction issued from 0.117.0 on
-  has a reason.
+  has a reason. A fee is stated in the generic wording, *…; potrącono 2,00 PLN
+  brutto: opłata związana ze zwrotem towaru)*, even when the line names it with the
+  reason the operator typed: that free text stays on the line, never in the
+  reason or the event. Damages withheld on a return name nothing here, since the
+  correction credits the goods in full: the reason is the return's, or the
+  refusal's, and the cause `return` or `refused_parcel`.
 - `correctionCause` — `return`, `complaint`, `refused_parcel`, or `mixed` when more than
   one applies, such as a line returned in full after the complaints it folds in. More
   values may be added later. A consumer that meets a value it does not know treats the

@@ -695,14 +695,14 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
   held back for a correction. An order whose every parcel was refused is not
   invoiced.
 - **Only damages may be withheld.** A refused parcel was never delivered, so
-  there is no supply to charge a fee with VAT on. Since 0.118.0 what is withheld
+  there is no supply to charge a fee with VAT on. What is withheld
   on a refused parcel's line is damages for not taking delivery, documented on
   a debit note (see *Fee or damages withheld on a return line*); the settlement
   offers only *Damages* for it, and says why. Settling a marked case below a
   line's default as a fee, or without a kind, is refused with
   `422 VALIDATION_FAILED`, `details.code` `delivery_refused_withheld`, the
   line's `returnCaseItemId` and `allowedKinds: ["damages"]`, before any money
-  moves. Marking a case is no longer refused for what its lines withhold.
+  moves.
 - **After the order's first VAT invoice** the goods are on it, so the refusal is
   corrected like any return, and the correction is mandatory: goods never
   delivered cannot stay on the invoice. The settlement shows *Create corrective
@@ -717,7 +717,7 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
 
 When an operator approves a return line below its default refund, the amount
 withheld is either part of the sale or a charge outside it, and the two are
-documented differently. Since 0.118.0 (issue #2787) the operator says which, per
+documented differently. Since 0.117.0 (issue #2787) the operator says which, per
 line, at settlement:
 
 - **Fee** — *Fee / part of the sale (with VAT)*: a charge for the return, such
@@ -742,7 +742,7 @@ What the screen and the API ask for:
   `422 VALIDATION_FAILED`, `details.code` `deduction_reason_required` and the
   line's `returnCaseItemId`. The settlement sends `deductionKind` (`fee` or
   `damages`) and `deductionReason` on the line. No kind is a fee, as before
-  0.118.0. The screen preselects neither kind.
+  0.117.0. The screen preselects neither kind.
 - **Only where something is withheld.** A kind on a line refunded at its
   default, or on a complaint's line, is refused with `details.code`
   `deduction_not_applicable`. The prefill
@@ -773,8 +773,8 @@ them and did not get them back, but the corrective invoice credits the goods in
 full and the debit note settles the damages. The invoice therefore states paid
 what the buyer paid less what was refunded less the damages (see *Invoices*).
 
-A line settled before 0.118.0 stores no kind and no reason; it reads as a fee,
-and its correction names the fee as it did then. A case settled before 0.118.0
+A line settled before 0.117.0 stores no kind and no reason; it reads as a fee,
+and its correction names the fee as it did then. A case settled before 0.117.0
 gets no debit note.
 
 ### Terms and conditions

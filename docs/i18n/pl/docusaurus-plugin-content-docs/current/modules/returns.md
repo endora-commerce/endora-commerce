@@ -618,14 +618,13 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
   pozostaje; *Wystaw fakturę korygującą* nie jest oferowane. Zwrot pieniędzy nie czeka na korektę.
   Zamówienie, którego przyjęcia odmówiono w całości, nie jest fakturowane.
 - **Tylko odszkodowanie.** Przesyłka, której przyjęcia odmówiono, nie została doręczona, więc nie ma
-  dostawy, od której można pobrać opłatę z VAT. Od 0.118.0 to, co zatrzymano na pozycji takiej
-  przesyłki, jest odszkodowaniem za nieodebranie przesyłki, dokumentowanym notą księgową (zob.
+  dostawy, od której można pobrać opłatę z VAT. To, co zatrzymano na pozycji takiej przesyłki,
+  jest odszkodowaniem za nieodebranie przesyłki, dokumentowanym notą księgową (zob.
   *Opłata albo odszkodowanie potrącone na pozycji zwrotu*); rozliczenie oferuje dla niej tylko
   *Odszkodowanie* i wyjaśnia dlaczego. Rozliczenie oznaczonej sprawy poniżej kwoty domyślnej pozycji
   jako opłaty albo bez rodzaju jest odrzucane z `422 VALIDATION_FAILED`, `details.code`
   `delivery_refused_withheld`, `returnCaseItemId` pozycji i `allowedKinds: ["damages"]`, zanim
-  zostaną przekazane jakiekolwiek pieniądze. Oznaczenie sprawy nie jest już odrzucane z powodu kwot
-  zatrzymanych na pozycjach.
+  zostaną przekazane jakiekolwiek pieniądze.
 - **Po pierwszej fakturze VAT zamówienia** towar jest na niej, więc odmowa jest korygowana jak każdy
   zwrot, a korekta jest obowiązkowa: towar niedoręczony nie może zostać na fakturze. Rozliczenie
   pokazuje *Wystaw fakturę korygującą* jako zaznaczone i wyłączone, z podpowiedzią wyjaśniającą
@@ -637,7 +636,7 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
 ## Opłata albo odszkodowanie potrącone na pozycji zwrotu {#fee-or-damages}
 
 Gdy operator zatwierdza pozycję zwrotu poniżej domyślnej kwoty zwrotu, potrącona kwota jest albo
-częścią sprzedaży, albo należnością poza nią, a obie dokumentuje się inaczej. Od 0.118.0 (issue
+częścią sprzedaży, albo należnością poza nią, a obie dokumentuje się inaczej. Od 0.117.0 (issue
 #2787) operator określa to przy rozliczeniu, dla każdej pozycji:
 
 - **Opłata** — *Opłata / rozliczenie sprzedaży (z VAT)*: opłata związana ze zwrotem, na przykład za
@@ -658,7 +657,7 @@ Czego wymagają ekran i API:
   niezależnie od rodzaju; bez niego rozliczenie jest odrzucane z `422 VALIDATION_FAILED`,
   `details.code` `deduction_reason_required` i `returnCaseItemId` pozycji. Rozliczenie wysyła na
   pozycji `deductionKind` (`fee` albo `damages`) i `deductionReason`. Brak rodzaju oznacza opłatę,
-  jak przed 0.118.0. Ekran nie zaznacza z góry żadnego rodzaju.
+  jak przed 0.117.0. Ekran nie zaznacza z góry żadnego rodzaju.
 - **Tylko tam, gdzie coś potrącono.** Rodzaj na pozycji zwracanej w kwocie domyślnej albo na
   pozycji reklamacji jest odrzucany z `details.code` `deduction_not_applicable`. Dane do rozliczenia
   (`GET /api/v1/admin/returns/:id/settlement`) podają w `allowedDeductionKinds` rodzaje dopuszczalne
@@ -685,8 +684,8 @@ dostał go z powrotem, ale faktura korygująca uznaje towar w całości, a odszk
 księgowa. Faktura wykazuje więc jako zapłacone to, co kupujący zapłacił, pomniejszone o zwroty i o
 odszkodowania (zob. *Faktury*).
 
-Pozycja rozliczona przed 0.118.0 nie ma zapisanego rodzaju ani powodu; jest odczytywana jako opłata,
-a jej korekta nazywa opłatę tak jak wtedy. Sprawa rozliczona przed 0.118.0 nie dostaje noty
+Pozycja rozliczona przed 0.117.0 nie ma zapisanego rodzaju ani powodu; jest odczytywana jako opłata,
+a jej korekta nazywa opłatę tak jak wtedy. Sprawa rozliczona przed 0.117.0 nie dostaje noty
 księgowej.
 
 ### Regulamin

@@ -101,7 +101,7 @@ przed jej rozliczeniem (zob. *Zwroty*). Towar, który nie dotarł do kupującego
 więc pierwsza faktura VAT pomija ilości, których przyjęcia odmówiono, razem z przypadającym na nie
 rabatem oraz dostawą i dopłatą zwróconymi przy odmowie, a korekta za nie nie jest wystawiana: korekta
 sprawy jest *niewymagana*, a jej zwrot pieniędzy liczy się na fakturze jako zwrócony, jak każdy inny.
-Bez dostawy nie ma opłaty do naliczenia, więc od 0.118.0 przy odmowie przyjęcia przesyłki można
+Bez dostawy nie ma opłaty do naliczenia, więc przy odmowie przyjęcia przesyłki można
 potrącić tylko odszkodowanie, dokumentowane notą księgową (zob. *Noty księgowe*), a faktura VAT
 niczego za nią nie nalicza. Tak składane są tylko sprawy z odmową przyjęcia;
 każdy inny zwrot jest nadal korygowany po fakturze. Zamówienie, którego przyjęcia odmówiono w całości,
@@ -122,7 +122,7 @@ z 2026-11-07): opłatą wliczoną w sprzedaż. Na fakturze VAT po prostu zostaje
 zwrotu uznaje tylko to, co zwrócono, a pozycja korekty ją podaje, brutto: *Zwrot towaru (zwrot RMA-…
 z dnia 2026-12-11; potrącono 2,30 PLN brutto: otwarte opakowanie): produkt*, gdzie podstawą jest
 powód wpisany przez operatora (*opłata związana ze zwrotem towaru* na pozycji rozliczonej przed
-0.118.0). To, o ile
+0.117.0). To, o ile
 obniżono zwrot pieniędzy za zwrot, bo reklamacja zwróciła już część wartości pozycji (limit pozycji),
 to pieniądze z reklamacji, a nie opłata, i nie jest podawane. Faktura proforma nalicza zatrzymaną
 kwotę w osobnej pozycji *Kwota zatrzymana przy zwrocie: produkt* (`line_kind: retained`) według
@@ -134,7 +134,7 @@ zatrzymano, a kwotę dokumentuje nota księgowa (poniżej).
 
 ### Noty księgowe
 
-Nota księgowa dokumentuje odszkodowanie albo karę umowną potrąconą na pozycji zwrotu, od 0.118.0
+Nota księgowa dokumentuje odszkodowanie albo karę umowną potrąconą na pozycji zwrotu, od 0.117.0
 (issue #2787). Nie jest dokumentem VAT: nie ma stawki VAT, wartości netto ani zestawienia VAT i
 nigdy nie jest fakturą. Moduł `returns` prosi o nią, gdy rozliczenie zatrzymuje odszkodowanie,
 przez `debitNotePort`, a ten moduł sprawdza ją przed jakimkolwiek ruchem pieniędzy i wystawia po
@@ -278,7 +278,11 @@ dlaczego koryguje i co ją spowodowało:
   się zmieści, i kończy się na `; …`, więc żadna przyczyna nie jest ucinana w środku. Korekta, która
   uznaje tylko dostawę albo dopłatę, podaje swój zwrot. Wywołujący, który nie przekazuje dnia zwrotu,
   dostaje to samo sformułowanie bez dnia, na przykład *Zwrot towaru (zwrot RMA-…)*, więc każda
-  korekta wystawiona od wersji 0.117.0 ma przyczynę.
+  korekta wystawiona od wersji 0.117.0 ma przyczynę. Opłata jest podawana ogólnym sformułowaniem,
+  *…; potrącono 2,00 PLN brutto: opłata związana ze zwrotem towaru)*, nawet gdy pozycja nazywa ją
+  powodem wpisanym przez operatora: ten swobodny tekst zostaje na pozycji, nigdy w przyczynie ani w
+  zdarzeniu. Odszkodowanie potrącone przy zwrocie nie jest tu nazywane, bo korekta uznaje towar w
+  całości: przyczyną jest zwrot albo odmowa przyjęcia, a powodem `return` albo `refused_parcel`.
 - `correctionCause` — `return`, `complaint`, `refused_parcel` albo `mixed`, gdy dotyczy więcej niż
   jedno, na przykład pozycja zwrócona w całości po reklamacjach, które obejmuje. Później mogą dojść
   kolejne wartości. Odbiorca, który trafi na nieznaną wartość, traktuje korektę jak `mixed` i czyta
