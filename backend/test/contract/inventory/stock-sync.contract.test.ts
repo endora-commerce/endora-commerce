@@ -440,6 +440,22 @@ describe('ERP stock synchronisation (spec 219)', () => {
       expect(await level(a.id, warehouse.id)).toMatchObject({ on_hand: 4 });
     });
 
+    it('deletes finished sessions older than 30 days when a session starts (FR-025)', async () => {
+      const warehouse = await createWarehouse();
+      const old = await start({ warehouseCode: warehouse.code });
+      const recent = await start({ warehouseCode: warehouse.code });
+      await sql(
+        `update "stock_syncs" set "status" = 'expired', "finished_at" = now() - interval '31 days' where "id" = ?`,
+        [old],
+      );
+      await sql(
+        `update "stock_syncs" set "status" = 'expired', "finished_at" = now() - interval '29 days' where "id" = ?`,
+        [recent],
+      );
+      await start({ warehouseCode: warehouse.code });
+      expect(await sql(`select "id" from "stock_syncs" where "id" in (?, ?)`, [old, recent])).toEqual([{ id: recent }]);
+    });
+
     it('refuses a completion that recognised no product, and stays open (FR-009)', async () => {
       const warehouse = await createWarehouse();
       const [a] = (await createProducts(1)) as [{ sku: string; id: string }];
