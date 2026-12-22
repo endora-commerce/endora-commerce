@@ -48,6 +48,9 @@ from what the customer sends.
 
 The customer can edit or delete a review even on a channel that no longer collects reviews.
 
+Only the customer can do this. An administrator who is signed in on a customer's behalf can read the
+customer's reviews, but cannot write, edit or delete one: a review is the customer's own opinion.
+
 ## Verified purchase {#verified-purchase}
 
 A review is marked **Verified purchase** when the customer has an order of the product (or of one of

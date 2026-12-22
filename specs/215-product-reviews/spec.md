@@ -622,6 +622,11 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-010**: Only a signed-in customer MAY write a review (OQ-1); every author is a customer account
   with its organisation (company or personal, Principle XI). There MUST be no submission path
   without a resolved customer and organisation.
+- **FR-010a** *(coordinator ruling of 2026-12-22, for the owner; to be confirmed)*: A session an
+  administrator opened on a customer's behalf MUST NOT write, edit or delete a review: each of the
+  three is refused with `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`, before anything is written or counted.
+  The storefront shows the form as unavailable with a short reason, and no purchase marker is given or
+  offered in that state. Staff act on reviews only through moderation, under their own name.
 - **FR-011**: A review MUST hold a rating (integer 1–5, required), a title (optional, ≤ 120
   characters), a text (optional, ≤ 5 000 characters), a display name (1–60 characters, defaulted
   from the account), the request's sales channel and content language, the product, and timestamps.

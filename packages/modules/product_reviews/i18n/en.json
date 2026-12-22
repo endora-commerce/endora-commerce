@@ -33,5 +33,6 @@
   "errors.PRODUCT_REVIEW_ALREADY_EXISTS": "You have already reviewed this product. You can edit your review instead.",
   "errors.PRODUCT_REVIEW_PURCHASE_REQUIRED": "Only customers who bought this product can review it.",
   "errors.PRODUCT_REVIEW_RATE_LIMITED": "You have written too many reviews today. Please try again later.",
-  "errors.PRODUCT_REVIEWS_NOT_OFFERED": "Reviews are not collected in this shop."
+  "errors.PRODUCT_REVIEWS_NOT_OFFERED": "Reviews are not collected in this shop.",
+  "errors.PRODUCT_REVIEW_ON_BEHALF_REFUSED": "Only the customer can write, edit or delete their reviews. It cannot be done from a session opened on their behalf."
 }

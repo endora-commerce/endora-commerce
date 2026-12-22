@@ -278,7 +278,7 @@ describe('customer inputs (storefront-api.md §2, data-model §7)', () => {
       canReport: true,
     };
     expect(productReviewEligibilitySchema.parse(eligibility)).toEqual(eligibility);
-    for (const reason of ['already_reviewed', 'purchase_required', 'not_offered']) {
+    for (const reason of ['already_reviewed', 'purchase_required', 'not_offered', 'on_behalf']) {
       expect(productReviewEligibilitySchema.safeParse({ ...eligibility, reason }).success).toBe(true);
     }
     expect(productReviewEligibilitySchema.safeParse({ ...eligibility, reason: 'rate_limited' }).success).toBe(false);

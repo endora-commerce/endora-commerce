@@ -30,6 +30,26 @@ function privately(reply: FastifyReply): FastifyReply {
   return reply.header('Cache-Control', PRIVATE);
 }
 
+/** Whether an administrator opened this session on the customer's behalf. */
+function isOnBehalf(request: FastifyRequest): boolean {
+  return request.actor?.kind === 'customer' && request.actor.impersonatorAdminUserId != null;
+}
+
+/**
+ * A review is its author's own opinion, so nobody writes, edits or deletes one from a session opened
+ * on the customer's behalf (FR-010a). Refused before the body is read and before anything is written
+ * or counted; staff act on a review through moderation, under their own name.
+ */
+async function refuseOnBehalf(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  if (!isOnBehalf(request)) return;
+  privately(reply);
+  throw new HttpError(
+    403,
+    ERROR_CODES.PRODUCT_REVIEW_ON_BEHALF_REFUSED,
+    'Only the customer can write, edit or delete their reviews. It cannot be done from a session opened on their behalf.',
+  );
+}
+
 /** The request a guarded route serves: `requireCustomer` has admitted a customer actor. */
 function authorRequestOf(request: FastifyRequest): AuthorRequest {
   const actor = request.actor;
@@ -40,6 +60,7 @@ function authorRequestOf(request: FastifyRequest): AuthorRequest {
     channel,
     language: requestScopeLanguage(channel, request.headers['accept-language']),
     audience: productAudienceOf(request),
+    onBehalf: isOnBehalf(request),
   };
 }
 
@@ -52,6 +73,7 @@ function reviewIdOf(value: string): string {
 
 export async function registerCustomerReviewRoutes(app: FastifyInstance, deps: CustomerReviewRoutesDeps): Promise<void> {
   const guarded = { preHandler: deps.requireCustomer };
+  const authorOnly = { preHandler: [deps.requireCustomer, refuseOnBehalf] };
 
   app.get<{ Params: { productId: string } }>(
     '/api/v1/product-reviews/products/:productId/eligibility',
@@ -64,7 +86,7 @@ export async function registerCustomerReviewRoutes(app: FastifyInstance, deps: C
     },
   );
 
-  app.post('/api/v1/product-reviews', guarded, async (request, reply) => {
+  app.post('/api/v1/product-reviews', authorOnly, async (request, reply) => {
     const input = productReviewCreateInputSchema.parse(request.body ?? {});
     const data = await deps.service().submit(authorRequestOf(request), input);
     return privately(reply).code(201).send({ data });
@@ -76,14 +98,14 @@ export async function registerCustomerReviewRoutes(app: FastifyInstance, deps: C
     return privately(reply).send({ data });
   });
 
-  app.patch<{ Params: { id: string } }>('/api/v1/me/product-reviews/:id', guarded, async (request, reply) => {
+  app.patch<{ Params: { id: string } }>('/api/v1/me/product-reviews/:id', authorOnly, async (request, reply) => {
     const id = reviewIdOf(request.params.id);
     const input = productReviewUpdateInputSchema.parse(request.body ?? {});
     const data = await deps.service().update(authorRequestOf(request), id, input);
     return privately(reply).send({ data });
   });
 
-  app.delete<{ Params: { id: string } }>('/api/v1/me/product-reviews/:id', guarded, async (request, reply) => {
+  app.delete<{ Params: { id: string } }>('/api/v1/me/product-reviews/:id', authorOnly, async (request, reply) => {
     await deps.service().delete(authorRequestOf(request), reviewIdOf(request.params.id));
     return privately(reply).code(204).send();
   });

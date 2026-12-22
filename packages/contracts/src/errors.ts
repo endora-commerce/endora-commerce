@@ -1848,6 +1848,8 @@ export const ERROR_CODES = {
   PRODUCT_REVIEW_RATE_LIMITED: 'PRODUCT_REVIEW_RATE_LIMITED',
   /** The request's sales channel does not collect reviews. */
   PRODUCT_REVIEWS_NOT_OFFERED: 'PRODUCT_REVIEWS_NOT_OFFERED',
+  /** 403 — a review written, edited or deleted from a session an administrator opened on the customer's behalf. */
+  PRODUCT_REVIEW_ON_BEHALF_REFUSED: 'PRODUCT_REVIEW_ON_BEHALF_REFUSED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

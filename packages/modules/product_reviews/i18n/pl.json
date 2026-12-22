@@ -33,5 +33,6 @@
   "errors.PRODUCT_REVIEW_ALREADY_EXISTS": "Ten produkt już oceniłeś. Możesz zamiast tego zmienić swoją opinię.",
   "errors.PRODUCT_REVIEW_PURCHASE_REQUIRED": "Opinię o tym produkcie mogą napisać tylko klienci, którzy go kupili.",
   "errors.PRODUCT_REVIEW_RATE_LIMITED": "Napisałeś dziś zbyt wiele opinii. Spróbuj ponownie później.",
-  "errors.PRODUCT_REVIEWS_NOT_OFFERED": "Ten sklep nie zbiera opinii."
+  "errors.PRODUCT_REVIEWS_NOT_OFFERED": "Ten sklep nie zbiera opinii.",
+  "errors.PRODUCT_REVIEW_ON_BEHALF_REFUSED": "Opinie może pisać, zmieniać i usuwać tylko klient. Nie można tego zrobić w sesji otwartej w jego imieniu."
 }

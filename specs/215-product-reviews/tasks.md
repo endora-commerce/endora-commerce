@@ -291,7 +291,7 @@ Branch `feat/215-c-product-reviews-storefront`, after B. Changesets: `mod-produc
 
 ## Phase 13: User Story 1 — the write UI and the account area (Priority: P1)
 
-- [ ] T077 [P] [US1] Write failing tests `storefront/test/reviews/review-form.test.tsx`: the form posts through a server action without JavaScript; star radios in a `fieldset` with labels; counters; each error code maps to a catalogue message and an unknown code to the generic failure; success text differs for `pending` and `approved`; focus moves to the status message; `already_reviewed` shows the edit link, `purchase_required` the explanation; the *Shown publicly as: …* hint shows the typed name and the *Anonymous customer* label when the field is emptied (review N11, FR-011)
+- [ ] T077 [P] [US1] Write failing tests `storefront/test/reviews/review-form.test.tsx`: the form posts through a server action without JavaScript; star radios in a `fieldset` with labels; counters; each error code maps to a catalogue message and an unknown code to the generic failure; success text differs for `pending` and `approved`; focus moves to the status message; `already_reviewed` shows the edit link, `purchase_required` the explanation, `on_behalf` no form and a short reason (FR-010a); the *Shown publicly as: …* hint shows the typed name and the *Anonymous customer* label when the field is emptied (review N11, FR-011)
 - [ ] T078 [US1] Implement `storefront/components/reviews/ReviewForm.tsx`, its server actions and the eligibility read; mount it in the section for signed-in viewers (T077 green)
 - [ ] T079 [P] [US1] Write failing tests `storefront/test/reviews/account-reviews.test.tsx`: `/account/reviews` lists own reviews with status, rejection-reason label and reply; edit reuses the form; delete confirms; the layout answers not-found while the module is off; the account navigation entry exists only while present
 - [ ] T080 [US1] Implement `storefront/app/(account)/account/reviews/{layout.tsx,page.tsx}` (*WL-1*, research R-32 D10: under the `account` segment, so it serves `/account/reviews` and adds no top-level segment) (`requireModulePresent('product_reviews')`) and the navigation entry in `storefront/app/(account)/layout.tsx` (T079 green)
@@ -489,6 +489,7 @@ US8). Because the module is installed off, A and B can merge without exposing an
 | FR-003, FR-004 | T038, T044, T066a, T075, T099 (settings), T060 (not editable while off) |
 | FR-005 | T003 (exact settings list), T037 |
 | FR-010 | T040 |
+| FR-010a | T040 (the three writes and eligibility), T077 (the form, unavailable) |
 | FR-011 | T033, T039, T077 (*Shown publicly as*) |
 | FR-012, FR-013 | T035, T035b, T035c, T039 |
 | FR-014, FR-015, FR-016 | T039, T040 (FR-016: submit, edit and delete counted together) |

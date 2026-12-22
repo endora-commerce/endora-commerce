@@ -19,7 +19,7 @@ import {
   resetReviewSettings,
   setReviewSetting,
 } from '../../helpers/seed-product-reviews.js';
-import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
+import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 
 /**
  * `specs/215-product-reviews/` T040 — the signed-in customer's routes (contracts/storefront-api.md §2;
@@ -123,6 +123,61 @@ describe('product_reviews — customer routes (storefront-api.md §2)', () => {
     expect((await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 }, CUSTOMER, ON_B)).statusCode).toBe(201);
     const answer = productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_102_ID)).json().data);
     expect(answer).toMatchObject({ canReview: false, reason: 'not_offered' });
+  });
+
+  describe('a session an administrator opened on the customer’s behalf (FR-010a)', () => {
+    const start = async (): Promise<Record<string, string>> => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${TEST_ORGANIZATION_ID}/impersonate`,
+        payload: { customerAccountId: TEST_CUSTOMER_ID },
+        cookies: { b2b_session: 'stub-admin-session' },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const session = res.cookies.find((cookie) => cookie.name === 'b2b_session')?.value;
+      expect(session).toBeTruthy();
+      return { b2b_session: session! };
+    };
+    const snapshot = () => readRows(h, `select * from "product_reviews" order by "id"`);
+    const writes = () => readRows(h, `select "id" from "product_review_author_writes"`);
+
+    it('refuses to write, edit and delete a review, and changes nothing', async () => {
+      const own = (await submit({ productId: SEED_PRODUCT_101_ID, rating: 4 })).json().data as { id: string };
+      const [reviewsBefore, writesBefore] = [await snapshot(), await writes()];
+      const onBehalf = await start();
+      const attempts = {
+        create: await submit({ productId: SEED_PRODUCT_102_ID, rating: 5 }, onBehalf),
+        // Asked before the body is read, so a malformed one answers the same.
+        malformed: await submit({ rating: 'x' }, onBehalf),
+        edit: await edit(own.id, { rating: 1, expectedVersion: 1 }, onBehalf),
+        delete: await remove(own.id, onBehalf),
+      };
+      for (const [name, res] of Object.entries(attempts)) {
+        expect(res.statusCode, `${name}: ${res.body}`).toBe(403);
+        expect(errorOf(res).code, name).toBe('PRODUCT_REVIEW_ON_BEHALF_REFUSED');
+        expect(res.headers['cache-control'], name).toBe('private, no-store');
+      }
+      expect(await snapshot()).toEqual(reviewsBefore);
+      expect(await writes()).toEqual(writesBefore);
+    });
+
+    it('words the refusal in the reader’s language', async () => {
+      const onBehalf = await start();
+      const message = async (language: string) => {
+        const res = await submit({ productId: SEED_PRODUCT_101_ID, rating: 5 }, onBehalf, { ...ON_A, 'accept-language': language } as typeof ON_A);
+        return (res.json() as { error: { message: string } }).error.message;
+      };
+      expect(await message('en')).toBe('Only the customer can write, edit or delete their reviews. It cannot be done from a session opened on their behalf.');
+      expect(await message('pl')).toBe('Opinie może pisać, zmieniać i usuwać tylko klient. Nie można tego zrobić w sesji otwartej w jego imieniu.');
+    });
+
+    it('still reads the customer’s reviews, and eligibility says why the form is unavailable', async () => {
+      await setReviewSetting(h, CODES.SUBMISSION_POLICY, 'verified_buyers', [PR_CHANNEL_A]);
+      const onBehalf = await start();
+      expect((await mine(onBehalf)).statusCode).toBe(200);
+      const answer = productReviewEligibilitySchema.parse((await eligibility(SEED_PRODUCT_101_ID, onBehalf)).json().data);
+      expect(answer).toMatchObject({ canReview: false, reason: 'on_behalf', wouldBeVerified: null, canReport: false });
+    });
   });
 
   it('refuses a body that names what the server decides (data-model §7)', async () => {

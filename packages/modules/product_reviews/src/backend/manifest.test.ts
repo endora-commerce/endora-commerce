@@ -76,6 +76,7 @@ describe('the product_reviews manifest', () => {
       'PRODUCT_REVIEW_PURCHASE_REQUIRED',
       'PRODUCT_REVIEW_RATE_LIMITED',
       'PRODUCT_REVIEWS_NOT_OFFERED',
+      'PRODUCT_REVIEW_ON_BEHALF_REFUSED',
     ]);
   });
 

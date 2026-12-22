@@ -217,7 +217,8 @@ export const productReviewSummariesResponseSchema = z
   .strict();
 export type ProductReviewSummariesResponse = z.infer<typeof productReviewSummariesResponseSchema>;
 
-export const PRODUCT_REVIEW_ELIGIBILITY_REASONS = ['ok', 'already_reviewed', 'purchase_required', 'not_offered'] as const;
+/** `on_behalf`: the session was opened by an administrator on the customer's behalf (FR-010a). */
+export const PRODUCT_REVIEW_ELIGIBILITY_REASONS = ['ok', 'already_reviewed', 'purchase_required', 'not_offered', 'on_behalf'] as const;
 
 export const productReviewEligibilitySchema = z
   .object({

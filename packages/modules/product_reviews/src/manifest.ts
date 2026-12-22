@@ -159,6 +159,7 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_REVIEW_PURCHASE_REQUIRED' },
     { code: 'PRODUCT_REVIEW_RATE_LIMITED' },
     { code: 'PRODUCT_REVIEWS_NOT_OFFERED' },
+    { code: 'PRODUCT_REVIEW_ON_BEHALF_REFUSED' },
   ],
   i18n: { bundlesDir: 'i18n' },
   // `docs/product-reviews/` at the package root: users' and developers' pages.

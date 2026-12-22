@@ -46,6 +46,9 @@ sprzedaży i język pochodzą z sesji i z żądania, nigdy z tego, co wysyła kl
 
 Klient może zmienić lub usunąć opinię także w kanale, który nie zbiera już opinii.
 
+Może to zrobić tylko sam klient. Administrator zalogowany w imieniu klienta może czytać jego opinie,
+ale nie może ich pisać, zmieniać ani usuwać: opinia jest własnym zdaniem klienta.
+
 ## Zweryfikowany zakup {#verified-purchase}
 
 Opinia ma oznaczenie **Zweryfikowany zakup**, gdy klient ma zamówienie produktu (lub jednego z jego

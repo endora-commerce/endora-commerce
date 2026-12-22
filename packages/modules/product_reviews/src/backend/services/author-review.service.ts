@@ -55,6 +55,8 @@ export interface AuthorRequest {
   /** The request's language, resolved against the channel. */
   readonly language: string;
   readonly audience: ProductAudience;
+  /** An administrator opened the session on the customer's behalf: it reads, and writes nothing (FR-010a). */
+  readonly onBehalf: boolean;
 }
 
 export interface AuthorReviewDeps {
@@ -124,6 +126,8 @@ export class AuthorReviewService {
       ...extra,
     });
     if (!settings.offered) return answer('not_offered');
+    // Before the review and the purchase are looked at: neither a form nor a badge is on offer here.
+    if (request.onBehalf) return answer('on_behalf');
     // Whole, not a partial load: the request's identity map would hand the partial entity to a later read.
     const existing = await this.deps.emFactory().findOne(ProductReview, { customerAccountId: author.customerAccountId, productId });
     if (existing) return answer('already_reviewed', { existingReviewId: existing.id });
