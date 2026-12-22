@@ -1026,8 +1026,13 @@ export function registerModule(ctx: ModuleContext): void {
     'catalogCategoryReadPort',
     ctx
       .asFunction(
-        ({ emFactory, salesChannelMembershipPort }: CatalogCradle) =>
-          new CatalogCategoryReadService(emFactory, extensionReads(), salesChannelMembershipPort),
+        // Issue #2680 — the membership port is a gate, read at the point of use rather than captured.
+        ({ emFactory }: CatalogCradle) =>
+          new CatalogCategoryReadService(
+            emFactory,
+            extensionReads(),
+            lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+          ),
       )
       .singleton(),
   );
