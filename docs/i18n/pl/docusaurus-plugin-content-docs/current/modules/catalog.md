@@ -184,15 +184,18 @@ co najmniej jedną pełną stronę za nią, odpowiedzią jest pusta odpowiedź �
 udzielona bez odczytu produktów. Strona, która zaczyna się bliżej, jest odczytywana, więc lista,
 która właśnie urosła, pokazuje swoją nową ostatnią stronę. Gdy liczby nie ma w pamięci podręcznej,
 strona jest odczytywana jak każda inna i nigdy nie czeka na liczbę. Jak każdy publiczny odczyt
-numerowana strona podlega globalnemu limitowi żądań platformy (`BACKEND_RATE_LIMIT_MAX`). Odczyt
-opiera się na własnych ograniczeniach: największym numerze strony, największym rozmiarze strony,
-limicie czasu i zapamiętanej liczbie produktów.
+numerowana strona podlega globalnemu limitowi żądań platformy (`BACKEND_RATE_LIMIT_MAX`). Jej
+własne ograniczenia: największy numer strony, największy rozmiar strony, limit czasu i zapamiętana
+liczba produktów.
 
 **Przesuwanie się stron.** Strony są wycinane według pozycji w chwili odczytu. Produkt dodany lub
 usunięty między dwoma odczytami przesuwa każdy późniejszy produkt o jedną pozycję. Przy odczytach
 strony N i strony N + 1 przez odwiedzającego jeden produkt może się wtedy pojawić dwa razy albo
 wcale. Na liście od najnowszych każdy nowy produkt przesuwa pozostałe w dół. Każda strona jest
 poprawna w chwili, w której jest odczytywana.
+
+Po dużym imporcie lista może być dłuższa od zapamiętanej liczby produktów o więcej niż stronę. Nowe
+najdalsze strony zwracają wtedy pustą odpowiedź, dopóki ta liczba nie wygaśnie, najwyżej pięć minut.
 
 **Co strona N mówi wyszukiwarkom.** Storefront referencyjny numeruje stronę kategorii, stronę
 docelową i `/catalog`, gdy nie działa żaden filtr, zapytanie tekstowe, przedział cen ani inna
@@ -240,8 +243,8 @@ filtrowalny, jest odrzucany z `400 FILTER_NOT_ALLOWED`, tak jak odrzuca go lista
 - **Jest zawsze odczytywana z PostgreSQL**, niezależnie od `CATALOG_SEARCH_BACKEND`.
 
 Jak każdy publiczny odczyt podlega globalnemu limitowi żądań platformy (`BACKEND_RATE_LIMIT_MAX`).
-Odczyt opiera się na własnych ograniczeniach: limicie czasu, pięciominutowej pamięci podręcznej i
-minutowym zapamiętaniu liczenia, które się nie skończyło.
+Jego własne ograniczenia: limit czasu, pięciominutowa pamięć podręczna i minutowe zapamiętanie
+liczenia, które się nie skończyło.
 
 **Dla programistów.** Trasa czyta parametry przez `parseListingFilterQuery`, tak jak lista i
 liczniki filtrów. Liczenie przygotowuje `CatalogQueryService.prepareProductCount`. To `count(*)`

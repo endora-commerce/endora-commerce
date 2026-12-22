@@ -10,6 +10,7 @@ import { Category, Product } from '../../helpers/package-entities.js';
 import { OTHER_TEST_ORGANIZATION_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { seedOtherTestOrganization } from '../../helpers/seed-organizations.js';
 import {
+  ALLOW_LISTED_ORGANIZATIONS_KEY_PREFIX,
   PRODUCT_COUNT_KEY_PREFIX,
   ProductCountCache,
 } from '../../../../packages/modules/catalog/src/backend/services/product-count-cache.js';
@@ -128,6 +129,23 @@ describe('GET /api/v1/catalog/product-count — the audience and the channel', (
     expect(await h.redis.get(keyOf(`org:${TEST_ORGANIZATION_ID}`))).toBe('3');
     expect(await h.redis.get(keyOf('anon'))).toBe('1');
     expect(keyOf('anon').startsWith(PRODUCT_COUNT_KEY_PREFIX)).toBe(true);
+  });
+
+  it("counts with the key's audience while the cached allow-listed set does not name the organisation yet", async () => {
+    const allowListedKey = `${ALLOW_LISTED_ORGANIZATIONS_KEY_PREFIX}${retail.id}`;
+    await h.redis.del(keyOf('auth'), keyOf(`org:${TEST_ORGANIZATION_ID}`));
+    await h.redis.set(allowListedKey, '[]', 'EX', 300);
+
+    // A's buyer asks first, under the signed-in key: the count kept there is every signed-in buyer's.
+    expect(await count('pl_retail', SIGNED_IN)).toBe(2);
+    expect(await h.redis.get(keyOf('auth'))).toBe('2');
+    expect(await h.redis.get(keyOf(`org:${TEST_ORGANIZATION_ID}`))).toBeNull();
+    expect(await count('pl_retail', SIGNED_IN_OTHER_ORG)).toBe(2);
+
+    // The set is read again once it expires, and A's buyer has their own count.
+    await h.redis.del(allowListedKey);
+    expect(await count('pl_retail', SIGNED_IN)).toBe(3);
+    expect(await count('pl_retail', SIGNED_IN_OTHER_ORG)).toBe(2);
   });
 
   it('does not count a product that is off the channel', async () => {

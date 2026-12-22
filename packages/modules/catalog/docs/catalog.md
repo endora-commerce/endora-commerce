@@ -180,14 +180,16 @@ fails with the ordinary server error, as any failed listing read does. When the
 beyond it, the answer is the empty past-the-end answer, given without reading products. A page that
 starts nearer is read, so a listing that has just grown answers its new last page. When no count is
 cached, the page is read as any other, and it never waits for a count. Like every public read, a
-numbered page is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`). The read
-relies on its own bounds: the largest page number, the largest page size, the time limit and the
-cached count.
+numbered page is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`). Its own
+bounds: the largest page number, the largest page size, the time limit and the cached count.
 
 **Page drift.** Pages are cut by position when they are read. A product added or removed between
 two reads moves every later product by one position. Across a visitor's reads of page N and page
 N + 1, one product can then appear twice or not at all. In a newest-first listing every new
 product moves the others down. Each page is correct at the moment it is read.
+
+After a large import the listing can be more than a page longer than its cached count. The new
+deepest pages then answer empty until that count expires, at most five minutes later.
 
 **What page N tells search engines.** The reference storefront numbers a category page, a landing
 page and `/catalog` when no filter, text query, price bound or other ordering applies, and links
@@ -234,8 +236,8 @@ is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer 
 - **It is always read from PostgreSQL**, whatever `CATALOG_SEARCH_BACKEND` says.
 
 Like every public read, it is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`).
-The read relies on its own bounds: the time limit, the five-minute cache and the one-minute memory
-of a count that did not finish.
+Its own bounds: the time limit, the five-minute cache and the one-minute memory of a count that did
+not finish.
 
 **For engineers.** The route reads its parameters with `parseListingFilterQuery`, as the listing
 and the facet counts do. `CatalogQueryService.prepareProductCount` builds the count. It is

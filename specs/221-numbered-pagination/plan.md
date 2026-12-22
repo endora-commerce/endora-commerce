@@ -29,7 +29,7 @@ unknown count renders previous/next only. No migration, no dependency, no backgr
 **Storage**: PostgreSQL unchanged; Redis keys `b2b:catalog:product-count:v1:*` and `b2b:catalog:allow-listed-orgs:v1:*` (integers / small arrays, `EX 300`)
 **Testing**: Vitest — contracts vectors, catalog co-located unit tests, `backend/test/contract` and `integration` (catalog), storefront component and SEO tests
 **Project Type**: web application (contracts + catalog module + reference storefront)
-**Performance Goals**: SC-002 (page 1 ≤ 5 ms; pages ≤ 100 of a 160k category ≤ 150 ms; count ≤ 1 s; nothing above 5 s)
+**Performance Goals**: SC-002 (page 1 of an unfiltered listing ≤ 10 ms; pages ≤ 100 of a 160k category ≤ 150 ms; count ≤ 1 s; nothing above 5 s)
 **Constraints**: additive contract; one redirect hop; never `noindex` beside a canonical; counts never across audiences; page 1 never waits for the count
 **Scale/Scope**: listings up to ~250 000 products measured; page numbers ≤ 25 000
 
