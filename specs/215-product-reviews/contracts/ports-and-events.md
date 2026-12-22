@@ -105,7 +105,7 @@ Additive; changesets `@endora-commerce/contracts` minor, `@endora-commerce/mod-r
 | `order.cancelled.v1` (`orders`) | revoke | reviews with `verified_order_id = orderId` |
 | `payment.failed.v1` (`payments`) | revoke | reviews with `verified_order_id = orderId` |
 | `payment.refunded.v1` (`payments`) | revoke | reviews with `verified_order_id = orderId` |
-| `return.refund.settled.v1` (`returns`) | revoke and grant | both selections, by order: a gateway can report the refund before the complaint is recorded |
+| `return.refund.settled.v1` (`returns`) | revoke and restore | reviews with `verified_order_id = orderId`, with or without the badge: a gateway can report the refund before the complaint is recorded. Restores for that order only |
 | `payment.received.v1` (`payments`) | grant | unverified storefront reviews whose stored `organization_id` is the order's organisation, on the order's products, written no earlier than the order's placement (a candidate set only); R-5a then decides whether the order is theirs to count |
 | `order.payment_status_changed.v1` (`orders`, §1d) | grant when `to` is `paid` or `deferred`, revoke otherwise | as the two rows above, by direction |
 

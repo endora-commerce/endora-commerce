@@ -665,8 +665,10 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-019**: A stored verification MUST be re-evaluated, in both directions, when something happens
   to an order that can decide it: its payment status changes (paid grants; failed revokes), it is
   cancelled (which is also how an unpaid order that expires ends), refunded in full, or has a return
-  settled. A settled case is checked in both directions, because a gateway can report the refund before
-  the complaint it belongs to is recorded. Paid grants by re-checking the unverified storefront reviews of that order's organisation
+  settled. A settled case also restores a marker it had removed, because a gateway can report the refund
+  before the complaint it belongs to is recorded — only for the stored order that had earned the
+  marker, never by looking for another; the order therefore stays recorded, unshown, on a review whose
+  marker was removed. Paid grants by re-checking the unverified storefront reviews of that order's organisation
   for the order's products written after it was placed; the others revoke by re-checking the reviews
   it verifies. The daily maintenance run additionally re-checks order-verified reviews whose last
   check could not read returns or is older than 30 days, and unverified storefront reviews written in

@@ -247,7 +247,11 @@ stored `order` verification when something happens to the verifying order:
   status — so it arrives as `order.cancelled.v1`;
 - **`return.refund.settled.v1` runs both directions.** A gateway's webhook can report the refund before
   the settlement commits: the revoke then sees a refunded order without a complaint and removes the
-  badge, and only the settlement's own event can give it back;
+  badge, and only the settlement's own event can give it back. It restores the badge **only for the
+  stored order that had earned it** and never looks for another (*coordinator ruling of 2026-12-22*),
+  so `verified_order_id` stays on a storefront review whose badge was removed: unshown, unlogged,
+  overwritten by an author's edit and cleared by erasure, which wins. A payment grants as below; when a
+  badge would drop, step 2 below may move it to another qualifying order;
 - **grant direction (ruling S2)** — on `order.payment_status_changed.v1` and `payment.received.v1`,
   the subscriber reads the order (`orderReadPort.findById`, `listItems`) and re-runs R-5 for the
   **unverified storefront** reviews of that order's organisation (stored `organization_id`) whose
