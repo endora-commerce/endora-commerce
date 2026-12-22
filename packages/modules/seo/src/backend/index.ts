@@ -365,7 +365,7 @@ export function registerModule(ctx: ModuleContext): void {
   );
 
   ctx.routes(async (app) => {
-    const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, requireAdmin } =
+    const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, seoPageDirectives, requireAdmin } =
       ctx.cradle<SeoCradle>();
     // The route registrar is where `app.log` exists, so the revalidator picks it up here.
     seoStorefrontRevalidator.setLogger(app.log);
@@ -376,6 +376,7 @@ export function registerModule(ctx: ModuleContext): void {
       requireAdmin,
       // Resolved per call, like the sitemap's own read of the same port.
       settings: lazyPort<SeoRouteSettingsPort>(ctx, 'settingsReadPort'),
+      pageDirectives: seoPageDirectives,
     });
   });
 

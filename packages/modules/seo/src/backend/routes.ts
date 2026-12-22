@@ -12,7 +12,11 @@ import {
   sitemapPagesQuerySchema,
   storefrontSeoMetaEntityTypeSchema,
   storefrontSeoMetaQuerySchema,
+  channelLanguageNamed,
+  requestScopeLanguage,
+  type StorefrontPageDirectivesResponse,
 } from '@endora-commerce/contracts';
+import type { PageDirectiveResolver } from './services/page-directive-resolver.service.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { canonicalCellOf, type MetaTagResolverService } from './services/meta-tag-resolver.service.js';
 import type { SitemapDocument, SitemapIndexAnswer, SitemapServeService } from './services/sitemap-serve.service.js';
@@ -45,13 +49,15 @@ export interface SeoRoutesDeps {
   crawlerFilePreview: Pick<CrawlerFilePreviewService, 'preview'>;
   requireAdmin: RequireAdminFactory;
   settings: SeoRouteSettingsPort;
+  /** `specs/220-page-robots-canonical/` — the storefront read of a page's directives. */
+  pageDirectives: Pick<PageDirectiveResolver, 'storefront' | 'servedIn'>;
 }
 
 export async function registerSeoRoutes(
   app: FastifyInstance,
   deps: SeoRoutesDeps,
 ): Promise<void> {
-  const { metaResolver, sitemap, crawlerFilePreview, requireAdmin, settings } = deps;
+  const { metaResolver, sitemap, crawlerFilePreview, requireAdmin, settings, pageDirectives } = deps;
 
   // -- Public: a sales channel's default robots policy ----------------------
   //
@@ -189,6 +195,56 @@ export async function registerSeoRoutes(
         acceptLanguage: request.headers['accept-language'],
       });
       return { data };
+    },
+  );
+
+  // -- Public: a page's robots directive and canonical override --------------
+  //
+  // `specs/220-page-robots-canonical/contracts/directives-api.md` §4. The request's resolved
+  // channel decides which page is described — one an anonymous visitor reaches there, by the same
+  // reachability a canonical target is judged by — and which targets may be named (Principle XII):
+  // a target that channel does not serve is not active, so it is never in the answer. Language as
+  // the meta read: the one named, else `Accept-Language`, matched against the channel's.
+  //
+  // `404` for an unknown entity type or id, a language the channel does not serve, a page it does
+  // not serve, or a page whose owner module is absent (`cms` asked before its port). No presence
+  // check of `seo` itself: while it is off the registration seam answers `503` `MODULE_DISABLED`.
+  // The sales channel's access rule applies as to the page itself, as on the meta read above: a
+  // closed store's pages, and the addresses their canonical overrides name, are not public. (The
+  // contract asks for `salesChannelAccess: 'open'`; that is held back pending a ruling.) The
+  // storefront keeps the answer under `SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS`, which `seo` drops on
+  // `SEO_PAGE_DIRECTIVES_CHANGED_EVENT`.
+  app.get<{ Params: { entityType: string; entityId: string } }>(
+    '/api/v1/storefront/seo/directives/:entityType/:entityId',
+    async (request): Promise<StorefrontPageDirectivesResponse> => {
+      const entityType = seoEntityTypeSchema.safeParse(request.params.entityType);
+      if (!entityType.success) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'SEO target not found.');
+      assertEntityId(request.params.entityId);
+      const query = storefrontSeoMetaQuerySchema.parse(request.query ?? {});
+      const channel = getResolvedChannel(request);
+      const language =
+        query.language !== undefined
+          ? channelLanguageNamed(channel, query.language)
+          : requestScopeLanguage(channel, request.headers['accept-language']);
+      if (language === undefined) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Language ${query.language} is not served on this channel.`);
+      }
+      const page = { entityType: entityType.data, entityId: request.params.entityId.toLowerCase() };
+      if (!(await pageDirectives.servedIn(page, channel, language))) {
+        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'SEO target not found.');
+      }
+      const answer = await pageDirectives.storefront(page, channel, language);
+      return {
+        data: {
+          entityType: page.entityType,
+          entityId: page.entityId,
+          language,
+          defaultLanguage: answer.defaultLanguage,
+          robots: answer.robots,
+          canonicalPath: answer.canonicalPath,
+          excludedLanguages: [...answer.excludedLanguages],
+        },
+      };
     },
   );
 
