@@ -80,7 +80,7 @@ Shared file: `SEO/i18n/{en,pl}.json` (PR-1 `directives.*`, PR-2 `directives.prod
 
 ## Phase 3: PR-1 — store, resolver, APIs (US1, US2, US3, US4, US6) — after spec 217's PR-1 is merged in
 
-- [ ] T004b [US1] [US2] Edits to existing contract files, each test first where one exists: barrel lines
+- [x] T004b [US1] [US2] Edits to existing contract files, each test first where one exists: barrel lines
   for PR-0's two files in `CON/index.ts`; `SEO_CANONICAL_INVALID` in `ERROR_CODES` (`CON/errors.ts`) and its
   details; members on `upsertSeoMetaOverrideRequestSchema` (`CON/seo.ts`);
   `SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS` in `CON/storefront-cache-tags.ts`. `check:release-intent --since`
@@ -88,23 +88,23 @@ Shared file: `SEO/i18n/{en,pl}.json` (PR-1 `directives.*`, PR-2 `directives.prod
 
 ### Storage and Commands
 
-- [ ] T005 [US1] Scaffold `pnpm --filter backend run migration:new -- --module seo --name
+- [x] T005 [US1] Scaffold `pnpm --filter backend run migration:new -- --module seo --name
   page_directives`; columns, checks and the one partial index of `data-model.md`; `composer:generate`,
   commit the artefact. Failing first: `BT/integration/seo/page-directives-migration.test.ts` (up adds,
   down removes, a mismatched canonical shape and a `//` path are refused by the check).
-- [ ] T006 [US4] Failing tests in `SEO/src/backend/commands/seo-meta-override.commands.test.ts`: upsert
+- [x] T006 [US4] Failing tests in `SEO/src/backend/commands/seo-meta-override.commands.test.ts`: upsert
   writes `robots` and the canonical columns; audit `before`/`after` carry `robots` and `canonical`
   (`audit-state.md` §1, §5, §6); a row whose fields are all `null` **stays** (today's upsert rule,
   unchanged); the directive event is emitted only when a directive changed, with the pages naming the
   written one among its targets (FR-005).
-- [ ] T007 [US4] Implement entity fields, `seoMetaOverrideAuditState`, the Command field handling and the
+- [x] T007 [US4] Implement entity fields, `seoMetaOverrideAuditState`, the Command field handling and the
   `SEO_PAGE_DIRECTIVES_CHANGED_EVENT` emission with the reverse lookup; T006 passes.
-- [ ] T008 [P] [US1] Failing test `SEO/src/backend/services/robots-policy.test.ts`: page tokens map to
+- [x] T008 [P] [US1] Failing test `SEO/src/backend/services/robots-policy.test.ts`: page tokens map to
   `{ index, follow }`; an unknown stored token throws (as the default does). Then implement.
 
 ### Resolver (products, categories, CMS pages, paths)
 
-- [ ] T010 [US2] [US3] Failing tests `SEO/src/backend/services/page-directive-resolver.test.ts` with fake
+- [x] T010 [US2] [US3] Failing tests `SEO/src/backend/services/page-directive-resolver.test.ts` with fake
   ports: scope walk (product C×L → C → G; CMS language row); C state for every reason of
   `page-head-resolution.md` §4 for product and CMS identity targets; path targets: active +
   `verified: false`, `target: null` in the prefix's language, `target_language` in every other language
@@ -116,11 +116,14 @@ Shared file: `SEO/i18n/{en,pl}.json` (PR-1 `directives.*`, PR-2 `directives.prod
   `isHome: true` with no effect; excluded versions from P and C only; one owner read per target type per
   call; with `cms` off a CMS target is `target_missing` and `cmsPageReadPort` is not resolved
   (FR-003, FR-012, FR-013, FR-016, FR-018). `[OQ-1]` `[OQ-3]`
-- [ ] T010a [US2] Failing tests in the same file: category identity targets — every §4 reason,
+- [x] T010a [US2] Failing tests in the same file: category identity targets — every §4 reason,
   reachability through `reachableStorefrontPaths` with `memberOnly` (the #2680 rule), address from 214's
   effective key in L. If 218 PR-1 has not put `catalogCategoryReadPort.reachableStorefrontPaths` on this
   branch, add it here per 218 `contracts/sources-and-events.md` §6 with its `CAT/` test.
-- [ ] T011 [US2] [US3] Implement `page-directive-resolver.service.ts` over `catalogProductUrlKeyReadPort`,
+  **Done by cherry-picking 218's T007/T008 commit**, then binding `memberOnly` to the #2680 rule
+  (`categoryIdsShownInChannel`, `CAT/…/category-channel-scope.ts`) instead of 218's strict membership.
+  218's `index.ts` must take the same binding when the two branches meet.
+- [x] T011 [US2] [US3] Implement `page-directive-resolver.service.ts` over `catalogProductUrlKeyReadPort`,
   `catalogProductAvailabilityPort`, `cmsPageReadPort`, `settingsReadPort` (`homepage_cms_page_slug`) and
   `catalogCategoryReadPort`, `urlRedirectMapPort` (presence-gated) and `cms` presence (217 T025b's gate);
   wire in `SEO/src/backend/index.ts`. T010 and T010a pass; `check:port-catches`, `check:port-dependencies`
@@ -128,41 +131,44 @@ Shared file: `SEO/i18n/{en,pl}.json` (PR-1 `directives.*`, PR-2 `directives.prod
 
 ### Routes and cache
 
-- [ ] T012 [US4] Failing contract tests `BT/contract/seo/admin-meta-directives.test.ts`: `PUT` for a
+- [x] T012 [US4] Failing contract tests `BT/contract/seo/admin-meta-directives.test.ts`: `PUT` for a
   category and a CMS page accepts `robots`/`canonical`, refuses each §1 problem and `target_self` /
   `target_missing` with `422 SEO_CANONICAL_INVALID` and the reason; a product `PUT` or `DELETE` is still
   refused by `refuseProductWrite` (`422 VALIDATION_FAILED`, `product_seo_saved_with_product`), with or
   without the new members; the existing `GET` (`{ resolved, sources, override }`) gains
   `override.robots`, `override.canonical` and `directives` with one status per serving channel;
   `catalog:write` enforced (FR-003, FR-004, FR-006, FR-007).
-- [ ] T013 [US4] Implement the route changes in `SEO/src/backend/routes.ts` and the service members in
+- [x] T013 [US4] Implement the route changes in `SEO/src/backend/routes.ts` and the service members in
   `meta-tag-resolver.service.ts`; T012 passes.
-- [ ] T014 [US3] Failing contract tests `BT/contract/seo/storefront-directives.test.ts`: the answer on the
+- [x] T014 [US3] Failing contract tests `BT/contract/seo/storefront-directives.test.ts`: the answer on the
   request's channel and language; `404` for an unserved language, a page the channel does not serve (each
   type), an owner module absent; `503 MODULE_DISABLED` with `seo` off; channel isolation — a target on
   another channel is never named (Principle XII) (FR-030, FR-050).
-- [ ] T015 [US3] Implement `GET /api/v1/storefront/seo/directives/:entityType/:entityId`; T014 passes.
-- [ ] T016 [P] [US3] Failing test `SEO/src/backend/services/storefront-revalidation.test.ts`: the event drops
+- [x] T015 [US3] Implement `GET /api/v1/storefront/seo/directives/:entityType/:entityId`; T014 passes.
+  **Open:** `salesChannelAccess: 'open'` (`directives-api.md` §4) is held back pending a ruling — open,
+  an anonymous caller could read a closed store's canonical target addresses, and the meta read beside
+  it keeps the access rule. The route keeps the channel's access rule; T014 pins it.
+- [x] T016 [P] [US3] Failing test `SEO/src/backend/services/storefront-revalidation.test.ts`: the event drops
   `seo:directives:<type>:<id>` for the written page and every page naming it; then implement (FR-030).
-- [ ] T017 [P] Add the event to the internal list of `webhook-offered-events.test.ts`.
-- [ ] T018 [US2] Failing then passing integration test `BT/integration/seo/canonical-key-change.test.ts`
+- [x] T017 [P] Add the event to the internal list of `webhook-offered-events.test.ts`.
+- [x] T018 [US2] Failing then passing integration test `BT/integration/seo/canonical-key-change.test.ts`
   (SC-004): product A with an identity override to product B; change B's English URL key through the
   catalogue's URL-key write; after the change event, the storefront directives answer for A names B's
   new English path (the path half of SC-004 is T029).
 
 ### Admin components, manifest, i18n
 
-- [ ] T019 [P] [US4] Failing component tests and implementation of `SEO/src/admin/components/`
+- [x] T019 [P] [US4] Failing component tests and implementation of `SEO/src/admin/components/`
   `RobotsSelect.tsx` (four choices + inherit, source badge), `CanonicalTargetField.tsx` (kind switch;
   admin-kit `ProductPicker`, `CategorySelect`, `CmsPagePicker`; path input with the §1 problem shown
   inline; recommends identity), `DirectiveStatusList.tsx` (per channel × language: active / active
   unverified / not active with reason / home), and the shared `canonical has no effect while noindex`
   warning; axe check as the module's other components (FR-004, FR-006, FR-007).
-- [ ] T020 [P] [US6] `SEO/src/manifest.ts`: `errorCodes` `SEO_CANONICAL_INVALID`; description clause (keep
+- [x] T020 [P] [US6] `SEO/src/manifest.ts`: `errorCodes` `SEO_CANONICAL_INVALID`; description clause (keep
   217's clause from the base, and 218's if present); `open-seo` keywords. `SEO/i18n/{en,pl}.json` (`directives.*`):
   labels, choices, statuses, reasons, the error sentence, `module.description`,
   `actions.openSeo.keywords`. `SEO/src/backend/manifest.test.ts` updated first (FR-006, FR-051).
-- [ ] T021 [US6] Failing then passing off-state test `BT/integration/seo/page-directives-off-state.test.ts`:
+- [x] T021 [US6] Failing then passing off-state test `BT/integration/seo/page-directives-off-state.test.ts`:
   `seo` off ⇒ storefront and admin routes `503`, rows untouched; on ⇒ same answers as before (FR-050,
   SC-006 backend half).
 - [ ] T022 Changeset (`@endora-commerce/contracts`, `seo`): additions, consumer-facing summary
