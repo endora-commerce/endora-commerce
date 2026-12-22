@@ -269,7 +269,12 @@ szkicem:
 
 Utworzenie, edycja czy odrzucenie szkicu niczego w ofercie bazowej nie zmienia; zamyka ją dopiero
 udostępnienie. Wybór można zmieniać, dopóki szkic nie zostanie udostępniony. Gdy oferta bazowa jest
-już zamknięta, wyboru nie ma, a jej status się nie zmienia.
+już zamknięta, wyboru nie ma, a jej status się nie zmienia — także w szkicu utworzonym, gdy była
+otwarta, a zamkniętej później, na przykład przez udostępnienie innej oferty na jej bazie: szkic mówi
+wtedy, że oferta bazowa jest już zamknięta, a pytanie o udostępnienie nie wspomina o jej zamknięciu.
+
+Po udostępnieniu oferty *Powiązane oferty* mówią, co zrobiło jej udostępnienie: oferta bazowa
+otrzymała status `Superseded`, pozostała otwarta albo była już zamknięta.
 
 Baner ekranu tworzenia mówi, co udostępnienie zrobi z ofertą bazową, zgodnie z wyborem. Potwierdzenie
 udostępnienia — przy **Udostępnij klientowi** i przy **Utwórz i udostępnij** — wymienia ofertę bazową
@@ -324,7 +329,8 @@ nowszej oferty, widzi status i komunikat bez odnośnika i pyta swojego opiekuna.
 
 - **Ekran administratora.** Oferta pochodna pokazuje *Na bazie* z numerem i statusem oferty bazowej;
   oferta bazowa wymienia swoje *Oferty pochodne*, od najnowszej, łącznie z zapytaniami złożonymi
-  ponownie, a oferta `Superseded` wskazuje ofertę, przez którą została *zastąpiona*. Historia zawiera
+  ponownie, a oferta `Superseded` wskazuje ofertę, przez którą została *zastąpiona* — tylko tam, nie
+  ponownie wśród ofert pochodnych. Historia zawiera
   *Na bazie tej oferty utworzono nową ofertę* i *Zastąpiona nowszą ofertą*, każdy z numerem drugiej
   oferty jako odnośnikiem, przy ofercie bazowej oraz *Utworzona na bazie oferty …* przy pochodnej.
 - **Konto klienta.** Nic z nieudostępnionej oferty pochodnej nigdzie się nie pokazuje: żaden
@@ -354,7 +360,7 @@ otworzyć — traktuj te pola jako opcjonalne:
 | --- | --- | --- |
 | Szczegóły administratora | `baseQuote`, `baseQuoteOutOfReach` | oferta bazowa albo `null`; `true`, gdy istnieje, ale wywołujący nie może jej odczytać |
 | Szczegóły administratora | `derivedQuotes`, `derivedQuotesOutOfReach` | czytelne oferty pochodne, od najnowszej; `true`, gdy co najmniej jednej nie można odczytać |
-| Szczegóły administratora | `baseQuoteOnShare` | `close`, `keep_open` albo `null`, gdy udostępnienie nie zamknęłoby oferty bazowej |
+| Szczegóły administratora | `baseQuoteOnShare` | przed udostępnieniem: `close`, `keep_open` albo `null`, gdy udostępnienie nie zamknęłoby oferty bazowej; po udostępnieniu to, co ono zrobiło: `close` tylko wtedy, gdy zamknęło ofertę bazową, `keep_open`, gdy zostawiło otwartą ofertę bazową otwartą, w pozostałych przypadkach `null` |
 | Szczegóły administratora | `supersededAt` | kiedy oferta otrzymała status `Superseded` |
 | Historia administratora | `relatedQuote` | oferta wskazana przez wpis albo `null` |
 | Szczegóły klienta | `baseQuote`, `derivedQuotes` | tylko oferty, które ten użytkownik może otworzyć; żaden znacznik nie mówi, że istnieje inna |

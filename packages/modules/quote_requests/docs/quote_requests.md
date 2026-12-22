@@ -280,7 +280,12 @@ the draft:
 
 Creating, editing or discarding the draft changes nothing on the base quote; only the share closes
 it. You may change the choice until the draft is shared. When the base quote is already closed, no
-choice is offered and its status does not change.
+choice is offered and its status does not change — also on a draft made while it was open and closed
+since, for example by the share of another quote based on it: the draft then says the base quote is
+already closed, and its share question says nothing about closing it.
+
+Once the quote is shared, *Related quotes* says what its share did: the base quote was closed as
+`Superseded`, was kept open, or was already closed.
 
 The create screen's banner says what sharing will do to the base quote, following the choice. The
 share confirmation — of **Share with customer** and of **Create and share** — names the base quote
@@ -333,7 +338,8 @@ their representative.
 
 - **Admin screen.** A derived quote shows *Based on* with the base quote's number and status; a base
   quote lists its *Derived quotes*, newest first, quotes submitted again included, and a
-  `Superseded` one names the quote that *Replaced* it. The History holds *New quote created based on
+  `Superseded` one names the quote that *Replaced* it, there only, not again among its derived
+  quotes. The History holds *New quote created based on
   this quote* and *Superseded by a newer quote*, each with the other quote's number as a link, on the
   base quote, and *Created based on quote …* on the derived one.
 - **Customer's account.** Nothing of an unshared derived quote shows anywhere: no link, number,
@@ -363,7 +369,7 @@ fields as optional:
 | --- | --- | --- |
 | Admin detail | `baseQuote`, `baseQuoteOutOfReach` | the base quote, or `null`; `true` when one exists the caller may not read |
 | Admin detail | `derivedQuotes`, `derivedQuotesOutOfReach` | readable derived quotes, newest first; `true` when at least one is not readable |
-| Admin detail | `baseQuoteOnShare` | `close`, `keep_open`, or `null` when the share would not close the base quote |
+| Admin detail | `baseQuoteOnShare` | before the share: `close`, `keep_open`, or `null` when the share would not close the base quote; once shared, what the share did: `close` only when it closed the base quote, `keep_open` when it left an open base quote open, `null` otherwise |
 | Admin detail | `supersededAt` | when the quote became `Superseded` |
 | Admin history | `relatedQuote` | the quote an entry names, or `null` |
 | Customer detail | `baseQuote`, `derivedQuotes` | only quotes this user may open; no flag tells that another exists |

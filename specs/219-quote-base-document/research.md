@@ -808,3 +808,23 @@ T050's (block C).
   attributes), and PDF product links narrowed to what the organisation can open (our PDF goes through the same
   builder).
 - **Upgrade notes**: our section joins master's `0.117.0` page in EN and PL, with its steps renumbered.
+
+## Fix round 3 (owner walk, 2026-12-22)
+
+- **A draft whose base closed meanwhile** (B1 and B2 from one open A; B1's share closes A): B2's screen
+  offered the choice and its share question said A would become Superseded, and the choice route
+  refused *keep open*. The admin reply already carries the base's status (`baseQuote.status`), so the
+  screen reads it: a closed base offers no choice, says *already closed*, and the share question (and
+  *Create and share*, through the same sentence) checks a closed base before the stored choice. No
+  contract change.
+- **After the share, what happened.** The stored choice of a shared quote is now its share's outcome:
+  `close` only when that share closed A, `keep_open` when it left an open A open, `null` otherwise (A
+  already closed, an Order naming A, or A not this share's to close). The share's audit state records
+  the choice before and after. *Related quotes* then states the outcome in the past tense; before this,
+  B2 shared over a closed A would have kept `close` and read as the quote that closed A. The feature is
+  unreleased, so no stored row needs rewriting.
+- **A Superseded quote listed its replacement twice** (*Replaced by* and *Derived quotes*): it is now
+  named once, under *Replaced by*; the *Derived quotes* heading goes when nothing is left under it.
+- **Validity of a Superseded quote**: shown as on a Canceled or Completed quote — the admin header's
+  *expires <date>* and the storefront's *Valid until <date>* show on every status by design (the
+  storefront page says why). Left unchanged, as the owner asked when the closed statuses show it.
