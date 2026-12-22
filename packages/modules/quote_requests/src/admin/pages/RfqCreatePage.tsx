@@ -53,6 +53,7 @@ import { useRfqNumberFormat } from '../number-format.js';
 import { createValidity } from '../validity.js';
 import { SHARE_FAILED_CODE, shareRefusalOf, type ShareRefusal } from '../share-refusal.js';
 import { baseQuoteShareSentence, shareConfirmMessage, shareCustomerName } from '../share-confirm.js';
+import { StickyFormActionsRoom } from '../components/StickyFormActionsRoom.js';
 import { BaseQuoteChoice } from '../components/BaseQuoteChoice.js';
 import { LINK_MARK, LinkedSentence } from '../components/linked-sentence.js';
 import { rfqStatusLabels } from '../lib/labels.js';
@@ -1773,6 +1774,8 @@ export function RfqCreatePage(): ReactNode {
           )
         }
       />
+      {/* Below 1024 px the bar is fixed over the end of the form; this keeps that end reachable. */}
+      <StickyFormActionsRoom />
       {confirmDialog}
     </div>
   );

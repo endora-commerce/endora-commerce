@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
@@ -312,6 +312,44 @@ describe('RfqCreatePage — the base’s choice and the save (T040)', () => {
       expect.objectContaining({ baseLineId: WIDGET_LINE, quantity: 3, agreedUnitPrice: 8, lineNote: 'Deliver in May', lineDescription: 'Painted on request' }),
       expect.objectContaining({ baseLineId: GADGET_LINE, quantity: 2, agreedUnitPrice: 5 }),
     ]);
+  });
+
+  it('below 1024 px the page ends with room for the fixed action bar, as tall as the bar is now', async () => {
+    // Round-2 finding: at 320 px the two stacked buttons covered *Keep open*, so a tap could not
+    // choose it. jsdom lays nothing out: the bar's height and its resizes are given here; that
+    // the room really clears the option is checked in a browser at 320 px.
+    let barHeight = 129;
+    const observed: Array<() => void> = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly report: () => void) {}
+        observe(): void {
+          observed.push(() => this.report());
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const height = this.dataset['slot'] === 'sticky-form-actions' ? barHeight : 0;
+      return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      await opened();
+      const bar = document.querySelector('[data-slot="sticky-form-actions"]') as HTMLElement;
+      const room = document.querySelector('[data-slot="sticky-form-actions-room"]') as HTMLElement;
+      // The room comes after the choice and after the bar, so nothing of the form scrolls below it.
+      expect(keepRadio().compareDocumentPosition(room) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(bar.compareDocumentPosition(room) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(room.style.height).toBe('129px');
+      barHeight = 171; // a refusal or a note makes the bar taller
+      act(() => observed.forEach((report) => report()));
+      expect(room.style.height).toBe('171px');
+    } finally {
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('the banner says what sharing will do to the base, following the choice below', async () => {
