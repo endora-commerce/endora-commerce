@@ -116,6 +116,7 @@ function harness(
     kind?: string;
     visible?: (line: { productId: string; variantId: string | null }) => boolean;
     visibleLines?: LineCatalogDeps['visibility']['visibleLines'];
+    translate?: LineCatalogDeps['translate'];
   } = {},
 ) {
   const calls: Recorder = { findByIds: [], listVariantsByProductIds: [], primaryImageUrls: [], visibleLines: [], listAll: 0 };
@@ -154,6 +155,7 @@ function harness(
       lineAttributeColumns: async () => options.columns ?? ['color', 'finish', 'dimmable', 'gone-attribute', 'note'],
       kindAttribute: async () => options.kind ?? 'kind',
     },
+    ...(options.translate ? { translate: options.translate } : {}),
   };
   return { calls, catalog: createLineCatalog(deps) };
 }
@@ -475,6 +477,26 @@ describe('quote_requests — the line catalogue, edges (spec 208 T039/T040, QA)'
       expect(h.calls.findByIds).toHaveLength(1);
       expect(h.calls.primaryImageUrls).toHaveLength(1);
     }
+  });
+
+  it("booleans use the module bundle's yes/no for the request language and channel, as the quote PDF does (#2582)", async () => {
+    const asked: Array<{ key: string; language: string; channel: unknown }> = [];
+    const h = harness({
+      columns: ['dimmable'],
+      translate: async (bundleKey, language, _params, options) => {
+        asked.push({ key: bundleKey, language, channel: options?.channel });
+        if (bundleKey === 'documentTexts.booleans.yes') return 'Owszem';
+        // A key the bundle does not hold answers itself, namespaced: the built-in text is kept.
+        return `quote_requests.${bundleKey}`;
+      },
+    });
+    const CHANNEL = id(77);
+    const reply = await read(h, [{ productId: P1, variantId: null }, { productId: CFG, variantId: RED }], 'pl', CHANNEL);
+    expect(reply.entries[key(P1, null)]!.values['dimmable']).toBe('Owszem');
+    expect(reply.entries[key(CFG, RED)]!.values['dimmable']).toBe('Nie');
+    // Read once per request, never per cell, in the request's channel.
+    expect(asked.map((a) => a.key).sort()).toEqual(['documentTexts.booleans.no', 'documentTexts.booleans.yes']);
+    expect(asked.every((a) => a.channel === CHANNEL)).toBe(true);
   });
 
   it('numbers, booleans, multiselect and a deleted option read as text; nothing is left an object', async () => {

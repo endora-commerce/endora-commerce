@@ -6,6 +6,7 @@ Products can be linked as **accessories**, an admin-only link kind beside relate
 
 - The admin link routes (`GET`, `POST`, `DELETE` and `PUT …/links/:kind/order` under `/api/v1/admin/catalog/products/:id/links`) read and write `accessory` with the same permissions and audit entries as the other kinds. The same target may be both a cross-sell and an accessory of one product. Product duplication copies accessory links.
 - Accessories never leave the admin: the public `GET /api/v1/catalog/products/:idOrSlug/links` (where `?kind=accessory` answers 400), the product detail `links`, the API-key external detail, the cart up-sell strip, `catalogProductReadPort.listLinksBySourceIds` and the `productLinkService` port all read through one positive allow-list of the three public kinds.
+- The published `productLinkService` port writes the public kinds only: its `bulkCreate` refuses a batch naming any other kind with `400 VALIDATION_FAILED` at `links[<i>].kind`, before anything is written.
 - `catalogProductReadPort.listAccessoryLinksBySourceIds` answers them for admin features such as quote accessory suggestions.
 - The product editor's links tab has an *Accessories* sub-table and offers *Accessory* in the kind select; an empty list says that accessories are kept for the admin panel and never shown to customers. No admin screen suggests accessories yet; `POST /api/v1/admin/quote-requests/accessory-suggestions` (`@endora-commerce/mod-quote-requests`) answers them through the admin API.
 

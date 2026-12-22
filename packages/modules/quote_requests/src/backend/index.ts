@@ -528,6 +528,9 @@ export function registerModule(ctx: ModuleContext): void {
               lineAttributeColumns: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.lineAttributeColumns(),
               kindAttribute: () => ctx.cradle<QuoteRequestsCradle>().quoteLineSettingsReaders.kindAttribute(),
             },
+            // #2582 — boolean cells print the bundle's yes and no, as the quote PDF does.
+            translate: (key, language, params, options) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language, params, options),
           }),
           // `specs/208-quote-line-editing/` T044/T045 (R-10) — accessory suggestions, through the same
           // visibility shell: hidden sources are dropped before links are read, hidden targets left out.

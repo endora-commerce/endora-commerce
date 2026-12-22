@@ -1,4 +1,5 @@
-import type { ProductLinkKind } from '@endora-commerce/contracts';
+import { ERROR_CODES, type ProductLinkKind } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
 import type { StoredProductLinkKind } from '../entities/product-link.entity.js';
 
 /**
@@ -25,4 +26,20 @@ export function isPublicLinkKind(kind: StoredProductLinkKind): kind is ProductLi
 export function publicLinkKindWhere(kind?: ProductLinkKind): { kind: { $in: ProductLinkKind[] } } {
   if (kind === undefined) return { kind: { $in: [...PUBLIC_LINK_KINDS] } };
   return { kind: { $in: PUBLIC.has(kind) ? [kind] : [] } };
+}
+
+/**
+ * Refuse a write through a non-admin surface (the published `productLinkService` port) that names a kind
+ * outside the allow-list, before anything is written: `400 VALIDATION_FAILED` at `links[<i>].kind`, so
+ * the whole batch is refused. Only a caller that casts past `ProductLinkKind` reaches it.
+ */
+export function assertPublicLinkKinds(inputs: ReadonlyArray<{ readonly kind: string }>): void {
+  const index = inputs.findIndex((input) => !PUBLIC.has(input.kind));
+  if (index === -1) return;
+  throw new HttpError(
+    400,
+    ERROR_CODES.VALIDATION_FAILED,
+    `Link kind "${inputs[index]!.kind}" cannot be written here: only ${PUBLIC_LINK_KINDS.join(', ')} can.`,
+    [{ path: `links[${index}].kind`, issue: 'not_a_public_link_kind' }],
+  );
 }

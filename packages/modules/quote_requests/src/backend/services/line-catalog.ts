@@ -13,6 +13,7 @@ import {
   type QuoteLineCatalogEntry,
 } from '@endora-commerce/contracts';
 import { localized } from '../../document/texts.js';
+import { quoteBooleanTextsIn, type QuoteDocumentTranslate } from '../document/texts-in.js';
 import type { QuoteLineVisibility } from './admin-product-visibility.js';
 import { displayAttributeValue, mergedAttributeValues } from './line-attribute-values.js';
 import type { LineSettingsReaders } from './line-settings.js';
@@ -31,7 +32,8 @@ import type { LineSettingsReaders } from './line-settings.js';
  * `columns` and `kind` come from attribute definitions, name no product, and are never narrowed.
  *
  * **Cost.** One call per port per request, whatever the number of lines: `visibleLines`, the
- * settings readers, `listAll`, `findByIds`, `listVariantsByProductIds` and `primaryImageUrls`.
+ * settings readers, `listAll`, `findByIds`, `listVariantsByProductIds`, `primaryImageUrls`, and the
+ * bundle's yes and no.
  */
 
 export interface LineCatalogDeps {
@@ -40,6 +42,11 @@ export interface LineCatalogDeps {
   readonly attributes: Pick<CatalogAttributeReadPort, 'listAll'>;
   readonly gallery: Pick<CatalogGalleryPort, 'primaryImageUrls'>;
   readonly settings: LineSettingsReaders;
+  /**
+   * The module bundle, for the yes and no a boolean cell prints (#2582): the same texts the quote PDF
+   * prints, so a cell and its PDF row agree. Absent, the built-in pair of the language is used.
+   */
+  readonly translate?: QuoteDocumentTranslate;
 }
 
 export interface LineCatalogRequest {
@@ -93,7 +100,7 @@ export function createLineCatalog(deps: LineCatalogDeps): LineCatalog {
       const productIds = [...new Set(shown.map(([, line]) => line.productId))];
       const variantParents = [...new Set(shown.filter(([, line]) => line.variantId).map(([, line]) => line.productId))];
 
-      const [columnKeys, kindKey, attributes, products, variants] = await Promise.all([
+      const [columnKeys, kindKey, attributes, products, variants, booleans] = await Promise.all([
         deps.settings.lineAttributeColumns(),
         deps.settings.kindAttribute(),
         deps.attributes.listAll(),
@@ -101,6 +108,7 @@ export function createLineCatalog(deps: LineCatalogDeps): LineCatalog {
         variantParents.length > 0
           ? deps.catalogProducts.listVariantsByProductIds(variantParents)
           : ([] as CatalogProductVariantRecord[]),
+        quoteBooleanTextsIn(deps.translate, language, { channel: request.channelId }),
       ]);
 
       // An exact lookup: a key is never a prototype hit.
@@ -143,7 +151,7 @@ export function createLineCatalog(deps: LineCatalogDeps): LineCatalog {
         const merged = mergedAttributeValues(product, variant);
         const values: Record<string, string | null> = {};
         for (const column of columns) {
-          const text = displayAttributeValue(merged[column.key], column.options ?? [], language);
+          const text = displayAttributeValue(merged[column.key], column.options ?? [], language, booleans);
           values[column.key] = text === '' ? null : text;
         }
         entries[key] = {

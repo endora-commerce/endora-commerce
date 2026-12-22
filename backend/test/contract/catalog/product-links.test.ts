@@ -433,6 +433,31 @@ describe('Admin Product Links contract (T098)', () => {
       expect(await listAdmin(source)).toEqual([]);
     });
 
+    // Upstream review of the PR (should-fix 3) — the published port writes the public kinds only. A
+    // caller that casts past `ProductLinkKind` is refused before anything is written, the whole batch
+    // with it, rather than having the accessory row written and only left out of the answer.
+    it('the productLinkService port bulkCreate refuses a non-public kind with 400 VALIDATION_FAILED and writes nothing', async () => {
+      const source = await createProduct('ACC-PORT-BC-S');
+      const target = await createProduct('ACC-PORT-BC-T');
+      const port = h.container.resolve<CatalogProductLinkPort>('productLinkService');
+      const inputs = [
+        { targetProductId: target, kind: 'related' },
+        { targetProductId: target, kind: 'accessory' },
+      ] as unknown as Parameters<CatalogProductLinkPort['bulkCreate']>[1];
+
+      const error = await port.bulkCreate(source, inputs).then(() => null, (e: unknown) => e);
+      expect(error).toMatchObject({
+        statusCode: 400,
+        code: ERROR_CODES.VALIDATION_FAILED,
+        details: [{ path: 'links[1].kind' }],
+      });
+      expect(await listAdmin(source)).toEqual([]);
+
+      // The positive control: a public kind is still written through the port.
+      const written = await port.bulkCreate(source, [{ targetProductId: target, kind: 'related' }]);
+      expect(written.map((r) => r.kind)).toEqual(['related']);
+    });
+
     describe('FR-035 accessory never leaves admin', () => {
       const SOURCE = SEED_PRODUCT_101_ID;
       const TARGET = SEED_PRODUCT_103_ID;
