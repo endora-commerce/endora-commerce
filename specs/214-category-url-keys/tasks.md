@@ -230,6 +230,9 @@ with the generated files committed.
     - `test:unit:fast`: 474 of 479 files passed. The other five timed out at 30 s at load ~19, and each passes when run alone.
     - These checks pass: `check:release-intent --since origin/integration/214-category-url-keys` (0 violations; the three D-307 entries are ruled), `check:fixture-substitution`, `check:lock-claims`, `check:transaction-context`, `check:port-catches`, `check:command-coverage`, `check:entry-presence`, `check:entry-scope`, `check:module-boundary`, `check:naming` and `check:language`.
     - `composer:generate` and `manifests:generate` produce no diff after the merge.
+- [x] T073 [US5] The import screen shows the whole report, for every entity: the one-step import (every entity but products and URL redirects) said only "Imported N", so a categories file whose URL keys were refused cell by cell (`fieldErrors`) or that shadowed a redirect (`warnings`) read as a clean import. Failing `IE/src/admin/lib/import-report.test.ts` (the warning row number, the warning sentences, the refusal labels, the outcome) and `admin/test/modules/import_export/one-step-import-report.test.tsx` (the refused cells by row, column and reason; the warnings by row, an unknown kind generically; the empty, partial and rolled-back states; axe; EN and PL keys with the same parameters), then `IE/src/admin/lib/import-report.ts`, `IE/src/admin/components/ImportReportLists.tsx`, shared with the products import, and the one-step card in `IE/src/admin/pages/ImportExportPage.tsx`. Row numbers: `errors` and `fieldErrors` arrive with the service's `rowNumber` (1-based, the header is row 1); `warnings` arrive with the owner's 0-based `index`, which the screen converts to `index + 2` in one helper, so one row has one number in every list. No contract change. Changeset `.changeset/2670-import-screen-report.md` (`mod-import-export`: minor); `IE/docs/import_export.md` and its Polish copy, re-pinned.
+  - *Red first:* the package test failed to load (no module), and the admin files at 9 failed of 37 (the products file's `url_key_shadows_redirect` expectation among them, now a known sentence).
+  - *Verification (2026-12-22):* `pnpm -r run typecheck` (89 projects) and the `lint` of `admin` and `mod-import-export` pass, with no warning in the touched files. The admin suite passes (1 037 files, 10 878 tests); mod-import-export passes (10 files, 121 tests); `test:unit:fast` (`BACKEND_TEST_WORKERS=2`) passes (479 files, 9 836 tests). All 48 backend `check:*` scripts, `check:release-intent --since origin/integration/214-category-url-keys` (0 violations), `i18n:hardcoded` (0 regressions), and the root `check:naming` and `check:language` pass. `composer:generate`, `manifests:generate` and `pnpm install --lockfile-only` leave no diff. The backend is not touched, so the import_export contract and integration suites were not run.
 
 ## Phase 7: Former keys through spec 213 — US6 (PR-5)
 
@@ -316,7 +319,7 @@ functions PR-1 builds.
 | FR-015 – FR-018 | T011, T016, T017, T021, T028, T029 |
 | FR-019 | T015, T017, T051, T052, T053, T054 |
 | FR-020 – FR-023 | T018, T019, T040, T041, T042 |
-| FR-024 – FR-025 | T020, T045, T046, T047 |
+| FR-024 – FR-025 | T020, T045, T046, T047, T073 |
 | FR-026 – FR-027 | T007, T008, T037 |
 | FR-028 | T007, T008, T009, T018, T040, T058 |
 | FR-029 | T007, T008, T040, T058 |
