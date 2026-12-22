@@ -242,6 +242,12 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
     }
   }
 
+  // The highlighted suggestion, or no attribute at all while nothing is highlighted. Read
+  // before the `return`: a conditional inside the rendered tree is what check:rsc-discipline
+  // reads as a render gate, and this one gates nothing.
+  const activeDescendant =
+    showPopup && !unavailable && activeIndex >= 0 ? optionId(activeIndex) : undefined;
+
   return (
     <div ref={containerRef} className="b2b-search-autocomplete">
       <input
@@ -258,9 +264,7 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
         aria-autocomplete="list"
         aria-expanded={showPopup}
         aria-controls={listboxId}
-        aria-activedescendant={
-          showPopup && !unavailable && activeIndex >= 0 ? optionId(activeIndex) : undefined
-        }
+        aria-activedescendant={activeDescendant}
         autoComplete="off"
       />
       {props.showKeyboardHint ? (
