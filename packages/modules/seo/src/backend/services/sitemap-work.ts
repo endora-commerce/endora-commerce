@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { SitemapChange } from '@endora-commerce/contracts';
-import { effectiveState, type PlatformLogger } from '@endora-commerce/platform/kernel';
+import { effectiveState, type PlatformLogger, type SalesChannel } from '@endora-commerce/platform/kernel';
 import type { SitemapBuildService, SitemapServedState } from './sitemap-build.service.js';
 import type { SitemapChannelContext, SitemapChannels } from './sitemap-channels.js';
-import { takeSitemapToken, type SitemapHolder } from './sitemap-fence.js';
+import type { SitemapMarkStore } from './sitemap-dirty.js';
+import { SitemapLeaseLostError, takeSitemapToken, type SitemapHolder } from './sitemap-fence.js';
 import { SITEMAP_LEASE_HEARTBEAT_MS, SITEMAP_LEASE_TRUST_MS, type SitemapLeaseStore } from './sitemap-lease.js';
 
 /**
@@ -14,6 +14,9 @@ import { SITEMAP_LEASE_HEARTBEAT_MS, SITEMAP_LEASE_TRUST_MS, type SitemapLeaseSt
  * those made up to its start by the database's clock, so none is lost to a dropped job or to a build
  * that was already running. **One holder per channel**: a lease, and the token of `sitemap-fence.ts`
  * on every write.
+ *
+ * A **full pass** does what was requested, or the 6-hour refresh; between them a channel's **marks**
+ * (`sitemap-dirty.ts`) have only the parts they name rendered again.
  *
  * Without a queue (`lease: null` — the test harness, a single-process development setup) nothing runs
  * in the background: the request that finds the sitemap missing or stale builds it, once for every
@@ -30,12 +33,14 @@ const FIRST_BUILD_REQUEST_EVERY_MS = 30_000;
 export type SitemapPassResult =
   | 'built'
   | 'refreshed'
+  /** No full pass was due: the marked parts were rendered again. */
+  | 'updated'
   /** The channel advertises no sitemap, so there was nothing to build. */
   | 'not_advertised'
   | 'failed'
   | 'leased_elsewhere'
   | 'lease_lost'
-  /** Another full pass runs in this process; the request waits for a later tick. */
+  /** Another full pass runs in this process, so this one waits for a later tick; the marks do not. */
   | 'busy'
   /** The channel no longer exists. */
   | 'gone';
@@ -46,6 +51,8 @@ export interface SitemapWorkDeps {
   readonly build: SitemapBuildService;
   /** `null`: this composition has no queue. */
   readonly lease: SitemapLeaseStore | null;
+  /** Set exactly where `lease` is. */
+  readonly marks: SitemapMarkStore | null;
   /** Without a queue: how old a served sitemap may be before the next request refreshes it. */
   readonly staleAfterMs?: number | undefined;
   /** Tell a worker there is work. Throttled, never throws. */
@@ -59,6 +66,7 @@ interface StateRow extends SitemapServedState {
   readonly generation_requested_at: Date | string | null;
   readonly refresh_requested_at: Date | string | null;
   readonly last_reconciled_at: Date | string | null;
+  readonly reconcile_due: boolean;
   readonly scope_signature: string | null;
 }
 
@@ -118,26 +126,26 @@ export class SitemapWork {
 
   /** At boot: a build for every active channel never built, or built for other addresses. */
   async requestMissing(): Promise<void> {
-    for (const channel of await this.deps.channels.listActive()) {
+    await this.requestOutdated(() => true);
+  }
+
+  /** A build for each of the active channels that needs one: never built, or built for other addresses. */
+  async requestOutdated(concerns: (channel: SalesChannel) => boolean): Promise<void> {
+    for (const channel of (await this.deps.channels.listActive()).filter(concerns)) {
       const context = await this.deps.channels.describe(channel);
+      if (context.advertised !== 'yes') continue;
       const state = await this.state(channel.id);
       if (state?.served_generation == null || state.scope_signature !== context.scopeSignature) await this.requestGeneration(channel.id);
     }
   }
 
-  /** What a source's `notify` reaches. Never throws into the contributor's subscriber. */
-  changed(change: SitemapChange): void {
-    if (this.queued) {
-      this.requestRefresh(change.salesChannelIds).catch((err: unknown) => {
-        this.deps.log.error({ module: 'seo', err }, 'seo: a sitemap refresh could not be requested; the 6-hour refresh covers it');
-      });
-      return;
-    }
-    if (change.salesChannelIds === null) this.stale = { all: true, except: new Set(), ids: new Set() };
-    else for (const id of change.salesChannelIds) this.markStale(id, true);
+  /** Without a queue: the next request refreshes these channels, or every one, before it answers. */
+  markStale(channelIds: readonly string[] | null): void {
+    if (channelIds === null) this.stale = { all: true, except: new Set(), ids: new Set() };
+    else for (const id of channelIds) this.setStale(id, true);
   }
 
-  /** The channels with a request, or due for their 6-hour refresh. Reads nothing tenant-scoped. */
+  /** The channels with a request or marks, or due for their 6-hour refresh. Reads nothing tenant-scoped. */
   async dueChannels(): Promise<string[]> {
     const active = new Set((await this.deps.channels.listActive()).map((channel) => channel.id));
     const rows = await this.deps.emFactory().execute<Array<{ id: string; requested: boolean }>>(
@@ -150,44 +158,54 @@ export class SitemapWork {
                or generation_requested_at > last_failed_at or refresh_requested_at > last_failed_at)
         order by coalesce(generation_requested_at, refresh_requested_at, last_reconciled_at)`,
     );
-    return rows.filter((row) => row.requested || active.has(row.id)).map((row) => row.id);
+    const due = new Set(rows.filter((row) => row.requested || active.has(row.id)).map((row) => row.id));
+    const marked = (await this.deps.marks?.dirtyChannels()) ?? [];
+    if (marked.length > 0) {
+      const failed = await this.deps.emFactory().execute<Array<{ id: string }>>(
+        `select sales_channel_id::text as id from sitemap_channel_state
+          where last_failure_code is not null and last_failed_at >= now() - interval '${RETRY_FAILED_AFTER_SECONDS} seconds'`,
+      );
+      const waiting = new Set(failed.map((row) => row.id));
+      for (const id of marked) if (!waiting.has(id)) due.add(id);
+    }
+    return [...due];
   }
 
-  /** One full pass over a channel: a new generation where one is needed, else an in-place refresh. */
+  /**
+   * Everything due on a channel: a full pass — a new generation where one is needed, else an in-place
+   * refresh — or, where none is due, its marks.
+   */
   async runChannel(channelId: string): Promise<SitemapPassResult> {
     const { lease } = this.deps;
     if (lease === null) return this.pass(channelId, randomUUID(), () => false);
-    // One at a time, so the memory of a process stays that of one build.
-    if (this.fullPassRunning) return 'busy';
-    this.fullPassRunning = true;
+    const token = randomUUID();
+    const startedAt = this.now();
+    if (!(await lease.acquire(channelId, token))) return 'leased_elsewhere';
+    let lost = false;
+    let confirmedAt = startedAt;
+    const stop = (this.deps.heartbeat ?? defaultHeartbeat)(() => {
+      const sentAt = this.now();
+      lease.extend(channelId, token).then(
+        (held) => {
+          if (held) confirmedAt = Math.max(confirmedAt, sentAt);
+          else lost = true;
+        },
+        (err: unknown) => {
+          this.deps.log.warn({ module: 'seo', salesChannelId: channelId, err }, 'seo: the sitemap lease could not be extended; the next beat tries again');
+        },
+      );
+    }, SITEMAP_LEASE_HEARTBEAT_MS);
     try {
-      const token = randomUUID();
-      const startedAt = this.now();
-      if (!(await lease.acquire(channelId, token))) return 'leased_elsewhere';
-      let lost = false;
-      let confirmedAt = startedAt;
-      const stop = (this.deps.heartbeat ?? defaultHeartbeat)(() => {
-        const sentAt = this.now();
-        lease.extend(channelId, token).then(
-          (held) => {
-            if (held) confirmedAt = Math.max(confirmedAt, sentAt);
-            else lost = true;
-          },
-          (err: unknown) => {
-            this.deps.log.warn({ module: 'seo', salesChannelId: channelId, err }, 'seo: the sitemap lease could not be extended; the next beat tries again');
-          },
-        );
-      }, SITEMAP_LEASE_HEARTBEAT_MS);
-      try {
-        return await this.pass(channelId, token, () => lost || this.now() - confirmedAt >= SITEMAP_LEASE_TRUST_MS);
-      } finally {
-        stop();
-        await lease.release(channelId, token).catch((err: unknown) => {
-          this.deps.log.warn({ module: 'seo', salesChannelId: channelId, err }, 'seo: the sitemap lease could not be released; it expires on its own');
-        });
-      }
+      const result = await this.pass(channelId, token, () => lost || this.now() - confirmedAt >= SITEMAP_LEASE_TRUST_MS);
+      // Marks made while it ran: the next pass takes them, and does not wait for the tick.
+      const dirty = result !== 'lease_lost' && (await this.deps.marks?.settle(channelId));
+      if (dirty && result !== 'failed' && result !== 'busy') this.deps.wake();
+      return result;
     } finally {
-      this.fullPassRunning = false;
+      stop();
+      await lease.release(channelId, token).catch((err: unknown) => {
+        this.deps.log.warn({ module: 'seo', salesChannelId: channelId, err }, 'seo: the sitemap lease could not be released; it expires on its own');
+      });
     }
   }
 
@@ -202,7 +220,7 @@ export class SitemapWork {
     await flight;
   }
 
-  private markStale(id: string, stale: boolean): void {
+  private setStale(id: string, stale: boolean): void {
     if (stale) {
       this.stale.ids.add(id);
       this.stale.except.delete(id);
@@ -228,37 +246,95 @@ export class SitemapWork {
       return;
     }
     // Before the pass, so a change reported while it runs marks the channel again.
-    this.markStale(id, false);
-    if ((await this.runChannel(id)) === 'failed') this.markStale(id, true);
+    this.setStale(id, false);
+    if ((await this.runChannel(id)) === 'failed') this.setStale(id, true);
   }
 
   private async pass(channelId: string, token: string, isLeaseLost: () => boolean): Promise<SitemapPassResult> {
-    const { build } = this.deps;
+    const { build, marks } = this.deps;
+    /** The types claimed and not rendered yet. */
+    const claims = new Set<string>();
+    const claim = async (type: string): Promise<void> => {
+      claims.add(type);
+      await marks!.claim(channelId, type, token);
+    };
+    const claimAll = async (): Promise<void> => {
+      for (const type of (await marks?.dirtyTypes(channelId)) ?? []) await claim(type);
+    };
+    const completeAll = async (): Promise<void> => {
+      for (const type of claims) await marks!.complete(channelId, type, token);
+      claims.clear();
+    };
+
     const context = await this.deps.channels.describeById(channelId);
-    if (context === null) return 'gone';
+    if (context === null) {
+      await marks?.recover(channelId, token);
+      await claimAll();
+      await completeAll();
+      return 'gone';
+    }
     const passStart = await takeSitemapToken(this.deps.emFactory(), channelId, token);
     if (passStart === null) return 'lease_lost';
     const holder: SitemapHolder = { channelId, token, passStart, isLeaseLost };
+    let full = true;
     try {
+      await marks?.recover(channelId, token);
       await build.recover(holder);
+      // From here a claim is taken before anything of the channel is read.
       if (context.advertised !== 'yes') {
-        await build.finishWithoutBuilding(holder);
+        await claimAll();
+        await build.finishUnadvertised(holder);
+        await completeAll();
         return 'not_advertised';
       }
       const state = (await this.state(channelId))!;
-      const scopeChanged = state.served_generation !== null && state.scope_signature !== context.scopeSignature;
-      const inPlace = state.served_generation !== null && !scopeChanged && state.generation_requested_at === null;
-      if (inPlace && (await build.refresh(holder, context, state.served_generation!))) return 'refreshed';
-      await build.newGeneration(holder, context, state, scopeChanged);
-      return 'built';
+      const served = state.served_generation;
+      const scopeChanged = served !== null && state.scope_signature !== context.scopeSignature;
+      full = marks === null || scopeChanged || state.generation_requested_at !== null || state.refresh_requested_at !== null || state.reconcile_due;
+
+      if (full && !(marks !== null && this.fullPassRunning)) {
+        this.fullPassRunning = true;
+        try {
+          await claimAll();
+          const inPlace = served !== null && !scopeChanged && state.generation_requested_at === null;
+          const refreshed = inPlace && (await build.refresh(holder, context, served));
+          if (!refreshed) await build.newGeneration(holder, context, state, scopeChanged);
+          await completeAll();
+          return refreshed ? 'refreshed' : 'built';
+        } finally {
+          this.fullPassRunning = false;
+        }
+      }
+      // The build it waits for reads what the marks name.
+      if (full && (served === null || scopeChanged)) return 'busy';
+      const waiting = full;
+      full = false;
+      if (served === null) {
+        await claimAll();
+        await completeAll();
+        return 'updated';
+      }
+      for (const type of await marks!.dirtyTypes(channelId)) {
+        await claim(type);
+        const fits = await build.refreshDirty(holder, context, served, type, marks!.claimed(channelId, type, token));
+        if (!fits) await this.requestGeneration(channelId);
+        await marks!.complete(channelId, type, token);
+        claims.delete(type);
+      }
+      return waiting ? 'busy' : 'updated';
     } catch (error) {
+      for (const type of claims) await marks!.putBack(channelId, type, token);
+      // The refresh that retries it is also what clears the failure.
+      if (!full && !(error instanceof SitemapLeaseLostError)) await this.requestRefresh([channelId]);
       return (await build.fail(holder, error)) ? 'failed' : 'lease_lost';
     }
   }
 
   private async state(channelId: string): Promise<StateRow | undefined> {
     const rows = await this.deps.emFactory().execute<StateRow[]>(
-      `select served_generation, generation_requested_at, refresh_requested_at, last_reconciled_at, scope_signature
+      `select served_generation, generation_requested_at, refresh_requested_at, last_reconciled_at, scope_signature,
+              served_generation is not null
+                and coalesce(last_reconciled_at < now() - interval '${SITEMAP_RECONCILE_MS / 1_000} seconds', true) as reconcile_due
          from sitemap_channel_state where sales_channel_id = ?`,
       [channelId],
     );

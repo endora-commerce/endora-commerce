@@ -53,7 +53,8 @@ import { cmsModule } from './plugin.js';
 import type { CmsAssetResolver } from './services/storefront-resolver.js';
 import { createAssetEmbedResolver } from './services/asset-embed-resolver.js';
 import { registerCmsAssetReferences } from './services/asset-references.js';
-import { createCmsSitemapSource } from './services/cms-sitemap-source.js';
+import { createCmsSitemapChanges } from './services/cms-sitemap-changes.js';
+import { createCmsSitemapSource, type CmsSitemapSource } from './services/cms-sitemap-source.js';
 import { createCmsPageAddressSource } from './services/url-address-source.js';
 import { registerCmsLanguageReferences } from './services/cms-language-reference.js';
 import { CmsBlock } from './entities/cms-block.entity.js';
@@ -145,6 +146,8 @@ export interface CmsCradle {
   readonly eventBus: EventBus;
   /** Posts cache tags at the storefront's revalidate endpoint; see its registration. */
   readonly cmsStorefrontRevalidator: StorefrontRevalidator;
+  /** Spec 217 — this module's pages in every channel's sitemap. */
+  readonly cmsSitemapSource: CmsSitemapSource;
   readonly redis: Redis;
   readonly requireAdmin: RequireAdminFactory;
   readonly settingsReadPort: {
@@ -695,19 +698,34 @@ export function registerModule(ctx: ModuleContext): void {
     );
   });
 
+  ctx.di.register({
+    cmsSitemapSource: ctx
+      .asFunction(({ emFactory }: CmsCradle) =>
+        createCmsSitemapSource({
+          emFactory,
+          settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+          homePageSetting: HOMEPAGE_CMS_PAGE_SETTING_CODE,
+        }),
+      )
+      .singleton(),
+  });
+
   /**
    * `specs/217-sitemap-index/` — the `cms` source of every channel's sitemap. A **contribution**
    * hook, like the one above: it pushes an inert source and carries no presence probe.
    */
   ctx.onBoot(() => {
-    lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(
-      createCmsSitemapSource({
-        emFactory: () => ctx.cradle<CmsCradle>().emFactory(),
-        settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
-        homePageSetting: HOMEPAGE_CMS_PAGE_SETTING_CODE,
-      }),
-    );
+    lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(ctx.cradle<CmsCradle>().cmsSitemapSource);
   });
+
+  /** `specs/217-sitemap-index/` (research R-4) — what changes those pages, reported by their owner. */
+  const sitemapChanges = createCmsSitemapChanges({
+    source: () => ctx.cradle<CmsCradle>().cmsSitemapSource,
+    homePageSetting: HOMEPAGE_CMS_PAGE_SETTING_CODE,
+  });
+  ctx.subscribe(CMS_CONTENT_CHANGED_EVENT, sitemapChanges.contentChanged);
+  ctx.subscribe('settings.value_changed', sitemapChanges.settingChanged);
+  ctx.subscribe('sales_channels.membership_changed', sitemapChanges.membershipChanged);
 
   /**
    * A committed content change reaches the storefront's Data Cache.

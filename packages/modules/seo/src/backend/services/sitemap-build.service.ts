@@ -9,6 +9,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SitemapChannelContext } from './sitemap-channels.js';
+import { SITEMAP_WHOLE_TYPE } from './sitemap-dirty.js';
 import { SitemapLeaseLostError, fencedStateUpdate, fencedWrite, type SitemapHolder } from './sitemap-fence.js';
 import { ListedAddresses, type SitemapPipeline } from './sitemap-pipeline.js';
 import { SitemapFileBuilder, SitemapRenderError, type RenderedSitemapFile } from './sitemap-renderer.js';
@@ -17,7 +18,8 @@ import { SITEMAP_PAGES_TYPE, type SitemapSourceRegistry } from './sitemap-source
 /**
  * Writes a channel's sitemap files (`specs/217-sitemap-index/research.md` R-3, R-11, R-12): a whole
  * **new generation**, served by one flip once every part is written, or an **in-place refresh** that
- * lists every part's key range again and writes only the parts whose bytes changed.
+ * lists every part's key range again and writes only the parts whose bytes changed. Between the two
+ * passes the parts that hold a marked entity are rendered again, the same way (R-4).
  *
  * It streams: one page of entities at a time, one part in memory. Every write is fenced
  * (`sitemap-fence.ts`). What is written of a type depends on its contributor's presence — a module
@@ -68,7 +70,17 @@ interface PartRow {
   readonly contributor_module_id: string;
   readonly part: number;
   readonly first_key: string;
+  readonly url_count: number;
   readonly content_hash: string;
+}
+
+/** What rendering one stored part again found. */
+interface RenderedPart {
+  /** Addresses the source listed, before the filters. */
+  readonly candidates: number;
+  readonly urlCount: number;
+  /** The last key the source listed. */
+  readonly last: string | null;
 }
 
 type TypePlan =
@@ -136,9 +148,66 @@ export class SitemapBuildService {
     return true;
   }
 
+  /**
+   * Render again the parts of a type that hold a marked entity. `claimed` is read before the
+   * database is, so what commits later is a mark of its own. `false` as for {@link refresh}: the
+   * channel needs a new generation.
+   *
+   * Addresses are compared within the part only; the next pass over the channel compares them all.
+   */
+  async refreshDirty(
+    holder: SitemapHolder,
+    context: SitemapChannelContext,
+    generation: number,
+    type: string,
+    claimed: AsyncIterable<readonly string[]>,
+  ): Promise<boolean> {
+    const source = this.deps.registry.get(type);
+    // A contributor that is off keeps its files, and marks its whole type when it comes back.
+    if (source === undefined || this.deps.presenceOf(source.contributorModuleId) !== 'present') return true;
+    const parts = await this.servedParts(holder.channelId, generation, type);
+    const dirty = new Set<number>();
+    for await (const members of claimed) {
+      for (const member of members) {
+        if (member === SITEMAP_WHOLE_TYPE) for (const index of parts.keys()) dirty.add(index);
+        else dirty.add(partOf(parts, member));
+      }
+      if (dirty.size >= parts.length) break;
+    }
+    if (parts.length === 0) {
+      await this.writeType(holder, context, source, generation, null, new ListedAddresses());
+      return true;
+    }
+    if (dirty.size === parts.length) return this.refreshType(holder, context, source, parts, generation, new ListedAddresses());
+
+    let total = parts.reduce((sum, part) => sum + part.url_count, 0);
+    let thinned = false;
+    for (const index of [...dirty].sort((a, b) => a - b)) {
+      const part = parts[index]!;
+      const after = keyBefore(part.first_key) ?? parts[index - 1]?.first_key ?? null;
+      const rendered = await this.refreshPart(holder, context, source, part, after, parts[index + 1]?.first_key ?? null, new ListedAddresses());
+      if (rendered === null) return false;
+      total += rendered.urlCount - part.url_count;
+      // The last part is as small as what is left over, and says nothing about the others.
+      thinned ||= index < parts.length - 1 && rendered.candidates < this.targetUrls / 4;
+    }
+    if (total === 0) await this.deleteType(holder, generation, type);
+    return total === 0 || !thinned || total / parts.length >= this.targetUrls / 4;
+  }
+
   /** The pass had nothing to build, or refreshed in place. */
   async finishWithoutBuilding(holder: SitemapHolder): Promise<void> {
     await fencedStateUpdate(this.deps.emFactory(), holder, CLEAR_REQUESTS, [holder.passStart, holder.passStart, holder.passStart]);
+  }
+
+  /**
+   * The channel advertises no sitemap, so its files are not kept fresh from here on. Without a
+   * signature they fit no channel, and the channel that opens again is built anew.
+   */
+  async finishUnadvertised(holder: SitemapHolder): Promise<void> {
+    await fencedStateUpdate(this.deps.emFactory(), holder, `scope_signature = null, ${CLEAR_REQUESTS}`, [
+      holder.passStart, holder.passStart, holder.passStart,
+    ]);
   }
 
   /**
@@ -245,12 +314,12 @@ export class SitemapBuildService {
     });
   }
 
-  private async servedParts(channelId: string, generation: number | null): Promise<PartRow[]> {
+  private async servedParts(channelId: string, generation: number | null, type?: string): Promise<PartRow[]> {
     if (generation === null) return [];
     return this.deps.emFactory().execute<PartRow[]>(
-      `select id, type, contributor_module_id, part, first_key, content_hash from sitemap_file
-        where sales_channel_id = ? and generation = ? order by type, part`,
-      [channelId, generation],
+      `select id, type, contributor_module_id, part, first_key, url_count, content_hash from sitemap_file
+        where sales_channel_id = ? and generation = ? ${type === undefined ? '' : 'and type = ?'} order by type, part`,
+      [channelId, generation, ...(type === undefined ? [] : [type])],
     );
   }
 
@@ -354,20 +423,44 @@ export class SitemapBuildService {
     let candidates = 0;
     let written = 0;
     // `list` excludes its lower bound and a part includes its own, so the walk goes on from the last
-    // key it saw and skips what appeared since below the part it is on.
+    // key it saw.
     let after: string | null = null;
     for (const [index, part] of parts.entries()) {
-      const batch = new Batch(this.targetUrls * 2, TARGET_ALTERNATES * 2);
-      for await (const entity of this.entities(holder, context, source, after, parts[index + 1]?.first_key ?? null)) {
-        after = entity.key;
-        if (entity.key < part.first_key) continue;
-        if (!batch.fits(entity)) return false;
-        batch.add(entity);
-      }
-      candidates += batch.urls;
-      const file = await this.render(context, source.type, batch.entities, listed);
-      written += file.urlCount;
-      if (file.contentHash === part.content_hash) continue;
+      const rendered = await this.refreshPart(holder, context, source, part, after, parts[index + 1]?.first_key ?? null, listed);
+      if (rendered === null) return false;
+      after = rendered.last ?? after;
+      candidates += rendered.candidates;
+      written += rendered.urlCount;
+    }
+    if (written === 0) await this.deleteType(holder, generation, source.type);
+    else if (parts.length > 1 && candidates / parts.length < this.targetUrls / 4) return false;
+    return true;
+  }
+
+  /**
+   * List one stored part's keys again and write it when its bytes changed. `after` is any key below
+   * the part's first; what lies between the two belongs to the part before. `null`: it outgrew twice
+   * the target.
+   */
+  private async refreshPart(
+    holder: SitemapHolder,
+    context: SitemapChannelContext,
+    source: SitemapSource,
+    part: PartRow,
+    after: string | null,
+    before: string | null,
+    listed: ListedAddresses,
+  ): Promise<RenderedPart | null> {
+    const batch = new Batch(this.targetUrls * 2, TARGET_ALTERNATES * 2);
+    let last: string | null = null;
+    for await (const entity of this.entities(holder, context, source, after, before)) {
+      last = entity.key;
+      if (entity.key < part.first_key) continue;
+      if (!batch.fits(entity)) return null;
+      batch.add(entity);
+    }
+    const file = await this.render(context, source.type, batch.entities, listed);
+    if (file.contentHash !== part.content_hash) {
       await fencedWrite(this.deps.emFactory(), holder, (tx) =>
         tx.execute(
           `update sitemap_file set url_count = ?, byte_size = ?, content_hash = ?, payload = ?, contributor_module_id = ?,
@@ -377,10 +470,31 @@ export class SitemapBuildService {
         ),
       );
     }
-    if (written === 0) await this.deleteType(holder, generation, source.type);
-    else if (parts.length > 1 && candidates / parts.length < this.targetUrls / 4) return false;
-    return true;
+    return { candidates: batch.urls, urlCount: file.urlCount, last };
   }
+}
+
+/** The part a key belongs to: the last one that starts at or below it. Part 1 starts at `''`. */
+function partOf(parts: readonly PartRow[], key: string): number {
+  let low = 0;
+  let high = parts.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (parts[middle]!.first_key <= key) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** The UUID just below a UUID key. `null` for any other key: the caller starts a part earlier. */
+export function keyBefore(key: string): string | null {
+  if (!UUID_RE.test(key)) return null;
+  const value = BigInt(`0x${key.replaceAll('-', '')}`);
+  if (value === 0n) return null;
+  const hex = (value - 1n).toString(16).padStart(32, '0');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 /** The entities of one file while it fills. One entity always fits an empty batch. */

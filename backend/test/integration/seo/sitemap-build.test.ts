@@ -6,6 +6,7 @@ import { createSitemapChangeRelay, type SitemapEntity, type SitemapSource } from
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { SitemapBuildService } from '../../../../packages/modules/seo/src/backend/services/sitemap-build.service.js';
+import { createRedisSitemapMarkStore, type SitemapMarkStore } from '../../../../packages/modules/seo/src/backend/services/sitemap-dirty.js';
 import { SitemapChannels } from '../../../../packages/modules/seo/src/backend/services/sitemap-channels.js';
 import {
   SitemapLeaseLostError,
@@ -102,7 +103,7 @@ describe('the sitemap builder and its work loop (217)', () => {
       settings: { get: read },
       log,
     });
-    return { build, pipeline, channels: sitemapChannels, work: new SitemapWork({ emFactory, channels: sitemapChannels, build, lease: null, staleAfterMs: 0, log, wake: () => undefined, ...over }) };
+    return { build, pipeline, channels: sitemapChannels, work: new SitemapWork({ emFactory, channels: sitemapChannels, build, lease: null, marks: null, staleAfterMs: 0, log, wake: () => undefined, ...over }) };
   };
 
   const newChannel = async (): Promise<string> => {
@@ -356,6 +357,30 @@ describe('the sitemap builder and its work loop (217)', () => {
       expect(await state()).toMatchObject({ served_generation: null, generation_requested_at: null, status: 'idle' });
     });
 
+    it('builds a channel anew that opens again after a pass left its files alone, and asks for nothing while it is closed', async () => {
+      const list = [entity('a')];
+      registry.register(source('widgets', 'widgets', list));
+      const { work } = make();
+      const outdated = async () => {
+        await work.requestOutdated((channel) => channel.id === channelId);
+        return (await state())['generation_requested_at'] !== null;
+      };
+      await work.runChannel(channelId);
+      expect(await outdated()).toBe(false);
+      settings['seo.default_robots'] = 'NOINDEX, FOLLOW';
+      expect(await outdated()).toBe(false);
+      settings['seo.default_robots'] = 'INDEX, FOLLOW';
+      expect(await outdated()).toBe(false);
+
+      settings['seo.default_robots'] = 'NOINDEX, FOLLOW';
+      list.push(entity('b'));
+      expect(await work.runChannel(channelId)).toBe('not_advertised');
+      settings['seo.default_robots'] = 'INDEX, FOLLOW';
+      expect(await outdated()).toBe(true);
+      expect(await work.runChannel(channelId)).toBe('built');
+      expect(await locs()).toContain('/w/b');
+    });
+
     it('warns about a missing address once an hour per channel', async () => {
       settings['origin'] = null;
       const { channels: ch } = make();
@@ -536,26 +561,6 @@ describe('the sitemap builder and its work loop (217)', () => {
       expect(spy).toHaveBeenCalledTimes(2);
       expect(wake).toHaveBeenCalled();
     });
-
-    it('runs one full pass per process at a time where a queue feeds it', async () => {
-      const { store } = lease();
-      let release!: () => void;
-      let reached!: () => void;
-      const blocked = new Promise<void>((resolve) => { reached = resolve; });
-      const gate = new Promise<void>((resolve) => { release = resolve; });
-      registry.register(source('widgets', 'widgets', [entity('a')], async () => { reached(); await gate; }));
-      const other = await newChannel();
-      const { work } = make({ lease: store });
-      await work.requestGeneration(channelId);
-      await work.requestGeneration(other);
-      const first = work.runChannel(channelId);
-      await blocked;
-      expect(await work.runChannel(other)).toBe('busy');
-      expect((await state(other))['generation_requested_at']).not.toBeNull();
-      release();
-      expect(await first).toBe('built');
-      expect(await work.runChannel(other)).toBe('built');
-    });
   });
 
   describe('without a queue', () => {
@@ -568,15 +573,306 @@ describe('the sitemap builder and its work loop (217)', () => {
       expect(lists).toBe(1);
       await work.ensureFresh(context);
       expect(lists).toBe(1);
-      work.changed({ salesChannelIds: [randomUUID()], entityIds: null });
+      work.markStale([randomUUID()]);
       await work.ensureFresh(context);
       expect(lists).toBe(1);
-      work.changed({ salesChannelIds: null, entityIds: ['a'] });
+      work.markStale(null);
       await work.ensureFresh(context);
       expect(lists).toBe(2);
       await sql(`update sitemap_channel_state set last_reconciled_at = now() - interval '2 minutes' where sales_channel_id = ?`, [channelId]);
       await work.ensureFresh(context);
       expect(lists).toBe(3);
+    });
+  });
+
+  /** T034 `[RV:B1]` `[RV:S5]` `[RV:NF-1]` `[RV:NF-2]` `[RV:N4]`. */
+  describe('marks: only the parts that changed (R-4)', () => {
+    let redis: Redis;
+    let prefix: string;
+    let marks: SitemapMarkStore;
+    let store: SitemapLeaseStore;
+    const wake = vi.fn();
+    const KEYS = 'abcdefgh'.split('');
+
+    beforeEach(() => {
+      redis = new Redis(process.env['REDIS_URL'] ?? 'redis://localhost:6379', { maxRetriesPerRequest: null });
+      prefix = `t217-${randomUUID()}:`;
+      marks = createRedisSitemapMarkStore(redis, prefix);
+      store = createRedisSitemapLeaseStore(redis, `${prefix}lease:`);
+      wake.mockClear();
+    });
+    afterEach(async () => {
+      const keys = await redis.keys(`${prefix}*`);
+      if (keys.length > 0) await redis.del(...keys);
+      await redis.quit();
+    });
+    const queued = (over: Partial<SitemapWorkDeps> = {}, target = 4) => make({ lease: store, marks, wake, ...over }, target).work;
+    /** Four parts of two entities, served. */
+    const built = async (list = KEYS.map((k) => entity(k)), onList?: () => Promise<void>) => {
+      registry.register(source('widgets', 'widgets', list, onList));
+      const work = queued();
+      await work.requestGeneration(channelId);
+      expect(await work.runChannel(channelId)).toBe('built');
+      return { work, list };
+    };
+    const pending = () => redis.zrange(`${prefix}pending:${channelId}:widgets`, 0, -1, 'WITHSCORES');
+    const later = (key: string): SitemapEntity => {
+      const e = entity(key);
+      return { ...e, entries: e.entries.map((entry) => ({ ...entry, lastModified: new Date('2026-05-05T00:00:00Z') })) };
+    };
+    const versions = async () => (await files()).map((f) => f['version']);
+
+    it('renders the parts of the marked entities and no other, and leaves nothing marked', async () => {
+      const { work, list } = await built();
+      const before = await files();
+      expect(before.map((f) => f['first_key'])).toEqual(['', 'c', 'e', 'g']);
+      list[3] = later('d');
+      redirectCalls = [];
+      await marks.mark([channelId], 'widgets', ['d'], 1);
+      expect(await work.dueChannels()).toContain(channelId);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      const after = await files();
+      expect(after.map((f, i) => f['version'] !== before[i]!['version'])).toEqual([false, true, false, false]);
+      expect(after.map((f, i) => f['changed'] !== before[i]!['changed'])).toEqual([false, true, false, false]);
+      expect(redirectCalls).toEqual([['/w/c', '/en/w/c', '/w/d', '/en/w/d']]);
+      expect(await redis.keys(`${prefix}*`)).toEqual([]);
+      expect(await work.dueChannels()).not.toContain(channelId);
+      expect((await state())['last_reconciled_at']).toEqual((await state())['last_built_at']);
+    });
+
+    it('writes nothing when the bytes are the same, renders every part for the whole type, and puts a new entity in its part', async () => {
+      const { work, list } = await built();
+      const before = await versions();
+      await marks.mark([channelId], 'widgets', ['a', 'h'], 1);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      redirectCalls = [];
+      await marks.mark([channelId], 'widgets', ['*'], 1);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect(redirectCalls).toHaveLength(4);
+      expect(await versions()).toEqual(before);
+
+      list.push(entity('dd'));
+      list.splice(0, 1);
+      await marks.mark([channelId], 'widgets', ['dd', 'a'], 1);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect((await files()).map((f) => f['url_count'])).toEqual([2, 6, 4, 4]);
+    });
+
+    it('starts at the exact first key of a part whose keys are UUIDs', async () => {
+      const ids = ['1', '2', '3', '4', '5'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+      const { work, list } = await built(ids.map((id) => entity(id)));
+      list[2] = later(ids[2]!);
+      redirectCalls = [];
+      await marks.mark([channelId], 'widgets', [ids[3]!], 1);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect(redirectCalls).toEqual([[2, 3].flatMap((i) => [`/w/${ids[i]}`, `/en/w/${ids[i]}`])]);
+      expect((await files()).map((f) => f['url_count'])).toEqual([4, 4, 2]);
+    });
+
+    it('fills a type that had no file, and drops the file of a type that lists nothing any more', async () => {
+      const list: SitemapEntity[] = [];
+      registry.register(source('widgets', 'widgets', list));
+      const work = queued();
+      await work.requestGeneration(channelId);
+      await work.runChannel(channelId);
+      expect(await files()).toEqual([]);
+      list.push(entity('a'), entity('b'), entity('c'));
+      await marks.mark([channelId], 'widgets', ['a'], 1);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect(await locs()).toEqual(['/w/a', '/en/w/a', '/w/b', '/en/w/b', '/w/c', '/en/w/c']);
+      list.splice(0);
+      await marks.mark([channelId], 'widgets', ['a', 'b', 'c'], 1);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect(await files()).toEqual([]);
+    });
+
+    it('asks for a new generation when a part outgrew twice the target, or the parts became too small', async () => {
+      const { work, list } = await built();
+      list.push(entity('ca'), entity('cb'), entity('cc'));
+      await marks.mark([channelId], 'widgets', ['ca'], 1);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect((await state())['generation_requested_at']).not.toBeNull();
+      expect(await work.runChannel(channelId)).toBe('built');
+
+      const many = queued({}, 64);
+      const wide = Array.from({ length: 70 }, (_, i) => entity(`k${String(i).padStart(3, '0')}`));
+      list.splice(0, list.length, ...wide);
+      await many.requestGeneration(channelId);
+      await many.runChannel(channelId);
+      expect(await files()).toHaveLength(3);
+      list.splice(0, 61);
+      await marks.mark([channelId], 'widgets', ['k040'], 1);
+      await many.runChannel(channelId);
+      expect((await state())['generation_requested_at']).toBeNull(); // the others may still be full
+      await marks.mark([channelId], 'widgets', ['k000', 'k040'], 1);
+      await many.runChannel(channelId);
+      expect((await state())['generation_requested_at']).not.toBeNull();
+      await many.runChannel(channelId);
+      expect(await files()).toHaveLength(1);
+    });
+
+    it('does not ask again and again where the filters leave little of what is listed', async () => {
+      for (const key of KEYS) for (const path of [`/w/${key}`, `/en/w/${key}`]) if (key !== 'a') redirected.add(path);
+      const { work } = await built([...KEYS.map((k) => entity(k)), entity('z')]);
+      await marks.mark([channelId], 'widgets', ['a'], 1);
+      await work.runChannel(channelId);
+      expect((await state())['generation_requested_at']).toBeNull();
+    });
+
+    it('claims before it reads: a mark made while a pass runs waits for the next one', async () => {
+      let during: (() => Promise<void>) | undefined;
+      const { work, list } = await built(undefined, async () => during?.());
+      during = async () => {
+        during = undefined;
+        expect(await pending()).toEqual([]);
+        await marks.mark([channelId], 'widgets', ['d'], 9);
+      };
+      await marks.mark([channelId], 'widgets', ['a'], 1);
+      wake.mockClear();
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect(await pending()).toEqual(['d', '9']);
+      expect(wake).toHaveBeenCalledTimes(1);
+      list[3] = later('d');
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect((await files())[1]!['payload']).toContain('2026-05-05');
+      expect(await redis.keys(`${prefix}*`)).toEqual([]);
+    });
+
+    it('a full pass covers the marks made before it', async () => {
+      const { work } = await built();
+      await marks.mark([channelId], 'widgets', ['a'], 1);
+      await work.requestRefresh([channelId]);
+      expect(await work.runChannel(channelId)).toBe('refreshed');
+      expect(await redis.keys(`${prefix}*`)).toEqual([]);
+    });
+
+    it('puts the marks back when it fails, waits, and the refresh that retries clears the failure', async () => {
+      let broken = false;
+      const { work } = await built(undefined, async () => { if (broken) throw new Error('database is away'); });
+      broken = true;
+      await marks.mark([channelId], 'widgets', ['a'], 7);
+      expect(await work.runChannel(channelId)).toBe('failed');
+      expect(await pending()).toEqual(['a', '7']);
+      expect(await redis.keys(`${prefix}inflight*`)).toEqual([]);
+      expect(await state()).toMatchObject({ status: 'failed', last_failure_code: 'error' });
+      expect(await files()).toHaveLength(4);
+      expect(await work.dueChannels()).not.toContain(channelId);
+      broken = false;
+      await sql(`update sitemap_channel_state set last_failed_at = now() - interval '6 minutes', refresh_requested_at = now() - interval '6 minutes' where sales_channel_id = ?`, [channelId]);
+      expect(await work.dueChannels()).toContain(channelId);
+      expect(await work.runChannel(channelId)).toBe('refreshed');
+      expect(await state()).toMatchObject({ status: 'idle', last_failure_code: null });
+      expect(await redis.keys(`${prefix}*`)).toEqual([]);
+    });
+
+    it('takes over what a holder that died had claimed, and a stale holder cannot touch the next one\'s claim', async () => {
+      const { work, list } = await built();
+      await marks.mark([channelId], 'widgets', ['d'], 3);
+      await marks.claim(channelId, 'widgets', 'dead');
+      expect(await pending()).toEqual([]);
+      expect(await marks.settle(channelId)).toBe(true); // the claim keeps the channel dirty
+      list[3] = later('d');
+      expect(await work.dueChannels()).toContain(channelId);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect((await files())[1]!['payload']).toContain('2026-05-05');
+
+      await marks.mark([channelId], 'widgets', ['a'], 5);
+      await marks.claim(channelId, 'widgets', 'stale');
+      await marks.recover(channelId, 'live');
+      await marks.mark([channelId], 'widgets', ['a', 'b'], 8);
+      expect(await pending()).toEqual(['a', '5', 'b', '8']); // the older score stays
+      await marks.claim(channelId, 'widgets', 'live');
+      await marks.complete(channelId, 'widgets', 'stale');
+      await marks.putBack(channelId, 'widgets', 'stale');
+      const claimed: string[] = [];
+      for await (const page of marks.claimed(channelId, 'widgets', 'live')) claimed.push(...page);
+      expect(claimed).toEqual(['a', 'b']);
+      expect(await pending()).toEqual([]);
+    });
+
+    it('never leaves a mark behind that nothing points at, whichever way it meets the exit', async () => {
+      const dirty = async () => [await marks.dirtyTypes(channelId), await marks.dirtyChannels()];
+      const pendingKey = `${prefix}pending:${channelId}:widgets`;
+      await marks.mark([channelId], 'widgets', ['a'], 1);
+      await redis.del(pendingKey);
+      // Its ZADD landed, its SADDs did not: the exit sees it.
+      await redis.zadd(pendingKey, 'LT', 2, 'b');
+      expect(await marks.settle(channelId)).toBe(true);
+      expect(await dirty()).toEqual([['widgets'], [channelId]]);
+      await redis.del(pendingKey);
+      expect(await marks.settle(channelId)).toBe(false);
+      expect(await dirty()).toEqual([[], []]);
+      // It lands whole right after.
+      await marks.mark([channelId], 'widgets', ['c'], 3);
+      expect(await dirty()).toEqual([['widgets'], [channelId]]);
+    });
+
+    it('reads a claim of thousands page by page', async () => {
+      const ids = Array.from({ length: 2_500 }, (_, i) => `k${String(i).padStart(5, '0')}`);
+      await marks.mark([channelId], 'widgets', ids, 1);
+      await marks.claim(channelId, 'widgets', 't');
+      const pages: number[] = [];
+      for await (const page of marks.claimed(channelId, 'widgets', 't')) pages.push(page.length);
+      expect(pages).toEqual([1_000, 1_000, 500]);
+    });
+
+    it('drops the marks of a channel that was deleted, never built or closed', async () => {
+      registry.register(source('widgets', 'widgets', [entity('a')]));
+      const work = queued();
+      const gone = randomUUID();
+      const closed = await newChannel();
+      await sql(`update sales_channels set anonymous_access = false where id = ?`, [closed]);
+      await marks.mark([gone, channelId, closed], 'widgets', ['a'], 1);
+      expect(await work.runChannel(gone)).toBe('gone');
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect(await work.runChannel(closed)).toBe('not_advertised');
+      expect(await redis.keys(`${prefix}*`)).toEqual([]);
+      expect(await files()).toEqual([]);
+    });
+
+    it('leaves the marks of a module that is off to the whole-type mark of its return', async () => {
+      const { work, list } = await built();
+      const before = await versions();
+      presence['widgets'] = 'off';
+      list[0] = later('a');
+      await marks.mark([channelId], 'widgets', ['a'], 1);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect(await versions()).toEqual(before);
+      presence['widgets'] = 'present';
+      await marks.mark([channelId], 'widgets', ['*'], 1);
+      expect(await work.runChannel(channelId)).toBe('updated');
+      expect((await versions()).map((v, i) => v !== before[i])).toEqual([true, false, false, false]);
+    });
+
+    it('runs one full pass per process at a time, and renders another channel\'s marks meanwhile', async () => {
+      let block: Promise<void> | undefined;
+      let release!: () => void;
+      let reached!: () => void;
+      const { work, list } = await built(undefined, async () => {
+        const wait = block;
+        block = undefined;
+        if (wait) { reached(); await wait; }
+      });
+      const other = await newChannel();
+      const never = await newChannel();
+      await work.requestGeneration(other);
+      await work.runChannel(other);
+      const blocked = new Promise<void>((resolve) => { reached = resolve; });
+      block = new Promise<void>((resolve) => { release = resolve; });
+      for (const id of [channelId, other, never]) await work.requestGeneration(id);
+      const first = work.runChannel(channelId);
+      await blocked;
+      list[3] = later('d');
+      await marks.mark([other], 'widgets', ['d'], 1);
+      expect(await work.runChannel(other)).toBe('busy');
+      expect((await files(other))[1]!['payload']).toContain('2026-05-05');
+      expect(await state(other)).toMatchObject({ served_generation: 1 });
+      expect((await state(other))['generation_requested_at']).not.toBeNull();
+      expect(await work.runChannel(never)).toBe('busy');
+      release();
+      expect(await first).toBe('built');
+      expect(await work.runChannel(other)).toBe('built');
+      expect(await work.runChannel(never)).toBe('built');
     });
   });
 
