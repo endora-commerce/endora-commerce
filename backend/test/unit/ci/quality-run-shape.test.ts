@@ -100,6 +100,31 @@ describe('a required check reports for the jobs that did its work', () => {
   });
 });
 
+describe('the static checks run a few at a time', () => {
+  const listed = JOBS.flatMap((job) => readJobSteps(job).map((step) => ({ job, lines: step.runLines }))).filter(
+    ({ lines }) => lines.some((line) => line.includes('run-in-parallel.ts')),
+  );
+
+  it('in one step, whose whole list reaches the runner', () => {
+    // The parity test counts a listed command as run. That holds only while the
+    // list is the runner's stdin, from its first line to its last.
+    expect(listed.map(({ job }) => job.name)).toEqual(['quality:checks']);
+    const lines = listed[0]!.lines;
+    expect(lines[0]).toBe("node backend/scripts/run-in-parallel.ts 4 <<'CHECKS'");
+    expect(lines.at(-1)).toBe('CHECKS');
+    const commands = lines.slice(1, -1);
+    expect(commands.length).toBeGreaterThanOrEqual(40);
+    for (const command of commands) expect(command).toMatch(/^pnpm /);
+    expect(new Set(commands).size, 'a check is listed twice').toBe(commands.length);
+  });
+
+  it('and no step or job is allowed to fail', () => {
+    for (const job of JOBS) {
+      expect(job.body, job.name!).not.toContain('continue-on-error');
+    }
+  });
+});
+
 describe('one run builds the packages once', () => {
   const builder = named('packages:build');
   const receivers = JOBS.filter((job) => job.uses.some((use) => use.startsWith('actions/download-artifact@')));

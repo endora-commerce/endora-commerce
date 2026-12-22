@@ -120,8 +120,8 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  quality-checks:
-    name: quality:checks
+  quality-typecheck:
+    name: quality:typecheck
     needs: packages-build
     runs-on: ubuntu-24.04
     permissions:
@@ -184,17 +184,53 @@ jobs:
           path: ${{ runner.temp }}
       - run: tar -xzmf "$RUNNER_TEMP/package-dist.tgz"
       - run: pnpm -r run typecheck
+
+  quality-checks:
+    # Lint and the static checks. The type-check runs beside it, in
+    # `quality:typecheck`.
+    name: quality:checks
+    needs: packages-build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      # The type-check's value, which the static checks also ran under when they
+      # shared its job.
+      NODE_OPTIONS: --max-old-space-size=4608
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.22.2'
+      - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
+      - id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-dist
+          path: ${{ runner.temp }}
+      - run: tar -xzmf "$RUNNER_TEMP/package-dist.tgz"
       # Typed lint (issue #1027) holds a TypeScript program per process, and
       # `backend`'s `test/{contract,integration,perf}` program is the largest:
       # under Node 22.20 it dies at 2816 and passes at 3072, and it died at
-      # 3072 on this runner (PR #1424). 3584 keeps ~512 MB over it. The job's
-      # 3072 above stays the type-check's measured value, so lint is a step of
-      # its own with its own heap.
+      # 3072 on this runner (PR #1424). 3584 kept ~512 MB over it, and it is
+      # bracketed apart from the type-check, whose heap is `quality:typecheck`'s.
       - env:
           # Raised with the type-check above for MikroORM 7's heavier types (#1866).
           NODE_OPTIONS: --max-old-space-size=5120
         run: pnpm -r run lint
+      # Four at a time: the checks only read the tree and do not depend on each
+      # other. Every one runs even after a failure, and each prints its output in
+      # one piece (`backend/scripts/run-in-parallel.ts`). The list stays here, one
+      # command per line, because the parity test compares it with GitLab's.
       - run: |
+          node backend/scripts/run-in-parallel.ts 4 <<'CHECKS'
           pnpm --filter backend exec tsx scripts/check-entity-tenant-classification.ts
           pnpm --filter backend exec tsx scripts/check-channel-resolution.ts --enforce
           pnpm --filter backend run check:command-coverage -- --strict
@@ -249,12 +285,13 @@ jobs:
           pnpm --filter backend run check:action-pins
           pnpm --filter backend run check:platform-surface
           pnpm --filter backend run manifests:check
+          CHECKS
 
   quality:
     # The required check. See *One build, and the four checks that report for
     # it* at the top of this file.
     name: quality
-    needs: [packages-build, quality-checks]
+    needs: [packages-build, quality-typecheck, quality-checks]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
