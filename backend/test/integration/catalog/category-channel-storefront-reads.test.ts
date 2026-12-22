@@ -21,6 +21,8 @@ describe('catalog — the storefront’s category reads follow the channel (#268
   const channels: Array<{ id: string; code: string }> = [];
   let restricted: { id: string; code: string };
   let open: { id: string; code: string };
+  let productId: string;
+  const productSlug = `c2680s-${run}-product`;
 
   async function sql(query: string, params: unknown[] = []): Promise<void> {
     await h.em().getConnection().execute(query, params);
@@ -75,10 +77,24 @@ describe('catalog — the storefront’s category reads follow the channel (#268
     for (const name of ['root', 'grandchild']) {
       await sql(`insert into sales_channel_categories (sales_channel_id, category_id) values (?, ?)`, [restricted.id, ids[name]]);
     }
+    // A public product on both channels, in `root` and in `child`.
+    productId = randomUUID();
+    await sql(
+      `insert into products (id, sku, slug, type, status, name, description, visibility, allowed_organization_ids, created_at, updated_at)
+       values (?, ?, ?, 'simple', 'active', 'Channel categories', null, 'public', '[]'::jsonb, now(), now())`,
+      [productId, `C2680-${run}`, productSlug],
+    );
+    for (const channel of [restricted, open]) {
+      await sql(`insert into sales_channel_products (sales_channel_id, product_id) values (?, ?)`, [channel.id, productId]);
+    }
+    for (const name of ['root', 'child']) {
+      await sql(`insert into product_categories (product_id, category_id) values (?, ?)`, [productId, ids[name]]);
+    }
   });
 
   afterAll(async () => {
     if (h) {
+      if (productId) await sql(`delete from products where id = ?`, [productId]);
       for (const channel of channels) await sql(`delete from sales_channels where id = ?`, [channel.id]);
       for (const name of ['grandchild', 'child', 'root', 'lone']) if (ids[name]) await sql(`delete from categories where id = ?`, [ids[name]]);
       await teardownBackendServer(h);
@@ -114,4 +130,31 @@ describe('catalog — the storefront’s category reads follow the channel (#268
       expect((await get(`/api/v1/catalog/categories/resolve/c2680s-${run}-${name}?channel=${open.code}`, open)).statusCode).toBe(200);
     }
   });
+
+  // A category the channel does not show narrows a listing to nothing, as an inactive one does, and
+  // is named neither on a product card nor on the product page. The facets narrow through the same
+  // category-tree read as the listing.
+  it('the listing, the cards and the product page follow the channel', async () => {
+    const listing = async (channel: { code: string }, category: string) => {
+      const res = await get(`/api/v1/catalog/products?filter[category]=c2680s-${run}-${category}&limit=50`, channel);
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: Array<{ id: string; categorySlugs?: string[] }> }).data;
+    };
+    expect((await listing(restricted, 'child')).map((card) => card.id)).not.toContain(productId);
+    expect((await listing(open, 'child')).map((card) => card.id)).toContain(productId);
+
+    const onRestricted = (await listing(restricted, 'root')).find((card) => card.id === productId);
+    expect(onRestricted?.categorySlugs).toEqual([`c2680s-${run}-root`]);
+    const onOpen = (await listing(open, 'root')).find((card) => card.id === productId);
+    expect([...(onOpen?.categorySlugs ?? [])].sort()).toEqual([`c2680s-${run}-child`, `c2680s-${run}-root`]);
+
+    const page = async (channel: { code: string }) => {
+      const res = await get(`/api/v1/catalog/products/${productSlug}`, channel);
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: { categories: Array<{ slug: string }> } }).data.categories.map((c) => c.slug).sort();
+    };
+    expect(await page(restricted)).toEqual([`c2680s-${run}-root`]);
+    expect(await page(open)).toEqual([`c2680s-${run}-child`, `c2680s-${run}-root`]);
+  });
 });
+
