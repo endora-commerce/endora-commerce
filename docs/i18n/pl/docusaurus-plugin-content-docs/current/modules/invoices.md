@@ -217,14 +217,40 @@ stawki korekta wynika z tego, co faktura zatrzymuje:
   jakiekolwiek pieniądze. Zwroty klientów firmowych nigdy ich nie uznają.
 
 **Reklamacja** rozliczona pieniędzmi jest **obniżką ceny**: kupujący zatrzymuje towary, więc obniża się
-ich cena, a żadna ilość nie wraca. Pozycja korekty nazywa się *Obniżka ceny (reklamacja RMA-…,
-uzgodniona 2026-12-10): produkt*, z dniem rozliczenia reklamacji, i ma ilość 0. Korekta jest ujmowana
+ich cena, a żadna ilość nie wraca. Pozycja korekty nazywa się *Uznana reklamacja (RMA-… uzgodniona
+2026-12-10) – obniżka ceny: produkt* na fakturze polskiej i *Accepted complaint (RMA-… agreed
+2026-12-10) – price reduction: produkt* na angielskiej, z dniem rozliczenia reklamacji, i ma ilość 0. Korekta jest ujmowana
 w okresie rozliczeniowym VAT, w którym została wystawiona; data uznania reklamacji jest podana w jej
 przyczynie. Jej wartość netto to obniżka, a cena jednostkowa to obniżka rozłożona na sztuki, które
 nadal są na fakturze. Nie uznaje rabatu, bo rabat zostaje przy zatrzymanych towarach, i nie zmniejsza
 ilości, od której liczony jest późniejszy zwrot tej samej pozycji. Dla integracji, która czyta pozycje
 faktur: na korekcie i fakturze proforma pozycja z ilością 0 i niezerową wartością netto to obniżka
 ceny, a jej wartością są jej wartości netto i brutto. Faktura VAT nigdy jej nie zawiera.
+
+**Przyczyna i powód korekty.** Korekta wystawiona od wersji 0.117.0 podaje raz, dla całego dokumentu,
+dlaczego koryguje i co ją spowodowało:
+
+- `correctionReason` — przyczyna jej pozycji bez produktu, z tych samych sformułowań i w języku
+  faktury: *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* dla zwrotu, *Uznana reklamacja (RMA-…
+  uzgodniona 2026-12-10) – obniżka ceny* dla reklamacji. Pozycje podające różne przyczyny (na
+  przykład potrącenie na jednej z nich) dają każdą przyczynę raz, połączone znakami `; `. Tekst ma
+  najwyżej 256 znaków, tyle, ile ustrukturyzowana e-faktura mieści w przyczynie korekty. Dłuższy
+  najpierw wymienia mniej reklamacji, które obejmuje zwrócona pozycja, kończąc ich listę na `…`, i
+  zawsze zachowuje zwrot i jego dzień. Jeśli nadal jest za długi, zachowuje tyle całych przyczyn, ile
+  się zmieści, i kończy się na `; …`, więc żadna przyczyna nie jest ucinana w środku. Korekta, która
+  uznaje tylko dostawę albo dopłatę, podaje swój zwrot. Wywołujący, który nie przekazuje dnia zwrotu,
+  dostaje to samo sformułowanie bez dnia, na przykład *Zwrot towaru (zwrot RMA-…)*, więc każda
+  korekta wystawiona od wersji 0.117.0 ma przyczynę.
+- `correctionCause` — `return`, `complaint`, `refused_parcel` albo `mixed`, gdy dotyczy więcej niż
+  jedno, na przykład pozycja zwrócona w całości po reklamacjach, które obejmuje. Później mogą dojść
+  kolejne wartości. Odbiorca, który trafi na nieznaną wartość, traktuje korektę jak `mixed` i czyta
+  jej przyczynę.
+
+PDF drukuje przyczynę zaraz pod tytułem, jako *Przyczyna korekty: …* na fakturze polskiej
+(`pdf.label.correctionReason`). Oba pola są w szczegółach faktury w panelu, w rekordzie
+`invoiceReadPort` i w ładunku `invoice.corrected.v1`, do odczytu przez producenta e-faktur. Korekta
+wystawiona przed wersją 0.117.0 i każdy inny rodzaj faktury mają w obu `null`, a nic nie jest
+uzupełniane później.
 
 Korekta, która uznałaby w jednej stawce VAT więcej towarów, niż faktura nadal w niej nalicza, jest
 odrzucana z `422 INVOICE_CORRECTION_EXCEEDS_RATE_REMAINING` (`details`: `taxRate`, `vatRatePercent`,

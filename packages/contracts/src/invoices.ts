@@ -15,6 +15,29 @@ import { paginationSchema } from './pagination.js';
 export const invoiceKindSchema = z.enum(['proforma', 'invoice', 'correction', 'wz']);
 export type InvoiceKind = z.infer<typeof invoiceKindSchema>;
 
+/**
+ * Issue #2820 — what caused a corrective invoice: goods returned (`return`), a
+ * complaint settled with a price reduction (`complaint`), a parcel refused and
+ * never delivered (`refused_parcel`), or more than one of them (`mixed`, such
+ * as a line returned in full after a complaint).
+ */
+export const correctionCauseSchema = z.enum(['return', 'complaint', 'refused_parcel', 'mixed']);
+/** The values of {@link CorrectionCause}. */
+export const CORRECTION_CAUSES = correctionCauseSchema.options;
+/**
+ * What caused a corrective invoice ({@link correctionCauseSchema}). `null` on a
+ * correction issued before 0.117.0, which stored none.
+ *
+ * @extensible unknown values: treat the correction as mixed and read its correctionReason.
+ */
+export type CorrectionCause = z.infer<typeof correctionCauseSchema>;
+
+/**
+ * Issue #2820 — the longest document-level correction reason: the length a
+ * structured e-invoice carries a correction's reason in.
+ */
+export const CORRECTION_REASON_MAX_LENGTH = 256;
+
 /** Whether a row was issued by the platform or imported from an ERP connector. */
 export const invoiceOriginSchema = z.enum(['platform', 'erp_import']);
 export type InvoiceOrigin = z.infer<typeof invoiceOriginSchema>;
@@ -194,6 +217,15 @@ export const invoiceDetailSchema = invoiceSchema.extend({
   vatSummary: z.array(vatSummaryRowSchema),
   seller: sellerCompanyDataSchema,
   buyer: invoiceBuyerSchema,
+  /**
+   * Issue #2820 — on a correction, why it corrects, as one text in the
+   * document's language ({@link CORRECTION_REASON_MAX_LENGTH} characters at
+   * most). Every correction issued from 0.117.0 on has one; `null` only on
+   * any other kind and on a correction issued before 0.117.0.
+   */
+  correctionReason: z.string().max(CORRECTION_REASON_MAX_LENGTH).nullable().optional(),
+  /** Issue #2820 — on a correction, what caused it; `null` as `correctionReason` is. */
+  correctionCause: correctionCauseSchema.nullable().optional(),
 });
 export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
 
@@ -414,6 +446,15 @@ export interface InvoiceRecord {
   paidTotal: string;
   /** Set on a `correction`: the document this one credits. */
   originalInvoiceId: string | null;
+  /**
+   * Issue #2820 — on a `correction`, why it corrects: one text in the
+   * document's language, {@link CORRECTION_REASON_MAX_LENGTH} characters at
+   * most. Every correction issued from 0.117.0 on has one; `null` only on
+   * any other kind and on a correction issued before 0.117.0.
+   */
+  correctionReason?: string | null;
+  /** Issue #2820 — on a `correction`, what caused it; `null` as `correctionReason` is. */
+  correctionCause?: CorrectionCause | null;
   templateId: string | null;
   ksefReferenceNumber: string | null;
   ksefProcessedAt: Date | null;
@@ -582,6 +623,16 @@ export const invoiceCorrectedEventSchema = z.object({
   originalInvoiceId: z.string().uuid().nullable(),
   orderId: z.string().uuid(),
   salesChannelId: z.string().uuid().nullable(),
+  /**
+   * Issue #2820 — why the correction corrects, as one text in the document's
+   * language, {@link CORRECTION_REASON_MAX_LENGTH} characters at most: what a
+   * structured e-invoice states as the correction's reason. Absent from a
+   * payload emitted before 0.117.0; every correction issued from then on
+   * carries one.
+   */
+  correctionReason: z.string().max(CORRECTION_REASON_MAX_LENGTH).nullable().optional(),
+  /** Issue #2820 — what caused the correction. Absent from a payload emitted before 0.117.0. */
+  correctionCause: correctionCauseSchema.nullable().optional(),
 });
 export type InvoiceCorrectedEvent = z.infer<typeof invoiceCorrectedEventSchema>;
 
