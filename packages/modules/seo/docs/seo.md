@@ -1,6 +1,6 @@
 ---
 title: SEO
-description: Meta-tag resolver, cached XML sitemap, the search engine robots settings and llms.txt
+description: Meta-tag resolver, the sitemap index and its files, the search engine robots settings and llms.txt
 ---
 
 # SEO (`seo`)
@@ -12,15 +12,18 @@ a sales channel's storefront as a whole.
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/catalog/sitemap.xml` | crawlers | Cached XML sitemap; falls through to inline regenerate when stale |
+| `GET /api/v1/catalog/sitemap.xml` | storefront, crawlers | The sales channel's sitemap **index**: a `<sitemapindex>` naming its files at the storefront's address. `404` when the channel advertises no sitemap; `503 SITEMAP_NOT_BUILT` with `Retry-After` until the first build. Kept for storefronts that proxy this route |
+| `GET /api/v1/storefront/seo/sitemap` | storefront | The sales channel's sitemap as data: whether it has one, why not, and the name, address, page count and last change of each file |
+| `GET /api/v1/storefront/seo/sitemap/files/:name` | storefront | One stored file, such as `sitemap-products-1.xml`, with a strong `ETag` and `Last-Modified` |
+| `GET /api/v1/storefront/seo/sitemap/pages` | storefront | The file of the storefront's own fixed pages, for the paths it names (`?path=`, repeatable) |
 | `GET /api/v1/storefront/seo/robots-policy` | storefront | The request's sales channel's default robots policy, as `{ index, follow }` |
 | `GET /api/v1/storefront/seo/crawler-files` | storefront | What the request's sales channel's `robots.txt` and `llms.txt` are built from: its custom instructions and additional content, with the policy, the shop name and whether the store is open to anonymous visitors. Answered on a store closed to them as well |
 | `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | storefront | A category's or CMS page's overrides in force at a language of the request's sales channel (`?language=`, else the request's `Accept-Language`, each matched against the channel's languages), field by field; `null` where none is. Only a page a shopper can open on that channel is described: a category that is not active or sits under an inactive category, a CMS page that is not published and active or that the channel does not serve, a language the channel does not serve, and a product answer `404` |
 | `GET /api/v1/admin/seo/crawler-files/preview` | admin (`settings:read`) | The preview of a sales channel's `robots.txt` or `llms.txt` — the system default channel when none is named: the part its storefront generates, asked of that storefront, beside the saved text |
-| `GET /api/v1/admin/seo/sitemap` | admin (`catalog:write`) | One row per sales channel: storefront address, last-generated timestamp, size, URL count |
-| `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | admin (`catalog:write`) | Force a fresh build for that channel |
-| `GET /api/v1/admin/seo/sitemap/:channelCode/status` | admin (`catalog:write`) | Last-generated timestamp + size + URL count for that channel |
-| `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's cached XML, inline or as a download (`?download=1`) |
+| `GET /api/v1/admin/seo/sitemap` | admin (`catalog:write`) | One row per sales channel: storefront address, whether a sitemap is advertised and why not, the state of its build, the last failure, and the files with their page counts and sizes |
+| `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | admin (`catalog:write`) | Ask for a complete rebuild of that channel: `202` once it is queued, `200` when it was built during the request |
+| `GET /api/v1/admin/seo/sitemap/:channelCode/status` | admin (`catalog:write`) | The same row for one channel |
+| `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, inline or as a download (`?download=1`) |
 | `GET /api/v1/admin/seo/meta/product/:id` | admin (`catalog:read`) | A product's metadata at a scope (`?channelId=`, `?languageCode=`): each field's own or inherited value, the resolved metadata and where each value came from |
 | `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body); a product answers `422 VALIDATION_FAILED` |
@@ -496,8 +499,8 @@ file on a channel that may have been set to `NOINDEX`.
 ## On a store closed to anonymous visitors
 
 A sales channel whose *open to anonymous visitors* switch is off answers every anonymous visitor
-with the sign-in page — a crawler is one. There is nothing on it to fetch, list or read, and its
-sitemap is empty. Its `robots.txt` and `llms.txt` are still served, and say exactly that:
+with the sign-in page — a crawler is one. There is nothing on it to fetch, list or read, and it
+has no sitemap. Its `robots.txt` and `llms.txt` are still served, and say exactly that:
 
 - **`robots.txt`** closes the whole store to every crawler, and names no sitemap:
 
@@ -619,60 +622,93 @@ one place.
 
 ## Sitemap
 
-`SitemapGeneratorService.regenerate()` walks the channel's products, categories and CMS pages,
-stamps absolute URLs against the channel's storefront address, and writes the XML payload to the
-channel's `sitemap_cache` row. A product is listed once for every language it is live in on the
-channel, each URL on the product's effective URL key there — its Channel × language key, else its
-Channel key, else its Global key — under the language's path prefix.
+Each sales channel has its own sitemap: an **index** that names the channel's files. A file holds
+one type of page and at most 10,000 addresses, and all language versions of a page are in the same
+file. The types are products, categories and CMS pages; other modules can add their own
+([extension points](#extension-points)). The storefront's fixed pages, such as the home page, have a
+file of their own.
 
-The public route (`GET /catalog/sitemap.xml`) returns the cached payload;
-when the row is older than `staleAfterMs` (default 6 h) it regenerates
-inline. A product change that alters what a sitemap lists — its status (global, in a channel or
-in a channel and language), its archiving, its publication window (including the moment a window opens or
-closes), its audience (global or per channel) or its URL keys — marks every channel's cached
-sitemap stale, so the next request rebuilds it. A
-`Cache-Control: public, max-age=3600` header is set on the
-response so well-behaved CDNs hold the payload for an hour.
+Each address is written in full with the channel's storefront address, on the page's effective URL
+key and under the language's path prefix, with links to its other language versions. The
+modification date is the one the page's owner records; a page without one is listed without a date.
 
-With URL redirects (`url_redirects`) present, an address that a public redirect rule in force on the
-channel would redirect is left out, in that language; the sitemap asks
-`urlRedirectMapPort.redirectSources` once per generation. A rule change
-(`url_redirects.rules.changed.v1`) or a recompiled redirect map (`url_redirects.map.compiled.v1`)
-marks every channel's cached sitemap stale. While URL redirects is off, every address is listed as
-before.
+### Channels without a sitemap
 
-The redirects that products and blog posts keep from their former URL keys follow this module's
+A channel advertises no sitemap, and its sitemap routes answer `404`, when:
+
+| Reason (`reason`) | When |
+| --- | --- |
+| `closed` | The channel is inactive or closed to anonymous visitors |
+| `noindex` | *Default robots* starts with `NOINDEX` |
+| `origin_unconfigured` | The channel has no storefront address: neither in its settings nor in `STOREFRONT_BASE_URL` |
+
+This is decided on every request, so a change does not wait for a build.
+
+### What is listed
+
+Only what an anonymous visitor can open:
+
+- **Products** — a member of the channel, not archived or deleted, on in that channel language,
+  inside the publication window, and admitted by the effective audience rule (the channel's, else
+  the global one). A product off globally but on in the channel is listed; one switched off in the
+  channel is not.
+- **Categories** — active, with every parent active, and assigned to the channel. A channel with no
+  category assignments has all of them.
+- **CMS pages** — published, active and assigned to the channel, in each language it is served in.
+
+An address that a public redirect rule in force on the channel would redirect is left out, in that
+language. While *URL redirects* is off, no address is left out for that reason. An address two pages
+share is listed once. When the version in the default language is left out, the others name no
+`x-default`.
+
+The redirects that products, categories and blog posts keep from their former URL keys follow this module's
 switch; the rules of *URL redirects* do not. Switching `seo` off does not stop
-those rules, and switching URL redirects off does not stop the product and blog redirects: the two
+those rules, and switching URL redirects off does not stop the redirects from former keys: the two
 switches are independent.
 
-## Anonymous-only filtering
+### When it is built
 
-A product is listed in a channel's sitemap only where it is available there to an anonymous
-visitor at generation time: a member of the channel, not archived or deleted, on in that channel
-language, inside its publication window, and admitted by its effective audience rule (the
-channel's, else the global one). A product off globally but on in the channel is listed; one
-switched off in the channel is not. Soft-deleted categories are excluded too.
+The files are built in the background, by the process that runs the workers, and stored; a request
+reads them. A channel is built once when it has no sitemap yet, refreshed every 6 hours, and rebuilt
+when an administrator asks. A refresh rewrites only the files whose content changed. A failed build
+leaves the previous files in service and is tried again after five minutes.
 
-The contract is simple: only what an anonymous Customer can see is
-ever exposed to crawlers.
+Without a queue, as in a single-process development setup, the request that finds the sitemap
+missing or older than `sitemapOptions.staleAfterMs` (6 hours by default) builds it.
+
+### When a module is switched off
+
+The files of a module that is off are left out of the index at once and answer `404`; they are kept,
+and return as soon as the module is on. With `cms` off, the metadata of CMS pages answers `404` too.
+With `seo` off there is no sitemap, and nothing is built.
 
 ## Entities
 
 `SeoMetaOverride` (entityType, entityId, salesChannelId?, locale?, title?, description?,
 ogTitle?, ogDescription?, ogImageUrl?). A product row has neither `salesChannelId` nor `locale`
 (Global), a `salesChannelId` (Channel) or both (Channel × language); a category or CMS page row has
-a `locale`. On a product row a `null` field inherits and `''` is deliberately empty. `SitemapCache` (singleton key,
-payload, urlCount, byteSize, generatedAt).
+a `locale`. On a product row a `null` field inherits and `''` is deliberately empty.
 An override's `ogImageUrl` is an `http(s)` URL or a path starting with a single `/`; any other
 value is refused with `400 VALIDATION_FAILED`.
 
+`SitemapChannelState` is one row per sales channel: the generation being served, the state of its
+build and the last failure. `SitemapFile` is one stored file: its type, number, range of entities, XML,
+size, page count and the time its content last changed. `SitemapChannelHostCheck` records whether
+the storefront is reached at the channel's configured address.
+
 ## Extension points
 
-- **CMS pages** — when a CMS module ships, hook its slug + body into both
-  `MetaTagResolverService.loadRuleSource()` and
-  `SitemapGeneratorService.regenerate()`.
-- **Sitemap index** — for catalogues > 50 000 URLs, split into per-section
-  sitemaps and emit a `<sitemapindex>` from this module's route.
-- **Scheduled regenerate** — wire a BullMQ repeatable into the production
-  composition root that calls `regenerate()` nightly.
+**A new type of page in the sitemap.** Implement `SitemapSource` from `@endora-commerce/contracts`
+and register it at boot with the registry `seo` provides:
+
+```ts
+ctx.onBoot(() => {
+  lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(createArticleSitemapSource());
+});
+```
+
+`list(channel, range, limit)` answers the entities an anonymous visitor may open on the channel,
+ordered by `key`, between `range.after` and `range.before`. `type` becomes part of the file name
+(`articles` gives `sitemap-articles-1.xml`). Redirects, channels without a sitemap, duplicates and
+rendering are `seo`'s, for every source alike. Set `seoEntityType` when your entities are one of the
+types *Meta-tag resolution* covers. Report changes through `createSitemapChangeRelay`.
