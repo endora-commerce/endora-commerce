@@ -107,8 +107,11 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (!node) return missing;
   const languages = page === 1 ? categoryAlternateLanguages(resolution.paths) : undefined;
   const overrides = await getSeoMetaOverrides({ entityType: 'category', entityId: node.id }, ctx, modules);
+  // Page 1 without an override shows the layout's description; page N shows the same one with its
+  // suffix, so no two pages of the series share a description (FR-023).
+  const ownHead = page >= 2 ? { title: node.name, description: t('chrome.layout.description') } : { title: node.name };
   const head = listingPageHeadFields(
-    withSeoMetaOverrides({ title: node.name }, overrides, {
+    withSeoMetaOverrides(ownHead, overrides, {
       title: node.name,
       url: listingPageCanonical(resolution.paths.canonical, page, pageRequest.canonical),
     }),

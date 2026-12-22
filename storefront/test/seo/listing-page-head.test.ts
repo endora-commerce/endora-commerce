@@ -151,9 +151,10 @@ describe('category — page N\'s own head (S)', () => {
     expect(head.alternates).toEqual({ canonical: '/pl/c/wiertarki?page=3' });
   });
 
-  it('no description of its own: none is invented for page N', async () => {
+  it('no description of its own: page N carries page 1\'s — the layout\'s — with its suffix', async () => {
+    expect(await categoryHead({})).not.toHaveProperty('description');
     const head = await categoryHead({ page: '3' });
-    expect(head).not.toHaveProperty('description');
+    expect(head.description).toBe('Platforma handlowa B2B obsługująca zapytania ofertowe i bezpośrednie zakupy klientów biznesowych. – strona 3');
   });
 
   it('in English the suffix is " – page N"', async () => {
