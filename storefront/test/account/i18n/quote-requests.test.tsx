@@ -210,6 +210,24 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
     }
   });
 
+  // The pairing itself is `test/rfq/quote-request-history.test.ts`'s; this is the page using it.
+  it('shows a customer\'s acceptance as one history entry', async () => {
+    const original = detail.events;
+    detail.events = [
+      { ...original[0]!, id: 'd', actorCustomerAccountId: 'acc-1' },
+      { ...original[0]!, id: 's', eventType: 'approved', actorCustomerAccountId: 'acc-1' },
+    ];
+    try {
+      locale = 'en-US';
+      const text = await renderDetail();
+      expect(text.split('Customer accepted the changes')).toHaveLength(2);
+      // The status beside the heading is the one "Approved" left.
+      expect(text.split('Approved')).toHaveLength(2);
+    } finally {
+      detail.events = original;
+    }
+  });
+
   it('formats the prices of the changes since the last visit as money (issue #2000)', async () => {
     detail.awaitingCustomerRevisionAcceptance = true;
     detail.comparisonAgainstLastSeen = {
