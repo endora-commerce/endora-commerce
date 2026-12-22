@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/208-quote-line-editing`
 **Created**: 2026-12-10
-**Status**: Clarified and analysed (clean); ready to implement
+**Status**: In delivery. Merged: blocks A, B, E, F, R and D1 (#2477). In review: C1, C2, D2 and G (accessory links, admin attribute filter, line catalogue, suggestions, picker kit). To do: the quote screens (H1–H3) and I
 **Input**: A B2B sales representative builds an offer (a quote request) for a customer in the Admin
 UI. The offer already exists as an unshared draft with product search and bulk add
 (`specs/192-quote-request-draft-share/`). The representative needs each offer line to carry more
@@ -655,6 +655,16 @@ quote total, then open the offer and the PDF and see no summary.
   attribute references the operator never sees as keys.
 - Accessory suggestions apply to admin-built quotes only; the storefront's own quote flow is
   unchanged.
+- A quote line whose variant is hidden from the administrator is treated as a hidden line, the
+  same as a line whose product is hidden (Q-13): no thumbnail, no attribute values, no product link.
+- When an attribute option has been deleted, a line whose stored value is that option shows the
+  stored code instead of a label in its **attribute cells** (the configured attribute columns). For the
+  line's **kind** the same deleted option counts as no kind: the line catalogue answers
+  `kindValue: null` (`contracts/quote-line-api.md`, only a current option of the kind attribute is a
+  kind), so the line counts under *Unclassified* in the per-kind summary, as in the *Kind option
+  deleted* edge case.
+- A number filter matches the number and its plain decimal spelling: filtering by 1 finds a
+  product holding the number 1 or the text 1, but not one holding the text 1.0.
 
 ## Dependencies
 

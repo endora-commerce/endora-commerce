@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { InvoiceDetail } from '@endora-commerce/contracts';
 import {
   INVOICE_PDF_LABEL_KEYS,
+  headerSection,
   interpolate,
   lineItemsSection,
   money,
@@ -82,5 +83,35 @@ describe('invoice PDF — overpayment', () => {
   it('offers the overpayment as a merge field', () => {
     const invoice = { ...sampleInvoiceDetail(), overpayment: 50 };
     expect(interpolate('{{var invoice.overpayment}}', invoice)).toBe(money(50));
+  });
+});
+
+/**
+ * Issue #2820 — a correction prints its reason under the header, in the
+ * document's language, as art. 106j ust. 2 pkt 2a of the Polish VAT Act asks.
+ */
+describe('invoice PDF — correction reason', () => {
+  const pl = JSON.parse(
+    readFileSync(new URL('../../../i18n/pl.json', import.meta.url), 'utf8'),
+  ) as Record<string, string>;
+  const PL: InvoicePdfLabels = Object.fromEntries(
+    INVOICE_PDF_LABEL_KEYS.map((key) => [key, pl[key]!]),
+  ) as InvoicePdfLabels;
+  const rows = (content: unknown): string[] =>
+    (content as { table: { body: Array<Array<{ text: string }>> } }).table.body.map((r) => r[0]!.text);
+  const reason = 'Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11)';
+  const correction = { ...sampleInvoiceDetail(), kind: 'correction' as const, correctionReason: reason, correctionCause: 'return' as const };
+
+  it('prints the reason right under the title', () => {
+    const printed = rows(headerSection(correction, {}, { labels: PL }));
+    expect(printed[1]).toBe(`Przyczyna korekty: ${reason}`);
+    expect(rows(headerSection(correction))[1]).toBe(`Reason for correction: ${reason}`);
+  });
+
+  it('prints none for a correction issued without one, nor on any other kind', () => {
+    const legacy = rows(headerSection({ ...correction, correctionReason: null }, {}, { labels: PL }));
+    expect(legacy.join('\n')).not.toContain('Przyczyna korekty');
+    const invoice = rows(headerSection({ ...correction, kind: 'invoice' }, {}, { labels: PL }));
+    expect(invoice.join('\n')).not.toContain('Przyczyna korekty');
   });
 });

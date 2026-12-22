@@ -55,16 +55,18 @@ export function FulfilmentStrategyPanel({
       title={title ?? t('fulfilment.orgTitle')}
       {...(help === undefined ? {} : { action: <HelpTip subjectId={`${sectionId}-title`}>{help}</HelpTip> })}
     >
-      <FulfilmentStrategyPicker
-        value={value}
-        onChange={onChange}
-        warehouses={warehouses}
-        allowInherit
-        disabled={disabled}
-        idPrefix="org-fulfilment"
-        describedBy={describedBy('org-fulfilment', error)}
-        invalid={error !== undefined}
-      />
+      <div className="md:max-w-md">
+        <FulfilmentStrategyPicker
+          value={value}
+          onChange={onChange}
+          warehouses={warehouses}
+          allowInherit
+          disabled={disabled}
+          idPrefix="org-fulfilment"
+          describedBy={describedBy('org-fulfilment', error)}
+          invalid={error !== undefined}
+        />
+      </div>
       <DeclaredFieldError id="org-fulfilment" error={error} />
     </EditorSection>
   );

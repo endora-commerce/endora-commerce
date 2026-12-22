@@ -39,8 +39,9 @@ interface IssueResponse {
  * - **(b) a VAT invoice already covers them** (issued before dispatch): the
  *   settlement issues a correction zeroing them, whose line says the parcel
  *   was refused, with the return and the day it was settled. That correction
- *   is mandatory (coordinator's ruling): the operator's opt-out is ignored,
- *   while an ordinary return settled after the invoice keeps it.
+ *   is mandatory (coordinator's ruling), and since issue #2819 so is every
+ *   other settlement's after a VAT invoice the platform issued: the
+ *   operator's opt-out is refused.
  *
  * Either way the invoice less its corrections is what was paid less what was
  * refunded.
@@ -131,7 +132,7 @@ describe('invoices — a refused parcel (#2787)', () => {
   async function settleReturn(
     orderId: string,
     lines: Array<{ orderItemId: string; quantity: number }>,
-    options: { refused?: boolean; createCorrectiveInvoice?: boolean } = {},
+    options: { refused?: boolean; createCorrectiveInvoice?: boolean; refusedWith?: string } = {},
   ): Promise<{ caseId: string; rmaNumber: string; correctiveInvoiceId: string | null; correctiveInvoiceRequired: unknown }> {
     const reasonId = await anyReasonId(h.em());
     const created = await h.app.inject({
@@ -166,17 +167,26 @@ describe('invoices — a refused parcel (#2787)', () => {
     const pf = (prefill.json() as {
       data: { correctiveInvoiceRequired?: boolean; items: Array<{ returnCaseItemId: string; defaultRefundAmount: number }> };
     }).data;
-    const settled = await h.app.inject({
-      method: 'POST',
-      url: `/api/v1/admin/returns/${detail.id}/settlement`,
-      cookies: ADMIN_COOKIE,
-      payload: {
-        resolutionType: 'refund',
-        lines: pf.items.map((it) => ({ returnCaseItemId: it.returnCaseItemId, approvedRefundAmount: it.defaultRefundAmount })),
-        refundPaymentMethodId: randomUUID(),
-        ...(options.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: options.createCorrectiveInvoice }),
-      },
-    });
+    const settle = (createCorrectiveInvoice: boolean | undefined) =>
+      h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/returns/${detail.id}/settlement`,
+        cookies: ADMIN_COOKIE,
+        payload: {
+          resolutionType: 'refund',
+          lines: pf.items.map((it) => ({ returnCaseItemId: it.returnCaseItemId, approvedRefundAmount: it.defaultRefundAmount })),
+          refundPaymentMethodId: randomUUID(),
+          ...(createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice }),
+        },
+      });
+    let settled = await settle(options.createCorrectiveInvoice);
+    if (options.refusedWith) {
+      // Refused before anything moves (issue #2819); settled again with the correction.
+      expect(settled.statusCode, settled.body).toBe(422);
+      expect((settled.json() as { error: unknown }).error).toMatchObject({ code: 'VALIDATION_FAILED', details: { code: options.refusedWith } });
+      expect(await withSystemScope('test: nothing settled', () => h.em().fork().find(Refund, { returnCaseId: detail.id }))).toHaveLength(0);
+      settled = await settle(undefined);
+    }
     expect(settled.statusCode, settled.body).toBe(200);
     const result = (settled.json() as { data: { correctiveInvoiceId?: string | null } }).data;
     return {
@@ -316,30 +326,32 @@ describe('invoices — a refused parcel (#2787)', () => {
     });
 
     // Coordinator's ruling (issue #2787) — the invoice covers goods never
-    // delivered, so their correction is mandatory: the operator's opt-out is
-    // ignored, as it is for a case settled before the first invoice (Q-6). An
-    // ordinary return settled after the invoice keeps the operator's choice.
-    it('corrects them whatever the opt-out, and leaves an ordinary return to the operator', async () => {
+    // delivered, so their correction is mandatory; since issue #2819 an
+    // ordinary return settled after the invoice is held to the same rule, and
+    // the opt-out is refused for both, with nothing settled.
+    it('refuses the opt-out for them, as for an ordinary return, and corrects them', async () => {
       const { orderId, widget, gadget } = await seedOrder();
       await issue(orderId);
 
-      const refused = await settleReturn(orderId, [{ orderItemId: gadget, quantity: 1 }], { refused: true, createCorrectiveInvoice: false });
+      const optOut = { createCorrectiveInvoice: false, refusedWith: 'corrective_invoice_required' };
+      const refused = await settleReturn(orderId, [{ orderItemId: gadget, quantity: 1 }], { refused: true, ...optOut });
       expect(refused.correctiveInvoiceRequired).toBe(true);
       expect(refused.correctiveInvoiceId).not.toBeNull();
       const date = await settledOn(refused.caseId);
-
-      const delivered = await settleReturn(orderId, [{ orderItemId: widget, quantity: 1 }], { createCorrectiveInvoice: false });
-      expect(delivered.correctiveInvoiceRequired).toBe(false);
-      expect(delivered.correctiveInvoiceId).toBeNull();
-      expect((await refundOf(delivered.caseId)).correctiveInvoiceOutcome).toBe('not_requested');
+      const delivered = await settleReturn(orderId, [{ orderItemId: widget, quantity: 1 }], optOut);
+      expect(delivered.correctiveInvoiceRequired).toBe(true);
+      expect(delivered.correctiveInvoiceId).not.toBeNull();
 
       const { corrections, lines } = await documentsOf(orderId);
-      expect(corrections.map((c) => c.total)).toEqual(['24.60']);
-      expect(lines.map((l) => [l.name, l.grossValue])).toEqual([
-        [`Odmowa przyjęcia przesyłki (zwrot ${refused.rmaNumber} z dnia ${date}): Gadget`, '24.60'],
+      expect(corrections.map((c) => c.total)).toEqual(['24.60', '12.30']);
+      expect(lines.map((l) => [l.name, l.grossValue])).toContainEqual([
+        `Odmowa przyjęcia przesyłki (zwrot ${refused.rmaNumber} z dnia ${date}): Gadget`,
+        '24.60',
       ]);
-      const refund = await refundOf(refused.caseId);
-      expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', corrections[0]!.id]);
+      for (const caseId of [refused.caseId, delivered.caseId]) {
+        expect((await refundOf(caseId)).correctiveInvoiceOutcome).toBe('issued');
+      }
+      await expectMoneyIdentity(orderId);
     });
   });
 });

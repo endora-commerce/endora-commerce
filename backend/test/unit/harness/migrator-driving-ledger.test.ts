@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { isTempFixtureDir } from '../../helpers/temp-fixture-dirs.js';
 import { MIGRATOR_DRIVING_TESTS } from '../../migrator-driving-tests.js';
 
 /**
@@ -65,6 +66,8 @@ function testFiles(dir: string): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
+      // Written and deleted by other test files meanwhile (issue #2839).
+      if (isTempFixtureDir(entry.name)) continue;
       found.push(...testFiles(full));
     } else if (entry.name.endsWith('.test.ts')) {
       found.push(full);

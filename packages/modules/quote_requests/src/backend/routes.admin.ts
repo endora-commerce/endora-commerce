@@ -19,12 +19,18 @@ import {
   customFieldFiltersQueryParamSchema,
   ERROR_CODES,
   isCustomFieldFilterUnavailableFailure,
+  quoteAccessorySuggestionsRequestSchema,
+  quoteAccessorySuggestionsSchema,
+  quoteLineCatalogRequestSchema,
+  quoteLineCatalogSchema,
   updateQuoteRequestSavedViewRequestSchema,
   type AdminQuoteRequestListPagination,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { savedViewActor } from './saved-view-actor.js';
-import type { RfqAdminService, AdminContext } from './services/rfq-admin-service.js';
+import { RfqAdminService, type AdminContext } from './services/rfq-admin-service.js';
+import type { LineCatalog } from './services/line-catalog.js';
+import type { AccessorySuggestions } from './services/accessory-suggestions.js';
 import type { QuoteRequestListViewService } from './services/quote-request-list-view-service.js';
 import { getResolvedChannel, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -41,6 +47,10 @@ export interface QuoteRequestsAdminDeps {
   listViewService: QuoteRequestListViewService;
   /** A status's name in a language, in this module's wording (issue #455). */
   statusName: (status: string, language: TranslationLanguage) => Promise<string>;
+  /** `specs/208-quote-line-editing/` (R-7) — the line catalogue both line-catalog routes answer from. */
+  lineCatalog: LineCatalog;
+  /** `specs/208-quote-line-editing/` (R-10) — the accessory suggestions route's read. */
+  accessorySuggestions: AccessorySuggestions;
 }
 
 /** The list's one query member with a schema: the custom-field filters (feature 157). */
@@ -62,7 +72,7 @@ export async function registerQuoteRequestsAdminRoutes(
   app: FastifyInstance,
   deps: QuoteRequestsAdminDeps,
 ): Promise<void> {
-  const { adminService, requireAdmin, resolveAdminContext, listViewService, statusName } = deps;
+  const { adminService, requireAdmin, resolveAdminContext, listViewService, statusName, lineCatalog, accessorySuggestions } = deps;
   const guard = requireAdmin('rfqs:handle');
 
   // `specs/157-custom-fields-list-filters/` — the custom fields the list offers as filters.
@@ -156,6 +166,43 @@ export async function registerQuoteRequestsAdminRoutes(
     return { data: adminQuoteRequestBranchSearchResponseSchema.parse(await adminService.branchSearch(ctx, query)) };
   });
 
+  // `specs/208-quote-line-editing/` T042 (R-7; contracts/quote-line-api.md §3; S2, S10) — the
+  // identification data of lines not saved yet (the create screen, *Modify*). Ids straight from a
+  // body would be an enumeration oracle, so `catalog:read` is required beside `rfqs:handle`. The
+  // guards are a `preHandler` array and the body is parsed in the handler, so an invalid body
+  // without the permission answers 403, never 400. The operator is the requesting administrator
+  // (the resolver answers 401 without one); there is no system path. Lines the administrator may
+  // not see answer the neutral entry. Declared before `/:id`, so the segment is never read as an id.
+  app.post(
+    '/api/v1/admin/quote-requests/line-catalog',
+    { preHandler: [guard, requireAdmin('catalog:read')] },
+    async (request) => {
+      const operator = RfqAdminService.operatorOf(await resolveAdminContext(request));
+      const body = quoteLineCatalogRequestSchema.parse(request.body);
+      const catalog = await lineCatalog.read(operator, {
+        lines: body.lines,
+        channelId: body.salesChannelId ?? getResolvedChannel(request).id,
+        language: await request.responseLanguage(),
+      });
+      return { data: quoteLineCatalogSchema.parse(catalog) };
+    },
+  );
+
+  // `specs/208-quote-line-editing/` T044/T045 (R-10; contracts/quote-line-api.md §4; FR-017–019; S2,
+  // S10) — the accessories of a batch of products. Product ids from a body need `catalog:read` beside
+  // `rfqs:handle`; the guards are a `preHandler` array and the body is parsed in the handler, so an
+  // invalid body without the permission answers 403. The operator is the requesting administrator.
+  // Nothing is written.
+  app.post(
+    '/api/v1/admin/quote-requests/accessory-suggestions',
+    { preHandler: [guard, requireAdmin('catalog:read')] },
+    async (request) => {
+      const operator = RfqAdminService.operatorOf(await resolveAdminContext(request));
+      const body = quoteAccessorySuggestionsRequestSchema.parse(request.body);
+      return { data: quoteAccessorySuggestionsSchema.parse(await accessorySuggestions.suggest(operator, body.productIds)) };
+    },
+  );
+
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id',
     { preHandler: guard },
@@ -164,6 +211,27 @@ export async function registerQuoteRequestsAdminRoutes(
       const rfq = await adminService.getById(ctx, request.params.id);
       setEtag(reply, rfq.version);
       return { data: rfq };
+    },
+  );
+
+  // `specs/208-quote-line-editing/` T042 (R-7; contracts/quote-line-api.md §3; S2, S10) — the
+  // identification data of a saved quote's lines. Only quote reach is needed (`rfqs:handle`): the
+  // quote is loaded through the same scoped read as `GET :id` before any catalogue read, so a quote
+  // outside the administrator's reach answers 404 as an unknown id. Lines the administrator may not
+  // see answer the neutral entry. The channel is the quote's, else the platform default.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/quote-requests/:id/line-catalog',
+    { preHandler: guard },
+    async (request) => {
+      const ctx = await resolveAdminContext(request);
+      const operator = RfqAdminService.operatorOf(ctx);
+      const quote = await adminService.linesForCatalog(ctx, request.params.id);
+      const catalog = await lineCatalog.read(operator, {
+        lines: quote.lines,
+        channelId: quote.salesChannelId ?? getResolvedChannel(request).id,
+        language: await request.responseLanguage(),
+      });
+      return { data: quoteLineCatalogSchema.parse(catalog) };
     },
   );
 

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { INSTALLED_PACKAGE_INSTANCES_DIR } from '../../helpers/temp-fixture-dirs.js';
 import { configuredMigrationsFrom } from '@endora-commerce/platform/db';
 import { packageSchemaContributionsUnder } from '@endora-commerce/platform/packages';
 
@@ -38,7 +39,7 @@ describe('the mod-acme-erp worked example', () => {
  * before the module's own back-fill (FR-020, OD-178-1).
  */
 describe('the installed mod-acme-erp', () => {
-  const scratch = join(here, '..', '..', '.installed-package-instances');
+  const scratch = join(here, '..', '..', INSTALLED_PACKAGE_INSTANCES_DIR);
   let root: string | undefined;
 
   afterEach(() => {
