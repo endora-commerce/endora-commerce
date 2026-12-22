@@ -145,14 +145,20 @@ export class CategoryUrlKeyResolutionService {
     /**
      * Issue #2680 — the kernel's channel-membership accessor: a category the request's channel
      * does not show (`categoriesShownInChannel`) is no holder's answer, so it is a 404 as an
-     * unreachable one is. Absent in a hand-built service, which answers by reachability alone.
+     * unreachable one is. A service built without it refuses to answer, as `CatalogQueryService`
+     * does, rather than answering by reachability alone (#2871 review).
      */
     private readonly membership?: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
   ) {}
 
   /** The holder query with the channel rule folded into `reachable`, and its parameters. */
   #query(build: (shown?: string) => string, channelId: string, params: unknown[]): [string, unknown[]] {
-    if (this.membership === undefined) return [build(), params];
+    if (this.membership === undefined) {
+      throw new Error(
+        'CategoryUrlKeyResolutionService: the channel-membership port is not wired — a key cannot be ' +
+          'resolved without the channel rule (issue #2680).',
+      );
+    }
     const shown = categoriesShownInChannel(this.membership, channelId);
     // The holder CTE's parameters come first, then the select list's: the rule, then the channel
     // of the key rows (the last parameter of every holder query).

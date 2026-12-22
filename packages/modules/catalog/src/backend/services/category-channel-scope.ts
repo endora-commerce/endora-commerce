@@ -1,9 +1,6 @@
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { ListingCondition } from './product-availability.sql.js';
 
-/** How deep the upward walk goes before it calls a chain a cycle (as `category-storefront-paths.ts`). */
-const MAX_ANCESTRY = 1_000;
-
 /**
  * Which categories a sales channel shows (ruling on issue #2680): on a channel with category
  * assignments in `sales_channel_categories`, a category that is assigned **and whose every
@@ -15,6 +12,17 @@ const MAX_ANCESTRY = 1_000;
  * statement, so the storefront and the sitemap cannot disagree about it. It says nothing of
  * reachability (live, active, every ancestor live and active), which the reader asks separately.
  * The bridge is read only through the kernel's accessor (Constitution XII).
+ *
+ * **`channelId` must name a channel.** An id that names none has no assignments, so the rule would
+ * show it every category: a caller that takes a channel id from anywhere but the request's resolved
+ * channel checks that it exists first (`CatalogCategoryReadService.servedOnChannel` does).
+ *
+ * **One walk down, not one walk up per category** (#2871 review): the shown set is the assigned
+ * roots and, below them, every assigned child of a shown category — "it and every ancestor
+ * assigned", read from the top. The walk does not depend on the row it filters, so Postgres runs it
+ * once per statement (5 000 categories: ~7 ms for the whole tree, where a walk up from each row took
+ * ~150–290 ms). Its rows are bare ids, so `union` drops a repeat and a parent cycle ends at its
+ * first repeat; a cycle no root reaches is not shown at all.
  */
 export function categoriesShownInChannel(
   membership: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
@@ -22,18 +30,15 @@ export function categoriesShownInChannel(
 ): ListingCondition {
   const assigned = membership.entityIdsInChannelSubquery(channelId, 'category');
   return {
-    // The chain starts at the category itself, so "it and every ancestor" is one question: is any
-    // link of it unassigned? `union` (not `union all`) ends a parent cycle at its first repeat.
-    sql: (alias) => `(not exists (${assigned.sql}) or not exists (
-      with recursive "shown_chain" ("id", "parent", "depth") as (
-        select s."id", s."parent_category_id", 0 from "categories" s where s."id" = ${alias}."id"
+    sql: (alias) => `(not exists (${assigned.sql}) or ${alias}."id" in (
+      with recursive "shown_down" ("id") as (
+        select r."id" from "categories" r where r."parent_category_id" is null and r."id" in (${assigned.sql})
         union
-        select p."id", p."parent_category_id", sc."depth" + 1 from "shown_chain" sc
-          join "categories" p on p."id" = sc."parent"
-         where sc."depth" < ${MAX_ANCESTRY}
+        select k."id" from "categories" k join "shown_down" s on k."parent_category_id" = s."id"
+         where k."id" in (${assigned.sql})
       )
-      select 1 from "shown_chain" sc where sc."id" not in (${assigned.sql})
+      select "id" from "shown_down"
     ))`,
-    params: [...assigned.params, ...assigned.params],
+    params: [...assigned.params, ...assigned.params, ...assigned.params],
   };
 }

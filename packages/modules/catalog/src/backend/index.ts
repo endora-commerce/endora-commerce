@@ -1032,6 +1032,7 @@ export function registerModule(ctx: ModuleContext): void {
             emFactory,
             extensionReads(),
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+            lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
           ),
       )
       .singleton(),

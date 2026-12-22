@@ -11,6 +11,7 @@ import {
   lazyEntityExtensionReads,
   type EntityExtensionReads,
   type SalesChannelMembershipPort,
+  type SalesChannelResolutionPort,
 } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
 import { categoriesShownInChannel } from './category-channel-scope.js';
@@ -51,12 +52,21 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
     /** The kernel's channel-membership accessor; absent in a hand-built service, which cannot answer {@link servedOnChannel}. */
     private readonly membership?: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
+    /**
+     * The kernel's channel lookup: {@link servedOnChannel} takes a channel id from its caller, and an
+     * id that names no channel has no assignments, which the rule reads as "every category" (#2871).
+     */
+    private readonly channels?: Pick<SalesChannelResolutionPort, 'getById'>,
   ) {}
 
   async servedOnChannel(categoryIds: readonly string[], channelId: string): Promise<Set<string>> {
     const ids = [...new Set(categoryIds)];
     if (ids.length === 0) return new Set();
-    if (this.membership === undefined) throw new Error('servedOnChannel needs the channel-membership accessor');
+    if (this.membership === undefined || this.channels === undefined) {
+      throw new Error('servedOnChannel needs the channel-membership accessor and the channel lookup');
+    }
+    // A channel id that names no channel shows nothing.
+    if ((await this.channels.getById(channelId)) === null) return new Set();
     const shown = categoriesShownInChannel(this.membership, channelId);
     const rows = await this.emFactory().execute<Array<{ id: string }>>(
       `with recursive "reach" as (
