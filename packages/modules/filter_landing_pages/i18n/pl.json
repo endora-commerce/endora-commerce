@@ -3,7 +3,7 @@
   "module.description": "Strony docelowe filtrów: wybrane kombinacje filtrów kategorii, każda z własnym adresem i treścią. Po wyłączeniu modułu każdy adres strony docelowej odpowiada „nie znaleziono”; aby wycofać strony docelowe, najpierw zaimportuj do przekierowań URL reguły przekierowań dla ich adresów.",
   "settingGroups.filter_landing_pages.name": "Strony docelowe filtrów",
   "settingLabels.filter_landing_pages.enabled.name": "Strony docelowe filtrów włączone",
-  "settingLabels.filter_landing_pages.enabled.description": "Po wyłączeniu każdy adres strony docelowej odpowiada „nie znaleziono”, a żadna kategoria nie przekierowuje do strony docelowej. Nic nie jest usuwane.",
+  "settingLabels.filter_landing_pages.enabled.description": "Po wyłączeniu adresy stron docelowych odpowiadają „nie znaleziono”, a kategorie do nich nie przekierowują. Nic nie jest usuwane.",
   "adminRoles.permission.filter_landing_pages:read": "Przeglądanie stron docelowych filtrów",
   "adminRoles.permission.filter_landing_pages:write": "Zarządzanie stronami docelowymi filtrów",
   "errors.FILTER_LANDING_PAGE_NOT_FOUND": "Ta strona docelowa nie istnieje.",

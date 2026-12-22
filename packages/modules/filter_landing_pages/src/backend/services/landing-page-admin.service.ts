@@ -25,6 +25,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import {
   makeCreateFilterLandingPageCommand,
   makeDeleteFilterLandingPageCommand,
+  isUnnamedHolderRefusal,
   makeUpdateFilterLandingPageCommand,
 } from '../commands/filter-landing-page.commands.js';
 import { FilterLandingPage } from '../entities/filter-landing-page.entity.js';
@@ -228,15 +229,34 @@ export class LandingPageAdminService {
 
   async create(body: CreateFilterLandingPageRequest): Promise<AdminFilterLandingPage> {
     const prepared = await this.deps.writer.prepareCreate(body);
-    const result = await this.deps.commandBus.run(makeCreateFilterLandingPageCommand({ prepared }));
+    const result = await this.namingHolder(
+      () => this.deps.commandBus.run(makeCreateFilterLandingPageCommand({ prepared })),
+      () => this.deps.writer.prepareCreate(body),
+    );
     return this.describe(result.page!, result.versions);
   }
 
   async update(id: string, body: UpdateFilterLandingPageRequest): Promise<AdminFilterLandingPage> {
     const existing = await this.existing(id);
     const prepared = await this.deps.writer.prepareUpdate(existing, body);
-    const result = await this.deps.commandBus.run(makeUpdateFilterLandingPageCommand({ id, expectedVersion: body.expectedVersion, prepared }));
+    const result = await this.namingHolder(
+      () => this.deps.commandBus.run(makeUpdateFilterLandingPageCommand({ id, expectedVersion: body.expectedVersion, prepared })),
+      () => this.deps.writer.prepareUpdate(existing, body),
+    );
     return this.describe(result.page!, result.versions);
+  }
+
+  /**
+   * Runs a write; when a unique index refused it because a concurrent save came first, the checks
+   * run again — that save is committed now — and throw the refusal naming the page that holds it.
+   */
+  private async namingHolder<T>(write: () => Promise<T>, recheck: () => Promise<unknown>): Promise<T> {
+    try {
+      return await write();
+    } catch (err) {
+      if (isUnnamedHolderRefusal(err)) await recheck();
+      throw err;
+    }
   }
 
   async delete(id: string): Promise<void> {

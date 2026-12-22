@@ -128,6 +128,11 @@ async function flushPages(em: EntityManager): Promise<void> {
   }
 }
 
+/** Whether a write was refused by a unique index, which does not say whose row it met. */
+export function isUnnamedHolderRefusal(err: unknown): boolean {
+  return err instanceof HttpError && (err.details as { holderId?: unknown } | undefined)?.holderId === null;
+}
+
 function changedEvent(pageId: string, salesChannelId: string, categoryId: string): CommandEvent<FilterLandingPagesChangedEvent> {
   return {
     eventName: FILTER_LANDING_PAGES_CHANGED_EVENT,
@@ -153,14 +158,14 @@ async function findVersions(em: EntityManager, pageId: string): Promise<FilterLa
   return em.find(FilterLandingPageLanguage, { filterLandingPageId: pageId });
 }
 
-function assignVersion(row: FilterLandingPageLanguage, version: PreparedLandingPageLanguage): void {
-  row.languageCode = version.languageCode;
-  row.slug = version.slug;
-  row.title = version.title;
-  row.metaDescription = version.metaDescription;
-  row.heading = version.heading;
-  row.introContent = version.introContent;
-  row.footerContent = version.footerContent;
+function assignVersion(landingVersion: FilterLandingPageLanguage, version: PreparedLandingPageLanguage): void {
+  landingVersion.languageCode = version.languageCode;
+  landingVersion.slug = version.slug;
+  landingVersion.title = version.title;
+  landingVersion.metaDescription = version.metaDescription;
+  landingVersion.heading = version.heading;
+  landingVersion.introContent = version.introContent;
+  landingVersion.footerContent = version.footerContent;
 }
 
 function createVersion(em: EntityManager, page: FilterLandingPage, version: PreparedLandingPageLanguage, now: Date): FilterLandingPageLanguage {

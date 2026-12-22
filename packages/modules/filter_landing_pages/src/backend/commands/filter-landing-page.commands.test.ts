@@ -29,8 +29,9 @@ const CHANNEL = '21800000-0000-4000-8000-0000000000c1';
 const CATEGORY = '21800000-0000-4000-8000-0000000000ca';
 const PAGE = '21800000-0000-4000-8000-000000000001';
 
-const INTRO = { root: { props: {} }, content: [{ type: 'Text', props: { text: 'Najlepsze wiertarki Bosch' } }] };
-const FOOTER = { root: { props: {} }, content: [{ type: 'Text', props: { text: 'Stopka' } }] };
+// Keys in sorted order: the digest is taken over them, so the expectation below can serialise as is.
+const INTRO = { content: [{ props: { text: 'Najlepsze wiertarki Bosch' }, type: 'Text' }], root: { props: {} } };
+const FOOTER = { content: [{ props: { text: 'Stopka' }, type: 'Text' }], root: { props: {} } };
 
 function digest(document: unknown): { bytes: number; sha256: string } {
   const text = JSON.stringify(document);
@@ -229,7 +230,7 @@ describe('filter_landing_page.update (218 T013)', () => {
 
   it('names a changed document in changedFields and records only its digest', async () => {
     const h = await seeded();
-    const changed = { root: { props: {} }, content: [{ type: 'Text', props: { text: 'Nowy wstęp' } }] };
+    const changed = { content: [{ props: { text: 'Nowy wstęp' }, type: 'Text' }], root: { props: {} } };
     const base = prepared();
     await asSystem(() =>
       h.bus.run(

@@ -367,6 +367,17 @@ describe('filter_landing_pages admin API (218 T015)', () => {
     });
   });
 
+  it('names the holder when a concurrent create took the code first', async () => {
+    const body = page({ code: `race-${tag}`, filters: [{ attributeKey: cordless, values: ['true'] }], languages: [version({ slug: `race-${tag}` })] });
+    const results = await Promise.all([1, 2, 3, 4].map(() => post(body)));
+    expect(results.map((res) => res.statusCode).sort()).toEqual([201, 409, 409, 409]);
+    const winner = (results.find((res) => res.statusCode === 201)!.json() as { data: { id: string } }).data.id;
+    for (const res of results.filter((candidate) => candidate.statusCode === 409)) {
+      expect(res.json()).toMatchObject({ error: { details: { holderId: winner, holderCode: `race-${tag}` } } });
+    }
+    expect((await h.app.inject({ method: 'DELETE', url: `${BASE}/${winner}`, cookies: ADMIN })).statusCode).toBe(204);
+  });
+
   describe('validate', () => {
     const validate = (payload: Record<string, unknown>) => h.app.inject({ method: 'POST', url: `${BASE}/validate`, cookies: READER, payload });
 

@@ -31,7 +31,7 @@ export const manifest = defineModuleManifest({
         code: 'filter_landing_pages.enabled',
         name: 'Filter landing pages enabled',
         description:
-          'While off, every landing page address answers "not found" and no category redirects to a landing page. Nothing is deleted.',
+          'While off, landing page addresses answer "not found" and no category redirects to a landing page. Nothing is deleted.',
         groupCode: 'filter_landing_pages',
         valueType: 'boolean',
         defaultValue: true,
