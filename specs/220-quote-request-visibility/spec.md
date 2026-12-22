@@ -43,6 +43,11 @@ modelled on `projects.visibility`; the default keeps #957.
 - **FR-009** An operator notification goes only to administrators who may see the quote.
 - **FR-010** A write that ends the actor's own visibility (an assignment to somebody else) succeeds
   and answers the written quote; the next read is 404.
+- **FR-011** In quote-led mode (`specs/209-quote-led-crm/`) an Opportunity whose quote is hidden from
+  the reader names neither the quote's number nor its id, in every place CRM shows one; the bell and
+  the reminder e-mail decide it for their recipient. A link to a hidden quote is listed as
+  unavailable, as any document the reader may not see, and answers 404 to a change or a removal.
+- **FR-012** Work done on an administrator's behalf is narrowed as that administrator is.
 
 ## Decisions
 
@@ -63,4 +68,7 @@ modelled on `projects.visibility`; the default keeps #957.
 - The role matrix (`TM-197`); Opportunities (still limited by organization reach only).
 - An order placed by an administrator's request from a basket priced by a quote hidden from them is
   refused, as for a quote that is gone. No admin screen does this.
+- What CRM stored from a quote stays readable to whoever reads the Opportunity: an automatic title
+  holding the quote's number, the value (the quote's own when it is the only document) and carried
+  custom fields. Opportunities have no visibility rule of their own yet.
 - `audit_logs`: a holder of `audit_logs:read` reads its entries, quotes included.

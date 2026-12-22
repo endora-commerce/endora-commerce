@@ -936,6 +936,11 @@ stosuje tę samą regułę do pytającego administratora: projekt, szansa sprzed
 powiązane zapytanie jako niedostępne. Wyliczana wartość szansy nadal je uwzględnia, bo ta kwota jest
 taka sama dla wszystkich. Klientów, zadań w tle i kluczy API ustawienie nie dotyczy.
 
+Gdy szanse sprzedaży podążają za ofertami, szansa z ukrytym zapytaniem nie pokazuje jego numeru ani
+odnośnika do niego, a powiązania z ukrytym zapytaniem nie można zmienić ani usunąć. To, co zapisała
+sama szansa, widzi nadal każdy, kto ją czyta: jej wartość, pola własne oraz automatyczny tytuł, który
+zawiera numer zapytania.
+
 Zanim wybierzesz **Tylko własne**, nadaj `rfqs:see_all` roli, która obsługuje nowe zapytania.
 W przeciwnym razie zapytanie klienta z organizacji bez przypisanego administratora zobaczą
 (i dostaną o nim powiadomienie) tylko administratorzy platformy. Administrator, który przypisze

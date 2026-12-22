@@ -265,12 +265,15 @@ export class OpportunityValueService {
       for (const id of quoteRequestIds) {
         // `quote_requests.visibility` may hide a linked quote from whoever's request asked, and the
         // figure — stored for everybody — must not depend on that: a quote the caller does not get
-        // is read again as the system. The Opportunity was loaded under the caller's scope, and a
-        // quote it links is of the same Organization, so this reaches no further than the links.
+        // is read again as the system, and kept only while it is of the Opportunity's own
+        // Organization: a quote moved to another branch since may be beyond the caller's reach.
         // Asked second, so an ordinary read opens (and audits) no system scope.
         const document =
           (await this.deps.quoteRequests.load(id)) ??
-          (await withSystemScope('crm: a quote an opportunity is valued by', () => this.deps.quoteRequests.load(id)));
+          (await withSystemScope('crm: a quote an opportunity is valued by', async () => {
+            const linked = await this.deps.quoteRequests.load(id);
+            return linked?.record.organizationId === opportunity.organizationId ? linked : null;
+          }));
         if (!document) continue;
         quoteRequests.push({
           id: document.record.id,

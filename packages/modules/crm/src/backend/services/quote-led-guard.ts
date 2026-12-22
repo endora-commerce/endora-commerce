@@ -51,6 +51,11 @@ export class QuoteLedGuard {
      * id only for one who may. Unwired (a unit fixture), every reader keeps it.
      */
     private readonly mayOpenQuotes?: (adminUserId: string) => Promise<boolean>,
+    /**
+     * Which of these quotes the ambient caller sees, as `quote_requests` answers it
+     * (`specs/220-quote-request-visibility/` FR-005). Unwired (a unit fixture), all of them.
+     */
+    private readonly visibleQuoteIds?: (quoteRequestIds: readonly string[]) => Promise<ReadonlySet<string>>,
   ) {}
 
   modeOn(): Promise<boolean> {
@@ -71,6 +76,9 @@ export class QuoteLedGuard {
    * the ones that are an **active quote's Opportunity**: the mode is on, `quote_requests` is
    * present and the pair is `created`. Empty otherwise, so every caller renders as today (FR-003).
    * One statement for the batch; the quote's number is the one the pair recorded.
+   *
+   * Read from this module's own table, so it says nothing of who may see the quote: what is shown
+   * to somebody goes through {@link visibleQuotesOf} or {@link quotesForReader}.
    */
   async activeQuotesOf(
     em: EntityManager,
@@ -85,8 +93,19 @@ export class QuoteLedGuard {
     return new Map(rows.map((row) => [row.opportunity_id, { id: row.quote_request_id, businessId: row.quote_business_id }]));
   }
 
+  /** `activeQuotesOf` without the quotes hidden from the ambient caller: such an Opportunity reads as a classic one. */
+  async visibleQuotesOf(
+    em: EntityManager,
+    opportunityIds: readonly string[],
+  ): Promise<Map<string, { id: string; businessId: string }>> {
+    const quotes = await this.activeQuotesOf(em, opportunityIds);
+    if (quotes.size === 0 || this.visibleQuoteIds === undefined) return quotes;
+    const visible = await this.visibleQuoteIds([...quotes.values()].map((quote) => quote.id));
+    return new Map([...quotes].filter(([, quote]) => visible.has(quote.id)));
+  }
+
   /**
-   * `activeQuotesOf`, as the **acting reader** may see it (Checkpoint B security review): the
+   * `visibleQuotesOf`, as the **acting reader** may see it (Checkpoint B security review): the
    * quote's number always (A-11 — the Opportunity reads as its quote), its id only for a reader
    * who may open quotes. A reader who may not gets nothing to follow or probe with; anyone who is
    * not a signed-in administrator counts as one who may not.
@@ -95,7 +114,7 @@ export class QuoteLedGuard {
     em: EntityManager,
     opportunityIds: readonly string[],
   ): Promise<Map<string, { id?: string; businessId: string }>> {
-    const quotes = await this.activeQuotesOf(em, opportunityIds);
+    const quotes = await this.visibleQuotesOf(em, opportunityIds);
     if (quotes.size === 0 || this.mayOpenQuotes === undefined) return quotes;
     const actor = getTenantContext()?.actor;
     const may = actor?.kind === 'admin' && Boolean(actor.id) ? await this.mayOpenQuotes(actor.id as string) : false;

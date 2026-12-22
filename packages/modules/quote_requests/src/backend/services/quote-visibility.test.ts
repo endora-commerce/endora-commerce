@@ -97,13 +97,19 @@ describe('who it narrows', () => {
 
   it.each<[string, Partial<TenantContext>]>([
     ['the system', { mode: 'system', actor: { kind: 'system' } }],
-    ['a system scope acting for an administrator', { mode: 'system', actor: { kind: 'admin', id: ME } }],
     ['a customer', { mode: 'single-org', organizationId: OTHER_ORG, actor: { kind: 'customer', id: ME } }],
     ['an API key', { mode: 'all', actor: { kind: 'api_key', id: ME } }],
   ])('not %s', async (_label, context) => {
     const { visibility, deps } = rig();
     expect(await as(context)(() => visibility.sees(HIDDEN))).toBe(true);
     expect(deps.settings.get).not.toHaveBeenCalled();
+  });
+
+  it('an administrator a system scope acts for, as in their own request', async () => {
+    const { visibility } = rig();
+    const actingFor = as({ mode: 'system', actor: { kind: 'admin', id: ME } });
+    expect(await actingFor(() => visibility.sees(HIDDEN))).toBe(false);
+    expect(await actingFor(() => visibility.sees({ ...HIDDEN, createdByAdminUserId: ME }))).toBe(true);
   });
 
   it('a named administrator is judged by their own permission and assignments, whoever asks', async () => {

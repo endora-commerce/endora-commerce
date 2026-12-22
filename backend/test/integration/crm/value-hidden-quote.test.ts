@@ -15,7 +15,9 @@ import {
   setCrmCountingStatuses,
   setCrmSetting,
   submitCrmQuoteRequest,
+  whenCrmEventSettled,
 } from '../../helpers/seed-crm.js';
+import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 
 /**
@@ -62,7 +64,10 @@ describe('crm computed value with a quote hidden from the caller', () => {
   });
 
   afterAll(async () => {
-    if (h) await setCrmSetting(h, 'quote_requests.visibility', 'everyone');
+    if (h) {
+      await setCrmSetting(h, 'quote_requests.visibility', 'everyone');
+      await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, false);
+    }
     delete ADMIN_COOKIES[SELLER.b2b_session];
     await teardownBackendServer(h);
   });
@@ -100,5 +105,40 @@ describe('crm computed value with a quote hidden from the caller', () => {
     expect(added.statusCode, added.body).toBe(201);
     // The quote (2 × 50.00) and the order (123.00).
     expect(await stored(opportunity.id)).toBe('223.00');
+
+    // Nor is the hidden quote's link the seller's to change; for one who sees the quote it is.
+    const url = `${CRM_API}/opportunities/${opportunity.id}/links/${link!.id}`;
+    const change = (method: 'PATCH' | 'DELETE', cookies: Record<string, string>) =>
+      h.app.inject({ method, url, cookies, ...(method === 'PATCH' ? { payload: { syncStatus: false } } : {}) });
+    expect((await change('PATCH', SELLER)).statusCode).toBe(404);
+    expect((await change('DELETE', SELLER)).statusCode).toBe(404);
+    expect(await stored(opportunity.id)).toBe('223.00');
+    expect((await change('DELETE', CRM_ADMIN)).statusCode).toBe(204);
+  });
+
+  it('names a quote-led opportunity’s quote to nobody it is hidden from', async () => {
+    await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
+    const rfq = await whenCrmEventSettled(h, 'rfq.created.v1', () => true, () => submitCrmQuoteRequest(h));
+    const [pair] = (await h
+      .em()
+      .fork()
+      .getConnection()
+      .execute(`select "opportunity_id" from "crm_quote_opportunities" where "quote_request_id" = ?`, [rfq.id])) as Array<{
+      opportunity_id: string;
+    }>;
+    const id = pair!.opportunity_id;
+    const places = async (cookies: Record<string, string>) => {
+      const list = await h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities?pageSize=100`, cookies });
+      expect(list.statusCode, list.body).toBe(200);
+      const row = (list.json() as { data: Array<{ id: string; quoteRequest?: { id?: string } }> }).data.find((entry) => entry.id === id);
+      expect(row).toBeDefined();
+      return { detail: (await detail(id, cookies)).quoteRequest?.id, list: row!.quoteRequest?.id };
+    };
+
+    await setCrmSetting(h, 'quote_requests.visibility', 'everyone');
+    expect(await places(SELLER)).toEqual({ detail: rfq.id, list: rfq.id });
+    await setCrmSetting(h, 'quote_requests.visibility', 'own');
+    expect(await places(SELLER)).toEqual({ detail: undefined, list: undefined });
+    expect(await places(CRM_ADMIN)).toEqual({ detail: rfq.id, list: rfq.id });
   });
 });

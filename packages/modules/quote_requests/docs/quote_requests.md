@@ -1002,6 +1002,11 @@ Opportunity or a mention shows the linked quote request as unavailable. The comp
 Opportunity still counts it, because that figure is the same for everybody. Customers, background
 jobs and API keys are not affected.
 
+While Opportunities follow quotes, an Opportunity whose quote request is hidden shows neither its
+number nor a link to it, and the link to a hidden quote request cannot be changed or removed. What
+the Opportunity itself stores stays readable to everyone who reads the Opportunity: its value, its
+custom fields, and an automatic title, which contains the quote request's number.
+
 Before you choose **Only their own**, give `rfqs:see_all` to the role that looks after new requests.
 A request a customer sends from an organization no administrator is assigned to is otherwise seen,
 and announced, only to platform administrators. An administrator who assigns a quote request to

@@ -35,6 +35,7 @@ import type {
   TaskReadPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
+import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import {
   CRM_WEBHOOK_EVENT_TYPES,
   PROJECTS_EVENTS,
@@ -240,18 +241,26 @@ export function registerModule(ctx: ModuleContext): void {
   const quoteLedModeOn = (): Promise<boolean> => isQuoteLedMode(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'));
   // `specs/209-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses, asked by
   // the services' operator methods (the routes and `opportunityCommandPort` alike).
+  const crmQuotePort = lazyPort<QuoteRequestReadPort>(ctx, 'quoteRequestReadPort');
   const crmQuoteLedGuard = new QuoteLedGuard(
     lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
     () => effectiveState.isPresent('quote_requests'),
     (adminUserId) => createMayOpenQuotes(lazyPort<PermissionReadPort>(ctx, 'permissionService'))(adminUserId),
+    async (ids) => new Set((await crmQuotePort.findByIds([...ids])).map((quote) => quote.id)),
   );
   // `specs/209-quote-led-crm/` research R-13 — where a link to an Opportunity leads, for a recipient.
-  const crmActiveQuotesOf: ActiveQuotesOf = (opportunityIds) =>
-    crmQuoteLedGuard.activeQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds);
+  const crmVisibleQuotesOf: ActiveQuotesOf = (opportunityIds) =>
+    crmQuoteLedGuard.visibleQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds);
   const crmPermissionsOf = lazyPort<PermissionReadPort>(ctx, 'permissionService');
   const crmOpportunityLinkTarget = createOpportunityLinkTargets({
-    activeQuotes: crmActiveQuotesOf,
+    // For a recipient, so not narrowed to whoever caused the message; `quoteVisibleTo` asks for them.
+    activeQuotes: (opportunityIds) =>
+      crmQuoteLedGuard.activeQuotesOf(ctx.cradle<{ emFactory: () => EntityManager }>().emFactory(), opportunityIds),
     permissions: crmPermissionsOf,
+    quoteVisibleTo: (adminUserId, quoteRequestId) =>
+      withSystemScopeActingFor(adminUserId, "crm: whether a message's recipient sees the quote", async () =>
+        (await crmQuotePort.findById(quoteRequestId)) !== null,
+      ),
   });
   // --- What another module owns (research N-R3, N-R13) ----------------------
   // A linked Order or Quote Request, and a mentioned Order or Product, are
@@ -1165,7 +1174,7 @@ export function registerModule(ctx: ModuleContext): void {
             opportunities: crmOpportunityRecords,
             projects: crmProjects,
             mayRead: crmOwnerReadChecks,
-            activeQuotes: crmActiveQuotesOf,
+            activeQuotes: crmVisibleQuotesOf,
           }),
       )
       .singleton(),
@@ -1640,7 +1649,7 @@ export function registerModule(ctx: ModuleContext): void {
       createOpportunityAdminSearchProvider({
         search: (query, language) =>
           ctx.cradle<CrmCradle>().crmOpportunityService.searchForAdmin(query, language),
-        activeQuotes: crmActiveQuotesOf,
+        activeQuotes: crmVisibleQuotesOf,
         mayOpenQuotes: createMayOpenQuotes(crmPermissionsOf),
       }),
     );

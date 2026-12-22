@@ -19,7 +19,8 @@ import { QUOTE_REQUESTS_SETTING_CODES } from '../../manifest.js';
  * the tenant scope, never instead of it.
  *
  * It concerns administrators. The system — a worker, a subscriber, code under
- * `withSystemScope` — a customer and an API key are not narrowed; their own rules hold.
+ * `withSystemScope` — a customer and an API key are not narrowed; their own rules hold. Work done
+ * on an administrator's behalf (`withSystemScopeActingFor`) is narrowed as that administrator is.
  *
  * Who is asking is read from the ambient tenant context, never from a parameter, so a route, a
  * Command and `quoteRequestReadPort` cannot disagree. Nothing here catches: a setting or a
@@ -112,7 +113,7 @@ export function createQuoteVisibility(deps: QuoteVisibilityDeps): QuoteVisibilit
     // Asked first for its refusal: no tenant context, or an unresolved one, throws.
     const context = (deps.context ?? getTenantContext)();
     orgConstraintFor(context);
-    if (context === undefined || context.mode === 'system' || context.actor.kind !== 'admin') return null;
+    if (context === undefined || context.actor.kind !== 'admin') return null;
     if ((await setting()) === 'everyone') return null;
     if (!context.actor.id) {
       throw new Error('quote_requests: an administrator with no id asked for quote requests, so what they may see cannot be decided.');

@@ -138,5 +138,18 @@ describe('QuoteLedGuard', () => {
       expect((await asAdmin(null, () => open.g.quotesForReader(open.em, [OPP]))).get(OPP)).toEqual({ businessId: 'QR-1' });
       expect(open.mayOpenQuotes).not.toHaveBeenCalled();
     });
+
+    it('drops a quote hidden from the caller altogether, its number too', async () => {
+      const settings = { get: vi.fn(async () => true) } as never;
+      const em = {
+        execute: vi.fn(async () => [
+          { opportunity_id: OPP, quote_request_id: 'q1', quote_business_id: 'QR-1' },
+          { opportunity_id: 'opp-2', quote_request_id: 'q2', quote_business_id: 'QR-2' },
+        ]),
+      } as never;
+      const g = new QuoteLedGuard(settings, () => true, async () => true, async () => new Set(['q2']));
+      const map = await asAdmin('admin-1', () => g.quotesForReader(em, [OPP, 'opp-2']));
+      expect([...map]).toEqual([['opp-2', { id: 'q2', businessId: 'QR-2' }]]);
+    });
   });
 });
