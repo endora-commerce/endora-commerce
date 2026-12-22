@@ -1502,6 +1502,15 @@ export type QuoteRequestStatus =
   | 'Completed'
   | 'Expired';
 
+/**
+ * The module setting `quote_requests.visibility` (`specs/220-quote-request-visibility/`): which
+ * quote requests an administrator without `rfqs:see_all` sees among those of the Organizations
+ * they reach — `everyone` (the default): all of them; `own`: the ones they raised, the ones
+ * assigned to them and those of the Organizations they are assigned to.
+ */
+export const quoteRequestVisibilitySettingSchema = z.enum(['everyone', 'own']);
+export type QuoteRequestVisibilitySetting = z.infer<typeof quoteRequestVisibilitySettingSchema>;
+
 /** The statuses that mean "this quote is still live". */
 export const OPEN_QUOTE_REQUEST_STATUSES: readonly QuoteRequestStatus[] = [
   'Pending',

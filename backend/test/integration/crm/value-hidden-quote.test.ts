@@ -1,0 +1,104 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { OpportunityDetailResponseSchema } from '@endora-commerce/contracts';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { ADMIN_COOKIES, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import { AdminRole, AdminUser, CrmOpportunity } from '../../helpers/package-entities.js';
+import {
+  CRM_ADMIN,
+  CRM_API,
+  createCrmOpportunity,
+  linkCrmOrder,
+  linkCrmQuoteRequest,
+  restoreDefaultCrmWorkflow,
+  seedCrmOrder,
+  setCrmCountingStatuses,
+  setCrmSetting,
+  submitCrmQuoteRequest,
+} from '../../helpers/seed-crm.js';
+import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+
+/**
+ * `specs/220-quote-request-visibility/` FR-008 — the stored computed value of an Opportunity is
+ * everybody's figure. An administrator the setting `quote_requests.visibility` hides a linked
+ * quote from must not lower it by causing a recalculation, nor learn the quote from it.
+ */
+describe('crm computed value with a quote hidden from the caller', () => {
+  let h: BackendServerHandle;
+  const stamp = Date.now();
+  const SELLER = { b2b_session: `stub-220-crm-seller-${stamp}` };
+
+  const detail = async (id: string, cookies: Record<string, string>) => {
+    const res = await h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities/${id}`, cookies });
+    expect(res.statusCode, res.body).toBe(200);
+    return OpportunityDetailResponseSchema.parse(res.json()).data;
+  };
+  const stored = (id: string) =>
+    withSystemScope('220: the stored value', async () => (await h.em().fork().findOneOrFail(CrmOpportunity, { id })).computedValue);
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    await restoreDefaultCrmWorkflow(h.em());
+    const configured = await setCrmCountingStatuses(h, { order: ['paid'], quoteRequest: ['Pending'] });
+    expect(configured.statusCode, configured.body).toBe(202);
+    await withSystemScope('220: seed a seller with CRM rights', async () => {
+      const em = h.em().fork();
+      const role = em.create(AdminRole, {
+        code: `crm_seller_220_${stamp}`,
+        name: 'CRM seller (220)',
+        permissions: ['rfqs:handle', 'crm:read', 'crm:write', 'orders:read', 'customers:read'],
+      });
+      await em.persist(role).flush();
+      const admin = em.create(AdminUser, {
+        email: `220-crm-seller-${stamp}@scope.local`,
+        passwordHash: 'x'.repeat(60),
+        adminRoleId: role.id,
+        firstName: '220',
+        lastName: 'Seller',
+      });
+      await em.persist(admin).flush();
+      ADMIN_COOKIES[SELLER.b2b_session] = { adminUserId: admin.id };
+    });
+  });
+
+  afterAll(async () => {
+    if (h) await setCrmSetting(h, 'quote_requests.visibility', 'everyone');
+    delete ADMIN_COOKIES[SELLER.b2b_session];
+    await teardownBackendServer(h);
+  });
+
+  it('keeps the quote in the figure, shown and stored, and names it only as unavailable', async () => {
+    const rfq = await submitCrmQuoteRequest(h);
+    const priced = await h.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/quote-requests/${rfq.id}`,
+      cookies: CRM_ADMIN,
+      headers: { 'if-match': `"${rfq.version}"` },
+      payload: { items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2, agreedUnitPrice: 50 }] },
+    });
+    expect(priced.statusCode, priced.body).toBe(200);
+    const opportunity = await createCrmOpportunity(h, { valueMode: 'computed', organizationId: TEST_ORGANIZATION_ID });
+    const linked = await linkCrmQuoteRequest(h, opportunity.id, rfq.id);
+    expect(linked.statusCode, linked.body).toBe(201);
+    expect(await stored(opportunity.id)).toBe('100.00');
+
+    await setCrmSetting(h, 'quote_requests.visibility', 'own');
+    // The quote really is hidden from this administrator, else the rest proves nothing.
+    const hidden = await h.app.inject({ method: 'GET', url: `/api/v1/admin/quote-requests/${rfq.id}`, cookies: SELLER });
+    expect(hidden.statusCode).toBe(404);
+
+    const seen = await detail(opportunity.id, SELLER);
+    expect(seen.computedValue).toBe('100.00');
+    const link = seen.links.find((entry) => entry.documentId === rfq.id);
+    expect(link).toMatchObject({ documentKind: 'quote_request', available: false });
+    // Neither its number nor its status or amount.
+    expect(Object.keys(link!).filter((key) => ['number', 'businessId', 'status', 'amount', 'currency'].includes(key))).toEqual([]);
+
+    // A link the seller makes recalculates the value in the seller's own request.
+    const order = await seedCrmOrder(h.em(), { organizationId: TEST_ORGANIZATION_ID, status: 'paid' });
+    const added = await linkCrmOrder(h, opportunity.id, order.id, { cookies: SELLER });
+    expect(added.statusCode, added.body).toBe(201);
+    // The quote (2 × 50.00) and the order (123.00).
+    expect(await stored(opportunity.id)).toBe('223.00');
+  });
+});

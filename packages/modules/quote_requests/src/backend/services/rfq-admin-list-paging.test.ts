@@ -51,6 +51,7 @@ function rig(page: ReturnType<typeof request>[] = [request(1, ORG_A)], total = 1
   };
   const service = new RfqAdminService({
     emFactory: () => ({ findAndCount, find }),
+    quoteVisibility: { current: async () => null, sees: async () => true },
     salesRepAssignment,
     organizations,
     customerAccounts,

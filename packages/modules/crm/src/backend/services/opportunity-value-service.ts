@@ -7,6 +7,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
   calculateOpportunityValue,
   type OpportunityValueResult,
@@ -227,10 +228,14 @@ export class OpportunityValueService {
       this.deps.mayRead.orders(),
       this.deps.mayRead.quoteRequests(),
     ]);
-    return {
-      value,
-      excludedDocuments: excludedDocuments.filter((document) => (document.kind === 'order' ? orders : quoteRequests)),
-    };
+    const shown: OpportunityExcludedDocument[] = [];
+    for (const document of excludedDocuments) {
+      if (document.kind === 'order' ? !orders : !quoteRequests) continue;
+      // Under the reader's own scope: a quote hidden from them is not named (`quote_requests.visibility`).
+      if (document.kind === 'quote_request' && !(await this.deps.quoteRequests.findRecord(document.id))) continue;
+      shown.push(document);
+    }
+    return { value, excludedDocuments: shown };
   }
 
   /**
@@ -258,7 +263,14 @@ export class OpportunityValueService {
     const quoteRequests: ValueQuoteRequestDocument[] = [];
     if (quoteRequestIds.length > 0 && this.deps.quoteRequests.isPresent()) {
       for (const id of quoteRequestIds) {
-        const document = await this.deps.quoteRequests.load(id);
+        // `quote_requests.visibility` may hide a linked quote from whoever's request asked, and the
+        // figure — stored for everybody — must not depend on that: a quote the caller does not get
+        // is read again as the system. The Opportunity was loaded under the caller's scope, and a
+        // quote it links is of the same Organization, so this reaches no further than the links.
+        // Asked second, so an ordinary read opens (and audits) no system scope.
+        const document =
+          (await this.deps.quoteRequests.load(id)) ??
+          (await withSystemScope('crm: a quote an opportunity is valued by', () => this.deps.quoteRequests.load(id)));
         if (!document) continue;
         quoteRequests.push({
           id: document.record.id,
