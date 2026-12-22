@@ -9,6 +9,7 @@ import { Product } from './package-entities.js';
 import { ProductLink } from './package-entities.js';
 import { OTHER_TEST_ORGANIZATION_ID, TEST_ORGANIZATION_ID } from './test-actors.js';
 import { bindOrganizationsToFixtureChannelsSql } from './sales-channel-access.js';
+import { assignCategoriesToRestrictedChannels } from './category-channel-assignment.js';
 
 /**
  * One product, three prices, three viewers — the fixture behind the ruling that
@@ -216,15 +217,8 @@ async function seedCardReads(em: EntityManager): Promise<void> {
   await em.flush();
 
   const conn = em.getConnection();
-  // Issue #2680 — bound to the channel the cards are listed on, as a category created through the
-  // admin is bound to the default channel: once any category is assigned to a channel, that channel
-  // shows only its assigned categories.
-  const retail = await em.findOneOrFail(SalesChannel, { code: 'pl_retail' });
-  await conn.execute(
-    `insert into sales_channel_categories (sales_channel_id, category_id) values (?, ?), (?, ?), (?, ?)
-     on conflict do nothing`,
-    [PRICED_CATEGORY_A, PRICED_CATEGORY_B, SOURCE_CATEGORY].flatMap((category) => [retail.id, category.id]),
-  );
+  // Issue #2680 — seeded directly, so not bound to the harness's channels by the create path.
+  await assignCategoriesToRestrictedChannels(em, [PRICED_CATEGORY_A, PRICED_CATEGORY_B, SOURCE_CATEGORY].map((c) => c.id));
   await conn.execute(
     `insert into product_categories (product_id, category_id) values (?, ?), (?, ?), (?, ?)`,
     [

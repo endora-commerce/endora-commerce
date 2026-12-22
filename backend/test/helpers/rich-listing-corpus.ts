@@ -8,6 +8,7 @@ import { GalleryItem } from './package-entities.js';
 import { GalleryItemLabel } from './package-entities.js';
 import { Product } from './package-entities.js';
 import { TEST_ORGANIZATION_ID } from './test-actors.js';
+import { assignCategoriesToRestrictedChannels } from './category-channel-assignment.js';
 
 /**
  * A catalogue page **whose cards carry the rows a card reads** — a page many
@@ -109,13 +110,8 @@ export async function seedRichListingCorpus(
     return em.create(Category, { name: { 'en-US': slug }, slug });
   });
   await em.flush();
-  // Issue #2680 — a channel with category assignments shows only the categories assigned to it
-  // (and their ancestors), so the pool is assigned to the channel its products are listed on.
-  await em.execute(
-    `insert into sales_channel_categories (sales_channel_id, category_id) values ${categories.map(() => '(?,?)').join(',')}
-     on conflict do nothing`,
-    categories.flatMap((category) => [channel.id, category.id]),
-  );
+  // Issue #2680 — seeded directly, so not bound to the harness's channels by the create path.
+  await assignCategoriesToRestrictedChannels(em, categories.map((category) => category.id));
   const slugByCategoryId = new Map(categories.map((c) => [c.id, c.slug]));
 
   const restrictedProductIds: string[] = [];
