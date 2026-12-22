@@ -187,10 +187,11 @@ export function makeShareQuoteRequestCommand(
       }
       // Step 5, before A's status is looked at, so no refusal can depend on it: A and B of one
       // Organization, read from the locked rows, and A in this administrator's reach.
-      const mayClose =
-        closing &&
-        base.organization_id === quote.organizationId &&
-        (await canSee(base.organization_id));
+      // The same test decides what the share may record about A (*keep open* included), so B's
+      // stored outcome and its audit entry say nothing of an A this share could not act on.
+      const mayActOnBase =
+        base !== undefined && base.organization_id === quote.organizationId && (await canSee(base.organization_id));
+      const mayClose = closing && mayActOnBase;
       if (closing && !mayClose) {
         deps.log?.warn(
           { quoteRequestId: quote.id, baseQuoteRequestId: base.id, organizationId: quote.organizationId },
@@ -211,15 +212,15 @@ export function makeShareQuoteRequestCommand(
       const now = (deps.now ?? (() => new Date()))();
       quote.payerFixedAt = now;
       // Fix round 3 (owner walk) — from the share on, the stored choice says what the share did:
-      // `close` only when it closed A, `keep_open` when it left an open A open, and nothing when
-      // there was nothing to do (A already closed, ordered, or not this share's to close).
+      // `close` only when it closed A, `keep_open` when it left open an A it could have closed (open,
+      // of B's Organization, in this administrator's reach), and nothing otherwise.
       const choiceBefore = quote.baseQuoteOnShare ?? null;
       const outcome =
         base === undefined
           ? choiceBefore
           : supersede
             ? 'close'
-            : choiceBefore === 'keep_open' && OPEN.has(base.status)
+            : choiceBefore === 'keep_open' && mayActOnBase && OPEN.has(base.status)
               ? 'keep_open'
               : null;
       quote.baseQuoteOnShare = outcome;

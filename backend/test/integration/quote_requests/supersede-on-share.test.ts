@@ -407,6 +407,31 @@ describe('sharing a derived quote closes its base', () => {
     });
   });
 
+  // Review note: *keep open* is recorded only where the share could have closed A, so B's audit entry
+  // tells a reader nothing of an A they may not see. Control: the same-Organization case above
+  // ('keep open leaves A alone…') stores `keep_open`.
+  it.each([
+    ['in another Organization, reached by a platform administrator (a merge half-way)', ADMIN],
+    ['out of the representative\'s reach', REP],
+  ] as const)('keep open over an open A %s records nothing about A', async (_name, cookies) => {
+    const a = await createA();
+    const b = await deriveB(a, { baseQuoteOnShare: 'keep_open' });
+    await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [OTHER_TEST_ORGANIZATION_ID, a]);
+    try {
+      const res = await share(b, undefined, cookies);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await outcomeOf(b)).toBeNull();
+      const audit = await sql<Array<{ state_after: Record<string, unknown> }>>(
+        `select "state_after" from "audit_log_entries" where "object_id" = ? and "action" = 'quote_request.share'`,
+        [b],
+      );
+      expect(audit).toHaveLength(1);
+      expect(audit[0]!.state_after).toMatchObject({ sharedWithCustomer: true, baseQuoteOnShare: null });
+    } finally {
+      await sql(`update "quote_requests" set "organization_id" = ? where "id" = ?`, [TEST_ORGANIZATION_ID, a]);
+    }
+  });
+
   describe('final', () => {
     it('cancelling, rejecting or expiring B leaves A Superseded; neither audit entry offers an undo', async () => {
       await h.settings.adminService.setValueForAllChannels(QUOTE_REQUESTS_SETTING_CODES.EXPIRY_DAYS, 14, null, { actorAdminUserId: null });
