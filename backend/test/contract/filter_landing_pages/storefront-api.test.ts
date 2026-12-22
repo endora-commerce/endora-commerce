@@ -221,8 +221,11 @@ describe('filter_landing_pages storefront API (218 T021)', () => {
       expect(answer.landingPages).toHaveLength(4);
     });
 
-    it('an unknown category answers 200 with an empty list', async () => {
+    it('an unknown category and a malformed id both answer 200 with an empty list', async () => {
       expect(await index(channelA, randomUUID(), 'pl-PL')).toMatchObject({ landingPages: [] });
+      const malformed = await h.app.inject({ method: 'GET', url: `${BASE}/categories/not-a-uuid?${query({ language: 'pl-PL' })}`, headers: on(channelA) });
+      expect(malformed.statusCode, malformed.body).toBe(200);
+      expect(malformed.json()).toEqual({ data: { categoryId: 'not-a-uuid', languageCode: 'pl-PL', landingPages: [] } });
     });
 
     it('channel isolation: channel B lists only its own page for the same category', async () => {

@@ -71,9 +71,11 @@ export async function registerFilterLandingPageStorefrontRoutes(app: FastifyInst
     const query = (request.query ?? {}) as Query;
     const channel = requestChannel(optionalParameter(query, 'channel', DISCRIMINATOR_MAX_LENGTH));
     const language = optionalParameter(query, 'language', DISCRIMINATOR_MAX_LENGTH);
-    if (!isUuidShape(request.params.categoryId)) throw validationFailed('categoryId', 'must be a category id');
+    const { categoryId } = request.params;
     const languageCode = resolveScopeLanguage(channel, language);
-    return { data: await index.categoryLandingPages(channel.id, request.params.categoryId, languageCode) };
+    // A malformed id names no category: it answers as an unknown one does (issue #781).
+    if (!isUuidShape(categoryId)) return { data: { categoryId, languageCode, landingPages: [] } };
+    return { data: await index.categoryLandingPages(channel.id, categoryId, languageCode) };
   });
 
   /** §3 — what `/c/<key>/<slug>` is at L: the landing page, a redirect, or `404`. */

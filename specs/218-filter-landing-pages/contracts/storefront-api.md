@@ -46,7 +46,7 @@ Storefront scope; module routes registered through `defineModuleRoutes('filter_l
 Context: the request's resolved channel (unresolved ⇒ `404`); `channel` must equal its code
 (case-insensitive) else `400 VALIDATION_FAILED`; `language` is a cache discriminator resolved with
 `resolveScopeLanguage` (a tag the channel does not offer ⇒ the default; never 400). An unknown or
-unreachable category answers `200` with an empty list. No personal data ⇒ shared-cacheable.
+unreachable category, or a malformed id, answers `200` with an empty list. No personal data ⇒ shared-cacheable.
 
 ```ts
 export const storefrontCategoryLandingIndexSchema = z.object({
