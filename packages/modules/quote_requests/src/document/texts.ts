@@ -278,6 +278,7 @@ const STATUS_KEYS: Readonly<Record<string, string>> = {
   Canceled: 'canceled',
   Completed: 'completed',
   Expired: 'expired',
+  Superseded: 'superseded',
 };
 
 /**

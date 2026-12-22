@@ -498,6 +498,7 @@
   "documentTexts.status.canceled": "Anulowane",
   "documentTexts.status.completed": "Zrealizowane",
   "documentTexts.status.expired": "Wygasłe",
+  "documentTexts.status.superseded": "Zastąpione",
   "documentTexts.emptyLines": "Ta oferta nie ma pozycji.",
   "documentTexts.netPricesNote": "Ceny netto, o ile nie zaznaczono inaczej.",
   "documentTexts.attributeSample": "Przykład",

@@ -490,6 +490,7 @@
   "documentTexts.status.canceled": "Canceled",
   "documentTexts.status.completed": "Completed",
   "documentTexts.status.expired": "Expired",
+  "documentTexts.status.superseded": "Superseded",
   "documentTexts.emptyLines": "This quote has no lines.",
   "documentTexts.netPricesNote": "Prices are net unless stated otherwise.",
   "documentTexts.attributeSample": "Example",
