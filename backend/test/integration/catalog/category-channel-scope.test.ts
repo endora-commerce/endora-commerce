@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CatalogCategoryReadPort } from '@endora-commerce/contracts';
 import { listCategoryStorefrontPaths } from '../../../../packages/modules/catalog/src/backend/services/category-storefront-paths.js';
 import { categoriesShownInChannel } from '../../../../packages/modules/catalog/src/backend/services/category-channel-scope.js';
@@ -144,5 +144,27 @@ describe('catalog — the categories a sales channel shows (#2680) [integration]
     } while (cursor !== null);
     const mine = Object.entries(ids).filter(([, id]) => listed.includes(id)).map(([name]) => name).sort();
     expect(mine).toEqual(['lone', 'root', 'sibling']);
+  });
+
+  // The storefront's category tree is read per channel under `catalog:categories`; a category
+  // joining or leaving a channel changes it, so the tag is flushed as for any category write.
+  it('a category joining or leaving a channel flushes the storefront’s category reads', async () => {
+    const cradle = h.container.cradle as unknown as Record<string, unknown>;
+    const revalidator = cradle['catalogCategoryRevalidator'] as { revalidate: (tags: string[]) => Promise<void> };
+    const membership = cradle['salesChannelMembershipPort'] as SalesChannelMembershipPort;
+    const original = revalidator.revalidate;
+    const posted: string[][] = [];
+    revalidator.revalidate = async (tags: string[]) => {
+      posted.push([...tags]);
+    };
+    try {
+      await membership.addToChannel(unrestricted, 'category', ids.lone!);
+      await vi.waitFor(() => expect(posted).toContainEqual(['catalog:categories']));
+      posted.length = 0;
+      await membership.removeFromChannel(unrestricted, 'category', ids.lone!);
+      await vi.waitFor(() => expect(posted).toContainEqual(['catalog:categories']));
+    } finally {
+      revalidator.revalidate = original;
+    }
   });
 });
