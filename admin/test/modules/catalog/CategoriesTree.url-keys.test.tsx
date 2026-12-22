@@ -260,4 +260,116 @@ describe('CategoriesTree — URL keys in the edit panel (feature 214, US4)', () 
     expect(postSpy.mock.calls[0]![1]).not.toHaveProperty('channelUrlKeys');
     expect(postSpy.mock.calls[0]![1]).toMatchObject({ slug: 'garden' });
   });
+
+  /**
+   * Ruling OQ-4a (T067, the T040 assertions moved here by architect ruling, 2026-12-20) — a save
+   * refused `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` asks before anything is written: a
+   * confirmation names each address with its sales channel and whether its rule applies always or
+   * only when no page is found. Cancel saves nothing; Confirm sends the same request again with
+   * `confirmRedirectShadows`. Review of PR #2834: an "always" rule gives way to the category on a
+   * closed channel or with a target that is not public (url_redirects' lazy tier), and the backend
+   * cannot tell the second case, so the dialog states that exception wherever an "always" line is
+   * listed.
+   */
+  describe('a key at a URL redirects rule\'s source', () => {
+    const RULE_ALWAYS = '55555555-5555-4555-8555-555555555501';
+    const RULE_LAZY = '55555555-5555-4555-8555-555555555502';
+    const B2B_CHANNEL = '55555555-5555-4555-8555-5555555555b2';
+    const shadowsRefusal = (shadows: unknown[]) =>
+      new ApiError(409, {
+        error: {
+          code: 'CATEGORY_URL_KEY_SHADOWS_REDIRECT',
+          message: tr('errors.CATEGORY_URL_KEY_SHADOWS_REDIRECT'),
+          requestId: 'r',
+          details: { shadows },
+        },
+      } as never);
+    const shadows = [
+      { channelId: RETAIL, channelCode: 'retail', languageCode: 'en-US', key: 'meble', path: '/en/c/meble', ruleId: RULE_ALWAYS, applies: 'always' },
+      { channelId: RETAIL, channelCode: 'retail', languageCode: 'pl-PL', key: 'meble', path: '/pl/c/meble', ruleId: RULE_LAZY, applies: 'if_not_found' },
+    ];
+
+    async function stageChannelKey(form: HTMLElement): Promise<void> {
+      await openSection(form);
+      const retail = within(form).getByRole('group', { name: 'retail' });
+      fireEvent.click(within(retail).getAllByRole('checkbox')[0]!);
+      fireEvent.change(within(retail).getByLabelText(tr('categories.urlKeys.channelKey')), { target: { value: 'meble' } });
+    }
+
+    it('opens a confirmation naming each address and the rule\'s effect; Cancel saves nothing', async () => {
+      patchSpy.mockRejectedValueOnce(shadowsRefusal(shadows));
+      renderTree();
+      const form = await openEdit();
+      await stageChannelKey(form);
+      fireEvent.click(within(form).getByRole('button', { name: /^Save/ }));
+      const dialog = await screen.findByRole('dialog', { name: tr('categories.urlKeys.shadows.title') });
+      expect(within(dialog).getByText(tr('categories.urlKeys.shadows.always', { channel: 'retail', path: '/en/c/meble' }))).toBeInTheDocument();
+      expect(within(dialog).getByText(tr('categories.urlKeys.shadows.if_not_found', { channel: 'retail', path: '/pl/c/meble' }))).toBeInTheDocument();
+      // An "always" line is listed, so the exception where the category wins is stated.
+      expect(within(dialog).getByText(tr('categories.urlKeys.shadows.alwaysException'))).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: en['categories.urlKeys.shadows.cancel']! }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(patchSpy).toHaveBeenCalledTimes(1);
+      // Nothing was written: the edit is still staged and the panel is open.
+      expect(within(form).getByRole('button', { name: /^Save/ })).toHaveTextContent('Save 1 change');
+    });
+
+    it('Confirm sends the same request again with confirmRedirectShadows', async () => {
+      patchSpy.mockRejectedValueOnce(shadowsRefusal(shadows)).mockResolvedValueOnce({ data: {} });
+      renderTree();
+      const form = await openEdit();
+      await stageChannelKey(form);
+      fireEvent.click(within(form).getByRole('button', { name: /^Save/ }));
+      const dialog = await screen.findByRole('dialog', { name: tr('categories.urlKeys.shadows.title') });
+      fireEvent.click(within(dialog).getByRole('button', { name: en['categories.urlKeys.shadows.confirm']! }));
+      await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(2));
+      const [first, second] = patchSpy.mock.calls.map((call) => call[1] as Record<string, unknown>);
+      expect(first).not.toHaveProperty('confirmRedirectShadows');
+      expect(second).toEqual({ ...first, confirmRedirectShadows: ['meble'] });
+    });
+
+    it('the create form asks the same way and creates once confirmed', async () => {
+      postSpy
+        .mockReset()
+        .mockRejectedValueOnce(
+          shadowsRefusal([
+            { channelId: RETAIL, channelCode: 'retail', languageCode: 'en-US', key: 'garden', path: '/en/c/garden', ruleId: RULE_LAZY, applies: 'if_not_found' },
+            { channelId: B2B_CHANNEL, channelCode: 'b2b', languageCode: 'en-US', key: 'garden', path: '/en/c/garden', ruleId: RULE_LAZY, applies: 'if_not_found' },
+          ]),
+        )
+        .mockResolvedValueOnce({ data: { id: '00000000-0000-4000-8000-00000000c001' } });
+      renderTree();
+      fireEvent.click(await screen.findByRole('button', { name: en['categories.action.newRoot']! }));
+      const field = await screen.findByLabelText('URL key');
+      const form = field.closest('form') as HTMLFormElement;
+      fireEvent.change(field, { target: { value: 'garden' } });
+      fireEvent.click(within(form).getByRole('button', { name: en['categories.action.create']! }));
+      const dialog = await screen.findByRole('dialog', { name: tr('categories.urlKeys.shadows.title') });
+      // The same path on two channels is two lines, each naming its channel.
+      expect(within(dialog).getByText(tr('categories.urlKeys.shadows.if_not_found', { channel: 'retail', path: '/en/c/garden' }))).toBeInTheDocument();
+      expect(within(dialog).getByText(tr('categories.urlKeys.shadows.if_not_found', { channel: 'b2b', path: '/en/c/garden' }))).toBeInTheDocument();
+      // No "always" line, no exception sentence.
+      expect(within(dialog).queryByText(tr('categories.urlKeys.shadows.alwaysException'))).toBeNull();
+      fireEvent.click(within(dialog).getByRole('button', { name: en['categories.urlKeys.shadows.confirm']! }));
+      await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(2));
+      expect(postSpy.mock.calls[1]![1]).toMatchObject({ slug: 'garden', confirmRedirectShadows: ['garden'] });
+    });
+
+    it('Cancel on the create form creates nothing and keeps the form', async () => {
+      postSpy.mockReset().mockRejectedValueOnce(
+        shadowsRefusal([{ channelId: RETAIL, channelCode: 'retail', languageCode: 'en-US', key: 'garden', path: '/en/c/garden', ruleId: RULE_ALWAYS, applies: 'always' }]),
+      );
+      renderTree();
+      fireEvent.click(await screen.findByRole('button', { name: en['categories.action.newRoot']! }));
+      const field = await screen.findByLabelText('URL key');
+      const form = field.closest('form') as HTMLFormElement;
+      fireEvent.change(field, { target: { value: 'garden' } });
+      fireEvent.click(within(form).getByRole('button', { name: en['categories.action.create']! }));
+      const dialog = await screen.findByRole('dialog', { name: tr('categories.urlKeys.shadows.title') });
+      fireEvent.click(within(dialog).getByRole('button', { name: en['categories.urlKeys.shadows.cancel']! }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(postSpy).toHaveBeenCalledTimes(1);
+      expect((screen.getByLabelText('URL key') as HTMLInputElement).value).toBe('garden');
+    });
+  });
 });

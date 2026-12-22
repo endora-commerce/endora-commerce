@@ -197,6 +197,9 @@ after Save.
 - Key edits count in the editor's unsaved changes and are written by its one **Save**, together with
   the rest of the category. If a key is refused, nothing is saved: a key another category already
   uses is shown under its field, naming that category.
+- When URL redirects is on and a new key gives the category an address where a redirect rule
+  starts, **Save** first asks you to confirm; see
+  [A new key at a redirect rule's address](#a-new-key-at-a-redirect-rules-address).
 - A key kept for a language its channel no longer offers is marked **No longer applies**. It still
   reserves its key until you **Remove** it.
 - Without `catalog:write` the URL key and the section are read-only.
@@ -224,7 +227,9 @@ after Save.
 An entry without `languageCode` (or with `null`) is the Channel key; one with a language is the
 Channel × language key. A key left out is unchanged; `{ "inherit": true }` removes the key at that
 scope, so the inherited key applies there again; `null` is refused. One request carries at most
-2 000 entries.
+2 000 entries. `confirmRedirectShadows`, a list of keys, confirms keys whose new address is where a
+URL redirects rule starts; see
+[A new key at a redirect rule's address](#a-new-key-at-a-redirect-rules-address).
 
 `GET /api/v1/admin/catalog/categories/:id/url-keys` (`catalog:read`) answers the Global key, the
 category's own Channel and Channel × language keys (`applies: false` marks one for a language the
@@ -244,7 +249,10 @@ an integration: each write is `{ channelId, languageCode, key }`, `channelId` `n
 key and `key` `null` to remove an own key. An integration's key is never forced — a key another
 category holds is not written, and the outcome reports
 `{ written: false, issue: { kind: "current", heldByCategoryId } }`; at most 1 000 new keys are
-reserved per call, the rest reported as `limit_reached`. `catalogCategoryReadPort.effectiveUrlKeys
+reserved per call, the rest reported as `limit_reached`. A written key whose new address is where a
+URL redirects rule starts is still written, and its outcome carries one
+`{ kind: "shadows_redirect", ruleId, applies }` entry per rule in `warnings`.
+`catalogCategoryReadPort.effectiveUrlKeys
 (categoryIds, channelId)` reads the effective key of each category in each of the channel's
 languages.
 
@@ -278,8 +286,10 @@ key, and one `urlKey@<channel code>/<language>` column per language the channel 
 Channel × language key. A cell holds the category's own key, `INHERIT` removes it, and an empty cell
 changes nothing. A row with an `id` is matched by it, so a different `slug` renames the Global key.
 The file writes keys as an integration does: a key another category holds is reported for its cell
-and not written, and the rest of the file applies. The `import_export` page describes the columns,
-the cells and the refusals.
+and not written, and the rest of the file applies. A key written where a URL redirects rule starts is
+reported in the result's `warnings` as
+`{ kind: "url_key_shadows_redirect", index, column, key, ruleIds }`, and the file still applies. The
+`import_export` page describes the columns, the cells and the refusals.
 
 ### On the storefront {#categories-on-the-storefront}
 
@@ -341,12 +351,48 @@ URL redirects is off, nothing is recorded: the old address answers not found, un
 current key of the category there, which redirects as described above. Switching URL redirects on
 again does not add rules for changes made while it was off; rules made before keep working.
 
+### A new key at a redirect rule's address {#a-new-key-at-a-redirect-rules-address}
+
+A URL redirects rule may already start at an address a key change gives the category — for example
+`/en/c/cordless` when you give a category the English key `cordless`. While the **URL redirects**
+module is on, every category key write checks for that before it saves. It looks at the addresses
+the write adds to the category, on each channel and language: a new key at its scope, and a new
+Global key on every channel where it applies. A key that does not change is not checked. It
+counts enabled exact-address rules on that channel or on all channels, in that language or in none;
+a rule that already leads to this category, a rule bound to a query string, and prefix and pattern
+rules are not counted. The categories file is the exception for a rule that leads to the category:
+it checks the whole file at once, so such a rule is reported there too, though the key only makes
+it unreachable. What the category does to the rule depends on the rule:
+
+- a rule that redirects **only when no page is found** stops applying there, because the category
+  page is found at that address;
+- a rule that **always** redirects keeps redirecting, so visitors do not reach the category at that
+  address — except on a sales channel that requires signing in, or when the rule's target is not
+  public: there the rule gives way to the category page, as one that redirects only when no page is
+  found does.
+
+How you are told depends on where the key comes from:
+
+- **In the category editor**, **Save** asks first. A confirmation lists each address with its sales
+  channel and what happens to its rule. **Cancel** saves nothing and keeps your changes; **Save anyway** saves. Through the
+  API, the request is refused with `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` and writes nothing;
+  `details.shadows` lists `{ channelId, channelCode, languageCode, key, path, ruleId, applies }` for each address
+  and rule. Send the same request with those keys in `confirmRedirectShadows` to save it. The audit
+  entry records the confirmed keys and rules under `confirmedRedirectShadows`.
+- **From `setUrlKeys` and the categories file**, the key is written and a warning is reported, as
+  described above. Nothing is refused for it.
+
+A rule is never changed or switched off by this check: edit it under URL redirects. While URL
+redirects is off nothing is checked, nothing asks and nothing warns. A rule created while the save
+is in progress may not be noticed.
+
 ### Category key errors
 
 | Code | Status | When |
 | --- | --- | --- |
 | `CATEGORY_SLUG_TAKEN` | 409 | The Global key is another live category's Global, Channel or Channel × language key; `details.conflicts` names each holder |
 | `CATEGORY_URL_KEY_TAKEN` | 409 | A Channel or Channel × language key is another category's key in that channel (any language), or its Global key |
+| `CATEGORY_URL_KEY_SHADOWS_REDIRECT` | 409 | URL redirects is on, and a new address of the category is where an enabled redirect rule starts; `details.shadows` lists each address and rule. Nothing was written; send the request again with the keys in `confirmRedirectShadows` |
 | `SCOPE_INVALID` | 422 | A key for a channel that does not exist, or a language the channel does not offer |
 | `NOT_FOUND` | 404 | The category of a key write does not exist, or the former spelling is not one of the category's enabled former spellings |
 | `CATEGORY_NOT_FOUND` | 404 | The category of a former-spelling disable does not exist |

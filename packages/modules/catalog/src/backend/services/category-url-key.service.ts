@@ -384,6 +384,23 @@ export function planCategoryUrlKeyWrites(
   return { slug, rows, writes: planned };
 }
 
+/**
+ * {@link planCategoryUrlKeyWrites}, answering `null` for a write it refuses (`HttpError`: grammar,
+ * scope) — for a pre-flight that leaves the refusal to the write itself. Anything else is rethrown.
+ */
+export function planOrNull(
+  before: { slug: string; rows: readonly KeyRowLike[] },
+  writes: readonly CategoryUrlKeyWrite[],
+  channels: ReadonlyMap<string, CategoryKeyChannel>,
+): CategoryUrlKeyPlan | null {
+  try {
+    return planCategoryUrlKeyWrites(before, writes, channels);
+  } catch (error) {
+    if (error instanceof HttpError) return null;
+    throw error;
+  }
+}
+
 /** A residual constraint violation is a taken key — never a 500, never the constraint's name. */
 function keyViolation(err: unknown): 'slug' | 'row' | null {
   const code = (err as { code?: unknown })?.code ?? (err as { cause?: { code?: unknown } })?.cause?.code;
@@ -570,6 +587,39 @@ export class CategoryUrlKeyService {
     const slugChanged = beforeState.slug !== afterState.slug;
     const keysChanged = JSON.stringify(beforeState.urlKeys) !== JSON.stringify(afterState.urlKeys);
     return { changed: slugChanged || keysChanged, slugChanged, keysChanged, before: beforeState, after: afterState, outcomes };
+  }
+
+  /**
+   * Ruling OQ-4a (research R-19) — a category's keys before and after `writes`, read and planned
+   * with no lock and nothing written: the redirect-shadow pre-flight that runs before the write's
+   * Command. `categoryId` `null` is a new category, which has no keys before and whose Global key
+   * is `slug`. `null` when the write is one the Command refuses — an unknown category, a key outside
+   * the grammar, a scope the channels do not offer — so the Command answers that refusal itself.
+   * Not a write: the plan may differ from what the Command later writes (a key taken meanwhile).
+   */
+  async preview(
+    em: EntityManager,
+    categoryId: string | null,
+    writes: readonly CategoryUrlKeyWrite[],
+    slug?: string,
+  ): Promise<{ before: { slug: string; rows: KeyRowLike[] } | null; after: { slug: string; rows: KeyRowLike[] }; channels: CategoryKeyChannel[] } | null> {
+    let before: { slug: string; rows: KeyRowLike[] } | null = null;
+    if (categoryId !== null) {
+      const category = isUuidShape(categoryId) ? await em.findOne(Category, { id: categoryId, deletedAt: null }) : null;
+      if (!category) return null;
+      before = { slug: category.slug, rows: keyRowsOf(await em.find(CategoryUrlKey, { categoryId })) };
+    }
+    const channels = await this.#channels(em);
+    const global = categoryId === null ? normaliseCategoryUrlKey(slug ?? '') : null;
+    if (global !== null && !categoryUrlKeySchema.safeParse(global).success) return null;
+    const plan = planOrNull(before ?? { slug: global ?? '', rows: [] }, writes, channels);
+    if (plan === null) return null;
+    return { before, after: { slug: plan.slug, rows: plan.rows }, channels: [...channels.values()] };
+  }
+
+  /** Every sales channel as the writer reads them (ordered by code): the file's redirect-shadow pre-flight. */
+  async channelList(em: EntityManager): Promise<CategoryKeyChannel[]> {
+    return [...(await this.#channels(em)).values()];
   }
 
   /**

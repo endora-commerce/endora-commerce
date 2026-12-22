@@ -82,7 +82,19 @@ export type CategoryEventEmitter = (event: CommandEvent) => void;
 /** The key-writing options a route adds: the language a refusal names the holder in. */
 export interface CategoryKeyWriteOptions {
   readonly language?: string | undefined;
+  /**
+   * Ruling OQ-4a — the redirect shadows the operator confirmed with `confirmRedirectShadows`, as the
+   * audit entry records them (`after.confirmedRedirectShadows`, data-model §6). Found by the admin
+   * route's pre-flight before the Command; absent or empty, nothing is recorded.
+   */
+  readonly confirmedRedirectShadows?: ReadonlyArray<{ key: string; ruleIds: string[] }> | undefined;
 }
+
+/** `after.confirmedRedirectShadows` when the operator confirmed any (ruling OQ-4a), else nothing. */
+const confirmedShadowsOf = (options: CategoryKeyWriteOptions | undefined) =>
+  options?.confirmedRedirectShadows !== undefined && options.confirmedRedirectShadows.length > 0
+    ? { confirmedRedirectShadows: options.confirmedRedirectShadows.map((entry) => ({ key: entry.key, ruleIds: [...entry.ruleIds] })) }
+    : {};
 
 /** `channelUrlKeys` (the admin encoding, `{ inherit: true }` = remove) as the writer's writes. */
 export function channelUrlKeyWrites(list: readonly CategoryChannelUrlKeyWrite[] | undefined): CategoryUrlKeyWrite[] {
@@ -276,6 +288,7 @@ export function makeCreateCategoryCommand(
           isActive: created.isActive,
           customFieldValues: created.customFieldValues,
           ...(effects.after.urlKeys.length > 0 ? { urlKeys: effects.after.urlKeys } : {}),
+          ...confirmedShadowsOf(options),
         },
       };
     },
@@ -402,7 +415,7 @@ export function makeUpdateCategoryCommand(
       return {
         result: cat,
         before: { ...before, urlKeys: effects.before.urlKeys },
-        after: { ...after, urlKeys: effects.after.urlKeys, changedFields: changedFields.sort() },
+        after: { ...after, urlKeys: effects.after.urlKeys, changedFields: changedFields.sort(), ...confirmedShadowsOf(options) },
       };
     },
     // Feature 068 — the subtree's products carry this category's slug and
