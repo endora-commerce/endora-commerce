@@ -5,10 +5,8 @@ import {
   type AdminFilterLandingPage,
   type AdminFilterLandingPageListItem,
   type AdminFilterLandingPageListQuery,
-  type CanonicalLandingFilter,
   type CatalogAttributeView,
   type CatalogCategoryRecord,
-  type CatalogProductFilter,
   type CatalogSellableProductQuery,
   type CreateFilterLandingPageRequest,
   type FilterableLandingAttributesResponse,
@@ -31,6 +29,7 @@ import {
 import { FilterLandingPage } from '../entities/filter-landing-page.entity.js';
 import { FilterLandingPageLanguage } from '../entities/filter-landing-page-language.entity.js';
 import { isLandingAttributeValueType, landingAttributeValues, landingFilterProblems } from './landing-page-validity.js';
+import { landingProductFilter } from './landing-product-filter.js';
 import type { ExistingLandingPage, LandingPageWriter } from './landing-page-writer.js';
 
 /**
@@ -131,31 +130,6 @@ function labelIn(labels: Record<string, string> | null | undefined, fallback: st
   const primary = language.split('-')[0]!.toLowerCase();
   const near = entries.find(([tag]) => tag.split('-')[0]!.toLowerCase() === primary);
   return near !== undefined && near[1] !== '' ? near[1] : fallback;
-}
-
-/**
- * The landing filter as the catalogue's filter evaluation reads it: an `and` over the attributes.
- * A single value is matched by `in`. A multiselect stores an array, which `in` compares as one
- * text, so each wanted option is looked for as the quoted element it is in that text.
- */
-export function landingProductFilter(filters: readonly CanonicalLandingFilter[], attributes: readonly CatalogAttributeView[]): CatalogProductFilter {
-  const types = new Map(attributes.map((attribute) => [attribute.key, attribute.valueType]));
-  return {
-    kind: 'group',
-    op: 'and',
-    children: filters.map((filter): CatalogProductFilter => {
-      const field = { kind: 'attribute' as const, key: filter.attributeKey };
-      const type = types.get(filter.attributeKey);
-      if (type === 'multiselect') {
-        return {
-          kind: 'group',
-          op: 'or',
-          children: filter.values.map((value) => ({ kind: 'condition' as const, field, op: 'contains' as const, values: [JSON.stringify(value)] })),
-        };
-      }
-      return { kind: 'condition', field, op: 'in', values: type === 'boolean' ? filter.values.map((value) => value === 'true') : filter.values };
-    }),
-  };
 }
 
 export class LandingPageAdminService {
