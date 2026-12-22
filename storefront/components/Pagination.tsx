@@ -119,22 +119,33 @@ function NumberedPagination(props: NumberedPaginationProps): ReactNode {
   const href = (n: number): string => listingPageHref(props.basePath, props.baseQuery, n);
   const items: ReactNode[] = [];
   if (last !== null) {
-    let previous = 0;
+    // Two sequences from one list: every number on a wide screen, and on a phone (below `sm`) only
+    // the first, the last and the pages within two of the current one. The far jumps stay in the
+    // markup, hidden by CSS alone, so the server HTML a crawler reads is the same on every screen.
+    // Each gap is drawn where either sequence skips a number, and hidden where only the other does.
+    let previousWide = 0;
+    let previousPhone = 0;
     for (const n of [...listingPageLinks(page, last), page].sort((a, b) => a - b)) {
-      if (n - previous > 1) {
+      const onPhone = n === 1 || n === last || Math.abs(n - page) <= 2;
+      const wideGap = n - previousWide > 1;
+      const phoneGap = onPhone && n - previousPhone > 1;
+      if (wideGap || phoneGap) {
         items.push(
-          <li key={`gap-${n}`} className="inline-flex min-h-[44px] items-center px-[2px] text-muted" aria-hidden="true">
+          <li
+            key={`gap-${n}`}
+            className={`inline-flex min-h-[44px] items-center px-[2px] text-muted${wideGap ? (phoneGap ? '' : ' max-sm:hidden') : ' sm:hidden'}`}
+            aria-hidden="true"
+          >
             …
           </li>,
         );
       }
       items.push(
-        <li key={n}>
+        <li key={n} {...(onPhone ? {} : { className: 'max-sm:hidden' })}>
           {n === page ? (
-            <span
-              aria-current="page"
-              className={`${PAGE_ITEM} rounded-md border border-accent bg-accent font-semibold text-white`}
-            >
+            // The primary button's own colours, so a theme that re-points them keeps its contrast;
+            // not a link, so it neither lifts nor changes colour under the pointer.
+            <span aria-current="page" className={`btn btn--primary btn--sm pointer-events-none ${PAGE_ITEM} font-semibold`}>
               {/* Read as "Page 50", like the links around it; the bare number is for the eye. */}
               <span className="sr-only">{format(t('commerce.listing.pageLink'), { page: String(n) })}</span>
               <span aria-hidden="true">{n}</span>
@@ -142,6 +153,8 @@ function NumberedPagination(props: NumberedPaginationProps): ReactNode {
           ) : (
             <LocalizedLink
               href={href(n) as never}
+              // Up to fourteen whole listing pages in view; only "next" is worth fetching ahead.
+              prefetch={false}
               aria-label={format(t('commerce.listing.pageLink'), { page: String(n) })}
               className={`btn btn--outline btn--sm ${PAGE_ITEM}`}
             >
@@ -150,7 +163,8 @@ function NumberedPagination(props: NumberedPaginationProps): ReactNode {
           )}
         </li>,
       );
-      previous = n;
+      previousWide = n;
+      if (onPhone) previousPhone = n;
     }
   }
 

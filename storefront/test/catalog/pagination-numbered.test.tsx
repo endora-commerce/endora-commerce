@@ -39,11 +39,17 @@ function numberLinks(html: string): number[] {
     .map((a) => Number(a.text));
 }
 
-/** The visible sequence: numbers, the current one as `[n]`, and `…` for a gap. */
-function sequence(html: string): string[] {
+/**
+ * The visible sequence: numbers, the current one as `[n]`, and `…` for a gap — on a wide screen, or
+ * on a phone (below `sm`), where an item classed `max-sm:hidden` is not shown and one classed
+ * `sm:hidden` is shown only there.
+ */
+function sequence(html: string, viewport: 'wide' | 'phone' = 'wide'): string[] {
   const list = /<ul[^>]*>(.*)<\/ul>/s.exec(html)?.[1] ?? '';
-  return [...list.matchAll(/<li[^>]*>(.*?)<\/li>/gs)]
-    .map((m) => m[1] ?? '')
+  const hiddenBy = viewport === 'phone' ? /\bmax-sm:hidden\b/ : /(?:^|\s)sm:hidden\b/;
+  return [...list.matchAll(/<li([^>]*)>(.*?)<\/li>/gs)]
+    .filter((m) => !hiddenBy.test(/class="([^"]*)"/.exec(m[1] ?? '')?.[1] ?? ''))
+    .map((m) => m[2] ?? '')
     .filter((item) => !/rel="(?:prev|next)"/.test(item))
     .map((item) => {
       // The current page's spoken name ("Page 5") is screen-reader text; the visible number is what is read here.
@@ -177,6 +183,58 @@ describe('Pagination — numbered mode presentation (T035 designer review)', () 
   it('keeps the previous and next words in the markup but shows only the chevron on a phone', () => {
     expect(html).toMatch(/rel="prev"[^>]*>.*?<span class="max-sm:sr-only">Previous page<\/span><\/a>/s);
     expect(html).toMatch(/rel="next"[^>]*><span class="max-sm:sr-only">Next page<\/span>/);
+  });
+});
+
+describe('Pagination — numbered mode on a phone (review follow-up)', () => {
+  it('hides the far jumps below sm, keeping first, last, the near neighbours and one gap each side', () => {
+    const html = renderToString(<Pagination {...BASE} page={500} totalPages={7011} hasMore />);
+
+    expect(sequence(html, 'phone')).toEqual(['1', '…', '498', '499', '[500]', '501', '502', '…', '7011']);
+    expect(sequence(html, 'wide')).toEqual([
+      '1', '…', '400', '…', '490', '…', '498', '499', '[500]', '501', '502', '…', '510', '…', '600', '…', '1500', '…', '7011',
+    ]);
+  });
+
+  it('keeps every far jump in the server HTML, so a crawler still follows it', () => {
+    const html = renderToString(<Pagination {...BASE} page={500} totalPages={7011} hasMore />);
+
+    expect(numberLinks(html)).toEqual([1, 400, 490, 498, 499, 501, 502, 510, 600, 1500, 7011]);
+  });
+
+  it('shows a gap on a phone where only a hidden jump closed it on a wide screen', () => {
+    // Page 1 of 12: 11 (a jump of 10) sits next to 12; hidden on a phone, 3 and 12 need a gap.
+    const html = renderToString(<Pagination {...BASE} page={1} totalPages={12} hasMore />);
+
+    expect(sequence(html, 'wide')).toEqual(['[1]', '2', '3', '…', '11', '12']);
+    expect(sequence(html, 'phone')).toEqual(['[1]', '2', '3', '…', '12']);
+  });
+
+  it('keeps previous and next on a phone', () => {
+    const html = renderToString(<Pagination {...BASE} page={500} totalPages={7011} hasMore />);
+    const steps = [...html.matchAll(/<li([^>]*)>(?:(?!<\/li>).)*rel="(?:prev|next)"/gs)].map((m) => m[1] ?? '');
+
+    expect(steps).toHaveLength(2);
+    for (const attrs of steps) expect(attrs).not.toMatch(/hidden/);
+  });
+
+  it('shows at most nine targets on a phone, whatever the series', () => {
+    for (const [page, total] of [[1, 25000], [2, 25000], [500, 7011], [12500, 25000], [24999, 25000], [25000, 25000]] as const) {
+      const html = renderToString(<Pagination {...BASE} page={page} totalPages={total} hasMore={page < total} />);
+      const targets = sequence(html, 'phone').filter((item) => item !== '…').length + (page > 1 ? 1 : 0) + (page < total ? 1 : 0);
+      expect(targets, `page ${page} of ${total}`).toBeLessThanOrEqual(9);
+    }
+  });
+});
+
+describe('Pagination — the current page shares the primary button\'s colours (review follow-up)', () => {
+  it('is drawn with .btn--primary, not with colours of its own', () => {
+    const html = renderToString(<Pagination {...BASE} page={3} totalPages={5} hasMore />);
+    const current = /<span ([^>]*aria-current="page"[^>]*)>/.exec(html)?.[1] ?? '';
+    const classes = /class="([^"]*)"/.exec(current)?.[1] ?? '';
+
+    expect(classes.split(' ')).toEqual(expect.arrayContaining(['btn', 'btn--primary']));
+    expect(classes).not.toMatch(/\bbg-accent\b|\btext-white\b|\bborder-accent\b/);
   });
 });
 
