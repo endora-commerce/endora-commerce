@@ -99,6 +99,8 @@ export const productCountResponseSchema = z.object({
 - Concurrent cold requests in one process share one computation (an in-process map of promises keyed
   like the cache). No cross-process lock: at most one computation per process per key, each bounded by
   the 5 s limit.
+- The count is computed with the audience its key stands for: signed-in without an organisation for
+  `auth`, anonymous for `anon`; only `org:<id>` counts with the organisation (FR-013).
 - **Audience** (FR-013): `anon`; `auth` for a signed-in caller; `org:<id>` **only** when the caller's
   organisation is named on an effective allow-list of the channel. Why that suffices: the audience rule
   (`audienceCaseSql`, `product-availability.sql.ts`) lets an organisation see more than any signed-in

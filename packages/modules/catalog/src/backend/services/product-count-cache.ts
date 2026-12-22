@@ -90,20 +90,23 @@ export class ProductCountCache {
   }
 
   /**
-   * The listing's count for this audience: the cached one, or `count()`'s, stored for five minutes.
+   * The listing's count for this audience: the cached one, or `count`'s, stored for five minutes.
+   * `count` is handed the audience the **key** stands for, not the caller's own, so what is stored
+   * under a key is right for everyone who reads it, however old the allow-listed set is.
    * `null` when the count reached its time limit, now or within the last minute. A count that fails
    * otherwise fails the request and stores nothing.
    */
   async totalItems(
     listing: ProductCountListing,
     audience: ProductAudience,
-    count: () => Promise<ProductCountOutcome>,
+    count: (audience: ProductAudience) => Promise<ProductCountOutcome>,
   ): Promise<number | null> {
-    const key = ProductCountCache.keyFor(listing, await this.audienceOf(listing.channelId, audience));
+    const keyed = await this.audienceOf(listing.channelId, audience);
+    const key = ProductCountCache.keyFor(listing, keyed);
     return this.#shared(key, async () => {
       const cached = await this.#read(key);
       if (cached.status === 'hit') return cached.value;
-      const outcome = await count();
+      const outcome = await count(countedAudience(keyed, audience));
       if (cached.status === 'miss') {
         await this.#write(
           key,
@@ -217,6 +220,13 @@ export async function readAllowListedOrganizationIds(em: EntityManager, channelI
 function audienceKey(audience: ProductAudience, named: readonly string[]): string {
   if (audience.organizationId !== null && named.includes(audience.organizationId)) return `org:${audience.organizationId}`;
   return audience.authenticated ? 'auth' : 'anon';
+}
+
+/** The audience a key of {@link audienceKey} stands for; only `org:<id>` counts with the organisation. */
+function countedAudience(keyed: string, audience: ProductAudience): ProductAudience {
+  if (keyed === 'anon') return { organizationId: null, authenticated: false };
+  if (keyed === 'auth') return { organizationId: null, authenticated: true };
+  return audience;
 }
 
 function parseOrganizationIds(raw: string): string[] | null {
