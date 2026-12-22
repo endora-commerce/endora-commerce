@@ -37,6 +37,25 @@ export const LANDING_FILTER_VALUES_MAX = 8;
 /** At most this many attributes make a landing page (FR-002). */
 export const LANDING_FILTER_ATTRIBUTES_MAX = 4;
 
+/** A slug holds at most this many characters (FR-004). */
+export const LANDING_SLUG_MAX_LENGTH = 160;
+
+/** Spec 214's key grammar: lower-case words of ASCII letters and digits joined by single hyphens. */
+const LANDING_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * A slug as it is stored and compared: NFC, lower case (FR-004). Applied to what an operator
+ * types and to the storefront's path segment alike; the grammar is checked on the result.
+ */
+export function normalizeLandingSlug(slug: string): string {
+  return slug.normalize('NFC').toLowerCase();
+}
+
+/** Whether a normalised slug is in the grammar and at most {@link LANDING_SLUG_MAX_LENGTH} long. */
+export function isLandingSlug(slug: string): boolean {
+  return slug.length <= LANDING_SLUG_MAX_LENGTH && LANDING_SLUG_PATTERN.test(slug);
+}
+
 /** A signature text that is not in the grammar — the import file's `filters` cell, typically. */
 export class LandingFilterSyntaxError extends Error {
   constructor(message: string) {

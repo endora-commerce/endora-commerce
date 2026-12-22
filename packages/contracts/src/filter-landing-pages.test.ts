@@ -3,8 +3,22 @@ import { describe, expect, it } from 'vitest';
 // so the source is read through the test runner rather than `node:fs`.
 import rawSignatureSource from './filter-landing-page-signature.ts?raw';
 import {
+  adminFilterLandingPageListQuerySchema,
+  adminFilterLandingPageSchema,
   canonicalLandingFilters,
   composeLandingRedirect,
+  createFilterLandingPageRequestSchema,
+  FILTER_LANDING_PAGE_ERROR_CODES,
+  FILTER_LANDING_PAGES_CHANGED_EVENT,
+  filterableLandingAttributesResponseSchema,
+  filterLandingPagesChangedEventSchema,
+  filterLandingPageValidateRequestSchema,
+  filterLandingPageValidateResponseSchema,
+  isLandingSlug,
+  normalizeLandingSlug,
+  storefrontCategoryLandingIndexSchema,
+  storefrontLandingResolutionSchema,
+  updateFilterLandingPageRequestSchema,
   LandingFilterSyntaxError,
   landingFilterSignature,
   parseLandingFilters,
@@ -142,5 +156,307 @@ describe('the signature helpers are on a Zod-free subpath', () => {
     expect(code).not.toMatch(/^\s*import\s/m);
     expect(code).not.toMatch(/\bimport\(/);
     expect(code).not.toMatch(/['"]zod['"]/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T005 — the schemas (`contracts/admin-api.md` §1 – §2, `storefront-api.md` §2 – §3,
+// `sources-and-events.md` §1)
+// ---------------------------------------------------------------------------
+
+const CHANNEL = '11111111-1111-4111-8111-111111111111';
+const CATEGORY = '22222222-2222-4222-8222-222222222222';
+const PAGE = '33333333-3333-4333-8333-333333333333';
+
+const version = (overrides: Record<string, unknown> = {}) => ({
+  languageCode: 'pl-PL',
+  slug: 'wiertarki-bosch',
+  title: 'Wiertarki Bosch',
+  metaDescription: null,
+  heading: 'Wiertarki Bosch',
+  introContent: null,
+  footerContent: null,
+  ...overrides,
+});
+
+const create = (overrides: Record<string, unknown> = {}) => ({
+  salesChannelId: CHANNEL,
+  categoryId: CATEGORY,
+  code: 'drills-bosch',
+  filters: [{ attributeKey: 'brand', values: ['bosch'] }],
+  languages: [version()],
+  ...overrides,
+});
+
+describe('createFilterLandingPageRequestSchema', () => {
+  it('accepts a page and fills the defaults', () => {
+    const parsed = createFilterLandingPageRequestSchema.parse(create());
+    expect(parsed).toMatchObject({ isActive: true, position: 0, acceptedRedirectWarnings: [] });
+    expect(parsed.languages[0]).toMatchObject({ introContent: null, footerContent: null });
+  });
+
+  it('defaults absent documents and meta description to null', () => {
+    const parsed = createFilterLandingPageRequestSchema.parse(
+      create({ languages: [{ languageCode: 'pl-PL', slug: 'a', title: 'A', heading: 'A' }] }),
+    );
+    expect(parsed.languages[0]).toMatchObject({ metaDescription: null, introContent: null, footerContent: null });
+  });
+
+  it.each([
+    ['one value', [{ attributeKey: 'brand', values: ['a'] }], true],
+    ['eight values over four attributes', [
+      { attributeKey: 'a', values: ['1', '2'] },
+      { attributeKey: 'b', values: ['1', '2'] },
+      { attributeKey: 'c', values: ['1', '2'] },
+      { attributeKey: 'd', values: ['1', '2'] },
+    ], true],
+    ['no filter', [], false],
+    ['an attribute with no value', [{ attributeKey: 'brand', values: [] }], false],
+    ['nine values', [{ attributeKey: 'a', values: ['1', '2', '3', '4', '5'] }, { attributeKey: 'b', values: ['1', '2', '3', '4'] }], false],
+    ['five attributes', ['a', 'b', 'c', 'd', 'e'].map((attributeKey) => ({ attributeKey, values: ['1'] })), false],
+    ['an empty value', [{ attributeKey: 'brand', values: [''] }], false],
+    ['an empty key', [{ attributeKey: '', values: ['a'] }], false],
+  ])('filters: %s', (_name, filters, ok) => {
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ filters })).success).toBe(ok);
+  });
+
+  it.each([
+    ['drills-bosch', true],
+    ['a', true],
+    ['0_x', true],
+    ['a'.repeat(64), true],
+    ['a'.repeat(65), false],
+    ['Drills', false],
+    ['-drills', false],
+    ['_drills', false],
+    ['wiertarki bosch', false],
+    ['', false],
+  ])('code %j ⇒ %s', (code, ok) => {
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ code })).success).toBe(ok);
+  });
+
+  it.each([
+    ['slug', 'a'.repeat(160), true],
+    ['slug', 'a'.repeat(161), false],
+    ['slug', '', false],
+    ['title', 'a'.repeat(160), true],
+    ['title', 'a'.repeat(161), false],
+    ['title', '', false],
+    ['heading', 'a'.repeat(255), true],
+    ['heading', 'a'.repeat(256), false],
+    ['heading', '', false],
+    ['metaDescription', 'a'.repeat(400), true],
+    ['metaDescription', 'a'.repeat(401), false],
+  ])('%s of length %#', (field, value, ok) => {
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ languages: [version({ [field]: value })] })).success).toBe(ok);
+  });
+
+  it('needs at least one version and refuses two of one language, whatever its case', () => {
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ languages: [] })).success).toBe(false);
+    const twice = create({ languages: [version(), version({ languageCode: 'PL-pl', slug: 'b' })] });
+    expect(createFilterLandingPageRequestSchema.safeParse(twice).success).toBe(false);
+  });
+
+  it('bounds position and refuses a non-uuid channel or category', () => {
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ position: -1 })).success).toBe(false);
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ position: 100_001 })).success).toBe(false);
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ salesChannelId: 'web' })).success).toBe(false);
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ categoryId: 'drills' })).success).toBe(false);
+  });
+});
+
+describe('updateFilterLandingPageRequestSchema', () => {
+  const update = (overrides: Record<string, unknown> = {}) => {
+    const { salesChannelId: _channel, categoryId: _category, ...rest } = create();
+    return { ...rest, expectedVersion: 1, ...overrides };
+  };
+
+  it('takes no channel or category: both are fixed once created', () => {
+    const parsed = updateFilterLandingPageRequestSchema.parse({ ...update(), salesChannelId: CHANNEL, categoryId: CATEGORY });
+    expect(parsed).not.toHaveProperty('salesChannelId');
+    expect(parsed).not.toHaveProperty('categoryId');
+  });
+
+  it('requires expectedVersion of at least 1', () => {
+    expect(updateFilterLandingPageRequestSchema.safeParse(update()).success).toBe(true);
+    expect(updateFilterLandingPageRequestSchema.safeParse(update({ expectedVersion: 0 })).success).toBe(false);
+    const { expectedVersion: _v, ...without } = update();
+    expect(updateFilterLandingPageRequestSchema.safeParse(without).success).toBe(false);
+  });
+});
+
+describe('the slug grammar (FR-004, ruling OQ-1)', () => {
+  it('normalises to NFC lower case', () => {
+    expect(normalizeLandingSlug('Wiertarki-BOSCH')).toBe('wiertarki-bosch');
+    expect(normalizeLandingSlug('Z\u0307')).toBe('\u017C');
+  });
+
+  it.each([
+    ['wiertarki-bosch', true],
+    ['a1-b2', true],
+    ['a'.repeat(160), true],
+    ['a'.repeat(161), false],
+    ['wiertarki--bosch', false],
+    ['-wiertarki', false],
+    ['wiertarki-', false],
+    ['wiertarki_bosch', false],
+    ['żarówki', false],
+    ['Wiertarki', false],
+    ['', false],
+  ])('%j ⇒ %s', (slug, ok) => {
+    expect(isLandingSlug(slug)).toBe(ok);
+  });
+});
+
+describe('the validate shapes', () => {
+  it('takes the create shape and an optional id', () => {
+    expect(filterLandingPageValidateRequestSchema.safeParse(create()).success).toBe(true);
+    expect(filterLandingPageValidateRequestSchema.safeParse({ ...create(), id: PAGE }).success).toBe(true);
+    expect(filterLandingPageValidateRequestSchema.safeParse({ ...create(), id: 'x' }).success).toBe(false);
+  });
+
+  it('answers paths, refusals, the three warnings and approximate counts', () => {
+    const answer = {
+      data: {
+        paths: [{ languageCode: 'pl-PL', path: '/c/wiertarki/wiertarki-bosch' }],
+        refusals: [{ code: 'FILTER_LANDING_PAGE_SLUG_TAKEN', field: 'languages.0.slug', details: { holderId: PAGE } }],
+        warnings: [
+          { code: 'LANDING_ADDRESS_SHADOWS_REDIRECT', languageCode: 'pl-PL', ruleId: PAGE, applies: 'always' },
+          { code: 'LANDING_NO_MATCHING_PRODUCTS', languageCode: 'pl-PL' },
+          { code: 'LANDING_DUPLICATES_CATEGORY', languageCode: 'en-US' },
+        ],
+        matchingProducts: [{ languageCode: 'pl-PL', count: 0, categoryCount: 12, approximate: true }],
+      },
+    };
+    expect(filterLandingPageValidateResponseSchema.parse(answer)).toEqual(answer);
+    expect(filterLandingPageValidateResponseSchema.parse({ data: { ...answer.data, matchingProducts: null } }).data.matchingProducts).toBeNull();
+    const notApproximate = { data: { ...answer.data, matchingProducts: [{ languageCode: 'pl-PL', count: 1, categoryCount: 1, approximate: false }] } };
+    expect(filterLandingPageValidateResponseSchema.safeParse(notApproximate).success).toBe(false);
+  });
+});
+
+describe('the admin read shapes', () => {
+  const page = {
+    id: PAGE,
+    salesChannelId: CHANNEL,
+    categoryId: CATEGORY,
+    code: 'drills-bosch',
+    filters: [{ attributeKey: 'brand', values: ['bosch'] }],
+    signature: 'brand=bosch',
+    isActive: true,
+    position: 0,
+    version: 1,
+    state: 'ok',
+    stateReasons: [],
+    languages: [{ ...version(), path: '/c/wiertarki/wiertarki-bosch', servable: true, contentChangedAt: '2026-12-22T10:00:00.000Z' }],
+    createdAt: '2026-12-22T10:00:00.000Z',
+    updatedAt: '2026-12-22T10:00:00.000Z',
+  };
+
+  it('reads a page with its versions, paths and state', () => {
+    expect(adminFilterLandingPageSchema.parse(page)).toEqual(page);
+    expect(adminFilterLandingPageSchema.safeParse({ ...page, state: 'broken' }).success).toBe(false);
+  });
+
+  it.each(['ok', 'inactive', 'needs_attention', 'category_unavailable', 'channel_unavailable'])('state %s', (state) => {
+    expect(adminFilterLandingPageSchema.safeParse({ ...page, state }).success).toBe(true);
+  });
+
+  it('lists with filters, a cursor and a limit of at most 100', () => {
+    expect(adminFilterLandingPageListQuerySchema.parse({})).toMatchObject({ limit: 50 });
+    expect(
+      adminFilterLandingPageListQuerySchema.parse({
+        salesChannelId: CHANNEL,
+        categoryId: CATEGORY,
+        state: 'needs_attention',
+        isActive: 'false',
+        languageMissing: 'en-US',
+        q: 'bosch',
+        cursor: 'abc',
+        limit: '100',
+      }),
+    ).toMatchObject({ isActive: false, limit: 100, state: 'needs_attention' });
+    expect(adminFilterLandingPageListQuerySchema.safeParse({ limit: '101' }).success).toBe(false);
+    expect(adminFilterLandingPageListQuerySchema.safeParse({ isActive: 'maybe' }).success).toBe(false);
+  });
+
+  it('lists the filterable attributes with labels and options', () => {
+    const answer = {
+      data: [{ attributeKey: 'brand', label: 'Brand', valueType: 'select', options: [{ value: 'bosch', label: 'Bosch' }] }],
+    };
+    expect(filterableLandingAttributesResponseSchema.parse(answer)).toEqual(answer);
+    const notValueBased = { data: [{ ...answer.data[0], valueType: 'number' }] };
+    expect(filterableLandingAttributesResponseSchema.safeParse(notValueBased).success).toBe(false);
+  });
+});
+
+describe('the storefront shapes', () => {
+  it('reads a category landing index', () => {
+    const index = {
+      categoryId: CATEGORY,
+      languageCode: 'pl-PL',
+      landingPages: [{ id: PAGE, signature: 'brand=bosch', path: '/c/wiertarki/wiertarki-bosch', heading: 'Wiertarki Bosch', position: 0 }],
+    };
+    expect(storefrontCategoryLandingIndexSchema.parse(index)).toEqual(index);
+  });
+
+  it('reads both kinds of resolution', () => {
+    const landing = {
+      kind: 'landing',
+      id: PAGE,
+      categoryId: CATEGORY,
+      languageCode: 'pl-PL',
+      filters: [{ attributeKey: 'brand', values: ['bosch'] }],
+      title: 'Wiertarki Bosch',
+      metaDescription: null,
+      heading: 'Wiertarki Bosch',
+      introContent: null,
+      footerContent: null,
+      paths: {
+        canonical: '/c/wiertarki/wiertarki-bosch',
+        alternates: [{ languageCode: 'pl-PL', path: '/c/wiertarki/wiertarki-bosch' }],
+        xDefault: null,
+      },
+    };
+    expect(storefrontLandingResolutionSchema.parse(landing)).toEqual(landing);
+    const redirect = { kind: 'redirect', path: '/c/wiertarki/wiertarki-bosch', permanent: true };
+    expect(storefrontLandingResolutionSchema.parse(redirect)).toEqual(redirect);
+    expect(storefrontLandingResolutionSchema.safeParse({ kind: 'gone' }).success).toBe(false);
+  });
+});
+
+describe('filter_landing_pages.changed.v1 (sources-and-events.md §1)', () => {
+  it('is named and shaped', () => {
+    expect(FILTER_LANDING_PAGES_CHANGED_EVENT).toBe('filter_landing_pages.changed.v1');
+    const payload = {
+      eventId: PAGE,
+      occurredAt: '2026-12-22T10:00:00.000Z',
+      landingPageIds: [PAGE],
+      salesChannelIds: [CHANNEL],
+      categoryIds: [CATEGORY],
+      cause: 'write',
+    };
+    expect(filterLandingPagesChangedEventSchema.parse(payload)).toEqual(payload);
+    expect(filterLandingPagesChangedEventSchema.safeParse({ ...payload, cause: 'import' }).success).toBe(false);
+    expect(filterLandingPagesChangedEventSchema.safeParse({ ...payload, landingPageIds: ['x'] }).success).toBe(false);
+  });
+});
+
+describe('FILTER_LANDING_PAGE_ERROR_CODES (storefront-api.md §6)', () => {
+  it('lists the module\'s codes', () => {
+    expect([...FILTER_LANDING_PAGE_ERROR_CODES].sort()).toEqual(
+      [
+        'FILTER_LANDING_PAGE_NOT_FOUND',
+        'FILTER_LANDING_PAGE_DUPLICATE_FILTERS',
+        'FILTER_LANDING_PAGE_SLUG_TAKEN',
+        'FILTER_LANDING_PAGE_CODE_TAKEN',
+        'FILTER_LANDING_PAGE_SLUG_INVALID',
+        'FILTER_LANDING_PAGE_FILTER_INVALID',
+        'FILTER_LANDING_PAGE_LANGUAGE_NOT_OFFERED',
+        'FILTER_LANDING_PAGE_CATEGORY_UNKNOWN',
+        'FILTER_LANDING_PAGE_LIMIT_REACHED',
+        'FILTER_LANDING_PAGE_VERSION_CONFLICT',
+      ].sort(),
+    );
   });
 });
