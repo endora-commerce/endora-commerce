@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { categoryLogicalPath, sameLanguage, toScopeChannel } from '@endora-commerce/contracts';
+import type { ListingCondition } from './product-availability.sql.js';
 import { effectiveKeyAt, type KeyRowLike } from './url-key.service.js';
 
 /**
@@ -138,9 +139,10 @@ const MAX_ANCESTRY = 1_000;
  * walking **up** from the candidates rather than down from every root. A missing, deleted or
  * inactive ancestor ends the walk short of a root; a parent cycle never reaches one.
  */
-const REACHABLE_AFTER = `with recursive "candidate" as (
+const reachableAfter = (scope: ListingCondition | undefined): string => `with recursive "candidate" as (
     select c."id", c."slug", c."parent_category_id" from "categories" c
-     where c."deleted_at" is null and c."is_active" and (?::uuid is null or c."id" > ?::uuid)
+     where c."deleted_at" is null and c."is_active" and (?::uuid is null or c."id" > ?::uuid) and (?::uuid is null or c."id" < ?::uuid)
+      ${scope === undefined ? '' : `and ${scope.sql('c')}`}
      order by c."id" asc limit ?
   ), "up" ("start", "parent", "depth") as (
     select k."id", k."parent_category_id", 0 from "candidate" k
@@ -164,12 +166,23 @@ export async function listCategoryStorefrontPaths(
   channel: CategoryPathsChannel,
   cursor: string | null,
   limit: number,
+  /** `before`: only ids below it. `scope`: only the candidates it admits; ancestors are not asked. */
+  options: { readonly before?: string | null; readonly scope?: ListingCondition } = {},
 ): Promise<{ items: Array<{ categoryId: string; paths: Map<string, string> }>; next: string | null }> {
   const scan = Math.max(limit + 1, 200);
+  const before = options.before ?? null;
+  const statement = reachableAfter(options.scope);
   const page: ReachableRow[] = [];
   let after = cursor;
   for (;;) {
-    const batch = await em.execute<Array<ReachableRow & { reachable: boolean }>>(REACHABLE_AFTER, [after, after, scan]);
+    const batch = await em.execute<Array<ReachableRow & { reachable: boolean }>>(statement, [
+      after,
+      after,
+      before,
+      before,
+      ...(options.scope?.params ?? []),
+      scan,
+    ]);
     for (const row of batch) if (row.reachable && page.length <= limit) page.push({ id: row.id, slug: row.slug });
     if (page.length > limit || batch.length < scan) break;
     after = batch[batch.length - 1]!.id;

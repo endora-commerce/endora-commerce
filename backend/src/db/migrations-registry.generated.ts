@@ -495,6 +495,7 @@ import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerc
 import { Migration20260425T154404SeoInit } from '@endora-commerce/mod-seo/migrations';
 import { Migration20261025T215911SeoMetaOverrideChannelScope } from '@endora-commerce/mod-seo/migrations';
 import { Migration20261103T171312SeoProductMetaThreeLevels } from '@endora-commerce/mod-seo/migrations';
+import { Migration20261222T144943SeoSitemapIndex } from '@endora-commerce/mod-seo/migrations';
 
 // ── shipments ───────────────────────────────────────────────────────────────
 import { Migration20260817T194652ShipmentsOrderFk } from '@endora-commerce/mod-shipments/migrations';
@@ -1000,6 +1001,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('seo', Migration20260425T154404SeoInit),
   migration('seo', Migration20261025T215911SeoMetaOverrideChannelScope),
   migration('seo', Migration20261103T171312SeoProductMetaThreeLevels),
+  migration('seo', Migration20261222T144943SeoSitemapIndex),
 
   // ── shipments ───────────────────────────────────────────────────────────────
   migration('shipments', Migration20260817T194652ShipmentsOrderFk),

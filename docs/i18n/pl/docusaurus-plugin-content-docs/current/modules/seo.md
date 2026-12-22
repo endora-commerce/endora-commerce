@@ -1,6 +1,6 @@
 ---
 title: SEO
-description: Wyznaczanie meta tagów, mapa witryny XML z pamięcią podręczną, ustawienia robots dla wyszukiwarek i llms.txt
+description: Wyznaczanie meta tagów, indeks map witryny i jego pliki, ustawienia robots dla wyszukiwarek i llms.txt
 ---
 
 # SEO (`seo`)
@@ -12,15 +12,18 @@ dowiadują się o całym sklepie danego kanału sprzedaży.
 
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
-| `GET /api/v1/catalog/sitemap.xml` | roboty wyszukiwarek | Mapa witryny XML z pamięci podręcznej; gdy jest nieaktualna, jest generowana od razu w trakcie żądania |
+| `GET /api/v1/catalog/sitemap.xml` | sklep, roboty wyszukiwarek | **Indeks** map witryny kanału sprzedaży: `<sitemapindex>` z adresami jego plików w sklepie. `404`, gdy kanał nie udostępnia mapy witryny; `503 SITEMAP_NOT_BUILT` z nagłówkiem `Retry-After` do czasu pierwszego zbudowania. Trasa pozostaje dla sklepów, które ją przekazują |
+| `GET /api/v1/storefront/seo/sitemap` | sklep | Mapa witryny kanału sprzedaży jako dane: czy kanał ją ma, dlaczego nie, oraz nazwa, adres, liczba stron i ostatnia zmiana każdego pliku |
+| `GET /api/v1/storefront/seo/sitemap/files/:name` | sklep | Jeden zapisany plik, na przykład `sitemap-products-1.xml`, z silnym `ETag` i `Last-Modified` |
+| `GET /api/v1/storefront/seo/sitemap/pages` | sklep | Plik ze stałymi stronami sklepu, dla podanych ścieżek (`?path=`, można powtarzać) |
 | `GET /api/v1/storefront/seo/robots-policy` | sklep | Domyślna polityka robots kanału sprzedaży, którego dotyczy żądanie, w postaci `{ index, follow }` |
 | `GET /api/v1/storefront/seo/crawler-files` | sklep | To, z czego powstają pliki `robots.txt` i `llms.txt` kanału sprzedaży, którego dotyczy żądanie: jego własne instrukcje i dodatkowa treść wraz z polityką, nazwą sklepu i informacją, czy sklep jest otwarty dla anonimowych odwiedzających. Odpowiada także w sklepie dla nich zamkniętym |
 | `GET /api/v1/storefront/seo/meta/:entityType/:entityId` | sklep | Nadpisania kategorii lub strony CMS obowiązujące w danym języku kanału sprzedaży żądania (`?language=`, a bez niego nagłówek `Accept-Language` żądania, każde dopasowane do języków kanału), pole po polu; `null` tam, gdzie nadpisania nie ma. Opisywana jest tylko strona, którą klient może otworzyć w tym kanale: dla kategorii nieaktywnej lub leżącej pod nieaktywną kategorią, strony CMS, która nie jest opublikowana i aktywna albo której kanał nie udostępnia, języka, którego kanał nie obsługuje, oraz dla produktu odpowiedź to `404` |
 | `GET /api/v1/admin/seo/crawler-files/preview` | administrator (`settings:read`) | Podgląd pliku `robots.txt` albo `llms.txt` kanału sprzedaży — domyślnego kanału systemowego, gdy żaden nie został wskazany: część generowana przez jego sklep, pobrana z tego sklepu, obok zapisanego tekstu |
-| `GET /api/v1/admin/seo/sitemap` | administrator (`catalog:write`) | Jeden wiersz na kanał sprzedaży: adres sklepu, czas ostatniego wygenerowania, rozmiar, liczba adresów URL |
-| `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | administrator (`catalog:write`) | Wymuszenie ponownego wygenerowania dla tego kanału |
-| `GET /api/v1/admin/seo/sitemap/:channelCode/status` | administrator (`catalog:write`) | Czas ostatniego wygenerowania, rozmiar i liczba adresów URL dla tego kanału |
-| `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | administrator (`catalog:write`) | Zapisany XML tego kanału, do podglądu lub pobrania (`?download=1`) |
+| `GET /api/v1/admin/seo/sitemap` | administrator (`catalog:write`) | Jeden wiersz na kanał sprzedaży: adres sklepu, czy mapa jest udostępniana i dlaczego nie, stan jej budowania, ostatni błąd oraz pliki z liczbą stron i rozmiarem |
+| `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` | administrator (`catalog:write`) | Żądanie pełnego przebudowania mapy tego kanału: `202`, gdy trafiło do kolejki, `200`, gdy mapa powstała w trakcie żądania |
+| `GET /api/v1/admin/seo/sitemap/:channelCode/status` | administrator (`catalog:write`) | Ten sam wiersz dla jednego kanału |
+| `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | administrator (`catalog:write`) | Indeks map witryny tego kanału, do podglądu lub pobrania (`?download=1`) |
 | `GET /api/v1/admin/seo/meta/product/:id` | administrator (`catalog:read`) | Metadane produktu w danym zakresie (`?channelId=`, `?languageCode=`): własna albo dziedziczona wartość każdego pola, wyznaczone metadane i źródło każdej wartości |
 | `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Utworzenie lub aktualizacja nadpisania kategorii lub strony CMS w danym języku (`locale` w treści żądania); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
@@ -514,7 +517,7 @@ plikiem w kanale, który mógł zostać ustawiony na `NOINDEX`.
 
 Kanał sprzedaży z wyłączonym przełącznikiem *otwarty dla anonimowych odwiedzających* każdemu
 anonimowemu odwiedzającemu — a robot nim jest — pokazuje stronę logowania. Nie ma w nim niczego do
-pobrania, umieszczenia w wynikach ani przeczytania, a jego mapa witryny jest pusta. Pliki
+pobrania, umieszczenia w wynikach ani przeczytania i nie ma on mapy witryny. Pliki
 `robots.txt` i `llms.txt` są mimo to serwowane i mówią dokładnie to:
 
 - **`robots.txt`** zamyka cały sklep dla wszystkich robotów i nie wskazuje mapy witryny:
@@ -635,59 +638,95 @@ pomocniczej, więc zmiany limitów SEO wprowadza się w jednym miejscu.
 
 ## Mapa witryny
 
-`SitemapGeneratorService.regenerate()` przechodzi przez produkty, kategorie i strony CMS kanału,
-buduje bezwzględne adresy URL względem adresu sklepu kanału i zapisuje treść XML w wierszu
-`sitemap_cache` kanału. Produkt pojawia się raz dla każdego języka, w którym jest dostępny
-w kanale, a każdy adres URL używa obowiązującego tam klucza URL produktu — klucza kanału × języka,
-w przeciwnym razie klucza kanału, a w ostatniej kolejności klucza globalnego — z prefiksem ścieżki
-danego języka.
+Każdy kanał sprzedaży ma własną mapę witryny: **indeks**, który wymienia pliki kanału. Plik zawiera
+strony jednego rodzaju i najwyżej 10 000 adresów, a wszystkie wersje językowe strony są w tym samym
+pliku. Rodzaje to produkty, kategorie i strony CMS; inne moduły mogą dodać własne
+([punkty rozszerzenia](#punkty-rozszerzenia)). Stałe strony sklepu, takie jak strona główna, mają
+osobny plik.
 
-Trasa publiczna (`GET /catalog/sitemap.xml`) zwraca treść z pamięci podręcznej; gdy wiersz jest
-starszy niż `staleAfterMs` (domyślnie 6 h), mapa jest generowana od razu w trakcie żądania. Zmiana
-produktu, która wpływa na zawartość mapy — jego status (globalny, w kanale lub w kanale i języku),
-archiwizacja, okres publikacji (również chwila, w której ten okres się zaczyna lub kończy), grupa
-odbiorców (globalna lub kanału) albo klucze URL — oznacza
-mapy wszystkich kanałów w pamięci podręcznej jako nieaktualne, więc następne żądanie buduje je od
-nowa. Odpowiedź ma nagłówek `Cache-Control: public, max-age=3600`, więc poprawnie działające CDN
-przechowują ją przez godzinę.
+Każdy adres jest zapisany w całości, z adresem sklepu kanału, obowiązującym kluczem URL strony
+i prefiksem ścieżki języka, wraz z odnośnikami do pozostałych wersji językowych. Data modyfikacji to
+ta, którą zapisuje moduł będący właścicielem strony; strona bez takiej daty jest wymieniona bez niej.
 
-Gdy moduł Przekierowania URL (`url_redirects`) jest obecny, adres, który publiczna reguła
-przekierowania obowiązująca w kanale by przekierowała, jest w tym języku pomijany; mapa pyta
-`urlRedirectMapPort.redirectSources` raz przy każdym generowaniu. Zmiana reguły
-(`url_redirects.rules.changed.v1`) lub ponownie skompilowana mapa przekierowań
-(`url_redirects.map.compiled.v1`) oznacza mapy wszystkich kanałów w pamięci podręcznej jako
-nieaktualne. Gdy Przekierowania URL są wyłączone, mapa zawiera wszystkie adresy, jak dotąd.
+### Kanały bez mapy witryny
 
-Przekierowania, które produkty i wpisy na blogu zachowują ze swoich dawnych kluczy URL, zależą od
+Kanał nie udostępnia mapy witryny, a jej trasy odpowiadają `404`, gdy:
+
+| Powód (`reason`) | Kiedy |
+| --- | --- |
+| `closed` | Kanał jest nieaktywny albo zamknięty dla anonimowych odwiedzających |
+| `noindex` | Ustawienie *Domyślne robots* zaczyna się od `NOINDEX` |
+| `origin_unconfigured` | Kanał nie ma adresu sklepu: ani w ustawieniach, ani w `STOREFRONT_BASE_URL` |
+
+Decyzja zapada przy każdym żądaniu, więc zmiana nie czeka na budowanie.
+
+### Co trafia do mapy
+
+Tylko to, co może otworzyć anonimowy odwiedzający:
+
+- **Produkty** — należące do kanału, niezarchiwizowane i nieusunięte, włączone w danym języku kanału,
+  w okresie publikacji i objęte obowiązującym zakresem odbiorców (kanału, a gdy go nie ma —
+  globalnym). Produkt wyłączony globalnie, ale włączony w kanale, trafia do mapy; produkt wyłączony
+  w kanale — nie.
+- **Kategorie** — aktywne, z aktywnymi wszystkimi kategoriami nadrzędnymi i przypisane do kanału.
+  Kanał bez żadnych przypisań kategorii ma je wszystkie.
+- **Strony CMS** — opublikowane, aktywne i przypisane do kanału, w każdym języku, w którym są
+  udostępniane.
+
+Adres, który publiczna reguła przekierowania obowiązująca w kanale by przekierowała, jest w tym
+języku pomijany. Gdy *Przekierowania URL* są wyłączone, żaden adres nie jest pomijany z tego powodu.
+Adres wspólny dla dwóch stron pojawia się raz. Gdy pominięta jest wersja w języku domyślnym,
+pozostałe nie wskazują `x-default`.
+
+Przekierowania, które produkty, kategorie i wpisy na blogu zachowują ze swoich dawnych kluczy URL, zależą od
 przełącznika tego modułu; reguły *Przekierowań URL* nie. Wyłączenie `seo` nie
-zatrzymuje tych reguł, a wyłączenie Przekierowań URL nie zatrzymuje przekierowań produktów i bloga:
+zatrzymuje tych reguł, a wyłączenie Przekierowań URL nie zatrzymuje przekierowań z dawnych kluczy:
 oba przełączniki są niezależne.
 
-## Tylko to, co widzi anonimowy użytkownik
+### Kiedy mapa powstaje
 
-Produkt trafia do mapy witryny kanału tylko tam, gdzie w chwili generowania jest w tym kanale
-dostępny dla anonimowego odwiedzającego: należy do kanału, nie jest zarchiwizowany ani usunięty,
-jest włączony w danym języku kanału, mieści się w okresie publikacji i obejmuje go obowiązujący zakres
-odbiorców (kanału, a gdy go nie ma — globalny). Produkt wyłączony globalnie, ale włączony w kanale,
-trafia do mapy; produkt wyłączony w kanale — nie. Pomijane są też kategorie usunięte miękko.
+Pliki powstają w tle, w procesie, w którym działają workery, i są zapisywane; żądanie tylko je
+odczytuje. Mapa kanału jest budowana, gdy jeszcze jej nie ma, odświeżana co 6 godzin i budowana od
+nowa na żądanie administratora. Odświeżenie zapisuje tylko te pliki, których treść się zmieniła. Po
+nieudanym budowaniu nadal serwowane są poprzednie pliki, a kolejna próba następuje po pięciu minutach.
 
-Zasada jest prosta: robotom wyszukiwarek udostępnia się wyłącznie to, co może zobaczyć anonimowy
-klient.
+Bez kolejki, jak w jednoprocesowym środowisku deweloperskim, mapę buduje żądanie, które zastanie jej
+brak albo mapę starszą niż `sitemapOptions.staleAfterMs` (domyślnie 6 godzin).
+
+### Gdy moduł jest wyłączony
+
+Pliki wyłączonego modułu od razu znikają z indeksu i odpowiadają `404`; pozostają zapisane i wracają,
+gdy tylko moduł zostanie włączony. Przy wyłączonym `cms` metadane stron CMS także odpowiadają `404`.
+Przy wyłączonym `seo` nie ma mapy witryny i nic nie jest budowane.
 
 ## Encje
 
 `SeoMetaOverride` (entityType, entityId, salesChannelId?, locale?, title?, description?, ogTitle?,
 ogDescription?, ogImageUrl?). Wiersz produktu nie ma ani `salesChannelId`, ani `locale` (zakres
 globalny), ma `salesChannelId` (kanał) albo oba (kanał × język); wiersz kategorii lub strony CMS ma
-`locale`. W wierszu produktu pole `null` dziedziczy, a `''` jest celowo puste. `SitemapCache` (pojedynczy klucz, treść, urlCount, byteSize, generatedAt).
+`locale`. W wierszu produktu pole `null` dziedziczy, a `''` jest celowo puste.
 `ogImageUrl` nadpisania to adres `http(s)` albo ścieżka zaczynająca się od pojedynczego `/`; każda
 inna wartość jest odrzucana z `400 VALIDATION_FAILED`.
 
+`SitemapChannelState` to jeden wiersz na kanał sprzedaży: serwowana generacja, stan budowania
+i ostatni błąd. `SitemapFile` to jeden zapisany plik: rodzaj, numer, zakres encji, XML, rozmiar,
+liczba stron i czas ostatniej zmiany treści. `SitemapChannelHostCheck` zapisuje, czy sklep jest
+otwierany pod adresem skonfigurowanym dla kanału.
+
 ## Punkty rozszerzenia
 
-- **Strony CMS** — gdy powstanie moduł CMS, podłącz jego slug i treść do
-  `MetaTagResolverService.loadRuleSource()` i `SitemapGeneratorService.regenerate()`.
-- **Indeks map witryny** — dla katalogów powyżej 50 000 adresów URL podziel mapę na mapy dla
-  poszczególnych sekcji i zwracaj `<sitemapindex>` z trasy tego modułu.
-- **Generowanie według harmonogramu** — w produkcyjnym composition root podłącz powtarzalne zadanie
-  BullMQ, które co noc wywołuje `regenerate()`.
+**Nowy rodzaj stron w mapie witryny.** Zaimplementuj `SitemapSource` z `@endora-commerce/contracts`
+i zarejestruj go przy starcie w rejestrze udostępnianym przez `seo`:
+
+```ts
+ctx.onBoot(() => {
+  lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(createArticleSitemapSource());
+});
+```
+
+`list(channel, range, limit)` zwraca encje, które anonimowy odwiedzający może otworzyć w kanale,
+uporządkowane według `key`, między `range.after` a `range.before`. `type` staje się częścią nazwy
+pliku (`articles` daje `sitemap-articles-1.xml`). Przekierowaniami, kanałami bez mapy witryny,
+powtórzeniami i renderowaniem zajmuje się `seo`, tak samo dla każdego źródła. Ustaw `seoEntityType`,
+gdy twoje encje są jednego z typów, które obejmuje *Wyznaczanie meta tagów*. Zmiany zgłaszaj przez
+`createSitemapChangeRelay`.

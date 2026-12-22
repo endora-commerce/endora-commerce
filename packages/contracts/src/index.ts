@@ -74,6 +74,7 @@ export * from './api-keys.js';
 export * from './webhooks.js';
 export * from './analytics.js';
 export * from './seo.js';
+export * from './seo-sitemap.js';
 export * from './i18n.js';
 export * from './platform-language.js';
 export * from './accept-language.js';

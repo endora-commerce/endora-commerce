@@ -123,6 +123,8 @@ export interface CrawlerFilesChannel {
   readonly id: string;
   /** `false` on a store closed to anonymous visitors (`specs/154-sales-channel-access/`). */
   readonly anonymousAccess: boolean;
+  /** The address of the channel's sitemap index, or `null` when it advertises none. */
+  readonly sitemapUrl: string | null;
 }
 
 /**
@@ -194,6 +196,7 @@ export async function resolveCrawlerFiles(
       name: shopName?.ok === true && typeof shopName.value === 'string' ? shopName.value : '',
     },
     anonymousAccess: channel.anonymousAccess,
+    sitemapUrl: channel.sitemapUrl,
     // Said only when there is something to say: an answer in which everything
     // was read is the shape it has always had.
     ...(unreadable.length > 0 ? { unreadable } : {}),

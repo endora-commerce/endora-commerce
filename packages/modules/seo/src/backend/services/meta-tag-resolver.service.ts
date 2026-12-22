@@ -200,9 +200,9 @@ export class MetaTagResolverService implements SeoProductMetaPort {
      */
     private readonly productTexts: Pick<CatalogProductAvailabilityPort, 'effectiveTexts'>,
     /**
-     * Whether a module is present (both axes, Constitution XVII). The storefront read asks it of
-     * a page's owner (`catalog`, `cms`) before that owner's port, so an absent owner is a `404`,
-     * never a `503` from its proxy. Absent in a hand-built service: everything is present.
+     * Whether a module is present (both axes, Constitution XVII). Asked of a page's owner before
+     * that owner's port — of `cms` on every path, of `catalog` on the storefront read — so an
+     * absent owner is a `404`, never a `503` from its proxy. Absent in a hand-built service: everything is present.
      */
     private readonly isModulePresent: (moduleId: string) => boolean = () => true,
   ) {}
@@ -331,7 +331,6 @@ export class MetaTagResolverService implements SeoProductMetaPort {
    */
   async #assertStorefrontCmsPage(entityId: string, salesChannelId: string, languageCode: string): Promise<void> {
     const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, `CMS page ${entityId} not found.`);
-    // Spec 217 makes `cms` a dependency `seo` degrades without: absent, there is no page to describe.
     if (!this.isModulePresent('cms')) throw notFound();
     const page = await this.cmsPages.findById(entityId);
     if (!page || page.status !== 'published' || !page.active) throw notFound();
@@ -341,6 +340,7 @@ export class MetaTagResolverService implements SeoProductMetaPort {
 
   /** The row at exactly the requested address, or `null`. */
   async getOverride(input: SeoMetaScopeRequest): Promise<SeoMetaOverride | null> {
+    this.#assertPageOwner(input);
     return this.emFactory().findOne(SeoMetaOverride, seoMetaOverrideWhere(seoMetaAddress(input)));
   }
 
@@ -372,6 +372,7 @@ export class MetaTagResolverService implements SeoProductMetaPort {
    * (FR-015).
    */
   async deleteOverride(input: SeoMetaScopeRequest): Promise<void> {
+    this.#assertPageOwner(input);
     const address = seoMetaAddress(input);
     const existing = await this.emFactory().findOne(SeoMetaOverride, seoMetaOverrideWhere(address));
     await this.commandBus.run(makeDeleteSeoMetaOverrideCommand({ address, existingId: existing?.id ?? null }));
@@ -475,6 +476,16 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     return { ...address, locale: offered };
   }
 
+  /**
+   * `seo` degrades without `cms` (spec 217, FR-075): absent, a CMS page is one that does not exist,
+   * and its overrides are neither read nor written. They are kept, and apply again with `cms` back.
+   */
+  #assertPageOwner({ entityType, entityId }: Pick<SeoMetaScopeRequest, 'entityType' | 'entityId'>): void {
+    if (entityType === 'cms_page' && !this.isModulePresent('cms')) {
+      throw new HttpError(404, ERROR_CODES.NOT_FOUND, `CMS page ${entityId} not found.`);
+    }
+  }
+
   private async loadRuleSource(
     entityType: SeoEntityType,
     entityId: string,
@@ -498,6 +509,7 @@ export class MetaTagResolverService implements SeoProductMetaPort {
       return { category };
     }
     if (entityType === 'cms_page') {
+      this.#assertPageOwner({ entityType, entityId });
       const cmsPage = await this.cmsPages.findById(entityId);
       if (!cmsPage) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, `CMS page ${entityId} not found.`);
