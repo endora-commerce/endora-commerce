@@ -15,7 +15,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  *
  * No `settingWrite` probe: the module's one setting is its activation control, which the
  * activation endpoint's own contract covers (ruling OQ-2 (b) keeps the robots setting in `seo`).
- * The storefront routes join this list with the storefront API (T021, a later pull request).
+ * The two storefront reads (T021) are on the list too: while off they answer `503 MODULE_DISABLED`,
+ * which the reference storefront reads as "no landing pages" (FR-050).
  */
 describe('filter_landing_pages off-state (218 T017)', () => {
   let h: BackendServerHandle;
@@ -23,6 +24,7 @@ describe('filter_landing_pages off-state (218 T017)', () => {
   const BASE = '/api/v1/admin/filter-landing-pages';
   const tag = randomUUID().slice(0, 8);
   let pageId: string;
+  let categoryId: string;
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -34,6 +36,7 @@ describe('filter_landing_pages off-state (218 T017)', () => {
       payload: { name: { 'en-US': `Off ${tag}` }, slug: `flp-off-${tag}` },
     });
     expect(category.statusCode, category.body).toBe(201);
+    categoryId = (category.json() as { data: { id: string } }).data.id;
     const brand = `flp_off_${tag}`;
     const attribute = await h.app.inject({
       method: 'POST',
@@ -57,7 +60,7 @@ describe('filter_landing_pages off-state (218 T017)', () => {
       cookies: admin,
       payload: {
         salesChannelId: channel.id,
-        categoryId: (category.json() as { data: { id: string } }).data.id,
+        categoryId,
         code: `off-${tag}`,
         filters: [{ attributeKey: brand, values: ['bosch'] }],
         languages: [{ languageCode: channel.defaultLanguage, slug: `off-${tag}`, title: 'Off', heading: 'Off' }],
@@ -81,6 +84,8 @@ describe('filter_landing_pages off-state (218 T017)', () => {
         { method: 'POST', url: BASE, cookies: admin, payload: { junk: true } },
         { method: 'PUT', url: `${BASE}/${pageId}`, cookies: admin, payload: { junk: true } },
         { method: 'DELETE', url: `${BASE}/${randomUUID()}`, cookies: admin },
+        { url: `/api/v1/storefront/filter-landing-pages/categories/${categoryId}` },
+        { url: `/api/v1/storefront/filter-landing-pages/resolve?categoryId=${categoryId}&slug=off-${tag}` },
       ],
       adminPresence: { cookies: admin },
     });
@@ -101,5 +106,9 @@ describe('filter_landing_pages off-state (218 T017)', () => {
     const after = await h.app.inject({ method: 'GET', url: `${BASE}/${pageId}`, cookies: admin });
     expect(after.statusCode, after.body).toBe(200);
     expect(after.json()).toEqual(before.json());
+    // The storefront serves it again too.
+    const served = await h.app.inject({ method: 'GET', url: `/api/v1/storefront/filter-landing-pages/resolve?categoryId=${categoryId}&slug=off-${tag}` });
+    expect(served.statusCode, served.body).toBe(200);
+    expect((served.json() as { data: { kind: string; id: string } }).data).toMatchObject({ kind: 'landing', id: pageId });
   });
 });

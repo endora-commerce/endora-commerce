@@ -21,8 +21,8 @@ describe('filter_landing_pages manifest — identity and edges (ruling OQ-7)', (
     expect(manifest.docs).toEqual({ dir: 'docs' });
   });
 
-  it('binds only the non-deactivatable auth, catalog and settings (research R-1)', () => {
-    expect([...manifest.dependencies].sort()).toEqual(['auth', 'catalog', 'settings']);
+  it('binds only the non-deactivatable assets_library, auth, catalog and settings (research R-1)', () => {
+    expect([...manifest.dependencies].sort()).toEqual(['assets_library', 'auth', 'catalog', 'settings']);
   });
 });
 

@@ -1,4 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { CanonicalLandingFilter } from '@endora-commerce/contracts';
+import { FilterLandingPageLanguage } from '../entities/filter-landing-page-language.entity.js';
+import type { LandingIndexSource, StoredLandingVersion } from './landing-page-index.js';
 import type { LandingPageHolder, LandingPageStore } from './landing-page-writer.js';
 
 /**
@@ -47,5 +50,81 @@ export function createLandingPageStore(emFactory: () => EntityManager): LandingP
       const rows = await execute<{ n: string }>(`select count(*)::text as "n" from "filter_landing_pages" where "sales_channel_id" = ?`, [channelId]);
       return Number(rows[0]?.n ?? 0);
     },
+
+    async storedDocuments(pageId) {
+      const versions = await emFactory().find(FilterLandingPageLanguage, { filterLandingPageId: pageId }, { populate: ['introContent', 'footerContent'] });
+      return versions.flatMap((version) => [version.introContent, version.footerContent]).filter((document) => document !== null && document !== undefined);
+    },
   };
+}
+
+/**
+ * The index's reads over the module's own tables (`landing-page-index.ts`): a channel's pages with
+ * their versions, without the Page Builder documents, and one version's documents on a resolve hit.
+ */
+export function createLandingPageReadStore(emFactory: () => EntityManager): Pick<LandingIndexSource, 'pages' | 'content'> {
+  const execute = <T>(sql: string, params: unknown[]): Promise<T[]> => emFactory().getConnection().execute<T[]>(sql, params);
+
+  return {
+    async pages(channelId) {
+      const rows = await execute<{
+        id: string;
+        category_id: string;
+        filters: CanonicalLandingFilter[] | string;
+        filter_signature: string;
+        is_active: boolean;
+        position: number;
+        versions: StoredLandingVersion[] | string;
+      }>(
+        `select p."id", p."category_id", p."filters", p."filter_signature", p."is_active", p."position",
+                coalesce((select json_agg(json_build_object('id', l."id", 'languageCode', l."language_code", 'slug', l."slug",
+                                                            'title', l."title", 'metaDescription', l."meta_description", 'heading', l."heading")
+                                          order by l."language_code")
+                            from "filter_landing_page_languages" l where l."filter_landing_page_id" = p."id"), '[]'::json) as "versions"
+           from "filter_landing_pages" p
+          where p."sales_channel_id" = ?
+          order by p."id"`,
+        [channelId],
+      );
+      const json = <T>(value: T | string): T => (typeof value === 'string' ? (JSON.parse(value) as T) : value);
+      return rows.map((row) => ({
+        id: row.id,
+        categoryId: row.category_id,
+        filters: json(row.filters),
+        signature: row.filter_signature,
+        isActive: row.is_active,
+        position: row.position,
+        versions: json(row.versions),
+      }));
+    },
+
+    async content(versionId) {
+      // The documents are lazy columns: this is the one read that asks for them.
+      const version = await emFactory().findOne(FilterLandingPageLanguage, { id: versionId }, { populate: ['introContent', 'footerContent'] });
+      return version === null ? null : { introContent: version.introContent ?? null, footerContent: version.footerContent ?? null };
+    },
+  };
+}
+
+/** Whether the module holds any landing page, on any channel. */
+export async function anyLandingPage(emFactory: () => EntityManager): Promise<boolean> {
+  const rows = await emFactory().getConnection().execute<unknown[]>(`select 1 from "filter_landing_pages" limit 1`);
+  return rows.length > 0;
+}
+
+/** The landing pages of the categories, every channel, in id order — what a category event names. */
+export async function landingPagesOfCategories(
+  emFactory: () => EntityManager,
+  categoryIds: readonly string[],
+): Promise<Array<{ id: string; salesChannelId: string; categoryId: string }>> {
+  if (categoryIds.length === 0) return [];
+  const rows = await emFactory()
+    .getConnection()
+    .execute<Array<{ id: string; sales_channel_id: string; category_id: string }>>(
+      `select "id", "sales_channel_id", "category_id" from "filter_landing_pages"
+        where "category_id" in (select x::uuid from jsonb_array_elements_text(?::jsonb) as t(x))
+        order by "id"`,
+      [JSON.stringify(categoryIds)],
+    );
+  return rows.map((row) => ({ id: row.id, salesChannelId: row.sales_channel_id, categoryId: row.category_id }));
 }

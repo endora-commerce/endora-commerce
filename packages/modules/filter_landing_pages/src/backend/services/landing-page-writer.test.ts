@@ -29,6 +29,9 @@ const DELETED_CATEGORY = '22222222-2222-4222-8222-222222222223';
 const PAGE = '33333333-3333-4333-8333-333333333333';
 const HOLDER = '44444444-4444-4444-8444-444444444444';
 
+const VISIBLE_ASSET = '55555555-5555-4555-8555-555555555551';
+const HIDDEN_ASSET = '55555555-5555-4555-8555-555555555552';
+
 const channel: LandingWriterChannel = { id: CHANNEL, code: 'web', languages: ['pl-PL', 'en-US'], defaultLanguage: 'pl-PL' };
 
 function attribute(key: string, valueType: CatalogAttributeView['valueType'], options: string[] = [], isFilterable = true): CatalogAttributeView {
@@ -106,6 +109,12 @@ class FakeStore implements LandingPageStore {
     });
   }
 
+  readonly documents = new Map<string, unknown[]>();
+
+  async storedDocuments(pageId: string) {
+    return this.documents.get(pageId) ?? [];
+  }
+
   async countInChannel(channelId: string) {
     return channelId === CHANNEL ? this.count : 0;
   }
@@ -119,6 +128,7 @@ function writer(store = new FakeStore()): { writer: LandingPageWriter; store: Fa
       channel: async (id) => (id === CHANNEL ? channel : id === OTHER_CHANNEL ? { ...channel, id: OTHER_CHANNEL, languages: ['en-US'] } : null),
       categoryExists: async (id) => id === CATEGORY,
       attributes: async () => ATTRIBUTES,
+      assets: { visibleToCaller: async (ids) => new Set(ids.filter((id) => id === VISIBLE_ASSET)) },
     }),
   };
 }
@@ -375,5 +385,40 @@ describe('collecting every refusal for validate', () => {
         ['FILTER_LANDING_PAGE_CODE_TAKEN', 'code'],
       ]),
     );
+  });
+});
+
+describe('the Page Builder documents hold what other page content holds (specs 166 and 195)', () => {
+  const styled = (customCss: string) => ({ root: { props: {} }, content: [{ type: 'Text', props: { id: 't', customCss } }] });
+  const image = (assetId: string) => ({ root: { props: {} }, content: [{ type: 'cms.Image', props: { id: 'i', nested: [{ iconAssetId: assetId }] } }] });
+  const existing = { id: PAGE, salesChannelId: CHANNEL, categoryId: CATEGORY };
+
+  it.each(['introContent', 'footerContent'] as const)('refuses block CSS in %s that leaves its block', async (key) => {
+    const { writer: w } = writer();
+    const input = create({ languages: [version({ [key]: styled('color: red; } body { display: none') })] });
+    const error = await refusal(w.prepareCreate(input));
+    expect(error).toMatchObject({ statusCode: 422, code: 'PAGE_BUILDER_BLOCK_CSS_INVALID' });
+    expect(error.details).toMatchObject({ languageCode: 'pl-PL', blockType: 'Text' });
+    expect((await w.check(input, null)).refusals).toMatchObject([{ code: 'PAGE_BUILDER_BLOCK_CSS_INVALID', field: `languages.0.${key}` }]);
+  });
+
+  it('accepts block CSS the render keeps', async () => {
+    const { writer: w } = writer();
+    await expect(w.prepareCreate(create({ languages: [version({ introContent: styled('color: red;') })] }))).resolves.toBeDefined();
+  });
+
+  it.each(['introContent', 'footerContent'] as const)('refuses a file in %s the caller may not see as a missing one', async (key) => {
+    const { writer: w } = writer();
+    const error = await refusal(w.prepareCreate(create({ languages: [version({ [key]: image(HIDDEN_ASSET) })] })));
+    expect(error).toMatchObject({ statusCode: 404, code: 'ASSET_NOT_FOUND', message: `Asset ${HIDDEN_ASSET} not found.`, details: { assetId: HIDDEN_ASSET } });
+    await expect(w.prepareCreate(create({ languages: [version({ [key]: image(VISIBLE_ASSET) })] }))).resolves.toBeDefined();
+  });
+
+  it('keeps a file the page already stores, and refuses one it does not', async () => {
+    const { writer: w, store } = writer();
+    const input = update({ languages: [version({ introContent: image(HIDDEN_ASSET) })] });
+    expect(await refusal(w.prepareUpdate(existing, input))).toMatchObject({ code: 'ASSET_NOT_FOUND' });
+    store.documents.set(PAGE, [image(HIDDEN_ASSET)]);
+    await expect(w.prepareUpdate(existing, input)).resolves.toBeDefined();
   });
 });

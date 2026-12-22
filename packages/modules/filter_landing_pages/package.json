@@ -49,6 +49,7 @@
   },
   "peerDependencies": {
     "@endora-commerce/contracts": "workspace:*",
+    "@endora-commerce/page-builder-core": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
     "@mikro-orm/core": "^7.2.11",
     "@mikro-orm/decorators": "^7.2.11",
@@ -58,6 +59,7 @@
   },
   "devDependencies": {
     "@endora-commerce/contracts": "workspace:*",
+    "@endora-commerce/page-builder-core": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
     "@mikro-orm/core": "^7.2.13",
     "@mikro-orm/decorators": "^7.2.13",

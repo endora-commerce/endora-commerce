@@ -46,7 +46,7 @@ Storefront scope; module routes registered through `defineModuleRoutes('filter_l
 Context: the request's resolved channel (unresolved ⇒ `404`); `channel` must equal its code
 (case-insensitive) else `400 VALIDATION_FAILED`; `language` is a cache discriminator resolved with
 `resolveScopeLanguage` (a tag the channel does not offer ⇒ the default; never 400). An unknown or
-unreachable category answers `200` with an empty list. No personal data ⇒ shared-cacheable.
+unreachable category, or a malformed id, answers `200` with an empty list. No personal data ⇒ shared-cacheable.
 
 ```ts
 export const storefrontCategoryLandingIndexSchema = z.object({
@@ -100,7 +100,8 @@ Order, for a servable page at (C, category):
 2. normalised segment equals the slug at L but the spelling differs (case) ⇒ `redirect`,
    `permanent: true`, to `paths.canonical`;
 3. normalised segment equals the slug of **another** servable language of the same page ⇒
-   `redirect`, `permanent: false`, to the page's path at L when L is servable, else 404;
+   `redirect`, `permanent: false`, to the page's path at L when L is servable, else 404 (when several
+   pages use that slug in other languages, the first with a servable version at L);
 4. otherwise `404 FILTER_LANDING_PAGE_NOT_FOUND`.
 
 Every `path` is built on the category's **effective** key at its language, so a redirect is never

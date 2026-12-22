@@ -23,10 +23,10 @@ Emitted after commit by every landing Command, and by the module's own subscribe
 `category.deleted.v1`, which look up the landing pages affected and emit with `cause: 'category'`
 (nothing when there are none, at most 1 000 ids per event). Affected (research R-9, review S2):
 `category.updated.v1` — every landing page of the category **and of its descendants** (one
-`catalogCategoryReadPort.listAll()` read, parent links), since the payload cannot say whether
+`catalogCategoryReadPort.listAll()` read, made only when a landing page exists, parent links), since the payload cannot say whether
 activation or the parent changed; `category.url_keys.updated.v1` — the category's own pages;
-`category.deleted.v1` — its own pages plus those of every category the same read shows with an
-ancestor missing or inactive. Internal: not offered to webhooks; added to the internal
+`category.deleted.v1` — its own pages only: `category.delete` refuses a category with live children
+(`409 CATEGORY_HAS_CHILDREN`), so no descendant is left to announce. Internal: not offered to webhooks; added to the internal
 list in `webhook-offered-events.test.ts`.
 
 Subscribers: this module only — in-process index drop, `b2b:filter_landing_pages:changed` publish,
@@ -136,7 +136,7 @@ The exact signature is 213's (#2682); this source follows it if the amendment wo
 
 | Edge | Kind | `whenAbsent` / reason |
 | --- | --- | --- |
-| `auth`, `catalog`, `settings` | `dependencies` | `auth` owns `requireAdmin`; `catalog` (non-deactivatable) owns categories, attributes and the product filter port; `settings` (non-deactivatable) stores the activation setting |
+| `assets_library`, `auth`, `catalog`, `settings` | `dependencies` | `assets_library` (non-deactivatable) answers which files a document may embed (`assetReadPort`); `auth` owns `requireAdmin`; `catalog` (non-deactivatable) owns categories, attributes and the product filter port; `settings` (non-deactivatable) stores the activation setting |
 | `seo` → `seoSitemapSourceRegistry` | `contributes-to` | "Lists filter landing pages in each channel's sitemap." |
 | `url_redirects` → `urlAddressSourceRegistry` | `contributes-to` | "Gives filter landing pages automatic redirects when their address changes." |
 | `url_redirects` → `urlRedirectRuleReadPort` | `degrades-without` | "No warning is given when a landing page address is a URL redirect rule source." |

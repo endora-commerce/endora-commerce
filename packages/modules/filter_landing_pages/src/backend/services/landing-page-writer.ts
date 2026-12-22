@@ -3,9 +3,12 @@ import {
   FILTER_LANDING_PAGES_PER_CHANNEL_MAX,
   PAGE_BUILDER_CONTENT_MAX_BYTES,
   canonicalLandingFilters,
+  contentAssetIds,
   isLandingSlug,
   landingFilterSignature,
   normalizeLandingSlug,
+  unlinkableAssetIds,
+  type AssetReadPort,
   type CanonicalLandingFilter,
   type CatalogAttributeView,
   type CreateFilterLandingPageRequest,
@@ -13,6 +16,7 @@ import {
   type FilterLandingPageRefusal,
   type UpdateFilterLandingPageRequest,
 } from '@endora-commerce/contracts';
+import { findBlockCssRefusalInTrees } from '@endora-commerce/page-builder-core/block-css';
 import { HttpError } from '@endora-commerce/platform/http';
 import { landingFilterProblems } from './landing-page-validity.js';
 
@@ -43,6 +47,8 @@ export interface LandingPageStore {
     exceptId: string | null,
   ): Promise<Array<{ languageCode: string; slug: string } & LandingPageHolder>>;
   countInChannel(channelId: string): Promise<number>;
+  /** Every Page Builder document the page's versions store. */
+  storedDocuments(pageId: string): Promise<unknown[]>;
 }
 
 /** The channel as the writer needs it, from `salesChannelResolutionPort`. */
@@ -60,6 +66,8 @@ export interface LandingPageWriterDeps {
   readonly categoryExists: (id: string) => Promise<boolean>;
   /** Every catalogue attribute — `catalogAttributeReadPort.listAll()`, so a missing and a non-filterable one are told apart. */
   readonly attributes: () => Promise<readonly CatalogAttributeView[]>;
+  /** `assetReadPort`: which library files the caller may see, so may link from a document. */
+  readonly assets: Pick<AssetReadPort, 'visibleToCaller'>;
 }
 
 /** The page an update concerns: its channel and category are fixed once created. */
@@ -208,6 +216,19 @@ export class LandingPageWriter {
             languageCode: spelled,
             limit: PAGE_BUILDER_CONTENT_MAX_BYTES,
           });
+          continue;
+        }
+        // As every other Page Builder content (spec 195 FR-005): CSS the render would drop, or that
+        // would leave its block, is never stored.
+        const css = findBlockCssRefusalInTrees({ [spelled]: version[key] });
+        if (css !== null) {
+          refuse(
+            422,
+            ERROR_CODES.PAGE_BUILDER_BLOCK_CSS_INVALID,
+            `languages.${index}.${key}`,
+            `The custom CSS of a ${css.blockType} block cannot be saved (${css.reason}: ${css.construct}).`,
+            { languageCode: spelled, blockType: css.blockType, reason: css.reason, construct: css.construct, line: css.line ?? 1, column: css.column ?? 1 },
+          );
         }
       }
       languages.push({
@@ -220,6 +241,8 @@ export class LandingPageWriter {
         footerContent: version.footerContent ?? null,
       });
     });
+
+    await this.refuseUnlinkableAssets(input, exceptId, refuse);
 
     for (const problem of landingFilterProblems(input.filters, await this.deps.attributes())) {
       refuse(422, ERROR_CODES.FILTER_LANDING_PAGE_FILTER_INVALID, problem.field, 'A filter value cannot be used.', {
@@ -285,5 +308,28 @@ export class LandingPageWriter {
         languages,
       },
     };
+  }
+
+  /**
+   * Refuses a library file a document newly embeds and the caller may not see — a hidden one and a
+   * missing one alike (issue #544; `specs/166-asset-reference-visibility/` FR-006): a landing page is
+   * an unrestricted reference, so the file would be shown to everyone. A file the page already stores,
+   * in any version, is its own reference and is not asked about.
+   */
+  private async refuseUnlinkableAssets(
+    input: LandingInput,
+    pageId: string | null,
+    refuse: (status: number, code: ErrorCode, field: string, message: string, details?: Record<string, unknown>) => void,
+  ): Promise<void> {
+    const embedded = input.languages.flatMap((version, index) =>
+      (['introContent', 'footerContent'] as const).map((key) => ({ field: `languages.${index}.${key}`, ids: contentAssetIds(version[key]) })),
+    );
+    const proposed = new Set(embedded.flatMap(({ ids }) => [...ids]));
+    if (proposed.size === 0) return;
+    const stored = pageId === null ? [] : await this.deps.store.storedDocuments(pageId);
+    for (const assetId of await unlinkableAssetIds(this.deps.assets, proposed, contentAssetIds(stored))) {
+      const at = embedded.find(({ ids }) => [...ids].some((id) => id.trim().toLowerCase() === assetId))!;
+      refuse(404, ERROR_CODES.ASSET_NOT_FOUND, at.field, `Asset ${assetId} not found.`, { assetId });
+    }
   }
 }
