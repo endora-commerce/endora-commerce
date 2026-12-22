@@ -32,7 +32,6 @@
   "activity.verb.warehouse.deactivate": "deactivated warehouse",
   "activity.verb.warehouse.reactivate": "reactivated warehouse",
   "activity.verb.warehouse.update": "updated warehouse",
-
   "nav.stockOverview.label": "Stock overview",
   "nav.warehouses.label": "Warehouses",
   "nav.lowStock.label": "Low stock",
@@ -65,5 +64,21 @@
   "transactionalEmails.availability_back_in_stock.name": "Back in stock notification",
   "module.description": "Multi-warehouse stock levels, fulfilment strategy, and storefront display modes.",
   "lowStockAlert.email.subject": "Low stock: {name}",
-  "lowStockAlert.email.text": "Cumulative on-hand for \"{name}\" (SKU {sku}) has crossed the low-stock threshold.\n\n  Current cumulative on-hand: {cumulative}\n  Threshold: {threshold}\n"
+  "lowStockAlert.email.text": "Cumulative on-hand for \"{name}\" (SKU {sku}) has crossed the low-stock threshold.\n\n  Current cumulative on-hand: {cumulative}\n  Threshold: {threshold}\n",
+  "errors.STOCK_SYNC_NOT_FOUND": "Stock synchronisation not found.",
+  "errors.STOCK_SYNC_NOT_OPEN": "This stock synchronisation is no longer open ({status}). Start a new one.",
+  "errors.STOCK_SYNC_INCOMPLETE": "The stock synchronisation is missing batches or received batches above the declared count. Nothing was changed; send what is missing and complete it again.",
+  "errors.STOCK_SYNC_EMPTY": "The stock synchronisation recognised no product, so completing it would set the whole warehouse to 0. Nothing was changed.",
+  "errors.STOCK_SYNC_DUPLICATE_SKU": "A SKU may appear only once in a stock synchronisation; the details name the SKUs sent more than once.",
+  "errors.STOCK_SYNC_SNAPSHOT_INVALID": "The snapshot time must not lie in the future and must be later than the last completed synchronisation of this warehouse.",
+  "activity.verb.stock_sync.complete": "synchronised stock:",
+  "stockSync.latest.title": "Last stock synchronisation",
+  "stockSync.latest.summary": "Completed {completedAt} into warehouse {warehouse}, stock as of {snapshotAt}.",
+  "stockSync.latest.received": "Products received",
+  "stockSync.latest.changed": "Levels changed",
+  "stockSync.latest.zeroed": "Set to 0",
+  "stockSync.latest.releasedAllocations": "Orders already in the ERP",
+  "stockSync.latest.unknown": "Unknown SKUs",
+  "stockSync.latest.unknownSkus": "Show {count} unknown SKUs",
+  "stockSync.latest.unknownSkusFirst": "Show the first {shown} of {count} unknown SKUs"
 }

@@ -150,10 +150,20 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     // this is its lifecycle side effect, and mirrors `credit_limits`'
     // reserve/release pair.
     if (input.items.length === 0) return { released: 0 };
-    const allocations = await em.find(StockAllocation, {
-      orderItemId: { $in: input.items.map((i) => i.orderItemId) },
-      releasedAt: null,
-    });
+    // `for update` (`specs/219-erp-stock-sync/` FR-018): a stock
+    // synchronisation's completion releases the allocations an ERP already
+    // holds, and it locks them first. Waiting on that lock re-reads
+    // `released_at`, so an allocation the completion released is not released
+    // — and its `reserved` not taken off — a second time here. The order is the
+    // completion's too: allocations, then the stock level.
+    const allocations = await em.find(
+      StockAllocation,
+      {
+        orderItemId: { $in: input.items.map((i) => i.orderItemId) },
+        releasedAt: null,
+      },
+      { lockMode: LockMode.PESSIMISTIC_WRITE },
+    );
     if (allocations.length === 0) return { released: 0 };
 
     const lineByOrderItemId = new Map(input.items.map((i) => [i.orderItemId, i]));
