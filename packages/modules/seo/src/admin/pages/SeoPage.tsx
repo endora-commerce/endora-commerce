@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Clock, EyeOff, Hammer, Info, Map as MapIcon, XCircle } from 'lucide-react';
 import type { SeoEntityType, SitemapChannelFile, SitemapChannelStatus } from '@endora-commerce/contracts';
@@ -14,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  HelpTip,
   InlineStatus,
   PageHeader,
   Select,
@@ -27,7 +28,7 @@ import {
   TableRow,
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
-import { CategorySelect, CmsPagePicker, ProductPicker } from '@endora-commerce/admin-kit/components';
+import { CategorySelect, CmsPagePicker, ProductPicker, RowActionMenu, RowActionMenuItem } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { SeoMetaScopeEditor } from './SeoMetaScopeEditor.js';
 import {
@@ -106,19 +107,43 @@ function sitemapXmlUrl(code: string, file?: string): string {
   return file === undefined ? base : `${base}?file=${encodeURIComponent(file)}`;
 }
 
+/** A refused XML read, carrying the error envelope's code when the answer had one. */
+class SitemapXmlError extends Error {
+  constructor(readonly code: string | null) {
+    super(`sitemap xml refused${code === null ? '' : `: ${code}`}`);
+  }
+}
+
 async function fetchXml(code: string, file?: string): Promise<Blob> {
   const response = await fetch(sitemapXmlUrl(code, file), { credentials: 'include' });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: { code?: unknown } } | null;
+    const errorCode = body?.error?.code;
+    throw new SitemapXmlError(typeof errorCode === 'string' ? errorCode : null);
+  }
   return response.blob();
 }
 
 const isPolled = (row: SitemapChannelStatus): boolean => row.state === 'queued' || row.state === 'building';
 
 /**
+ * The action a row is busy with: `rebuild`, or `preview` / `download` of the index (`''`) or of one
+ * file — so the pressed button, and only it, says it is working.
+ */
+type BusyAction = 'rebuild' | `preview:${string}` | `download:${string}`;
+
+/** A failure's sentence: the module's translation of the server's code when there is one, else `fallback`. */
+function errorSentence(t: SeoT, code: string | null | undefined, fallback: string): string {
+  if (!code) return fallback;
+  const translated = t(`errors.${code}`);
+  return translated === `seo.errors.${code}` ? fallback : translated;
+}
+
+/**
  * Each active channel's sitemap (`specs/217-sitemap-index/contracts/admin-api.md` §6): its state,
  * whether it is advertised and why not, its files on demand, and every problem with its fix — on
  * the row, never only on hover. A row that is queued or building asks for its state every
- * `pollMs` until it is not, and stops when the card unmounts.
+ * `pollMs` until it is not, says how the build ended, and stops when the card unmounts.
  */
 export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode {
   const pollMs = props.pollMs ?? SITEMAP_POLL_MS;
@@ -127,12 +152,15 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
   const [rows, setRows] = useState<SitemapChannelStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState<ReadonlyMap<string, BusyAction>>(new Map());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   // An action's result is said in the card header, in a region mounted before it
   // has text — not a success banner (issue #1499, DEC-12 a).
   const { props: statusProps, show: showStatus, clear: clearStatus } = useInlineStatus();
-  const [error, setError] = useState<string | null>(null);
+  // A row's own failure is said on that row, in its region mounted before it has text.
+  const [rowErrors, setRowErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -166,6 +194,27 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
       ).then((answers) => {
         if (stopped) return;
         const fresh = new Map(answers.flatMap((answer) => (answer ? [[answer.salesChannelCode, answer] as const] : [])));
+        // How each finished build ended is said, replacing "requested" (WCAG 4.1.3): the row's
+        // badge changes in place, and a new failure alert is a static banner.
+        const said: string[] = [];
+        let failed = false;
+        for (const before of rowsRef.current) {
+          const after = fresh.get(before.salesChannelCode);
+          if (!after || !isPolled(before) || isPolled(after)) continue;
+          if (after.state === 'built') {
+            said.push(
+              t('sitemap.rebuilt', {
+                channel: after.salesChannelName,
+                count: formatNumber(after.urlCount ?? 0, language),
+                size: formatBytes(after.byteSize ?? 0, language),
+              }),
+            );
+          } else if (after.state === 'failed') {
+            failed = true;
+            said.push(t('sitemap.rebuildFailed', { channel: after.salesChannelName }));
+          }
+        }
+        if (said.length > 0) showStatus(said.join(' '), failed ? 'error' : 'success');
         // A new array even when nothing changed, so the next tick is scheduled.
         setRows((current) => current.map((row) => fresh.get(row.salesChannelCode) ?? { ...row }));
       });
@@ -174,26 +223,39 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
       stopped = true;
       clearTimeout(timer);
     };
-  }, [polled, pollMs, rows]);
+  }, [polled, pollMs, rows, showStatus, t, language]);
 
-  const withBusy = useCallback(async (code: string, work: () => Promise<void>): Promise<void> => {
-    setBusy((current) => new Set(current).add(code));
-    setError(null);
-    clearStatus();
-    try {
-      await work();
-    } finally {
-      setBusy((current) => {
-        const next = new Set(current);
-        next.delete(code);
-        return next;
-      });
-    }
-  }, [clearStatus]);
+  const setRowError = useCallback((code: string, message: string | null): void => {
+    setRowErrors((current) => {
+      if (message === null && !current.has(code)) return current;
+      const next = new Map(current);
+      if (message === null) next.delete(code);
+      else next.set(code, message);
+      return next;
+    });
+  }, []);
+
+  const withBusy = useCallback(
+    async (code: string, action: BusyAction, work: () => Promise<void>): Promise<void> => {
+      setBusy((current) => new Map(current).set(code, action));
+      setRowError(code, null);
+      clearStatus();
+      try {
+        await work();
+      } finally {
+        setBusy((current) => {
+          const next = new Map(current);
+          next.delete(code);
+          return next;
+        });
+      }
+    },
+    [clearStatus, setRowError],
+  );
 
   const rebuild = useCallback(
     (row: SitemapChannelStatus): Promise<void> =>
-      withBusy(row.salesChannelCode, async () => {
+      withBusy(row.salesChannelCode, 'rebuild', async () => {
         const code = row.salesChannelCode;
         try {
           const res = await apiClient.post<RegenerateEnvelope>(`/api/v1/admin/seo/sitemap/${encodeURIComponent(code)}/regenerate`);
@@ -212,31 +274,41 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
           );
           await load();
         } catch (err) {
-          setError(err instanceof ApiError ? err.envelope.error.message : t('sitemap.error.rebuild'));
+          const fallback = err instanceof ApiError ? err.envelope.error.message : t('sitemap.error.rebuild');
+          setRowError(code, errorSentence(t, err instanceof ApiError ? err.envelope.error.code : null, fallback));
         }
       }),
-    [withBusy, showStatus, load, t, language],
+    [withBusy, showStatus, setRowError, load, t, language],
   );
 
   const preview = useCallback(
     (code: string, file?: string): Promise<void> =>
-      withBusy(code, async () => {
+      withBusy(code, `preview:${file ?? ''}`, async () => {
+        // Opened now, in the press that allows it, and empty: `noopener` in `window.open`'s features
+        // makes it answer `null` whether or not the browser blocked the window, so the opener is cut
+        // here instead, and a `null` means a real block.
+        const opened = window.open('', '_blank');
+        if (!opened) {
+          setRowError(code, t('sitemap.error.popupBlocked'));
+          return;
+        }
+        opened.opener = null;
         try {
           const objectUrl = URL.createObjectURL(await fetchXml(code, file));
-          const opened = window.open(objectUrl, '_blank', 'noopener,noreferrer');
+          opened.location.href = objectUrl;
           // Revoke after the new window has had a chance to load.
           setTimeout((): void => URL.revokeObjectURL(objectUrl), 60_000);
-          if (!opened) setError(t('sitemap.error.popupBlocked'));
-        } catch {
-          setError(t('sitemap.error.preview'));
+        } catch (err) {
+          opened.close();
+          setRowError(code, errorSentence(t, err instanceof SitemapXmlError ? err.code : null, t('sitemap.error.preview')));
         }
       }),
-    [withBusy, t],
+    [withBusy, setRowError, t],
   );
 
   const download = useCallback(
     (code: string, file?: string): Promise<void> =>
-      withBusy(code, async () => {
+      withBusy(code, `download:${file ?? ''}`, async () => {
         try {
           const objectUrl = URL.createObjectURL(await fetchXml(code, file));
           const a = document.createElement('a');
@@ -246,11 +318,11 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
           a.click();
           document.body.removeChild(a);
           URL.revokeObjectURL(objectUrl);
-        } catch {
-          setError(t('sitemap.error.download'));
+        } catch (err) {
+          setRowError(code, errorSentence(t, err instanceof SitemapXmlError ? err.code : null, t('sitemap.error.download')));
         }
       }),
-    [withBusy, t],
+    [withBusy, setRowError, t],
   );
 
   const toggle = useCallback((code: string): void => {
@@ -261,18 +333,16 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
     });
   }, []);
 
+  const names = useMemo(() => new Map(rows.map((row) => [row.salesChannelCode, row.salesChannelName])), [rows]);
+
   return (
     <Card>
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0">
         <CardTitle>{t('sitemap.title')}</CardTitle>
         <InlineStatus {...statusProps} />
       </CardHeader>
-      <CardContent className="space-y-3">
-        {error ? (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : null}
+      {/* A container, so a notice under a row can be bounded by the visible width of the table. */}
+      <CardContent className="@container space-y-3">
         {loading ? (
           <div data-testid="sitemap-loading" aria-busy="true" className="space-y-2">
             <span className="sr-only">{t('sitemap.loading')}</span>
@@ -303,7 +373,12 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
             <TableHeader>
               <TableRow>
                 <TableHead>{t('sitemap.column.channel')}</TableHead>
-                <TableHead>{t('sitemap.column.address')}</TableHead>
+                <TableHead>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span id="sitemap-address-heading">{t('sitemap.column.address')}</span>
+                    <HelpTip subjectId="sitemap-address-heading">{t('sitemap.help')}</HelpTip>
+                  </span>
+                </TableHead>
                 <TableHead>{t('sitemap.column.state')}</TableHead>
                 <TableHead>{t('sitemap.column.lastBuilt')}</TableHead>
                 <TableHead className="text-right">{t('sitemap.column.files')}</TableHead>
@@ -316,7 +391,9 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
               <SitemapChannelRows
                 key={row.salesChannelCode}
                 row={row}
-                busy={busy.has(row.salesChannelCode)}
+                names={names}
+                busy={busy.get(row.salesChannelCode) ?? null}
+                error={rowErrors.get(row.salesChannelCode) ?? null}
                 expanded={expanded.has(row.salesChannelCode)}
                 onToggle={toggle}
                 onRebuild={rebuild}
@@ -327,10 +404,6 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
             ))}
           </Table>
         )}
-        <p className="text-xs text-muted-foreground">
-          {t('sitemap.help.prefix')} <code>sales_channels.storefront_url</code>{' '}
-          {t('sitemap.help.middle')} <code>STOREFRONT_BASE_URL</code> {t('sitemap.help.suffix')}
-        </p>
       </CardContent>
     </Card>
   );
@@ -338,10 +411,21 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
 
 const COLUMNS = 8;
 
+/**
+ * What a row-wide cell holds: kept at the left of the visible part of the table and as wide as it,
+ * so a notice is read without scrolling sideways when the table is wider than the screen
+ * (SC 1.4.10). `100cqw` is the card's content width, which is the table's scrolling box.
+ */
+function RowWide(props: { readonly children: ReactNode }): ReactNode {
+  return <div className="sticky left-2 flex max-w-[calc(100cqw-1rem)] flex-col gap-2">{props.children}</div>;
+}
+
 /** One channel: its row, the problems under it, and its files while expanded. One `tbody`, so they group. */
 function SitemapChannelRows(props: {
   readonly row: SitemapChannelStatus;
-  readonly busy: boolean;
+  readonly names: ReadonlyMap<string, string>;
+  readonly busy: BusyAction | null;
+  readonly error: string | null;
   readonly expanded: boolean;
   readonly onToggle: (code: string) => void;
   readonly onRebuild: (row: SitemapChannelStatus) => Promise<void>;
@@ -353,12 +437,17 @@ function SitemapChannelRows(props: {
   const { language } = useTranslationContext();
   const code = row.salesChannelCode;
   const filesId = `sitemap-files-${code}`;
-  const notices = sitemapNotices(row, t, language);
+  const stateId = `sitemap-state-${code}`;
+  const notices = sitemapNotices(row, props.names, t, language);
   const hasIndex = row.advertised === 'yes' && row.fileCount > 0;
   const state = row.state as string;
+  const unconfigured = row.storefrontUrlSource === 'fallback';
+  // A queued rebuild is not asked for twice; one asked for while building runs after it.
+  const queued = state === 'queued';
+  const rebuildUnavailable = busy !== null || queued;
   return (
     <TableBody data-testid={`sitemap-channel-${code}`} className="border-b last:border-b-0">
-      <TableRow aria-busy={busy || undefined} className="border-b-0">
+      <TableRow aria-busy={busy !== null || undefined} className="border-b-0">
         <TableCell>
           <div className="flex items-start gap-1">
             <Button
@@ -366,7 +455,7 @@ function SitemapChannelRows(props: {
               variant="ghost"
               className="-ml-2 h-8 w-8 shrink-0"
               aria-expanded={expanded}
-              aria-controls={filesId}
+              aria-controls={expanded ? filesId : undefined}
               aria-label={t(expanded ? 'sitemap.collapse' : 'sitemap.expand', { channel: row.salesChannelName })}
               onClick={(): void => props.onToggle(code)}
             >
@@ -379,13 +468,20 @@ function SitemapChannelRows(props: {
           </div>
         </TableCell>
         <TableCell>
-          <div className="break-all font-mono text-xs">{row.indexUrl}</div>
-          <div className="text-xs text-muted-foreground">{storefrontAddressSourceLabels.label(t, row.storefrontUrlSource)}</div>
-          <div className="text-xs text-muted-foreground">{sitemapAdvertisedLabels.label(t, row.advertised)}</div>
+          {unconfigured ? (
+            // No address that works: the badge and the alert say why.
+            '—'
+          ) : (
+            <>
+              <div className="break-all font-mono text-xs">{row.indexUrl}</div>
+              <div className="text-xs text-muted-foreground">{storefrontAddressSourceLabels.label(t, row.storefrontUrlSource)}</div>
+              <div className="text-xs text-muted-foreground">{sitemapAdvertisedLabels.label(t, row.advertised)}</div>
+            </>
+          )}
         </TableCell>
         <TableCell>
           <div className="flex flex-col items-start gap-1">
-            <StateBadge state={state} t={t} />
+            <StateBadge id={stateId} state={state} t={t} />
             {notices.badges.map((badge) => (
               <Badge key={badge} variant="destructive" className="gap-1">
                 <AlertTriangle aria-hidden="true" className="h-3 w-3" />
@@ -402,30 +498,51 @@ function SitemapChannelRows(props: {
         <TableCell className="text-right">{row.urlCount === null ? '—' : formatNumber(row.urlCount, language)}</TableCell>
         <TableCell className="text-right">{row.byteSize === null ? '—' : formatBytes(row.byteSize, language)}</TableCell>
         <TableCell className="text-right">
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button size="sm" variant="outline" disabled={busy} onClick={(): void => void props.onRebuild(row)}>
-              {busy ? t('sitemap.busy') : t('sitemap.rebuild')}
+          <div className="flex items-center justify-end gap-1">
+            <Button
+              size="sm"
+              variant="outline"
+              aria-disabled={rebuildUnavailable || undefined}
+              aria-describedby={queued ? stateId : undefined}
+              aria-label={busy === 'rebuild' ? undefined : t('sitemap.rebuildChannel', { channel: row.salesChannelName })}
+              onClick={(): void => {
+                if (!rebuildUnavailable) void props.onRebuild(row);
+              }}
+            >
+              {busy === 'rebuild' ? t('sitemap.busy') : t('sitemap.rebuild')}
             </Button>
-            <Button size="sm" variant="ghost" disabled={busy || !hasIndex} onClick={(): void => void props.onPreview(code)}>
-              {t('sitemap.previewIndex')}
-            </Button>
-            <Button size="sm" variant="ghost" disabled={busy || !hasIndex} onClick={(): void => void props.onDownload(code)}>
-              {t('sitemap.downloadIndex')}
-            </Button>
+            <RowActionMenu label={t('sitemap.indexActions', { channel: row.salesChannelName })}>
+              <RowActionMenuItem disabled={busy !== null || !hasIndex} onSelect={(): void => void props.onPreview(code)}>
+                {t('sitemap.previewIndex')}
+              </RowActionMenuItem>
+              <RowActionMenuItem disabled={busy !== null || !hasIndex} onSelect={(): void => void props.onDownload(code)}>
+                {t('sitemap.downloadIndex')}
+              </RowActionMenuItem>
+            </RowActionMenu>
           </div>
+        </TableCell>
+      </TableRow>
+      {/* Always mounted, so a failure said here is announced; empty, it takes no room. */}
+      <TableRow className="border-b-0 hover:bg-transparent">
+        <TableCell colSpan={COLUMNS} className={props.error === null ? 'p-0' : 'pt-0'}>
+          <RowWide>
+            <InlineStatus tone="error">{props.error}</InlineStatus>
+          </RowWide>
         </TableCell>
       </TableRow>
       {notices.alerts.length > 0 ? (
         <TableRow className="border-b-0 hover:bg-transparent">
-          <TableCell colSpan={COLUMNS} className="space-y-2 pt-0">
-            {notices.alerts}
+          <TableCell colSpan={COLUMNS} className="pt-0">
+            <RowWide>{notices.alerts}</RowWide>
           </TableCell>
         </TableRow>
       ) : null}
       {expanded ? (
         <TableRow className="border-b-0 hover:bg-transparent">
           <TableCell colSpan={COLUMNS} className="pt-0" id={filesId}>
-            <SitemapFiles row={row} busy={busy} onPreview={props.onPreview} onDownload={props.onDownload} t={t} />
+            <RowWide>
+              <SitemapFiles row={row} busy={busy} onPreview={props.onPreview} onDownload={props.onDownload} t={t} />
+            </RowWide>
           </TableCell>
         </TableRow>
       ) : null}
@@ -434,21 +551,22 @@ function SitemapChannelRows(props: {
 }
 
 /** The state as words with an icon; an unknown one as its text, with no state colour (D-302). */
-function StateBadge(props: { readonly state: string; readonly t: SeoT }): ReactNode {
+function StateBadge(props: { readonly id: string; readonly state: string; readonly t: SeoT }): ReactNode {
   const label = sitemapStateLabels.label(props.t, props.state);
+  const { id } = props;
   switch (props.state) {
     case 'built':
-      return <Badge variant="success" className="gap-1"><CheckCircle2 aria-hidden="true" className="h-3 w-3" />{label}</Badge>;
+      return <Badge id={id} variant="success" className="gap-1"><CheckCircle2 aria-hidden="true" className="h-3 w-3" />{label}</Badge>;
     case 'failed':
-      return <Badge variant="destructive" className="gap-1"><XCircle aria-hidden="true" className="h-3 w-3" />{label}</Badge>;
+      return <Badge id={id} variant="destructive" className="gap-1"><XCircle aria-hidden="true" className="h-3 w-3" />{label}</Badge>;
     case 'queued':
-      return <Badge variant="secondary" className="gap-1"><Clock aria-hidden="true" className="h-3 w-3" />{label}</Badge>;
+      return <Badge id={id} variant="secondary" className="gap-1"><Clock aria-hidden="true" className="h-3 w-3" />{label}</Badge>;
     case 'building':
-      return <Badge variant="secondary" className="gap-1"><Hammer aria-hidden="true" className="h-3 w-3" />{label}</Badge>;
+      return <Badge id={id} variant="secondary" className="gap-1"><Hammer aria-hidden="true" className="h-3 w-3" />{label}</Badge>;
     case 'not_built':
-      return <Badge variant="outline" className="gap-1"><CircleDashed aria-hidden="true" className="h-3 w-3" />{label}</Badge>;
+      return <Badge id={id} variant="outline" className="gap-1"><CircleDashed aria-hidden="true" className="h-3 w-3" />{label}</Badge>;
     default:
-      return <Badge variant="outline">{label}</Badge>;
+      return <Badge id={id} variant="outline">{label}</Badge>;
   }
 }
 
@@ -486,9 +604,14 @@ function Notice(props: {
 /**
  * Everything a row has to say beyond its figures (`contracts/admin-api.md` §6): the problem states,
  * each an error alert with its fix and a badge on the row; why no sitemap is advertised; a host
- * shared with another channel; a host nobody reported.
+ * shared with another channel, named as the operator knows it; a host nobody reported.
  */
-function sitemapNotices(row: SitemapChannelStatus, t: SeoT, language: string): { badges: string[]; alerts: ReactNode[] } {
+function sitemapNotices(
+  row: SitemapChannelStatus,
+  names: ReadonlyMap<string, string>,
+  t: SeoT,
+  language: string,
+): { badges: string[]; alerts: ReactNode[] } {
   const badges: string[] = [];
   const alerts: ReactNode[] = [];
   const advertised = row.advertised as string;
@@ -561,7 +684,7 @@ function sitemapNotices(row: SitemapChannelStatus, t: SeoT, language: string): {
   if (row.sharedHostWith.length > 0) {
     alerts.push(
       <Notice key="shared" variant="warning" title={t('sitemap.sharedHost.title')}>
-        {t('sitemap.sharedHost.body', { channels: row.sharedHostWith.join(', ') })}
+        {t('sitemap.sharedHost.body', { channels: row.sharedHostWith.map((other) => names.get(other) ?? other).join(', ') })}
       </Notice>,
     );
   }
@@ -571,7 +694,7 @@ function sitemapNotices(row: SitemapChannelStatus, t: SeoT, language: string): {
 /** The served files of one channel, read when the row is opened and again after each build. */
 function SitemapFiles(props: {
   readonly row: SitemapChannelStatus;
-  readonly busy: boolean;
+  readonly busy: BusyAction | null;
   readonly onPreview: (code: string, file?: string) => Promise<void>;
   readonly onDownload: (code: string, file?: string) => Promise<void>;
   readonly t: SeoT;
@@ -622,60 +745,90 @@ function SitemapFiles(props: {
   }
   if (files.length === 0) return <p className="m-0 text-sm text-muted-foreground">{t('sitemap.files.empty')}</p>;
   return (
-    <Table className="rounded-md border">
-      <TableCaption className="sr-only">{t('sitemap.files.caption', { channel: row.salesChannelName })}</TableCaption>
-      <TableHeader>
-        <TableRow>
-          <TableHead>{t('sitemap.files.column.name')}</TableHead>
-          <TableHead>{t('sitemap.files.column.type')}</TableHead>
-          <TableHead className="text-right">{t('sitemap.files.column.urls')}</TableHead>
-          <TableHead className="text-right">{t('sitemap.files.column.size')}</TableHead>
-          <TableHead>{t('sitemap.files.column.lastModified')}</TableHead>
-          <TableHead className="text-right">{t('sitemap.files.column.actions')}</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {files.map((file) => (
-          <TableRow key={file.name} data-withheld={file.withheld ? 'true' : undefined} className={file.withheld ? 'text-muted-foreground' : undefined}>
-            <TableCell>
-              <div className="font-mono text-xs">{file.name}</div>
-              {file.withheld ? (
-                <Badge variant="outline" className="mt-1 gap-1 font-normal text-muted-foreground">
-                  <EyeOff aria-hidden="true" className="h-3 w-3" />
-                  {t('sitemap.files.withheld', { module: file.contributorModuleId })}
-                </Badge>
-              ) : null}
-            </TableCell>
-            <TableCell>{sitemapTypeLabels.label(t, file.type)}</TableCell>
-            <TableCell className="text-right">{formatNumber(file.urlCount, language)}</TableCell>
-            <TableCell className="text-right">{formatBytes(file.byteSize, language)}</TableCell>
-            <TableCell>{formatDateTime(file.lastModified, language)}</TableCell>
-            <TableCell className="text-right">
-              <div className="flex justify-end gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  aria-label={t('sitemap.previewFile', { file: file.name })}
-                  onClick={(): void => void props.onPreview(code, file.name)}
-                >
-                  {t('sitemap.preview')}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  aria-label={t('sitemap.downloadFile', { file: file.name })}
-                  onClick={(): void => void props.onDownload(code, file.name)}
-                >
-                  {t('sitemap.download')}
-                </Button>
-              </div>
-            </TableCell>
+    // No frame of its own: it sits inside the card's table already (Common Region). The frame is
+    // the kit's table wrapper's, an unlayered rule, so only an important utility takes it off here.
+    <div className="[&>.b2b-table-scroll]:border-0!">
+      <Table>
+        <TableCaption className="sr-only">{t('sitemap.files.caption', { channel: row.salesChannelName })}</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t('sitemap.files.column.name')}</TableHead>
+            <TableHead>{t('sitemap.files.column.type')}</TableHead>
+            <TableHead className="text-right">{t('sitemap.files.column.urls')}</TableHead>
+            <TableHead className="text-right">{t('sitemap.files.column.size')}</TableHead>
+            <TableHead>{t('sitemap.files.column.lastModified')}</TableHead>
+            <TableHead className="text-right">{t('sitemap.files.column.actions')}</TableHead>
           </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+        </TableHeader>
+        <TableBody>
+          {files.map((file) => (
+            <TableRow key={file.name} data-withheld={file.withheld ? 'true' : undefined} className={file.withheld ? 'text-muted-foreground' : undefined}>
+              <TableCell>
+                <div className="font-mono text-xs">{file.name}</div>
+                {file.withheld ? (
+                  <Badge variant="outline" className="mt-1 gap-1 font-normal text-muted-foreground">
+                    <EyeOff aria-hidden="true" className="h-3 w-3" />
+                    {t('sitemap.files.withheld', { module: file.contributorModuleId })}
+                  </Badge>
+                ) : null}
+              </TableCell>
+              <TableCell>{sitemapTypeLabels.label(t, file.type)}</TableCell>
+              <TableCell className="text-right">{formatNumber(file.urlCount, language)}</TableCell>
+              <TableCell className="text-right">{formatBytes(file.byteSize, language)}</TableCell>
+              <TableCell>{formatDateTime(file.lastModified, language)}</TableCell>
+              <TableCell className="text-right">
+                <div className="flex justify-end gap-2">
+                  <FileActionButton
+                    busy={busy}
+                    action={`preview:${file.name}`}
+                    label={t('sitemap.preview')}
+                    name={t('sitemap.previewFile', { file: file.name })}
+                    onPress={(): void => void props.onPreview(code, file.name)}
+                    t={t}
+                  />
+                  <FileActionButton
+                    busy={busy}
+                    action={`download:${file.name}`}
+                    label={t('sitemap.download')}
+                    name={t('sitemap.downloadFile', { file: file.name })}
+                    onPress={(): void => void props.onDownload(code, file.name)}
+                    t={t}
+                  />
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+/**
+ * A file's preview or download. While its row is busy it is `aria-disabled` rather than `disabled`,
+ * so the pressed one keeps focus, and only the pressed one says it is working.
+ */
+function FileActionButton(props: {
+  readonly busy: BusyAction | null;
+  readonly action: BusyAction;
+  readonly label: string;
+  readonly name: string;
+  readonly onPress: () => void;
+  readonly t: SeoT;
+}): ReactNode {
+  const pressed = props.busy === props.action;
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      aria-disabled={props.busy !== null || undefined}
+      aria-label={pressed ? undefined : props.name}
+      onClick={(): void => {
+        if (props.busy === null) props.onPress();
+      }}
+    >
+      {pressed ? props.t('sitemap.busy') : props.label}
+    </Button>
   );
 }
 

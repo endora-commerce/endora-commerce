@@ -134,6 +134,36 @@ async function regionOf(code: string): Promise<HTMLElement> {
   return (await screen.findByTestId(`sitemap-channel-${code}`));
 }
 
+/** The card header's live region, where an action's result is said. */
+function headerStatus(): HTMLElement {
+  return within(screen.getByText(tr('sitemap.title')).parentElement!).getByRole('status');
+}
+
+/** The live region of one channel, where its own actions' failures are said. */
+async function rowStatus(code: string): Promise<HTMLElement> {
+  return within(await regionOf(code)).getByRole('status');
+}
+
+/** Opens a channel's index menu and answers its items. */
+async function openIndexMenu(code: string, name: string): Promise<HTMLElement> {
+  const trigger = within(await rowOf(code)).getByRole('button', { name: tr('sitemap.indexActions', { channel: name }) });
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  return screen.findByRole('menu');
+}
+
+function stubXml(response: () => Promise<Response>): ReturnType<typeof vi.fn> {
+  const fetchSpy = vi.fn(response);
+  vi.stubGlobal('fetch', fetchSpy);
+  URL.createObjectURL = vi.fn(() => 'blob:x');
+  URL.revokeObjectURL = vi.fn();
+  return fetchSpy;
+}
+
+/** A stand-in for the window `window.open('', '_blank')` answers. */
+function fakeWindow(): { opener: unknown; location: { href: string }; close: ReturnType<typeof vi.fn> } {
+  return { opener: window, location: { href: 'about:blank' }, close: vi.fn() };
+}
+
 beforeEach(() => {
   getSpy.mockReset();
   postSpy.mockReset();
@@ -192,13 +222,12 @@ describe('the sitemap card (217 T063)', () => {
     expect(blog.getAttribute('data-withheld')).toBe('true');
     expect(blog.className).toContain('text-muted-foreground');
 
-    const fetchSpy = vi.fn(async () => new Response('<urlset/>', { status: 200 }));
-    vi.stubGlobal('fetch', fetchSpy);
-    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
-    URL.createObjectURL = vi.fn(() => 'blob:x');
-    URL.revokeObjectURL = vi.fn();
+    const fetchSpy = stubXml(async () => new Response('<urlset/>', { status: 200 }));
+    const opened = fakeWindow();
+    const open = vi.spyOn(window, 'open').mockReturnValue(opened as unknown as Window);
     fireEvent.click(within(products).getByRole('button', { name: tr('sitemap.previewFile', { file: 'sitemap-products-1.xml' }) }));
-    await waitFor(() => expect(open).toHaveBeenCalled());
+    await waitFor(() => expect(opened.location.href).toBe('blob:x'));
+    expect(open).toHaveBeenCalledWith('', '_blank');
     expect(String((fetchSpy.mock.calls[0] as unknown[])[0])).toMatch(/\/api\/v1\/admin\/seo\/sitemap\/retail\/xml\?file=sitemap-products-1\.xml$/);
 
     const clicked: string[] = [];
@@ -219,12 +248,18 @@ describe('the sitemap card (217 T063)', () => {
     let accept!: (value: unknown) => void;
     postSpy.mockImplementation(() => new Promise((resolve) => { accept = resolve; }));
     renderCard('en', 20);
-    const rebuild = within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.rebuild') });
+    const rebuild = within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.rebuildChannel', { channel: 'Retail' }) });
+    rebuild.focus();
     fireEvent.click(rebuild);
     expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/seo/sitemap/retail/regenerate');
     const busy = await rowOf('retail');
     expect(busy.getAttribute('aria-busy')).toBe('true');
-    expect((within(busy).getByRole('button', { name: tr('sitemap.busy') }) as HTMLButtonElement).disabled).toBe(true);
+    // Busy on the button that was pressed, and still focusable: `disabled` would drop focus to the body.
+    const pressed = within(busy).getByRole('button', { name: tr('sitemap.busy') }) as HTMLButtonElement;
+    expect(pressed).toBe(rebuild);
+    expect(pressed.getAttribute('aria-disabled')).toBe('true');
+    expect(pressed.disabled).toBe(false);
+    expect(document.activeElement).toBe(pressed);
 
     current = row({ state: 'queued' });
     await act(async () => accept({ data: { salesChannelCode: 'retail', state: 'queued' } }));
@@ -236,6 +271,8 @@ describe('the sitemap card (217 T063)', () => {
     expect(await within(await rowOf('retail')).findByText(tr('sitemap.state.building'))).toBeTruthy();
     current = row({ state: 'built', generatedAt: '2026-12-22T10:00:00.000Z' });
     expect(await within(await rowOf('retail')).findByText(tr('sitemap.state.built'))).toBeTruthy();
+    // The end of the build is said, replacing "requested" (WCAG 4.1.3).
+    await waitFor(() => expect(headerStatus().textContent).toBe(tr('sitemap.rebuilt', { channel: 'Retail', count: '1,200', size: '200.0 KiB' })));
     const calls = getSpy.mock.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(getSpy.mock.calls.length).toBe(calls);
@@ -257,7 +294,8 @@ describe('the sitemap card (217 T063)', () => {
     for (const [code, other] of [['retail', 'b2b'], ['b2b', 'retail']] as const) {
       const region = await regionOf(code);
       expect(within(region).getByText(tr('sitemap.sharedHost.title'))).toBeTruthy();
-      expect(within(region).getByText(tr('sitemap.sharedHost.body', { channels: other }))).toBeTruthy();
+      // Named as the operator knows them, not by code.
+      expect(within(region).getByText(tr('sitemap.sharedHost.body', { channels: other === 'b2b' ? 'B2B' : 'Retail' }))).toBeTruthy();
     }
   });
 
@@ -271,8 +309,10 @@ describe('the sitemap card (217 T063)', () => {
     expect(within(await regionOf('hidden')).getByText(tr('sitemap.notAdvertised.noindex.body'))).toBeTruthy();
     expect(within(await rowOf('closed')).getByText(tr('sitemap.advertised.closed'))).toBeTruthy();
     expect(within(await rowOf('hidden')).getByText(tr('sitemap.advertised.noindex'))).toBeTruthy();
-    // No index to preview on a channel that advertises none.
-    expect((within(await rowOf('closed')).getByRole('button', { name: tr('sitemap.previewIndex') }) as HTMLButtonElement).disabled).toBe(true);
+    // No index to preview on a channel that advertises none; the notice above says why.
+    const menu = await openIndexMenu('closed', 'Closed');
+    expect(within(menu).getByRole('menuitem', { name: tr('sitemap.previewIndex') }).getAttribute('data-disabled')).not.toBeNull();
+    expect(within(menu).getByRole('menuitem', { name: tr('sitemap.downloadIndex') }).getAttribute('data-disabled')).not.toBeNull();
   });
 
   it('shows the last error of a failed build', async () => {
@@ -281,7 +321,7 @@ describe('the sitemap card (217 T063)', () => {
     const region = await regionOf('retail');
     expect(within(await rowOf('retail')).getByText(tr('sitemap.state.failed'))).toBeTruthy();
     expect(within(region).getByText(tr('sitemap.problem.buildFailed.title'))).toBeTruthy();
-    expect(within(region).getByText(/A file passed 50 MB\./)).toBeTruthy();
+    expect(within(region).getByText(/Server message: “A file passed 50 MB\.” Rebuild/)).toBeTruthy();
   });
 
   it('shows an unknown state or reason as its text (D-302)', async () => {
@@ -309,7 +349,9 @@ describe('the problem states of the sitemap card (217 T063b)', () => {
     const region = await regionOf('retail');
     const alert = alertTitled(region, tr('sitemap.problem.originUnconfigured.title'));
     expect(alert.getAttribute('data-variant')).toBe('destructive');
-    expect(alert.textContent).toContain('sales_channels.storefront_url');
+    // The setting by its label and where it is, not by its column.
+    expect(alert.textContent).not.toContain('sales_channels.storefront_url');
+    expect(alert.textContent).toContain('Settings → Sales channels');
     expect(alert.textContent).toContain('STOREFRONT_BASE_URL');
     // The row's badge says it too: not only an alert, never only a tooltip.
     expect(within(await rowOf('retail')).getByText(tr('sitemap.problem.originUnconfigured.title'))).toBeTruthy();
@@ -396,6 +438,166 @@ describe('the problem states of the sitemap card (217 T063b)', () => {
       expect(plBundle[key]?.trim(), `pl ${key}`).toBeTruthy();
       expect(plBundle[key], `pl ${key} is translated`).not.toBe(enBundle[key]);
     }
+  });
+});
+
+describe('the design review of the sitemap card (217 T063a)', () => {
+  it('says a failed rebuild when polling sees it, as an error', async () => {
+    let current = row({ state: 'building' });
+    getSpy.mockImplementation((path: string) => Promise.resolve({ data: path === LIST ? [current] : current }));
+    renderCard('en', 20);
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/seo/sitemap/retail/status'));
+    current = row({ state: 'failed', failureCode: 'render_error', lastError: 'boom', lastFailedAt: '2026-12-22T10:00:00.000Z' });
+    await waitFor(() => expect(headerStatus().textContent).toBe(tr('sitemap.rebuildFailed', { channel: 'Retail' })));
+    expect(headerStatus().getAttribute('data-tone')).toBe('error');
+  });
+
+  it('names the channel in the rebuild button and in the index menu', async () => {
+    serve([row(), row({ salesChannelCode: 'b2b', salesChannelName: 'B2B' })]);
+    renderCard();
+    for (const [code, name] of [['retail', 'Retail'], ['b2b', 'B2B']] as const) {
+      const main = await rowOf(code);
+      const rebuild = within(main).getByRole('button', { name: tr('sitemap.rebuildChannel', { channel: name }) });
+      // The name starts with the visible text (SC 2.5.3).
+      expect(rebuild.textContent).toBe(tr('sitemap.rebuild'));
+      expect(tr('sitemap.rebuildChannel', { channel: name }).startsWith(tr('sitemap.rebuild'))).toBe(true);
+      expect(within(main).getByRole('button', { name: tr('sitemap.indexActions', { channel: name }) })).toBeTruthy();
+      expect(within(main).queryByRole('button', { name: tr('sitemap.previewIndex') })).toBeNull();
+    }
+  });
+
+  it('previews and downloads the index from the menu', async () => {
+    serve([row()]);
+    renderCard();
+    const fetchSpy = stubXml(async () => new Response('<sitemapindex/>', { status: 200 }));
+    const opened = fakeWindow();
+    vi.spyOn(window, 'open').mockReturnValue(opened as unknown as Window);
+    fireEvent.click(within(await openIndexMenu('retail', 'Retail')).getByRole('menuitem', { name: tr('sitemap.previewIndex') }));
+    await waitFor(() => expect(opened.location.href).toBe('blob:x'));
+    expect(String((fetchSpy.mock.calls[0] as unknown[])[0])).toMatch(/\/sitemap\/retail\/xml$/);
+
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.download);
+    });
+    fireEvent.click(within(await openIndexMenu('retail', 'Retail')).getByRole('menuitem', { name: tr('sitemap.downloadIndex') }));
+    await waitFor(() => expect(clicked).toEqual(['sitemap-retail.xml']));
+  });
+
+  it('opens the preview window without an opener, and reports a window the browser really blocked', async () => {
+    serve([row()]);
+    renderCard();
+    stubXml(async () => new Response('<sitemapindex/>', { status: 200 }));
+    const opened = fakeWindow();
+    const open = vi.spyOn(window, 'open').mockReturnValue(opened as unknown as Window);
+    fireEvent.click(within(await openIndexMenu('retail', 'Retail')).getByRole('menuitem', { name: tr('sitemap.previewIndex') }));
+    await waitFor(() => expect(opened.location.href).toBe('blob:x'));
+    expect(opened.opener).toBeNull();
+    expect((await rowStatus('retail')).textContent).toBe('');
+
+    open.mockReturnValue(null);
+    fireEvent.click(within(await openIndexMenu('retail', 'Retail')).getByRole('menuitem', { name: tr('sitemap.previewIndex') }));
+    await waitFor(async () => expect((await rowStatus('retail')).textContent).toBe(tr('sitemap.error.popupBlocked')));
+  });
+
+  it('closes the preview window when the XML cannot be read, and says why on the row', async () => {
+    serve([row()]);
+    renderCard();
+    const status = await rowStatus('retail');
+    expect(status.textContent).toBe('');
+    stubXml(async () => new Response(JSON.stringify({ error: { code: 'SITEMAP_NOT_BUILT', message: 'refused' } }), { status: 409, headers: { 'content-type': 'application/json' } }));
+    const opened = fakeWindow();
+    vi.spyOn(window, 'open').mockReturnValue(opened as unknown as Window);
+    fireEvent.click(within(await openIndexMenu('retail', 'Retail')).getByRole('menuitem', { name: tr('sitemap.previewIndex') }));
+    // The server's own sentence, in the row's region that was there before it had text.
+    await waitFor(() => expect(status.textContent).toBe(tr('errors.SITEMAP_NOT_BUILT')));
+    expect(status.getAttribute('data-tone')).toBe('error');
+    expect(opened.close).toHaveBeenCalled();
+    expect(document.querySelector('[data-slot="alert"][data-variant="destructive"]')).toBeNull();
+
+    stubXml(async () => new Response('oops', { status: 500 }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    fireEvent.click(within(await openIndexMenu('retail', 'Retail')).getByRole('menuitem', { name: tr('sitemap.downloadIndex') }));
+    await waitFor(() => expect(status.textContent).toBe(tr('sitemap.error.download')));
+  });
+
+  it('shows busy on the file button that was pressed, which keeps its focus', async () => {
+    serve([row()]);
+    renderCard();
+    fireEvent.click(within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.expand', { channel: 'Retail' }) }));
+    const table = await screen.findByRole('table', { name: tr('sitemap.files.caption', { channel: 'Retail' }) });
+    stubXml(() => new Promise<Response>(() => undefined));
+    vi.spyOn(window, 'open').mockReturnValue(fakeWindow() as unknown as Window);
+    const products = within(table).getByText('sitemap-products-1.xml').closest('tr')!;
+    const preview = within(products).getByRole('button', { name: tr('sitemap.previewFile', { file: 'sitemap-products-1.xml' }) }) as HTMLButtonElement;
+    preview.focus();
+    fireEvent.click(preview);
+    await waitFor(() => expect(preview.textContent).toBe(tr('sitemap.busy')));
+    expect(preview.getAttribute('aria-disabled')).toBe('true');
+    expect(preview.disabled).toBe(false);
+    expect(document.activeElement).toBe(preview);
+    const rebuild = within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.rebuildChannel', { channel: 'Retail' }) });
+    expect(rebuild.textContent).toBe(tr('sitemap.rebuild'));
+  });
+
+  it('does not ask again while a rebuild is queued, but does while one is building', async () => {
+    serve([row({ state: 'queued' }), row({ salesChannelCode: 'b2b', salesChannelName: 'B2B', state: 'building' })]);
+    postSpy.mockResolvedValue({ data: { salesChannelCode: 'b2b', state: 'queued' } });
+    renderCard();
+    const queued = within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.rebuildChannel', { channel: 'Retail' }) });
+    expect(queued.getAttribute('aria-disabled')).toBe('true');
+    // The state badge says why.
+    expect(document.getElementById(queued.getAttribute('aria-describedby')!)?.textContent).toBe(tr('sitemap.state.queued'));
+    fireEvent.click(queued);
+    expect(postSpy).not.toHaveBeenCalled();
+
+    const building = within(await rowOf('b2b')).getByRole('button', { name: tr('sitemap.rebuildChannel', { channel: 'B2B' }) });
+    expect(building.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(building);
+    expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/seo/sitemap/b2b/regenerate');
+  });
+
+  it('shows no address for a channel with no storefront URL; the badge and the alert say why', async () => {
+    serve([row({ advertised: 'origin_unconfigured', storefrontUrlSource: 'fallback', storefrontUrl: 'http://localhost:3000', indexUrl: 'http://localhost:3000/sitemap.xml' })]);
+    renderCard();
+    const main = await rowOf('retail');
+    expect(within(main).queryByText('http://localhost:3000/sitemap.xml')).toBeNull();
+    expect(within(main).queryByText(tr('sitemap.addressSource.fallback'))).toBeNull();
+    expect(within(main).queryByText(tr('sitemap.advertised.originUnconfigured'))).toBeNull();
+    expect(within(main).getAllByText('—').length).toBeGreaterThan(0);
+  });
+
+  it('explains the address source behind a help button on the address column, in operator words', async () => {
+    serve([row()]);
+    renderCard();
+    await rowOf('retail');
+    expect(screen.queryByText(/sales_channels\.storefront_url/)).toBeNull();
+    const header = screen.getByRole('columnheader', { name: new RegExp(tr('sitemap.column.address')) });
+    fireEvent.click(within(header).getByRole('button'));
+    expect(within(header).getByText(tr('sitemap.help'))).toBeTruthy();
+  });
+
+  it('frames the server message of a failed build as quoted, in Polish too', async () => {
+    serve([row({ state: 'failed', failureCode: 'render_error', lastError: 'A file passed 50 MB', lastFailedAt: '2026-12-21T12:00:00.000Z' })]);
+    renderCard('pl');
+    expect(within(await regionOf('retail')).getByText(/Komunikat serwera: „A file passed 50 MB\.”/)).toBeTruthy();
+  });
+
+  it('points the toggle at the files only while they are shown, and draws no frame around them', async () => {
+    serve([row()]);
+    renderCard();
+    const toggle = within(await rowOf('retail')).getByRole('button', { name: tr('sitemap.expand', { channel: 'Retail' }) });
+    expect(toggle.getAttribute('aria-controls')).toBeNull();
+    fireEvent.click(toggle);
+    const table = await screen.findByRole('table', { name: tr('sitemap.files.caption', { channel: 'Retail' }) });
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)?.contains(table)).toBe(true);
+    // The kit's table wrapper draws a frame; inside the card's table it is the third one, so it is taken off.
+    expect(table.closest('.b2b-table-scroll')?.parentElement?.className).toContain('[&>.b2b-table-scroll]:border-0!');
+  });
+
+  it('writes Polish without construction-site words', () => {
+    const offenders = Object.entries(plBundle).filter(([key, value]) => (key.startsWith('sitemap.') || key === 'errors.SITEMAP_NOT_BUILT') && /budow|zbudow|przebud/i.test(value));
+    expect(offenders).toEqual([]);
   });
 });
 
