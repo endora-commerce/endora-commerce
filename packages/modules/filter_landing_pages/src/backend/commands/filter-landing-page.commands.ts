@@ -104,15 +104,22 @@ function refusal(status: number, code: ErrorCode, message: string, details: Reco
   return new HttpError(status, code, message, details);
 }
 
-/** Unique indexes of the migration, answered as the refusal the writer would have named. */
-const UNIQUE_REFUSALS: ReadonlyArray<readonly [string, ErrorCode, string]> = [
-  ['filter_landing_pages_channel_code_unique', ERROR_CODES.FILTER_LANDING_PAGE_CODE_TAKEN, 'Another landing page of this sales channel already has this code.'],
+/** `details.code` of a refusal whose holder is not known; picks the sentence `errors.<CODE>.holder_unknown`. */
+const HOLDER_UNKNOWN = { holderId: null, code: 'holder_unknown' };
+
+/**
+ * Unique indexes of the migration, answered as the refusal the writer would have named. The code's
+ * sentence names no holder, so it needs no other one.
+ */
+const UNIQUE_REFUSALS: ReadonlyArray<readonly [string, ErrorCode, string, Record<string, unknown>]> = [
+  ['filter_landing_pages_channel_code_unique', ERROR_CODES.FILTER_LANDING_PAGE_CODE_TAKEN, 'Another landing page of this sales channel already has this code.', { holderId: null }],
   [
     'filter_landing_pages_channel_category_signature_unique',
     ERROR_CODES.FILTER_LANDING_PAGE_DUPLICATE_FILTERS,
     'Another landing page already has this category and these filter values.',
+    HOLDER_UNKNOWN,
   ],
-  ['filter_landing_page_languages_slug_unique', ERROR_CODES.FILTER_LANDING_PAGE_SLUG_TAKEN, 'Another landing page of this category already uses this address.'],
+  ['filter_landing_page_languages_slug_unique', ERROR_CODES.FILTER_LANDING_PAGE_SLUG_TAKEN, 'Another landing page of this category already uses this address.', HOLDER_UNKNOWN],
 ];
 
 /** Flushes, answering a concurrent save that took a code, a filter set or a slug first as the module's refusal. */
@@ -122,7 +129,7 @@ async function flushPages(em: EntityManager): Promise<void> {
   } catch (err) {
     if (err instanceof UniqueConstraintViolationException) {
       const hit = UNIQUE_REFUSALS.find(([constraint]) => String(err.message).includes(constraint));
-      if (hit !== undefined) throw refusal(409, hit[1], hit[2], { holderId: null });
+      if (hit !== undefined) throw refusal(409, hit[1], hit[2], hit[3]);
     }
     throw err;
   }
@@ -155,7 +162,7 @@ async function lockPage(em: EntityManager, id: string): Promise<FilterLandingPag
 }
 
 async function findVersions(em: EntityManager, pageId: string): Promise<FilterLandingPageLanguage[]> {
-  return em.find(FilterLandingPageLanguage, { filterLandingPageId: pageId });
+  return em.find(FilterLandingPageLanguage, { filterLandingPageId: pageId }, { populate: ['introContent', 'footerContent'] });
 }
 
 function assignVersion(landingVersion: FilterLandingPageLanguage, version: PreparedLandingPageLanguage): void {

@@ -9,6 +9,7 @@ import {
   composeLandingRedirect,
   createFilterLandingPageRequestSchema,
   FILTER_LANDING_PAGE_ERROR_CODES,
+  FILTER_LANDING_PAGE_LANGUAGES_MAX,
   FILTER_LANDING_PAGES_CHANGED_EVENT,
   filterableLandingAttributesResponseSchema,
   filterLandingPagesChangedEventSchema,
@@ -458,5 +459,22 @@ describe('FILTER_LANDING_PAGE_ERROR_CODES (storefront-api.md §6)', () => {
         'FILTER_LANDING_PAGE_VERSION_CONFLICT',
       ].sort(),
     );
+  });
+});
+
+describe('landing page versions (review of the module core)', () => {
+  it('takes a Page Builder document that is an object, and no other JSON value', () => {
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ languages: [version({ introContent: { root: {} }, footerContent: null })] })).success).toBe(true);
+    for (const value of ['text', ['text'], 1, true]) {
+      for (const key of ['introContent', 'footerContent']) {
+        expect(createFilterLandingPageRequestSchema.safeParse(create({ languages: [version({ [key]: value })] })).success, `${key}: ${JSON.stringify(value)}`).toBe(false);
+      }
+    }
+  });
+
+  it(`takes at most ${FILTER_LANDING_PAGE_LANGUAGES_MAX} languages`, () => {
+    const languages = (count: number) => Array.from({ length: count }, (_, index) => version({ languageCode: `x${index}` }));
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ languages: languages(FILTER_LANDING_PAGE_LANGUAGES_MAX) })).success).toBe(true);
+    expect(createFilterLandingPageRequestSchema.safeParse(create({ languages: languages(FILTER_LANDING_PAGE_LANGUAGES_MAX + 1) })).success).toBe(false);
   });
 });

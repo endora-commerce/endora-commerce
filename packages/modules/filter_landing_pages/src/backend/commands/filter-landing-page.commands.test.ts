@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import { FILTER_LANDING_PAGES_CHANGED_EVENT, filterLandingPagesChangedEventSchema } from '@endora-commerce/contracts';
 import { CommandBus } from '@endora-commerce/platform/commands';
@@ -338,5 +339,23 @@ describe('filter_landing_page.delete (218 T013)', () => {
       statusCode: 404,
       code: 'FILTER_LANDING_PAGE_NOT_FOUND',
     });
+  });
+});
+
+describe('a refusal by a unique index', () => {
+  it.each([
+    ['filter_landing_pages_channel_category_signature_unique', 'FILTER_LANDING_PAGE_DUPLICATE_FILTERS', { holderId: null, code: 'holder_unknown' }],
+    ['filter_landing_page_languages_slug_unique', 'FILTER_LANDING_PAGE_SLUG_TAKEN', { holderId: null, code: 'holder_unknown' }],
+    ['filter_landing_pages_channel_code_unique', 'FILTER_LANDING_PAGE_CODE_TAKEN', { holderId: null }],
+  ])('%s picks a sentence that names no holder', async (constraint, code, details) => {
+    const em = {
+      create: (entity: new () => object, data: object) => Object.assign(new entity(), data),
+      persist: () => undefined,
+      flush: async () => {
+        throw new UniqueConstraintViolationException(new Error(`duplicate key value violates unique constraint "${constraint}"`));
+      },
+    } as unknown as EntityManager;
+    const run = makeCreateFilterLandingPageCommand({ id: PAGE, prepared: prepared() }).run({ em } as never);
+    await expect(run).rejects.toMatchObject({ statusCode: 409, code, details });
   });
 });

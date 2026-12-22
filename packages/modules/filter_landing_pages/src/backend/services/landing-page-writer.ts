@@ -77,8 +77,8 @@ export interface PreparedLandingPageLanguage {
   readonly title: string;
   readonly metaDescription: string | null;
   readonly heading: string;
-  readonly introContent: unknown;
-  readonly footerContent: unknown;
+  readonly introContent: Record<string, unknown> | null;
+  readonly footerContent: Record<string, unknown> | null;
 }
 
 export interface PreparedLandingPage {
