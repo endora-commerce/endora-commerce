@@ -156,7 +156,7 @@ export function Footer(props: {
         </div>
 
         {props.bottom}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-[22px] text-[12px] text-[#71717a]">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-[22px] text-[12px] text-[#a1a1aa]">
           <span>{format(t('chrome.footer.legal'), { year: String(new Date().getFullYear()) })}</span>
           {props.copyright}
           <span className="inline-flex gap-4">
@@ -172,7 +172,7 @@ export function Footer(props: {
           </span>
         </div>
 
-        <p className="mt-[22px] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 border-t border-white/8 pt-[22px] text-[12px] text-[#71717a]">
+        <p className="mt-[22px] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 border-t border-white/8 pt-[22px] text-[12px] text-[#a1a1aa]">
           <span>
             {builtWithBefore}
             <span aria-hidden="true">❤️</span>
