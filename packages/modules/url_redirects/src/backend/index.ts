@@ -52,6 +52,7 @@ import { createCaseSensitivityValidator, type CaseVariantGroup } from './service
 import { lockRules } from './services/natural-key.js';
 import { RuleService } from './services/rule.service.js';
 import { RuleImportService, type RuleImportChannel } from './services/rule-import.js';
+import { readRulesAtSources } from './services/rules-at-sources.js';
 import { createSnapshotReader } from './services/rule-standing.js';
 import { forgetMapsOnReactivation } from './services/reactivation.js';
 import { ResolveLimiter } from './services/resolve-limiter.js';
@@ -528,13 +529,22 @@ export function registerModule(ctx: ModuleContext): void {
   /**
    * `urlRedirectRuleReadPort` (`contracts/events-and-ports.md` §2) — the export the import/export
    * centre pages through. The ambient administrator is the viewer: a rule whose entity target they
-   * may not see is left out and counted. Gated: with this module off it answers `MODULE_DISABLED`.
+   * may not see is left out and counted. `rulesAtSources` (issue #2682) is spec 214's
+   * redirect-shadow read: rule ids and `applies` only. Gated: with this module off it answers
+   * `MODULE_DISABLED`.
    */
   ctx.di.providePort<UrlRedirectRuleReadPort>(
     'urlRedirectRuleReadPort',
     ctx
-      .asFunction(({ urlRedirectImportService }: UrlRedirectsCradle): UrlRedirectRuleReadPort => ({
+      .asFunction(({ urlRedirectImportService, emFactory, urlRedirectRuleValidator }: UrlRedirectsCradle): UrlRedirectRuleReadPort => ({
         exportRows: (filter, cursor, limit) => urlRedirectImportService.exportRows(filter, cursor, limit),
+        rulesAtSources: (salesChannelId, items, exceptTarget) =>
+          readRulesAtSources(
+            { emFactory, caseSensitivity: (channelIds) => urlRedirectRuleValidator.caseSensitivity(channelIds) },
+            salesChannelId,
+            items,
+            exceptTarget,
+          ),
       }))
       .singleton(),
   );
