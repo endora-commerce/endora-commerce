@@ -116,7 +116,17 @@ jobs:
           docker build -f backend/Dockerfile \
             --build-arg DEPLOYMENT="${DEPLOYMENT}" \
             -t "$REGISTRY_IMAGE/backend:$IMAGE_TAG" .
-          docker push "$REGISTRY_IMAGE/backend:$IMAGE_TAG"
+          # A failed push is retried; layers already uploaded are kept, so a
+          # retry is cheap (issue #2831).
+          for attempt in 1 2 3; do
+            docker push "$REGISTRY_IMAGE/backend:$IMAGE_TAG" && break
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::docker push of backend failed on all 3 attempts"
+              exit 1
+            fi
+            echo "docker push of backend failed (attempt $attempt of 3); retrying in 30s"
+            sleep 30
+          done
       - name: storefront image
         run: |
           docker build -f storefront/Dockerfile \
@@ -125,7 +135,15 @@ jobs:
             --build-arg NEXT_PUBLIC_SALES_CHANNEL_CODE="${SALES_CHANNEL_CODE}" \
             --build-arg NEXT_PUBLIC_DEFAULT_LOCALE="${DEFAULT_LOCALE:-en-US}" \
             -t "$REGISTRY_IMAGE/storefront:$IMAGE_TAG" .
-          docker push "$REGISTRY_IMAGE/storefront:$IMAGE_TAG"
+          for attempt in 1 2 3; do
+            docker push "$REGISTRY_IMAGE/storefront:$IMAGE_TAG" && break
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::docker push of storefront failed on all 3 attempts"
+              exit 1
+            fi
+            echo "docker push of storefront failed (attempt $attempt of 3); retrying in 30s"
+            sleep 30
+          done
       - name: admin image
         run: |
           docker build -f admin/Dockerfile \
@@ -133,7 +151,15 @@ jobs:
             --build-arg VITE_API_BASE_URL="https://${API_DOMAIN}" \
             --build-arg VITE_STOREFRONT_BASE_URL="https://${STOREFRONT_DOMAIN}" \
             -t "$REGISTRY_IMAGE/admin:$IMAGE_TAG" .
-          docker push "$REGISTRY_IMAGE/admin:$IMAGE_TAG"
+          for attempt in 1 2 3; do
+            docker push "$REGISTRY_IMAGE/admin:$IMAGE_TAG" && break
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::docker push of admin failed on all 3 attempts"
+              exit 1
+            fi
+            echo "docker push of admin failed (attempt $attempt of 3); retrying in 30s"
+            sleep 30
+          done
 
   deploy:
     name: demo:deploy

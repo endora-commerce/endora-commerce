@@ -216,6 +216,34 @@ describe('no fork and no unmerged code can reach the deploy credential (FR-102)'
   });
 });
 
+describe('a single failed push does not fail the run (issue #2831)', () => {
+  const pushSteps = (): readonly string[] =>
+    stepsOf(BUILD!).filter((step) => /^\s*docker push /m.test(step));
+
+  it('retries each image push a bounded number of times before failing', () => {
+    const steps = pushSteps();
+    expect(steps, 'the build job has no push step per image').toHaveLength(3);
+    for (const step of steps) {
+      const loop = /^ *for attempt in ((?:\d+ ?)+); do$/m.exec(step);
+      expect(loop, `a push with no bounded retry loop:\n${step}`).not.toBeNull();
+      const attempts = loop![1]!.trim().split(/\s+/).length;
+      expect(attempts, 'the retry count is outside 2–5 attempts').toBeGreaterThanOrEqual(2);
+      expect(attempts, 'the retry count is outside 2–5 attempts').toBeLessThanOrEqual(5);
+      expect(step, 'an unbounded loop').not.toMatch(/\b(?:while|until)\b/);
+      // The push sits inside the loop, and the loop closes after it.
+      const push = step.indexOf('docker push ');
+      const done = /^ *done\s*$/m.exec(step);
+      expect(done, 'the retry loop is never closed').not.toBeNull();
+      expect(push).toBeGreaterThan(loop!.index!);
+      expect(push).toBeLessThan(done!.index!);
+      // After the last attempt the step fails with a message, rather than
+      // falling through to the next image.
+      expect(step).toMatch(/::error::/);
+      expect(step).toMatch(/exit 1/);
+    }
+  });
+});
+
 describe('the deploy (FR-100, FR-104, FR-106)', () => {
   it('waits for the build, and never cancels a deploy in flight', () => {
     const body = configurationOf(DEPLOY!);
@@ -244,8 +272,10 @@ describe('the deploy (FR-100, FR-104, FR-106)', () => {
     const build = configurationOf(BUILD!);
     expect(build).toMatch(/^ {6}REGISTRY_IMAGE:\s*ghcr\.io\/\$\{\{ github\.repository \}\}\s*$/m);
     expect(build).toMatch(/^ {6}IMAGE_TAG:\s*\$\{\{ github\.sha \}\}\s*$/m);
+    // A push may be the body of a bounded retry loop (`… && break`), so the line
+    // is matched by its prefix rather than by the whole line.
     const pushed = BUILD!.runLines.flatMap(
-      (line) => /^docker push "\$REGISTRY_IMAGE\/([a-z]+):\$IMAGE_TAG"$/.exec(line)?.[1] ?? [],
+      (line) => /^docker push "\$REGISTRY_IMAGE\/([a-z]+):\$IMAGE_TAG"/.exec(line)?.[1] ?? [],
     );
     expect([...pushed].sort()).toEqual(['admin', 'backend', 'storefront']);
     const deploy = configurationOf(DEPLOY!);
