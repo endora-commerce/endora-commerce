@@ -171,7 +171,7 @@ Shared file: `SEO/i18n/{en,pl}.json` (PR-1 `directives.*`, PR-2 `directives.prod
 - [x] T021 [US6] Failing then passing off-state test `BT/integration/seo/page-directives-off-state.test.ts`:
   `seo` off ⇒ storefront and admin routes `503`, rows untouched; on ⇒ same answers as before (FR-050,
   SC-006 backend half).
-- [ ] T022 Changeset (`@endora-commerce/contracts`, `seo`): additions, consumer-facing summary
+- [x] T022 Changeset (`@endora-commerce/contracts`, `seo`): additions, consumer-facing summary
   (`release-intent.md`). Verification as in the header; grep `backend/test/**` for any moved path.
 
 ## Phase 4: PR-1p — path page-address lookup (US2) — ruling OQ-1
