@@ -218,6 +218,15 @@ export class ApiKeyService {
         issue: 'catalog:write is not allowed on a bound key — PIM writes stay unbound-only.',
       });
     }
+    if (input.binding && input.scopes.includes('inventory:write')) {
+      // B2 (`specs/219-erp-stock-sync/` FR-020) — a full stock synchronisation
+      // sets every product's stock in a warehouse, which is no single
+      // organization's to do.
+      issues.push({
+        path: 'scopes',
+        issue: 'inventory:write is not allowed on a bound key — stock synchronisation stays unbound-only.',
+      });
+    }
 
     if (input.binding) {
       const organization = await this.bindingPorts.organizations.findById(
