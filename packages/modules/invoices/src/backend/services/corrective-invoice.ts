@@ -39,6 +39,13 @@ import type {
 import { supportedLanguageOf } from '@endora-commerce/contracts';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
 import { invoicesProse, type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
+import { correctionCauseOf, joinCorrectionReasons, PRODUCT_SLOT, reasonWithoutProduct } from './correction-reason.js';
+
+/** Which template names a correction line, and with what; the product is filled in apart. */
+interface LineProse {
+  key: InvoicesProseKey;
+  params: ProseParams;
+}
 
 /** The smaller of two decimals. */
 function minDecimal(a: string, b: string): string {
@@ -800,9 +807,26 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         currency: original.currency,
       });
     }
-    // One at a time, as `invoicesProseTable` reads the bundle.
+    // One at a time, as `invoicesProseTable` reads the bundle. Issue #2820 —
+    // each line's reason is its name without the product, from the same
+    // template; the document's reason joins them.
     const names: string[] = [];
-    for (const l of input.lines) names.push(await this.#lineName(l, input));
+    const reasons: string[] = [];
+    for (const l of input.lines) {
+      const prose = await this.#lineProse(l, input);
+      names.push(prose ? (await this.#fill(prose, l.productName)).slice(0, 512) : l.productName);
+      if (prose) reasons.push(reasonWithoutProduct(await this.#fill(prose, PRODUCT_SLOT)));
+    }
+    // A correction crediting only the order's charges states its return.
+    if (input.lines.length === 0) {
+      const prose = await this.#lineProse(
+        { orderItemId: '', productName: '', quantity: 0, amount: 0, basis: 'returned_goods' },
+        input,
+      );
+      if (prose) reasons.push(reasonWithoutProduct(await this.#fill(prose, PRODUCT_SLOT)));
+    }
+    const correctionReason = joinCorrectionReasons(reasons);
+    const correctionCause = correctionCauseOf(input);
     const snapshots = input.lines.map((l, index) => ({
       ordinal: index + 1,
       orderItemId: l.orderItemId,
@@ -819,33 +843,32 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       const line = charges.find((x) => x.kind === c.kind)!.line;
       return { ...c, name: line.name, unit: line.unit };
     });
-    return { original, salesChannelId, amounts, snapshots, discountLine, chargeSnapshots };
+    return { original, salesChannelId, amounts, snapshots, discountLine, chargeSnapshots, correctionReason, correctionCause };
+  }
+
+  /** A line template filled in the document's language, with `product` for the product. */
+  async #fill(prose: LineProse, product: string): Promise<string> {
+    const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
+    return invoicesProse(this.lineProse.translate, prose.key, language, { ...prose.params, product });
   }
 
   /**
    * A price reduction is named as one, in the document's language, with the
    * case it settles (issue #885) and the day the reduction was agreed (issue
-   * #2754): "Obniżka ceny (reklamacja RMA-…, uzgodniona 2026-12-10): Widget".
-   * A returned-goods line is named by {@link #returnedLineName}.
+   * #2754): "Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny:
+   * Widget", the wording the tax adviser confirmed (issue #2820). A
+   * returned-goods line is named by {@link #returnedLineProse}.
    */
-  async #lineName(line: CorrectiveInvoiceInput['lines'][number], input: CorrectiveInvoiceInput): Promise<string> {
-    if (line.basis !== 'price_reduction') return this.#returnedLineName(line, input);
-    const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
-    const product = line.productName;
+  async #lineProse(line: CorrectiveInvoiceInput['lines'][number], input: CorrectiveInvoiceInput): Promise<LineProse | null> {
+    if (line.basis !== 'price_reduction') return this.#returnedLineProse(line, input);
     const date = input.reductionAgreedOn;
     const rma = input.caseReference;
-    let name: string;
     if (date) {
-      name = rma
-        ? await invoicesProse(this.lineProse.translate, 'lines.priceReductionAgreed', language, { rma, date, product })
-        : await invoicesProse(this.lineProse.translate, 'lines.priceReductionAgreedUnreferenced', language, { date, product });
-    } else {
-      name = rma
-        ? await invoicesProse(this.lineProse.translate, 'lines.priceReduction', language, { rma, product })
-        : await invoicesProse(this.lineProse.translate, 'lines.priceReductionUnreferenced', language, { product });
+      return rma
+        ? { key: 'lines.priceReductionAgreed', params: { rma, date } }
+        : { key: 'lines.priceReductionAgreedUnreferenced', params: { date } };
     }
-    // The column's width.
-    return name.slice(0, 512);
+    return rma ? { key: 'lines.priceReduction', params: { rma } } : { key: 'lines.priceReductionUnreferenced', params: {} };
   }
 
   /**
@@ -856,21 +879,21 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
    * correction's currency — "Returned goods (return RMA-… of 2026-12-11;
    * 2.00 PLN gross withheld: return-related fee): Widget" in English.
    * Never a price reduction: a withheld amount stays in the sale (issue #854).
-   * Without the return's day — a caller built for 0.116.0 — the line keeps
-   * the bare product name.
+   * Without the return's day — a caller built for 0.116.0 — `null`: the line
+   * keeps the bare product name and states no reason.
    */
-  async #returnedLineName(line: CorrectiveInvoiceInput['lines'][number], input: CorrectiveInvoiceInput): Promise<string> {
+  async #returnedLineProse(line: CorrectiveInvoiceInput['lines'][number], input: CorrectiveInvoiceInput): Promise<LineProse | null> {
     const date = input.returnedOn;
-    if (!date) return line.productName;
+    if (!date) return null;
     const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
     const prose = (key: InvoicesProseKey, params: ProseParams) => invoicesProse(this.lineProse.translate, key, language, params);
     const rma = input.caseReference;
-    const params: ProseParams = { date, product: line.productName, ...(rma ? { rma } : {}) };
+    const params: ProseParams = { date, ...(rma ? { rma } : {}) };
     // Issue #2787 (accountant's ruling of 2026-12-20) — goods the invoice
     // covers whose parcel was refused and never delivered: the line says so,
     // with the return and the day it was settled, never a day of receipt.
     if (input.deliveryRefused === true) {
-      return (await prose(rma ? 'lines.deliveryRefused' : 'lines.deliveryRefusedUnreferenced', params)).slice(0, 512);
+      return { key: rma ? 'lines.deliveryRefused' : 'lines.deliveryRefusedUnreferenced', params };
     }
     const complaints = line.includedComplaints ?? [];
     if (complaints.length > 0) {
@@ -893,8 +916,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       params['feeReason'] = fee.reason ?? (await prose('lines.returnFeeReason', {}));
     }
     const key = `lines.returnedGoods${complaints.length > 0 ? 'AfterComplaint' : ''}${fee ? 'Fee' : ''}${rma ? '' : 'Unreferenced'}` as InvoicesProseKey;
-    // The column's width.
-    return (await prose(key, params)).slice(0, 512);
+    return { key, params };
   }
 
   async createCorrection(input: CorrectiveInvoiceInput): Promise<CorrectiveInvoiceResult> {
@@ -924,7 +946,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const plan = await this.#prepare(em, input);
     // No original, no correction (#135).
     if (!plan) return { issued: false, reason: 'order_not_invoiced' };
-    const { original, salesChannelId, amounts, snapshots, discountLine, chargeSnapshots } = plan;
+    const { original, salesChannelId, amounts, snapshots, discountLine, chargeSnapshots, correctionReason, correctionCause } = plan;
     const { credited: creditedTotal, netTotal, taxTotal } = amounts;
 
     const issuedAt = new Date();
@@ -962,6 +984,9 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         vatSummary: amounts.vatSummary,
         paidTotal: '0',
         originalInvoiceId: original.id,
+        // Issue #2820 — why the document corrects, and what caused it.
+        correctionReason,
+        correctionCause,
         ...(input.idempotencyKey ? { correctionIdempotencyKey: input.idempotencyKey } : {}),
         ...(original.buyerSnapshot ? { buyerSnapshot: original.buyerSnapshot } : {}),
         ...(original.sellerSnapshot ? { sellerSnapshot: original.sellerSnapshot } : {}),
@@ -1067,6 +1092,9 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       originalInvoiceId: original.id,
       orderId: input.orderId,
       salesChannelId,
+      // Issue #2820 — what a structured e-invoice states as the correction's reason.
+      correctionReason: invoice.correctionReason ?? null,
+      correctionCause: invoice.correctionCause ?? null,
     });
 
     return { issued: true, invoiceId: invoice.id, number: invoice.number, status: invoice.status };

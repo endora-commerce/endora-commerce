@@ -112,6 +112,8 @@ export function toInvoiceRecord(invoice: Invoice): InvoiceRecord {
     total: invoice.total,
     paidTotal: invoice.paidTotal,
     originalInvoiceId: invoice.originalInvoiceId ?? null,
+    correctionReason: invoice.correctionReason ?? null,
+    correctionCause: invoice.correctionCause ?? null,
     templateId: invoice.templateId ?? null,
     ksefReferenceNumber: invoice.ksefReferenceNumber ?? null,
     ksefProcessedAt: invoice.ksefProcessedAt ?? null,

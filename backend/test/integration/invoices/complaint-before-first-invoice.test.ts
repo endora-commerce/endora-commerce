@@ -300,7 +300,7 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
     // The sale date is the first invoice's; the correction's own issue date is today.
     expect(correction.saleDate).toBe(original.saleDate);
     expect(lines.map((l) => [l.name, l.quantity, l.taxRate, l.netValue, l.grossValue, l.orderItemId])).toEqual([
-      [`Obniżka ceny (reklamacja ${rmaNumber}, uzgodniona ${date}): Widget`, '0.000', '0.2300', '10.00', '12.30', widget],
+      [`Uznana reklamacja (${rmaNumber} uzgodniona ${date}) – obniżka ceny: Widget`, '0.000', '0.2300', '10.00', '12.30', widget],
     ]);
     expect(issued.corrections).toEqual({
       issued: [{ returnCaseId: caseId, invoiceId: correction.id, number: correction.number }],
@@ -359,7 +359,7 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
       [correctiveInvoiceId, original.id, '12.30', '10.00', '2.30'],
     ]);
     expect(lines.map((l) => [l.name, l.quantity, l.taxRate])).toEqual([
-      [`Obniżka ceny (reklamacja ${rmaNumber}, uzgodniona ${date}): Widget`, '0.000', '0.2300'],
+      [`Uznana reklamacja (${rmaNumber} uzgodniona ${date}) – obniżka ceny: Widget`, '0.000', '0.2300'],
     ]);
     const refund = await refundOf(caseId);
     expect([refund.correctiveInvoiceOutcome, refund.correctiveInvoiceId]).toEqual(['issued', correctiveInvoiceId]);
