@@ -115,24 +115,20 @@ export const PAGE_HEAD_TABLE_VECTORS: readonly PageHeadVector[] = [
 // §3a — every state of a listing reads the category's P and C (FR-015)
 // ---------------------------------------------------------------------------
 
-/** S of page 3 of the Polish listing (spec 221: a numbered page is its own canonical). */
-const CATEGORY_PAGE_3_OWN = {
-  canonical: '/pl/c/wiertarki?page=3',
-  languages: { en: '/c/drills?page=3', pl: '/pl/c/wiertarki?page=3', 'x-default': '/c/drills?page=3' },
-} as const;
+/**
+ * S of page 3 of the Polish listing: spec 221 makes a numbered page its own canonical (FR-020) and
+ * gives it no alternates and no `x-default` (FR-022).
+ */
+const CATEGORY_PAGE_3_OWN = { canonical: '/pl/c/wiertarki?page=3' } as const;
 
 export const PAGE_HEAD_LISTING_STATE_VECTORS: readonly PageHeadVector[] = [
   {
-    name: 'category page 3, no directive: its own canonical and alternates',
+    name: 'category page 3, no directive: its own canonical, no alternates (221 FR-022)',
     input: {
       own: CATEGORY_PAGE_3_OWN,
       directives: { robots: null, canonicalPath: null, excludedLanguages: [], defaultLanguage: 'en' },
     },
-    expected: {
-      robots: null,
-      canonical: '/pl/c/wiertarki?page=3',
-      languages: { en: '/c/drills?page=3', pl: '/pl/c/wiertarki?page=3', 'x-default': '/c/drills?page=3' },
-    },
+    expected: { robots: null, canonical: '/pl/c/wiertarki?page=3', languages: null },
   },
   {
     name: 'category page 3, active override: the target, not page 3',
@@ -221,28 +217,16 @@ export const PAGE_HEAD_SURFACE_VECTORS: readonly PageHeadVector[] = [
     },
   },
   {
-    // Owner ruling 2026-12-22: page N >= 2 of a landing page is its own canonical, not page 1's.
-    name: '§3c landing page, page 3: page 3 own canonical, not page 1',
-    input: {
-      own: {
-        canonical: '/pl/c/wiertarki/czerwone?page=3',
-        languages: { en: '/c/drills/red?page=3', pl: '/pl/c/wiertarki/czerwone?page=3', 'x-default': '/c/drills/red?page=3' },
-      },
-      directives: null,
-    },
-    expected: {
-      robots: null,
-      canonical: '/pl/c/wiertarki/czerwone?page=3',
-      languages: { en: '/c/drills/red?page=3', pl: '/pl/c/wiertarki/czerwone?page=3', 'x-default': '/c/drills/red?page=3' },
-    },
+    // Spec 221 (FR-020, FR-022, FR-026; owner ruling 2026-12-22): page N >= 2 of a landing page is
+    // its own canonical, not page 1's, and carries no alternates.
+    name: '§3c landing page, page 3: page 3 own canonical, not page 1, no alternates',
+    input: { own: { canonical: '/pl/c/wiertarki/czerwone?page=3' }, directives: null },
+    expected: { robots: null, canonical: '/pl/c/wiertarki/czerwone?page=3', languages: null },
   },
   {
     name: '§3c landing page, page 3 of an empty version (E)',
     input: {
-      own: {
-        canonical: '/pl/c/wiertarki/czerwone?page=3',
-        languages: { en: '/c/drills/red?page=3', pl: '/pl/c/wiertarki/czerwone?page=3', 'x-default': '/c/drills/red?page=3' },
-      },
+      own: { canonical: '/pl/c/wiertarki/czerwone?page=3' },
       emptyLanding: true,
       directives: null,
     },

@@ -1,0 +1,260 @@
+// @vitest-environment jsdom
+import { useState, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import type { SeoDirectiveStatus, SeoPageRobotsToken } from '@endora-commerce/contracts';
+import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
+import en from '../../../i18n/en.json' with { type: 'json' };
+import pl from '../../../i18n/pl.json' with { type: 'json' };
+
+/**
+ * `specs/220-page-robots-canonical/` T019 — the directive editors the product tab (PR-2) and the SEO
+ * screen (PR-3) place: `RobotsSelect` (four choices and *Not set*, with where the value in force comes
+ * from), `CanonicalTargetField` (a kind switch, the three admin-kit pickers, a path input whose §1
+ * problem is shown inline, and the advice to choose a page), `DirectiveStatusList` (per channel ×
+ * language: active, active but not checked, not active with its reason, home) and the shared warning
+ * that a canonical page has no effect while the page is `noindex` (FR-004, FR-006, FR-007).
+ *
+ * The pickers ask the API for their options; the client is stubbed with empty lists.
+ */
+
+const getSpy = vi.fn();
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  return {
+    ...actual,
+    apiClient: { get: (...args: unknown[]) => getSpy(...args), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() },
+  };
+});
+
+const { RobotsSelect } = await import('./RobotsSelect.js');
+const { CanonicalTargetField } = await import('./CanonicalTargetField.js');
+const { DirectiveStatusList } = await import('./DirectiveStatusList.js');
+const { NoindexCanonicalWarning } = await import('./NoindexCanonicalWarning.js');
+
+const enBundle = en as Record<string, string>;
+const plBundle = pl as Record<string, string>;
+
+function tr(key: string, values: Record<string, string> = {}, bundle: Record<string, string> = enBundle): string {
+  const raw = bundle[key];
+  if (raw === undefined) throw new Error(`missing seo key ${key}`);
+  return raw.replace(/\{(\w+)\}/g, (_m, name: string) => values[name] ?? `{${name}}`);
+}
+
+const PAGE = { entityType: 'category' as const, entityId: '33333333-3333-4333-8333-333333333301' };
+const RETAIL = '11111111-1111-4111-8111-111111111101';
+const B2B = '11111111-1111-4111-8111-111111111102';
+const TARGET = '22222222-2222-4222-8222-222222222201';
+
+function withBundle(node: ReactNode, language: 'en' | 'pl' = 'en') {
+  return render(
+    <TranslationProvider language={language} initialBundle={{ seo: language === 'pl' ? plBundle : enBundle }}>
+      {node}
+    </TranslationProvider>,
+  );
+}
+
+async function expectNoAxeViolations(container: HTMLElement): Promise<void> {
+  const result = await axe.run(container, { rules: { region: { enabled: false } } });
+  expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
+}
+
+beforeEach(() => {
+  getSpy.mockReset();
+  getSpy.mockResolvedValue({ data: [], nextCursor: null });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('RobotsSelect', () => {
+  function Host({ initial, onChange }: { initial: SeoPageRobotsToken | null; onChange: (v: SeoPageRobotsToken | null) => void }) {
+    const [value, setValue] = useState(initial);
+    return (
+      <RobotsSelect
+        value={value}
+        source={value === null ? 'none' : 'set'}
+        onChange={(next) => {
+          setValue(next);
+          onChange(next);
+        }}
+      />
+    );
+  }
+
+  it('offers Not set and the four choices, and hands back the token', async () => {
+    const onChange = vi.fn();
+    withBundle(<Host initial={null} onChange={onChange} />);
+    const select = screen.getByLabelText(tr('directives.robots.label'));
+    const options = within(select).getAllByRole('option').map((option) => option.textContent);
+    expect(options).toEqual([
+      tr('directives.robots.choice.inherit'),
+      tr('directives.robots.choice.indexFollow'),
+      tr('directives.robots.choice.noindexFollow'),
+      tr('directives.robots.choice.indexNofollow'),
+      tr('directives.robots.choice.noindexNofollow'),
+    ]);
+    await userEvent.selectOptions(select, tr('directives.robots.choice.noindexFollow'));
+    expect(onChange).toHaveBeenLastCalledWith('NOINDEX, FOLLOW');
+    await userEvent.selectOptions(select, tr('directives.robots.choice.inherit'));
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('says where the value in force comes from', () => {
+    withBundle(<RobotsSelect value={null} source="inherited_channel" onChange={() => undefined} />);
+    expect(screen.getByText(tr('directives.source.inherited_channel'))).toBeTruthy();
+  });
+
+  it('has no axe violations, in Polish too', async () => {
+    const { container } = withBundle(<RobotsSelect value="NOINDEX, FOLLOW" source="set" onChange={() => undefined} />, 'pl');
+    expect(screen.getByLabelText(tr('directives.robots.label', {}, plBundle))).toBeTruthy();
+    await expectNoAxeViolations(container);
+  });
+});
+
+describe('CanonicalTargetField', () => {
+  function Host({
+    initial,
+    onChange,
+    refusal,
+    cmsPages = true,
+  }: {
+    initial: string | null;
+    onChange: (v: string | null) => void;
+    refusal?: string;
+    cmsPages?: boolean;
+  }) {
+    const [value, setValue] = useState(initial);
+    return (
+      <CanonicalTargetField
+        page={PAGE}
+        value={value}
+        cmsPages={cmsPages}
+        {...(refusal !== undefined ? { refusal } : {})}
+        onChange={(next) => {
+          setValue(next);
+          onChange(next);
+        }}
+      />
+    );
+  }
+
+  it('switches kind: this page, a path, Not set; advises choosing a page', async () => {
+    const onChange = vi.fn();
+    withBundle(<Host initial={null} onChange={onChange} />);
+    expect(screen.getByText(tr('directives.canonical.hint'))).toBeTruthy();
+    const kind = screen.getByLabelText(tr('directives.canonical.kind.label'));
+    await userEvent.selectOptions(kind, tr('directives.canonical.kind.self'));
+    expect(onChange).toHaveBeenLastCalledWith('self');
+    await userEvent.selectOptions(kind, tr('directives.canonical.kind.path'));
+    const path = screen.getByLabelText(tr('directives.canonical.path.label'));
+    await userEvent.type(path, '/en/c/drills');
+    expect(onChange).toHaveBeenLastCalledWith('/en/c/drills');
+    await userEvent.selectOptions(kind, tr('directives.canonical.kind.inherit'));
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("shows a path's problem inline, tied to the input", async () => {
+    withBundle(<Host initial="/c/x?page=2" onChange={() => undefined} />);
+    const path = screen.getByLabelText(tr('directives.canonical.path.label'));
+    expect(path.getAttribute('aria-invalid')).toBe('true');
+    const message = screen.getByText(tr('directives.problem.has_query'));
+    expect(path.getAttribute('aria-describedby')).toContain(message.closest('[id]')?.id ?? 'missing');
+  });
+
+  it('opens a picker for an identity kind and shows the stored target as chosen', async () => {
+    withBundle(<Host initial={`product:${TARGET}`} onChange={() => undefined} />);
+    expect((screen.getByLabelText(tr('directives.canonical.kind.label')) as HTMLSelectElement).value).toBe('product');
+    expect(screen.getByLabelText(tr('directives.canonical.target.product'))).toBeTruthy();
+  });
+
+  it('names itself as target_self before a save, and shows a refusal the server answered', async () => {
+    withBundle(<Host initial={`category:${PAGE.entityId}`} onChange={() => undefined} />);
+    expect(screen.getByText(tr('directives.problem.target_self'))).toBeTruthy();
+    cleanup();
+    withBundle(<Host initial={`product:${TARGET}`} refusal="target_missing" onChange={() => undefined} />);
+    expect(screen.getByText(tr('directives.problem.target_missing'))).toBeTruthy();
+    cleanup();
+    // An unknown reason (@extensible): refused, without a reason.
+    withBundle(<Host initial={`product:${TARGET}`} refusal="target_somewhere_else" onChange={() => undefined} />);
+    expect(screen.getByText(tr('directives.problem.unknown'))).toBeTruthy();
+  });
+
+  it('offers CMS pages only where the host can list them, and says why a stored one cannot be changed', async () => {
+    withBundle(<Host initial={null} cmsPages={false} onChange={() => undefined} />);
+    const kinds = within(screen.getByLabelText(tr('directives.canonical.kind.label'))).getAllByRole('option').map((o) => o.textContent);
+    expect(kinds).not.toContain(tr('directives.canonical.kind.cms_page'));
+    cleanup();
+    withBundle(<Host initial={`cms_page:${TARGET}`} cmsPages={false} onChange={() => undefined} />);
+    expect(screen.getByText(tr('directives.canonical.cmsUnavailable'))).toBeTruthy();
+    expect(screen.queryByLabelText(tr('directives.canonical.target.cms_page'))).toBeNull();
+  });
+
+  it('has no axe violations with a path and its problem', async () => {
+    const { container } = withBundle(<Host initial="//evil.test/x" onChange={() => undefined} />);
+    await expectNoAxeViolations(container);
+  });
+});
+
+describe('DirectiveStatusList', () => {
+  const channelLabel = (id: string) => (id === RETAIL ? 'Retail' : 'B2B');
+  const status: SeoDirectiveStatus[] = [
+    { channelId: RETAIL, languageCode: 'en-US', canonical: { state: 'active', path: '/en/p/drill', verified: true, target: { entityType: 'product', entityId: TARGET } }, excluded: true, isHome: false },
+    { channelId: RETAIL, languageCode: 'pl-PL', canonical: { state: 'active', path: '/c/wiertarki', verified: false, target: null }, excluded: true, isHome: false },
+    { channelId: B2B, languageCode: 'en-US', canonical: { state: 'inactive', reason: 'target_unavailable', target: { entityType: 'product', entityId: TARGET } }, excluded: false, isHome: false },
+    { channelId: B2B, languageCode: 'pl-PL', canonical: { state: 'none' }, excluded: false, isHome: true },
+  ];
+
+  it('says per channel and language whether the override applies, and why not', () => {
+    withBundle(<DirectiveStatusList status={status} channelLabel={channelLabel} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(4);
+    expect(items[0]!.textContent).toContain('Retail');
+    expect(items[0]!.textContent).toContain(tr('directives.status.active', { path: '/en/p/drill' }));
+    expect(items[0]!.textContent).toContain(tr('directives.status.excluded'));
+    expect(items[1]!.textContent).toContain(tr('directives.status.activeUnverified', { path: '/c/wiertarki' }));
+    expect(items[2]!.textContent).toContain(
+      tr('directives.status.inactiveReason', { reason: tr('directives.reason.target_unavailable') }),
+    );
+    expect(items[3]!.textContent).toContain(tr('directives.status.home'));
+  });
+
+  it('shows an unknown reason as not active, without a reason (@extensible)', () => {
+    const unknown = [{ ...status[2]!, canonical: { state: 'inactive', reason: 'target_elsewhere', target: null } }] as unknown as SeoDirectiveStatus[];
+    withBundle(<DirectiveStatusList status={unknown} channelLabel={channelLabel} />);
+    expect(screen.getByRole('listitem').textContent).toContain(tr('directives.status.inactive'));
+  });
+
+  it('says so when no channel shows the page in this language', () => {
+    withBundle(<DirectiveStatusList status={[]} channelLabel={channelLabel} />);
+    expect(screen.getByText(tr('directives.status.empty'))).toBeTruthy();
+  });
+
+  it('has no axe violations, in Polish too', async () => {
+    const { container } = withBundle(<DirectiveStatusList status={status} channelLabel={channelLabel} />, 'pl');
+    expect(screen.getAllByText(tr('directives.status.excluded', {}, plBundle)).length).toBe(2);
+    await expectNoAxeViolations(container);
+  });
+});
+
+describe('NoindexCanonicalWarning', () => {
+  it('warns that a canonical page has no effect while the page is noindex', () => {
+    withBundle(<NoindexCanonicalWarning robots="NOINDEX, FOLLOW" canonical={`product:${TARGET}`} />);
+    expect(screen.getByText(tr('directives.warning.noindexCanonical'))).toBeTruthy();
+  });
+
+  it('is silent otherwise, and keeps its live region mounted', () => {
+    const { container } = withBundle(<NoindexCanonicalWarning robots="INDEX, NOFOLLOW" canonical={`product:${TARGET}`} />);
+    expect(screen.queryByText(tr('directives.warning.noindexCanonical'))).toBeNull();
+    expect(container.querySelector('[role="status"]')).not.toBeNull();
+  });
+
+  it('has no axe violations', async () => {
+    const { container } = withBundle(<NoindexCanonicalWarning robots="NOINDEX, NOFOLLOW" canonical="/en/c/x" />);
+    await expectNoAxeViolations(container);
+  });
+});

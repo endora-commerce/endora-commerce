@@ -298,3 +298,45 @@ describe('the directives change event', () => {
     expect(seoPageDirectivesChangedEventSchema.safeParse(rest).success).toBe(false);
   });
 });
+
+/**
+ * `specs/220-page-robots-canonical/` T004b — the members PR-1 adds to existing contract files: the
+ * barrel lines for PR-0's two files, the refusal code and its details, the upsert request members.
+ */
+describe('T004b — the existing contract files', () => {
+  it('reach both files through the package barrel', async () => {
+    const barrel = await import('./index.js');
+    expect(barrel.parseSeoCanonicalOverride).toBe(parseSeoCanonicalOverride);
+    expect(barrel.resolvePageHead).toBeTypeOf('function');
+    expect(barrel.SEO_PAGE_DIRECTIVES_CHANGED_EVENT).toBe(SEO_PAGE_DIRECTIVES_CHANGED_EVENT);
+  });
+
+  it('declare SEO_CANONICAL_INVALID', async () => {
+    const { ERROR_CODES } = await import('./errors.js');
+    expect(ERROR_CODES.SEO_CANONICAL_INVALID).toBe('SEO_CANONICAL_INVALID');
+  });
+
+  it('name the refusal reason in the details: a cell problem, target_self or target_missing', async () => {
+    const { seoCanonicalInvalidDetailsSchema } = await import('./seo-page-directives.js');
+    for (const reason of ['malformed', 'unsafe_path', 'has_query', 'protected_path', 'too_long', 'target_self', 'target_missing']) {
+      expect(seoCanonicalInvalidDetailsSchema.safeParse({ reason }).success, reason).toBe(true);
+    }
+    expect(seoCanonicalInvalidDetailsSchema.safeParse({ reason: 'target_noindex' }).success).toBe(false);
+    expect(seoCanonicalInvalidDetailsSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('let the category / CMS page upsert carry a robots directive and a canonical cell, null = inherit', async () => {
+    const { upsertSeoMetaOverrideRequestSchema } = await import('./seo.js');
+    expect(upsertSeoMetaOverrideRequestSchema.parse({ locale: 'pl-PL', robots: 'NOINDEX, FOLLOW', canonical: '/pl/c/x' })).toMatchObject({
+      robots: 'NOINDEX, FOLLOW',
+      canonical: '/pl/c/x',
+    });
+    expect(upsertSeoMetaOverrideRequestSchema.parse({ robots: null, canonical: null })).toEqual({ robots: null, canonical: null });
+    expect(upsertSeoMetaOverrideRequestSchema.parse({})).toEqual({});
+    expect(upsertSeoMetaOverrideRequestSchema.safeParse({ robots: 'noindex' }).success).toBe(false);
+    // The cell is parsed by the route, so a refusal names its problem (`422 SEO_CANONICAL_INVALID`)
+    // rather than failing the body schema: an over-long or malformed cell passes here.
+    expect(upsertSeoMetaOverrideRequestSchema.safeParse({ canonical: `/${'a'.repeat(SEO_CANONICAL_OVERRIDE_MAX_LENGTH)}` }).success).toBe(true);
+    expect(upsertSeoMetaOverrideRequestSchema.safeParse({ canonical: 'https://x/y' }).success).toBe(true);
+  });
+});

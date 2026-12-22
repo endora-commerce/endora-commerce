@@ -1,7 +1,10 @@
 import {
+  SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS,
   SEO_META_CHANGED_EVENT,
   SEO_META_STOREFRONT_CACHE_TAGS,
+  SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
   seoMetaChangedEventSchema,
+  seoPageDirectivesChangedEventSchema,
 } from '@endora-commerce/contracts';
 
 /** At most this many tags in one call to the storefront's revalidate endpoint. */
@@ -32,11 +35,38 @@ export function seoMetaChangedHandler(
     if (!parsed.success) {
       throw new Error(`[seo] ${SEO_META_CHANGED_EVENT} did not parse; nothing revalidated: ${parsed.error.message}`);
     }
-    const tags = [
-      ...new Set(parsed.data.targets.map((t) => SEO_META_STOREFRONT_CACHE_TAGS.entity(t.entityType, t.entityId))),
-    ];
-    for (let i = 0; i < tags.length; i += TAGS_PER_CALL) {
-      await revalidator().revalidate(tags.slice(i, i + TAGS_PER_CALL));
-    }
+    await revalidateInCalls(
+      revalidator,
+      parsed.data.targets.map((t) => SEO_META_STOREFRONT_CACHE_TAGS.entity(t.entityType, t.entityId)),
+    );
   };
+}
+
+/**
+ * `specs/220-page-robots-canonical/` (FR-030, `contracts/directives-api.md` §5) — the subscriber of
+ * `SEO_PAGE_DIRECTIVES_CHANGED_EVENT`: drops the storefront's cached directives
+ * (`SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity`) of every page the event names — the written page
+ * and every page whose stored canonical names it — on the same terms as {@link seoMetaChangedHandler}.
+ */
+export function seoPageDirectivesChangedHandler(
+  revalidator: () => SeoStorefrontRevalidator,
+): (payload: unknown) => Promise<void> {
+  return async (payload) => {
+    const parsed = seoPageDirectivesChangedEventSchema.safeParse(payload);
+    if (!parsed.success) {
+      throw new Error(`[seo] ${SEO_PAGE_DIRECTIVES_CHANGED_EVENT} did not parse; nothing revalidated: ${parsed.error.message}`);
+    }
+    await revalidateInCalls(
+      revalidator,
+      parsed.data.targets.map((t) => SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity(t.entityType, t.entityId)),
+    );
+  };
+}
+
+/** Each tag once, in calls of at most {@link TAGS_PER_CALL}. */
+async function revalidateInCalls(revalidator: () => SeoStorefrontRevalidator, all: readonly string[]): Promise<void> {
+  const tags = [...new Set(all)];
+  for (let i = 0; i < tags.length; i += TAGS_PER_CALL) {
+    await revalidator().revalidate(tags.slice(i, i + TAGS_PER_CALL));
+  }
 }

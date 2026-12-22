@@ -90,6 +90,7 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'GET /api/v1/storefront/sales-channel',
   'GET /api/v1/storefront/sales-channel/access',
   'GET /api/v1/storefront/seo/crawler-files',
+  'GET /api/v1/storefront/seo/directives/:entityType/:entityId',
   'GET /api/v1/storefront/seo/meta/:entityType/:entityId',
   'GET /api/v1/storefront/seo/robots-policy',
   'GET /api/v1/storefront/seo/sitemap',

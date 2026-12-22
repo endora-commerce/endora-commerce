@@ -53,3 +53,51 @@ describe('seoMetaChangedHandler (#2688)', () => {
     expect(r.revalidate).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * `specs/220-page-robots-canonical/` T016 — `SEO_PAGE_DIRECTIVES_CHANGED_EVENT` drops the storefront's
+ * cached directives (`SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity`) of the written page and every page
+ * naming it, which the Commands put among the targets (FR-030).
+ */
+describe('seoPageDirectivesChangedHandler (220 T016)', () => {
+  const directivesEvent = (targets: unknown[]): unknown => ({
+    eventId: 'e-2',
+    occurredAt: new Date().toISOString(),
+    targets,
+    salesChannelIds: null,
+  });
+
+  it('drops the cached directives of every target, products included', async () => {
+    const { seoPageDirectivesChangedHandler } = await import('./storefront-revalidation.js');
+    const { SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS } = await import('@endora-commerce/contracts');
+    const r = revalidator();
+    await seoPageDirectivesChangedHandler(() => r)(
+      directivesEvent([
+        { entityType: 'category', entityId: id(1) },
+        { entityType: 'product', entityId: id(2) },
+        { entityType: 'cms_page', entityId: id(3) },
+      ]),
+    );
+    expect(r.revalidate).toHaveBeenCalledWith([
+      SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity('category', id(1)),
+      SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity('product', id(2)),
+      SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity('cms_page', id(3)),
+    ]);
+  });
+
+  it('posts a full event of 1 000 targets in bounded calls', async () => {
+    const { seoPageDirectivesChangedHandler } = await import('./storefront-revalidation.js');
+    const r = revalidator();
+    const targets = Array.from({ length: 1000 }, (_, n) => ({ entityType: 'product', entityId: id(n) }));
+    await seoPageDirectivesChangedHandler(() => r)(directivesEvent(targets));
+    expect(r.revalidate).toHaveBeenCalledTimes(5);
+    for (const [tags] of r.revalidate.mock.calls) expect(tags.length).toBeLessThanOrEqual(200);
+  });
+
+  it('posts nothing for a payload it cannot read, and throws for the bus to log', async () => {
+    const { seoPageDirectivesChangedHandler } = await import('./storefront-revalidation.js');
+    const r = revalidator();
+    await expect(seoPageDirectivesChangedHandler(() => r)(directivesEvent([]))).rejects.toThrow(/did not parse/);
+    expect(r.revalidate).not.toHaveBeenCalled();
+  });
+});
