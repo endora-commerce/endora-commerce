@@ -1,7 +1,16 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CatalogAttributeReadPort, CatalogCategoryReadPort, CatalogProductFilterPort } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
+  FILTER_LANDING_PAGES_CHANGED_EVENT,
+  type CatalogAttributeReadPort,
+  type CatalogCategoryReadPort,
+  type CatalogProductFilterPort,
+} from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { EventBus } from '@endora-commerce/platform/events';
+import { StorefrontRevalidator } from '@endora-commerce/platform/http';
+import {
+  effectiveState,
+  enterSystemScope,
   lazyPort,
   type ModuleContext,
   type RequireAdminFactory,
@@ -11,24 +20,43 @@ import {
 import { FilterLandingPage } from './entities/filter-landing-page.entity.js';
 import { FilterLandingPageLanguage } from './entities/filter-landing-page-language.entity.js';
 import { registerFilterLandingPageAdminRoutes } from './routes.admin.js';
+import { registerFilterLandingPageStorefrontRoutes } from './routes.storefront.js';
 import { LandingPageAdminService, type LandingCatalog, type LandingChannels } from './services/landing-page-admin.service.js';
-import { createLandingPageStore } from './services/landing-page-store.js';
+import {
+  createLandingEmptinessRead,
+  LandingPageIndex,
+  type LandingIndexPublisher,
+  type LandingIndexSubscriber,
+} from './services/landing-page-index.js';
+import { createLandingPageReadStore, createLandingPageStore, landingPagesOfCategories } from './services/landing-page-store.js';
 import { LandingPageWriter } from './services/landing-page-writer.js';
+import { createCategoryChangeHandler, createLandingChangedHandler, FILTER_LANDING_PAGES_CATEGORY_EVENTS } from './subscribers.js';
 
 /**
  * `filter_landing_pages` — composition root (`specs/218-filter-landing-pages/`).
  *
- * The writer, the admin service over the Command Bus and the admin routes. Every port another
- * module owns — the catalogue's and the kernel's channel ports — is resolved per call through
- * `lazyPort`, never captured, so a re-composition is seen by the next call.
+ * The writer, the admin service over the Command Bus and the admin routes; the per-channel landing
+ * index behind the storefront routes, dropped across processes on `b2b:filter_landing_pages:changed`;
+ * the subscribers that re-announce category changes in landing ids and drop the index and the
+ * storefront's copies after every change. Every port another module owns — the catalogue's and the
+ * kernel's channel ports — is resolved per call through `lazyPort`, never captured, so a
+ * re-composition is seen by the next call.
  */
 export interface FilterLandingPagesCradle {
   readonly emFactory: () => EntityManager;
   readonly commandBus: CommandBus;
+  readonly eventBus: EventBus;
   readonly requireAdmin: RequireAdminFactory;
+  readonly redis: LandingIndexPublisher;
+  /** The shared subscriber connection of the composition. */
+  readonly redisSubscriber: LandingIndexSubscriber;
   readonly filterLandingPageWriter: LandingPageWriter;
   readonly filterLandingPageAdminService: LandingPageAdminService;
+  readonly filterLandingPageIndex: LandingPageIndex;
+  readonly filterLandingPagesRevalidator: StorefrontRevalidator;
 }
+
+const SUBSCRIBER_SCOPE_REASON = 'filter_landing_pages: follow a landing page or category change';
 
 export function registerModule(ctx: ModuleContext): void {
   const categoryPort = lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort');
@@ -72,11 +100,87 @@ export function registerModule(ctx: ModuleContext): void {
           new LandingPageAdminService({ emFactory, commandBus, writer: filterLandingPageWriter, catalog, channels }),
       )
       .singleton(),
+
+    /**
+     * The per-channel landing index both storefront routes read (research R-7, R-20). Its
+     * emptiness read is the editor's count rule with `limit: 1`: the subtree ∩ the channel's
+     * product membership, the landing filter, effective availability at (channel, L).
+     */
+    filterLandingPageIndex: ctx
+      .asFunction(
+        ({ emFactory, redis }: FilterLandingPagesCradle) =>
+          new LandingPageIndex({
+            source: {
+              ...createLandingPageReadStore(emFactory),
+              channel: (id) => channels.getById(id),
+              attributes: () => catalog.attributes(),
+              reachablePaths: (ids, channelId) => catalog.reachablePaths(ids, channelId),
+              hasProducts: createLandingEmptinessRead({
+                attributes: () => catalog.attributes(),
+                productIdsInSubtree: (categoryId) => catalog.productIdsInSubtree(categoryId),
+                productsInChannel: (channelId, ids) => channels.productsInChannel(channelId, ids),
+                listSellable: (query) => productFilterPort.listSellable(query),
+              }),
+            },
+            publisher: redis,
+            log: { warn: (obj, msg) => ctx.log.warn(obj, msg) },
+          }),
+      )
+      .singleton(),
+
+    /**
+     * Drops the storefront's tagged landing reads (`FILTER_LANDING_PAGE_STOREFRONT_CACHE_TAGS`)
+     * after every change. A no-op unless `STOREFRONT_BASE_URL` and `REVALIDATE_SECRET` are set.
+     */
+    filterLandingPagesRevalidator: ctx
+      .asFunction(() => new StorefrontRevalidator({ baseUrl: process.env['STOREFRONT_BASE_URL'], secret: process.env['REVALIDATE_SECRET'] }))
+      .singleton(),
+  });
+
+  /**
+   * `filter_landing_pages.changed.v1` — from every Command (`cause: 'write'`) and from the category
+   * re-announcements below (`cause: 'category'`): every process drops the named channels' indexes,
+   * the storefront drops `all` and each named category's tag.
+   */
+  ctx.subscribe(FILTER_LANDING_PAGES_CHANGED_EVENT, (payload) =>
+    enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => {
+      const { filterLandingPageIndex, filterLandingPagesRevalidator } = ctx.cradle<FilterLandingPagesCradle>();
+      return createLandingChangedHandler({ index: filterLandingPageIndex, revalidate: (tags) => filterLandingPagesRevalidator.revalidate(tags) })(payload);
+    }),
+  );
+
+  /**
+   * The three category events, re-announced in landing ids (research R-9, review S2): the subtree
+   * for `category.updated.v1`, the category's own pages for `category.url_keys.updated.v1`, its own
+   * and those left under a missing or inactive ancestor for `category.deleted.v1`.
+   */
+  for (const eventName of FILTER_LANDING_PAGES_CATEGORY_EVENTS) {
+    ctx.subscribe(eventName, (payload) =>
+      enterSystemScope(SUBSCRIBER_SCOPE_REASON, () => {
+        const { emFactory, eventBus } = ctx.cradle<FilterLandingPagesCradle>();
+        return createCategoryChangeHandler(eventName, {
+          listCategories: () => categoryPort.listAll(),
+          landingPagesOf: (categoryIds) => landingPagesOfCategories(emFactory, categoryIds),
+          emit: (event) => eventBus.emit(FILTER_LANDING_PAGES_CHANGED_EVENT as never, event as never),
+        })(payload);
+      }),
+    );
+  }
+
+  /** Other processes' drops arrive on the changed channel. */
+  ctx.onBoot(async () => {
+    // Presence first, outside anything that could catch it (issue #146). Booted off, the process
+    // arms no subscriber; switched on later, its indexes still expire on the 60 s fallback.
+    if (!effectiveState.isPresent('filter_landing_pages')) return;
+    const { filterLandingPageIndex, redisSubscriber } = ctx.cradle<FilterLandingPagesCradle>();
+    await filterLandingPageIndex.start(redisSubscriber);
   });
 
   ctx.routes(async (app) => {
-    const { filterLandingPageAdminService, requireAdmin } = ctx.cradle<FilterLandingPagesCradle>();
+    const { filterLandingPageAdminService, filterLandingPageIndex, filterLandingPagesRevalidator, requireAdmin } = ctx.cradle<FilterLandingPagesCradle>();
+    filterLandingPagesRevalidator.setLogger(app.log);
     await registerFilterLandingPageAdminRoutes(app, { service: filterLandingPageAdminService, requireAdmin });
+    await registerFilterLandingPageStorefrontRoutes(app, { index: filterLandingPageIndex });
   });
 }
 
