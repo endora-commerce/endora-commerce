@@ -9,6 +9,7 @@ import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow }
 import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
+import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
 import { CONSUMER_WITHDRAWAL_PANEL_ID, ConsumerWithdrawalPanel } from './ConsumerWithdrawalPanel.js';
 
 import type {
@@ -87,7 +88,9 @@ export function ReturnDetail(): ReactNode {
   const tr = useTranslation('returns');
   const { language } = useTranslationContext();
   const consentHintId = useId();
+  const correctionRequiredHintId = useId();
   const refundWarningId = useId();
+  const reducedRefundWarningId = useId();
   const paymentMethodHintId = useId();
   const commentBoxId = useId();
   const commentVisibleId = useId();
@@ -114,6 +117,7 @@ export function ReturnDetail(): ReactNode {
   const actionsStatus = useInlineStatus();
   const shipmentsStatus = useInlineStatus();
   const commentsStatus = useInlineStatus();
+  const correctiveInvoiceStatus = useInlineStatus();
   // Issue #311 — the rejection reason is asked for in a dialog, not `window.prompt()`.
   const [rejecting, setRejecting] = useState(false);
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
@@ -178,6 +182,8 @@ export function ReturnDetail(): ReactNode {
         // Issue #905 (design D1) — a refund to the order's own payment method.
         setResolution(pf.defaultResolution ?? 'refund');
         setPaymentMethodId(pf.defaultRefundPaymentMethodId ?? '');
+        // Issue #2754 — a complaint before the order's first VAT invoice has its correction.
+        if (pf.correctiveInvoiceRequired === true) setCreateCorrectiveInvoice(true);
       } else {
         setPrefill(null);
       }
@@ -271,6 +277,15 @@ export function ReturnDetail(): ReactNode {
     orderMethodId !== null &&
     paymentMethodId.trim() !== '' &&
     paymentMethodId.trim() !== orderMethodId;
+  // Issue #2787 (interim, until a deduction can be declared as damages) — an
+  // amount withheld on a return is settled as a fee with VAT; the operator is
+  // told so as soon as a line is approved below its default.
+  const refundReduced =
+    rc.kind === 'return' &&
+    (resolution === 'refund' || resolution === 'credit') &&
+    (prefill?.items ?? []).some(
+      (it) => (approved[it.returnCaseItemId] ?? it.defaultRefundAmount) < it.defaultRefundAmount,
+    );
   // While the list loads the order's own method is offered unnamed; when it
   // cannot be read the field takes an id instead.
   const methodChoices =
@@ -284,6 +299,44 @@ export function ReturnDetail(): ReactNode {
           orderMethodLabel: (name) => tr('settlement.orderMethod', { name }),
           orderMethodUnnamedLabel: tr('settlement.orderMethodUnnamed'),
         });
+  // Issue #2754 — the settlement cannot opt this case out of its correction.
+  const correctionRequired = prefill?.correctiveInvoiceRequired === true;
+  // A correction an operator may issue from here (issues #2754, #2787):
+  // waiting for the order's first VAT invoice or failed after it, for a return
+  // as for a complaint, or a complaint's left `not_due` by 0.115.0.
+  const correctionOutcome = rc.correctiveInvoice?.outcome;
+  const correctionIssuable =
+    correctionOutcome === 'awaiting_invoice' ||
+    correctionOutcome === 'failed' ||
+    (rc.kind === 'complaint' && correctionOutcome === 'not_due');
+  const issueCorrectiveInvoice = (): void => {
+    void (async () => {
+      setError(null);
+      correctiveInvoiceStatus.clear();
+      try {
+        const outcome = await returnsClient.issueCorrectiveInvoice(id);
+        await refresh();
+        correctiveInvoiceStatus.show(
+          outcome.outcome === 'issued'
+            ? tr('detail.correctiveInvoice.issuedInfo')
+            : tr('detail.correctiveInvoice.stillAwaiting'),
+        );
+      } catch (err) {
+        setError(err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed'));
+      }
+    })();
+  };
+  // Issue #2787 — the mark takes effect at once; it can change whether the
+  // settlement below may opt out of a correction, so that one fact is re-read
+  // without resetting what the operator has typed into the form.
+  const deliveryRefusedChanged = async (detail: ReturnCaseDetail): Promise<void> => {
+    setRc(detail);
+    if (!prefill) return;
+    const pf = await returnsClient.settlementPrefill(id).catch(() => null);
+    if (!pf) return;
+    setPrefill((current) => (current ? { ...current, correctiveInvoiceRequired: pf.correctiveInvoiceRequired } : current));
+    if (pf.correctiveInvoiceRequired === true) setCreateCorrectiveInvoice(true);
+  };
   const notReturnableBadge = (
     <Badge variant="warning" className="ml-2">
       {t('returns.detail.notReturnableAtPurchase')}
@@ -300,6 +353,7 @@ export function ReturnDetail(): ReactNode {
             {rc.rmaNumber ?? rc.reference} <Badge variant="secondary">{currentStatus ? returnStatusName(currentStatus, language) : rc.statusLabel}</Badge>
             <Badge variant="outline">{t(`returns.kind.${rc.kind}`)}</Badge>
             {rc.consumerWithdrawal === true && <Badge variant="warning">{tr('consent.badge')}</Badge>}
+            {rc.deliveryRefused === true && <Badge variant="warning">{tr('detail.deliveryRefused.badge')}</Badge>}
             {rc.guest && (
               // 181 FR-063 — filed by a guest without an account; text and an icon.
               <Badge variant="outline" className="gap-1">
@@ -421,6 +475,9 @@ export function ReturnDetail(): ReactNode {
                 <dt className="text-muted-foreground">{tr('detail.settledOutsideNote')}</dt>
                 <dd className="whitespace-pre-line">{rc.resolutionNote}</dd>
               </>
+            )}
+            {rc.kind === 'return' && rc.orderId && (
+              <DeliveryRefusedField rc={rc} closed={statusIsTerminal} onChanged={deliveryRefusedChanged} onError={setError} />
             )}
           </dl>
         </CardContent>
@@ -573,6 +630,15 @@ export function ReturnDetail(): ReactNode {
                 <AlertDescription>{tr('settlement.refundMethodDiffers')}</AlertDescription>
               </Alert>
             )}
+            {refundReduced && (
+              // Issue #2787 — on a refused parcel nothing may be withheld (it is
+              // refunded in full), so the warning says that, not the fee.
+              <Alert variant="warning" live="polite" id={reducedRefundWarningId}>
+                <AlertDescription>
+                  {rc.deliveryRefused === true ? tr('detail.deliveryRefused.withheld') : tr('detail.settlement.reducedRefundFee')}
+                </AlertDescription>
+              </Alert>
+            )}
             {!rc.offPlatform && (
             <Table>
               <TableHeader>
@@ -596,6 +662,7 @@ export function ReturnDetail(): ReactNode {
                         step="0.01"
                         min="0"
                         aria-label={tr('settlement.approvedFor', { product: it.productName })}
+                        aria-describedby={refundReduced ? reducedRefundWarningId : undefined}
                         className="h-8 w-28 px-2"
                         value={approved[it.returnCaseItemId] ?? 0}
                         onChange={(e) =>
@@ -644,14 +711,33 @@ export function ReturnDetail(): ReactNode {
               <p className="text-xs text-muted-foreground">{t('returns.detail.settlement.charge.hint')}</p>
             ) : null}
             {!rc.offPlatform && (
-              <label className="flex items-center gap-2 text-sm" htmlFor="createCorrectiveInvoice">
-                <Checkbox
-                  id="createCorrectiveInvoice"
-                  checked={createCorrectiveInvoice}
-                  onChange={(e) => setCreateCorrectiveInvoice(e.target.checked)}
-                />
-                {t('returns.detail.settlement.createCorrectiveInvoice')}
-              </label>
+              <div className="space-y-1">
+                <label className="flex items-center gap-2 text-sm" htmlFor="createCorrectiveInvoice">
+                  {/*
+                    Issue #2754 — a complaint settled before the order's first VAT
+                    invoice is a price reduction the correction after that invoice
+                    documents: the option is fixed on, and the hint says why.
+                    Issue #2787 — so is a refused parcel's after that invoice,
+                    which covers goods never delivered; required, it can only be
+                    that one, so the mark picks the hint.
+                  */}
+                  <Checkbox
+                    id="createCorrectiveInvoice"
+                    checked={correctionRequired || createCorrectiveInvoice}
+                    disabled={correctionRequired}
+                    aria-describedby={correctionRequired ? correctionRequiredHintId : undefined}
+                    onChange={(e) => setCreateCorrectiveInvoice(e.target.checked)}
+                  />
+                  {t('returns.detail.settlement.createCorrectiveInvoice')}
+                </label>
+                {correctionRequired && (
+                  <p id={correctionRequiredHintId} className="text-xs text-muted-foreground">
+                    {rc.deliveryRefused === true
+                      ? tr('detail.settlement.correctiveInvoiceRequiredDeliveryRefused')
+                      : tr('detail.settlement.correctiveInvoiceRequired')}
+                  </p>
+                )}
+              </div>
             )}
             <Button
               size="sm"
@@ -692,7 +778,7 @@ export function ReturnDetail(): ReactNode {
                         : {}),
                       ...(approvedCharges.delivery !== undefined ? { deliveryRefundAmount: approvedCharges.delivery } : {}),
                       ...(approvedCharges.surcharge !== undefined ? { surchargeRefundAmount: approvedCharges.surcharge } : {}),
-                      createCorrectiveInvoice,
+                      createCorrectiveInvoice: correctionRequired || createCorrectiveInvoice,
                     });
                     // Issue #150 — kept whatever the gateway said, because the
                     // corrective invoice is a separate answer: a settlement can
@@ -708,9 +794,10 @@ export function ReturnDetail(): ReactNode {
                     if (settled.refund?.settlementState !== 'failed') actionsStatus.show(t('returns.detail.settlement.done'));
                   } catch (err) {
                     setError(
-                      err instanceof ApiError
+                      withheldOnRefusedParcel(err, tr) ??
+                      (err instanceof ApiError
                         ? err.envelope.error.message
-                        : t('returns.detail.actionFailed'),
+                        : t('returns.detail.actionFailed')),
                     );
                   }
                 })()
@@ -747,27 +834,19 @@ export function ReturnDetail(): ReactNode {
             <CardTitle>{t('returns.detail.correctiveInvoice.title')}</CardTitle>
           </CardHeader>
           <CardContent className="text-sm">
-            {settlement ? (
-              settlement.correctiveInvoice === undefined ? (
-                <p className="text-muted-foreground">
-                  {t('returns.detail.correctiveInvoice.notRequested')}
-                </p>
-              ) : settlement.correctiveInvoice.issued ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="secondary">{t('returns.detail.correctiveInvoice.issued')}</Badge>
-                  <Button asChild variant="outline" size="sm">
-                    <Link to={`/invoices/${settlement.correctiveInvoice.invoiceId}`}>
-                      {settlement.correctiveInvoice.number}
-                    </Link>
-                  </Button>
-                </div>
-              ) : (
-                <p className="text-muted-foreground">
-                  {t(
-                    `returns.detail.correctiveInvoice.notDue.${settlement.correctiveInvoice.reason}`,
-                  )}
-                </p>
-              )
+            {settlement && settlement.correctiveInvoice === undefined ? (
+              <p className="text-muted-foreground">
+                {t('returns.detail.correctiveInvoice.notRequested')}
+              </p>
+            ) : settlement?.correctiveInvoice?.issued ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">{t('returns.detail.correctiveInvoice.issued')}</Badge>
+                <Button asChild variant="outline" size="sm">
+                  <Link to={`/invoices/${settlement.correctiveInvoice.invoiceId}`}>
+                    {settlement.correctiveInvoice.number}
+                  </Link>
+                </Button>
+              </div>
             ) : rc.correctiveInvoice?.outcome === 'issued' ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{t('returns.detail.correctiveInvoice.issued')}</Badge>
@@ -779,6 +858,29 @@ export function ReturnDetail(): ReactNode {
                   </Button>
                 )}
               </div>
+            ) : correctionIssuable ? (
+              // Issue #2754 — a complaint settled before the order's first VAT
+              // invoice: its correction is issued straight after that invoice, or
+              // here; one that failed after it is issued here again.
+              <div className="space-y-2">
+                <p className={correctionOutcome === 'failed' ? undefined : 'text-muted-foreground'}>
+                  {correctionOutcome === 'failed'
+                    ? tr('detail.correctiveInvoice.failed')
+                    : correctionOutcome === 'not_due'
+                      ? tr('detail.correctiveInvoice.legacyNotDue')
+                      : tr('detail.correctiveInvoice.awaitingInvoice')}
+                </p>
+                <IssueCorrectiveInvoiceAction label={tr('detail.correctiveInvoice.issueAction')} onIssue={issueCorrectiveInvoice} />
+              </div>
+            ) : rc.deliveryRefused === true &&
+              (correctionOutcome === 'not_due' || (settlement?.correctiveInvoice && !settlement.correctiveInvoice.issued)) ? (
+              // Issue #2787 — refused goods were never delivered: no VAT invoice
+              // carries them, so there is nothing to correct.
+              <p className="text-muted-foreground">{tr('detail.correctiveInvoice.deliveryRefusedNotDue')}</p>
+            ) : settlement?.correctiveInvoice && !settlement.correctiveInvoice.issued ? (
+              <p className="text-muted-foreground">
+                {t(`returns.detail.correctiveInvoice.notDue.${settlement.correctiveInvoice.reason}`)}
+              </p>
             ) : rc.correctiveInvoice?.outcome === 'not_due' ? (
               <p className="text-muted-foreground">
                 {t('returns.detail.correctiveInvoice.notDue.order_not_invoiced')}
@@ -788,6 +890,7 @@ export function ReturnDetail(): ReactNode {
                 {t('returns.detail.correctiveInvoice.notRequested')}
               </p>
             )}
+            <InlineStatus {...correctiveInvoiceStatus.props} />
           </CardContent>
         </Card>
       )}
@@ -1041,6 +1144,22 @@ function GuestLines({ rc }: { rc: ReturnCaseDetail }): ReactNode {
  * personal data* (`returns:erase_personal_data`, irreversible, so the dialog opens on
  * *Cancel*). Shown only while the case still holds the guest's data.
  */
+/**
+ * Issue #2754 — *Issue corrective invoice*, for a holder of `returns:write`.
+ * Its own component so the session is read only where the action can appear.
+ */
+function IssueCorrectiveInvoiceAction({ label, onIssue }: { label: string; onIssue: () => void }): ReactNode {
+  const { hasPermission } = useAuth();
+  if (!hasPermission('returns:write')) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" onClick={onIssue}>
+        {label}
+      </Button>
+    </div>
+  );
+}
+
 function GuestCaseActions({ rc, onDone }: { rc: ReturnCaseDetail; onDone: (message: string) => Promise<void> }): ReactNode {
   const tr = useTranslation('returns');
   const { hasPermission } = useAuth();

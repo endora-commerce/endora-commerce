@@ -63,5 +63,7 @@
   "settingLabels.inventory.allow_negative_stock.description": "Lets products with backorder switched on be ordered below available stock.",
   "transactionalEmails.low_stock_alert.name": "Low stock alert",
   "transactionalEmails.availability_back_in_stock.name": "Back in stock notification",
-  "module.description": "Multi-warehouse stock levels, fulfilment strategy, and storefront display modes."
+  "module.description": "Multi-warehouse stock levels, fulfilment strategy, and storefront display modes.",
+  "lowStockAlert.email.subject": "Low stock: {name}",
+  "lowStockAlert.email.text": "Cumulative on-hand for \"{name}\" (SKU {sku}) has crossed the low-stock threshold.\n\n  Current cumulative on-hand: {cumulative}\n  Threshold: {threshold}\n"
 }

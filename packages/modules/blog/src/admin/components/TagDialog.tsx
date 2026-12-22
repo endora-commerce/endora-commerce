@@ -1,9 +1,9 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { ERROR_CODES, type BlogTagDetail } from '@endora-commerce/contracts';
-import { ModalDialog } from '@endora-commerce/admin-kit/components';
+import { LocalizedTextFields, ModalDialog, localizedTextToSave, useContentLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { Button, FormField, Input } from '@endora-commerce/admin-kit/ui';
-import { useDerivedKey } from '@endora-commerce/admin-kit/lib';
+import { useAdminName, useDerivedKey } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { blogClient } from '../api/blog-client.js';
 import { apiErrorCode } from './list-errors.js';
@@ -12,9 +12,9 @@ import { apiErrorCode } from './list-errors.js';
 const TAG_CODE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const TAG_CODE_MAX = 64;
 
-function pickName(name: Record<string, string> | undefined | null, fallback: string): string {
-  if (!name) return fallback;
-  return name['en-US'] ?? Object.values(name)[0] ?? fallback;
+/** Every language's text with its surrounding spaces removed. */
+function trimmed(values: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(values).map(([lang, text]) => [lang, text.trim()]));
 }
 
 export interface TagFormErrors {
@@ -27,11 +27,11 @@ export interface TagFormErrors {
  * shape the server takes. Exported for the tests.
  */
 export function validateTagForm(
-  form: { name: string; code: string },
+  form: { name: Readonly<Record<string, string>>; code: string },
   t: (key: string) => string,
 ): TagFormErrors {
   const errors: TagFormErrors = {};
-  if (!form.name.trim()) errors.name = t('tagList.validation.nameRequired');
+  if (Object.keys(localizedTextToSave(form.name)).length === 0) errors.name = t('tagList.validation.nameRequired');
   if (!TAG_CODE.test(form.code)) errors.code = t('tagList.validation.codeInvalid');
   return errors;
 }
@@ -47,23 +47,27 @@ export interface TagDialogProps {
 /**
  * Create or edit a blog tag in a dialog (issue #1538, UX audit CONTENT-21),
  * opened from the list's *New tag* or a row's *Edit*, instead of a form card
- * drawn open above the list. Three fields: the code follows the name while
- * creating, until the operator types one (Tesler); each refusal is said at its
- * field and linked to it; a code already taken is the server's refusal, shown
- * at the code.
+ * drawn open above the list. The name and the description are written per
+ * language the sales channels offer (issue #2601), and a save keeps a stored
+ * language the form does not draw; the code follows the name in the admin's
+ * language while creating, until the operator types one (Tesler); each refusal
+ * is said at its field and linked to it; a code already taken is the server's
+ * refusal, shown at the code.
  */
 export function TagDialog({ tag = null, onClose, onSaved }: TagDialogProps): ReactNode {
   const t = useTranslation('blog');
   const formId = useId();
   const editing = tag !== null;
-  const [name, setName] = useState(tag ? pickName(tag.name, tag.code) : '');
+  const adminName = useAdminName();
+  const [name, setName] = useState<Record<string, string>>(() => ({ ...(tag?.name ?? {}) }));
   const [code, setCode] = useState(tag?.code ?? '');
-  const [description, setDescription] = useState(tag ? pickName(tag.description, '') : '');
+  const [description, setDescription] = useState<Record<string, string>>(() => ({ ...(tag?.description ?? {}) }));
+  const nameOffer = useContentLanguageOffer(Object.keys({ ...(tag?.name ?? {}), ...(tag?.description ?? {}) }));
   const [errors, setErrors] = useState<TagFormErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const codeField = useDerivedKey({
-    source: name,
+    source: adminName(localizedTextToSave(name), ''),
     value: code,
     onChange: setCode,
     maxLength: TAG_CODE_MAX,
@@ -79,18 +83,21 @@ export function TagDialog({ tag = null, onClose, onSaved }: TagDialogProps): Rea
     if (found.name || found.code) return;
     setSaving(true);
     try {
+      const names = localizedTextToSave(trimmed(name));
+      const descriptions = localizedTextToSave(trimmed(description));
+      const hasDescription = Object.keys(descriptions).length > 0;
       if (tag) {
         await blogClient.patchTag(tag.id, {
-          name: { 'en-US': name.trim() },
+          name: names,
           code: sentCode,
-          description: description.trim() ? { 'en-US': description.trim() } : null,
+          description: hasDescription ? descriptions : null,
           version: tag.version,
         });
       } else {
         await blogClient.createTag({
-          name: { 'en-US': name.trim() },
+          name: names,
           code: sentCode,
-          ...(description.trim() ? { description: { 'en-US': description.trim() } } : {}),
+          ...(hasDescription ? { description: descriptions } : {}),
         });
       }
       onSaved(sentCode);
@@ -123,9 +130,14 @@ export function TagDialog({ tag = null, onClose, onSaved }: TagDialogProps): Rea
       }
     >
       <form id={formId} noValidate className="space-y-4" onSubmit={(event) => void submit(event)}>
-        <FormField label={t('tagList.nameLabel')} required error={errors.name}>
-          <Input value={name} onChange={(event) => setName(event.target.value)} />
-        </FormField>
+        <LocalizedTextFields
+          idBase={`${formId}-name`}
+          offer={nameOffer}
+          values={name}
+          error={errors.name}
+          fieldLabel={(language): string => t('tagList.nameLabelIn', { language })}
+          onChange={(lang, value): void => setName((previous) => ({ ...previous, [lang]: value }))}
+        />
         <FormField label={t('tagList.codeLabel')} required error={errors.code}>
           <Input
             value={code}
@@ -135,9 +147,13 @@ export function TagDialog({ tag = null, onClose, onSaved }: TagDialogProps): Rea
             placeholder={t('tagList.codePlaceholder')}
           />
         </FormField>
-        <FormField label={t('tagList.descriptionLabel')}>
-          <Input value={description} onChange={(event) => setDescription(event.target.value)} />
-        </FormField>
+        <LocalizedTextFields
+          idBase={`${formId}-description`}
+          offer={nameOffer}
+          values={description}
+          fieldLabel={(language): string => t('tagList.descriptionLabelIn', { language })}
+          onChange={(lang, value): void => setDescription((previous) => ({ ...previous, [lang]: value }))}
+        />
         {/* Mounted before it has text, so a failure that arrives is announced. */}
         <p role="alert" className="text-sm text-destructive">
           {failure}

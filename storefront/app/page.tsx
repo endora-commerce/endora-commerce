@@ -12,6 +12,8 @@ import { HomeMobileStrip } from '../components/mobile/HomeMobileStrip';
 import { Hook } from '../components/Hook';
 import { OrganizationJsonLd } from '../components/seo/OrganizationJsonLd';
 import { cmsSocialMetadata } from '../lib/seo/cms-share-metadata';
+import { withSeoMetaOverrides } from '../lib/seo/seo-meta-overrides';
+import { getSeoMetaOverrides } from '../lib/api/seo-meta';
 import { cmsRenderLocation, type PageSearchParams } from '../lib/page-builder/render-location';
 import { seo } from './seo';
 import { LocalizedLink } from '../lib/i18n/localized-link';
@@ -28,23 +30,38 @@ import { productCountLabel } from '../lib/i18n/chrome-counts';
  * Feature 163 (FR-033, FR-034): a CMS-backed home page carries the same title,
  * description and sharing card as that page has at its own route, at `/`. The
  * page read is the one the component below makes, deduplicated by Next's
- * fetch cache.
+ * fetch cache. Issue #2688 — with that page's SEO overrides laid over it, as
+ * at its own route: a page selected as the home page has no other address.
  */
 export async function generateMetadata(): Promise<Metadata> {
-  const { ctx } = await getServerContext();
+  const { ctx, modules } = await getServerContext();
   const { cmsPageSlug } = await getHomepageConfig(ctx);
   const cmsPage = cmsPageSlug ? await getCmsPageBySlug(cmsPageSlug, ctx).catch(() => null) : null;
   // Feature 167 — canonical under the language prefix, hreflang alternates, x-default.
   const alternates = await localizedAlternates(seo.route);
   if (!cmsPage) return { alternates: { ...alternates, canonical: alternates.canonical } };
   const social = cmsSocialMetadata(cmsPage, alternates.canonical);
+  const overrides = await getSeoMetaOverrides(
+    { entityType: 'cms_page', entityId: cmsPage.id, language: cmsPage.language },
+    ctx,
+    modules,
+  );
+  const head = withSeoMetaOverrides(
+    {
+      title: social.title,
+      description: cmsPage.meta.description ?? undefined,
+      openGraph: social.openGraph,
+      twitter: social.twitter,
+    },
+    overrides,
+  );
   return {
-    title: social.title,
-    description: cmsPage.meta.description ?? undefined,
+    title: head.title,
+    description: head.description,
     keywords: cmsPage.meta.keywords ?? undefined,
     alternates: { ...alternates, canonical: alternates.canonical },
-    openGraph: social.openGraph,
-    twitter: social.twitter,
+    openGraph: head.openGraph,
+    twitter: head.twitter,
   };
 }
 

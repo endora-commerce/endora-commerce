@@ -102,6 +102,7 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
 import { attributeFilterMatches } from './attribute-filter-match.js';
+import { countFacets, type FacetResult } from './facet-counts.js';
 import { productSummaryText } from './product-summary-text.js';
 import { resolvePageBuilderLanguage, type PageBuilderEnvelope } from './page-builder-content.js';
 import { contentAttributeMembers, type SetMemberRow } from './product-content.service.js';
@@ -281,6 +282,18 @@ export interface FilterNarrowing {
   q?: string | undefined;
   /** The products the search index matched; `[]` is an empty result set. */
   ids?: readonly string[] | undefined;
+  /**
+   * Issue #1380 — the listing's `filter[category]`: the category and its active
+   * subtree, as `listProducts` narrows by it. A slug naming nothing a
+   * storefront may browse leaves no product facet, as it leaves no product.
+   */
+  categorySlug?: string | undefined;
+  /**
+   * Issue #1380 — the listing's `filter[attr.<key>]` selection. Each facet is
+   * counted under every selected filter **but its own** (see `countFacets`);
+   * a key that is not filterable is refused as `listProducts` refuses it.
+   */
+  attributeFilters?: Record<string, string[]> | undefined;
 }
 
 export interface ListProductsParams {
@@ -1136,20 +1149,8 @@ export class CatalogQueryService {
     if (params.attributeFilters) {
       const keys = Object.keys(params.attributeFilters);
       if (keys.length > 0) {
-        const views = await this.#requireAttributeRead().listAll();
-        attributeViews = views;
-        const byKey = new Map(views.map((a) => [a.key, a]));
-        for (const k of keys) {
-          const a = byKey.get(k);
-          if (!a || !a.isFilterable) {
-            throw new HttpError(
-              400,
-              ERROR_CODES.FILTER_NOT_ALLOWED,
-              `Attribute "${k}" is not filterable.`,
-              [{ path: `filter[attr.${k}]`, issue: 'attribute is not filterable' }],
-            );
-          }
-        }
+        attributeViews = await this.#requireAttributeRead().listAll();
+        this.#assertFilterable(keys, attributeViews);
       }
     }
 
@@ -1264,6 +1265,28 @@ export class CatalogQueryService {
   }
 
   /**
+   * FR-005 (T043) — every `filter[attr.<key>]` names a filterable attribute, or
+   * the request is refused 400 `FILTER_NOT_ALLOWED`. One check for the listing
+   * and its facet counts (issue #1380), so a URL the listing refuses is refused
+   * by the counts too. `views` is whatever attribute read the caller already
+   * holds — the whole set or the filterable ones — so the check costs no read.
+   */
+  #assertFilterable(keys: readonly string[], views: readonly CatalogAttributeView[]): void {
+    const byKey = new Map(views.map((a) => [a.key, a]));
+    for (const k of keys) {
+      const a = byKey.get(k);
+      if (!a || !a.isFilterable) {
+        throw new HttpError(
+          400,
+          ERROR_CODES.FILTER_NOT_ALLOWED,
+          `Attribute "${k}" is not filterable.`,
+          [{ path: `filter[attr.${k}]`, issue: 'attribute is not filterable' }],
+        );
+      }
+    }
+  }
+
+  /**
    * What narrows the default listing, as conditions **of the statement its page
    * is cut from** (issue #151) — or `null` when the category filter names
    * nothing, so no row can match.
@@ -1295,7 +1318,7 @@ export class CatalogQueryService {
    */
   async #listingNarrowing(
     em: EntityManager,
-    params: ListProductsParams,
+    params: Pick<ListProductsParams, 'categorySlug'>,
     scope: PageAvailabilityScope,
   ): Promise<ListingCondition[] | null> {
     // First, because it is the one part that can end the request: an unknown,
@@ -2863,11 +2886,24 @@ export class CatalogQueryService {
 
   /**
    * The storefront filter panel: every filterable attribute with its options
-   * and counts, or its range. Issue #1326 — `narrowing` restricts the products
-   * counted to a listing's result set: `q`, the listing's own text match, or
-   * `ids`, the products the search index matched for it (an empty list is an
-   * empty result set, not "no restriction"). Without it, the whole catalogue
-   * this caller may reach in the channel.
+   * and counts, or its range, counted over a listing's result set:
+   *
+   *  - Issue #1326 — `q`, the listing's own text match, or `ids`, the products
+   *    the search index matched for it (an empty list is an empty result set,
+   *    not "no restriction");
+   *  - issue #1380 — `categorySlug`, the category and its active subtree, by
+   *    the listing's own narrowing (`#listingNarrowing`), and
+   *    `attributeFilters`, the selection: each facet is counted under every
+   *    selected filter **but its own** (`countFacets`), so an option's count is
+   *    what the listing shows once that option is added. A selected option
+   *    nothing carries any more is still returned, at `0`.
+   *
+   * Without a narrowing, the whole catalogue this caller may reach in the
+   * channel. The price range does not narrow the counts: resolving every
+   * candidate's price for this viewer is the walk the listing budgets (FR-019).
+   *
+   * The statements are the same whatever is selected: the selection is applied
+   * in memory, over the one product read the counts are taken from.
    */
   async getFilterDefinitions(
     ctx: CatalogQueryContext,
@@ -2876,6 +2912,10 @@ export class CatalogQueryService {
     const em = this.emFactory();
     const channel = ctx.resolvedChannel;
     const attrs = await this.#requireAttributeRead().listByFlag('isFilterable');
+    const selected = narrowing.attributeFilters ?? {};
+    // A key the listing refuses, the counts refuse: the filterable views are
+    // already read, so the check reads nothing more.
+    this.#assertFilterable(Object.keys(selected), attrs);
     const effective = this.#overrideContext(channel, ctx.preferredLanguage);
     const matched: ListingCondition[] = [];
     if (narrowing.ids !== undefined) {
@@ -2897,89 +2937,60 @@ export class CatalogQueryService {
     // (C, L) or outside its window. Availability is in the statement and then
     // the rule's own word on each row; the `raw()` key is made in the
     // expression that executes it.
+    //
+    // Issue #1380 — the listing's own narrowing: availability, and the category
+    // subtree when one is named. `null` is a category naming nothing a
+    // storefront may browse — the listing is empty, so no product facet is.
     const scope = this.#availabilityScope(ctx);
-    const availability = this.#availabilityNarrowing(scope);
-    const products = await em.find(Product, {
-      $and: [
-        { deletedAt: null },
-        ...[availability, ...matched].map((c) => ({ [raw(c.sql, c.params)]: [] })),
-      ],
-    });
+    const listing = await this.#listingNarrowing(
+      em,
+      narrowing.categorySlug ? { categorySlug: narrowing.categorySlug } : {},
+      scope,
+    );
+    const products =
+      listing === null
+        ? []
+        : await em.find(Product, {
+            $and: [
+              { deletedAt: null },
+              ...[...listing, ...matched].map((c) => ({ [raw(c.sql, c.params)]: [] })),
+            ],
+          });
     const visibleIds = await this.#availableAmong(em, products, scope, true);
     const visible = products.filter((p) => visibleIds.has(p.id));
     // Feature 163 (FR-017 b) — counts over the effective values a card shows at
     // (channel, language): #384's walk over this channel's override rows.
     const scopeOf = new Map(attrs.map((a) => [a.key, a.scopeLevels]));
     const overrides = await loadChannelOverridesByProduct(em, visible.map((p) => p.id), channel.id);
-    const valuesOf = new Map<string, Record<string, unknown>>();
+    const values: Array<Record<string, unknown>> = [];
     for (const p of visible) {
-      valuesOf.set(
-        p.id,
+      values.push(
         await effectiveAttributeValues(p.attributeValues ?? {}, overrides.get(p.id), effective, async () => scopeOf),
       );
     }
 
-    const definitions = attrs.map((a) => {
-      const label = this.pickLang(a.label, ctx.preferredLanguage, channel);
+    // Feature 012 / FR-029 — a facet with no value across the counted products
+    // is omitted (an option facet with no hit, a range with no min/max), unless
+    // something in it is selected (issue #1380). No product facet at all when
+    // the category names nothing.
+    const counted = listing === null ? new Map<string, FacetResult>() : countFacets(attrs, values, selected);
+    const nonEmpty: FilterDefinition[] = [];
+    for (const a of attrs) {
+      const facet = counted.get(a.key);
+      if (facet === undefined) continue;
       const def: FilterDefinition = {
         attributeKey: a.key,
-        label,
+        label: this.pickLang(a.label, ctx.preferredLanguage, channel),
         valueType: a.valueType,
         filterPosition: a.filterPosition,
       };
-      if (
-        a.valueType === 'enum' ||
-        a.valueType === 'select' ||
-        a.valueType === 'multiselect' ||
-        a.valueType === 'boolean' ||
-        a.valueType === 'string'
-      ) {
-        const optionCounts = new Map<string, number>();
-        for (const p of visible) {
-          const v = valuesOf.get(p.id)?.[a.key];
-          if (v === undefined || v === null) continue;
-          // multiselect carries an array of selected option values.
-          if (Array.isArray(v)) {
-            for (const item of v) {
-              const key = String(item);
-              optionCounts.set(key, (optionCounts.get(key) ?? 0) + 1);
-            }
-          } else {
-            const key = String(v);
-            optionCounts.set(key, (optionCounts.get(key) ?? 0) + 1);
-          }
-        }
-        def.options = Array.from(optionCounts.entries()).map(([value, count]) => ({
-          value,
-          label: value,
-          count,
-        }));
-      } else if (a.valueType === 'number' || a.valueType === 'price' || a.valueType === 'date') {
-        let min: number | undefined;
-        let max: number | undefined;
-        for (const p of visible) {
-          const raw = valuesOf.get(p.id)?.[a.key];
-          const n = typeof raw === 'number' ? raw : Number(raw);
-          if (!Number.isFinite(n)) continue;
-          if (min === undefined || n < min) min = n;
-          if (max === undefined || n > max) max = n;
-        }
-        if (min !== undefined && max !== undefined) {
-          def.range = { min, max };
-        }
+      if ('options' in facet) {
+        def.options = facet.options.map((o) => ({ value: o.value, label: o.value, count: o.count }));
+      } else {
+        def.range = facet.range;
       }
-      return def;
-    });
-
-    // Feature 012 / FR-029 — omit filters that have zero values across
-    // every visible product. Option-style filters with an empty options
-    // array (no facet hits) are skipped; range-style filters with no
-    // resolved min/max are also skipped.
-    const nonEmpty = definitions.filter((d) => {
-      if (d.options !== undefined) return d.options.length > 0;
-      if (d.range !== undefined) return true;
-      return false;
-    });
+      nonEmpty.push(def);
+    }
 
     // Feature 055 (US4) — merge Category custom fields flagged `config.filterable`.
     // These are category-level filters whose options come from the field

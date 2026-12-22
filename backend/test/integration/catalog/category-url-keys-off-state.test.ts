@@ -128,14 +128,20 @@ describe('214 T035 — category URL keys with seo, megamenu, search or url_redir
     expect(await answers()).toEqual(on);
   });
 
-  it('url_redirects absent: the legacy spelling answers its 308 (ruling OQ-5 condition 5)', async () => {
-    expect(registryCache.enabledIds()).not.toContain('url_redirects');
-    expect(await resolve(legacySpelling, 'pl-PL')).toEqual({
+  // Spec 213 is composed now: the legacy spelling is catalog's own redirect, so it answers the
+  // same with url_redirects on and with it off on either axis.
+  it.each(AXES)('url_redirects off (%s): the legacy spelling answers its 308 (ruling OQ-5 condition 5)', async (axis) => {
+    const expected = {
       kind: 'redirect',
       key: k('drills'),
       languageCode: 'pl-PL',
       path: `/pl/c/${k('drills')}`,
       permanent: true,
+    };
+    expect(registryCache.enabledIds()).toContain('url_redirects');
+    expect(await resolve(legacySpelling, 'pl-PL')).toEqual(expected);
+    await withModuleOff('url_redirects', axis, async () => {
+      expect(await resolve(legacySpelling, 'pl-PL')).toEqual(expected);
     });
   });
 

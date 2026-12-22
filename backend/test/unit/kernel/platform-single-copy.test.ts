@@ -501,6 +501,14 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // pushes and document labels composed outside a request follow every
     // enabled language, so the barrel published `messageLanguageOf`. Measured,
     // not computed.
+    // **137 -> 139 is the same event, on `./commands`:** issues #2672 and #1961
+    // — the caller's code is the audit entry's own column and the helper that
+    // sets it is the platform's, so the barrel published `withCallerOptions`
+    // and `assertCallerSource`; `CallerOptions` is a type and carries no
+    // identity. Measured, not computed.
+    // **139 -> 140 is the same event, on `./kernel`:** issue #2605 — reserved
+    // organization role names cover every enabled language, so the barrel
+    // published `enabledTranslationLanguages`. Measured, not computed.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -511,7 +519,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(137);
+    expect(total).toBe(140);
   });
 
   /**

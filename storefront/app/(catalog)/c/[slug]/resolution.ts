@@ -1,4 +1,5 @@
-import { notFound, permanentRedirect, redirect } from 'next/navigation';
+import { permanentRedirect, redirect } from 'next/navigation';
+import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 import type { CategoryKeyResolution, CategoryPagePaths } from '@endora-commerce/contracts';
 import { resolveCategoryKey } from '../../../../lib/api/catalog';
 import { StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
@@ -25,9 +26,10 @@ export type CategorySearchParams = Record<string, string | string[] | undefined>
  * another current key of the category at this channel language, a case variant or a spelling the
  * upgrade respelled; temporarily (307) for the key of another channel language. The request's
  * query — filters, sort, cursor — is carried onto the redirect (storefront-api §4). A key of no
- * reachable category (404) answers the page's not-found; anything else is the error page.
+ * reachable category (404) answers spec 213's redirect for the address, or the page's not-found;
+ * anything else is the error page.
  *
- * `permanentRedirect`, `redirect` and `notFound` throw: none may be called inside a `try` that
+ * `permanentRedirect`, `redirect` and `notFoundOrRedirect` throw: none may be called inside a `try` that
  * would catch it.
  */
 export async function categoryForKey(
@@ -39,7 +41,8 @@ export async function categoryForKey(
   try {
     resolution = await resolveCategoryKey(key, ctx);
   } catch (err) {
-    if (err instanceof StorefrontApiError && err.status === 404) notFound();
+    // Spec 213 — a key of no reachable category may still be a redirect rule's source.
+    if (err instanceof StorefrontApiError && err.status === 404) return await notFoundOrRedirect();
     throw err;
   }
   if (resolution.kind === 'redirect') {
@@ -47,7 +50,7 @@ export async function categoryForKey(
     // A redirect never leaves the category pages: a path the backend did not build as
     // `/c/<key>` (protocol-relative, absolute, a backslash or another route) is a key of no category.
     // Checked on the combined path, query included.
-    if (!isCategoryPagePath(target)) notFound();
+    if (!isCategoryPagePath(target)) return await notFoundOrRedirect();
     if (resolution.permanent) permanentRedirect(target);
     // Built for this request's language: it already carries the prefix, so it is not localized again.
     redirect(target);

@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { notFound } from 'next/navigation';
 import type { CmsResolvedPage } from '@endora-commerce/contracts';
 import { Breadcrumbs, type BreadcrumbCrumb } from '../../../components/Breadcrumbs';
 import { CmsPageRenderer } from '../../../components/CmsPageRenderer';
@@ -9,8 +8,11 @@ import { getCmsPageBySlug, normalizeCmsUrlPath } from '../../../lib/api/cms';
 import { getHomepageConfig } from '../../../lib/api/homepage';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { getServerContext } from '../../../lib/server-context';
+import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { cmsSocialMetadata } from '../../../lib/seo/cms-share-metadata';
 import { canonicalPath } from '../../../lib/seo/route-seo';
+import { withSeoMetaOverrides } from '../../../lib/seo/seo-meta-overrides';
+import { getSeoMetaOverrides } from '../../../lib/api/seo-meta';
 import { cmsRenderLocation, type PageSearchParams } from '../../../lib/page-builder/render-location';
 import { seo } from './seo';
 import { localePermanentRedirect, localizedAlternates } from '../../../lib/i18n/navigation';
@@ -37,10 +39,16 @@ interface PageProps {
  * is rendered by `CmsPageRenderer` here exactly as it is on the home page.
  */
 
+/**
+ * Issue #2688 — the title, description and sharing card take the operator's
+ * SEO overrides for this page in the language it was served in, where `seo`
+ * holds them; every other field, and the whole head while `seo` is off, is the
+ * page's own.
+ */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const path = normalizeCmsUrlPath(slug.join('/'));
-  const { ctx, urlState, locale } = await getServerContext();
+  const { ctx, urlState, locale, modules } = await getServerContext();
   const page = await getCmsPageBySlug(path, ctx);
   if (!page) return { title: tForLocale(locale)('content.notFound.title'), robots: { index: false, follow: false } };
   // R19D: the canonical address is the page's public path, which differs from
@@ -55,14 +63,28 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   // Feature 163 (FR-033, FR-034): the sharing card — image, locale and its
   // alternates.
   const social = cmsSocialMetadata(page, canonical);
+  const overrides = await getSeoMetaOverrides(
+    { entityType: 'cms_page', entityId: page.id, language: page.language },
+    ctx,
+    modules,
+  );
+  const head = withSeoMetaOverrides(
+    {
+      title: social.title,
+      description: page.meta.description ?? undefined,
+      openGraph: social.openGraph,
+      twitter: social.twitter,
+    },
+    overrides,
+  );
   return {
-    title: social.title,
-    description: page.meta.description ?? undefined,
+    title: head.title,
+    description: head.description,
     keywords: page.meta.keywords ?? undefined,
     // Indexable (FR-010/FR-012). R24 + feature 167: each language at its own URL.
     alternates: { canonical, ...(languages ? { languages } : {}) },
-    openGraph: social.openGraph,
-    twitter: social.twitter,
+    openGraph: head.openGraph,
+    twitter: head.twitter,
   };
 }
 
@@ -76,7 +98,9 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
     getCmsPageBySlug(path, ctx),
     getHomepageConfig(ctx),
   ]);
-  if (!page) notFound();
+  // Spec 213 — every path no other route claims ends here: a rule only this visitor may
+  // follow can still answer it.
+  if (!page) return notFoundOrRedirect();
 
   // The page an operator selected as the home page is served at `/` and
   // nowhere else (contract §1.3): the row does not gain a second address, it

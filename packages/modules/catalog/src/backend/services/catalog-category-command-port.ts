@@ -18,7 +18,7 @@ import {
   type UpdateCategoryInput,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { assertCallerSource, type CallerOptions } from '../commands/caller-options.js';
+import { assertCallerSource, type CallerOptions } from '@endora-commerce/platform/commands';
 import { assertExpectedVersionShape } from '../commands/expected-version.js';
 import { toCatalogCategoryRecord } from './catalog-category-read.service.js';
 import type { CategoryAdminService } from './category-admin.service.js';

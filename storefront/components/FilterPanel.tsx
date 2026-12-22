@@ -168,7 +168,7 @@ export function FilterPanel(props: {
                     {opt.label}
                   </span>
                   <span className="font-mono text-[11px] text-subtle">
-                    {opt.count.toLocaleString('pl-PL')}
+                    {formatCount(opt.count, props.locale)}
                   </span>
                 </label>
               );

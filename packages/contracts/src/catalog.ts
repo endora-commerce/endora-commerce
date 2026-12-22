@@ -1834,9 +1834,9 @@ export type ProductListQuery = z.infer<typeof productListQuerySchema>;
  * care, and a control that offers an ordering the API refuses is a worse defect
  * than no control.
  *
- * It is **not** on the filter-definitions endpoint, which is anonymous and
- * shared (FR-010): a per-viewer answer may not travel on a response whose cache
- * key omits the viewer.
+ * It is **not** on the filter-definitions endpoint, which is shared for
+ * anonymous callers (FR-010): a per-viewer answer may not travel on a response
+ * whose cache key omits the viewer.
  */
 export const productListCapabilitiesSchema = z.object({
   /** May this page be ordered by price, and narrowed to a price range? */
@@ -3606,7 +3606,7 @@ export type CatalogProductCreateInput = Omit<CreateProductRequest, 'extensions'>
  * product's editor version (`products.scope_version`, which the admin `PATCH`
  * takes as `version`); `update` and `setCustomFieldValues` honour it, and a
  * product that has moved on is refused `409 VERSION_CONFLICT`. Every other
- * method ignores it. `source` is recorded on the audit entry beside the actor;
+ * method ignores it. `source` is recorded as the audit entry's `callerSource`, beside the actor;
  * a code outside `aggregateCommandSourceSchema` is refused
  * `422 VALIDATION_FAILED` before anything is read or written. `extensions`
  * reach the method's Command: `create`, `update`, `setCustomFieldValues` and
@@ -3875,7 +3875,7 @@ export type CategoryUrlKeysUpdatedEvent = z.infer<typeof categoryUrlKeysUpdatedE
  * **ignored** — a category has no `version` column and no admin route checks
  * one — but a value that is not a non-negative integer is refused
  * `422 VALIDATION_FAILED` before anything is read or written, as
- * {@link CatalogProductCommandPort} refuses it. `source` is recorded on the audit entry beside the actor; a code
+ * {@link CatalogProductCommandPort} refuses it. `source` is recorded as the audit entry's `callerSource`, beside the actor; a code
  * outside `aggregateCommandSourceSchema` is refused `422 VALIDATION_FAILED`
  * before anything is read or written. `extensions` reaches the command hooks
  * of the action; no category action is declared hookable, so today every key

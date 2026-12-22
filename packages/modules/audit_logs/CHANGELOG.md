@@ -1,5 +1,202 @@
 # @endora-commerce/mod-audit-logs
 
+## 0.116.0
+
+### Minor Changes
+
+- bd05b02: Issue #2672 — each row of `GET /api/v1/admin/audit-log` carries `callerSource` (the integration's code, or `null`), and the audit-log screen shows it under the actor as _Source: …_ / _Źródło: …_ (new key `auditLog.actor.source` in the module's bundle). The label is neutral because the code is not always an integration's: `self_service`, `import_export`, a moderation code or a hook module's id are recorded there too.
+
+### Patch Changes
+
+- 37645e9: Permissions that open a screen with a shared customer, organization, product, category,
+  administrator or asset picker name, in their manifest `requires`, the read permission the picker
+  lists through, so the role editor on `/admin-roles` lists it as missing with a one-click add.
+  `rfqs:handle` adds `customers:read` and `catalog:read`; `orders:read` and `invoices:read`,
+  `integrations:manage` (in `api_keys` and `webhooks`) and `credit_limits:manage` add
+  `customers:read`; `orders:write` and `price_lists:read` add `customers:read` and `catalog:read`;
+  `audit_log:read` adds `admin_users:read` and `customers:read`; `catalog:write` adds `assets.read`
+  and `customers:read`; `megamenu.write` adds `catalog:read` and `assets.read`; `blog.write`,
+  `cms.write`, `cms.brand`, `settings:write`, `transactional_emails:write`, `newsletter:write` and
+  `document_templates:write` add `assets.read`. `orders`, `audit_logs`, `credit_limits` and `blog`
+  now re-declare their core catalogue codes to carry them, which adds no owner and no label. The
+  requirements are advisory: no route, guard or role save reads them.
+- e511c7a: Issue #1989 — a removal's after-state is `null` or carries only notes about the write (a port caller's `source`, a `reason` code, hook `extensions`), never a field of the removed record, so `null` is not how a reader tells a removal (`specs/conventions/audit-state.md` §8).
+
+  - `recordHistoryChanges` (`@endora-commerce/admin-kit/components`) reads an after-state with no key outside `silent` — `{}` included — as no after-state. A removal recorded as `after: { source }` (with `source` silent) or `after: {}` now draws the fields the record had, as `after: null` does, instead of every field as "value → none".
+  - The Task history shows a `tasks.reminder.*` entry to its setter and recipients by reading `createdById` / `recipientIds` from the side that carries them. A reminder removed through the Task port, whose after-state is `{ source }`, was hidden from them before. `showsReminder` is exported from the service module.
+  - The audit log screen keeps drawing a removal recorded with an empty after-state as each field struck through to nothing.
+
+- f3c2d7c: `@endora-commerce/mod-product-visibility-rules` serves its configuration API under `/api/v1/admin/product-visibility` (while the module is on; `specs/202-product-visibility-rules/`): `GET /overview` (currencies with their designation and its status, visibility categories, every admin role's effect — `unrestricted`, `mapped_unrestricted`, `mapped`, `unmappable_unrestricted`, `mapping_without_effect`, `sees_no_products` — with the `audit_logs_read` warning), `POST /categories`, `PATCH /categories/:id` and `DELETE /categories/:id` (`If-Match` on the version), `PUT /role-mappings/:roleId` (`{ target: { kind: 'category', categoryId } | { kind: 'unrestricted' } | null }`), `PUT` and `DELETE /designations/:currencyCode` and `GET /designations/:currencyCode/options`. Reads need the new permission `product_visibility:read`; writes need `product_visibility:manage` and a caller who sees every product. `platform_admin` and roles holding `*`, `product_visibility:manage`, `platform.modules.activate` or `admin_users:manage` are never mapped. Every write is one audited Command (`product_visibility.category.*`, `product_visibility.role_mapping.set`, `product_visibility.designation.*`). The command palette gains _Product visibility rules_. What a mapping narrows is named in each consuming package's changeset of this release.
+
+  `@endora-commerce/contracts` adds `VISIBILITY_CATEGORY_IN_USE`, `ROLE_NOT_MAPPABLE` and `DESIGNATION_INVALID` to `ERROR_CODES`. `@endora-commerce/mod-audit-logs` labels `product_visibility.*` audit rows from that module's bundle.
+
+  The overview also warns, per role, when a role mapped to a category or fail-closed holds `integrations:manage` or `customers:impersonate`, whose actions its users are refused while restricted — creating an API key and starting an impersonation (`specs/202-product-visibility-rules/` FR-103). `roles[].warnings` takes `integrations_manage` and `customers_impersonate` beside `audit_logs_read`, always in that order; the configuration screen shows each on the role's row in English and Polish. `@endora-commerce/contracts`' `productVisibilityRoleWarningSchema` widens from `['audit_logs_read']` to `['audit_logs_read', 'integrations_manage', 'customers_impersonate']`, and the union is exported as `ProductVisibilityRoleWarning`. A consumer with an exhaustive map or `switch` over the warning must add the two values: before, `{ audit_logs_read: … }`; now, `{ audit_logs_read: …, integrations_manage: …, customers_impersonate: … }`.
+
+- 3a61e36: An audit-log entry caused by a customer no longer records the IP address or the user agent; every entry written in a request records its `requestId`.
+
+  - `CommandBus.run` leaves `ipAddress` and `userAgent` null when the resolved actor is a customer acting for themselves, and when the actor is the system — a Command run under `withSystemScope` or `withOrgScope` — inside a request made in a customer's session. An admin user, also while impersonating a customer, and an API key keep both, and so does a system actor inside their requests or outside any request. `requestId` is recorded as before.
+  - `recordAuditFromContext` follows the same rule, a write with no ambient context counting as the system: for a customer-caused entry it drops an `ipAddress` the caller passes. `AuditFromContextInput` gains an optional `requestId`, which defaults to the id of the request in flight.
+  - `AuditPort.record` and `recordWithin` (`AuditLogService`) fill `requestId` from the request in flight when the call names none, and keep a value the call passes, `null` included. They never fill `ipAddress` or `userAgent`.
+  - `AttemptThrottleProfile` gains an optional `auditAddress`. The throttle's `…authentication_throttled` entry records the address the attempt came from only when it is `true`; the default is `false`. The log line keeps the address either way. The administrator profile in `@endora-commerce/mod-admin-users` sets it to `true`; the customer profile in `@endora-commerce/mod-customer-accounts` sets it to `false`, so `customer_account.authentication_throttled` records no address.
+  - The `@endora-commerce/mod-audit-logs` module page describes which columns an entry records.
+
+  To find the network details of a customer-caused entry, join its `requestId` to the request log. Entries recorded before the upgrade are unchanged; no migration, no setting.
+
+- 2858fe7: An audit-log entry written while handling a request that identifies nobody — no session and no API key — no longer records the IP address or the user agent, unless its object type is one a composed module declares to keep them.
+
+  - `CommandBus.run` leaves `ipAddress` and `userAgent` null on an entry with no actor written in such a request, or outside any request, unless the entry's `objectType` is in the composed manifests' `keepNetworkDetailsObjectTypes`. The anonymous storefront flows are covered: `organization.register` and the entries written with it, `organization.email_verified` with the `customer_account.email_verified` it runs, and the other public ones. A request made with a session or an API key, an unbound one included, behaves as before. `requestId` is recorded as before.
+  - `recordAuditFromContext` follows the same rule and reads no manifest, so in such a request it leaves both null for every object type, an `ipAddress` the caller passes included.
+  - `ModuleManifest` (`@endora-commerce/contracts`) gains an optional `keepNetworkDetailsObjectTypes`, a list of audit object types. `@endora-commerce/mod-admin-users` lists `admin_user`. List only the object type of a platform-global principal, never a customer account, an Organization or a tenant's record.
+  - `composeTestServer` (`@endora-commerce/test-kit`) composes its Command Bus with the list, as `composeApp` does.
+  - The `@endora-commerce/mod-audit-logs` module page describes the rule.
+
+  Entries recorded before the upgrade are unchanged; no migration, no setting. To find the address of such an entry, join its `requestId` to the request log.
+
+- 18e5e64: Admin responses name sales channels, products and order statuses in the language the admin reads the response in, any enabled one. A German admin used to read the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, English, any stored name, then the code or SKU.
+
+  - `audit_logs`: the recent-activity card's product names, from the catalog's live name and from the entry's own per-language name.
+  - `catalog`: the product editor's channel names and, at the Global scope, the media library's alternate text; a product's name on the recent-activity card.
+  - `document_templates`: a template's channel name in the list, the detail and every write's answer.
+  - `invoices`: the channel named when an issued invoice number is already used by another channel.
+  - `settings`: the channel names a setting's write check reads, such as the invoice numbering pattern's refusal.
+  - `orders`: an order's status in the admin search results.
+
+- b503da4: The prompt assistant's audit-log entries are written by the Command Bus together with the change
+  they record, on the same transaction.
+
+  - `prompt_action.execute` records the status, the names of the changed fields, the number of
+    operations, the tool ids, the provider and the model, and the bulk operation's id when the work
+    was handed to a bulk run. It no longer records the prompt, an operation's params or preview
+    headline.
+  - A bulk run's completion is recorded once as the new action `prompt_action.complete`
+    (status, changed fields, bulk operation id, number of operations), not as a second
+    `prompt_action.execute` entry. The completing poll claims the request with a conditional update,
+    so two polls arriving together record it once. Recent activity lists the new action.
+  - `prompt_action.refused` records the status, the phase and the names of the changed fields, never
+    the refusal message, and now carries the admin user's IP address and user agent.
+  - On the dashboard's Recent activity card a new prompt assistant entry is titled "prompt action",
+    since the entry no longer carries the prompt. Entries recorded before keep their title.
+
+  The LLM call, the plan execution and the confirmation claim run before these writes, outside any
+  transaction. An expired plan and a failed execution are recorded on the request only, as before.
+  `PROMPT_ACTIONS_AUDIT_KEYS` lists every key the module's entries may hold.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

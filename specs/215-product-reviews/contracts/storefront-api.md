@@ -201,7 +201,9 @@ e-mail link and the account consent list are the register's own routes.
 - **No anonymous withdrawal route here.** The e-mail's link points at the register's
   `/consent/withdraw/link?token=…`, which moves the token into a cookie and redirects to the clean
   `/consent/withdraw`, whose button posts to `POST /api/v1/communication-consents/withdraw`
-  (`customer_accounts`; works whether this module is on or off).
+  (`customer_accounts`; works whether this module is on or off). An unusable link lands on the
+  register's *This link no longer works* page (`contracts/communication-consents.md` §9, amendment
+  WL-1), also while this module is off.
 
 ## 3. Error codes (declared in `packages/contracts/src/errors.ts`, the manifest `errorCodes`, and `errors.<CODE>` in both bundles, each in the PR adding its first raise site)
 

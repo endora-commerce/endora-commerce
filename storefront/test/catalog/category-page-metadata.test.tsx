@@ -24,6 +24,13 @@ vi.mock('../../lib/server-context', () => ({
 }));
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => 'sess' }));
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
+// Spec 213 — a 404 asks the lazy URL redirect set first (`notFoundOrRedirect`), and the not-found
+// page reads the request headers for its log; an anonymous request with no headers stamped gets
+// the plain not-found without asking.
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: () => undefined }),
+}));
 
 class NotFoundSignal extends Error {}
 vi.mock('next/navigation', () => ({

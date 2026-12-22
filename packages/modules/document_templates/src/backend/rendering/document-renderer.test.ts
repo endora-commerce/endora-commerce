@@ -7,11 +7,12 @@ import type {
   DocumentTypeRegistration,
   ModuleManifest,
 } from '@endora-commerce/contracts';
-import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { DocumentTypeRegistry } from '../registry/document-type-registry.js';
 import { BlockDeclarations } from '../services/block-declarations.js';
 import { TemplateResolver, type TemplateRow } from '../services/template-resolver.js';
 import { DocumentRenderer } from './document-renderer.js';
+import type { DocumentTemplatesTranslator } from './facility-texts.js';
 
 /**
  * T022 — the engine, asserted on document **definitions**, not bytes, plus
@@ -152,7 +153,23 @@ describe('DocumentRenderer — palette and presence', () => {
     const built = await renderer.buildDefinition(input());
     expect(texts(built.definition)).toEqual(['1|Real|P|calm', '2|Real|P|calm', 'stamp']);
     expect(prepareRender).toHaveBeenCalledTimes(1);
-    expect(prepareRender).toHaveBeenCalledWith({ title: 'Real' }, { placedBlocks: new Set(['acme.Body', 'ksef.Stamp']), preview: false });
+    expect(prepareRender).toHaveBeenCalledWith(
+      { title: 'Real' },
+      { placedBlocks: new Set(['acme.Body', 'ksef.Stamp']), preview: false, language: 'en-US' },
+    );
+  });
+
+  it('issue #2582 — prepareRender is told the language the document prints in, and resolveVariables gets its result', async () => {
+    const prepareRender = vi.fn(async (_data: Data, { language }: { language: string }) => ({ stamp: `P:${language}` }));
+    const resolveVariables = vi.fn((_data: Data, _context: unknown, prepared?: { stamp: string }) => ({ who: prepared?.stamp ?? 'none' }));
+    const { renderer } = setup({
+      rows: [row('t1', tree([node('acme.Body', { text: 'for {{who}}' })]), { content: { schemaVersion: 1, languages: { 'pl-PL': tree([node('acme.Body', { text: 'dla {{who}}' })]) } } })],
+      registration: { prepareRender, resolveVariables },
+    });
+    const built = await renderer.buildDefinition(input({ language: 'pl-PL' }));
+    expect(texts(built.definition)).toEqual(['dla P:pl-PL|Real|P:pl-PL|calm']);
+    expect(prepareRender).toHaveBeenCalledWith({ title: 'Real' }, expect.objectContaining({ language: 'pl-PL' }));
+    expect(resolveVariables).toHaveBeenCalledWith({ title: 'Real' }, expect.objectContaining({ language: 'pl-PL' }), { stamp: 'P:pl-PL' });
   });
 });
 
@@ -176,7 +193,7 @@ describe('DocumentRenderer — fall-through', () => {
     });
     const built = await renderer.buildDefinition(input());
     expect(texts(built.definition)).toEqual(['code Real B']);
-    expect(prepareRender).toHaveBeenCalledWith({ title: 'Real' }, { placedBlocks: null, preview: false });
+    expect(prepareRender).toHaveBeenCalledWith({ title: 'Real' }, { placedBlocks: null, preview: false, language: 'en-US' });
   });
 
   it('refuses an empty document for a type with no code layout', async () => {
@@ -315,10 +332,12 @@ describe('DocumentRenderer — a type declaring a line collection (153)', () => 
       items?: (data: LinesData) => DocumentItem[];
       tables?: unknown[];
       sections?: (data: LinesData) => readonly DocumentItemSection[];
+      translator?: DocumentTemplatesTranslator;
+      languages?: readonly string[];
     } = {},
   ) {
     const isPresent = (id: string) => id === 'fixturemod' || id === 'document_templates';
-    const registry = new DocumentTypeRegistry(isPresent, () => undefined);
+    const registry = new DocumentTypeRegistry(isPresent, () => undefined, over.translator);
     const fields = vi.fn(over.fields ?? (async () => [
       { path: 'name', label: 'Name', valueKind: 'text' as const, group: 'line', audience: 'customer' as const },
       { path: 'qty', label: 'Qty', valueKind: 'number' as const, group: 'line', audience: 'customer' as const },
@@ -336,7 +355,12 @@ describe('DocumentRenderer — a type declaring a line collection (153)', () => 
       selection: 'default_only',
       defaultContent: () => ({
         schemaVersion: 1,
-        languages: { 'en-US': tree((over.tables as never[]) ?? [tableNode(['row.number', 'name', 'qty'])]) },
+        languages: Object.fromEntries(
+          (over.languages ?? ['en-US']).map((language) => [
+            language,
+            tree((over.tables as never[]) ?? [tableNode(['row.number', 'name', 'qty'])]),
+          ]),
+        ),
       }),
       sampleData: () => ({ lines: [{ name: 'Sample', qty: 1 }] }),
       collections: [
@@ -359,6 +383,7 @@ describe('DocumentRenderer — a type declaring a line collection (153)', () => 
       assets: { openAssetBytes: vi.fn() },
       now: () => new Date('2026-10-17T10:00:00.000Z'),
       log,
+      ...(over.translator ? { translator: over.translator } : {}),
     });
     return { renderer, fields, items, sections, log, tableNode };
   }
@@ -434,6 +459,62 @@ describe('DocumentRenderer — a type declaring a line collection (153)', () => 
       ['Other items · 1 item', '', ''],
       ['2', 'Nut', '5'],
     ]);
+  });
+
+  it('issue #2582 — a German document prints the facility’s texts from the bundle, any enabled language', async () => {
+    const unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    try {
+      const german: Readonly<Record<string, string>> = { 'itemsTable.otherItems': 'Weitere Positionen', 'itemsTable.position': 'Nr.' };
+      const translator = {
+        translate: vi.fn(async (key: string, language: string) => (language === 'de' && german[key]) || `document_templates.${key}`),
+        translatePlural: vi.fn(async (key: string, count: number, language: string) =>
+          language === 'de' && key === 'itemsTable.itemCount' ? `${count} ${count === 1 ? 'Position' : 'Positionen'}` : `document_templates.${key}`,
+        ),
+      };
+      const s = linesSetup({ sections: twoSections, translator, languages: ['en-US', 'de-DE'] });
+      const data = { lines: [{ name: 'Bolt', qty: 3 }, { name: 'Nut', qty: 5 }, { name: 'Washer', qty: 1 }, { name: 'Pin', qty: 2 }] };
+      const built = await s.renderer.buildDefinition({ ...linesInput, language: 'de-DE', data });
+      expect(bodyOf(built.definition).filter((row) => row[1] === '' && row[2] === '')).toEqual([
+        ['Hall A · 1 Position', '', ''],
+        ['Weitere Positionen · 3 Positionen', '', ''],
+      ]);
+      expect(bodyOf(built.definition)[0]).toEqual(['Nr.', 'Name', 'Qty']);
+      // An English document is unchanged.
+      const english = await s.renderer.buildDefinition(linesInput);
+      expect(bodyOf(english.definition)[0]).toEqual(['No.', 'Name', 'Qty']);
+      expect(bodyOf(english.definition)[3]).toEqual(['Other items · 1 item', '', '']);
+    } finally {
+      unregister();
+    }
+  });
+
+  it('issue #2582 — the facility’s texts are read at the document’s channel, whoever triggers the render', async () => {
+    const translator = {
+      translate: vi.fn(async (key: string) => `document_templates.${key}`),
+      translatePlural: vi.fn(async (key: string) => `document_templates.${key}`),
+    };
+    const s = linesSetup({ sections: twoSections, translator });
+    await s.renderer.buildDefinition({ ...linesInput, salesChannelId: 'ch-1' });
+    expect(translator.translate).toHaveBeenCalledWith('itemsTable.position', 'en', { channel: 'ch-1' });
+    expect(translator.translate).toHaveBeenCalledWith('itemsTable.otherItems', 'en', { channel: 'ch-1' });
+    expect(translator.translatePlural).toHaveBeenCalledWith('itemsTable.itemCount', 1, 'en', { count: '1' }, { channel: 'ch-1' });
+  });
+
+  it('issue #2582 — a table that does not print the document’s groups reads no section texts', async () => {
+    const translator = {
+      translate: vi.fn(async (key: string) => `document_templates.${key}`),
+      translatePlural: vi.fn(async (key: string) => `document_templates.${key}`),
+    };
+    const s = linesSetup({ sections: twoSections, translator });
+    const flat = linesSetup({
+      sections: twoSections,
+      translator,
+      tables: [s.tableNode(['name'], { grouping: { by: 'none' } }), s.tableNode(['qty'], { grouping: { field: 'name' } })],
+    });
+    await flat.renderer.buildDefinition(linesInput);
+    expect(translator.translatePlural).not.toHaveBeenCalled();
+    expect(translator.translate).not.toHaveBeenCalledWith('itemsTable.otherItems', expect.anything(), expect.anything());
+    expect(translator.translate).not.toHaveBeenCalledWith('itemsTable.otherItems', expect.anything());
   });
 
   it('159 — sections() once per collection per render, however many tables use it', async () => {

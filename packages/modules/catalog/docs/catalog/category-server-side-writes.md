@@ -68,7 +68,7 @@ customer-facing route.
 The last parameter of every method:
 
 - `source` — a lower-case code naming the integration (`pim`, `pim.categories`,
-  at most 64 characters), recorded as `source` in the audit entry beside the
+  at most 64 characters), recorded as the audit entry's own `callerSource` beside the
   actor. It is what tells two integrations apart when both write as the system.
   Any other value is refused with `422 VALIDATION_FAILED` before anything is
   read or written.
@@ -91,6 +91,13 @@ admin or a category import, waits for one already in progress to finish, then
 checks the tree as that one left it. So two moves at once, A under B and B
 under A, cannot both succeed — the second is refused with
 `409 CATEGORY_MOVE_CYCLE`. There is no limit on the depth of the tree.
+
+A category import is held to the same rule over its whole file: its parent
+links, applied together with the rest of the tree, must form no cycle. A file
+in which two categories name each other as parent, a category names itself, or
+a category goes under one of its own subcategories applies nothing, and each
+row that closes a cycle is reported with `CATEGORY_MOVE_CYCLE`. The file is
+judged by the tree it leaves, not the tree it starts from.
 
 **Custom fields.** `setCustomFieldValues` loads the category, calls your
 `merge` with a copy of its current values and stores what `merge` returns, in

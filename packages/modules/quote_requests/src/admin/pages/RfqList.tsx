@@ -34,6 +34,7 @@ import {
 import type { CustomFieldFilters } from '@endora-commerce/contracts';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { rfqSharingLabels, rfqStatusLabels } from '../lib/labels.js';
+import { useRfqNumberFormat, type RfqNumberFormat } from '../number-format.js';
 /**
  * Admin Quote Requests list (feature 008 / T042). The kit's `ListPage` with
  * the kit `ListToolbar`, as the Orders list (issue #1500, SALES-24): search +
@@ -178,15 +179,17 @@ function rfqNumber(r: AdminRfqRow): string {
   return r.businessId ?? r.id.slice(0, 8);
 }
 
-function formatTotal(r: AdminRfqRow): string {
+/** The total in the admin language's number conventions (issue #2604), the currency code after it. */
+function formatTotal(r: AdminRfqRow, numbers: RfqNumberFormat): string {
   const total = rowTotal(r);
   if (total === null) return '—';
-  return `${total.toLocaleString('pl-PL', { minimumFractionDigits: 2 })} ${r.currency}`;
+  return numbers.money(total, r.currency);
 }
 
 export function RfqList(): ReactNode {
   const t = useTranslation('core');
   const { language } = useTranslationContext();
+  const numbers = useRfqNumberFormat();
   const own = useTranslation('quote_requests');
   const { me } = useAuth();
   // Issue #1500 — the kit pager, fitted to what the endpoint serves.
@@ -677,7 +680,7 @@ export function RfqList(): ReactNode {
       header: t('rfq.list.column.total'),
       render: (r) => (
         <>
-          <span className="tabular-nums">{formatTotal(r)}</span>
+          <span className="tabular-nums">{formatTotal(r, numbers)}</span>
           {rowTotal(r) !== null && r.agreement !== undefined && r.agreement !== 'agreed' ? (
             <Badge variant="outline" className="ml-2 font-normal">
               {t(r.agreement === 'partial' ? 'rfq.list.badge.partiallyAgreed' : 'rfq.list.badge.notYetAgreed')}

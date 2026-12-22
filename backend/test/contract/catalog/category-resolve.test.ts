@@ -334,17 +334,17 @@ describe('214 T025 — the category resolve endpoint', () => {
   });
 
   describe('independent of seo and url_redirects (FR-009, ruling OQ-5 condition 5)', () => {
-    it('url_redirects is not composed here, and every answer above holds with seo off', async () => {
-      expect(registryCache.enabledIds()).not.toContain('url_redirects');
+    it('every answer above holds with url_redirects and seo off', async () => {
+      expect(registryCache.enabledIds()).toContain('url_redirects');
       const old = `T214R_${stamp}_SeoOff`;
       const id = await create(k('seo-off'));
       await legacy(id, old, k('seo-off'));
-      await withModuleOff('seo', 'deactivated', async () => {
+      await withModuleOff('url_redirects', 'deactivated', () => withModuleOff('seo', 'deactivated', async () => {
         expect(await resolve(k('drills'), web, 'en-US')).toEqual(redirect(k('drills-en'), 'en-US', `/en/c/${k('drills-en')}`, true));
         expect(await resolve(k('drills-en'), web, 'pl-PL')).toEqual(redirect(k('drills'), 'pl-PL', `/pl/c/${k('drills')}`, false));
         expect(await resolve(old, web, 'pl-PL')).toEqual(redirect(k('seo-off'), 'pl-PL', `/pl/c/${k('seo-off')}`, true));
         expect(await resolve(k('drills-en'), web, 'en-US')).toMatchObject({ kind: 'category', categoryId: drills });
-      });
+      }));
     });
   });
 

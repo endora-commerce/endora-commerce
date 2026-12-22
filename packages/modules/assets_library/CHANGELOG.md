@@ -1,5 +1,184 @@
 # @endora-commerce/mod-assets-library
 
+## 0.116.0
+
+### Minor Changes
+
+- 323c91c: `ERROR_CODES` gains `ASSET_UPLOAD_INCOMPLETE`: an upload whose file did not arrive completely.
+
+  The admin upload and replace routes (`POST /api/v1/admin/assets` and
+  `POST /api/v1/admin/assets/:id/replace`) answer a request body that breaks off inside the file part
+  — a dropped connection, a request cut short — with `400 ASSET_UPLOAD_INCOMPLETE` and the sentence
+  "The file did not arrive completely. Try uploading it again." (also in Polish). Nothing is stored,
+  a replace keeps the current file, and no server fault is logged. Such a body used to answer
+  `500 INTERNAL` when it broke off within the first 4100 bytes of the file (the MIME sniff head), and
+  to leave the request pending forever when it broke off later.
+
+  `assetsLibraryPort.upload` and `assetsLibraryPort.replace` no longer hang either when the caller's
+  byte source fails after those 4100 bytes. They reject with the source's own error, unchanged, as
+  they already did for a failure within the first 4100 bytes, and the error is no longer raised as
+  an uncaught stream error. Nothing is written, and a replace clears its staging and previous-version
+  cleanup entries as it does for any other refused file. A storage failure still answers
+  `503 ASSET_STORAGE_UNAVAILABLE`, and the size cap still answers `413 ASSET_UPLOAD_TOO_LARGE`.
+
+- f7f06f5: The media library's writes on this module's own tables run as Commands: an upload (`POST /api/v1/admin/assets`, and `AssetsLibraryPort.upload` for the modules that store attachments and icons through it) as `asset.upload`; an asset's edit (`PATCH /api/v1/admin/assets/:id`, `AssetsLibraryPort.patchAsset`), soft delete (`DELETE /api/v1/admin/assets/:id`, `AssetsLibraryPort.softDelete`), restore, move and move of many (`POST …/:id/restore`, `POST …/:id/move` and `POST /api/v1/admin/assets/move-many`) as `asset.update`, `asset.soft_delete`, `asset.restore`, `asset.move` and `asset.move_many`; and a folder's create, edit and delete (`POST`, `PATCH` and `DELETE` under `/api/v1/admin/assets/folders`) as `asset_folder.create`, `asset_folder.update` and `asset_folder.delete`. Each write and its one audit-log entry commit together, and the entry names the operator the Command Bus resolves from the request. For an operator's write the entry now also carries the request's IP address and user agent, which these entries left empty until now. The action names, the objects and the recorded state are unchanged. A move of many is still one entry for the batch, about the target folder, naming the files moved; a folder's delete is still one entry about the folder, naming the files moved to its parent because the operator could not see them, and nothing about the files it soft-deletes with it. An upload stores the file before its transaction opens and removes it again when the transaction fails, as before; a file that could not be stored leaves no row and no entry. A refused write, a soft delete of a file already deleted and a move of many that moves nothing write and record nothing. A visibility change still updates the stored object's access under the row lock a replace takes. **Breaking change for module and overlay authors.** `AssetsLibraryService`, `UploadPipeline`, `FoldersService` and `assetsLibraryModule` take the Command Bus, now required, in place of the optional audit writer they took; `UploadPipeline` no longer takes an entity-manager factory; and `AssetsLibraryCradle` no longer names `auditLogService`. A module or overlay that constructs one of them passes the Command Bus; one that reaches the library through `AssetsLibraryPort` is unaffected.
+
+### Patch Changes
+
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 89cf55e: The admin upload and replace routes (`POST /api/v1/admin/assets` and
+  `POST /api/v1/admin/assets/:id/replace`) limit a file by `assets.max_file_size_mb` as it is set when
+  the request arrives. A cap raised, lowered or switched to `0` (no cap) after the backend started
+  applies to the next upload without a restart. Before, the multipart parser kept the cap read at
+  boot: a file over it was cut short there, the upload route stored the first part of the file as a
+  new asset and then answered `413 VALIDATION_FAILED` ("request file too large"), and the replace
+  route refused a file under a raised cap.
+
+  A file over the cap now answers `413 ASSET_UPLOAD_TOO_LARGE` with `details.maxFileSizeMb` and
+  stores nothing: no asset row and no stored object, and a replace keeps the asset's file and its
+  content version. The upload pipeline also refuses a multipart file part that its parser ended
+  early at the parser's own limit, rather than storing the part's bytes as the whole file.
+
+- ce46de1: The local storage adapter's check now creates a missing base directory and proves a file can be written there, instead of reading permission bits, and its failure names the path. The module runs that check once when the API or the worker starts: when the local assets directory cannot be written, it logs one error line naming the path, the process's user and group ids, the one-off `chown` of the volume that an image older than 0.115.0 created, and the `assets.local.base_dir` setting as the alternative. Start-up continues either way.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

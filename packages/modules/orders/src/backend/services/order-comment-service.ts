@@ -1,6 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CommandBus } from '@endora-commerce/platform/commands';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { makeOrderCommentAddCommand } from '../commands/order-comment-add.command.js';
 import { OrderComment } from '../entities/order-comment.entity.js';
 import type { Order } from '../entities/order.entity.js';

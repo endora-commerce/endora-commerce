@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { notFound, permanentRedirect } from 'next/navigation';
+import { permanentRedirect } from 'next/navigation';
 import type { BlogAlternates } from '@endora-commerce/contracts';
 import { BlogIndexPage } from '../_components/BlogIndexPage';
 import { BlogCategoryPage } from '../_components/BlogCategoryPage';
@@ -13,6 +13,7 @@ import {
   getBlogTagByCode,
 } from '../../../lib/api/blog';
 import { getServerContext } from '../../../lib/server-context';
+import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
 import { canonicalPath } from '../../../lib/seo/route-seo';
 import { seo } from './seo';
@@ -153,25 +154,25 @@ export default async function BlogCatchAllPage({
   // /blog → index
   if (!slug || slug.length === 0) {
     const payload = await getBlogIndex(ctx, readPage(sp));
-    if (!payload || pastLastPage(payload.posts?.pagination)) notFound();
+    if (!payload || pastLastPage(payload.posts?.pagination)) return notFoundOrRedirect();
     return <BlogIndexPage payload={payload} locale={locale} />;
   }
 
   // /blog/tag/<code> → tag view
   if (slug[0] === 'tag' && slug.length === 2) {
     const payload = await getBlogTagByCode(slug[1] as string, ctx, readPage(sp));
-    if (!payload || pastLastPage(payload.posts.pagination)) notFound();
+    if (!payload || pastLastPage(payload.posts.pagination)) return notFoundOrRedirect();
     return <BlogTagPage payload={payload} locale={locale} />;
   }
 
   // /blog/<slug> → category | post (one slug only at v1)
   if (slug.length === 1) {
     const payload = await getBlogBySlug(slug[0] as string, ctx, readPage(sp));
-    if (!payload) notFound();
+    if (!payload) return notFoundOrRedirect();
     // Feature 171 — a former key, or a base slug of a language with its own key.
     if (payload.kind === 'redirect') permanentRedirect(payload.path);
     if (payload.kind === 'category') {
-      if (pastLastPage(payload.posts.pagination)) notFound();
+      if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect();
       return <BlogCategoryPage payload={payload} locale={locale} />;
     }
     // Issue #590 — the related products are read as the viewer, here, and not
@@ -189,5 +190,6 @@ export default async function BlogCatchAllPage({
     );
   }
 
-  notFound();
+  // Spec 213 — a rule only this visitor may follow can still answer the address.
+  return notFoundOrRedirect();
 }

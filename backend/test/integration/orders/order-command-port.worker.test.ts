@@ -79,6 +79,7 @@ describe('orderCommandPort from a worker (#1823)', () => {
         action: e.action,
         admin: e.actorAdminUserId ?? null,
         customer: e.actorCustomerAccountId ?? null,
+        callerSource: e.callerSource,
         after: e.stateAfter,
       })),
     ).toEqual([
@@ -86,9 +87,10 @@ describe('orderCommandPort from a worker (#1823)', () => {
         action: 'order.payment_status_transition',
         admin: null,
         customer: null,
-        after: { paymentStatus: 'paid', source: 'payment' },
+        callerSource: 'payment',
+        after: { paymentStatus: 'paid' },
       },
-      { action: 'order.status_transition', admin: null, customer: null, after: { status: 'paid', source: 'payment' } },
+      { action: 'order.status_transition', admin: null, customer: null, callerSource: 'payment', after: { status: 'paid' } },
     ]);
     // And the read the deprecated transition port carried answers from the read port.
     expect(await h.container.resolve<{ isTerminal(id: string): Promise<boolean | null> }>('orderReadPort').isTerminal(order.id)).toBe(false);
@@ -127,7 +129,8 @@ describe('orderCommandPort from a worker (#1823)', () => {
     const [entry] = await entries(order.id);
     expect(entry).toMatchObject({
       action: 'order.comment.add',
-      stateAfter: { commentId: comment.id, isCustomerVisible: true, notifyCustomer: true, source: 'erp' },
+      callerSource: 'erp',
+      stateAfter: { commentId: comment.id, isCustomerVisible: true, notifyCustomer: true },
     });
   });
 });

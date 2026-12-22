@@ -300,7 +300,9 @@ describe('customer_account.blocked / .unblocked', () => {
     await asWorker(() => h.port.block(account.id, {}, { source: 'erp.credit-hold' }));
 
     expect(account.blockedByAdminUserId).toBeNull();
-    expect(h.entries[0]).toMatchObject({ actorAdminUserId: null, stateAfter: { source: 'erp.credit-hold' } });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(h.entries[0]).toMatchObject({ actorAdminUserId: null, callerSource: 'erp.credit-hold' });
+    expect(h.entries[0]!.stateAfter).not.toHaveProperty('source');
     expect(h.ended).toEqual([account.id]);
   });
 

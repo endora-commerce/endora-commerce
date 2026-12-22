@@ -80,7 +80,7 @@ object union widened the return type of `CatalogBulkImportPort.importCategories`
 `CatalogBulkImportPort.importProducts` and `InventoryStockImportPort.importStockLevels`, which
 `check:release-intent` reports as `contract-changed-without-deprecation`. The break is taken in this
 release, ledgered in `backend/scripts/ledgers/contract-surface-breaks.ts` and announced under
-`{#after-0-116-0-import-report-warnings}` in the 0.116.0 upgrade notes, in a shape that keeps later
+`{#after-0-117-0-import-report-warnings}` in the 0.117.0 upgrade notes, in a shape that keeps later
 kinds compatible:
 
 ```ts

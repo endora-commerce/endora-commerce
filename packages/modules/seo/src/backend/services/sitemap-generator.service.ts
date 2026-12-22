@@ -3,9 +3,11 @@ import {
   ANONYMOUS_PRODUCT_AUDIENCE,
   isInsideWindow,
   isProductVisibleTo,
+  categoryLogicalPath,
   categoryPath,
   channelUrlLanguages,
   cmsLocalizedPage,
+  productDefaultPath,
   productPath,
   storefrontPagePath,
   type CatalogProductAvailabilityPort,
@@ -14,12 +16,14 @@ import {
   type CatalogProductReadPort,
   type ChannelMemberEntityType,
   type CmsPageReadPort,
+  type SitemapCandidate,
 } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { SitemapCache } from '../entities/sitemap-cache.entity.js';
 import type { StorefrontAddressService } from './storefront-address.service.js';
 import { UnknownSalesChannelError } from './crawler-file-preview.service.js';
+import { listEveryAddress, type SitemapRedirectFilter } from './sitemap-redirect-filter.js';
 
 /**
  * SitemapGeneratorService — per-channel sitemap.
@@ -105,6 +109,11 @@ export class SitemapGeneratorService {
      */
     private readonly urlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>,
     options: SitemapGeneratorOptions = {},
+    /**
+     * Spec 213 (FR-038) — drops the addresses a public URL redirect rule would redirect. Without
+     * one every address is listed, which is the sitemap of an instance without URL redirects.
+     */
+    private readonly redirectFilter: SitemapRedirectFilter = listEveryAddress,
   ) {
     this.staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
   }
@@ -196,8 +205,15 @@ export class SitemapGeneratorService {
     // path prefix (or none for the unprefixed default); each category and CMS page
     // is listed once per language, at its own key there.
     const channelLanguages = channelUrlLanguages(channel).map((l) => l.languageCode);
-    const pageUrl = (path: string, languageCode: string): string =>
-      `${baseUrl}${storefrontPagePath({ path, languageCode, channel })}`;
+    // Spec 213 — each URL keeps the address the storefront would parse from it, for the redirect filter.
+    const pageUrl = (
+      path: string,
+      languageCode: string,
+      rawPath: string = storefrontPagePath({ path, languageCode, channel }),
+    ): Pick<SitemapUrl, 'loc' | 'address'> => ({
+      loc: `${baseUrl}${rawPath}`,
+      address: { languageCode, logicalPath: path, rawPath },
+    });
     const urls: SitemapUrl[] = [];
     for (const c of categories) {
       const own = categoryKeys.get(c.id);
@@ -205,7 +221,7 @@ export class SitemapGeneratorService {
         // `categoryPath` is the one place a category URL is composed.
         const key = own?.get(languageCode) ?? c.slug;
         urls.push({
-          loc: `${baseUrl}${categoryPath({ key, languageCode, channel })}`,
+          ...pageUrl(categoryLogicalPath(key), languageCode, categoryPath({ key, languageCode, channel })),
           lastmod: c.updatedAt,
           changefreq: 'weekly',
           priority: 0.7,
@@ -227,7 +243,7 @@ export class SitemapGeneratorService {
           languageCode,
         ).slug;
         urls.push({
-          loc: pageUrl(`/${slug}`, languageCode),
+          ...pageUrl(`/${slug}`, languageCode),
           lastmod: page.publishedAt ?? page.updatedAt,
           changefreq: 'monthly',
           priority: 0.5,
@@ -242,27 +258,29 @@ export class SitemapGeneratorService {
         const key = productKeys?.get(languageCode) ?? p.slug;
         urls.push({
           // Feature 167 — under the language's path prefix, never `?lang=`.
-          loc: `${baseUrl}${productPath({ key, languageCode, channel })}`,
+          ...pageUrl(productDefaultPath(key), languageCode, productPath({ key, languageCode, channel })),
           lastmod: p.updatedAt,
           changefreq: 'daily',
           priority: 0.8,
         });
       }
     }
-    const payload = renderSitemap(urls);
+    // Spec 213 (FR-038) — no address a public redirect rule would redirect.
+    const listed = await this.redirectFilter(channel.id, urls);
+    const payload = renderSitemap(listed);
     const now = new Date();
 
     const cache = await em.findOne(SitemapCache, { key: salesChannelCode });
     if (cache) {
       cache.payload = payload;
-      cache.urlCount = urls.length;
+      cache.urlCount = listed.length;
       cache.byteSize = Buffer.byteLength(payload, 'utf8');
       cache.generatedAt = now;
     } else {
       em.create(SitemapCache, {
         key: salesChannelCode,
         payload,
-        urlCount: urls.length,
+        urlCount: listed.length,
         byteSize: Buffer.byteLength(payload, 'utf8'),
         generatedAt: now,
       });
@@ -412,6 +430,8 @@ export class SitemapGeneratorService {
 
 interface SitemapUrl {
   loc: string;
+  /** The address as the storefront parses it (spec 213 — the redirect filter's question). */
+  address: SitemapCandidate;
   lastmod: Date;
   changefreq: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never';
   priority: number;

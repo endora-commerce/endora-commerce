@@ -10,7 +10,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { Link } from 'react-router-dom';
 import type { SalesChannelSummary } from '@endora-commerce/contracts';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, Label } from '@endora-commerce/admin-kit/ui';
 import { salesChannelsClient } from '../api/sales-channels-client.js';
 import { DefaultChannelBadge } from '../components/DefaultChannelBadge.js';
@@ -39,6 +39,9 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
  */
 export function SalesChannelsListPage(): ReactNode {
   const t = useTranslation('sales_channels');
+  // Issue #2602 — a channel's name in the admin's language, then a dash.
+  const adminName = useAdminName();
+  const channelName = (c: SalesChannelSummary): string => adminName(c.name, '—');
   const { confirm, confirmDialog } = useConfirmDialog();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('sales_channels:write');
@@ -247,10 +250,6 @@ export function SalesChannelsListPage(): ReactNode {
       {confirmDialog}
     </>
   );
-}
-
-function channelName(c: SalesChannelSummary): string {
-  return c.name['en-US'] ?? c.name['en'] ?? Object.values(c.name)[0] ?? '—';
 }
 
 /**

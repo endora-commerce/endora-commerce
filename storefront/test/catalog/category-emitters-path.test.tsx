@@ -65,6 +65,13 @@ vi.mock('../../lib/api/blog', () => ({ getBlogIndex: async () => null }));
 vi.mock('../../lib/api/shop', () => ({ getShopInfo: async () => ({ supportEmail: '', contactEmail: '', phone: '' }) }));
 vi.mock('../../components/seo/OrganizationJsonLd', () => ({ OrganizationJsonLd: () => null }));
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
+// Spec 213 — a 404 asks the lazy URL redirect set first (`notFoundOrRedirect`), and the not-found
+// page reads the request headers for its log; an anonymous request with no headers stamped gets
+// the plain not-found without asking.
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: () => undefined }),
+}));
 
 const html = async (node: Promise<unknown>): Promise<string> => renderToString(<>{(await node) as never}</>);
 

@@ -28,9 +28,9 @@ import { TranslatableText } from './TranslatableText.js';
  * draft — saved and published with the form like every other part of it:
  *
  * - **After sending** — a message (the operator's, in the default language; the built-in thanks
- *   when empty), another address, or a CMS page. The page picker is admin-kit's `CmsPagePicker` and
- *   is offered **only while `cms` is present**; without it a note says the message stands in, as the
- *   storefront then shows it (FR-038's fallback).
+ *   when empty), another address, or a CMS page. The picker needs both the module and `cms.read`.
+ *   Without the module, a note says the message stands in (FR-038's storefront fallback). Without
+ *   the permission, an unrelated edit retains the chosen page and does not change what shoppers see.
  * - **Restrictions** — the maximum number of entries, the availability window (entered in the
  *   operator's time zone, stored as instants) and signed-in customers only, each with the message the
  *   block shows while it stops the form, in the default language. A value the server would refuse
@@ -109,9 +109,14 @@ export function FormSettingsPanel(props: FormSettingsPanelProps): ReactNode {
   const id = useId();
   const { isPresent } = useModulePresence();
   const cmsPresent = isPresent('cms');
+  const { hasPermission } = useAuth();
+  const canSelectPage = cmsPresent && hasPermission('cms.read');
 
   const restrictions = definition.restrictions;
   const confirmation = definition.behaviour.confirmation;
+  const confirmationTypes = (['message', 'redirect', 'page'] as const).filter(
+    (type) => type !== 'page' || canSelectPage || confirmation.type === 'page',
+  );
   const [maxEntries, setMaxEntries] = useState(() => (restrictions.maxEntries === null ? '' : String(restrictions.maxEntries)));
   const [from, setFrom] = useState(() => localValueOf(restrictions.availableFrom));
   const [until, setUntil] = useState(() => localValueOf(restrictions.availableUntil));
@@ -176,7 +181,7 @@ export function FormSettingsPanel(props: FormSettingsPanelProps): ReactNode {
               aria-describedby={`${id}-confirmation-description`}
               className="flex flex-wrap gap-2"
             >
-              {(['message', 'redirect', 'page'] as const).map((type) => (
+              {confirmationTypes.map((type) => (
                 <label
                   key={type}
                   htmlFor={`${id}-type-${type}`}
@@ -188,7 +193,7 @@ export function FormSettingsPanel(props: FormSettingsPanelProps): ReactNode {
                     name={`${id}-confirmation-type`}
                     value={type}
                     checked={confirmation.type === type}
-                    disabled={disabled}
+                    disabled={disabled || (type === 'page' && !canSelectPage)}
                     className="h-4 w-4 accent-primary"
                     onChange={() =>
                       setConfirmation(
@@ -231,7 +236,7 @@ export function FormSettingsPanel(props: FormSettingsPanelProps): ReactNode {
             ) : null}
 
             {confirmation.type === 'page' ? (
-              cmsPresent ? (
+              canSelectPage ? (
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-page`}>{t('settings.confirmation.pageLabel')}</Label>
                   <CmsPagePicker
@@ -245,7 +250,9 @@ export function FormSettingsPanel(props: FormSettingsPanelProps): ReactNode {
                 </div>
               ) : (
                 <Alert>
-                  <AlertDescription>{t('settings.confirmation.cmsAbsent')}</AlertDescription>
+                  <AlertDescription>
+                    {t(cmsPresent ? 'settings.confirmation.cmsReadRequired' : 'settings.confirmation.cmsAbsent')}
+                  </AlertDescription>
                 </Alert>
               )
             ) : null}

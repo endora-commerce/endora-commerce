@@ -15,7 +15,7 @@ the products import maps source languages with.
 | --- | --- | --- |
 | `GET /api/v1/admin/import-export/entities` | admin (any entity code below) | The entities this caller may use, with `canExport` / `canImport` |
 | `GET /api/v1/admin/export/:entity.csv` | admin (the entity's export code) | Streaming CSV download with attachment headers |
-| `POST /api/v1/admin/import/:entity` | admin (the entity's import code) | Apply a `text/csv` body (the products file at most 10 MiB; other entities the server's default limit) |
+| `POST /api/v1/admin/import/:entity` | admin (the entity's import code) | Apply a `text/csv` body (the products file at most 10 MiB, the URL redirects file at most 20 MiB; other entities the server's default limit) |
 | `GET /api/v1/admin/import-export/profiles?entity=products` | admin (`catalog:write`) | List the import profiles |
 | `GET /api/v1/admin/import-export/profiles/:id` | admin (`catalog:write`) | One import profile |
 | `POST /api/v1/admin/import-export/profiles` | admin (`catalog:write`) | Create an import profile |
@@ -37,6 +37,7 @@ code they hold.
 | `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operators only edit `on_hand`; reservations are read-only |
 | `customers` | ✓ | — | `customers:read` | — | Import is intentionally unsupported — bulk account provisioning needs a password story that doesn't fit a CSV upload |
 | `orders` | ✓ | — | `orders:read` | — | Orders are produced by the checkout flow; importing historical orders would bypass stock, payment, and credit-limit lifecycles |
+| `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Offered while `url_redirects` is on; checked first, and a refused row does not stop the others (below) |
 
 An import of an export-only entity is answered `405 IMPORT_NOT_SUPPORTED` with
 `details.entity`, and the operator reads the sentence in their own language. The permission is
@@ -54,7 +55,7 @@ English label for the predefined *Administrator* and *Member* roles, a custom ro
 `organization_role_kind` is `administrator`, `member` or `custom`. They replace the `role` column
 (`organization_admin` / `regular_user`) of earlier releases.
 
-## Import semantics (every entity except products)
+## Import semantics (every entity except products and URL redirects)
 
 The import runs inside one transaction. If any single row fails validation, the entire batch
 rolls back and the response lists the errors by row number, the header line being row 1, which
@@ -118,6 +119,22 @@ in a moment.
 The import is one audited change (`catalog.categories.import`); its record counts the keys written
 and the keys refused. Every category whose keys changed is announced once, so the storefront, the
 menus and the sitemaps pick up its new addresses.
+
+## The URL redirects import
+
+The file and its rows are described on the *URL redirects* module page. Two things
+differ from the other entities here. The screen always checks the file first
+(`POST /api/v1/admin/import/url-redirects?dryRun=true`) and shows the report before *Apply* posts
+the same file again; *Point chains at their final page* sends `flattenChains=true` with both, and
+the file's name travels as `fileName`. And a refused row does not stop the run: `url_redirects`
+applies the rows it accepts as one change, so the report's `errors` stays empty and the answer
+carries `summary` (created, updated, unchanged, deleted, skipped, refused), `rows` (each row that is
+not a plain create, by its row number, with its code, details and sentence, and each warning's code
+with its sentence in `warningMessages` — the sentences in the language the request is answered in,
+the codes the same in every language), `rowsTruncated` past
+5 000 listed rows, and `importId` for an applied file, which is undone on URL redirects' *Imports*
+screen. The export takes the rule list's `channelId`, `languageCode`, `origin` and `enabled`
+filters and answers how many rules it left out in `X-Export-Omitted-Not-Visible`.
 
 ## The products import
 

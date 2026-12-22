@@ -447,6 +447,11 @@ describe('214 T037 — SC-001/SC-002 fixture: 2 000 categories, 3 channels × 3 
         expect(await searchSlugsSettled(channel, productId, [node(label).slug]), `${label} in ${channel.code}`).toEqual([node(label).slug]);
       }
     }
+    // Spec 213 — a compile that changes a channel's redirect map marks every sitemap stale. The
+    // fixture's writes queue compiles; settle each map now, so a queued compile changes nothing
+    // and the staleness the tests below read is the upgrade's alone.
+    const compiler = cradle['urlRedirectCompileService'] as { compile(channelId: string): Promise<unknown> } | undefined;
+    for (const channel of channels) await compiler?.compile(channel.id);
   }, 300_000);
 
   afterAll(async () => {

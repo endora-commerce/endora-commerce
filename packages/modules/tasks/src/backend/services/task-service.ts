@@ -33,7 +33,7 @@ import {
   type TaskWorkflow,
   type UpdateTaskBody,
 } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type Command, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { TaskAdminSearchQuery, TaskAdminSearchRow } from '../admin-search-provider.js';
@@ -48,7 +48,6 @@ import {
 } from '../domain/list-cursor.js';
 import type { TaskStatusGraph } from '../domain/task-status-graph.js';
 import type { TaskPriority } from '../entities/task-priority.entity.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
   actingAdminUserId,
   isSomeoneElsesPrivate,
@@ -942,7 +941,7 @@ export class TaskService {
     if (body.startOn !== undefined && body.startOn !== row.start_on) fields.startOn = body.startOn;
     if (body.context !== undefined && !sameContext(body.context, row)) fields.context = body.context;
     if (Object.keys(fields).length === 0) return [];
-    const reminders = { timeZone: await this.deps.timeZone(), auditLog: this.deps.auditLog };
+    const reminders = { timeZone: await this.deps.timeZone() };
     return (await this.#run(caller, updateTaskCommand(row.id, fields, reminders))).mentioned;
   }
 

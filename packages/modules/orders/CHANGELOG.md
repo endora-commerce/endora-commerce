@@ -1,5 +1,313 @@
 # @endora-commerce/mod-orders
 
+## 0.116.0
+
+### Minor Changes
+
+- f3c2d7c: `@endora-commerce/mod-product-visibility-rules` gains its Admin UI (`specs/202-product-visibility-rules/`): an `./admin` layer with the configuration screen at `/product-visibility` (visibility categories, the price book designated for each currency's catalogue price, each admin role's mapping — read-only without `product_visibility:manage` or for a caller who is not unrestricted) and the website rules screen at `/product-visibility/website-rules` (product rules; attaching a rule to a sales channel through a preview the administrator confirms; detaching), a sidebar entry under _Access_, and a second palette action `open-website-rules`. The module's description on `/platform/modules` now says that switching it on applies at once to unmapped quote-handling roles and that switching it off lifts every product restriction. `@endora-commerce/contracts` adds two read-only zones, `admin_users.roles.list.columns` and `admin_users.roles.editor.aside` (props `AdminRoleZoneProps { roleId }`), which `@endora-commerce/mod-admin-users`' role screen now mounts; the visibility module contributes each role's effect to both. `@endora-commerce/mod-catalog`'s product list shows a banner when the list answer carries `visibility` (a restricted role's category, or that a role with no category sees no products); with the module off the field is absent and nothing changes.
+
+  `@endora-commerce/mod-admin-users` refuses the start of an impersonation to an administrator whose product visibility is restricted — their role is mapped to a visibility category, or fail-closed (`specs/202-product-visibility-rules/` FR-099, FR-100): `403 FORBIDDEN` with `details: { reason: 'product_visibility_restricted', code: 'product_visibility_restricted_impersonation_start' }`, asked after the caller's own checks and before any customer is looked up, naming no category. With `product_visibility_rules` absent, disabled or switched off nobody is refused. Sessions already running are not ended. `GET /api/v1/admin/me` answers `productVisibilityRestricted: true` for such an administrator and leaves the field out otherwise, so an Admin UI can disable the actions the server refuses; a failure to read it omits the field and never blocks sign-in.
+
+  For implementers and compositions:
+
+  - `ImpersonationPort` in `@endora-commerce/contracts` gains `assertMayStart({ adminUserId }): Promise<void>` — the same refusal alone, for a route that looks the target up itself. An implementation of the port outside `admin_users` must add it.
+  - `ImpersonationService`'s constructor takes two new required parameters after `auditLog`: before, `new ImpersonationService(emFactory, sessionPort, customerAccounts, auditLog)`; now, `new ImpersonationService(emFactory, sessionPort, customerAccounts, auditLog, restriction, log)`, where `restriction` is an `AdminProductVisibilityRestriction` (`{ isRestricted(adminUserId): Promise<boolean> }`) and `log` the module logger. It also gains `assertMayStart(adminUserId)`.
+  - `AdminModuleOptions` gains the required `productVisibilityRestriction: AdminProductVisibilityRestriction`. The module's own composition answers it from `adminProductVisibilityPort` through `createDegradingAdminProductVisibility` and `isRestrictedAdmin`; a composition that builds the module itself passes the same, never a constant.
+  - `adminMeResponseSchema` in `@endora-commerce/contracts` gains `productVisibilityRestricted: z.literal(true).optional()`.
+
+  For the product visibility rules (`product-visibility-rules`), `@endora-commerce/mod-orders`' **Create order** and `@endora-commerce/mod-quote-requests`' **Create quote request** and quote **Modify** show a line refused with `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`: the server's sentence once (the order preview's polite status region, or the alert beside the actions, which drops it once no marked line would still be sent; any other refusal stays), and under each line the refusal names "Outside your visibility category. Remove this line to continue." (pl "Poza Twoją kategorią widoczności. Usuń pozycję, aby kontynuować.", `visibility.line.outside`) with an icon, tied to the line's field (`aria-invalid`, `aria-describedby`). After a refused save the focus moves to the first marked line, scrolled clear of the sticky action bar; a refused order preview moves nothing. Save and Create stay disabled while a marked line remains on the form, with the always-visible reason "Remove the marked lines to continue." (pl "Usuń oznaczone pozycje, aby kontynuować.", `visibility.refused.hint` in both modules) as the bar's note describing the button; **Modify**'s save cannot be started from elsewhere (the leave dialog) either. Removing the line (or, in **Modify**, choosing another product or setting its quantity to 0, which leaves it out of the request) lifts the mark; on **Create order** the next preview decides. The order preview's message — its failure or a refusal — is now said in a `role="status"` region mounted from the first render instead of an interrupting alert. Nothing else changes for an administrator the server does not refuse.
+
+- f3c2d7c: Order and quote lines are checked against an administrator's visibility category (`specs/202-product-visibility-rules/`). `AdminProductVisibilityPort` in `@endora-commerce/contracts` gains `assertLinesInCategory(scope, lines)`, the one raise site of the new `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` (its `details` are `[{ path: 'items.<i>' }]`, one entry per refused line and nothing else), and `noFixedPrice(scope, productIds)`, the read behind the "no fixed price" marker; `createDegradingAdminProductVisibility` answers both and `checkLines` without the port for an absent module or a scope that narrows nothing. `@endora-commerce/mod-orders` refuses such a line on the admin create, preview, reorder and clone-to-quote before anything is written; the buyer's reorder and clone and the API-key order intake are unchanged. `@endora-commerce/mod-quote-requests` refuses it on the operator's create (before the business id is numbered) and on a modify for a new line or a line whose variant changes, through the admin route and `quoteRequestCommandPort` alike, and the share re-checks nothing. `quoteRequestCommandPort` now decides its caller as the first step of every method, before its input is parsed: an administrator — an impersonating one as the real administrator, never as the customer — is checked against their own category; an API key, a worker or another system context acts with the explicit system scope and is not checked; an administrator context with no administrator id fails; and a customer context that is not an impersonating administrator is refused `403 FORBIDDEN` (no `details`) for every method — create on behalf, line changes, approve, cancel, assign, send a document, custom fields — with nothing read or written, whatever the state of `product_visibility_rules`. A caller that used the port from a customer context must move that call to an administrator or system context. Both modules declare `adminProductVisibilityPort` `degrades-without`: with `product_visibility_rules` off nothing is checked. `@endora-commerce/contracts` adds `AdminLineCheckOperator` (`{ kind: 'system' }` or `{ kind: 'admin', adminUserId }`) and `lineCheckScope(shell, operator)`: a line check names the system scope explicitly and never infers it from a missing administrator id. An admin order route, an operator's reorder or clone-to-quote, or a `quoteRequestCommandPort` call made in an administrator's context without an administrator id fails rather than being checked as the system. For a restricted administrator the category refusal (`422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`) now comes before `404 PRODUCT_NOT_FOUND` and `409 PRODUCT_ARCHIVED` on the operator's quote create and modify and on the admin order create, so a missing, hidden or hidden archived product answers alike; those codes stay for products the administrator may see and for lines already on a quote. `OrderCreationAdminService.create` in `@endora-commerce/mod-orders` now requires `adminUserId: string` (no `null`). A composition that builds the modules' services itself passes the new required `productVisibility` option: `OrdersModuleOptions.productVisibility: OrderLineVisibility` (`commerceModule(options)`) and `QuoteRequestsModuleOptions.productVisibility: QuoteLineVisibility` (`quoteRequestsModule(options)`), each built over the `degrades-without` shell — leaving it out does not turn the check off, it fails to compile. `OrderReorderService.reorder` and `OrderCloneToQuoteService.clone` take a required `lineCheck` option — `{ kind: 'admin', adminUserId }`, `{ kind: 'system' }` or `{ kind: 'buyer' }` — that says whose lines are checked; `operatorAdminUserId` is removed, `notifyCustomer` no longer decides the check, and a clone with `actor: 'operator'` and the buyer's line check is refused.
+- bd05b02: Issue #2672 — a write through these modules' aggregate ports records the caller's `source` as the audit entry's `callerSource`, no longer as `stateAfter.source`. A record field named `source` keeps its value (a CRM Opportunity's origin on `crm.opportunity.create`), and a removal written through a port records a `null` after-state again. Each module's own `withCallerOptions` copy is gone in favour of `@endora-commerce/platform/commands`.
+
+  - `quote_requests`: the admin Commands and the `assign` child of a buyer submission set `callerSource` (the hook's module id for `assign`); `source` is no longer a recorded audit key. A hook module id that is not a valid caller code is mapped to one (lower-cased, other characters replaced with `_`, leading non-letters dropped, at most 64 characters), so the buyer's submission is not refused for it.
+  - `orders`: the status-authorship reader takes an entry's `callerSource`, and falls back to `stateAfter.source` for entries recorded before 0.116.0.
+  - `customer_accounts`: `customer_account.set_preferred_language` keeps `source` in its state for `self_service` and `sign_in` only; another caller's code is the entry's `callerSource`.
+  - `catalog`: `product.scoped_values.import` keeps `source` in its states and sets `callerSource` as well.
+  - `projects`: the link a quote request's origin makes records `quote_request_origin` as `callerSource`.
+  - `crm`: the Opportunity history's `withoutCallerSource` now matters only for entries recorded before 0.116.0.
+
+- f3c2d7c: The "no fixed price" marker of the product visibility rules (`product-visibility-rules`) reaches the admin API. An administrator restricted to a visibility category sees `noFixedPrice: true` on a product they see only because a "≥ 0" condition of their category is met at price 0 — no condition of the category is met with a price above 0. The field is additive and optional, and it is **absent** for every unrestricted administrator (their answers are unchanged byte for byte), with `product_visibility_rules` off or absent, and in every customer reply.
+
+  - `@endora-commerce/mod-product-visibility-rules`: `adminProductVisibilityPort.noFixedPrice(scope, productIds)` now answers the marked products in one read of the catalogue-price flags at the generations the scope is narrowed by (in-force designations only); it was an empty set. It is empty for every scope that is not restricted, and for a category with no "≥ 0" condition.
+  - `@endora-commerce/mod-catalog`: `GET /api/v1/admin/catalog/products` rows and `GET /api/v1/admin/catalog/products/:id` carry `noFixedPrice: true` on a marked product, read once per page. Variant rows, `batch-by-id` and the write answers do not carry it. The detail, like the list, is now sent `Cache-Control: private, no-store`.
+  - `@endora-commerce/mod-quote-requests`: every admin answer of the full quote — `GET`, `POST` and `PATCH /api/v1/admin/quote-requests[/:id]`, `PATCH /api/v1/admin/quote-requests/:id/parties`, the share, approve, cancel and assign answers — carries `noFixedPrice: true` on a line whose product (or its variant) is marked for the requesting administrator, read live, whatever the line's agreed price. It never affects `QUOTE_INCOMPLETE` or the share. When the read fails after a write has committed (create, modify, parties change, share, approve, cancel, assign), the write answers the quote without the field instead of an error, and the failure is logged in full at error level; `GET` still fails. `RfqAdminServiceDeps` gains the required `log: PlatformLogger`: a composition that constructs `RfqAdminService` itself must pass one (before: `new RfqAdminService({ …, productVisibility })`; now: `new RfqAdminService({ …, productVisibility, log })`). `quoteRequestsModule(options)` passes `options.log`, or a console logger when it is absent, so the failure is never swallowed. `QuoteLineVisibility` gains `noFixedPriceLines(operator, lines)`; a composition that builds `quoteRequestsModule(options)` with its own `productVisibility` must implement it (one built with `createQuoteLineVisibility` already does). `QuoteRequestAdminCommandDeps.productVisibility` now asks only for `assertLinesInCategory`.
+  - `@endora-commerce/contracts`: `quoteRequestItemSchema` gains the optional `noFixedPrice: true` (admin replies only), and `adminProductNoFixedPriceSchema` / `AdminProductNoFixedPrice` describe the field on the admin product row and detail.
+
+  The Admin UI shows the marker. A restricted administrator sees the words "no fixed price" (pl "brak ustalonej ceny", `productBrowser.marker.noFixedPrice` in `@endora-commerce/mod-i18n`) as a neutral outline badge under a marked product in the product picker and the product browser of the quote screens, and on a quote line — **Create quote request** and the quote's overview and **Modify** — while the line has no agreed price above 0; typing a price above 0 hides it. On **Modify** a kept or split line follows its stored agreed price until the operator edits the field (the field opens with the customer's desired price, which is not agreed); an added or switched line follows the typed price. The badge carries a small decorative tag icon and a darker border, so it is not read as the _Inactive_ outline badge. The order create screen never shows it. An unrestricted administrator sees nothing new.
+
+- f3c2d7c: The sales team's purchase paths of the product visibility rules (`product-visibility-rules`): a product that a sales channel's website rule alone leaves out of the channel stays purchasable through an accepted quote and the administrator's order paths, judged as if it were on the channel. Its publication window, its audience and its channel status still apply; a status set for one language of the channel does not count. Nothing changes while `product_visibility_rules` is off, or for a channel no rule governs.
+
+  - `@endora-commerce/contracts`: `ProductAvailabilityScope` gains the optional `admitRuleExcluded?: true`. `CartWritePort.addItems` options gain `admitRuleExcluded?: true`, and `CreateForCustomerOptions` gains `admitRuleExcluded?: true`. All additive.
+  - `@endora-commerce/mod-catalog`: `catalogProductAvailabilityPort.filterAvailable` with `admitRuleExcluded` also answers the products that `productRuleGovernancePort.excludedOnlyByRule` names for that channel. Those products are re-judged without the membership clause, with the channel status (the channel cell, else the global status) in place of the per-language one. Without the flag, the answer is unchanged.
+  - `@endora-commerce/mod-product-visibility-rules`: `productRuleGovernancePort.excludedOnlyByRule` now reads each product's stored channel status through `catalogProductReadPort.listChannelStatuses`. A product whose stored channel status is `inactive` stays `false`. A product with an `active` stored status, or with none, can answer `true`.
+  - `@endora-commerce/mod-carts`: the cart view (`GET /api/v1/cart`) and submit-for-approval keep a line seeded from an accepted quote whose product only the rule leaves out, while the line is bound to the basket's own source quote. The line reads available and is judged on its minimums, and its `productSlug` is `null`, because the product page still answers 404. `addItems` passes `admitRuleExcluded` to its availability read.
+  - `@endora-commerce/mod-orders`: placement and the checkout total preview keep such a line when it is bound to the basket's source quote, and only once that quote vouches for the basket. The quote is now vouched before the basket's products are read. Admin order create accepts such a product, and so do the admin preview (`POST /api/v1/admin/orders/preview`) and the admin clone to a quote request. The option stays internal to placement: `OrderPlaceOptions`, `OrderPlacementPort` and `orderCommandPort.place` do not carry it.
+  - `@endora-commerce/mod-quote-requests`: `createForCustomer` honours `CreateForCustomerOptions.admitRuleExcluded` on its create path only. It is never read from `minimums: 'warn'`.
+
+  The buyer's own add, listings, search, the product page, `POST /api/v1/cart/from-quote-request/:id`, the one-click buy and the API order intake answer as before.
+
+### Patch Changes
+
+- 37645e9: Permissions that open a screen with a shared customer, organization, product, category,
+  administrator or asset picker name, in their manifest `requires`, the read permission the picker
+  lists through, so the role editor on `/admin-roles` lists it as missing with a one-click add.
+  `rfqs:handle` adds `customers:read` and `catalog:read`; `orders:read` and `invoices:read`,
+  `integrations:manage` (in `api_keys` and `webhooks`) and `credit_limits:manage` add
+  `customers:read`; `orders:write` and `price_lists:read` add `customers:read` and `catalog:read`;
+  `audit_log:read` adds `admin_users:read` and `customers:read`; `catalog:write` adds `assets.read`
+  and `customers:read`; `megamenu.write` adds `catalog:read` and `assets.read`; `blog.write`,
+  `cms.write`, `cms.brand`, `settings:write`, `transactional_emails:write`, `newsletter:write` and
+  `document_templates:write` add `assets.read`. `orders`, `audit_logs`, `credit_limits` and `blog`
+  now re-declare their core catalogue codes to carry them, which adds no owner and no label. The
+  requirements are advisory: no route, guard or role save reads them.
+- 9e65edd: Every admin date field is entered with the admin kit's `DateInput`, so it shows and reads the day
+  in the admin UI language instead of the browser's locale (`DD.MM.RRRR` for a Polish admin,
+  `MM/DD/YYYY` for an English one) and offers the kit's calendar:
+
+  - the kit: declared forms' date controls, the custom-field values panel and the custom-field list
+    filters;
+  - CRM: the opportunity filters and board filters, the event dialog's date, the calendar's
+    _Go to date_, the analytics range, the new-opportunity page and the opportunity's expected close;
+  - forms: the entries filter range; invoices and orders: the list filters;
+  - projects: the stage deadline, the analytics range, the new-project page and the overview's
+    start date;
+  - tasks: the due and start dates on the new-task form, the task's facts and the list filters.
+
+  The values sent are unchanged (`YYYY-MM-DD`). The CRM and projects analytics range names an
+  inverted range once, for both days, rather than each day adding a bound error of its own. Date
+  and time fields (`datetime-local`) and time fields stay native.
+
+- e511c7a: Issue #1989 — documentation only. The JSDoc on `CommandOutcome.after` states that `null` is not a removal marker: a removal's after-state may come out as `{ source }` or `{ extensions }`, and a reader tells a removal by the entry's action. Each module's `withCallerOptions` notes that it turns a `null` after-state into `{ source }`. Behaviour is unchanged.
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- 2c3993f: Messages composed outside a request follow every enabled language, not only English and Polish:
+  the order status push (`pwa`) and the quote request push (`quote_requests`), the order
+  confirmation written in code (`orders`), the contact-form e-mail (`cms`), the shop and submitter
+  e-mails of a form (`forms`) and the sample values of the transactional e-mail preview
+  (`transactional_emails`) are worded in the primary language of the reader's language when that is
+  enabled, and in English otherwise. An order status in a push is named in the operator-text order:
+  the push's language, the same primary language, the status's default name, English, then the
+  code; the contact-form e-mail names the channel the same way. The invoice PDF labels take any
+  enabled language too (`invoices`); invoices are still printed in Polish.
+- e5dcb66: The order confirmation e-mail writes its totals lines, the "no discounts" line and the address tax ID label in the order's language, from the `core` bundle and with the wording of the order's sales channel. This covers the `order.summaryText`, `order.discountsText` and address variables of the editable template, and also the built-in message. A German buyer therefore gets German labels once German is enabled and translated. A label the bundle does not carry, and a bundle that cannot be read, keep the built-in English or Polish label. The new `resolveOrderTotalsLabels(translateCore, language, salesChannelId)` resolves the labels. `buildOrderConfirmationVariables` and `buildOrderConfirmationEmail` take them as an optional last argument, which defaults to the built-in labels for the order's language.
+- d28c4ba: The order create screen (`/orders/new`) reads its `returnTo` through the admin-kit `readReturnTo` helper instead of an inline copy of the old rule. A return address that carries a control character or whitespace now names none: the Back and Cancel links lead to Orders, and a created order opens itself. Addresses the admin builds are percent-encoded and unaffected.
+- 52deae1: A record's history now carries its record's tenancy classification instead of none:
+  `CartAuditEntry` is `@TransitivelyScoped('Cart', 'cartId')`, `QuoteRequestEvent` and
+  `QuoteRequestRevision` are `@TransitivelyScoped('QuoteRequest', 'quoteRequestId')`, and
+  `OrderComment` is `@TransitivelyScoped('Order', 'orderId')`. They were `@GlobalEntity`. The
+  classification attaches no query filter, so no table, column or reply changes: every history is
+  still read only after its cart, quote request or order has been loaded through the module's
+  scoped read, and only by that record's id.
+- b4522a8: A record's child rows now carry their record's tenancy classification instead of none: `CartItem`
+  is `@TransitivelyScoped('Cart', 'cartId')`, `QuoteRequestItem` is
+  `@TransitivelyScoped('QuoteRequest', 'quoteRequestId')`, `OrderItem` and `OrderAppliedPromotion`
+  are `@TransitivelyScoped('Order', 'orderId')`, and `ReturnCaseComment`, `ReturnCaseItem`,
+  `Refund` and `ReturnShipment` are `@TransitivelyScoped('ReturnCase', 'returnCaseId')`. They were
+  `@GlobalEntity`. The classification attaches no query filter, so no table, column or reply
+  changes: the rows are still read only after their cart, quote request, order or return case has
+  been loaded through the module's scoped read, and only by that record's id. A guest return case's
+  rows follow the case's empty organization.
+- f539269: `order_comments.order_id` and `order_applied_promotions.order_id` now reference `orders(id)` (`order_comments_order_id_foreign`, `order_applied_promotions_order_id_foreign`), `on update cascade on delete cascade`: deleting an order deletes its comments and its applied-promotion breakdown, and a row naming an order that does not exist is refused when its transaction commits (`deferrable initially deferred`), so an order and its rows may still be written in one transaction in any order. The migration `Migration20261217T180424OrdersChildForeignKeys` deletes nothing and does not stop: a table with no row naming a missing order gets a validated reference; a table with such rows keeps them, gets the reference `NOT VALID`, which checks every new or changed row, and the migration raises a `NOTICE` with the table and the count, which `migrate` does not print. The 0.116.0 upgrade note gives the query that lists a reference left `NOT VALID`, the query that finds those rows and the `validate constraint` statement to run once they are removed. A second run changes nothing; `down()` drops both references.
+- 89fe864: Admin lists, pickers and filters name sales channels, payment and delivery methods, blog posts, tags and categories, attribute sets, attributes, attachment types and comparison attributes in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, the record's default where it has one, English, any stored name, then the code.
+
+  - `catalog`: the bulk-edit dialog's channels, attribute sets and attributes (an attribute's `labelDefault` comes before English), and the product's attachment types.
+  - `organizations`: the restrictions' payment and delivery methods, and the sales-channel checklist and panel.
+  - `payment_methods`, `delivery_methods`: the default list renderer. The stored `default` name comes before English, and a method with no name shows its code.
+  - `blog`: the post and tag lists, the tag and related-post pickers and the category tree.
+  - `sales_channels`: the channel list and an entity's channel membership.
+  - `orders`: the channel, payment-method and delivery-method filters and their chips.
+  - `settings`: the channel context. `document_templates`: the _New template_ scope choice. `quick_order`: the ordering-defaults panel. `pwa`: the push audience picker. `comparisons`: the comparison detail's attribute rows.
+
+- 18e5e64: Admin responses name sales channels, products and order statuses in the language the admin reads the response in, any enabled one. A German admin used to read the English or Polish name although a German one was stored, and a record named only in another language showed its code.
+
+  The order is the language's own name, a name of the same primary language, English, any stored name, then the code or SKU.
+
+  - `audit_logs`: the recent-activity card's product names, from the catalog's live name and from the entry's own per-language name.
+  - `catalog`: the product editor's channel names and, at the Global scope, the media library's alternate text; a product's name on the recent-activity card.
+  - `document_templates`: a template's channel name in the list, the detail and every write's answer.
+  - `invoices`: the channel named when an issued invoice number is already used by another channel.
+  - `settings`: the channel names a setting's write check reads, such as the invoice numbering pattern's refusal.
+  - `orders`: an order's status in the admin search results.
+
+- 49e3bb1: `order.external_reference.set` (the Command `orderCommandPort.setExternalReference` runs) records
+  the change by name. `stateBefore` is `{ system, state }`, or `null` for a first entry; `stateAfter`
+  is `{ system, state, changedFields }`, where `changedFields` lists, sorted, what changed among
+  `system`, `reference`, `state` and `message`. The outside system's reference and the message are
+  no longer in the entry; they stay on the order and are read through `orderExternalReferencePort`
+  or the admin order detail. `ORDER_AUDIT_KEYS` gains `system`, `state` and `changedFields`. Entries
+  recorded before this release are left as they are. A write that changes nothing still records
+  nothing.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [37645e9]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [530ef9e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [2c3993f]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [b0374f1]
+- Updated dependencies [2f21f1e]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [b3c1651]
+- Updated dependencies [d9057e9]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [7491325]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [52deae1]
+- Updated dependencies [7a022dd]
+- Updated dependencies [3a61e36]
+- Updated dependencies [b4522a8]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [40d3506]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [a202da3]
+- Updated dependencies [ddf86ac]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [295d8b2]
+- Updated dependencies [381d7d8]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/mod-invoices@0.116.0
+  - @endora-commerce/mod-credit-limits@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/mod-inventory@0.116.0
+  - @endora-commerce/mod-carts@0.116.0
+  - @endora-commerce/mod-promotions@0.116.0
+  - @endora-commerce/email-components@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

@@ -305,8 +305,10 @@ i dowolnych osób przypisanych do zadania. W tej chwili każdy odbiorca dostaje
 jedno powiadomienie w dzwonku, z odnośnikiem, i jeden e-mail z nazwą zadania
 (zob. *Odnośniki w e-mailach*).
 Przypomnienie przed terminem przesuwa się razem z terminem i jest wysyłane
-ponownie w nowej chwili; gdy termin zostanie usunięty, przypomnienie też jest
-usuwane, a historia zadania o tym mówi. Nic nie jest wysyłane odbiorcy, który
+ponownie w nowej chwili; historia zadania zapisuje to przesunięcie, z nowym
+czasem przypomnienia, dla osoby, która ustawiła przypomnienie, i dla jego
+odbiorców. Gdy termin zostanie usunięty, przypomnienie też jest usuwane, a
+historia zadania pokazuje to tym samym osobom. Nic nie jest wysyłane odbiorcy, który
 nie może już zobaczyć zadania albo którego konto dezaktywowano, ani w sprawie
 zadania zamkniętego, usuniętego albo będącego szkicem. Jeśli platforma
 nie działała w tej chwili, przypomnienie jest wysyłane raz po jej powrocie —
@@ -421,7 +423,9 @@ Jej zmiana w ciągu minuty lub dwóch przelicza to, co było liczone w starej
 strefie: przypomnienie przed samą datą terminu liczy się odtąd od 09:00 tego
 dnia w nowej strefie i zostanie wysłane ponownie, nawet jeśli już wyszło;
 zadanie z godziną terminu dostaje jako datę terminu dzień tej godziny w nowej
-strefie. Każde zmienione zadanie ma ten wpis w swojej historii. Przypomnienia
+strefie. Zadanie, którego data terminu się zmieniła, ma ten wpis w swojej
+historii; każde przesunięte przypomnienie jest zapisywane w historii zadania
+dla osoby, która je ustawiła, i dla jego odbiorców. Przypomnienia
 na wybrany moment i przypomnienia przed godziną terminu nie zależą od strefy
 i pozostają bez zmian.
 
@@ -777,10 +781,11 @@ zmianę wartości, rejestruje się raz.
 **Opcje**, ostatni argument każdej metody:
 
 - `source`: kod nazywający twoją integrację (`^[a-z][a-z0-9_.-]{0,63}$`),
-  zapisywany obok aktora we wpisie audytu polecenia, które uruchamia metoda.
-  Wpisy, które to polecenie zapisuje dla innego obiektu (dawne podzadania
-  usuniętego zadania, drugie zadanie powiązania, przypomnienia usunięte razem z
-  terminem), mają aktora, ale nie mają `source`. Każda inna wartość jest odrzucana z `422` `VALIDATION_FAILED`, zanim
+  zapisywany obok aktora w polu `callerSource` wpisu audytu polecenia, które
+  uruchamia metoda. Wpisy, które to polecenie zapisuje dla innego obiektu (dawne
+  podzadania usuniętego zadania, drugie zadanie powiązania, przypomnienia
+  przesunięte razem ze zmienionym terminem, przypomnienia usunięte razem z
+  terminem), mają aktora, ale nie mają `callerSource`. Każda inna wartość jest odrzucana z `422` `VALIDATION_FAILED`, zanim
   cokolwiek zostanie odczytane.
 - `expectedVersion`: pomijane. Zadanie nie ma wersji, a jego sprawdzeniem jest
   `from` w `setStatus`.

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
-import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, useAdminName } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, EditorSection, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { AssetPicker, ModalDialog, ScopedFieldGrid } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -40,6 +40,7 @@ export interface AttachmentsSectionProps {
 
 export function AttachmentsSection({ labelOverride, helpOverride }: AttachmentsSectionProps = {}): ReactNode {
   const t = useTranslation('catalog');
+  const adminName = useAdminName();
   const ctx = useProductEditor();
   const data = ctx.state.data;
   const [types, setTypes] = useState<AdminAttachmentType[]>([]);
@@ -68,7 +69,7 @@ export function AttachmentsSection({ labelOverride, helpOverride }: AttachmentsS
   const attachments = [...data.attachments].sort((a, b) => a.position - b.position);
   const typeName = (typeId: string): string => {
     const type = types.find((candidate) => candidate.id === typeId);
-    return type ? (type.name['en-US'] ?? type.code) : '';
+    return type ? adminName(type.name, type.code) : '';
   };
 
   const immediate = async (run: () => Promise<unknown>, done: string, failed: string): Promise<void> => {
@@ -220,6 +221,7 @@ function CreateAttachmentInline({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickedFilename, setPickedFilename] = useState<string | null>(null);
   const t = useTranslation('catalog');
+  const adminName = useAdminName();
 
   return (
     <div className="space-y-3 border-t pt-4" role="group" aria-label={t('productEditor.attachments.addTitle')}>
@@ -259,7 +261,7 @@ function CreateAttachmentInline({
           <option value="">—</option>
           {types.map((typ) => (
             <option key={typ.id} value={typ.id}>
-              {typ.name['en-US'] ?? typ.code}
+              {adminName(typ.name, typ.code)}
             </option>
           ))}
         </Select>

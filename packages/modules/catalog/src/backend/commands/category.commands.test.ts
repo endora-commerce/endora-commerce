@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import type { CommandContext } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CommandContext } from '@endora-commerce/platform/commands';
 import { Category } from '../entities/category.entity.js';
 import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import { CatalogCategoryCommandService } from '../services/catalog-category-command-port.js';
 import type { CategoryAdminService } from '../services/category-admin.service.js';
 import type { CategoryUrlKeyEffects, CategoryUrlKeyService } from '../services/category-url-key.service.js';
-import { withCallerOptions } from './caller-options.js';
 import {
   makeCreateCategoryCommand,
   makeDeleteCategoryCommand,

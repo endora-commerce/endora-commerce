@@ -38,7 +38,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { supportedLanguageOf } from '@endora-commerce/contracts';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
-import { invoicesProse, type InvoicesTranslate } from '../invoices-prose.js';
+import { invoicesProse, type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
 
 /** The smaller of two decimals. */
 function minDecimal(a: string, b: string): string {
@@ -107,12 +107,12 @@ export interface CorrectionCharge {
 }
 
 /**
- * On any document, a line naming an order item stored with quantity 0 is a
- * price reduction: its value changed, not its quantity. A correction writes one
- * for a complaint refunded after the invoice (issue #885); an invoice or a
- * proforma for a complaint refunded before it (issue #1364). Corrections
- * written before #885 and invoices issued before #1364 never stored a goods
- * line with quantity 0, so the rule holds for the whole history.
+ * On a correction, a goods line (one naming an order item) stored with
+ * quantity 0 is a price reduction (issue #885): its value changed, not its
+ * quantity. Corrections written before #885 never stored a goods line with
+ * quantity 0, so the rule holds for the whole history. A VAT invoice never
+ * stores one (issue #2754): a complaint refunded before it is corrected
+ * straight after it.
  */
 export function isPriceReductionLine(l: { orderItemId?: string | null; quantity: string | number }): boolean {
   return !!l.orderItemId && Number(l.quantity) === 0;
@@ -330,23 +330,14 @@ export function correctionAmounts(input: CorrectionInput): {
   });
 
   // What the invoice invoiced and earlier corrections credited, per order item.
-  // An invoice issued after a complaint also carries the complaint's price
-  // reduction on the item (issue #1364): its net is part of what the line
-  // still charges, its quantity 0 adds no unit, and the unit price the kept
-  // units are valued at is the goods line's, whichever is read first.
-  const invoiced = new Map<string, { quantity: number; net: string[]; unitNetPrice: string; fromGoods: boolean }>();
+  const invoiced = new Map<string, { quantity: number; net: string[]; unitNetPrice: string }>();
   for (const o of input.originalLines) {
-    const goods = !isPriceReductionLine(o);
     const cur = invoiced.get(o.orderItemId);
     if (cur) {
       cur.quantity += o.quantity;
       cur.net.push(o.net);
-      if (goods && !cur.fromGoods) {
-        cur.unitNetPrice = o.unitNetPrice;
-        cur.fromGoods = true;
-      }
     } else {
-      invoiced.set(o.orderItemId, { quantity: o.quantity, net: [o.net], unitNetPrice: o.unitNetPrice, fromGoods: goods });
+      invoiced.set(o.orderItemId, { quantity: o.quantity, net: [o.net], unitNetPrice: o.unitNetPrice });
     }
   }
   const creditedBeforeOf = (orderItemId: string) => {
@@ -432,9 +423,7 @@ export function correctionAmounts(input: CorrectionInput): {
     } else {
       const before = input.earlierLines.filter((e) => e.orderItemId === group);
       const cumulativeGross = moneySum([...before.map((e) => e.gross), gross]);
-      const original =
-        input.originalLines.find((o) => o.orderItemId === group && !isPriceReductionLine(o)) ??
-        input.originalLines.find((o) => o.orderItemId === group);
+      const original = input.originalLines.find((o) => o.orderItemId === group);
       const cumulativeNet =
         original && compareDecimals(original.gross, 0) > 0
           ? quotientHalfUp(decimalProduct(original.net, cumulativeGross), original.gross)
@@ -655,6 +644,20 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       );
     }
 
+    // Issue #2787 — a correction with no line and no charge credits nothing:
+    // a document that corrects nothing is never issued, whoever asks for it.
+    const chargeAsked = [input.charges?.delivery, input.charges?.surcharge].some(
+      (amount) => amount !== undefined && compareDecimals(amount, 0) > 0,
+    );
+    if (input.lines.length === 0 && !chargeAsked) {
+      throw new HttpError(
+        422,
+        ERROR_CODES.INVOICE_CORRECTION_EMPTY,
+        'A corrective invoice needs a line or a charge to credit; this one credits nothing, so it was not issued.',
+        { originalInvoiceId: original.id },
+      );
+    }
+
     // The correction belongs to the corrected document's channel — that is the
     // numbering series it continues.
     const salesChannelId = original.salesChannelId ?? null;
@@ -667,11 +670,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const mirrorByOrderItem = new Map<string, MirroredLine>();
     const originalLines = await em.find(InvoiceLine, { invoiceId: original.id }, { orderBy: { ordinal: 'asc' } });
     for (const l of originalLines) {
-      if (!l.orderItemId) continue;
-      // A price reduction on the invoice (issue #1364) names the item too, at
-      // the goods' rate; the goods line is the one mirrored.
-      if (isPriceReductionLine(l) && mirrorByOrderItem.has(l.orderItemId)) continue;
-      mirrorByOrderItem.set(l.orderItemId, { rate: l.taxRate, unit: l.unit });
+      if (l.orderItemId) mirrorByOrderItem.set(l.orderItemId, { rate: l.taxRate, unit: l.unit });
     }
     // Resolve every line before the transaction opens, so a line that cannot
     // be mirrored refuses without having drawn a correction number.
@@ -803,7 +802,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     }
     // One at a time, as `invoicesProseTable` reads the bundle.
     const names: string[] = [];
-    for (const l of input.lines) names.push(await this.#lineName(l, input.caseReference));
+    for (const l of input.lines) names.push(await this.#lineName(l, input));
     const snapshots = input.lines.map((l, index) => ({
       ordinal: index + 1,
       orderItemId: l.orderItemId,
@@ -824,23 +823,78 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
   }
 
   /**
-   * A returned-goods line is named after its product. A price reduction is
-   * named as one, in the document's language, with the case it settles
-   * (issue #885): "Obniżka ceny (reklamacja RMA-…): Widget".
+   * A price reduction is named as one, in the document's language, with the
+   * case it settles (issue #885) and the day the reduction was agreed (issue
+   * #2754): "Obniżka ceny (reklamacja RMA-…, uzgodniona 2026-12-10): Widget".
+   * A returned-goods line is named by {@link #returnedLineName}.
    */
-  async #lineName(line: CorrectiveInvoiceInput['lines'][number], caseReference: string | undefined): Promise<string> {
-    if (line.basis !== 'price_reduction') return line.productName;
+  async #lineName(line: CorrectiveInvoiceInput['lines'][number], input: CorrectiveInvoiceInput): Promise<string> {
+    if (line.basis !== 'price_reduction') return this.#returnedLineName(line, input);
     const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
-    const name = caseReference
-      ? await invoicesProse(this.lineProse.translate, 'lines.priceReduction', language, {
-          rma: caseReference,
-          product: line.productName,
-        })
-      : await invoicesProse(this.lineProse.translate, 'lines.priceReductionUnreferenced', language, {
-          product: line.productName,
-        });
+    const product = line.productName;
+    const date = input.reductionAgreedOn;
+    const rma = input.caseReference;
+    let name: string;
+    if (date) {
+      name = rma
+        ? await invoicesProse(this.lineProse.translate, 'lines.priceReductionAgreed', language, { rma, date, product })
+        : await invoicesProse(this.lineProse.translate, 'lines.priceReductionAgreedUnreferenced', language, { date, product });
+    } else {
+      name = rma
+        ? await invoicesProse(this.lineProse.translate, 'lines.priceReduction', language, { rma, product })
+        : await invoicesProse(this.lineProse.translate, 'lines.priceReductionUnreferenced', language, { product });
+    }
     // The column's width.
     return name.slice(0, 512);
+  }
+
+  /**
+   * Issue #2787 — a returned-goods line names why it is credited, in the
+   * document's language: the return and the day it was settled (never a day
+   * the goods were received), the complaints a line returned in full folds in
+   * with the day each was agreed, and the fee withheld, a gross amount in the
+   * correction's currency — "Returned goods (return RMA-… of 2026-12-11;
+   * 2.00 PLN gross withheld: return-related fee): Widget" in English.
+   * Never a price reduction: a withheld amount stays in the sale (issue #854).
+   * Without the return's day — a caller built for 0.116.0 — the line keeps
+   * the bare product name.
+   */
+  async #returnedLineName(line: CorrectiveInvoiceInput['lines'][number], input: CorrectiveInvoiceInput): Promise<string> {
+    const date = input.returnedOn;
+    if (!date) return line.productName;
+    const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
+    const prose = (key: InvoicesProseKey, params: ProseParams) => invoicesProse(this.lineProse.translate, key, language, params);
+    const rma = input.caseReference;
+    const params: ProseParams = { date, product: line.productName, ...(rma ? { rma } : {}) };
+    // Issue #2787 (accountant's ruling of 2026-12-20) — goods the invoice
+    // covers whose parcel was refused and never delivered: the line says so,
+    // with the return and the day it was settled, never a day of receipt.
+    if (input.deliveryRefused === true) {
+      return (await prose(rma ? 'lines.deliveryRefused' : 'lines.deliveryRefusedUnreferenced', params)).slice(0, 512);
+    }
+    const complaints = line.includedComplaints ?? [];
+    if (complaints.length > 0) {
+      const named: string[] = [];
+      for (const c of complaints) {
+        named.push(
+          c.caseReference
+            ? await prose('lines.complaintAgreed', { rma: c.caseReference, date: c.agreedOn })
+            : await prose('lines.complaintAgreedUnreferenced', { date: c.agreedOn }),
+        );
+      }
+      params['complaints'] = named.join(', ');
+    }
+    const fee = line.fee && line.fee.amount > 0 ? line.fee : null;
+    if (fee) {
+      // Two places, the document language's decimal mark, no grouping.
+      const amount = roundHalfUp(fee.amount);
+      params['amount'] = language === 'pl' ? amount.replace('.', ',') : amount;
+      params['currency'] = input.currency;
+      params['feeReason'] = fee.reason ?? (await prose('lines.returnFeeReason', {}));
+    }
+    const key = `lines.returnedGoods${complaints.length > 0 ? 'AfterComplaint' : ''}${fee ? 'Fee' : ''}${rma ? '' : 'Unreferenced'}` as InvoicesProseKey;
+    // The column's width.
+    return (await prose(key, params)).slice(0, 512);
   }
 
   async createCorrection(input: CorrectiveInvoiceInput): Promise<CorrectiveInvoiceResult> {

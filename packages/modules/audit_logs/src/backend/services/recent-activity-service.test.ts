@@ -113,3 +113,60 @@ describe('recent activity — an erased snapshot value (issue #844)', () => {
     expect(item!.targetDisplayName).toBe('[erased] by hand');
   });
 });
+
+/**
+ * Issue #2602 — the card names a product in the language the admin reads the response in: the
+ * owner's live label is asked in that language, and a per-language snapshot name is read in it
+ * too (exact tag, same primary language, English, then any value).
+ */
+describe('recent activity — the reader`s language (issue #2602)', () => {
+  function withLanguages(rows: AuditLogEntry[], seen: Array<[string, string | undefined]>): RecentActivityService {
+    const em = { find: async () => rows } as unknown as EntityManager;
+    const catalog = {
+      descriptorFor: (action: string) => ({ action, moduleId: 'catalog', moduleName: 'Catalog', icon: 'package', labelKey: `recentActivity.${action}` }),
+    } as unknown as RecentActivityCatalog;
+    const visibility = { visibleActions: async () => rows.map((r) => r.action) } as unknown as RecentActivityVisibility;
+    const references: AuditReferenceRegistryPort = {
+      register: () => undefined,
+      owners: () => [],
+      resolve: async (type, _ids, language) => {
+        seen.push([type, language]);
+        return new Map();
+      },
+    };
+    return new RecentActivityService(() => em, catalog, visibility, async () => [], references);
+  }
+
+  it('asks every reference bucket in the reader`s language', async () => {
+    const seen: Array<[string, string | undefined]> = [];
+    const svc = withLanguages([entry({ action: 'product.update', objectType: 'product', objectId: PRODUCT })], seen);
+    await svc.list({ language: 'de' });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every(([, language]) => language === 'de')).toBe(true);
+  });
+
+  it('reads a per-language snapshot name in the reader`s language', async () => {
+    const svc = withLanguages(
+      [
+        entry({
+          action: 'product.update',
+          objectType: 'product',
+          objectId: PRODUCT,
+          stateAfter: { name: { 'de-DE': 'Schraube', 'en-US': 'Screw', pl: 'Śruba' }, sku: 'SKU-1' },
+        }),
+      ],
+      [],
+    );
+    const [item] = (await svc.list({ language: 'de' })).data;
+    expect(item!.targetDisplayName).toBe('Schraube');
+  });
+
+  it('shows a snapshot name in another language before the SKU', async () => {
+    const svc = withLanguages(
+      [entry({ action: 'product.update', objectType: 'product', objectId: PRODUCT, stateAfter: { name: { 'pl-PL': 'Śruba' }, sku: 'SKU-1' } })],
+      [],
+    );
+    const [item] = (await svc.list({ language: 'de' })).data;
+    expect(item!.targetDisplayName).toBe('Śruba');
+  });
+});

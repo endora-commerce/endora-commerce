@@ -58,12 +58,22 @@ export class ScopedValuesService {
     return this.deps.gate?.mode();
   }
 
-  read(productId: string, request: { channelId?: string | undefined; languageCode?: string | undefined }): Promise<ScopedValuesData> {
-    return this.#read.read(productId, request);
+  /** `language` (issue #2602) — the language the admin is answered in, any enabled one. */
+  read(
+    productId: string,
+    request: { channelId?: string | undefined; languageCode?: string | undefined },
+    language?: string,
+  ): Promise<ScopedValuesData> {
+    return this.#read.read(productId, request, language);
   }
 
   /** `hidden` (spec 202, FR-082): the products hidden from the operator, left unnamed in a URL-key refusal. */
-  async save(productId: string, body: SaveScopedValuesRequest, hidden: HiddenProducts): Promise<SaveScopedValuesResponse> {
+  async save(
+    productId: string,
+    body: SaveScopedValuesRequest,
+    hidden: HiddenProducts,
+    language?: string,
+  ): Promise<SaveScopedValuesResponse> {
     const touchesStatus = body.changes.status !== undefined;
     const completeness = touchesStatus ? await this.deps.gate?.mode() : undefined;
     const command = scopedValuesSaveCommand(this.deps, productId, body, completeness, hidden);
@@ -86,7 +96,7 @@ export class ScopedValuesService {
     }
     const em = this.emFactory().fork();
     const state = await loadScopedState(em, productId, this.deps);
-    return { data: await this.#read.project(state, result.scope), warnings: result.warnings };
+    return { data: await this.#read.project(state, result.scope, language), warnings: result.warnings };
   }
 
   /**

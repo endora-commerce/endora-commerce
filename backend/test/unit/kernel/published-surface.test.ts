@@ -225,13 +225,16 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * `normalise` answers in one. The ladder itself stays off this barrel; the
    * predicate a route applies to a `?language=` code is on it (WP-6: the
    * palette and global search answer in every enabled language), and so is the
-   * language a message composed outside a request is worded in (issue #2457).
+   * language a message composed outside a request is worded in (issue #2457),
+   * and the enabled languages as a list, for a caller that must cover each of
+   * them (issue #2605: `organizations`' reserved role names).
    */
   'i18n/request-language.js': [
     'registerTranslationLanguageProvider',
     'TranslationLanguageProvider',
     'isEnabledTranslationLanguage',
     'messageLanguageOf',
+    'enabledTranslationLanguages',
   ],
   /** Rows 20 and 38. */
   'crypto/password-hasher.js': ['hashPassword', 'verifyPassword', 'verifyPasswordOrDummy'],
@@ -366,7 +369,7 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   ],
   'ports/organizations.js': ['OrganizationReadPort', 'OrganizationSnapshot'],
   'ports/require-customer.js': ['RequireCustomerGuard'],
-  'ports/settings.js': ['SettingsReadPort', 'SettingsReadResult'],
+  'ports/settings.js': ['SettingsReadOptions', 'SettingsReadPort', 'SettingsReadResult'],
   'ports/sales-channel.js': [
     'ResolvedChannel',
     'SalesChannelAccessPort',
@@ -571,6 +574,12 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
   'actor.js': ['resolveCommandActor', 'actorFromContext'],
   /** Row 5's second-largest symbol (51 reaches), plus its input shape. */
   'audit-from-context.js': ['recordAuditFromContext', 'AuditFromContextInput'],
+  /**
+   * Issues #1961, #2672 — the aggregate ports' caller options: the helper every
+   * owner module applies, its options shape and the `source` refusal, which
+   * seven modules kept a copy of each.
+   */
+  'caller-options.js': ['withCallerOptions', 'assertCallerSource', 'CallerOptions'],
   /**
    * Rows 5 and 33 — the class 75 module files name — plus `FieldRuleProbe`, the
    * argument of its `checkFieldRules` (`specs/193-admin-form-extensions/`

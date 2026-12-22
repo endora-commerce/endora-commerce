@@ -198,5 +198,9 @@
   "settingGroups.document_templates.name": "Document templates",
   "settingLabels.document_templates.enabled.name": "Document templates enabled",
   "module.name": "Document templates",
-  "module.description": "Design the PDF documents the platform produces — such as the product comparison, the invoice and the quote request — in the Page Builder, per document type, language and sales channel."
+  "module.description": "Design the PDF documents the platform produces — such as the product comparison, the invoice and the quote request — in the Page Builder, per document type, language and sales channel.",
+  "itemsTable.otherItems": "Other items",
+  "itemsTable.itemCount.one": "{count} item",
+  "itemsTable.itemCount.other": "{count} items",
+  "itemsTable.position": "No."
 }

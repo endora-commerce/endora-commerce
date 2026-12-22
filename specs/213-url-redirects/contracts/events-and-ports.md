@@ -70,7 +70,8 @@ module off ⇒ `MODULE_DISABLED` (the centre withdraws the entity first, so the 
 ## 3. Registry owned by `url_redirects`: `urlAddressSourceRegistry`
 
 Interface `UrlAddressSource` in `packages/contracts/src/url-redirects.ts` (research R-19). The
-reconcile's fast path (research R-8) adds every entity id a `changeEvents` event names to the Redis
+reconcile's fast path (research R-8) adds the ids a source's optional `changedIds(event, payload)` answers for a
+`changeEvents` event — `'*'`, the whole type, when the source has no `changedIds` (T089a) — to the Redis
 set `url_redirects:reconcile-pending:<entityType>` (`SADD`); the job — one per entity type,
 de-duplicated, 2 s delay — drains the set (`SPOP` in batches) and reconciles those ids on every
 active channel, so an event arriving while a job is queued or running adds ids instead of being
@@ -78,14 +79,23 @@ dropped, and ids left after a crash are drained by the next job or the 15-minute
 registry enumerates only sources whose contributing module is effectively present, and records the
 contributing module id on each entry; an absent source's entity type is **unknown**, never
 **missing** (research R-8: nothing is purged or re-baselined while its owner is off).
+
+The optional `labels(ids, viewer, languageCode)` (T159) answers entity **names** — never addresses —
+for the ids the administrator may see under the owner's own admin read rule, the rule
+`visibleToAdmin` and `resolveKeys` apply too. `url_redirects` asks it once per entity type present on
+a rule list page (chunks of at most 100 ids) and once for `GET /rules/:id`, for `targetLabel`
+(`admin-api.md` §1); a type whose owner is off is not listed and is not asked. Each owner reads the
+administrator's permissions through `admin_roles`' `permissionService` (`listPermissions`); the
+system caller (`adminUserId: null`) sees everything.
+
 Contributions:
 
 | Contributor | Entity types | `tracksMoves` | Built over |
 | --- | --- | --- | --- |
-| `catalog` | `product` | no — former keys are its own (R-3) | `ProductUrlKeyReadService.effectiveKeys`, product availability (anonymous audience ⇒ `public`, other audiences ⇒ `restricted`, window, status, membership; `visibleAddress` through the product page's own reachability check, `UrlKeyResolutionService`'s `assertReachable`); former keys from `product_url_redirects`; `resolveKeys` by SKU within the admin caller's product visibility |
+| `catalog` | `product` | no — former keys are its own (R-3) | `ProductUrlKeyReadService.effectiveKeys`, product availability (anonymous audience ⇒ `public`, other audiences ⇒ `restricted`, window, status, membership; `visibleAddress` through the product page's own reachability check, `UrlKeyResolutionService`'s `assertReachable`); former keys from `product_url_redirects`; `resolveKeys` by SKU, `visibleToAdmin` and `labels` (the product's Global name) for an administrator with `catalog:read`, within the admin caller's product visibility (T159) |
 | `catalog` | `category` | yes | thin adapter over spec 214's catalog-internal functions in `packages/modules/catalog/src/backend/services/category-storefront-paths.ts` (`specs/214-category-url-keys/contracts/ports-and-events.md` §4): `categoryStorefrontPaths(em, categoryIds, channel)`, `listCategoryStorefrontPaths(em, channel, cursor, limit)`, `classifyCategoryPaths(em, channel, items)`. **Every sales channel where `categoryStorefrontPaths` answers the category** — not filtered by `sales_channel_categories` membership, because the storefront serves categories on every channel. `changeEvents`: `category.updated.v1`, `category.url_keys.updated.v1` (both required: a Channel or Channel × language key change emits only the second), `category.created.v1`, `category.deleted.v1`. `compileAddresses` always `visibility: 'public'` (categories have no audience); an unreachable category is absent (⇒ `missing` target ⇒ lazy set). `classifyPaths` answers `live` for **every current key** at (channel, language) — effective, Channel or Global — and never `former`. `resolveKeys`: slug path, or a bare Global key. `formerAddresses`: empty. |
-| `cms` | `cms_page` | yes; `addressesOf(ids, { includeDependents: true })` adds every descendant whose path includes a named page | `page-paths.ts` public paths, published + member of channel; slug lookup |
-| `blog` | `blog_post`, `blog_category` | no — former keys are its own | blog key service, presence of the channel's blog routing; former keys from `blog_url_redirects` |
+| `cms` | `cms_page` | yes; `addressesOf(ids, { includeDependents: true })` adds every descendant whose path includes a named page | `page-paths.ts` public paths, published + member of channel; slug lookup; `resolveKeys`, `visibleToAdmin` and `labels` (`cmsLocalizedPage` name) for an administrator with `cms.read` (T159) |
+| `blog` | `blog_post`, `blog_category` | no — former keys are its own | blog key service, presence of the channel's blog routing; former keys from `blog_url_redirects`; `resolveKeys`, `visibleToAdmin` and `labels` (the name in the language, else a name it has, else the slug) for an administrator with `blog.read` (T159) |
 
 Each is pushed from a **contribution-only** boot hook (no presence probe;
 `specs/conventions/module-activation.md` boot-hook rule) and declared in the contributor's manifest
@@ -119,3 +129,4 @@ as `nonBindingDependencies: [{ moduleId: 'url_redirects', name: 'urlAddressSourc
 | `seo` | `urlRedirectMapPort` | `degrades-without` | "Sitemaps list every address as before; nothing redirects while URL redirects is off." |
 | `import_export` | `urlRedirectRuleReadPort`, `urlRedirectRuleCommandPort` | `degrades-without` | "The import/export centre stops offering the URL redirects entity; every other entity is unaffected." |
 | `catalog`, `cms`, `blog` | `urlAddressSourceRegistry` | `contributes-to` | (none — a push) |
+| `cms` | `permissionService` (`admin_roles`, T159) | `dependencies` | (none — `admin_roles` cannot be switched off; `catalog` and `blog` already declare it) |

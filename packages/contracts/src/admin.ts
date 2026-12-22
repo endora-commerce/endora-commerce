@@ -430,6 +430,17 @@ export const auditLogEntrySchema = z.object({
    * a server that predates the column still parses.
    */
   actorCustomerAccountId: uuidSchema.nullable().optional(),
+  /**
+   * The code of the integration that asked for the write through an aggregate
+   * port (`aggregateCommandSourceSchema`; issue #2672) — what tells
+   * integrations apart when the actor is the system. Its own field, never a
+   * key of `stateAfter`: from 0.116.0 `stateAfter.source` is a field of the
+   * record (`product.scoped_values.import` alone keeps the import's code there
+   * too, beside its cells), while an entry recorded before may still carry the
+   * caller's code there. `null` when no caller named one. Optional so a payload from a
+   * server that predates the column still parses.
+   */
+  callerSource: z.string().nullable().optional(),
   actedAt: isoDateTimeSchema,
   action: z.string(),
   objectType: z.string(),

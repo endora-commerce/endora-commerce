@@ -18,7 +18,7 @@ The list page shows every channel registered on the platform. The system-default
 1. Click **+ New channel**.
 2. Fill in:
    - **Code** — lowercase machine-friendly identifier; immutable after creation.
-   - **Display name** — currently a single `en-US` string; multi-locale support is a follow-up.
+   - **Display name** — one field per language: the channel's own languages, every active channel's, and any language the name is already stored in. One is enough, and a save keeps every language.
    - **Theme code** *(optional)* — opaque identifier the storefront uses to pick its theme.
    - **Languages** — a searchable multi-select over the active entries of the Dictionary's languages. Type part of a code (`pl-`) or of a name (`Polish`, `Polski`) to narrow the list, press **Enter** or click to add an entry, and remove one with the **×** on its chip or with **Backspace** in the empty search box. At least one is required.
    - **Default language** — a searchable select offering only the languages selected above. Removing the language that is the current default empties this field: the form says so and cannot be saved until you choose a default again — it never picks one for you.
@@ -86,6 +86,11 @@ if you put the value back.
   browser languages — nothing indexed or bookmarked breaks.
 - **Switching it off** makes the unprefixed address the default language again; the
   prefixed one answers a permanent redirect to it.
+- **Rules of _URL redirects_** follow the switch only when they name a
+  language. A rule without a language matches the address exactly as the browser sends it, so
+  a rule on `/p/wiertarka` keeps matching that address after the switch moves the page to
+  `/pl/p/wiertarka`; a rule for the default language matches `/p/wiertarka` within that
+  language, with or without its prefix, so it answers the new address.
 - **Changing the channel's languages changes addresses too**: a new language gets a prefix,
   and adding a second variant of a language (`en-GB` beside `en-US`) switches both to full
   prefixes (`/en-us`, `/en-gb`) while `/en` keeps redirecting.

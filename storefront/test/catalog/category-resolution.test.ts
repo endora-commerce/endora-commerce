@@ -11,7 +11,8 @@ import { StorefrontApiError } from '../../lib/api/client';
  *   by, and the paths the backend built;
  * - `kind: 'redirect'` answers the backend's path verbatim — 308 when `permanent`, 307 otherwise —
  *   and only when it is a `/c/<one segment>` path under an optional language prefix;
- * - a 404 is the page's not-found; anything else is the error page;
+ * - a 404 goes to spec 213's `notFoundOrRedirect` (a redirect rule's source, else the page's
+ *   not-found); anything else is the error page;
  * - `resolveCategoryKey` names the channel and the language in the URL, so the Data Cache holds one
  *   entry per (key, channel, language) and no answer crosses into another channel or language; the
  *   segment is sent as the visitor typed it, never lower-cased (the backend's case step answers it).
@@ -37,6 +38,13 @@ const navigation = vi.hoisted(() => ({
   unstable_rethrow: () => undefined,
 }));
 vi.mock('next/navigation', () => navigation);
+// Spec 213 — a 404 asks the lazy URL redirect set first (`notFoundOrRedirect`), and the not-found
+// page reads the request headers for its log; an anonymous request with no headers stamped gets
+// the plain not-found without asking.
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: () => undefined }),
+}));
 
 const catalogApi = vi.hoisted(() => ({ resolveCategoryKey: vi.fn() }));
 vi.mock('../../lib/api/catalog', () => catalogApi);
@@ -165,7 +173,7 @@ describe('categoryForKey', () => {
     expect(navigation.redirect).not.toHaveBeenCalled();
   });
 
-  it('answers a 404 with the page\'s not-found', async () => {
+  it('answers a 404 through spec 213\'s notFoundOrRedirect — the page\'s not-found when no rule answers', async () => {
     catalogApi.resolveCategoryKey.mockRejectedValue(new StorefrontApiError(404, 'CATEGORY_NOT_FOUND', 'Category not found.'));
     await expect(categoryForKey('nothing', ctx)).rejects.toBeInstanceOf(NotFoundSignal);
   });

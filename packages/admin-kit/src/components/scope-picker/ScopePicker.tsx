@@ -10,6 +10,7 @@ import {
 import { Checkbox } from '../../ui/checkbox.js';
 import { FormField } from '../../ui/form-field.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
+import { useAdminName } from '../../lib/admin-name.js';
 import { fetchScopeSalesChannel, listScopeSalesChannels } from './sales-channels-api.js';
 
 /**
@@ -87,6 +88,7 @@ function languagesOfChannels(
 
 export function ScopePicker({ value, onChange, chrome, titleAs }: ScopePickerProps): ReactNode {
   const t = useTranslation('core');
+  const adminName = useAdminName();
   const [channels, setChannels] = useState<SalesChannelSummary[] | null>(null);
   const [detailsByCode, setDetailsByCode] = useState<Record<string, SalesChannelDetail>>({});
   const [error, setError] = useState<string | null>(null);
@@ -230,7 +232,7 @@ export function ScopePicker({ value, onChange, chrome, titleAs }: ScopePickerPro
               checked={value.salesChannelIds.includes(channel.id)}
               onChange={(event) => setChannel(channel.id, event.target.checked)}
             />
-            <span>{channel.name['en-US'] ?? channel.code}</span>
+            <span>{adminName(channel.name, channel.code)}</span>
             <Badge variant="outline" className="font-mono text-[10px]">
               {channel.code}
             </Badge>

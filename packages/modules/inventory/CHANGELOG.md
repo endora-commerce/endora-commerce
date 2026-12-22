@@ -1,5 +1,172 @@
 # @endora-commerce/mod-inventory
 
+## 0.116.0
+
+### Minor Changes
+
+- f3c2d7c: The inventory admin reads are narrowed by `product_visibility_rules`' admin scope while that module is on (`specs/202-product-visibility-rules/` FR-083): the landing KPIs, the stock roster (`GET /api/v1/admin/inventory/levels`), the low-stock report, the legacy list, the availability-notification queue and the warehouse totals (`GET /api/v1/admin/warehouses` with `withTotals`, `GET /api/v1/admin/warehouses/:id` — `products` and `onHand`) hold only the products a restricted administrator's role may see, counted and paged over them; a role with no visibility category sees no stock. The set-stock assistant tool answers a hidden product as a missing one and does not write it (FR-081). With the module off or absent nothing is narrowed. `@endora-commerce/mod-inventory` declares `adminProductVisibilityPort` `degrades-without`.
+- f3c2d7c: `@endora-commerce/mod-inventory`'s display-band thresholds answer a restricted administrator over the products they may see (`specs/202-product-visibility-rules/` FR-083): `perProduct` in `GET /api/v1/admin/inventory/thresholds` and in the `PATCH` answer lists the per-product thresholds of visible products only, through the same `product_visibility_rules` predicate the inventory lists already use; the global and per-category thresholds are unchanged. The platform administrator, unrestricted roles and everyone while the module is off keep today's answer. `ThresholdAdminService.read(visible)` and `patch(input, visible)` take the caller's product predicate (`NO_PRODUCT_PREDICATE` narrows nothing).
+
+### Patch Changes
+
+- f3c2d7c: `@endora-commerce/contracts` adds `canonicalUuidSchema` — a UUID lower-cased at parse, still refusing any form other than hyphenated 8-4-4-4-12 — and the catalog's write requests take product ids through it: `bulkUpdateProductsRequestSchema.productIds`, the assistant's product tools (`catalog.set_product_status`, `catalog.set_products_visibility`, `catalog.archive_product`, `catalog.restore_product`, `catalog.assign_products_to_category`, `catalog.remove_products_from_category`), and a link's target, a grouped child and a bundle option on create (`specs/202-product-visibility-rules/`). A product named in upper case is now stored, audited, announced and undone under its lower-case id, so a queued bulk edit named that way can be undone; a selection naming one product in two spellings writes it once. The generated JSON Schema of these requests is unchanged. `inventory` and `price_lists` no longer read a visible product named in upper case as hidden.
+- 530ef9e: Fixes to the product visibility rules (`specs/202-product-visibility-rules/`):
+
+  - `@endora-commerce/mod-product-visibility-rules`: the website-rule worker runs its membership passes (`apply`, `evaluate`, `reconcile`) one at a time across processes, under a Postgres advisory lock. A pass that finds another running does not wait: an evaluation is skipped until the next 30 s poll, an apply or a reconcile is put back on the queue for 15 s. Each is logged at info. `startWebsiteRuleWorker` takes a required `lock` (`createWebsiteRulePassLock(emFactory, log)`), and `runWebsiteRuleJob` takes it as a sixth argument and answers `'ran' | 'skipped' | 'deferred'`. The steady-state evaluation no longer clears a product's mark when a flags generation swap or a flag refresh re-marked the product while the evaluation ran, so such a product no longer keeps a stale channel membership until the hourly reconcile.
+  - `@endora-commerce/mod-price-lists` and `@endora-commerce/mod-inventory`: a composition that passes `productVisibility` without `resolveAdminUserId` is refused on the first admin request that needs the caller's product scope, as `@endora-commerce/mod-catalog` already refuses it, instead of answering with the system's unrestricted scope. The modules' own compositions pass both and are unaffected.
+  - `@endora-commerce/mod-catalog`: a bulk edit's Restore (`product.bulk_update.restore`) shows on the dashboard's Recent Activity card again, as "restored product". The restricted bulk-operation list matches selections to products by primary key, and a bulk edit reads the requester's product visibility and a channel status's governance once per 25 products instead of once per product.
+
+- f3c2d7c: `@endora-commerce/contracts` adds `createDegradingAdminProductVisibility({ isPresent, port })`, `DegradingAdminProductVisibility`, `narrowsAdminProducts(scope)`, `visibilityPredicateClause(predicate)` and `SYSTEM_ADMIN_PRODUCT_SCOPE` (`specs/202-product-visibility-rules/`): the one `degrades-without` shell in front of `adminProductVisibilityPort` — owner absent ⇒ every scope is `system` and the port is never resolved; a scope that narrows nothing ⇒ no predicate and no port call; present ⇒ a failing call is not caught. `catalog`, `price_lists` and `inventory` now wrap it instead of each carrying a copy; their behaviour is unchanged.
+- 0493170: Built with TypeScript 6.0 (`typescript` `^6.0.3`, was `^5.9.3`). No exported symbol, signature
+  or type changes. What the published files differ in:
+
+  - **Declarations, `@endora-commerce/contracts` only.** A few `z.ZodEnum<…>` object types — in
+    `megamenu`, `page-builder-props`, `product-feeds` and `promotions`, `megamenuPresentationSchema`
+    among them — list their members in another order (`link` before `catalog`, for example).
+    TypeScript treats the reordered object types as the same type, so code compiled against 0.115.0
+    compiles unchanged. No other package's `.d.ts` changes.
+  - **JavaScript, every package listed here.** TypeScript 6 drops comments written inside JSX
+    expressions, such as an `eslint-disable-next-line` before an element. Nothing else in the emitted
+    code differs.
+
+  The declarations still compile under TypeScript 5.9, so a consumer does not have to move to read
+  them. One thing a TypeScript 6 consumer can meet that it did not before, though the files are as
+  0.115.0 shipped them: `PageBuilderEditor` (`@endora-commerce/mod-cms/admin-ui`) and the email
+  editor (`@endora-commerce/page-builder-admin`) import `@puckeditor/core/puck.css` and
+  `@endora-commerce/cms-components/styles.css` for their side effect, and `tsc` copies those imports
+  into the emitted `.d.ts`. TypeScript 6 checks them (`noUncheckedSideEffectImports`), so a program
+  compiling those declarations with `skipLibCheck: false` and no `*.css` declaration reports TS2882
+  there. A Vite program has one through `vite/client`; any other declares
+  `declare module '*.css';`.
+
+  The four module admin layers that import a stylesheet for its side effect (`cms`,
+  `document_templates`, `forms`, `newsletter`) declare it for their own build in a
+  `src/admin/stylesheets.d.ts`, which `tsc` does not emit.
+
+- b3c1651: The inventory admin screens' writes on this module's own tables run as Commands: a warehouse's create, update and removal (`POST`, `PATCH` and `DELETE` under `/api/v1/admin/warehouses`) as `warehouse.create`, `warehouse.update` (or `warehouse.deactivate` / `warehouse.reactivate` when the only change is the active flag) and `warehouse.delete`; a warehouse ↔ sales channel assignment's assign, update and unassign (`POST`, `PATCH` and `DELETE` under `/api/v1/admin/sales-channels/:channelId/warehouses`) as `warehouse_channel.assign`, `warehouse_channel.update` and `warehouse_channel.unassign`; a stock level set (`PUT /api/v1/admin/inventory/levels`, the deprecated `PUT /api/v1/admin/inventory` and the assistant's `inventory.set_stock_level`) as `stock_level.adjust`; and a CSV stock import (`POST /api/v1/admin/inventory/import`) as `stock_level.bulk_import`. Each write and its one audit-log entry commit together, and the entry names the operator the Command Bus resolves from the request. The action names, the objects and the recorded state are unchanged. A warehouse ↔ sales channel assignment's entry now also carries the request's IP address and user agent, which it left empty until now. A CSV import applies its file whole or not at all: the file is parsed and every SKU resolved first, then the valid rows are written on one transaction with the file's one entry, so a row the database refuses leaves none of the file applied — until now each row committed on its own, and the rows before a refused one stayed applied. Rows the parse rejects (a malformed row, an invalid quantity, an unknown SKU) are still reported and skipped, as before. `inventory.adjusted.v1` is dispatched once the write has committed, and not for a write that is rolled back. `WarehouseService`, `WarehouseChannelService`, `StockLevelService` and `CsvStockImporter` take the Command Bus in place of the audit-log writer they took, their write methods no longer take an `InventoryAuditContext` argument, `InventoryAuditContext` is gone, and `InventoryCradle` no longer names `auditLogService`. The `resolveAdminAuditContext` module option and the `inventoryAdminAuditContext` cradle entry are removed, together with the platform's registration of that name; the Command Bus resolves the actor from the request.
+- ddf86ac: The low-stock alert has one language: the system-default sales channel's default language. It is
+  passed to the template e-mail as its `language`, and the plain-text fallback sent when the template
+  is not available is written from this module's bundle (`lowStockAlert.email.subject`,
+  `lowStockAlert.email.text`) in that language through `messageLanguageOf`. It is English when the
+  language is not enabled. English and Polish wording ships in the bundle. The module now declares
+  `_i18n` in `dependencies`, and `InventoryModuleOptions` gains an optional `translate`.
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [e5dcb66]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [a202da3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+  - @endora-commerce/email-components@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

@@ -105,9 +105,11 @@ export interface CommandOutcome<TResult> {
   readonly before?: AuditState;
   /**
    * Snapshot recorded as the audit `stateAfter`. Omit/`null` when there is nothing to record.
-   * `null` is not a removal marker: a removal's after-state may come out as `{ source }`
-   * (a port caller's code) or `{ extensions }` (hook notes), and a reader tells a removal by
-   * the entry's action (`specs/conventions/audit-state.md` §8).
+   * `null` is not a removal marker: a removal's after-state may come out as `{ reason }` (a
+   * code saying why the record went) or `{ extensions }` (hook notes), and a reader tells a
+   * removal by the entry's action (`specs/conventions/audit-state.md` §8). A port caller's
+   * code is never part of it: it is {@link Command.callerSource}, recorded in its own column
+   * (issue #2672).
    */
   readonly after?: AuditState;
   /**
@@ -176,6 +178,22 @@ export interface Command<TResult = unknown> {
    * the handler runs in a scope pinned to that Organization.
    */
   outboxData?(result: TResult): OutboxData & { readonly organizationId?: string | null };
+
+  /**
+   * The code of the integration that asked for this write through an aggregate
+   * port (`specs/186-aggregate-ports/` R-4, D-293.6), `aggregateCommandSourceSchema`'s
+   * shape. The bus records it as the entry's own `callerSource`, beside the
+   * actor and never inside the after-state, so it cannot replace a field of the
+   * record that is called `source` (issue #2672). It is recorded on every entry
+   * this Command writes, one that holds only hook notes included, and a Command
+   * that answers `skipAudit` with no notes records nothing.
+   *
+   * Set by `withCallerOptions`; a child Command run through `ctx.run` does not
+   * inherit it. The bus refuses a value outside the shape with
+   * `422 VALIDATION_FAILED` before the Command is captured or run. Middleware
+   * and hooks do not see it.
+   */
+  readonly callerSource?: string;
 
   /**
    * Caller-supplied extension input, keyed by module id (FR-018, FR-019). Each

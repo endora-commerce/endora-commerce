@@ -1,5 +1,256 @@
 # @endora-commerce/mod-i18n
 
+## 0.116.0
+
+### Minor Changes
+
+- 5607d38: `@endora-commerce/mod-i18n` declares two more `FORBIDDEN` detail tokens, translated in en and pl, for an administrator whose product visibility is restricted (`specs/202-product-visibility-rules/` D32, FR-110). A client that maps `details.code` of a `403 FORBIDDEN` to a message gains two cases; neither sentence names a category.
+
+  - `errors.FORBIDDEN.product_visibility_restricted_product_feed_generate` — generating a product feed: en "Your role has limited product visibility, so it cannot generate product feeds. Ask an administrator with full product visibility."
+  - `errors.FORBIDDEN.product_visibility_restricted_product_feed_selection_update` — changing which products or prices a product feed holds: en "Your role has limited product visibility, so it cannot change which products or prices a product feed holds. Ask an administrator with full product visibility."
+
+- f3c2d7c: `@endora-commerce/mod-i18n` declares seven new `FORBIDDEN` detail tokens, translated in en and pl, for an administrator whose product visibility is restricted (`specs/202-product-visibility-rules/` FR-087, FR-100). A client that maps `details.code` of a `403 FORBIDDEN` to a message gains seven cases. Every sentence says that the role has limited product visibility and asks for an administrator with full visibility; none names a category.
+
+  - `errors.FORBIDDEN.product_visibility_restricted_api_key_create` — creating an API key: en "Your role has limited product visibility, so it cannot create API keys. Ask an administrator with full product visibility."
+  - `errors.FORBIDDEN.product_visibility_restricted_impersonation_start` — starting an impersonation: en "Your role has limited product visibility, so it cannot log in as a customer. Ask an administrator with full product visibility."
+  - `errors.FORBIDDEN.product_visibility_restricted_product_feed_create` — creating a product feed: en "Your role has limited product visibility, so it cannot create product feeds. Ask an administrator with full product visibility."
+  - `errors.FORBIDDEN.product_visibility_restricted_product_feed_duplicate` — duplicating a product feed: en "Your role has limited product visibility, so it cannot duplicate product feeds. Ask an administrator with full product visibility."
+  - `errors.FORBIDDEN.product_visibility_restricted_product_feed_token_rotate` — replacing a product feed's link: en "Your role has limited product visibility, so it cannot replace a product feed's link. Ask an administrator with full product visibility."
+  - `errors.FORBIDDEN.product_visibility_restricted_product_feed_download` — downloading a product feed file: en "Your role has limited product visibility, so it cannot download product feed files. Ask an administrator with full product visibility."
+  - `errors.FORBIDDEN.product_visibility_restricted_product_feed_delivery_update` — saving a product feed's delivery settings: en "Your role has limited product visibility, so it cannot save a product feed's delivery settings. Ask an administrator with full product visibility."
+
+  It also adds `apiKeys.create.restricted.hint` (en "Limited product visibility: this role cannot create API keys.", pl "Ograniczona widoczność produktów: ta rola nie może tworzyć kluczy API."), the short reason the API keys screens show beside the create they disable for such an administrator (FR-102).
+
+- 457f2e0: A quote line can carry the representative's description, and a quote can hold titled separators among its lines (`specs/208-quote-line-editing/`). Additive; nothing is renamed or removed.
+
+  - The admin create and modify bodies (`POST` / `PATCH /api/v1/admin/quote-requests`) accept per line `lineDescription` (trimmed, up to 2 000 characters, `null` clears) and a `separators` list (`{ id?, title, groupKey, lineIndex }`, at most 100, the whole set). Without `separators` the stored ones are kept and re-anchored to their lines. A `lineIndex` past its section, a `groupKey` naming no group, an `id` that is not this quote's separator, and `separators` without `items` answer `400` at the field's path.
+  - Every reply carries per line `lineDescription` and the top-level `separators` (`{ id, title, groupId, lineIndex, ordinal }`); the customer reply leaves out the separators of a group with no line. Customer writes are unchanged: a customer body carrying either stores nothing.
+  - New table `quote_request_separators` (migration in this module). Revisions record the separators and each line's description; the history lists description and separator changes (new core bundle keys, en and pl). The `quote_request.modify` and `quote_request.create_on_behalf` audit states gain `separatorCount` and `lineDescriptionCount`, never the text.
+  - The quote PDF's lines collection gains the `lineDescription` field and declares the separators as divider rows; the built-in layout prints the description after the customer's note.
+  - Contracts: new `separatorInputSchema`, `QUOTE_SEPARATORS_MAX`, `SEPARATOR_TITLE_MAX`, `QUOTE_LINE_DESCRIPTION_MAX`, `quoteRequestSeparatorSchema`, `interleaveSeparators` (with `omitEmptyGroups`, which drops rather than re-homes the separators of a section holding no line), `separatorsInLineSections` and the history change kinds `line_description` and `separator_*`. A line description is trimmed before its length is checked.
+
+  **Upgrade note.** Until the admin quote editing screens ship, descriptions and separators can be set through the admin API only (the create and modify bodies above); the admin quote screens do not edit them yet. The history reads a revision recorded before the upgrade as having no separators, so the first separator added to an older quote is listed as _separator added_.
+
+- f3c2d7c: The "no fixed price" marker of the product visibility rules (`product-visibility-rules`) reaches the admin API. An administrator restricted to a visibility category sees `noFixedPrice: true` on a product they see only because a "≥ 0" condition of their category is met at price 0 — no condition of the category is met with a price above 0. The field is additive and optional, and it is **absent** for every unrestricted administrator (their answers are unchanged byte for byte), with `product_visibility_rules` off or absent, and in every customer reply.
+
+  - `@endora-commerce/mod-product-visibility-rules`: `adminProductVisibilityPort.noFixedPrice(scope, productIds)` now answers the marked products in one read of the catalogue-price flags at the generations the scope is narrowed by (in-force designations only); it was an empty set. It is empty for every scope that is not restricted, and for a category with no "≥ 0" condition.
+  - `@endora-commerce/mod-catalog`: `GET /api/v1/admin/catalog/products` rows and `GET /api/v1/admin/catalog/products/:id` carry `noFixedPrice: true` on a marked product, read once per page. Variant rows, `batch-by-id` and the write answers do not carry it. The detail, like the list, is now sent `Cache-Control: private, no-store`.
+  - `@endora-commerce/mod-quote-requests`: every admin answer of the full quote — `GET`, `POST` and `PATCH /api/v1/admin/quote-requests[/:id]`, `PATCH /api/v1/admin/quote-requests/:id/parties`, the share, approve, cancel and assign answers — carries `noFixedPrice: true` on a line whose product (or its variant) is marked for the requesting administrator, read live, whatever the line's agreed price. It never affects `QUOTE_INCOMPLETE` or the share. When the read fails after a write has committed (create, modify, parties change, share, approve, cancel, assign), the write answers the quote without the field instead of an error, and the failure is logged in full at error level; `GET` still fails. `RfqAdminServiceDeps` gains the required `log: PlatformLogger`: a composition that constructs `RfqAdminService` itself must pass one (before: `new RfqAdminService({ …, productVisibility })`; now: `new RfqAdminService({ …, productVisibility, log })`). `quoteRequestsModule(options)` passes `options.log`, or a console logger when it is absent, so the failure is never swallowed. `QuoteLineVisibility` gains `noFixedPriceLines(operator, lines)`; a composition that builds `quoteRequestsModule(options)` with its own `productVisibility` must implement it (one built with `createQuoteLineVisibility` already does). `QuoteRequestAdminCommandDeps.productVisibility` now asks only for `assertLinesInCategory`.
+  - `@endora-commerce/contracts`: `quoteRequestItemSchema` gains the optional `noFixedPrice: true` (admin replies only), and `adminProductNoFixedPriceSchema` / `AdminProductNoFixedPrice` describe the field on the admin product row and detail.
+
+  The Admin UI shows the marker. A restricted administrator sees the words "no fixed price" (pl "brak ustalonej ceny", `productBrowser.marker.noFixedPrice` in `@endora-commerce/mod-i18n`) as a neutral outline badge under a marked product in the product picker and the product browser of the quote screens, and on a quote line — **Create quote request** and the quote's overview and **Modify** — while the line has no agreed price above 0; typing a price above 0 hides it. On **Modify** a kept or split line follows its stored agreed price until the operator edits the field (the field opens with the customer's desired price, which is not agreed); an added or switched line follows the typed price. The badge carries a small decorative tag icon and a darker border, so it is not read as the _Inactive_ outline badge. The order create screen never shows it. An unrestricted administrator sees nothing new.
+
+### Patch Changes
+
+- 5831227: `DateInput` (`@endora-commerce/admin-kit/ui`) gains a calendar: a button inside the field opens a
+  date-picker dialog whose month and weekday names come from `Intl` in the admin UI language, with
+  the week starting on that language's first day (Sunday in English, Monday in Polish). Days outside
+  `min` / `max` are disabled. The keyboard works as the WAI-ARIA date-picker pattern describes
+  (arrows, PageUp / PageDown with and without Shift, Home / End, Enter / Space, Escape), and
+  Alt+ArrowDown in the field opens it. A picked day reaches the call site as `YYYY-MM-DD` through
+  the existing `onChange`.
+
+  The calendar is on by default. The new optional prop `calendar={false}` leaves it out, and a
+  read-only field never shows it. No existing prop changes, and no dependency is added.
+
+  Ship its `core` translation keys, `common.dateInput.calendar.*`, in English and Polish.
+
+- 12847a1: Add `DateInput` (and its `DateInputProps` type) to `@endora-commerce/admin-kit/ui`: a calendar-date
+  field in the admin UI language, for admin code that used `<input type="date">`, whose placeholder
+  and day / month / year order follow the browser's locale instead.
+
+  It takes and gives back `YYYY-MM-DD` (`''` for none), as the native control does:
+  `<DateInput value={date} min={from} max={to} onChange={(value) => setDate(value)} />`. It shows the
+  date in the order and with the separators of the translation context's language
+  (`MM/DD/YYYY` in English, `DD.MM.RRRR` in Polish), reads loosely typed dates, steps the day, month
+  or year under the caret with ArrowUp / ArrowDown within `min` / `max`, and refuses a date that does
+  not exist with a visible, linked error and a custom validity. `onChange` receives `''` while the
+  text is empty, incomplete or not a date. `id`, `disabled`, `required`, `readOnly`, `aria-*` and
+  `className` reach the `<input>`, so `FormField` names and describes it like an `Input`. There is no
+  calendar popover.
+
+  Ship its `core` translation keys, `common.dateInput.*`, in English and Polish. No existing export
+  changes.
+
+- 0dcde83: Add optional `dirtyCount` to `StickyFormActions` and `UnsavedChangesHint` for a pluralised
+  unsaved-changes hint. `StickyFormActions` accepts the count without `dirty` or a
+  `SaveSessionProvider`. A supplied count takes precedence over `dirty`: positive counts show
+  the number of unsaved changes, and zero leaves the polite live region mounted and empty.
+  Callers that omit the count retain their existing behaviour.
+
+  Ship the corresponding `core` translation keys, `form.unsavedChanges.count.*`, in English
+  and Polish. Existing `saveSession.action.count.*` Save button labels are unchanged.
+
+- e5dcb66: The `core` bundle carries the order e-mail labels in English and Polish: the order summary column headers (`emailComponents.orderSummary.column.sku`, `.item`, `.qty`, `.price`), the totals and address labels (`emailComponents.orderTotals.subtotal`, `.tax`, `.delivery`, `.discount`, `.total`, `.none`, `.taxId`) and the order-totals canvas hint (`emailComponents.previewHint.orderTotals`). An operator can translate them on the Translations screen for every enabled language, and override them for all channels or for one sales channel.
+- 8bffebd: `TranslationInheritedFromSchema` and `TranslationChainStepSchema` gain an optional
+  `moduleId`: the overlay module that wrote the text, set when `layer` is `overlay`.
+  `TranslationRowSchema` gains optional `overlayModuleIds`, the overlay modules that
+  write the key when `source` is `overlay` — one id, or several when languages differ.
+  `source` stays `module` | `overlay`. The translations screen names that module on the
+  source badge and the inheritance badge (`translations.source.overlay`,
+  `translations.inherited.overlay`). A response without the id still shows the previous
+  wording.
+- ba5da6e: `TranslationSummaryResponseSchema` gains `data.moduleNames`, a record from module id to that
+  module's name in the reader's language, for every module the summary lists.
+
+  `GET /api/v1/admin/i18n/translations/summary` (`translations:read`) now answers it. Each name is
+  the one `GET /api/v1/admin/modules` gives: the module's `module.name` bundle key, with overrides
+  applied and English as the fallback. A namespace that is not a module, such as the storefront
+  catalogue's `storefront`, has no entry.
+
+  The Translations screen's **Module** filter and completeness report now take their names from the
+  summary and no longer read `GET /api/v1/admin/modules`. A role holding only `translations:read`
+  sees module names instead of ids, and needs no `platform.modules.read`.
+
+- fa9fe18: Issue #2483 — when `module:install` changes a translation bundle the database already held, the `_i18n` lifecycle participant logs a line naming the module and the changed languages and pointing at `i18n:reload`: key renames and override statuses are completed by the next start or `i18n:reload`, not by the install (spec 206 FR-041 and FR-071, amended). `I18nService.installBundlesForModule` also returns `changed`, the languages whose stored entries differed from the bundle files (a language with no stored bundle before the call is not in it); `installed` is unchanged.
+- eba135e: The CMS page builder and the e-mail builder seed content in the language being edited, any language enabled on the Languages screen, not only English or Polish. A section preset's placeholder copy, the read-more summary and the latest posts' read-more label are read from the `core` bundle of that language, so a German page gets the German text an operator wrote on the Translations screen. Until that bundle has been read, and when it cannot be, the built-in English or Polish text is used, as before.
+
+  - `_i18n`: the `core` bundle gains the `pageBuilder.contentDefaults.*` keys in English and Polish.
+  - `cms`: the page builder and its section presets read them.
+  - `page-builder-admin`: the e-mail builder reads them.
+
+- a202da3: The order summary block on the e-mail builder canvas draws its column captions and its totals caption in the language being edited. It reads them from the `core` messages the editor supplies through `EmailPreviewMessagesProvider`: the column keys the sent e-mail already uses (`emailComponents.orderSummary.column.sku`, `.item`, `.qty`, `.price`) and a new `emailComponents.previewHint.orderSummaryTotals` key, which the `core` bundle ships in English and Polish. A key the editor does not supply keeps the built-in English caption. An editor that supplies no messages draws the block as before.
+- 6f34a6d: Admin screens name categories, products, attributes and sales channels in the admin language, any enabled one, through the kit's `useAdminName()`. A German admin used to see English names, and a channel named only in another language showed its first name or its code.
+
+  - `catalog`: the category tree, the category editor's parent list, and the category and product content screens. A content screen opens on the tab of the admin language when a channel offers it. While the channels cannot be read, the fallback field is a stored code of the admin language, else the canonical tag English and Polish names have always been keyed by (`en-US`, `pl-PL`), else the admin language itself (`de`).
+  - `meta_ads`, `google_analytics`, `linkedin_ads`: the channel column and the channel select. `salesChannelLabel` takes the `useAdminName()` picker in place of the language.
+  - `_i18n`: the translation editor's channel names. `listSalesChannelNames` takes the `useAdminName()` picker in place of the language.
+  - `price_lists`: `useLocalizedName` calls `useAdminName()`.
+  - `forms`: the entry's channel name. `quote_requests`: the channel choice on the new quote request screen. `product_feeds`: the category and attribute names in the feed criteria.
+
+- 6f584be: The admin quote request detail screen titles the header note after who created the request. A quote a sales rep created in the admin shows its note as "Note for the customer" ("Notatka dla klienta"), because that note is written to the customer. A request the customer submitted still shows "Buyer note" ("Uwagi kupującego").
+- bba807c: Issue #2754 — a complaint settled with a refund or a credit before the order's first VAT invoice records its refund's corrective invoice as `awaiting_invoice` instead of `not_due`; a return settled before the invoice stays `not_due`. The new `returnCaseCommandPort` (`ReturnCorrectiveInvoiceService`) issues those corrections straight after the invoice, through `correctiveInvoicePort.createCorrection` with the input the settlement builds (`buildCorrectionInput`, shared by both), and records each outcome, `issued` or `failed`, through the Command `return_case.corrective_invoice.record`. Its audit-log entry holds the refund and the correction by id, the outcome and the trigger code (`invoice_issued` or `operator`).
+
+  The Command lives in `src/backend/commands/return-case-corrective-invoice-record.command.ts`. A case whose lines cannot be read or whose outcome cannot be recorded is reported in `failed` for that case, and the next case is still attempted; only a `ModuleDisabledError` is thrown.
+
+  `POST /api/v1/admin/returns/:id/corrective-invoice` (`returns:write`) issues a waiting, failed or legacy `not_due` complaint's correction, under the order's returns lock; an issued one answers as it is, and one whose order still has no VAT invoice answers its outcome unchanged. The case screen shows a waiting and a failed corrective invoice, both with _Issue corrective invoice_, and reads the session only where that action can appear.
+
+  The correction is mandatory for a complaint settled with money before the order's first VAT invoice: the settlement ignores `createCorrectiveInvoice: false` for it, the prefill answers `correctiveInvoiceRequired: true`, and the settlement form shows the option ticked and disabled with a hint. Whether the order has its VAT invoice is read through `invoices`' published `invoiceReadPort.listForOrder`, a new `degrades-without` edge in the manifest; with `invoices` off the correction is not mandatory.
+
+  The day a complaint's reduction was agreed is the calendar day in the channel's `returns.time_zone`, not the UTC day, both at the settlement and after the invoice (`calendarDay` is exported from `domain/withdrawal-period.ts`; `createReturnsTimeZoneResolver` is shared by the plugin and the port).
+
+  `listForOrder` marks a complaint's refund whose correction waits with `awaitingCorrection: true`.
+
+  **Complaints 0.115.0 left on `not_due`.** 0.115.0 recorded a complaint settled with money before the order's first VAT invoice as `not_due`. Nothing is backfilled; at runtime a complaint's `not_due` is read as `awaiting_invoice`: `issuePendingCorrectiveInvoices` picks it up after the order's first VAT invoice, `listForOrder` marks it `awaitingCorrection`, and the case offers _Issue corrective invoice_ for it. The refund keeps no reason of its own, so the case's `kind = complaint` is what tells it apart: in 0.115.0 `not_due` was written only for `order_not_invoiced`, and since 0.116.0 no complaint is recorded `not_due`. A return's `not_due` is final and untouched.
+
+  **Migration.** One migration widens the `refunds_corrective_invoice_outcome_check` constraint to `awaiting_invoice` and `failed`. Its `down` maps both to `not_requested`. Rows written before it are not backfilled: a complaint settled before the upgrade keeps `not_due` on its row and is picked up at runtime, as above.
+
+  `@endora-commerce/mod-i18n` ships the sentence for the new `INVALID_TRANSITION` detail token `corrective_invoice_not_pending` (a case with no corrective invoice waiting), in English and Polish.
+
+- Updated dependencies [44b600e]
+- Updated dependencies [44b600e]
+- Updated dependencies [838c498]
+- Updated dependencies [323c91c]
+- Updated dependencies [367e953]
+- Updated dependencies [7ee8d55]
+- Updated dependencies [5831227]
+- Updated dependencies [12847a1]
+- Updated dependencies [9e65edd]
+- Updated dependencies [e511c7a]
+- Updated dependencies [e511c7a]
+- Updated dependencies [abbf2c1]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [2811bd2]
+- Updated dependencies [6a1ef1e]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [d641f32]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [7f945fa]
+- Updated dependencies [457f2e0]
+- Updated dependencies [b1ee0f1]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [95198d9]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [0f56129]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [7ead938]
+- Updated dependencies [cf6a91c]
+- Updated dependencies [30c1a96]
+- Updated dependencies [23edd38]
+- Updated dependencies [ef7551b]
+- Updated dependencies [a0b13b8]
+- Updated dependencies [f722f67]
+- Updated dependencies [b36560d]
+- Updated dependencies [7dd4562]
+- Updated dependencies [0dcde83]
+- Updated dependencies [0493170]
+- Updated dependencies [6c659b1]
+- Updated dependencies [2c3993f]
+- Updated dependencies [bddf732]
+- Updated dependencies [cbdc389]
+- Updated dependencies [fb935bf]
+- Updated dependencies [f580898]
+- Updated dependencies [ae19cc9]
+- Updated dependencies [00b5fd4]
+- Updated dependencies [8bffebd]
+- Updated dependencies [ba5da6e]
+- Updated dependencies [fa9fe18]
+- Updated dependencies [dac0dc1]
+- Updated dependencies [3a61e36]
+- Updated dependencies [00447f7]
+- Updated dependencies [af99e8f]
+- Updated dependencies [0e63690]
+- Updated dependencies [e2bde49]
+- Updated dependencies [2858fe7]
+- Updated dependencies [1488312]
+- Updated dependencies [ee78e70]
+- Updated dependencies [d6817f3]
+- Updated dependencies [d6817f3]
+- Updated dependencies [ee78e70]
+- Updated dependencies [6f34a6d]
+- Updated dependencies [5f0187d]
+- Updated dependencies [18e5e64]
+- Updated dependencies [c17c7fb]
+- Updated dependencies [4298b01]
+- Updated dependencies [2b95124]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [bd05b02]
+- Updated dependencies [05addda]
+- Updated dependencies [bba807c]
+- Updated dependencies [1ac806e]
+- Updated dependencies [09e7995]
+- Updated dependencies [db66572]
+- Updated dependencies [db66572]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [f3c2d7c]
+- Updated dependencies [ea1d062]
+  - @endora-commerce/contracts@0.116.0
+  - @endora-commerce/admin-kit@0.116.0
+  - @endora-commerce/platform@0.116.0
+
 ## 0.115.0
 
 ### Minor Changes

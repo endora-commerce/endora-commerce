@@ -1228,11 +1228,16 @@ total gross.
   product was deleted since; a deleted product also prints no SKU or
   attributes. The variant label is printed as stored.
 - The **product page URL** is the product's page on the storefront of the
-  quote's sales channel, in the layout's language: the channel's *Storefront
+  quote's sales channel, in the layout's language when the channel offers it,
+  otherwise in the channel's default language: the channel's *Storefront
   URL* setting, else the `STOREFRONT_BASE_URL` environment variable, followed
   by the product's storefront path (`/en/p/drill`). It is empty for a product
   deleted since the quote was made or one the channel does not carry, and when
   neither address is configured.
+  It is printed only for a product the quote's organization can open on the
+  channel when the PDF is produced; for an archived product, one switched off in
+  that language, outside its publication window or outside the organization's
+  audience, the line keeps its name, SKU and attributes and prints no URL.
   Print it as a column, or tick *Print as a link* on the product name column
   to make each name a link to its page (off by default).
 
@@ -1942,7 +1947,7 @@ never resolve it for a customer-facing route.
 **Options** (the last parameter of every method):
 
 - `source` — a lower-case code naming the integration (`erp`, `pim.sync`, at
-  most 64 characters), recorded as `source` in the audit entry beside the
+  most 64 characters), recorded as the audit entry's own `callerSource` beside the
   actor. It is what tells two integrations apart when both write as the
   system. Any other value is refused with `422 VALIDATION_FAILED` before
   anything is written.
@@ -2056,9 +2061,14 @@ ctx.commandHooks([
   the buyer reads a sentence worded for them (token `submission`).
 - **It is audited in the same write.** `assign` runs this module's own
   `quote_request.assign` command as a child of the submission: its own audit
-  entry, with the hook's module id as `source`, beside the unchanged
-  `quote_request.create` or `quote_request.resubmit` entry. Assigning the
-  current assignee again writes nothing.
+  entry, with the hook's module id as its `callerSource`, beside the unchanged
+  `quote_request.create` or `quote_request.resubmit` entry. A module id that is
+  not a valid caller code (one that starts with `_`, say, or is longer than 64
+  characters) is recorded mapped to one: lower-cased, every character outside
+  `a-z`, `0-9`, `_`, `.` and `-` replaced with `_`, anything before the first
+  letter dropped (`module` when nothing is left), and cut to 64 characters, so
+  the submission is never refused for it. Assigning the current assignee again
+  writes nothing.
 - **The notifications go to the assignee.** The operators told about a new
   request are the assignee and the Organization's representatives (see
   *Notifications*). After `assign` they are recorded again, so the assignee is

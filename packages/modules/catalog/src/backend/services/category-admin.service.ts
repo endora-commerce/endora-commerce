@@ -18,10 +18,9 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
-import type { Command, CommandBus, UndoResult } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type Command, type CommandBus, type UndoResult } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 import {
   makeCreateCategoryCommand,
   makeDeleteCategoryCommand,

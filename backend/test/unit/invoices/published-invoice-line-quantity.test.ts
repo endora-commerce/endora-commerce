@@ -3,12 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { contractSource } from '../../helpers/published-port-source.js';
 
 /**
- * Issue #1364 — the rule an outside reader of invoice lines needs, in the
- * published contract. Since #1364 an invoice and a proforma carry a complaint
- * refunded before them as a price reduction: a line stored with quantity 0 and
- * a negative value at the goods' rate, as corrections have since #885. The
- * rule is stated in terms every published line carries — quantity 0 and a
- * non-zero `netValue` — on any document, and the value is read from
+ * Issues #1364 and #2754 — the rule an outside reader of invoice lines needs,
+ * in the published contract. A proforma carries a complaint refunded before it
+ * as a price reduction: a line stored with quantity 0 and a negative value at
+ * the goods' rate, as corrections have since #885. A VAT invoice never does:
+ * such a complaint is corrected by a corrective invoice issued straight after
+ * the first invoice (#2754). The rule is stated in terms every published line
+ * carries — quantity 0 and a non-zero `netValue` — and the value is read from
  * `netValue` / `grossValue`. Since #2663 the line also publishes its
  * `orderItemId` and `lineKind`, which name the goods line a reduction reduces.
  *
@@ -59,26 +60,33 @@ function memberDocBlock(file: string, interfaceName: string, member: string): st
     .trim();
 }
 
-describe('the published invoice line quantity rule (#1364)', () => {
+describe('the published invoice line quantity rule (#1364, #2754)', () => {
   const doc = propertyDocBlock('invoices.ts', 'invoiceLineSchema', 'quantity');
 
-  it('states the rule on any document, in published terms only', () => {
+  it('states the rule on a correction and a proforma, in published terms only', () => {
     expect(doc).toContain(
-      'On any document (invoice, proforma or correction), a line with quantity 0 and a non-zero `netValue` is a price reduction',
+      'On a correction or a proforma, a line with quantity 0 and a non-zero `netValue` is a price reduction',
     );
   });
 
-  it('states what it is on an invoice or a proforma', () => {
-    expect(doc).toMatch(/On an invoice or proforma it is negative and taxed at the goods' rate/);
+  it('states what it is on a proforma', () => {
+    expect(doc).toMatch(/On a proforma it is negative and taxed at the goods' rate/);
     expect(doc).toContain('#1364');
+  });
+
+  it('says a VAT invoice never carries one, and how such a complaint is documented instead', () => {
+    expect(doc).toMatch(/A VAT invoice never carries one/);
+    expect(doc).toMatch(/corrective invoice issued straight after it/);
+    expect(doc).toContain('#2754');
   });
 
   it('says where its value is read from', () => {
     expect(doc).toMatch(/Read its value from `netValue` \/ `grossValue`; `unitNetPrice` is informational/);
   });
 
-  it('no longer limits the rule to a correction', () => {
-    expect(doc).not.toMatch(/^On a correction, a goods line/);
+  it('no longer says an invoice carries one', () => {
+    expect(doc).not.toMatch(/On an invoice or proforma/);
+    expect(doc).not.toMatch(/On any document/);
   });
 });
 

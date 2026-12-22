@@ -97,8 +97,8 @@ describe('catalogProductCommandPort — the admin routes’ Commands (#1825)', (
   }
 
   const entries = (productId: string) =>
-    fx.sql<{ action: string; actor_admin_user_id: string | null; state_after: Record<string, unknown> | null }>(
-      `select action, actor_admin_user_id, state_after from audit_log_entries
+    fx.sql<{ action: string; actor_admin_user_id: string | null; caller_source: string | null; state_after: Record<string, unknown> | null }>(
+      `select action, actor_admin_user_id, caller_source, state_after from audit_log_entries
         where object_type = 'product' and object_id = ? order by acted_at, id`,
       [productId],
     );
@@ -346,6 +346,8 @@ describe('catalogProductCommandPort — the admin routes’ Commands (#1825)', (
     );
     expect(viaPort.audit.map((e) => e.action)).toEqual(['product.scoped_values.import']);
     expect(viaPort.audit[0]!.stateAfter).toMatchObject({ source: 'pim_connector' });
+    // Issue #2672 — and, like every port write, the entry's own column.
+    expect(viaPort.audit[0]!.callerSource).toBe('pim_connector');
     expect((viaPort.sideEffects as Array<{ name: string }>).map((e) => e.name)).toContain('product.updated.v1');
   });
 
@@ -353,7 +355,9 @@ describe('catalogProductCommandPort — the admin routes’ Commands (#1825)', (
     const id = await fresh();
     await asAdmin(() => port.update(id, { name: 'Sourced' }, { source: 'erp.sync' }));
     const [last] = (await entries(id)).slice(-1);
-    expect(last).toMatchObject({ action: 'product.update', actor_admin_user_id: TEST_ADMIN_ID, state_after: { source: 'erp.sync' } });
+    // Issue #2672 — the caller's code is the entry's own column, not a key of the state.
+    expect(last).toMatchObject({ action: 'product.update', actor_admin_user_id: TEST_ADMIN_ID, caller_source: 'erp.sync' });
+    expect(last!.state_after).not.toHaveProperty('source');
 
     const before = (await entries(id)).length;
     expect(await refusal(asAdmin(() => port.update(id, { name: 'Bad' }, { source: 'Not A Code' })))).toEqual({

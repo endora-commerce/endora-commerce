@@ -66,12 +66,30 @@ describe('expectPortParity', () => {
     ).resolves.toMatchObject({ port: { audit: [{ objectId: 'org-b' }] } });
   });
 
-  it('ignores the source a port caller recorded beside the state', async () => {
+  it('ignores the caller code a port call recorded in the entry’s own column (issue #2672)', async () => {
+    await expect(parity(observation(), observation({ audit: [entry({ callerSource: 'erp.sync' })] }))).resolves.toBeDefined();
+  });
+
+  it('compares a field of the record named `source` like any other field (issue #2672)', async () => {
+    const route = observation({ audit: [entry({ stateAfter: { status: 'active', version: 2, source: 'manual' } })] });
     await expect(
-      parity(
-        observation(),
-        observation({ audit: [entry({ stateAfter: { status: 'active', version: 2, source: 'erp.sync' } })] }),
-      ),
+      parity(route, observation({ audit: [entry({ stateAfter: { status: 'active', version: 2, source: 'erp' } })] })),
+    ).resolves.toBeDefined();
+    await expect(
+      parity(route, observation({ audit: [entry({ stateAfter: { status: 'active', version: 2 } })] })),
+    ).rejects.toThrow(/audit entries/);
+    await expect(
+      parity(route, observation({ audit: [entry({ stateAfter: { status: 'active', version: 2, source: null } })] })),
+    ).rejects.toThrow(/audit entries/);
+  });
+
+  it('leaves out the after-state keys the caller names as recorded differently by the two paths', async () => {
+    await expect(
+      expectPortParity({
+        viaRoute: async () => observation({ audit: [entry({ stateAfter: { status: 'active', source: 'self_service' } })] }),
+        viaPort: async () => observation({ audit: [entry({ stateAfter: { status: 'active', source: null } })] }),
+        ignoreAfterKeys: ['source'],
+      }),
     ).resolves.toBeDefined();
   });
 

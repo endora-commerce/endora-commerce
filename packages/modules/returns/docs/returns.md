@@ -43,6 +43,7 @@ Admin routes are gated by `returns:read` (read) / `returns:write` (mutations).
 | `POST /api/v1/admin/returns/:id/reject` | admin | Reject with a mandatory reason |
 | `POST /api/v1/admin/returns/:id/transition` | admin | Guarded status transition |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | admin | Prefill / execute settlement |
+| `PUT /api/v1/admin/returns/:id/delivery-refused` | admin | Mark a return's parcel refused and never delivered, or clear the mark, before settlement (see *A parcel refused and never delivered*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | admin | Record / revoke the consumer's consent to a resolution other than a refund (see *Consumer withdrawal*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | admin | List / add comment (visibility + notify; see *Notifications*) |
 | `GET /api/v1/admin/returns/notification-health` | admin | Where the new-case e-mail goes to nobody (see *Notifications*) |
@@ -131,6 +132,16 @@ Transitions are enforced; the initial status is immutable; terminal statuses
 have no outgoing edges. Each transition emits templated `return.status.*`
 before/after events and is written to the audit log — whether it had a reason
 (`hasReason`), never the reason's text.
+
+A customer and a guest read a status in the language of the page, any language
+enabled on the Languages screen: its name in that language, then a name stored
+for the same primary language, then its default name, then its English name,
+then its code.
+
+In the admin, a status and a return reason are named in every language enabled on
+the Languages screen: the editor has one field per language, and one name is
+enough. A name stored in a language that is no longer enabled is still shown, and
+a save keeps it.
 
 ## Notifications
 
@@ -400,8 +411,14 @@ ticks it, and the case is refused without it — or *Information only*.
 - Changing a clause's text or link starts a new revision. A customer who submits
   while the terms changed is asked to read and accept them again
   (`422 RETURN_CLAUSES_NOT_ACCEPTED`).
+- The editor has a tab for every language enabled on the Languages screen, and for
+  any other language the clause already holds.
 - The label and the text are required in the default language. The customer sees
-  them in their language, falling back to the default one.
+  them together in the language of the page — any language enabled on the
+  Languages screen — then in a language stored for the same primary language, then
+  in English, then in the first language that has both. The case records the
+  language they were shown in — English when the clause has no text in the page's
+  language.
 
 ## Settling an off-platform case
 
@@ -427,6 +444,39 @@ read-only weekend, written as a `'*'` or prefix `admit` command middleware — d
 not stop this erasure. Only a rule that names `return_case.erase_personal_data`
 exactly can hold it, for example under a legal hold; the data then stays until the
 rule lets it through.
+
+## Demo reset {#demo-reset}
+
+`demo reset` deletes the demo organization's return cases with their attachment rows,
+and also the demo organization's unclaimed uploads (files sent but never attached to a
+case). **The files those rows point at stay in object storage: the reset deletes none of
+them.** Before the rows go it counts the files, and its report names them on the line for
+the return cases: the storage backend, the key prefix and the number of files, with how
+many of them were unclaimed uploads. For example:
+
+```text
+return cases of the demo organisation; 3 attachment files left in storage, not deleted: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+```
+
+A customer's file is stored as `returns/<organizationId>/<attachmentId>`, a guest's as
+`returns/guest/<attachmentId>`. Rows with no stored file, and old rows that point at a
+media-library asset, are not counted. The line shows the section name alone when the
+demo left no file.
+
+To remove the files, do it by hand after the reset has finished, in the backend the line
+names, under the key prefix it names:
+
+- `local` — the `returns/` directory under the media library's base directory (setting
+  `assets.local.base_dir`).
+- `s3` — the objects under the `returns/` key prefix in the bucket set in
+  `assets.s3.bucket`.
+- `gcs` — the objects under the `returns/` key prefix in the bucket set in
+  `assets.gcs.bucket`.
+
+The settings `assets.s3.prefix` and `assets.gcs.prefix` are not applied to these keys.
+Remove only the prefixes the report names: `returns/guest/` also holds the files of real
+guests' cases, so delete from it only the files that no row of `return_case_attachments`
+still names.
 
 ## Key behaviours
 
@@ -458,12 +508,23 @@ rule lets it through.
   An order that was never invoiced has no VAT document to correct, so none is
   issued: the settlement succeeds, the refund is recorded on the return case and
   the payment record, and the result states `correctiveInvoice: { issued: false,
-  reason: "order_not_invoiced" }`. The invoice issued later lists only what the
-  buyer kept: a return settled with a refund or a credit takes its quantity off
-  the order line, a line returned in full is left off, and the discount the
-  returned goods carried comes off the invoice's discount line. What was
-  withheld — the default less the approved amount — is invoiced as part of the goods' price at the line's VAT
-  rate (see *Invoices*). On an order that was
+  reason: "order_not_invoiced" }`. The correction is not dropped: it waits for
+  the order's first VAT invoice, a return's as a complaint's (issue #2787). That
+  invoice documents the sale as delivered, every line at its ordered quantity,
+  and the correction of each return settled before it is issued straight after
+  it, one per return case; until then the case shows its corrective invoice as
+  waiting. Before the invoice the correction is mandatory: the settlement shows
+  *Create corrective invoice* ticked and disabled, with a hint saying why. The
+  correction's line names the return and the calendar day it was settled in the
+  shop's `returns.time_zone`. What was withheld — the effective default less the
+  approved amount — is a fee included in the sale: it stays on the invoice at
+  the line's VAT rate, and the line names it, gross. The settlement says so as
+  soon as a return line is approved below its default, and that damages or a
+  contractual penalty need an accounting note issued outside the platform. When
+  a line came back in full before the invoice after a complaint on it, the
+  return case that completes the line carries the complaint money in the same
+  correction, and the complaint gets none of its own for that line; its case
+  shows the correction as issued with that document. On an order that was
   invoiced, a return's correction credits the returned goods and leaves on the
   invoice the VAT per rate on the nets the buyer kept. The returned goods carry
   their whole share of the order discount back, whatever amount was approved:
@@ -475,11 +536,37 @@ rule lets it through.
   its correction credits the approved amount at the line's VAT rate as a price
   reduction: quantity 0, no share of the order discount, and no effect on the
   quantity a later return of the line is credited from. A complaint resolved by
-  replacement or repair issues no correction. A complaint settled with a refund
+  replacement or repair issues no correction. The correction's line names the
+  case and the calendar day the complaint was settled in the shop's
+  `returns.time_zone`. A complaint settled with a refund
   or a credit before the order was invoiced, whether or not the money has been
-  paid out yet, is shown on the invoice issued later, and on a proforma, as a
-  price reduction of the line at its VAT rate (quantity 0, no discount), netted
-  against what a return of the same line withheld (see *Invoices*).
+  paid out yet, gets the same correction, issued straight after the order's
+  first VAT invoice, which charges the goods at full value; until then the case
+  shows its corrective invoice as waiting for the invoice. For such a complaint
+  the correction is mandatory: the settlement shows *Create corrective invoice*
+  ticked and disabled, with a hint saying why. A proforma issued
+  before that shows the complaint as a price reduction of the line at its VAT
+  rate (quantity 0, no discount), netted against what a return of the same line
+  withheld (see *Invoices*). A correction that cannot be issued after the
+  invoice leaves the invoice issued and shows as failed on the case. An
+  operator with `returns:write` issues a waiting or failed correction with
+  *Issue corrective invoice*; while the order has no VAT invoice the case says
+  so and goes on waiting, and a correction is never issued twice for one case.
+  A complaint settled with money before the order's first VAT invoice under
+  0.115.0, whose case says no corrective invoice was due, is treated the same
+  way as a waiting one: corrected after the order's first VAT invoice, or from
+  the case when the order already has it. On an order not invoiced yet, a
+  return settled before 0.117.0 with that answer, and a case whose correction
+  the operator switched off, are shown waiting and corrected after the first
+  invoice; on an order invoiced before 0.117.0 they are final. A complaint on a
+  line a return took off an invoice issued before 0.117.0 cannot be corrected by
+  the platform: *Issue corrective invoice* refuses it with
+  `409 RETURN_CORRECTION_MANUAL_REQUIRED`, for a manual correction. A case
+  with a refund but no product line and no charge refunded — which no filing
+  path creates, only rows written past the API — is never issued a correction
+  that would credit nothing: its outcome is recorded failed with
+  `RETURN_CORRECTION_NO_LINES`, and *Issue corrective invoice* issues it once
+  the case is repaired.
 - **The default refund is recomputed at settlement** — the figure a case shows
   when it is opened is provisional. The settlement recomputes it, one
   settlement of an order at a time, from the cases settled by then. Only a
@@ -541,10 +628,10 @@ rule lets it through.
   On an invoiced order, the correction credits the delivery and the surcharge on
   lines of their own, at the VAT rate the invoice charged them at (0 % today).
   When everything came back and was refunded, the invoice nets to zero. On an
-  order not invoiced yet, the invoice issued later charges only what is left of
-  each charge, and leaves a line out when nothing is left. So a premium delivery
-  reduced to the standard price is invoiced alone for the difference. When
-  everything was refunded, there is no sale left and the invoice is refused.
+  order not invoiced yet, the invoice issued later charges the delivery and the
+  surcharge in full, and the withdrawal's correction issued straight after it
+  credits them the same way (issue #2787). So a premium delivery reduced to the
+  standard price leaves the difference on the invoice.
 
   Cases settled before this behaviour existed are not changed. To find B2C
   orders that were returned in full without a delivery refund, see the upgrade
@@ -576,6 +663,50 @@ rule lets it through.
   <id> } }`. Views saved before these rules keep their names as stored —
   including blank names and duplicates — until their owner renames or deletes
   them; a change that leaves the name alone is never refused for it.
+
+## A parcel refused and never delivered {#parcel-refused}
+
+A buyer who refuses a parcel at the door never takes delivery of the goods, and
+the order's invoice must not document a sale that did not happen. Since 0.117.0
+(issue #2787) a return case records that.
+
+- **Marking it.** On the case page an operator with `returns:write` switches on
+  *Parcel refused — never delivered* in the *Case* card, before the case is
+  settled. The switch saves at once and says so beside itself, and the case's
+  header shows *Parcel refused* while the mark is on. Switching it off works
+  the same way. The admin read carries the mark as `deliveryRefused`; the
+  storefront's read of the case does not.
+- **Only a return of a platform order.** A complaint never offers it, and the
+  route refuses one with `422 VALIDATION_FAILED`, `details.code`
+  `delivery_refused_not_a_return`.
+- **Fixed at settlement.** Once the case is settled the mark is shown as a fact
+  and cannot change: `409 INVALID_TRANSITION`, `details.code`
+  `delivery_refused_frozen`. A case in a terminal status is closed to it too
+  (`details.code` `delivery_refused_closed`). Without `returns:write` it is read-only.
+- **Before the order's first VAT invoice** the invoice leaves the refused
+  quantities off, with the discount they carried and the delivery and
+  surcharge the refusal refunded, and no corrective invoice is issued for them,
+  whatever *Create corrective invoice* says. The case's correction is *not due*
+  and stays so; *Issue corrective invoice* is not offered. Its refund is not
+  held back for a correction. An order whose every parcel was refused is not
+  invoiced.
+- **Refunded in full.** A refused parcel was never delivered, so in 0.117.0
+  nothing may be withheld on it as a fee: every line is refunded at its
+  default. Marking a case whose line is approved below its default, and
+  settling a marked case with a refund or a credit below a line's default, are
+  refused with `422 VALIDATION_FAILED`, `details.code`
+  `delivery_refused_withheld` and the line's `returnCaseItemId`, before any
+  money moves. The case page says the way out: refund every line in full, or do
+  not mark the parcel refused. It says so as soon as a refused parcel's line is
+  approved below its default.
+- **After the order's first VAT invoice** the goods are on it, so the refusal is
+  corrected like any return, and the correction is mandatory: goods never
+  delivered cannot stay on the invoice. The settlement shows *Create corrective
+  invoice* ticked and disabled, with a hint saying why, and ignores a request to
+  switch it off (`correctiveInvoiceRequired: true`). The correction's line
+  names it: *Delivery refused (return RMA-… of 2026-12-12): product* on an
+  English invoice, and the Polish equivalent on a Polish one, the date being
+  the day the case was settled in `returns.time_zone`.
 
 ## Refusals
 
@@ -790,10 +921,15 @@ by everybody holding `audit_log:read` whatever Organizations they may see. So th
 case's entries name and count, and hold no amount and no free text:
 `return.settled` records the resolution, the currency, the settlement state and
 the correction's outcome, with the lines and charges it concerns by id or kind;
-`return.status_changed` records the status and whether a reason was given. The
+`return.status_changed` records the status and whether a reason was given;
+`return_case.corrective_invoice.record` records the outcome a complaint's
+waiting, failed or 0.115.0 `not_due` correction moved to, with the refund and the correction by id
+and whether the order's invoice or an operator issued it. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
-is not recorded anywhere else. Choosing a return delivery method
+is not recorded anywhere else. Marking a parcel
+refused, or clearing the mark (`return_case.delivery_refused.set`), records the
+mark before and after; a request that changes nothing records nothing. Choosing a return delivery method
 (`return_case.select_delivery_method`) records the method's id and who bears the
 cost, never the cost, which is on the case. Entries recorded before this change keep
 what they were written with.
@@ -869,6 +1005,33 @@ internal imports:
 - The platform's cursor seal — signs the guest verification and tracking links with
   the session secret, so the platform stores no link.
 
+## Uninstalling {#uninstalling}
+
+A soft uninstall (`module:uninstall returns`) keeps every table, so the attachments and
+their files stay and come back with a re-install.
+
+A hard uninstall (`module:uninstall returns --hard`) reverts the module's migrations and
+drops `return_case_attachments`. **The files those rows pointed at stay in object storage:
+the uninstall deletes none of them.** Before the tables are dropped it logs, for each
+storage backend that holds any, how many files remain under the key prefix `returns/`, how
+many of them are unclaimed uploads, and a few example keys. A customer's file is stored as
+`returns/<organizationId>/<attachmentId>`, a guest's as `returns/guest/<attachmentId>`.
+
+To remove the files, do it by hand, and **only after a hard uninstall has finished**. Until
+then the rows still refer to the files, and the files of a soft-uninstalled module come back
+with it. Each line of the log names the backend to look in:
+
+- `local` — the `returns/` directory under the media library's base directory (setting
+  `assets.local.base_dir`, default `var/assets`, relative to the backend's working
+  directory).
+- `s3` — the objects whose key starts with `returns/` in the bucket set in
+  `assets.s3.bucket`. The setting `assets.s3.prefix` is not applied to these keys.
+- `gcs` — the objects whose name starts with `returns/` in the bucket set in
+  `assets.gcs.bucket`. The setting `assets.gcs.prefix` is not applied to these names.
+
+The media library's own files are never stored under `returns/`, so removing that prefix
+removes nothing else.
+
 ## Schema
 
 Migration `20260625T144227_returns_init.ts` creates `return_cases`, `return_case_items`,
@@ -913,6 +1076,10 @@ guest session that uploaded a file and `uploaded_by_guest`. It creates
 `return_guest_verifications`, one row per link requested, which becomes the guest
 session once redeemed and holds only a hash of the session token. Rolling it back is
 refused while a guest case exists.
+
+Migration `20261221T093810_returns_case_delivery_refused.ts` adds
+`return_cases.delivery_refused`, `false` for every existing case (see *A parcel
+refused and never delivered*). Rolling it back drops the column and the marks.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

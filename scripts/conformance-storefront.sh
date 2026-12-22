@@ -40,6 +40,20 @@
 #     rules of `.claude/skills/ux-laws/SKILL.md` § 4 that are properties of
 #     computed style and undecidable from markup.
 #
+# ## The write-capable project, after the read-only one
+#
+# Everything above changes no setting. `storefront/test/conformance-writes/`
+# (specs/213-url-redirects/ T152) does: it signs in as the demo seed's operator
+# and buyer, saves and deletes URL redirect rules through the admin API,
+# switches `url_redirects.enabled`, closes the channel to anonymous visitors and
+# creates products, and asserts what the running storefront answers within 60 s
+# of each change (T056, T056a). It runs on the same boot, as its own invocation
+# **after** the read-only one has finished — never beside it — and puts back
+# everything it changed in `afterAll`, a failed test included. Its verdict is the
+# runner's exit code; the findings file is the read-only run's alone. Run it on
+# its own against a standing stack with
+# `pnpm --filter storefront run conformance:writes`.
+#
 # ## Why it does not build a Docker image
 #
 # `boot-gate` boots an **image**, because D-165's subject is the built image.
@@ -52,7 +66,7 @@
 # is `build:storefront`'s subject and stays so.
 #
 # Exit 0 = the storefront serves what it declares and meets the floor.
-# Exit 1 = a finding.
+# Exit 1 = a finding, or a failed test of the write-capable project.
 # Exit 2 = the run could not see what it judges — no route declaration, no
 #          build manifest, a route type with no seeded subject, a dynamic route
 #          type that produced no absent URL, a page set that disagrees with the
@@ -120,6 +134,13 @@ say 'asserting…'
 (cd "$REPO_ROOT" && pnpm --filter storefront run conformance)
 RUNNER_STATUS=$?
 
+say 'asserting what the storefront answers after an operator changes something (the write-capable project)…'
+(cd "$REPO_ROOT" && pnpm --filter storefront run conformance:writes)
+WRITES_STATUS=$?
+if [ "$WRITES_STATUS" -ne 0 ]; then
+  echo "[storefront-conformance] the write-capable project failed (exit $WRITES_STATUS); its report is above." >&2
+fi
+
 # The verdict comes from the findings file rather than from the runner's own
 # exit code, for `boot-gate`'s reason: a refusal and a finding are different
 # answers and a test runner has one failure code for both. A runner that exited
@@ -146,6 +167,10 @@ fi
 if [ "$RUNNER_STATUS" -ne 0 ]; then
   echo "[storefront-conformance] the runner exited $RUNNER_STATUS with no finding recorded. That is the runner itself failing, not the storefront, and it is not a pass." >&2
   exit 2
+fi
+
+if [ "$WRITES_STATUS" -ne 0 ]; then
+  exit 1
 fi
 
 say 'the storefront serves what it declares, and meets the floor as far as this suite can see it.'

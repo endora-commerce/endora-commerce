@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Organization } from '../entities/organization.entity.js';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import type { CustomerAccountReadPort, EmailMailerPort, OrganizationModerationTrigger } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
@@ -12,7 +12,6 @@ import { evaluateOrganizationModeration, type ModerationPolicyCollaborators } fr
 import { makeRejectOrganizationCommand } from '../commands/reject-organization.command.js';
 import { makeBlockOrganizationCommand } from '../commands/block-organization.command.js';
 import { makeUnblockOrganizationCommand } from '../commands/unblock-organization.command.js';
-import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
 
 export {
   OrganizationNotFoundError,

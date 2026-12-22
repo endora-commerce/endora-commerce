@@ -308,6 +308,19 @@ export function toScopeChannel(channel: {
 }
 
 /**
+ * The channel language a request *names* — exactly, else by base language — or `undefined` when
+ * the channel does not serve it. Unlike {@link scopeLanguageOf} it never falls back to the
+ * default: a read that takes the language as a parameter (`?language=`) refuses one the channel
+ * does not serve rather than answering at another (PR #2710 review).
+ */
+export function channelLanguageNamed(
+  channel: { id: string; languages?: readonly string[] | undefined; defaultLanguage: string },
+  requestedTag: string | null | undefined,
+): string | undefined {
+  return matchChannelLanguage(toScopeChannel(channel).languages, requestedTag?.trim() ?? '');
+}
+
+/**
  * {@link resolveScopeLanguage} over a channel record as a resolver holds it —
  * the scope language L of a buyer request on `channel` that asked in
  * `requestedTag` (the first `Accept-Language` tag, see {@link firstLanguageTag}).

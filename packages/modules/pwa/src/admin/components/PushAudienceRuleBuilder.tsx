@@ -14,7 +14,7 @@ import type {
   PushAudienceCriterionType,
   PushAudienceGroupNode,
 } from '@endora-commerce/contracts';
-import { apiClient, ApiError, cn, normalize } from '@endora-commerce/admin-kit/lib';
+import { apiClient, ApiError, cn, normalize, useAdminName } from '@endora-commerce/admin-kit/lib';
 import { Button, Checkbox, Input, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { criterionTypeLabels, groupOperatorLabels } from '../lib/labels.js';
@@ -36,6 +36,20 @@ interface PickerCache {
   error: string | null;
 }
 
+/** An option as loaded: the stored per-language name, named in the admin's language when drawn. */
+interface LoadedOption {
+  value: string;
+  name: LocalisedName;
+  fallback: string;
+  hint?: string;
+}
+
+interface LoadedCache {
+  loading: boolean;
+  options: LoadedOption[];
+  error: string | null;
+}
+
 /**
  * PushAudienceRuleBuilder — recursive editor over the AST defined in
  * `@endora-commerce/contracts/pwa#PushAudienceRule`. It reuses the same Rule Builder UX as
@@ -54,12 +68,27 @@ export function PushAudienceRuleBuilder(props: {
 }): ReactNode {
   const { value, onChange, disabled } = props;
   const t = useTranslation('pwa');
-  const [pickers, setPickers] = useState<Record<PushAudienceCriterionType, PickerCache>>(() => ({
+  const [loaded, setPickers] = useState<Record<PushAudienceCriterionType, LoadedCache>>(() => ({
     salesChannel: { loading: false, options: [], error: null },
     customerGroup: { loading: false, options: [], error: null },
     organization: { loading: false, options: [], error: null },
     customer: { loading: false, options: [], error: null },
   }));
+
+  // Issue #2602 — a channel's, group's or organization's name in the admin's language.
+  const adminName = useAdminName();
+  const pickers = useMemo(() => {
+    const named = (cache: LoadedCache): PickerCache => ({
+      ...cache,
+      options: cache.options.map(({ name, fallback, ...option }) => ({ ...option, label: adminName(name, fallback) })),
+    });
+    return {
+      salesChannel: named(loaded.salesChannel),
+      customerGroup: named(loaded.customerGroup),
+      organization: named(loaded.organization),
+      customer: named(loaded.customer),
+    };
+  }, [loaded, adminName]);
 
   const attemptedRef = useRef<Set<PushAudienceCriterionType>>(new Set());
   // `ensurePicker` is stable for the builder's life; it reads the current translator.
@@ -506,24 +535,19 @@ function emptyCriterion(): PushAudienceCriterionNode {
 
 type LocalisedName = string | Record<string, string>;
 
-function flattenName(name: LocalisedName, fallback: string): string {
-  if (typeof name === 'string') return name || fallback;
-  return name['en-US'] ?? name['pl-PL'] ?? Object.values(name)[0] ?? fallback;
-}
-
-async function loadPicker(type: PushAudienceCriterionType): Promise<PickerOption[]> {
+async function loadPicker(type: PushAudienceCriterionType): Promise<LoadedOption[]> {
   switch (type) {
     case 'salesChannel': {
       const res = await apiClient.get<{ data: { items: { id: string; code: string; name: LocalisedName }[] } }>(
         '/api/v1/admin/pwa/rule-targets/sales-channels',
       );
-      return res.data.items.map((i) => ({ value: i.id, label: flattenName(i.name, i.code), hint: i.code }));
+      return res.data.items.map((i) => ({ value: i.id, name: i.name, fallback: i.code, hint: i.code }));
     }
     case 'customerGroup': {
       const res = await apiClient.get<{ data: { items: { id: string; code: string; name: LocalisedName }[] } }>(
         '/api/v1/admin/pwa/rule-targets/customer-groups',
       );
-      return res.data.items.map((i) => ({ value: i.id, label: flattenName(i.name, i.code), hint: i.code }));
+      return res.data.items.map((i) => ({ value: i.id, name: i.name, fallback: i.code, hint: i.code }));
     }
     case 'organization': {
       const res = await apiClient.get<{ data: { items: { id: string; name: LocalisedName; taxId: string | null }[] } }>(
@@ -531,7 +555,8 @@ async function loadPicker(type: PushAudienceCriterionType): Promise<PickerOption
       );
       return res.data.items.map((i) => ({
         value: i.id,
-        label: flattenName(i.name, i.taxId ?? i.id),
+        name: i.name,
+        fallback: i.taxId ?? i.id,
         ...(i.taxId ? { hint: i.taxId } : {}),
       }));
     }
@@ -539,7 +564,7 @@ async function loadPicker(type: PushAudienceCriterionType): Promise<PickerOption
       const res = await apiClient.get<{ data: { items: { id: string; email: string }[] } }>(
         '/api/v1/admin/pwa/rule-targets/customers?limit=200',
       );
-      return res.data.items.map((i) => ({ value: i.id, label: i.email }));
+      return res.data.items.map((i) => ({ value: i.id, name: i.email, fallback: i.email }));
     }
   }
 }

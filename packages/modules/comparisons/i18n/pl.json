@@ -69,5 +69,9 @@
   "settingLabels.compare.max_products.name": "Maksymalna liczba produktów w porównaniu",
   "settingLabels.compare.max_products.description": "Najwięcej produktów, które klient może umieścić w jednym porównaniu (1–16). Domyślnie 4.",
   "module.name": "Porównywarka produktów",
-  "module.description": "Porównywanie produktów przez klientów, z linkami do udostępniania i eksportem do PDF."
+  "module.description": "Porównywanie produktów przez klientów, z linkami do udostępniania i eksportem do PDF.",
+  "documentSample.productName": "Przykładowy produkt {number}",
+  "documentSample.attribute.colour": "Kolor",
+  "documentSample.attribute.weight": "Waga",
+  "documentSample.attribute.warranty": "Gwarancja"
 }

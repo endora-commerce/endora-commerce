@@ -105,6 +105,70 @@ describe('walkSeoScopes — empty overrides (174, owner round 6)', () => {
   });
 });
 
+/**
+ * Issue #2687 — a category or CMS page is resolved with no channel and the request's language,
+ * and its override rows always carry a language (`seoMetaAddress`). Since feature 174 the walk
+ * only looked for a row with neither half there, so every such override was silently ignored.
+ */
+describe('walkSeoScopes — a category or CMS page language row (#2687)', () => {
+  it('takes the row at the request language when no channel is named', () => {
+    const rows = [
+      row({ locale: 'pl-PL', title: 'PL title', description: 'PL d', ogTitle: 'PL og', ogDescription: 'PL ogd', ogImageUrl: '/pl.png' }),
+      row({ locale: 'en-US', title: 'EN title' }),
+    ];
+    const walked = walkSeoScopes(rows, null, 'pl-PL', fallback);
+    expect(walked).toMatchObject({
+      title: 'PL title',
+      description: 'PL d',
+      ogTitle: 'PL og',
+      ogDescription: 'PL ogd',
+      ogImageUrl: '/pl.png',
+    });
+    expect(walked.sources).toEqual({
+      title: 'set',
+      description: 'set',
+      ogTitle: 'set',
+      ogDescription: 'set',
+      ogImageUrl: 'set',
+    });
+    expect(walkSeoScopes(rows, null, 'en-us', fallback).title).toBe('EN title');
+  });
+
+  it('falls back to the derived value when the request language has no row — never to another language', () => {
+    const rows = [row({ locale: 'en-US', title: 'EN title', ogImageUrl: '/en.png' })];
+    const walked = walkSeoScopes(rows, null, 'pl-PL', fallback);
+    expect(walked).toMatchObject(fallback);
+    expect(walked.sources.title).toBe('derived');
+    expect(walked.sources.ogImageUrl).toBe('derived');
+  });
+
+  it('a field the language row leaves unset falls back to the derived value', () => {
+    const walked = walkSeoScopes([row({ locale: 'pl-PL', title: 'PL title' })], null, 'pl-PL', fallback);
+    expect(walked).toMatchObject({ title: 'PL title', description: fallback.description, ogTitle: fallback.ogTitle });
+    expect(walked.sources).toMatchObject({ title: 'set', description: 'derived', ogTitle: 'derived' });
+  });
+
+  it('an empty language-row value stops the walk and yields the derived value', () => {
+    const walked = walkSeoScopes([row({ locale: 'pl-PL', title: '' })], null, 'pl-PL', fallback);
+    expect(walked.title).toBe(fallback.title);
+    expect(walked.sources.title).toBe('set_empty');
+  });
+
+  it('the language row wins over a row with neither half, which still answers below it', () => {
+    const rows = [row({ title: 'G', description: 'G d' }), row({ locale: 'pl-PL', title: 'PL title' })];
+    const walked = walkSeoScopes(rows, null, 'pl-PL', fallback);
+    expect(walked).toMatchObject({ title: 'PL title', description: 'G d' });
+    expect(walked.sources).toMatchObject({ title: 'set', description: 'inherited_global' });
+  });
+
+  it('leaves the product walk as it was: a channel request never reads a language-only row (FR-010)', () => {
+    const rows = [row({ locale: 'pl-PL', title: 'language row' }), row({ salesChannelId: C1, description: 'C d' })];
+    const walked = walkSeoScopes(rows, C1, 'pl-PL', fallback);
+    expect(walked).toMatchObject({ title: fallback.title, description: 'C d' });
+    expect(walked.sources).toMatchObject({ title: 'derived', description: 'inherited_channel' });
+  });
+});
+
 describe('seoMetaAddress', () => {
   it('reads a product request naming neither half as the Global row (174, FR-010)', () => {
     expect(seoMetaAddress({ entityType: 'product', entityId: 'p' })).toEqual({

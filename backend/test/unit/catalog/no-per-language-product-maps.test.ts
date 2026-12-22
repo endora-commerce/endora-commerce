@@ -109,16 +109,8 @@ function scan(file: string, source: string): Site[] {
  */
 const ALLOWLIST: ReadonlyArray<{ file: string; reason: string }> = [
   {
-    file: 'packages/modules/catalog/src/admin/pages/AttachmentTypesPage.tsx',
-    reason: "non-product map: an attachment type's own name per language (readers.md 'Not readers'), matched by `row.name[` — S3's file",
-  },
-  {
     file: 'packages/modules/seo/src/backend/services/meta-tag-resolver.service.ts',
     reason: "non-product map: a category's name per language, for the category's derived meta (the product half reads effectiveTexts since T070)",
-  },
-  {
-    file: 'packages/modules/quote_requests/src/admin/pages/RfqCreatePage.tsx',
-    reason: "non-product map: a sales channel's name per language, through the kit's pickCategoryDisplayName",
   },
 ];
 

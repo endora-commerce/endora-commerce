@@ -47,6 +47,7 @@ function row(code: string): Record<string, unknown> {
 
 const list = vi.fn();
 const upsert = vi.fn();
+const apiGet = vi.fn();
 const remove = vi.fn();
 
 vi.mock('../../../../packages/modules/payment_methods/src/admin/api/payment-methods-client', () => ({
@@ -67,7 +68,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   return {
     ...actual,
     apiClient: {
-      get: vi.fn(async () => ({ data: [] })),
+      get: (...args: unknown[]) => apiGet(...args),
       post: vi.fn(),
       put: vi.fn(),
       patch: vi.fn(),
@@ -106,6 +107,7 @@ beforeEach(() => {
   list.mockReset().mockResolvedValue([row('transfer'), row('cash')]);
   upsert.mockReset().mockResolvedValue(row('transfer'));
   remove.mockReset().mockResolvedValue(undefined);
+  apiGet.mockReset().mockResolvedValue({ data: [] });
 });
 
 describe('payment methods — the list comes first (SALES-18)', () => {
@@ -149,7 +151,7 @@ describe('payment methods — the list comes first (SALES-18)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Edit method cash' });
     expect(within(dialog).getByLabelText('Code')).toHaveValue('cash');
     expect(within(dialog).getByLabelText('Code')).toBeDisabled();
-    expect(within(dialog).getByLabelText('Name [en-US]')).toHaveValue('Method cash');
+    expect(within(dialog).getByLabelText('Name — English (United States)')).toHaveValue('Method cash');
   });
 
   it('keeps the dialog open and says why when the save is refused', async () => {
@@ -215,5 +217,34 @@ describe('payment methods — the list comes first (SALES-18)', () => {
     const retry = await screen.findByRole('button', { name: 'Retry' });
     await user.click(retry);
     await waitFor(() => expect(screen.getByText('transfer')).toBeInTheDocument());
+  });
+
+  it('names a method in every language the sales channels offer, and keeps a stored one on save (#2600)', async () => {
+    const user = userEvent.setup();
+    apiGet.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/v1/admin/sales-channels?')) return { items: [{ code: 'de', defaultLanguage: 'de-DE' }] };
+      if (url.startsWith('/api/v1/admin/sales-channels/')) return { code: 'de', languages: ['de-DE', 'en-US'] };
+      return { data: [] };
+    });
+    list.mockResolvedValue([{ ...row('cash'), name: { 'en-US': 'Cash', 'fr-FR': 'Espèces' } }]);
+    await mount();
+    await waitFor(() => expect(screen.getByText('cash')).toBeInTheDocument());
+
+    await openRowMenu('cash');
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit method cash' });
+    const german = await within(dialog).findByLabelText('Name — German (Germany)');
+    expect(within(dialog).queryByLabelText('Name — Polish (Poland)')).toBeNull();
+    expect(within(dialog).getByLabelText('Name — French (France)')).toHaveAttribute('readonly');
+
+    await user.type(german, 'Barzahlung');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1));
+    expect((upsert.mock.calls[0]![1] as { name: Record<string, string> }).name).toEqual({
+      'en-US': 'Cash',
+      'fr-FR': 'Espèces',
+      'de-DE': 'Barzahlung',
+    });
   });
 });

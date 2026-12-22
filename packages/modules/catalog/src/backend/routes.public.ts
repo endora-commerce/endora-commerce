@@ -3,9 +3,9 @@ import { z } from 'zod';
 import type { CatalogQueryService } from './services/catalog-query.service.js';
 import type { ProductLinkService } from './services/product-link.service.js';
 import type { BundleService } from './services/bundle.service.js';
+import { parseListingFilterQuery } from './listing-filter-query.js';
 import {
   ERROR_CODES,
-  isAttributeKey,
   isPriceSort,
   listingCurrencyQuerySchema,
   listingPriceChannelContext,
@@ -473,20 +473,37 @@ export async function registerCatalogPublicRoutes(
     // degrades there. The counting stays Postgres's either way — the index
     // contributes ids, never a count, because it does not carry who may see a
     // product (issue #227).
-    const rawQ = (request.query as Record<string, unknown> | undefined)?.['q'];
+    //
+    // Issue #1380 — and the listing's category and attribute filters narrow
+    // them too, read by the listing's own parser. The category narrows the
+    // index's matches as it narrows the listing's; the attribute filters are
+    // never sent to the index, because a facet's count is taken under every
+    // selection **but its own** (OR within a facet, AND across facets), so
+    // they are applied per facet while counting.
+    const raw = (request.query ?? {}) as Record<string, unknown>;
+    const listing = parseListingFilterQuery(raw);
+    const rawQ = raw['q'];
     const q = typeof rawQ === 'string' && rawQ.trim().length > 0 ? rawQ : undefined;
     if (q === undefined) {
-      return { data: await queryService.getFilterDefinitions(ctx) };
+      return {
+        data:
+          listing.categorySlug === undefined && listing.attributeFilters === undefined
+            ? await queryService.getFilterDefinitions(ctx)
+            : await queryService.getFilterDefinitions(ctx, listing),
+      };
     }
     if (
       indexAnswersListing(process.env['CATALOG_SEARCH_BACKEND'], q) &&
       searchQueryService !== undefined &&
       effectiveState.isPresent('search')
     ) {
-      const outcome = await searchQueryService.matchingProductIds({ q }, ctx);
+      const outcome = await searchQueryService.matchingProductIds(
+        { q, ...(listing.categorySlug !== undefined ? { categorySlug: listing.categorySlug } : {}) },
+        ctx,
+      );
       if (outcome.status === 'ok') {
         reply.header('x-search-backend', 'meilisearch');
-        return { data: await queryService.getFilterDefinitions(ctx, { ids: outcome.ids }) };
+        return { data: await queryService.getFilterDefinitions(ctx, { ids: outcome.ids, ...listing }) };
       }
       request.log.warn(
         { err: outcome.reason },
@@ -494,7 +511,7 @@ export async function registerCatalogPublicRoutes(
       );
     }
     reply.header('x-search-backend', 'postgres');
-    return { data: await queryService.getFilterDefinitions(ctx, { q }) };
+    return { data: await queryService.getFilterDefinitions(ctx, { q, ...listing }) };
   });
 }
 
@@ -603,32 +620,9 @@ function parseListQuery(request: FastifyRequest): {
   const minPrice = parseBound(raw['minPrice']);
   const maxPrice = parseBound(raw['maxPrice']);
 
-  const attributeFilters: Record<string, string[]> = {};
-  let categorySlug: string | undefined;
-  for (const [key, value] of Object.entries(raw)) {
-    const attrMatch = /^filter\[attr\.([^\]]+)\]$/.exec(key);
-    if (attrMatch && attrMatch[1]) {
-      const attrKey = attrMatch[1];
-      // Issue #687 — the key reaches the Meilisearch filter expression
-      // unquoted, so a key no attribute could have stops here. It is one more
-      // key that is not filterable: the same refusal both backends give an
-      // undeclared one.
-      if (!isAttributeKey(attrKey)) {
-        throw new HttpError(
-          400,
-          ERROR_CODES.FILTER_NOT_ALLOWED,
-          `Attribute "${attrKey}" is not filterable.`,
-          [{ path: `filter[attr.${attrKey}]`, issue: 'attribute is not filterable' }],
-        );
-      }
-      const values = Array.isArray(value) ? value.map(String) : [String(value)];
-      attributeFilters[attrKey] = values;
-      continue;
-    }
-    if (key === 'filter[category]' && typeof value === 'string') {
-      categorySlug = value;
-    }
-  }
+  // Issue #1380 — the one parser `GET /catalog/filters` reads the same
+  // narrowing with, so the counts and the list are asked one question.
+  const { categorySlug, attributeFilters } = parseListingFilterQuery(raw);
 
   return {
     q,
@@ -637,7 +631,7 @@ function parseListQuery(request: FastifyRequest): {
     cursor,
     sort,
     categorySlug,
-    ...(Object.keys(attributeFilters).length > 0 ? { attributeFilters } : {}),
+    ...(attributeFilters !== undefined ? { attributeFilters } : {}),
     changedSince,
     minPrice,
     maxPrice,

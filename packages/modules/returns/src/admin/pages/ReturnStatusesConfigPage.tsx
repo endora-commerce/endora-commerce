@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ApiError, useAuth, useDerivedKey } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, FormField, InlineStatus, Input, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { ModalDialog, StatusTransitionGraph, useConfirmDialog, useRemovalFocus } from '@endora-commerce/admin-kit/components';
+import { LocalizedTextFields, ModalDialog, StatusTransitionGraph, useConfirmDialog, useRemovalFocus, useTranslationLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { returnsClient } from '../api/returns-client.js';
 import { MissingNames } from '../components/MissingNames.js';
 import { mergeNames, nameDraft, primaryName, returnStatusName, type NameDraft } from '../labels.js';
 
-import { SUPPORTED_LANGUAGES, type ReturnNotificationHealth, type ReturnStatusDto, type ReturnTransitionDto } from '@endora-commerce/contracts';
+import { type ReturnNotificationHealth, type ReturnStatusDto, type ReturnTransitionDto } from '@endora-commerce/contracts';
 
 /**
  * The statuses whose entry sends a dedicated e-mail of its own, so they never send
@@ -42,6 +42,9 @@ export function ReturnStatusesConfigPage(): ReactNode {
   const [loaded, setLoaded] = useState(false);
   // Issue #1472 — the operator's language first (`returnStatusName`), then the default name.
   const statusLabel = (s: Pick<ReturnStatusDto, 'code' | 'name' | 'defaultName'>): string => returnStatusName(s, language);
+  // The "missing" badge counts the enabled translation languages, once they are known (#2713).
+  const enabledLanguages = useTranslationLanguageOffer([]);
+  const nameLanguages = enabledLanguages.degraded === null ? enabledLanguages.editable : [];
   const { confirm, confirmDialog } = useConfirmDialog();
   // Only these rows carry a Delete; focus after one goes to the next of them, else "New status".
   const deletable = statuses.filter((s) => !s.isInitial && !s.isSystem);
@@ -244,7 +247,7 @@ export function ReturnStatusesConfigPage(): ReactNode {
                     <TableCell>
                       <span className="flex flex-wrap items-center gap-2">
                         <span>{statusLabel(s)}</span>
-                        <MissingNames names={s.name} />
+                        <MissingNames names={s.name} languages={nameLanguages} />
                       </span>
                     </TableCell>
                     <TableCell className="flex gap-1">
@@ -365,10 +368,11 @@ function StatusDialog({ status, finalFocusRef, onClose, onSaved }: StatusDialogP
   const formId = useId();
   const [code, setCode] = useState('');
   const [names, setNames] = useState<NameDraft>(() => nameDraft(status?.name));
+  const nameOffer = useTranslationLanguageOffer(Object.keys(status?.name ?? {}));
   const [errors, setErrors] = useState<{ name?: string; code?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const primary = primaryName(names);
+  const primary = primaryName(names, nameOffer.editable);
   const codeField = useDerivedKey({
     source: primary,
     value: code,
@@ -377,7 +381,6 @@ function StatusDialog({ status, finalFocusRef, onClose, onSaved }: StatusDialogP
     maxLength: 64,
     enabled: status === null,
   });
-  const fieldLabel: NameDraft = { en: tr('statusConfig.field.nameEn'), pl: tr('statusConfig.field.namePl') };
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
@@ -420,26 +423,21 @@ function StatusDialog({ status, finalFocusRef, onClose, onSaved }: StatusDialogP
       }
     >
       <form id={formId} noValidate className="space-y-4" onSubmit={(e) => void submit(e)}>
-        {SUPPORTED_LANGUAGES.map((lang, index) => (
-          <FormField
-            key={lang}
-            label={fieldLabel[lang]}
-            // The pair is required, not each field: the refusal is said at the first one.
-            error={index === 0 ? errors.name : undefined}
-            {...(index === SUPPORTED_LANGUAGES.length - 1 ? { hint: tr('statusConfig.field.nameHint') } : {})}
-          >
-            <Input
-              lang={lang}
-              value={names[lang]}
-              maxLength={120}
-              onChange={(e) => {
-                const value = e.target.value;
-                setNames((prev) => ({ ...prev, [lang]: value }));
-                if (errors.name) setErrors(({ code: codeError }) => (codeError ? { code: codeError } : {}));
-              }}
-            />
-          </FormField>
-        ))}
+        <LocalizedTextFields
+          idBase={`${formId}-name`}
+          source="translationLanguages"
+          offer={nameOffer}
+          values={names}
+          maxLength={120}
+          // The set is required, not each field: the refusal is said at the first one.
+          error={errors.name}
+          hint={tr('statusConfig.field.nameHint')}
+          fieldLabel={(language): string => tr('statusConfig.field.nameIn', { language })}
+          onChange={(lang, value): void => {
+            setNames((prev) => ({ ...prev, [lang]: value }));
+            if (errors.name) setErrors(({ code: codeError }) => (codeError ? { code: codeError } : {}));
+          }}
+        />
         {status === null ? (
           <FormField label={tr('statusConfig.newCode')} hint={tr('statusConfig.codeHint')} required error={errors.code}>
             <Input
