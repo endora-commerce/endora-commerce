@@ -1,0 +1,7 @@
+{
+  "module.name": "Product reviews",
+  "module.description": "Customer reviews of products: ratings and texts written by signed-in customers. This version stores and counts them; it has no screen and shows nothing in the storefront yet.",
+  "settingGroups.product_reviews.name": "Product reviews",
+  "settingLabels.product_reviews.enabled.name": "Product reviews enabled",
+  "settingLabels.product_reviews.enabled.description": "Switches product reviews on or off. Reviews are kept while they are off."
+}
