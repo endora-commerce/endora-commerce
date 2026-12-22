@@ -15,7 +15,7 @@ import {
  * §1; research R-7, R-9; FR-022, review S2): the three category events re-announced as
  * `filter_landing_pages.changed.v1` with `cause: 'category'` for the landing pages they affect —
  * the subtree for `category.updated.v1`, the category's own pages for `category.url_keys.updated.v1`,
- * its own pages and those left under a missing or inactive ancestor for `category.deleted.v1` —
+ * its own pages for `category.deleted.v1` —
  * nothing when none is affected, at most 1 000 ids per event; and the module's own event dropping
  * every process's index and the storefront's tagged copies. The `cause: 'write'` event of every
  * Command is `commands/filter-landing-page.commands.test.ts`'s; the real catalogue, the bus and
@@ -26,7 +26,7 @@ const id = (n: number) => `21800000-0000-4000-8000-${String(n).padStart(12, '0')
 const CHANNEL_A = id(9001);
 const CHANNEL_B = id(9002);
 
-// root ─ parent ─ child ─ grandchild;  root ─ sibling;  orphan's parent is gone;  dormant (inactive) ─ sleeper
+// root ─ parent ─ child ─ grandchild;  root ─ sibling;  orphan's parent is gone;  dormant ─ sleeper
 const ROOT = id(1);
 const PARENT = id(2);
 const CHILD = id(3);
@@ -37,8 +37,8 @@ const DORMANT = id(7);
 const SLEEPER = id(8);
 const GONE = id(99);
 
-function node(nodeId: string, parentCategoryId: string | null, isActive = true, deletedAt: Date | null = null): LandingCategoryNode {
-  return { id: nodeId, parentCategoryId, isActive, deletedAt };
+function node(nodeId: string, parentCategoryId: string | null, deletedAt: Date | null = null): LandingCategoryNode {
+  return { id: nodeId, parentCategoryId, deletedAt };
 }
 
 const TREE: LandingCategoryNode[] = [
@@ -48,7 +48,7 @@ const TREE: LandingCategoryNode[] = [
   node(GRANDCHILD, CHILD),
   node(SIBLING, ROOT),
   node(ORPHAN, GONE),
-  node(DORMANT, null, false),
+  node(DORMANT, null),
   node(SLEEPER, DORMANT),
 ];
 
@@ -69,15 +69,13 @@ describe('affectedCategoryIds', () => {
     expect(affectedCategoryIds('category.url_keys.updated.v1', PARENT, TREE)).toEqual([PARENT]);
   });
 
-  it('category.deleted.v1: the category, and every category with an ancestor missing or inactive', () => {
-    const tree = TREE.map((entry) => (entry.id === CHILD ? { ...entry, deletedAt: new Date() } : entry));
-    expect(affectedCategoryIds('category.deleted.v1', CHILD, tree).sort()).toEqual([CHILD, GRANDCHILD, ORPHAN, SLEEPER].sort());
+  it('category.deleted.v1: the category only — catalog refuses to delete one with live children', () => {
+    expect(affectedCategoryIds('category.deleted.v1', GRANDCHILD, TREE)).toEqual([GRANDCHILD]);
   });
 
   it('survives a corrupt parent cycle', () => {
     const tree = [node(ROOT, PARENT), node(PARENT, ROOT)];
     expect(affectedCategoryIds('category.updated.v1', ROOT, tree).sort()).toEqual([ROOT, PARENT].sort());
-    expect(affectedCategoryIds('category.deleted.v1', GONE, tree)).toEqual([GONE]);
   });
 });
 
@@ -124,12 +122,11 @@ describe('the category subscribers re-announce the landing pages they affect', (
     expect(h.listCategories).not.toHaveBeenCalled();
   });
 
-  it('category.deleted.v1: its own pages and those under a missing or inactive ancestor', async () => {
-    const tree = TREE.map((entry) => (entry.id === PARENT ? { ...entry, deletedAt: new Date() } : entry));
-    const h = harness([...pages, { id: id(105), salesChannelId: CHANNEL_B, categoryId: SLEEPER }], tree);
-    await createCategoryChangeHandler('category.deleted.v1', h.deps)({ categoryId: PARENT });
-    expect(h.emitted).toHaveLength(1);
-    expect(h.emitted[0]!.landingPageIds.sort()).toEqual([id(101), id(102), id(103), id(105)].sort());
+  it('category.deleted.v1: its own pages, not those under some other missing or inactive ancestor, with no tree read', async () => {
+    const h = harness([...pages, { id: id(105), salesChannelId: CHANNEL_B, categoryId: SLEEPER }, { id: id(106), salesChannelId: CHANNEL_B, categoryId: ORPHAN }]);
+    await createCategoryChangeHandler('category.deleted.v1', h.deps)({ categoryId: GRANDCHILD });
+    expect(h.emitted.map((event) => event.landingPageIds)).toEqual([[id(103)]]);
+    expect(h.listCategories).not.toHaveBeenCalled();
   });
 
   it('nothing is announced when no landing page is affected', async () => {
@@ -142,7 +139,6 @@ describe('the category subscribers re-announce the landing pages they affect', (
   it('reads no category tree while there is no landing page', async () => {
     const h = harness([]);
     await createCategoryChangeHandler('category.updated.v1', h.deps)({ categoryId: PARENT });
-    await createCategoryChangeHandler('category.deleted.v1', h.deps)({ categoryId: PARENT });
     expect(h.emitted).toEqual([]);
     expect(h.listCategories).not.toHaveBeenCalled();
   });

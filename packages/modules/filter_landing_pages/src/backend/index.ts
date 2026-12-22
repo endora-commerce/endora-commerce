@@ -155,8 +155,8 @@ export function registerModule(ctx: ModuleContext): void {
 
   /**
    * The three category events, re-announced in landing ids (research R-9, review S2): the subtree
-   * for `category.updated.v1`, the category's own pages for `category.url_keys.updated.v1`, its own
-   * and those left under a missing or inactive ancestor for `category.deleted.v1`.
+   * for `category.updated.v1`, the category's own pages for `category.url_keys.updated.v1` and
+   * `category.deleted.v1`.
    */
   for (const eventName of FILTER_LANDING_PAGES_CATEGORY_EVENTS) {
     ctx.subscribe(eventName, (payload) =>

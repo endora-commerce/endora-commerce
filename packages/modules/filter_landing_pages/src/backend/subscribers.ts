@@ -29,7 +29,6 @@ export const LANDING_CHANGED_EVENT_MAX_IDS = 1_000;
 export interface LandingCategoryNode {
   readonly id: string;
   readonly parentCategoryId: string | null;
-  readonly isActive: boolean;
   readonly deletedAt: Date | null;
 }
 
@@ -46,48 +45,29 @@ export interface LandingPageRef {
  * - `category.updated.v1` carries only the id, so it cannot say whether activation or the parent
  *   changed — either makes every descendant reachable or not: the category and its descendants.
  * - `category.url_keys.updated.v1`: the category only (category addresses are flat, `/c/<key>`).
- * - `category.deleted.v1`: the category, and every category the read shows with an ancestor
- *   missing (deleted, or absent from the read) or inactive.
+ * - `category.deleted.v1`: the category only. `category.delete` refuses a category with live children
+ *   (`409 CATEGORY_HAS_CHILDREN`), so a deletion makes no other landing page unreachable.
  */
 export function affectedCategoryIds(eventName: LandingCategoryEventName, categoryId: string, categories: readonly LandingCategoryNode[]): string[] {
-  if (eventName === 'category.url_keys.updated.v1') return [categoryId];
-  const live = new Map(categories.filter((category) => category.deletedAt === null).map((category) => [category.id, category]));
-
-  if (eventName === 'category.updated.v1') {
-    const children = new Map<string, string[]>();
-    for (const category of live.values()) {
-      if (category.parentCategoryId === null) continue;
-      const list = children.get(category.parentCategoryId) ?? [];
-      list.push(category.id);
-      children.set(category.parentCategoryId, list);
-    }
-    const subtree = new Set<string>([categoryId]);
-    const queue = [categoryId];
-    while (queue.length > 0) {
-      for (const child of children.get(queue.shift()!) ?? []) {
-        if (subtree.has(child)) continue;
-        subtree.add(child);
-        queue.push(child);
-      }
-    }
-    return [...subtree];
+  if (eventName !== 'category.updated.v1') return [categoryId];
+  const live = categories.filter((category) => category.deletedAt === null);
+  const children = new Map<string, string[]>();
+  for (const category of live) {
+    if (category.parentCategoryId === null) continue;
+    const list = children.get(category.parentCategoryId) ?? [];
+    list.push(category.id);
+    children.set(category.parentCategoryId, list);
   }
-
-  const affected = new Set<string>([categoryId]);
-  for (const category of live.values()) {
-    const seen = new Set<string>([category.id]);
-    let parentId = category.parentCategoryId;
-    while (parentId !== null && !seen.has(parentId)) {
-      seen.add(parentId);
-      const parent = live.get(parentId);
-      if (parent === undefined || !parent.isActive) {
-        affected.add(category.id);
-        break;
-      }
-      parentId = parent.parentCategoryId;
+  const subtree = new Set<string>([categoryId]);
+  const queue = [categoryId];
+  while (queue.length > 0) {
+    for (const child of children.get(queue.shift()!) ?? []) {
+      if (subtree.has(child)) continue;
+      subtree.add(child);
+      queue.push(child);
     }
   }
-  return [...affected];
+  return [...subtree];
 }
 
 /** The pages as events of at most {@link LANDING_CHANGED_EVENT_MAX_IDS} ids, each naming its own channels and categories. */
@@ -123,7 +103,7 @@ export function createCategoryChangeHandler(eventName: LandingCategoryEventName,
   return async (payload) => {
     const categoryId = (payload as { categoryId?: unknown } | null)?.categoryId;
     if (typeof categoryId !== 'string') return;
-    const readsTree = eventName !== 'category.url_keys.updated.v1';
+    const readsTree = eventName === 'category.updated.v1';
     if (readsTree && !(await deps.hasLandingPages())) return;
     const categories = readsTree ? await deps.listCategories() : [];
     const pages = await deps.landingPagesOf(affectedCategoryIds(eventName, categoryId, categories));

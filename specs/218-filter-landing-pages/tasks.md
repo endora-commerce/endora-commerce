@@ -168,7 +168,7 @@ lists them.
   landing ids of the parent **and every descendant** (fixture: deactivating a parent, re-activating it,
   and moving a child under an inactive parent each re-emit the grandchild's landing pages — review S2);
   `category.url_keys.updated.v1` ⇒ the category's own pages only; `category.deleted.v1` ⇒ its own pages
-  plus those of categories left with a missing or inactive ancestor; more than 1 000 ids ⇒ several
+  only; more than 1 000 ids ⇒ several
   events (research R-9); every Command ⇒
   the event after commit (`cause: 'write'`); both ⇒ pub/sub publish and storefront revalidation of
   `all` + `category(id)`.

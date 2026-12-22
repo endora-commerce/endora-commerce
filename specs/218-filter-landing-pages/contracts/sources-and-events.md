@@ -25,8 +25,8 @@ Emitted after commit by every landing Command, and by the module's own subscribe
 `category.updated.v1` — every landing page of the category **and of its descendants** (one
 `catalogCategoryReadPort.listAll()` read, made only when a landing page exists, parent links), since the payload cannot say whether
 activation or the parent changed; `category.url_keys.updated.v1` — the category's own pages;
-`category.deleted.v1` — its own pages plus those of every category the same read shows with an
-ancestor missing or inactive. Internal: not offered to webhooks; added to the internal
+`category.deleted.v1` — its own pages only: `category.delete` refuses a category with live children
+(`409 CATEGORY_HAS_CHILDREN`), so no descendant is left to announce. Internal: not offered to webhooks; added to the internal
 list in `webhook-offered-events.test.ts`.
 
 Subscribers: this module only — in-process index drop, `b2b:filter_landing_pages:changed` publish,

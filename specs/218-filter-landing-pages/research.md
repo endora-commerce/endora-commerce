@@ -468,8 +468,10 @@ unreachable. The subscriber therefore takes the category's **subtree** — the c
 descendants, derived from one `catalogCategoryReadPort.listAll()` read by parent links — and re-emits
 for every landing page of a category in it. `category.url_keys.updated.v1` affects the category's own
 pages only (category addresses are flat, `/c/<key>`, so a key change moves no descendant).
-`category.deleted.v1` re-emits the deleted category's own pages plus those of every category the
-same `listAll()` read shows with an ancestor missing or inactive. Events carry at most 1 000 ids;
+`category.deleted.v1` re-emits the deleted category's own pages only, with no tree read: `category.delete` refuses a category with live children
+(`409 CATEGORY_HAS_CHILDREN`), so no descendant is left to announce
+(changed in the review of PR-2; the earlier rule re-emitted every page under any missing or inactive
+ancestor). Events carry at most 1 000 ids;
 larger sets are split. This is how a category key change reaches 213's fast path **with landing ids**, rather than
 213 putting category ids in the landing type's pending set.
 
