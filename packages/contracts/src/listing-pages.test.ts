@@ -94,6 +94,24 @@ describe('listingPageLinks (FR-030, spec.md US2)', () => {
   );
 });
 
+describe('listingPageLinks — a current page beyond a stale total', () => {
+  it('reads the total as the current page, which is then the last', () => {
+    for (const [current, total] of [[7, 5], [2, 1], [3, 0], [101, 3], [25000, 24990]] as const) {
+      expect(listingPageLinks(current, total)).toEqual(listingPageLinks(current, current));
+    }
+  });
+
+  it('never links a page after the current one', () => {
+    for (let total = 0; total <= 40; total += 1) {
+      for (let current = Math.max(2, total + 1); current <= 60; current += 1) {
+        const links = listingPageLinks(current, total);
+        expect(links.every((page) => page >= 1 && page < current)).toBe(true);
+        expect(links[0]).toBe(1);
+      }
+    }
+  });
+});
+
 /** The most hops from page 1 to any page of a series of `total`, walking `listingPageLinks`. */
 function deepestHop(total: number): { hops: number; widest: number } {
   const depth = new Int32Array(total + 1).fill(-1);
