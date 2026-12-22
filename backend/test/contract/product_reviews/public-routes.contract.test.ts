@@ -224,4 +224,41 @@ describe('product_reviews — public routes (storefront-api.md §1)', () => {
       }
     });
   });
+
+  /**
+   * contracts/storefront-api.md §1 *HTTP caching of the two public reads* (PR B3a): the answer depends
+   * on the channel, the language and the audience, so a shared cache keeps one per channel and
+   * language for the anonymous audience only, and never an identified reader's.
+   */
+  describe('HTTP caching', () => {
+    const CUSTOMER = { b2b_session: 'stub-customer-session' };
+    const VARY = ['x-sales-channel', 'host', 'accept-language', 'cookie', 'authorization'];
+    const both = (cookies?: Record<string, string>) =>
+      Promise.all([
+        h.app.inject({ method: 'GET', url: `/api/v1/product-reviews/products/${SEED_PRODUCT_101_ID}`, headers: ON_A, ...(cookies ? { cookies } : {}) }),
+        h.app.inject({ method: 'GET', url: `/api/v1/product-reviews/summaries?productIds=${SEED_PRODUCT_101_ID}`, headers: ON_A, ...(cookies ? { cookies } : {}) }),
+      ]);
+
+    it('an anonymous answer is public for a minute, kept apart per channel, host, language and credential', async () => {
+      for (const res of await both()) {
+        expect(res.statusCode, res.body).toBe(200);
+        expect(res.headers['cache-control']).toBe('public, max-age=60');
+        const vary = String(res.headers['vary']).toLowerCase().split(/\s*,\s*/);
+        for (const header of VARY) expect(vary, header).toContain(header);
+      }
+    });
+
+    it('a signed-in reader’s answer is private and stored nowhere', async () => {
+      for (const res of await both(CUSTOMER)) {
+        expect(res.statusCode, res.body).toBe(200);
+        expect(res.headers['cache-control']).toBe('private, no-store');
+      }
+    });
+
+    it('a refusal is not made cacheable', async () => {
+      const res = await read(NOTHING);
+      expect(res.statusCode).toBe(404);
+      expect(res.headers['cache-control'] ?? '').not.toMatch(/public/);
+    });
+  });
 });

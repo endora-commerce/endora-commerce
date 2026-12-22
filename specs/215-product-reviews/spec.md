@@ -624,12 +624,14 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
   without a resolved customer and organisation.
 - **FR-010a** *(coordinator ruling of 2026-12-22, for the owner; to be confirmed)*: A session an
   administrator opened on a customer's behalf MUST NOT write, edit or delete a review: each of the
-  three is refused with `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`, before anything is written or counted.
+  three is refused with `403 PRODUCT_REVIEW_ON_BEHALF_REFUSED`, before anything is validated, written
+  or counted.
   The storefront shows the form as unavailable with a short reason, and no purchase marker is given or
   offered in that state. Staff act on reviews only through moderation, under their own name.
 - **FR-011**: A review MUST hold a rating (integer 1–5, required), a title (optional, ≤ 120
   characters), a text (optional, ≤ 5 000 characters), a display name (1–60 characters, defaulted
-  from the account), the request's sales channel and content language, the product, and timestamps.
+  from the account; none when the account has no name, shown as *Anonymous customer* in the reader's
+  language — PR B3a), the request's sales channel and content language, the product, and timestamps.
   Title and text are plain text; markup is stored as typed and rendered escaped. The form shows,
   next to the display-name field, *Shown publicly as "…"* with the current value.
 - **FR-012**: A review MUST be marked *verified purchase* when the author can read an order (the
