@@ -3301,6 +3301,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 206 WP-7 (FR-003) for a refresh of the storefront key catalogue that could not ' +
       'read the running storefront (502); the stored copy stays. Sits in the platform block.',
   },
+  // `specs/217-sitemap-index/` — a sitemap index per sales channel.
+  SITEMAP_NOT_BUILT: {
+    to: 'seo',
+    reason:
+      'Minted by feature 217 (`contracts/storefront-sitemap-api.md`) for a sitemap index asked for ' +
+      'before the channel’s first build. The noun is a channel’s sitemap, `seo` rows; both raise ' +
+      'sites are `seo` routes.',
+  },
   // `specs/214-category-url-keys/` — category URL keys per channel and language.
   CATEGORY_URL_KEY_TAKEN: {
     to: 'catalog',

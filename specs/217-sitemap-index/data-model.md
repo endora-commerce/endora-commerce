@@ -29,6 +29,7 @@ One row per sales channel that has ever been asked for a sitemap.
 | `building_generation` | integer NULL | set while a new generation is written; cleared on flip or failure |
 | `generation_seq` | integer NOT NULL default 0 | the last generation number allocated; incremented when a build starts, **never reused**, so a killed build's orphans cannot collide with a later build (review S5) |
 | `build_token` | uuid NULL | fencing token of the lease holder writing now; taken by compare-and-set; **every** holder write is conditional on it (§ *Fencing*, R-3) |
+| `pass_started_at` | timestamptz NULL | when `build_token` was taken. A request made up to then belongs to that pass, so asking again renews it (`generation_requested_at <= pass_started_at`) and the pass, which clears only what was asked up to its start, leaves the new one waiting (FR-047) |
 | `status` | varchar(16) NOT NULL default `'idle'` | `idle` \| `queued` \| `building` \| `failed` — `CHECK` constraint |
 | `generation_requested_at` | timestamptz NULL | a durable request for a new generation (first build, origin / language / prefix change, repack, admin rebuild, FR-044); cleared by a pass only `WHERE generation_requested_at <= <pass start>` (review B1) |
 | `refresh_requested_at` | timestamptz NULL | a durable request for an in-place refresh (filter-only change, `seo` switched on); same clearing rule |

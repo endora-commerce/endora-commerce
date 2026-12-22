@@ -4503,9 +4503,15 @@ importers:
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
+      bullmq:
+        specifier: ^5.76.1
+        version: 5.76.1
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
+      ioredis:
+        specifier: ^5.10.1
+        version: 5.10.1
       lucide-react:
         specifier: ^1.87.0
         version: 1.89.0(@types/react@19.3.3)(react@19.3.1)

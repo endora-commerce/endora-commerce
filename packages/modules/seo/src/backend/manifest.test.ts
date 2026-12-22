@@ -42,6 +42,22 @@ describe('seo manifest — default robots', () => {
   });
 });
 
+describe('seo manifest — CMS edge (spec 217, FR-075)', () => {
+  it('degrades without cms, and says what an operator loses', () => {
+    expect(manifest.dependencies).toEqual(['auth', 'catalog']);
+    expect(manifest.nonBindingDependencies).toContainEqual(
+      expect.objectContaining({
+        moduleId: 'cms',
+        name: 'cmsPageReadPort',
+        kind: 'degrades-without',
+        whenAbsent:
+          'Meta tags of CMS pages are not resolved and CMS pages are withheld from the sitemap ' +
+          'while CMS is off; the sitemap stays served.',
+      }),
+    );
+  });
+});
+
 describe('seo manifest — custom robots.txt instructions', () => {
   const setting = manifest.settings?.settings.find((s) => s.code === 'seo.robots_txt_custom');
 
@@ -74,7 +90,7 @@ describe('seo manifest — custom robots.txt instructions', () => {
   });
 
   it('declares the refusal for a text over the limit', () => {
-    expect(manifest.errorCodes).toEqual([{ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' }]);
+    expect(manifest.errorCodes).toContainEqual({ code: 'SEO_CRAWLER_TEXT_TOO_LARGE' });
   });
 });
 
@@ -200,7 +216,7 @@ describe('seo bundles', () => {
     'settingLabels.seo.robots_txt_custom.description',
     'settingLabels.seo.llms_txt_additional.name',
     'settingLabels.seo.llms_txt_additional.description',
-    'errors.SEO_CRAWLER_TEXT_TOO_LARGE',
+    ...(manifest.errorCodes ?? []).map(({ code }) => `errors.${code}`),
     ...(manifest.actions ?? []).flatMap((a) => (a.descriptionKey === undefined ? [a.labelKey] : [a.labelKey, a.descriptionKey])),
   ];
 
