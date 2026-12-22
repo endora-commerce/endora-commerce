@@ -283,6 +283,18 @@ describe('customer inputs (storefront-api.md §2, data-model §7)', () => {
     }
     expect(productReviewEligibilitySchema.safeParse({ ...eligibility, reason: 'rate_limited' }).success).toBe(false);
   });
+
+  it('eligibility proposes no name for an account without one, so nothing is stored in one language', () => {
+    const eligibility = {
+      canReview: true,
+      reason: 'ok',
+      existingReviewId: null,
+      wouldBeVerified: null,
+      defaultDisplayName: null,
+      canReport: false,
+    };
+    expect(productReviewEligibilitySchema.parse(eligibility)).toEqual(eligibility);
+  });
 });
 
 describe('PRODUCT_REVIEW_VERIFICATION_RULE (FR-091, rulings OQ-7, S2; review S1)', () => {
@@ -326,6 +338,7 @@ describe('PRODUCT_REVIEWS_SETTING_CODES (data-model §6)', () => {
       PAGE_SIZE: 'product_reviews.page_size',
       LISTING_STARS: 'product_reviews.listing_stars',
       BLOCKED_TERMS: 'product_reviews.blocked_terms',
+      NOTIFY_PENDING: 'product_reviews.notify_pending',
     });
   });
 });

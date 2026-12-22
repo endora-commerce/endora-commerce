@@ -20,7 +20,7 @@ export interface RequestCustomerAccountPasswordResetInput {
  * `{ rawToken: null }`.
  *
  * Throttling is the caller's: the service counts the request in the customer
- * authentication throttle around this Command, as `requestReset` does.
+ * authentication throttle around this Command, as `countResetRequest` does.
  */
 export function makeRequestCustomerAccountPasswordResetCommand(
   input: RequestCustomerAccountPasswordResetInput,

@@ -1,6 +1,6 @@
 ---
 title: Product reviews
-description: Ratings and texts signed-in customers write about products — how they are written, verified, published, counted and anonymised.
+description: Ratings and texts signed-in customers write about products — how they are written, verified, moderated, published, counted and anonymised.
 ---
 
 # Product reviews
@@ -11,11 +11,10 @@ channel and the language it was written in.
 
 :::note
 
-This version of the module has the storefront API: signed-in customers can write, edit and delete
-reviews, and anyone can read the published ones. It has no admin screen and no storefront page yet,
-and an operator cannot yet approve or reject a review. Under the default publishing setting every
-review waits for the shop, so until the moderation screens arrive a review is published only on a
-channel set to publish reviews at once.
+This version of the module has the storefront API and the admin API: signed-in customers can write,
+edit and delete reviews, anyone can read the published ones, and administrators can approve, reject,
+answer and redact reviews through the [admin API](#admin-api). It has no admin screen and no
+storefront page yet, so moderation is done through the API only.
 
 :::
 
@@ -39,9 +38,12 @@ from what the customer sends.
 - A review has a rating from 1 to 5, and optionally a title (up to 120 characters) and a text (up to
   5,000 characters). Both are stored and shown as plain text.
 - It is shown under a public name, by default the customer's first name and the initial of their
-  last name ("Anna K."). The customer can choose another, up to 60 characters and without `@`.
+  last name ("Anna K."). The customer can choose another, up to 60 characters and without `@`. An
+  account without a name is proposed none, and a review written without one has no public name.
 - A customer can make **30 writes in 24 hours**: writing, editing and deleting count together. Past
   that the request is refused and says when to try again.
+- Apart from that, an account can send at most **60 write requests an hour**, refused ones included.
+  Past that the request is answered `429 RATE_LIMITED`.
 - An edit checks the purchase again and goes through publishing again, so an approved review can go
   back to waiting. It also removes the shop's *edited by the shop* marker. The customer can delete
   their review at any time.
@@ -87,6 +89,96 @@ Whatever the setting, a review waits when its title, text or public name contain
 ignoring letter case and Polish diacritics; a phrase matches its words in order. Nothing is ever
 rejected automatically, and **the rating plays no part** in any of these decisions.
 
+A review that waits is published when an administrator approves it ([Moderation](#moderation)).
+
+To change the setting, open **Settings**, choose the sales channel under **Editing for**, and set
+**Publishing of new reviews** in the **Product reviews** group.
+
+## Moderation {#moderation}
+
+:::warning
+
+Rejecting, hiding or redacting reviews **because they are negative** is a misleading commercial
+practice under the EU consumer protection rules as implemented in Polish law, and the Office of
+Competition and Consumer Protection (UOKiK) can act on it. Moderate a review for what it contains —
+spam, offensive words, personal data, a text about something other than the product — never for its
+rating or for criticism of the product or the shop.
+
+:::
+
+An administrator with the **Moderate product reviews** permission can:
+
+- **approve** a review, which publishes it. Approving an approved review changes nothing;
+- **reject** a review, with one of the reasons below and an optional internal note of up to 1,000
+  characters, required with *Other*. Rejecting closes the review's open abuse reports. A rejected
+  review can be approved again, and an approved one rejected;
+- **approve or reject up to 200 chosen reviews** at once. Each review is decided on its own and
+  audited on its own, and the answer lists the reviews that could not be decided and why. There is no
+  action that decides every review matching a filter;
+- **answer** a review publicly as the shop (up to 2,000 characters, one answer per review), change the
+  answer or remove it;
+- **dismiss the abuse reports** of a review, leaving the review as it is;
+- **redact** a review ([Redaction](#redaction));
+- **delete** a review. A deleted review cannot be restored.
+
+| Reason for a rejection | Use it for |
+| --- | --- |
+| Spam | Advertising, repeated or automated texts |
+| Offensive | Insults, hate speech, vulgar words |
+| Off topic | A text about something other than the product |
+| Personal data | A text that names or identifies someone |
+| Not a product review | A question, a complaint about delivery or service, a message to the shop |
+| Other | Anything else; the internal note is required |
+
+No reason refers to the rating, and the queue of reviews waiting for moderation can be neither
+filtered nor sorted by rating; it lists the oldest first. The [admin summaries](#admin-api) count the
+ratings of rejected reviews beside those of approved ones, so a pattern of rejecting low ratings shows.
+
+Each change checks the version of the review the administrator read: when the customer or another
+administrator changed the review in the meantime, the change is refused with `409 VERSION_CONFLICT`
+and has to be made again on the review as it is now.
+
+The internal note is never shown to the customer or to shoppers.
+
+## Redaction {#redaction}
+
+An administrator with the **Moderate product reviews** permission can replace a review's title, text
+or public name to remove personal data (a name, a phone number) or offensive words. A redaction needs
+a reason — *Personal data*, *Offensive*, or *Other* with an internal note — and works on every review,
+including one without an author. The rating can never be changed by the shop. Emptying the public
+name leaves the review without one.
+
+A redaction **removes data and must not change what the review says**. Do not shorten criticism, soften
+a complaint or remove a negative opinion: that is the misleading practice the warning in
+[Moderation](#moderation) describes.
+
+The replaced text is **not kept anywhere**: not on the review, not in a history and not in the audit
+log, which records who redacted, when, the reason and which fields changed. A redacted review is marked
+as *edited by the shop*. When its author edits the review afterwards, the marker goes.
+
+## Notification about reviews to moderate {#pending-notification}
+
+When a review starts waiting for moderation, every administrator gets a notification in the bell of
+the admin panel. It names the product and the sales channel and says when the oldest waiting review
+was written; it never contains the review's text. A review gives at most one notification a day,
+however often its author edits it.
+
+The notification needs the **Admin notifications** module. Without it a review is stored and waits
+as usual, and nobody is notified. The **Notify about reviews to moderate** setting switches the
+notification off for the whole platform.
+
+## Permissions {#permissions}
+
+| Permission | Allows |
+| --- | --- |
+| View product reviews (`product_reviews:read`) | Reading reviews, their reports and the summaries through the admin API |
+| Moderate product reviews (`product_reviews:moderate`) | Everything above, and approving, rejecting, answering, redacting, dismissing reports and deleting. It includes *View product reviews* |
+
+An administrator limited to chosen organizations sees and moderates only the reviews written by
+customers of those organizations. A review of a product the administrator may not see is not shown to
+them either. The order that verified a purchase is shown only to an administrator who can open that
+order.
+
 ## What shoppers see {#what-shoppers-see}
 
 The storefront shows a product's **approved** reviews, newest first, with the count of reviews, the
@@ -98,7 +190,8 @@ the public name.
 
 ## Settings {#settings}
 
-All of these are set per sales channel, except the words that hold a review, which apply everywhere.
+All of these are set per sales channel on the **Settings** screen, in the **Product reviews** group,
+except the words that hold a review and the notification, which apply everywhere.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -110,6 +203,7 @@ All of these are set per sales channel, except the words that hold a review, whi
 | Reviews per page | 10 | From 1 to 50. |
 | Average on product lists | on | Off: product lists show no average. |
 | Words that hold a review | none | See [Publishing](#publishing). |
+| Notify about reviews to moderate | on | Applies to the whole platform. Off: no notification about reviews to moderate. |
 
 ## Storefront API {#storefront-api}
 
@@ -124,6 +218,29 @@ All of these are set per sales channel, except the words that hold a review, whi
 | `DELETE /api/v1/me/product-reviews/:id` | signed-in customer | Deletes the customer's review |
 
 Every answer is for the sales channel of the request. While the module is off every one of them
+answers `503 MODULE_DISABLED`.
+
+The public reads may be kept by a cache for up to a minute when nobody is signed in, separately for
+each sales channel, address and language; an answer to a signed-in customer is never kept. A change of
+a review or of a setting tells the storefront to read its reviews again.
+
+## Admin API {#admin-api}
+
+| Request | Permission | Does |
+| --- | --- | --- |
+| `GET /api/v1/admin/product-reviews` | View | Lists reviews by status, sales channel, language, product, customer, verification, reports, source, redaction and text — and by rating, except among those waiting — with when the oldest waiting review was written |
+| `GET /api/v1/admin/product-reviews/:id` | View | One review with its abuse reports |
+| `GET /api/v1/admin/product-reviews/summaries?productId=` | View | Per sales channel, the ratings of approved and of rejected reviews |
+| `POST /api/v1/admin/product-reviews/:id/approve` | Moderate | Approves a review |
+| `POST /api/v1/admin/product-reviews/:id/reject` | Moderate | Rejects a review with a reason |
+| `POST /api/v1/admin/product-reviews/bulk-moderate` | Moderate | Approves or rejects up to 200 chosen reviews |
+| `PUT /api/v1/admin/product-reviews/:id/content` | Moderate | Redacts a review |
+| `PUT /api/v1/admin/product-reviews/:id/reply` | Moderate | Sets the shop's answer |
+| `DELETE /api/v1/admin/product-reviews/:id/reply` | Moderate | Removes the shop's answer |
+| `POST /api/v1/admin/product-reviews/:id/reports/dismiss` | Moderate | Dismisses the open abuse reports |
+| `DELETE /api/v1/admin/product-reviews/:id` | Moderate | Deletes a review |
+
+Every change names the version of the review it was made on. While the module is off every request
 answers `503 MODULE_DISABLED`.
 
 ## What is stored {#what-is-stored}
@@ -143,8 +260,8 @@ An administrator limited to chosen organizations reads the reviews written by cu
 organizations. A review without an author, imported or anonymised, is visible to administrators
 without that limit only.
 
-The audit log records which review changed and which fields, never the rating, the text, a name or
-the author.
+The audit log records which review changed, which fields, who changed it and the reason code, never
+the rating, the text, a name, the answer, the internal note or the author.
 
 ## Anonymised customers {#anonymised-customers}
 

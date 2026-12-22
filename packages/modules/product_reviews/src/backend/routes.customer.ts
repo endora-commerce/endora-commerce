@@ -1,4 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+// `config.rateLimit` is read by `@fastify/rate-limit`, which the host registers globally; the type-only
+// import brings its route-config augmentation.
+import type {} from '@fastify/rate-limit';
 import { z } from 'zod';
 import {
   ERROR_CODES,
@@ -37,8 +40,8 @@ function isOnBehalf(request: FastifyRequest): boolean {
 
 /**
  * A review is its author's own opinion, so nobody writes, edits or deletes one from a session opened
- * on the customer's behalf (FR-010a). Refused before the body is read and before anything is written
- * or counted; staff act on a review through moderation, under their own name.
+ * on the customer's behalf (FR-010a). Refused before anything is validated, written or counted; staff
+ * act on a review through moderation, under their own name.
  */
 async function refuseOnBehalf(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   if (!isOnBehalf(request)) return;
@@ -49,6 +52,27 @@ async function refuseOnBehalf(request: FastifyRequest, reply: FastifyReply): Pro
     'Only the customer can write, edit or delete their reviews. It cannot be done from a session opened on their behalf.',
   );
 }
+
+/**
+ * The bound on author write attempts (contracts/storefront-api.md §2, PR B3a): `POST`, `PATCH` and
+ * `DELETE` of a review share one bucket per customer account, 60 requests an hour, whatever each one
+ * answers. FR-016's cap counts accepted writes in their own transaction, and a refused write rolls that
+ * transaction back, so nothing written there could count a refusal: this bound, outside it, does.
+ *
+ * It runs as a `preHandler` hook, after the session and the on-behalf refusal (the guards run first)
+ * and before the body is validated. The store is the one the host registers the limiter with, kept in
+ * the process's memory. The key holds the account id only: a caller cannot mint buckets.
+ */
+export const AUTHOR_WRITE_ATTEMPTS_RATE_LIMIT = {
+  max: 60,
+  timeWindow: '1 hour',
+  hook: 'preHandler' as const,
+  groupId: 'product-reviews-author-writes',
+  keyGenerator: (request: FastifyRequest): string => {
+    const actor = request.actor;
+    return `product-reviews-author-writes:${actor?.kind === 'customer' ? actor.customerAccountId : request.ip}`;
+  },
+};
 
 /** The request a guarded route serves: `requireCustomer` has admitted a customer actor. */
 function authorRequestOf(request: FastifyRequest): AuthorRequest {
@@ -73,7 +97,10 @@ function reviewIdOf(value: string): string {
 
 export async function registerCustomerReviewRoutes(app: FastifyInstance, deps: CustomerReviewRoutesDeps): Promise<void> {
   const guarded = { preHandler: deps.requireCustomer };
-  const authorOnly = { preHandler: [deps.requireCustomer, refuseOnBehalf] };
+  const authorOnly = {
+    preHandler: [deps.requireCustomer, refuseOnBehalf],
+    config: { rateLimit: AUTHOR_WRITE_ATTEMPTS_RATE_LIMIT },
+  };
 
   app.get<{ Params: { productId: string } }>(
     '/api/v1/product-reviews/products/:productId/eligibility',

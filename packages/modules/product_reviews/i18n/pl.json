@@ -1,6 +1,6 @@
 {
   "module.name": "Opinie o produktach",
-  "module.description": "Opinie klientów o produktach: oceny i teksty pisane przez zalogowanych klientów. Ta wersja zbiera je, weryfikuje i liczy przez API sklepu; nie ma jeszcze ekranu w panelu ani strony w sklepie.",
+  "module.description": "Opinie klientów o produktach: oceny i teksty pisane przez zalogowanych klientów. Ta wersja zbiera je, weryfikuje i liczy przez API sklepu, a administratorzy mogą je moderować, odpowiadać na nie i redagować przez API panelu; nie ma jeszcze ekranu w panelu ani strony w sklepie.",
   "settingGroups.product_reviews.name": "Opinie o produktach",
   "settingLabels.product_reviews.enabled.name": "Opinie o produktach włączone",
   "settingLabels.product_reviews.enabled.description": "Włącza lub wyłącza opinie o produktach. Wyłączenie niczego nie usuwa.",
@@ -34,5 +34,14 @@
   "errors.PRODUCT_REVIEW_PURCHASE_REQUIRED": "Opinię o tym produkcie mogą napisać tylko klienci, którzy go kupili.",
   "errors.PRODUCT_REVIEW_RATE_LIMITED": "Napisałeś dziś zbyt wiele opinii. Spróbuj ponownie później.",
   "errors.PRODUCT_REVIEWS_NOT_OFFERED": "Ten sklep nie zbiera opinii.",
-  "errors.PRODUCT_REVIEW_ON_BEHALF_REFUSED": "Opinie może pisać, zmieniać i usuwać tylko klient. Nie można tego zrobić w sesji otwartej w jego imieniu."
+  "errors.PRODUCT_REVIEW_ON_BEHALF_REFUSED": "Opinie może pisać, zmieniać i usuwać tylko klient. Nie można tego zrobić w sesji otwartej w jego imieniu.",
+  "adminRoles.permission.product_reviews:read": "Przeglądanie opinii o produktach",
+  "adminRoles.permission.product_reviews:moderate": "Moderowanie opinii o produktach",
+  "settingLabels.product_reviews.notify_pending.name": "Powiadomienia o opiniach do moderacji",
+  "settingLabels.product_reviews.notify_pending.description": "Czy administratorzy dostają powiadomienie, gdy opinia czeka na moderację.",
+  "errors.PRODUCT_REVIEW_INVALID_TRANSITION": "Ta opinia jest już odrzucona.",
+  "errors.PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED": "Odrzucając opinię z innego powodu, dodaj notatkę wewnętrzną.",
+  "notifications.pending.title": "Opinia o produkcie {product} w kanale {channel} czeka na moderację",
+  "notifications.pendingUnnamed.title": "Opinia w kanale {channel} czeka na moderację",
+  "notifications.pending.body": "Najstarsza opinia czekająca na moderację została napisana {oldest}."
 }

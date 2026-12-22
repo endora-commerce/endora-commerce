@@ -100,6 +100,15 @@ const settings = defineModuleSettingsManifest({
       valueType: 'string_list',
       defaultValue: [],
     },
+    {
+      // Platform-wide: the bell is every administrator's.
+      code: 'product_reviews.notify_pending',
+      name: 'Notify about reviews to moderate',
+      description: 'Whether administrators get a notification when a review waits for moderation.',
+      groupCode: 'product_reviews',
+      valueType: 'boolean',
+      defaultValue: true,
+    },
   ],
 });
 
@@ -107,7 +116,7 @@ export const manifest = defineModuleManifest({
   id: 'product_reviews',
   name: 'Product reviews',
   description:
-    'Customer reviews of products: ratings and texts written by signed-in customers. This version collects, verifies and counts them through the storefront API; it has no admin screen and no storefront page yet.',
+    'Customer reviews of products: ratings and texts written by signed-in customers. This version collects, verifies and counts them through the storefront API, and lets administrators moderate, answer and redact them through the admin API; it has no admin screen and no storefront page yet.',
   version: '1.0.0',
   // Research R-2 — every owner this module binds is non-deactivatable, so none of these edges costs
   // an operator a switch:
@@ -139,6 +148,41 @@ export const manifest = defineModuleManifest({
         'is absent no return can be settled, so the rule reads what orders answers alone and re-checks ' +
         'once returns is back.',
     },
+    {
+      moduleId: 'admin_notifications',
+      name: 'adminNotificationRecordPort',
+      kind: 'degrades-without',
+      whenAbsent: 'nobody is notified of a review waiting for moderation; the review is stored and waits as usual',
+      reason:
+        'FR-025: the one call into this owner is `pending-notifier.ts`, which reads the setting, decides ' +
+        'the presence of the bell in front of the port and answers `not-present` in its return type; a ' +
+        'refusal of the port is never caught.',
+    },
+    {
+      moduleId: 'product_visibility_rules',
+      name: 'adminProductVisibilityPort',
+      kind: 'degrades-without',
+      whenAbsent: 'every administrator with the review permissions sees the reviews of every product in their reach',
+      reason:
+        'Spec 202, review S8: the admin list, summaries, detail and writes narrow to the products the ' +
+        'administrator may see. Presence is probed in front of the port (the shared ' +
+        '`createDegradingAdminProductVisibility` shell, `index.ts`); absent reads as the system scope, ' +
+        'and a call made while present is never caught.',
+    },
+  ],
+  // contracts/admin-api.md — reading the reviews, and deciding about them.
+  permissions: [
+    {
+      code: 'product_reviews:read',
+      label: 'View product reviews',
+      module: 'product_reviews',
+    },
+    {
+      code: 'product_reviews:moderate',
+      label: 'Moderate product reviews',
+      module: 'product_reviews',
+      requires: ['product_reviews:read'],
+    },
   ],
   settings,
   // Constitution XVII — the operator's activation control. Off by default (FR-002): an instance that
@@ -151,8 +195,8 @@ export const manifest = defineModuleManifest({
    * names it exactly may refuse it.
    */
   erasureActions: ['product_review.erase_personal_data'],
-  // contracts/storefront-api.md §3 — the codes the storefront routes raise. The others join with
-  // the surface that raises them.
+  // contracts/storefront-api.md §3 — the codes the storefront and admin routes raise. The others join
+  // with the surface that raises them.
   errorCodes: [
     { code: 'PRODUCT_REVIEW_NOT_FOUND' },
     { code: 'PRODUCT_REVIEW_ALREADY_EXISTS' },
@@ -160,6 +204,8 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_REVIEW_RATE_LIMITED' },
     { code: 'PRODUCT_REVIEWS_NOT_OFFERED' },
     { code: 'PRODUCT_REVIEW_ON_BEHALF_REFUSED' },
+    { code: 'PRODUCT_REVIEW_INVALID_TRANSITION' },
+    { code: 'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED' },
   ],
   i18n: { bundlesDir: 'i18n' },
   // `docs/product-reviews/` at the package root: users' and developers' pages.
