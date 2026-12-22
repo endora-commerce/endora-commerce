@@ -3167,7 +3167,8 @@ export interface CatalogCategoryReadPort {
    * Feature 218 (`specs/218-filter-landing-pages/contracts/sources-and-events.md` §6) — for each
    * **reachable** category among the ids (live, active, every ancestor the same — the tree's rule),
    * its effective logical path (`/c/<key>`) per language of the channel; with `memberOnly`, only
-   * the categories that are members of the channel (spec 217 ruling OQ-6). Unreachable ids, and
+   * the categories the channel shows — every category on a channel with no category assignment, else
+   * the assigned ones (the rule of #2680, which spec 220 `page-head-resolution.md` §4 names). Unreachable ids, and
    * every id on an unknown channel, are absent. Spec 214's `categoryStorefrontPaths`, wrapped: the
    * paths are exactly the ones the category route and its address source answer.
    *
