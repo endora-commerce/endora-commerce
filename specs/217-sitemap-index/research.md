@@ -491,8 +491,10 @@ out. Held by T019a with a fixture source that does nothing about redirects.
    after `effectiveState.isPresent('url_redirects')`, never in a `catch` (`degrades-without`). Lazy
    rules are never considered (ruling R2).
 4. **Indexability hook** (seo, FR-026): an internal `SitemapIndexability` step that answers "listed"
-   for everything today; #2689 implements it over its per-page robots store, in batches. No contract
-   change is needed then.
+   for everything today; #2689 implements it over its per-page robots store, in batches. Amended by
+   `specs/220-page-robots-canonical/` ruling OQ-7: the step needs one optional `SitemapSource` member,
+   `seoEntityType`, set by the catalogue and CMS sources and added in spec 217's own PR-1 together with
+   `xDefaultPath: null` whenever a step drops the default-language entry (220 constraint C-1).
 5. **De-duplication** by absolute `loc` (review N4): within a part always; across types, a new
    generation and an in-place refresh keep one set of 64-bit `loc` hashes for the whole channel pass
    (≈ 12 MB at 1.5 M URLs, inside SC-002's memory budget) and drop a later type's duplicate with a

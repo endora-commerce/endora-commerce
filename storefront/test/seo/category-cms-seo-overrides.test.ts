@@ -131,6 +131,16 @@ describe('category page head (#2688)', () => {
     expect(await categoryMetadata()).toEqual(today);
   });
 
+  // Issue #2781 — Next merges a page's metadata over the layout's key by key, and a key that is
+  // present with `undefined` replaces the layout's value with nothing. `toEqual` cannot see
+  // that, so the absence of the key is asserted on its own: with no description override the
+  // page leaves `description` to the layout's default, as it did before #2688.
+  it('leaves the description to the layout when no override holds one', async () => {
+    expect(Object.hasOwn(await categoryMetadata(), 'description')).toBe(false);
+    state.overrides = { ogImageUrl: FULL.ogImageUrl };
+    expect(Object.hasOwn(await categoryMetadata(), 'description')).toBe(false);
+  });
+
   it('takes every field from the override in force', async () => {
     state.overrides = FULL;
     expect(await categoryMetadata()).toEqual({
@@ -257,6 +267,21 @@ describe('CMS page head (#2688)', () => {
     state.seoError = new Error('connect ECONNREFUSED');
     state.overrides = FULL;
     expect(await cmsMetadata()).toMatchObject({ title: 'O firmie', description: 'Kim jesteśmy' });
+  });
+
+  // #2836 review — a page without a meta description used to answer `description: undefined`,
+  // and a key present with `undefined` replaces the layout's default with nothing. With no
+  // description of its own and none from an override, the key is absent and the layout's
+  // default stands — on the CMS route and at `/` alike.
+  it('leaves the description to the layout when neither the page nor an override holds one', async () => {
+    state.page = page({ meta: { title: 'O firmie', description: null, keywords: null } });
+    expect(Object.hasOwn(await cmsMetadata(), 'description')).toBe(false);
+    state.overrides = { ogImageUrl: FULL.ogImageUrl };
+    expect(Object.hasOwn(await cmsMetadata(), 'description')).toBe(false);
+
+    state.homeSlug = 'o-nas';
+    state.overrides = null;
+    expect(Object.hasOwn(await homeMetadata(), 'description')).toBe(false);
   });
 
   it('a CMS page served as the home page carries its overrides at /', async () => {

@@ -1019,6 +1019,7 @@
   "errors.REQUEST_ORIGIN_NOT_ALLOWED": "This request came from a page outside this store or its administration panel and was not processed. Open the page from the store's own address and try again.",
   "errors.TERMS_VERSION_STALE": "The version of the terms you accepted is out of date. Refresh the page and accept the current version.",
   "errors.TOKEN_INVALID_OR_EXPIRED": "This link is invalid or has expired.",
+  "errors.TRANSACTION_CONFLICT": "A concurrent write blocked this change. Try again.",
   "errors.UNAUTHORIZED": "Authentication is required.",
   "errors.VALIDATION_FAILED": "Request failed validation.",
   "errors.VERSION_CONFLICT": "The resource was changed by another process.",

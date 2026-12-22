@@ -81,6 +81,8 @@ function readPort(
     findStatusDefinition:
       unreachable('findStatusDefinition') as unknown as OrderReadPort['findStatusDefinition'],
     isTerminal: unreachable('isTerminal') as unknown as OrderReadPort['isTerminal'],
+    listPurchasesOfProductForCustomer:
+      unreachable('listPurchasesOfProductForCustomer') as unknown as OrderReadPort['listPurchasesOfProductForCustomer'],
   };
 }
 

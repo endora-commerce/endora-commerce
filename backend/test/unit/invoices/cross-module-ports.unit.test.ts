@@ -196,6 +196,10 @@ function readPort(
       return null;
     },
     isTerminal: async () => false,
+    listPurchasesOfProductForCustomer: async (customer, productId) => {
+      calls.push(`listPurchasesOfProductForCustomer:${customer.customerAccountId}:${productId}`);
+      return [];
+    },
   };
   return { port, calls: () => calls };
 }

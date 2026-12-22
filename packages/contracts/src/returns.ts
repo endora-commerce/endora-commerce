@@ -882,6 +882,33 @@ export const ReturnCaseCreatedEventV1Schema = z.strictObject({
 });
 export type ReturnCaseCreatedEventV1 = z.infer<typeof ReturnCaseCreatedEventV1Schema>;
 
+/**
+ * Emitted by `returns` once a case's settlement has committed — every resolution, money or not,
+ * and a case without a platform order too. In-process only; ids, codes and the settled total, never
+ * a person's data.
+ *
+ * Published by `specs/215-product-reviews/` (contracts/ports-and-events.md §1b), which also added
+ * `orderId` (additive) so a subscriber can find what it holds about the order without reading this
+ * module's tables.
+ */
+export const RETURN_REFUND_SETTLED_EVENT = 'return.refund.settled.v1';
+
+export const ReturnRefundSettledEventV1Schema = z.strictObject({
+  eventId: uuidSchema,
+  occurredAt: isoDateTimeSchema,
+  returnCaseId: uuidSchema,
+  /** The case's order; `null` for a case without a platform order (`specs/180-off-platform-complaints/`). */
+  orderId: uuidSchema.nullable(),
+  /** The refund row the settlement wrote; `null` when no money moved through the platform. */
+  refundId: uuidSchema.nullable(),
+  resolutionType: z.string().nullable(),
+  /** The settled total, in `currency`; `0` when no money moved. */
+  amount: z.number(),
+  currency: z.string(),
+  settlementState: z.string().nullable(),
+});
+export type ReturnRefundSettledEventV1 = z.infer<typeof ReturnRefundSettledEventV1Schema>;
+
 // ---------------------------------------------------------------------------
 // Admin requests (US2 / US3)
 // ---------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { DeadlockException } from '@mikro-orm/core';
 import { CustomerSessionRequiredError, ERROR_CODES, isAmountPrecisionIssue, isLineQuantityExceededIssue, isUnitPricePrecisionIssue, LINE_QUANTITY_MAX, type ErrorCode, type ErrorEnvelope, type ModuleErrorCode, type TranslationLanguage } from '@endora-commerce/contracts';
 import { ZodError, type core as zodCore } from 'zod';
 import { hasZodFastifySchemaValidationErrors } from '@fastify/type-provider-zod';
@@ -383,6 +384,30 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
         error: {
           code: ERROR_CODES.VERSION_CONFLICT,
           message: 'Unique constraint violated.',
+          requestId,
+        },
+      };
+      reply.status(409).send(envelope);
+      return;
+    }
+
+    // Postgres deadlock (`40P01`) or serialization failure (`40001`) — issue
+    // #2225. A concurrent write lost the race; the client should retry. Mapped
+    // here, not in the Command Bus: hooks, the outbox and audit are not built
+    // to re-run. Unlike the other 4xx it is logged, at `warn`: the request was
+    // not at fault, and a deadlock that recurs is a lock-order defect the
+    // operator has to be able to see — this branch is only the safety net.
+    // A module that maps its own contention (`ORGANIZATION_WRITE_CONTENDED`)
+    // throws an `HttpError`, answered above, so it never reaches this branch.
+    if (isRetryableTransactionConflict(error)) {
+      request.log.warn(
+        { err: error, code: ERROR_CODES.TRANSACTION_CONFLICT },
+        'transaction conflict (deadlock or serialization failure) answered 409',
+      );
+      const envelope: ErrorEnvelope = {
+        error: {
+          code: ERROR_CODES.TRANSACTION_CONFLICT,
+          message: 'A concurrent write blocked this change. Try again.',
           requestId,
         },
       };
@@ -786,6 +811,36 @@ function isFastifyClientError(error: unknown): error is { statusCode: number; me
     candidate.statusCode < 500 &&
     typeof candidate.message === 'string'
   );
+}
+
+/** How many levels of `cause` / `previous` {@link isRetryableTransactionConflict} reads. */
+const TRANSACTION_CONFLICT_MAX_DEPTH = 6;
+
+/**
+ * A Postgres deadlock or serialization failure the client may retry (issue
+ * #2225). Recognised by MikroORM's `DeadlockException`, or by the SQLSTATE on
+ * the error or anything it wraps (`40P01` / `40001` only — other class-40
+ * codes, and `55P03`, stay a logged 500). The walk follows both `cause` and
+ * MikroORM's `previous`, like `isWriteContention` in `organizations`; it is
+ * capped at {@link TRANSACTION_CONFLICT_MAX_DEPTH} levels and visits each
+ * error once, so a cyclic chain terminates.
+ */
+function isRetryableTransactionConflict(error: unknown): boolean {
+  const seen = new Set<Error>();
+  let level: unknown[] = [error];
+  for (let depth = 0; depth < TRANSACTION_CONFLICT_MAX_DEPTH && level.length > 0; depth += 1) {
+    const next: unknown[] = [];
+    for (const current of level) {
+      if (!(current instanceof Error) || seen.has(current)) continue;
+      seen.add(current);
+      if (current instanceof DeadlockException) return true;
+      const { code, cause, previous } = current as { code?: unknown; cause?: unknown; previous?: unknown };
+      if (code === '40P01' || code === '40001') return true;
+      next.push(cause, previous);
+    }
+    level = next;
+  }
+  return false;
 }
 
 function isErrorEnvelope(payload: unknown): payload is ErrorEnvelope {
