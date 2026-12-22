@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ORGANIZATION_FIELD_SET,
   ORGANIZATION_FORMS,
@@ -61,10 +61,29 @@ import { DeclaredFieldError, describedBy } from '../components/declared-field-no
  * slot values travel in the create's one request as `extensions`. The custom
  * fields stay their own panel: they are operator-defined fields, not the field
  * set's (D0).
+ *
+ * The inputs keep their native constraints (`required`, `pattern`, …), and the form is
+ * `noValidate`: a refused one is said under its field in the operator's language, not in the
+ * browser's bubble. A refusal of the server is said above the form, which takes focus, so it is
+ * never off screen; a tax ID already in use leads to the organizations list searched for it.
  */
 
 /** The panel's starting bag: a new Organization has none. */
 const EMPTY_VALUES: Record<string, unknown> = {};
+
+/** The inputs whose native constraints this form words itself, by element id. */
+const CHECKED_INPUTS = [
+  'org-new-name',
+  'org-new-tax-id',
+  'org-new-street',
+  'org-new-postal-code',
+  'org-new-city',
+  'org-new-country',
+] as const;
+type CheckedInput = (typeof CHECKED_INPUTS)[number];
+type InputErrors = Partial<Record<CheckedInput, string>>;
+
+const isCheckedInput = (id: string): id is CheckedInput => (CHECKED_INPUTS as readonly string[]).includes(id);
 
 const STATUSES = ['active', 'pending_verification'] as const;
 
@@ -108,6 +127,10 @@ export function OrganizationCreate(): ReactNode {
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The tax ID the server refused as already in use, for the link to its organization. */
+  const [takenTaxId, setTakenTaxId] = useState<string | null>(null);
+  const [inputErrors, setInputErrors] = useState<InputErrors>({});
+  const errorRef = useRef<HTMLDivElement>(null);
   const { hasPermission } = useAuth();
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, unknown>>({});
   const [customFieldErrors, setCustomFieldErrors] = useState<Record<string, string>>({});
@@ -130,14 +153,53 @@ export function OrganizationCreate(): ReactNode {
     };
   }, [attempt]);
 
+  // The refusal is above the form and its Save below it: focus brings it on screen.
+  useEffect(() => {
+    if (error !== null) errorRef.current?.focus();
+  }, [error]);
+
   const noChannel = options !== null && channels.length === 0;
   const cannotSubmit = saving || options === null || noChannel;
 
-  const submit = async (e: FormEvent): Promise<void> => {
+  /**
+   * The native constraints of every control in the form, in document order: this form's own
+   * inputs get a sentence under the field and the first refused one takes focus. A control
+   * that is another component's (a custom field) has no place for a sentence of ours, so the
+   * refusal above the form names it, never the browser's bubble in the browser's language.
+   * The tax ID is measured as the server reads it, without spaces, dots and dashes.
+   */
+  const checkInputs = (form: HTMLFormElement): boolean => {
+    const found: InputErrors = {};
+    let first: HTMLInputElement | null = null;
+    for (const element of Array.from(form.elements)) {
+      const input = element as HTMLInputElement;
+      if (!input.willValidate) continue;
+      if (!isCheckedInput(input.id)) {
+        if (!input.validity.valid) first ??= input;
+        continue;
+      }
+      const text = input.value.trim();
+      if (text === '') found[input.id] = t('create.error.required');
+      else if (input.id === 'org-new-tax-id' && text.replace(/[\s.-]+/g, '').length < input.minLength) found[input.id] = t('create.error.taxIdLength');
+      else if (input.id === 'org-new-country' && input.validity.patternMismatch) found[input.id] = t('create.error.country');
+      else continue;
+      first ??= input;
+    }
+    setInputErrors(found);
+    if (first === null) return true;
+    if (isCheckedInput(first.id)) first.focus();
+    else setError(t('create.error.customField', { field: first.labels?.[0]?.textContent?.replace(/\s*\*\s*$/, '').trim() || first.name }));
+    return false;
+  };
+  const clearInputError = (id: CheckedInput): void => setInputErrors(({ [id]: _cleared, ...rest }) => rest);
+
+  const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     if (cannotSubmit) return;
     // A previous attempt's page error is not this one's.
     setError(null);
+    setTakenTaxId(null);
+    if (!checkInputs(e.currentTarget)) return;
     // The deployment's tightened rules, before the round trip; the server holds
     // the same ones whatever the form showed (FR-062).
     if (!declared.validate()) return;
@@ -168,7 +230,14 @@ export function OrganizationCreate(): ReactNode {
       setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
       // A field rule or a slot's refusal, said at the field it names.
       declared.applyError(err);
-      setError(err instanceof ApiError ? err.envelope.error.message : t('create.error'));
+      if (err instanceof ApiError && err.envelope.error.code === 'ORGANIZATION_TAX_ID_EXISTS') {
+        // The server's sentence is a registering customer's ("sign in, or ask for an invitation").
+        // The answer names no organization: the list shows it only within the operator's reach.
+        setTakenTaxId(taxId.trim());
+        setError(t('create.error.taxIdExists'));
+      } else {
+        setError(err instanceof ApiError ? err.envelope.error.message : t('create.error'));
+      }
       setSaving(false);
     }
   };
@@ -186,11 +255,14 @@ export function OrganizationCreate(): ReactNode {
       // did before; a marker appears where an override makes a field required.
       name: {
         field: (p) => (
-          <FormField label={p.labelOverride ?? t('create.field.name')} help={p.helpOverride} error={p.error}>
+          <FormField label={p.labelOverride ?? t('create.field.name')} help={p.helpOverride} error={inputErrors['org-new-name'] ?? p.error}>
             <Input
               id="org-new-name"
               value={name}
-              onChange={(e) => p.onChange(e.target.value)}
+              onChange={(e) => {
+                clearInputError('org-new-name');
+                p.onChange(e.target.value);
+              }}
               maxLength={255}
               required
               readOnly={p.readOnly}
@@ -205,7 +277,7 @@ export function OrganizationCreate(): ReactNode {
             id="org-new-tax-id"
             label={p.labelOverride ?? t('create.field.taxId')}
             help={p.helpOverride}
-            error={p.error}
+            error={inputErrors['org-new-tax-id'] ?? p.error}
             {...(parentId ? { describedBy: 'org-new-tax-id-hint' } : {})}
           >
             {(control) => (
@@ -213,7 +285,10 @@ export function OrganizationCreate(): ReactNode {
                 <Input
                   {...control}
                   value={taxId}
-                  onChange={(e) => p.onChange(e.target.value)}
+                  onChange={(e) => {
+                    clearInputError('org-new-tax-id');
+                    p.onChange(e.target.value);
+                  }}
                   minLength={8}
                   maxLength={32}
                   required
@@ -269,74 +344,87 @@ export function OrganizationCreate(): ReactNode {
         // error is on each input, and the fieldset carries none (`aria-invalid`
         // is not supported on a group).
         field: (p) => {
-          const change = (part: keyof CreateValues['registeredAddress'], next: string): void =>
+          const change = (id: CheckedInput, part: keyof CreateValues['registeredAddress'], next: string): void => {
+            clearInputError(id);
             p.onChange({ ...address, [part]: next });
-          const invalid = p.error !== undefined ? { 'aria-invalid': true as const } : {};
-          const describe = (...existing: string[]): string | undefined => describedBy('org-new-address', p.error, ...existing);
+          };
+          // An input's own error region, then the address's, then what else describes it.
+          const wired = (id: CheckedInput, ...existing: string[]) => ({
+            'aria-describedby': describedBy(id, inputErrors[id], describedBy('org-new-address', p.error), ...existing),
+            ...(inputErrors[id] !== undefined || p.error !== undefined ? { 'aria-invalid': true as const } : {}),
+          });
           return (
             <fieldset className="grid gap-2">
               <legend className="mb-2 flex items-center gap-1.5 text-sm font-medium">
                 <span id="org-new-address-legend">{p.labelOverride ?? t('create.field.registeredAddress')}</span>
                 {p.helpOverride !== undefined ? <HelpTip subjectId="org-new-address-legend">{p.helpOverride}</HelpTip> : null}
               </legend>
-              <div className="grid gap-2">
+              <div className="grid content-start gap-1.5">
                 <Label htmlFor="org-new-street">{t('create.field.street')}</Label>
-                <Input
-                  id="org-new-street"
-                  value={address.street}
-                  onChange={(e) => change('street', e.target.value)}
-                  maxLength={255}
-                  autoComplete="street-address"
-                  required
-                  readOnly={p.readOnly}
-                  aria-describedby={describe()}
-                  {...invalid}
-                />
+                <div>
+                  <Input
+                    id="org-new-street"
+                    value={address.street}
+                    onChange={(e) => change('org-new-street', 'street', e.target.value)}
+                    maxLength={255}
+                    autoComplete="street-address"
+                    required
+                    readOnly={p.readOnly}
+                    {...wired('org-new-street')}
+                  />
+                  <DeclaredFieldError id="org-new-street" error={inputErrors['org-new-street']} />
+                </div>
               </div>
               <div className="grid gap-2 md:grid-cols-3">
-                <div className="grid gap-2">
+                <div className="grid content-start gap-1.5">
                   <Label htmlFor="org-new-postal-code">{t('create.field.postalCode')}</Label>
-                  <Input
-                    id="org-new-postal-code"
-                    value={address.postalCode}
-                    onChange={(e) => change('postalCode', e.target.value)}
-                    maxLength={20}
-                    autoComplete="postal-code"
-                    required
-                    readOnly={p.readOnly}
-                    aria-describedby={describe()}
-                    {...invalid}
-                  />
+                  <div>
+                    <Input
+                      id="org-new-postal-code"
+                      value={address.postalCode}
+                      onChange={(e) => change('org-new-postal-code', 'postalCode', e.target.value)}
+                      maxLength={20}
+                      autoComplete="postal-code"
+                      required
+                      readOnly={p.readOnly}
+                      {...wired('org-new-postal-code')}
+                    />
+                    <DeclaredFieldError id="org-new-postal-code" error={inputErrors['org-new-postal-code']} />
+                  </div>
                 </div>
-                <div className="grid gap-2">
+                <div className="grid content-start gap-1.5">
                   <Label htmlFor="org-new-city">{t('create.field.city')}</Label>
-                  <Input
-                    id="org-new-city"
-                    value={address.city}
-                    onChange={(e) => change('city', e.target.value)}
-                    maxLength={120}
-                    autoComplete="address-level2"
-                    required
-                    readOnly={p.readOnly}
-                    aria-describedby={describe()}
-                    {...invalid}
-                  />
+                  <div>
+                    <Input
+                      id="org-new-city"
+                      value={address.city}
+                      onChange={(e) => change('org-new-city', 'city', e.target.value)}
+                      maxLength={120}
+                      autoComplete="address-level2"
+                      required
+                      readOnly={p.readOnly}
+                      {...wired('org-new-city')}
+                    />
+                    <DeclaredFieldError id="org-new-city" error={inputErrors['org-new-city']} />
+                  </div>
                 </div>
-                <div className="grid gap-2">
+                <div className="grid content-start gap-1.5">
                   <Label htmlFor="org-new-country">{t('create.field.country')}</Label>
-                  <Input
-                    id="org-new-country"
-                    value={address.country}
-                    onChange={(e) => change('country', e.target.value)}
-                    minLength={2}
-                    maxLength={2}
-                    pattern="[A-Za-z]{2}"
-                    autoComplete="country"
-                    aria-describedby={describe('org-new-country-help')}
-                    required
-                    readOnly={p.readOnly}
-                    {...invalid}
-                  />
+                  <div>
+                    <Input
+                      id="org-new-country"
+                      value={address.country}
+                      onChange={(e) => change('org-new-country', 'country', e.target.value)}
+                      minLength={2}
+                      maxLength={2}
+                      pattern="[A-Za-z]{2}"
+                      autoComplete="country"
+                      required
+                      readOnly={p.readOnly}
+                      {...wired('org-new-country', 'org-new-country-help')}
+                    />
+                    <DeclaredFieldError id="org-new-country" error={inputErrors['org-new-country']} />
+                  </div>
                   <p id="org-new-country-help" className="text-xs text-muted-foreground">
                     {t('create.field.countryHelp')}
                   </p>
@@ -422,14 +510,24 @@ export function OrganizationCreate(): ReactNode {
   return (
     <>
       <PageHeader title={t('create.title')} back={{ label: t('create.back'), to: '/organizations' }} />
-      <Card>
+      {/* A form, not a table: a wide screen does not stretch its fields (TaskCreate's width). */}
+      <Card className="max-w-3xl">
         <CardContent>
           {error ? (
-            <Alert variant="destructive" className="mb-4">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
+            <div ref={errorRef} tabIndex={-1} className="mb-4 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Alert variant="destructive">
+                <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>{error}</span>
+                  {takenTaxId !== null ? (
+                    <Link to={`/organizations?q=${encodeURIComponent(takenTaxId)}`} className="underline underline-offset-2">
+                      {t('create.error.taxIdExistsLink')}
+                    </Link>
+                  ) : null}
+                </AlertDescription>
+              </Alert>
+            </div>
           ) : null}
-          <form className="grid gap-4" onSubmit={(e) => void submit(e)}>
+          <form className="grid gap-4" noValidate onSubmit={(e) => void submit(e)}>
             <DeclaredFormProvider form={ORGANIZATION_FORMS.create} declared={declared}>
               <DeclaredFormNotices />
               <DeclaredFormSection section="identity" className="grid gap-x-2 gap-y-4 space-y-0 md:grid-cols-2" />
