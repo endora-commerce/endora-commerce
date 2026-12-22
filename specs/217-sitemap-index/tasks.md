@@ -174,7 +174,7 @@ PR removed or renamed (AGENTS.md: the contract and integration trees are not in 
 - [x] T046 [US2] Implement `BLOG/src/backend/services/blog-sitemap-source.ts` around `createSitemapChangeRelay()`, contribute it from `BLOG/src/backend/index.ts` with the T044a subscription, declare `contributes-to` in `BLOG/src/manifest.ts`. T045, T044a green.
 - [x] T047 [P] [US7] Failing `BT/integration/seo/sitemap-contributor-off.test.ts` (FR-048, FR-071) `[RV:B2]` `[RV:S10]`: with `blog` switched off the next manifest names no blog file, other files are unchanged and nothing is rebuilt or re-rendered, the file route answers `404` for a blog file; **a reconcile and an admin rebuild while `blog` is off keep the blog rows** (copied forward byte for byte, `content_changed_at` unchanged) and the admin files route lists them `withheld: true` (that route is T062's, in PR-5, and T061 asserts it there; PR-3 asserts the kept rows and their `contributor_module_id`); switched on, the blog files are served again at once and **only the blog type** is re-rendered; with `blog` removed from the composition, the next build drops its rows; with `blog` on but its source not registered, a build fails, names `blog` and keeps the served generation.
 - [x] T048 Generated artefacts: `composer:generate`, `manifests:generate`, `pnpm install --lockfile-only`; changeset `.changeset/2667-sitemap-blog.md` (`@endora-commerce/mod-blog`, `@endora-commerce/contracts` minor); docs fragment in `BLOG/docs` **and its Polish page and pin** `[RV:S11]`.
-- [ ] T049 PR-3 verification: the **V-set** for `mod-blog` and `contracts`, plus T007a.
+- [x] T049 PR-3 verification: the **V-set** for `mod-blog` and `contracts`, plus T007a.
 
 ## Phase 6: Storefront (PR-4)
 
