@@ -36,6 +36,7 @@ export function adminNotificationsModule(options: AdminNotificationsModuleOption
 } {
   const adminNotificationService = new AdminNotificationService(options.emFactory, {
     maxUnreadPerAudience: options.maxUnreadPerAudience ?? 50,
+    presentModuleIds: options.presentModuleIds,
   });
 
   return {
