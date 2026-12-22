@@ -89,6 +89,12 @@ describe('214 T053 — notFoundOrRedirect comes only after the resolve answered 
     expect(steps).toEqual(['resolve settled', 'notFoundOrRedirect']);
   });
 
+  it('a 414 from the resolve (a key over the route cap) is a key of no category: notFoundOrRedirect, once', async () => {
+    rejectsWith(new StorefrontApiError(414, 'FST_ERR_URI_TOO_LONG', 'URI Too Long'));
+    await expect(categoryForKey('x'.repeat(321), ctx)).rejects.toBeInstanceOf(NotFoundOrRedirectSignal);
+    expect(steps).toEqual(['resolve settled', 'notFoundOrRedirect']);
+  });
+
   it('a served key never reaches it', async () => {
     resolvesTo(SERVED);
     await expect(categoryForKey('drills', ctx)).resolves.toEqual(SERVED);
