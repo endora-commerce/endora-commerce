@@ -36,7 +36,11 @@ export type SeoCanonicalOverride =
   | { readonly kind: 'entity'; readonly entityType: SeoEntityType; readonly entityId: string }
   | { readonly kind: 'path'; readonly path: string };
 
-/** Why a canonical override cell is refused. */
+/**
+ * Why a canonical override cell is refused.
+ *
+ * @extensible unknown values: show the cell as refused, without a reason.
+ */
 export type SeoCanonicalProblem = 'malformed' | 'unsafe_path' | 'has_query' | 'protected_path' | 'too_long';
 
 const SELF = 'self';

@@ -158,14 +158,16 @@ describe('seoCanonicalInactiveReasonSchema', () => {
     ]);
   });
 
-  it('is a closed set marked extensible from its first release (D-302)', () => {
+  it.each([
+    ['SeoCanonicalInactiveReason', 'show the override as not active, without a reason.'],
+    ['SeoCanonicalProblem', 'show the cell as refused, without a reason.'],
+  ])('%s is a closed set marked extensible from its first release (D-302)', (name, reading) => {
     const source = rawSource as string;
-    const alias = source.indexOf('export type SeoCanonicalInactiveReason =');
+    const alias = source.indexOf(`export type ${name} =`);
     expect(alias).toBeGreaterThan(0);
-    const docStart = source.lastIndexOf('/**', alias);
-    const doc = source.slice(docStart, alias);
+    const doc = source.slice(source.lastIndexOf('/**', alias), alias);
     expect(doc.endsWith('*/\n')).toBe(true);
-    expect(doc).toContain('@extensible unknown values: show the override as not active, without a reason.');
+    expect(doc).toContain(`@extensible unknown values: ${reading}`);
   });
 });
 
