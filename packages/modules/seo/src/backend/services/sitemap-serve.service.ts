@@ -196,12 +196,18 @@ export class SitemapServeService {
 
   /**
    * One stored file of the served generation, for the operator's preview: withheld or not, and
-   * whether or not the channel advertises it. `pending` when nothing was ever built.
+   * whether or not the channel advertises it now. Never built: as the index answers.
    */
   async adminFile(channelCode: string, name: string): Promise<SitemapIndexAnswer> {
     const context = await this.deps.channels.describeByCode(channelCode);
+    const advertised = context.advertised === 'yes';
+    if (advertised && !this.deps.work.queued) await this.deps.work.ensureFresh(context);
     const served = (await this.adminState(context.channel.id))?.served_generation ?? null;
-    if (served === null) return { state: 'pending' };
+    if (served === null) {
+      if (!advertised) return { state: 'none' };
+      if (this.deps.work.queued) await this.deps.work.requestFirstBuild(context.channel.id);
+      return { state: 'pending' };
+    }
     const address = fileAddress(name);
     if (address === null) return { state: 'none' };
     const [row] = await this.deps.emFactory().execute<Array<{ payload: string }>>(
