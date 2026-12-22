@@ -46,7 +46,7 @@ import { SitemapFile } from './entities/sitemap-file.entity.js';
 import { SitemapSourceRegistry } from './services/sitemap-source-registry.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
-import { seoMetaChangedHandler } from './services/storefront-revalidation.js';
+import { seoMetaChangedHandler, seoPageDirectivesChangedHandler } from './services/storefront-revalidation.js';
 import { PageDirectiveResolver } from './services/page-directive-resolver.service.js';
 
 /**
@@ -362,6 +362,16 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe(
     SEO_META_CHANGED_EVENT,
     seoMetaChangedHandler(() => ctx.cradle<SeoCradle>().seoStorefrontRevalidator),
+  );
+
+  /**
+   * Spec 220 (FR-030) — a page's robots directive or canonical override changed: drop the
+   * storefront's cached directives of the page and of every page naming it. The override Commands
+   * emit it inside their scope, so it is dispatched once the write has committed.
+   */
+  ctx.subscribe(
+    SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
+    seoPageDirectivesChangedHandler(() => ctx.cradle<SeoCradle>().seoStorefrontRevalidator),
   );
 
   ctx.routes(async (app) => {

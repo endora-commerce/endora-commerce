@@ -103,6 +103,8 @@ const INTERNAL_EVENT_TYPES = [
   // `specs/213-url-redirects/contracts/events-and-ports.md` §1 — `seo` and the compile trigger read them.
   contracts.URL_REDIRECTS_RULES_CHANGED_EVENT,
   contracts.URL_REDIRECTS_MAP_COMPILED_EVENT,
+  // `specs/220-page-robots-canonical/contracts/directives-api.md` §5 — `seo` emits and answers it itself.
+  contracts.SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
 ] as const;
 
 describe('internal events, offered to no webhook', () => {
