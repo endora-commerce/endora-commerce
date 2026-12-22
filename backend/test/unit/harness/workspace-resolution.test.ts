@@ -948,7 +948,11 @@ export function nodeTestFileLister(): TestFileLister {
   return nodeFileLister((entry) => /\.(?:test|spec)\.tsx?$/.test(entry));
 }
 
-/** Every file under a member whose name `matches`, skipping {@link NOT_SOURCE}. */
+/**
+ * Every file under a member whose name `matches`, skipping {@link NOT_SOURCE} and the
+ * temporary fixture directories other test files write into `backend/test` meanwhile
+ * (issue #2839, {@link isTempFixtureDir}).
+ */
 function nodeFileLister(matches: (entry: string) => boolean): TestFileLister {
   const walk = (dir: string, found: string[]): string[] => {
     let entries: readonly string[];
@@ -958,7 +962,7 @@ function nodeFileLister(matches: (entry: string) => boolean): TestFileLister {
       return found;
     }
     for (const entry of entries) {
-      if (NOT_SOURCE.has(entry)) continue;
+      if (NOT_SOURCE.has(entry) || isTempFixtureDir(entry)) continue;
       const path = join(dir, entry);
       let directory: boolean;
       try {

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { isTempFixtureDir } from '../../helpers/temp-fixture-dirs.js';
 
 import {
   checkFixtureSubstitution,
@@ -343,6 +344,8 @@ function readTree(root: string): Map<string, string> {
   const sources = new Map<string, string>();
   const walk = (dir: string, prefix: string): void => {
     for (const name of readdirSync(dir)) {
+      // Written and deleted by other test files meanwhile (issue #2839).
+      if (isTempFixtureDir(name)) continue;
       const full = join(dir, name);
       if (statSync(full).isDirectory()) {
         if (name === 'node_modules' || name === 'dist') continue;
