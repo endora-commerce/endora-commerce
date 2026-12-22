@@ -280,6 +280,10 @@ export const AdminZoneNameSchema = z.enum([
    * `backend/scripts/ledgers/cross-module-imports/catalog.ts`. A host cannot
    * hand copy to a contributor it does not know, so the two `catalog` strings
    * go with the import and the control renders `price_lists`' own.
+   *
+   * Two contributors since issue #2680: `price_lists`' display-mode row at
+   * weight 100, then `sales_channels`' channel membership at 200, which writes
+   * immediately and does not join the editor's save.
    */
   'category.editor.after',
   /**
