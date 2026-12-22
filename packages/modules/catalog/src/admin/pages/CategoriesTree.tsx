@@ -1294,24 +1294,31 @@ export default CategoriesTree;
 
 /**
  * Ruling OQ-4a — the addresses of a `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`, one line each with
- * what the category does to its URL redirects rule there. An address with two rules of the same
- * effect (one per channel, or one per language and one for all) is listed once.
+ * its sales channel and what the category does to its URL redirects rule there. An address with two
+ * rules of the same effect on one channel (one per language and one for all) is listed once.
+ *
+ * `applies` is the rule's own value: an "always" rule gives way to the category on a closed channel
+ * or when its target is not public (spec 213's lazy tier), which the backend cannot see for the
+ * target, so that exception is stated once whenever an "always" line is listed (review of PR #2834).
  */
 function RedirectShadowList({ shadows }: { shadows: readonly RedirectShadow[] }): ReactNode {
   const t = useTranslation('catalog');
-  const lines = [...new Map(shadows.map((shadow) => [`${shadow.applies} ${shadow.path}`, shadow])).values()];
+  const lineKey = (shadow: RedirectShadow): string => `${shadow.channelId} ${shadow.applies} ${shadow.path}`;
+  const lines = [...new Map(shadows.map((shadow) => [lineKey(shadow), shadow])).values()];
   return (
     <div className="space-y-2">
       <p>{t('categories.urlKeys.shadows.body')}</p>
       <ul className="list-disc space-y-1 pl-5">
         {lines.map((shadow) => (
-          <li key={`${shadow.applies} ${shadow.path}`}>
+          <li key={lineKey(shadow)}>
             {t(shadow.applies === 'always' ? 'categories.urlKeys.shadows.always' : 'categories.urlKeys.shadows.if_not_found', {
+              channel: shadow.channelCode,
               path: shadow.path,
             })}
           </li>
         ))}
       </ul>
+      {lines.some((shadow) => shadow.applies === 'always') && <p>{t('categories.urlKeys.shadows.alwaysException')}</p>}
       <p className="text-muted-foreground">{t('categories.urlKeys.shadows.hint')}</p>
     </div>
   );

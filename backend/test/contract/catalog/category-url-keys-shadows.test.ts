@@ -32,6 +32,7 @@ describe('214 T065 — a category key over a URL redirects rule\'s source', () =
   const rules: string[] = [];
   /** The system-default channel and one of its languages; `other` is a second channel. */
   let channelId: string;
+  let channelCode: string;
   let lang: string;
   let languages: string[];
   let other: string;
@@ -73,6 +74,7 @@ describe('214 T065 — a category key over a URL redirects rule\'s source', () =
     h = await setupBackendServer();
     const channel = await h.em().findOneOrFail(SalesChannel, { systemDefault: true });
     channelId = channel.id;
+    channelCode = channel.code;
     lang = channel.defaultLanguage;
     languages = [...new Set([channel.defaultLanguage, ...((channel.languages as string[] | null) ?? [])])];
     const second = (await h.em().find(SalesChannel, { id: { $ne: channelId } }, { orderBy: { code: 'asc' }, limit: 1 }))[0];
@@ -98,7 +100,16 @@ describe('214 T065 — a category key over a URL redirects rule\'s source', () =
     expect(error.code).toBe(ERROR_CODES.CATEGORY_URL_KEY_SHADOWS_REDIRECT);
     const details = categoryUrlKeyShadowsRedirectDetailsSchema.parse(error.details);
     expect(details.shadows).toEqual([
-      { channelId, languageCode: lang, key: k('always'), path: expect.stringMatching(new RegExp(`/c/${k('always')}$`)), ruleId: always, applies: 'always' },
+      // `channelCode` names the channel to the operator (review of PR #2834): one path can be shadowed on several.
+      {
+        channelId,
+        channelCode,
+        languageCode: lang,
+        key: k('always'),
+        path: expect.stringMatching(new RegExp(`/c/${k('always')}$`)),
+        ruleId: always,
+        applies: 'always',
+      },
     ]);
     expect((await keysOf(id)).channelKeys).toEqual([]);
     expect(await updates(id)).toHaveLength(0);
@@ -135,7 +146,10 @@ describe('214 T065 — a category key over a URL redirects rule\'s source', () =
     const disabled = await createRule({ source: `/c/${k('disabled')}` });
     await h.em().fork().getConnection().execute(`update "url_redirect_rules" set "enabled" = false where "id" = ?`, [disabled]);
     await createRule({ source: `/c/${k('elsewhere')}`, salesChannelId: other });
-    // An entity target stored as type and id, as the port's own contract test sets one up.
+    // An entity target stored as type and id, as the port's own contract test sets one up. Written
+    // in SQL because 213's rule validator does not resolve a category target until catalog's
+    // `category` address source is wired (214 T052, = 213's T041b); once it is, create this rule
+    // through the API with `target: { kind: 'entity', entityType: 'category', entityId: id }`.
     const self = await createRule({ source: `/c/${k('self')}` });
     await h.em().fork().getConnection().execute(
       `update "url_redirect_rules" set "target_kind" = 'entity', "target_path" = null, "target_entity_type" = 'category', "target_entity_id" = ? where "id" = ?`,

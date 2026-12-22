@@ -249,11 +249,17 @@ export type RedirectRuleApplies = z.infer<typeof redirectRuleAppliesSchema>;
 /**
  * `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` details (ruling OQ-4a): each address the write would
  * make live that is the exact source of an enabled URL redirects rule. No rule target or name.
+ * `channelCode` names the channel to the operator: one path can be shadowed on several channels.
+ *
+ * `applies` is the rule's own value. An `always` rule still gives way to the category on a channel
+ * closed to anonymous visitors, or when its target is not public (spec 213's lazy tier); catalog
+ * cannot see the second case, so a consumer states that exception rather than promising a redirect.
  */
 export const categoryUrlKeyShadowsRedirectDetailsSchema = z.object({
   shadows: z.array(
     z.object({
       channelId: uuidSchema,
+      channelCode: z.string(),
       languageCode: languageCodeSchema.nullable(),
       key: z.string(),
       path: z.string(),

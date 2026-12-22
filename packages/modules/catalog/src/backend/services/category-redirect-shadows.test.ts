@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RuleAtSource, RuleAtSourceItem, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import { manifest } from '../../manifest.js';
 import type { CategoryKeyChannel } from './category-url-key.service.js';
-import { findRedirectShadows, newlyLiveCategoryAddresses, type RedirectShadowSource } from './category-redirect-shadows.js';
+import {
+  findRedirectShadows,
+  newlyLiveCategoryAddresses,
+  RULES_AT_SOURCES_CHUNK,
+  rulesAtCategoryAddresses,
+  type RedirectShadowSource,
+} from './category-redirect-shadows.js';
 
 /**
  * Feature 214 (T063; ruling OQ-4a, research R-19, `contracts/ports-and-events.md` §8) — the
@@ -54,7 +60,7 @@ describe('newlyLiveCategoryAddresses', () => {
     const before = { slug: 'drills', rows: [] };
     const after = { slug: 'drills', rows: [{ salesChannelId: RETAIL, languageCode: 'pl', key: 'wiertarki' }] };
     expect(newlyLiveCategoryAddresses(before, after, channels)).toEqual([
-      { channelId: RETAIL, languageCode: 'pl', key: 'wiertarki', logicalPath: '/c/wiertarki', path: '/pl/c/wiertarki' },
+      { channelId: RETAIL, channelCode: 'retail', languageCode: 'pl', key: 'wiertarki', logicalPath: '/c/wiertarki', path: '/pl/c/wiertarki' },
     ]);
   });
 
@@ -101,8 +107,9 @@ describe('findRedirectShadows', () => {
     ]);
     // A rule on all channels and a language-neutral rule are answered by the port; both are reported.
     expect(shadows).toEqual([
-      { channelId: RETAIL, languageCode: 'en', key: 'cordless', path: '/en/c/cordless', ruleId: RULE_ALL_CHANNELS, applies: 'always' },
-      { channelId: B2B, languageCode: 'en', key: 'tools', path: '/c/tools', ruleId: RULE_NEUTRAL, applies: 'if_not_found' },
+      // Each entry names its channel by code: the same path can be shadowed on several channels.
+      { channelId: RETAIL, channelCode: 'retail', languageCode: 'en', key: 'cordless', path: '/en/c/cordless', ruleId: RULE_ALL_CHANNELS, applies: 'always' },
+      { channelId: B2B, channelCode: 'b2b', languageCode: 'en', key: 'tools', path: '/c/tools', ruleId: RULE_NEUTRAL, applies: 'if_not_found' },
     ]);
   });
 
@@ -110,6 +117,32 @@ describe('findRedirectShadows', () => {
     const fake = fakeSource(true);
     expect(await findRedirectShadows(fake.source, CATEGORY, [])).toEqual([]);
     expect(fake.rulesAtSources).not.toHaveBeenCalled();
+  });
+
+  it(`asks at most ${RULES_AT_SOURCES_CHUNK} addresses per call, so a large file stays under Postgres's parameter limit`, async () => {
+    expect(RULES_AT_SOURCES_CHUNK).toBeLessThanOrEqual(10_000);
+    const total = RULES_AT_SOURCES_CHUNK * 2 + 7;
+    const many = Array.from({ length: total }, (_, i) => ({
+      channelId: RETAIL,
+      channelCode: 'retail',
+      languageCode: i % 2 === 0 ? 'en' : 'pl',
+      key: `key-${i}`,
+      logicalPath: `/c/key-${i}`,
+      path: `/${i % 2 === 0 ? 'en' : 'pl'}/c/key-${i}`,
+    }));
+    const last = many[total - 1]!;
+    const fake = fakeSource(true, {
+      [`${RETAIL} ${many[0]!.languageCode} /c/key-0`]: [{ ruleId: RULE_NEUTRAL, applies: 'if_not_found' }],
+      [`${RETAIL} ${last.languageCode} ${last.logicalPath}`]: [{ ruleId: RULE_ALL_CHANNELS, applies: 'always' }],
+    });
+    const answers = await rulesAtCategoryAddresses(fake.source, null, many);
+    expect(fake.calls.map((call) => call.items.length)).toEqual([RULES_AT_SOURCES_CHUNK, RULES_AT_SOURCES_CHUNK, 7]);
+    expect(fake.calls.every((call) => call.channelId === RETAIL)).toBe(true);
+    // Each address still gets its own answer, whichever chunk asked it.
+    expect(answers).toHaveLength(total);
+    expect(answers[0]).toEqual([{ ruleId: RULE_NEUTRAL, applies: 'if_not_found' }]);
+    expect(answers[total - 1]).toEqual([{ ruleId: RULE_ALL_CHANNELS, applies: 'always' }]);
+    expect(answers.slice(1, total - 1).every((rules) => rules.length === 0)).toBe(true);
   });
 
   it('lets a rejected call propagate: a failing read fails the save rather than skipping the warning', async () => {

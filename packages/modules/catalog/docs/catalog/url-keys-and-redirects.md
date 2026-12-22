@@ -360,19 +360,23 @@ the write adds to the category, on each channel and language: a new key at its s
 Global key on every channel where it applies. A key that does not change is not checked. It
 counts enabled exact-address rules on that channel or on all channels, in that language or in none;
 a rule that already leads to this category, a rule bound to a query string, and prefix and pattern
-rules are not counted. What the category does to the rule depends on the rule:
+rules are not counted. The categories file is the exception for a rule that leads to the category:
+it checks the whole file at once, so such a rule is reported there too, though the key only makes
+it unreachable. What the category does to the rule depends on the rule:
 
 - a rule that redirects **only when no page is found** stops applying there, because the category
   page is found at that address;
 - a rule that **always** redirects keeps redirecting, so visitors do not reach the category at that
-  address.
+  address — except on a sales channel that requires signing in, or when the rule's target is not
+  public: there the rule gives way to the category page, as one that redirects only when no page is
+  found does.
 
 How you are told depends on where the key comes from:
 
-- **In the category editor**, **Save** asks first. A confirmation lists each address and what happens
-  to its rule. **Cancel** saves nothing and keeps your changes; **Save anyway** saves. Through the
+- **In the category editor**, **Save** asks first. A confirmation lists each address with its sales
+  channel and what happens to its rule. **Cancel** saves nothing and keeps your changes; **Save anyway** saves. Through the
   API, the request is refused with `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` and writes nothing;
-  `details.shadows` lists `{ channelId, languageCode, key, path, ruleId, applies }` for each address
+  `details.shadows` lists `{ channelId, channelCode, languageCode, key, path, ruleId, applies }` for each address
   and rule. Send the same request with those keys in `confirmRedirectShadows` to save it. The audit
   entry records the confirmed keys and rules under `confirmedRedirectShadows`.
 - **From `setUrlKeys` and the categories file**, the key is written and a warning is reported, as

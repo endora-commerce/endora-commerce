@@ -371,20 +371,23 @@ Bierze pod uwagę adresy, które zapis dodaje kategorii, w każdym kanale i jęz
 zakresie i nowy klucz globalny w każdym kanale, w którym obowiązuje. Klucz, który się nie zmienia,
 nie jest sprawdzany. Liczą się włączone reguły dokładnego adresu w tym kanale lub we wszystkich
 kanałach, w tym języku lub bez języka; nie liczą się reguła, która już prowadzi do tej kategorii,
-reguła związana z parametrami zapytania ani reguły prefiksu i wzorca. To, co kategoria robi z regułą,
-zależy od reguły:
+reguła związana z parametrami zapytania ani reguły prefiksu i wzorca. Wyjątkiem dla reguły, która
+prowadzi do kategorii, jest plik kategorii: sprawdza cały plik naraz, więc zgłasza też taką regułę,
+choć klucz jedynie czyni ją nieosiągalną. To, co kategoria robi z regułą, zależy od reguły:
 
 - reguła, która przekierowuje **tylko, gdy strona nie zostanie znaleziona**, przestaje tam działać,
   bo pod tym adresem jest strona kategorii;
 - reguła, która przekierowuje **zawsze**, nadal przekierowuje, więc odwiedzający nie trafią pod tym
-  adresem do kategorii.
+  adresem do kategorii — z wyjątkiem kanału sprzedaży wymagającego logowania albo reguły, której cel
+  nie jest publiczny: tam reguła ustępuje stronie kategorii, jak reguła przekierowująca tylko, gdy
+  strona nie zostanie znaleziona.
 
 Sposób powiadomienia zależy od tego, skąd pochodzi klucz:
 
-- **W edytorze kategorii** **Zapisz** najpierw pyta. Potwierdzenie wymienia każdy adres i to, co
-  stanie się z jego regułą. **Anuluj** niczego nie zapisuje i zachowuje zmiany; **Zapisz mimo to**
+- **W edytorze kategorii** **Zapisz** najpierw pyta. Potwierdzenie wymienia każdy adres wraz z
+  kanałem sprzedaży i to, co stanie się z jego regułą. **Anuluj** niczego nie zapisuje i zachowuje zmiany; **Zapisz mimo to**
   zapisuje. W API żądanie jest odrzucane kodem `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` i niczego nie
-  zapisuje; `details.shadows` wymienia `{ channelId, languageCode, key, path, ruleId, applies }` dla
+  zapisuje; `details.shadows` wymienia `{ channelId, channelCode, languageCode, key, path, ruleId, applies }` dla
   każdego adresu i reguły. Aby zapisać, wyślij to samo żądanie z tymi kluczami w
   `confirmRedirectShadows`. Wpis w dzienniku audytu zapisuje potwierdzone klucze i reguły w
   `confirmedRedirectShadows`.

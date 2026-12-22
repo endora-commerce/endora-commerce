@@ -51,6 +51,8 @@ export interface CategoryKeySnapshotLike {
 /** An address the write makes live: the (channel, language), the key, and its paths. */
 export interface NewlyLiveCategoryAddress {
   channelId: string;
+  /** What the operator is shown for the channel. */
+  channelCode: string;
   languageCode: string;
   key: string;
   /** `/c/<key>` — what `rulesAtSources` compares with a rule's source. */
@@ -82,6 +84,7 @@ export function newlyLiveCategoryAddresses(
         if (was.has(key)) continue;
         out.push({
           channelId: channel.id,
+          channelCode: channel.code,
           languageCode,
           key,
           logicalPath: categoryLogicalPath(key),
@@ -94,8 +97,16 @@ export function newlyLiveCategoryAddresses(
 }
 
 /**
- * Per address given, in order, the rules at it: one `rulesAtSources` call per channel, the distinct
- * addresses of that channel in one list, leaving out the rules that target `exceptCategoryId` (an
+ * The most addresses one `rulesAtSources` call asks about. The port looks the paths up in one `$in`,
+ * and Postgres takes at most 65,535 parameters in a statement; a categories file can make far more
+ * addresses live on one channel (rows × languages). The same bound as `url_redirects`' own
+ * `classifyPaths` chunks.
+ */
+export const RULES_AT_SOURCES_CHUNK = 1_000;
+
+/**
+ * Per address given, in order, the rules at it: per channel, the distinct addresses of that channel
+ * asked in calls of at most {@link RULES_AT_SOURCES_CHUNK}, leaving out the rules that target `exceptCategoryId` (an
  * automatic rule pointing back at the category is the expected dormant case, 213 R-8). With
  * `url_redirects` absent the port is not resolved and every answer is `[]`.
  *
@@ -119,9 +130,13 @@ export async function rulesAtCategoryAddresses(
   const except = exceptCategoryId === null ? undefined : { entityType: 'category', entityId: exceptCategoryId };
   const answered = new Map<string, RuleAtSource[]>();
   for (const [channelId, items] of byChannel) {
-    const list = [...items.values()];
-    const answers = except === undefined ? await port.rulesAtSources(channelId, list) : await port.rulesAtSources(channelId, list, except);
-    [...items.keys()].forEach((key, index) => answered.set(`${channelId}\u0000${key}`, answers[index] ?? []));
+    const entries = [...items];
+    for (let start = 0; start < entries.length; start += RULES_AT_SOURCES_CHUNK) {
+      const chunk = entries.slice(start, start + RULES_AT_SOURCES_CHUNK);
+      const list = chunk.map(([, item]) => item);
+      const answers = except === undefined ? await port.rulesAtSources(channelId, list) : await port.rulesAtSources(channelId, list, except);
+      chunk.forEach(([key], index) => answered.set(`${channelId}\u0000${key}`, answers[index] ?? []));
+    }
   }
   return addresses.map((address) => answered.get(`${address.channelId}\u0000${itemKey(address)}`) ?? []);
 }
@@ -139,6 +154,7 @@ export async function findRedirectShadows(
   return addresses.flatMap((address, index) =>
     (rules[index] ?? []).map((rule) => ({
       channelId: address.channelId,
+      channelCode: address.channelCode,
       languageCode: address.languageCode,
       key: address.key,
       path: address.path,
