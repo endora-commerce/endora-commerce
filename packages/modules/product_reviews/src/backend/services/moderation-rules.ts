@@ -1,4 +1,4 @@
-import type { ProductReviewModerationMode } from '@endora-commerce/contracts';
+import { foldDiacritics, type ProductReviewModerationMode } from '@endora-commerce/contracts';
 
 /**
  * What holds a review for an operator, and the status a write starts it in
@@ -10,17 +10,8 @@ import type { ProductReviewModerationMode } from '@endora-commerce/contracts';
  * automatically either: a blocked term or a link holds the review `pending` for an operator.
  */
 
-/** Letters that do not decompose into a base letter and a mark, so NFD alone leaves them as they are. */
-const FOLDED_LETTERS: Readonly<Record<string, string>> = { ł: 'l', đ: 'd', ø: 'o', ß: 'ss', æ: 'ae', œ: 'oe', ı: 'i' };
-
-/** Lower case, without diacritics: `Głupi` and `glupi` are one word. */
-function fold(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{M}+/gu, '')
-    .replace(/[łđøßæœı]/g, (letter) => FOLDED_LETTERS[letter] ?? letter);
-}
+/** Lower case, without diacritics, through the shared fold: `Głupi` and `glupi` are one word. */
+const fold = foldDiacritics;
 
 /** The words of a text: runs of letters and digits, folded. */
 function words(text: string): string[] {
