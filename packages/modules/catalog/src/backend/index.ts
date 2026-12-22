@@ -1025,7 +1025,10 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<CatalogCategoryReadPort>(
     'catalogCategoryReadPort',
     ctx
-      .asFunction(({ emFactory }: CatalogCradle) => new CatalogCategoryReadService(emFactory, extensionReads()))
+      .asFunction(
+        ({ emFactory, salesChannelMembershipPort }: CatalogCradle) =>
+          new CatalogCategoryReadService(emFactory, extensionReads(), salesChannelMembershipPort),
+      )
       .singleton(),
   );
 

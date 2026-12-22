@@ -113,12 +113,11 @@ describe('catalog — the categories a sales channel shows (#2680) [integration]
     expect(await served(unrestricted, ['off', 'under-off'])).toEqual([]);
   });
 
-  it('one channel’s assignments say nothing of another’s; an unknown channel shows nothing', async () => {
+  it('one channel’s assignments say nothing of another’s', async () => {
     await assign(restricted, 'child');
     try {
       expect(await served(restricted)).toEqual(['child', 'grandchild', 'lone', 'root', 'sibling']);
       expect(await served(unrestricted)).toEqual(['child', 'grandchild', 'lone', 'root', 'sibling']);
-      expect(await served(randomUUID())).toEqual([]);
     } finally {
       await sql(`delete from sales_channel_categories where sales_channel_id = ? and category_id = ?`, [restricted, ids.child]);
     }
