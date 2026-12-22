@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { SitemapChange } from '@endora-commerce/contracts';
-import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import { effectiveState, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SitemapBuildService, SitemapServedState } from './sitemap-build.service.js';
 import type { SitemapChannelContext, SitemapChannels } from './sitemap-channels.js';
 import { takeSitemapToken, type SitemapHolder } from './sitemap-fence.js';
@@ -267,7 +267,11 @@ export class SitemapWork {
 }
 
 function defaultHeartbeat(beat: () => void, everyMs: number): () => void {
-  const timer = setInterval(beat, everyMs);
+  // Switched off in the middle of a pass: the lease runs out and the pass stops writing.
+  const timer = setInterval(() => {
+    if (!effectiveState.isPresent('seo')) return;
+    beat();
+  }, everyMs);
   timer.unref();
   return () => clearInterval(timer);
 }

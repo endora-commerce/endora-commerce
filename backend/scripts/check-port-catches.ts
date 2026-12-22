@@ -503,6 +503,15 @@ export const PORT_CATCHES_TO_DRAIN: Readonly<Record<string, string>> = {
     'this entry used to carry; it is a distributed-transaction wish rather than a ' +
     'fix, and it is not what this entry is waiting for. Nothing is: do not drain ' +
     'this by narrowing it.',
+  'packages/modules/seo/src/backend/services/sitemap-work.ts:build':
+    'LEDGER-PERMANENT: the `catch` records the failure, presence answers included, ' +
+    'and swallows nothing. `build` asks presence before it reads a contributor or ' +
+    '`url_redirects`, so the only reachable presence answer is an operator switching ' +
+    'one off in the middle of a pass. `SitemapBuildService.fail` then writes the ' +
+    'channel’s row as failed, logs it, and leaves the previous files in service; the ' +
+    'channel is tried again after five minutes and meets the module as off. ' +
+    'Re-throwing would skip that write and leave the row in `building` with no reason ' +
+    'an administrator can read.',
   'packages/modules/catalog/src/backend/plugin.ts:svc#promise':
     'A HOLDER WHOSE GATES THIS CALL DOES NOT REACH, and there is no rename that ' +
     'clears it. `bulkOperationService` is constructed with `admin_notifications`, ' +

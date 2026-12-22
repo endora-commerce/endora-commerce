@@ -19,7 +19,7 @@ describe('seo sitemap_index migration (217 T009)', () => {
     em = await db.beginTx();
     const [row] = await rows<{ id: string }>(`select id from sales_channels order by code limit 1`);
     channelId = row!.id;
-    await em.execute(`delete from sitemap_channel_state`);
+    await em.execute(`delete from sitemap_channel_state where sales_channel_id = ?`, [channelId]);
     await em.execute(`insert into sitemap_channel_state (sales_channel_id) values (?)`, [channelId]);
   });
   afterEach(async () => db.rollbackTx());
@@ -60,7 +60,7 @@ describe('seo sitemap_index migration (217 T009)', () => {
     expect(state).toMatchObject({ status: 'idle', generation_seq: 0, served_generation: null, build_token: null });
     await insertFile();
     await em.execute(`delete from sitemap_channel_state where sales_channel_id = ?`, [channelId]);
-    expect(await rows(`select 1 from sitemap_file`)).toEqual([]);
+    expect(await rows(`select 1 from sitemap_file where sales_channel_id = ?`, [channelId])).toEqual([]);
   });
 
   // One refusal per test: a refused statement aborts the test's transaction.
@@ -78,7 +78,7 @@ describe('seo sitemap_index migration (217 T009)', () => {
     await expect(insertFile()).rejects.toThrow(/sitemap_file_part_unique/);
   });
   it('refuses an unknown status', async () => {
-    await expect(em.execute(`update sitemap_channel_state set status = 'paused'`)).rejects.toThrow(/status_check/);
+    await expect(em.execute(`update sitemap_channel_state set status = 'paused' where sales_channel_id = ?`, [channelId])).rejects.toThrow(/status_check/);
   });
 
   it('down removes the tables and restores an empty sitemap_cache', async () => {

@@ -102,14 +102,13 @@ export async function startSitemapWorker(input: {
     );
     return false;
   }
-  const deps: SitemapJobDeps = {
+  const deps: Omit<SitemapJobDeps, 'enterScope'> = {
     work,
     add: (name, data, options) => queue.add(name, data, options),
     boot: { asked: false },
-    enterScope: (reason, run) => enterSystemScope(reason, run),
   };
   input.attach(
-    new Worker<SitemapJobData>(SITEMAP_QUEUE, (job: Job<SitemapJobData>) => runSitemapJob(job, deps), {
+    new Worker<SitemapJobData>(SITEMAP_QUEUE, (job: Job<SitemapJobData>) => runSitemapJob(job, { ...deps, enterScope: (reason, run) => enterSystemScope(reason, run) }), {
       connection: redis,
       concurrency: SITEMAP_WORKER_CONCURRENCY,
       ...(prefix !== undefined ? { prefix } : {}),

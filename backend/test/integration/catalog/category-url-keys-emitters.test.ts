@@ -444,9 +444,7 @@ describe('214 T037 — SC-001/SC-002 fixture: 2 000 categories, 3 channels × 3 
         expect(await searchSlugsSettled(channel, productId, [node(label).slug]), `${label} in ${channel.code}`).toEqual([node(label).slug]);
       }
     }
-    // Spec 213 — a compile that changes a channel's redirect map marks every sitemap stale. The
-    // fixture's writes queue compiles; settle each map now, so a queued compile changes nothing
-    // and the staleness the tests below read is the upgrade's alone.
+    // The fixture's writes queue compiles of the redirect maps, which the sitemap asks; settle each now.
     const compiler = cradle['urlRedirectCompileService'] as { compile(channelId: string): Promise<unknown> } | undefined;
     for (const channel of channels) await compiler?.compile(channel.id);
   }, 300_000);
@@ -481,7 +479,8 @@ describe('214 T037 — SC-001/SC-002 fixture: 2 000 categories, 3 channels × 3 
       expect([...read.tree.keys()].sort(), scopeName(channel, language)).toEqual(nodes.map((n) => n.id).sort());
       expect([...read.tree.values()].sort()).toEqual(slugs);
       expect([...read.menu].sort()).toEqual(nodes.filter((n) => n.label !== 'root').map((n) => n.slug).sort());
-      expect([...read.sitemap].sort()).toEqual(slugs);
+      // A sitemap names an address once, and sibling categories may share a slug until the upgrade.
+      expect([...read.sitemap].sort()).toEqual([...new Set(slugs)]);
       expect(await h.redis.exists(MegamenuCache.composeKey(channel.code, language)), scopeName(channel, language)).toBe(1);
     }
   }, 300_000);
@@ -505,8 +504,7 @@ describe('214 T037 — SC-001/SC-002 fixture: 2 000 categories, 3 channels × 3 
     for (const [label, [, newSlug]] of expected) node(label).slug = newSlug;
 
     // Ruling OQ-5 condition 4, before the announce job: nothing composed after the upgrade carries a
-    // recorded spelling. Generating the sitemaps here also re-stamps them, so the stale mark below is
-    // the announcement's.
+    // recorded spelling.
     for (const [channel, language] of scopes()) {
       expect(await recordedSpellingsEmitted(channel, language, 'before-announce'), scopeName(channel, language)).toEqual([]);
     }
@@ -532,7 +530,6 @@ describe('214 T037 — SC-001/SC-002 fixture: 2 000 categories, 3 channels × 3 
       ].sort(),
     );
 
-    // Seo: every channel's cached sitemap is marked stale.
     // Megamenu: every channel's cached menu is gone from Redis.
     for (const [channel, language] of scopes()) {
       await expect.poll(async () => h.redis.exists(MegamenuCache.composeKey(channel.code, language))).toBe(0);

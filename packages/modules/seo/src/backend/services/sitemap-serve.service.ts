@@ -153,9 +153,8 @@ export class SitemapServeService {
     return this.statusOf(context, await Promise.all(active.map((channel) => this.deps.channels.describe(channel))));
   }
 
-  /** Ask for a new generation; without a queue it is built before the answer. */
+  /** Ask for a new generation; without a queue it is built before the answer. Derived data, so no Command. */
   async rebuild(channelCode: string): Promise<SitemapChannelStatus> {
-    // command-coverage-ignore: a sitemap is a derived cache; asking for a rebuild changes no business data.
     const context = await this.deps.channels.describeByCode(channelCode);
     await this.deps.work.requestGeneration(context.channel.id);
     if (!this.deps.work.queued) await this.deps.work.ensureFresh(context);

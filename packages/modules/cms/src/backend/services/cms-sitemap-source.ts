@@ -9,6 +9,7 @@ import {
   type SitemapEntity,
   type SitemapSource,
 } from '@endora-commerce/contracts';
+import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { channelPaths, loadChannelPageNodes } from './page-paths.js';
 
 /**
@@ -26,8 +27,9 @@ export interface CmsSitemapSource extends SitemapSource {
 
 export interface CmsSitemapSourceDeps {
   readonly emFactory: () => EntityManager;
-  /** The slug of the page chosen as the channel's home page, or `null` when none is. */
-  readonly homePageSlug: (salesChannelId: string) => Promise<string | null>;
+  readonly settings: Pick<SettingsReadPort, 'getMany'>;
+  /** The setting holding the slug of the page chosen as a channel's home page. */
+  readonly homePageSetting: string;
   readonly now?: () => Date;
 }
 
@@ -38,6 +40,12 @@ function normalizedSlug(slug: string): string {
     .filter((segment) => segment !== '')
     .map((segment) => segment.toLowerCase())
     .join('/');
+}
+
+/** `''` where no page is chosen, or the setting cannot be read. */
+async function homePageSlug({ settings, homePageSetting }: CmsSitemapSourceDeps, salesChannelId: string): Promise<string> {
+  const stored = (await settings.getMany([homePageSetting], salesChannelId)).get(homePageSetting);
+  return stored?.ok === true && typeof stored.value === 'string' ? stored.value : '';
 }
 
 interface PageRow {
@@ -72,7 +80,7 @@ export function createCmsSitemapSource(deps: CmsSitemapSourceDeps): CmsSitemapSo
       const next = rows.length < limit ? null : rows[rows.length - 1]!.id;
       if (rows.length === 0) return { entities: [], next };
 
-      const home = normalizedSlug((await deps.homePageSlug(channel.id)) ?? '');
+      const home = normalizedSlug(await homePageSlug(deps, channel.id));
       const nodes = await loadChannelPageNodes(em, [channel.id]);
       const paths = new Map(channel.languages.map(({ languageCode }) => [languageCode, channelPaths(nodes, channel.id, languageCode)]));
       const facts = sitemapChannelUrlFacts(channel);

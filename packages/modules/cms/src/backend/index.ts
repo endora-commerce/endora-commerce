@@ -700,14 +700,11 @@ export function registerModule(ctx: ModuleContext): void {
    * hook, like the one above: it pushes an inert source and carries no presence probe.
    */
   ctx.onBoot(() => {
-    const settings = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
     lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry').register(
       createCmsSitemapSource({
         emFactory: () => ctx.cradle<CmsCradle>().emFactory(),
-        homePageSlug: async (salesChannelId) => {
-          const stored = (await settings.getMany([HOMEPAGE_CMS_PAGE_SETTING_CODE], salesChannelId)).get(HOMEPAGE_CMS_PAGE_SETTING_CODE);
-          return stored?.ok === true && typeof stored.value === 'string' ? stored.value : null;
-        },
+        settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+        homePageSetting: HOMEPAGE_CMS_PAGE_SETTING_CODE,
       }),
     );
   });
