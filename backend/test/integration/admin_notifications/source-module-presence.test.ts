@@ -91,6 +91,22 @@ describe('admin_notifications — entries of a module that is off', () => {
     await clean();
   });
 
+  it('leaves the entries of an absent module out of the unread cap: not counted, not archived', async () => {
+    const hidden = await record('tasks');
+
+    await withModuleOff('tasks', 'deactivated', async () => {
+      // One more than the cap (50): each write prunes the recipient's entries beyond it.
+      for (let i = 0; i < 51; i += 1) await record(null);
+    });
+
+    const row = await h.em().findOneOrFail(AdminNotification, { id: hidden }, { filters: false });
+    expect(row.archivedAt ?? null, 'an entry nobody could see was not pushed out meanwhile').toBeNull();
+    const restored = (await feed()).items.find((i) => i.id === hidden);
+    expect(restored, 'listed again once the module is back').toBeDefined();
+    expect(restored?.isRead).toBe(false);
+    await clean();
+  });
+
   it('hides, refuses and leaves unread the entries of an absent module; restores them when it returns', async () => {
     const hidden = await record('tasks');
     const plain = await record(null);
