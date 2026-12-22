@@ -528,7 +528,7 @@
   .industria-header__brand { @apply inline-flex items-center gap-[10px] text-[18px] font-bold tracking-[-0.01em] text-fg; }
   .industria-header__mark { @apply inline-grid h-[32px] w-[32px] place-items-center rounded-[6px] bg-[color:var(--ink-900)] font-mono text-[14px] font-semibold tracking-[-0.04em] text-white; }
   .industria-header__brand__name { @apply flex flex-col leading-none; }
-  .industria-header__brand small { @apply mt-[3px] block text-[10px] font-medium uppercase tracking-[0.12em] text-subtle; }
+  .industria-header__brand small { @apply mt-[3px] block text-[10px] font-medium uppercase tracking-[0.12em] text-muted; }
 
   .industria-search { @apply relative flex h-[44px] w-full max-w-[720px] items-stretch rounded-md border border-line bg-surface-alt transition-[border-color,background-color,box-shadow] duration-150; }
   .industria-search:focus-within { @apply border-[color:var(--brand-600)] bg-surface shadow-[0_0_0_3px_rgba(37,99,235,0.12)]; }

@@ -45,7 +45,56 @@ describe('availabilityCondition', () => {
     expect(sql).not.toContain(CHANNEL);
     expect(sql).not.toContain(ORG);
     expect(sql).toContain('p0.deleted_at is null and p0.archived_at is null');
-    expect(sql).toContain("coalesce(cl.status, c.status, ap.status) = 'active'");
+    expect(sql).toContain("coalesce(cl.status, c.status, p0.status) = 'active'");
+  });
+
+  it('reads the product columns of the row it filters, never a second scan of `products` (issue #2845)', () => {
+    const scope = {
+      channelId: CHANNEL,
+      languageCode: 'pl-PL',
+      channelLanguages: ['pl-PL'],
+      audience: { organizationId: ORG, authenticated: true },
+      now: NOW,
+    };
+    for (const condition of [availabilityCondition(scope, membership), ruleExcludedAvailabilityCondition(scope)]) {
+      expect(condition.sql('p0')).not.toMatch(/\b(from|join) products\b/);
+      expect(condition.sql('p0')).toContain('p0.allowed_organization_ids');
+    }
+  });
+
+  it.each(['c', 'cl', 'one', 'CL'])('refuses the alias `%s`, which it uses itself', (alias) => {
+    const condition = ruleExcludedAvailabilityCondition({
+      channelId: CHANNEL,
+      languageCode: 'pl-PL',
+      channelLanguages: ['pl-PL'],
+      audience: { organizationId: null, authenticated: false },
+      now: NOW,
+    });
+    expect(() => condition.sql(alias)).toThrow(/reserved/);
+    expect(() => condition.joined(alias)).toThrow(/reserved/);
+  });
+
+  it('states the same rule joined, for a statement that wants every match (issue #2845)', () => {
+    const scope = {
+      channelId: CHANNEL,
+      languageCode: 'pl-PL',
+      channelLanguages: ['pl-PL'],
+      audience: { organizationId: ORG, authenticated: true },
+      now: NOW,
+    };
+    for (const condition of [availabilityCondition(scope, membership), ruleExcludedAvailabilityCondition(scope)]) {
+      const { joins, where } = condition.joined('p');
+      expect(placeholders(joins.sql)).toBe(joins.params.length);
+      expect(placeholders(where.sql)).toBe(where.params.length);
+      // The joins are the filter's own, and so is every clause the joined form puts in its `where`.
+      expect(condition.sql('p')).toContain(joins.sql);
+      const [own, effective] = where.sql.slice(1, -1).split(' and coalesce(');
+      expect(condition.sql('p')).toContain(own);
+      expect(condition.sql('p')).toContain(`coalesce(${effective}`);
+      expect([...joins.params, ...where.params].map(String).sort()).toEqual(condition.params.map(String).sort());
+    }
+    const nothing = availabilityCondition({ ...scope, languageCode: 'fr-FR' }, membership).joined('p');
+    expect(nothing).toEqual({ joins: { sql: '', params: [] }, where: { sql: 'false', params: [] } });
   });
 
   it('an anonymous audience binds no organisation and never matches an allow-list', () => {
@@ -112,7 +161,7 @@ describe('ruleExcludedAvailabilityCondition', () => {
     expect(condition.params).toEqual([CHANNEL, NOW.toISOString(), NOW.toISOString(), JSON.stringify([ORG])]);
     expect(placeholders(sql)).toBe(condition.params.length);
     expect(sql).toContain('p.deleted_at is null and p.archived_at is null');
-    expect(sql).toContain("coalesce(c.status, ap.status) = 'active'");
+    expect(sql).toContain("coalesce(c.status, p.status) = 'active'");
     expect(sql).not.toContain('product_channel_language_scopes');
     expect(sql).not.toContain('sales_channel_products');
     expect(sql).not.toContain('de-DE');

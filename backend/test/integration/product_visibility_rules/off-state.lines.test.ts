@@ -17,6 +17,7 @@ const CODE = 'PRODUCT_NOT_IN_VISIBILITY_CATEGORY';
 const QR = '/api/v1/admin/quote-requests';
 const AXES = ['deactivated', 'platform-unavailable'] as const;
 const PORT_METHODS = ['resolveScope', 'checkLines', 'assertLinesInCategory', 'noFixedPrice', 'filterVisible'] as const;
+const CATALOG_MARK = 'line-catalog';
 
 /**
  * Spec 202 T088 (FR-073, SC-003; Constitution XVII) — with `product_visibility_rules` off, on
@@ -226,6 +227,78 @@ describe('off state — order and quote lines are not checked with the module of
     try {
       const answers = await everyPath();
       for (const answer of answers) expect(answer.status, `${answer.path}: ${answer.raw}`).toBeGreaterThanOrEqual(500);
+    } finally {
+      port.resolveScope = original;
+    }
+  });
+  /**
+   * `specs/208-quote-line-editing/` T041 (R-7 *Failure and absence*) — the two line-catalogue routes
+   * through the same shell: off, on either axis, the restricted administrator reads what the
+   * platform administrator reads and the port is not asked; present but failing, both answer 5xx —
+   * never an unfiltered reply.
+   */
+  const catalogLines = () => [
+    { productId: SEED_PRODUCT_101_ID, variantId: null },
+    ...hiddenLines().map((line) => ({ productId: line.productId, variantId: line.variantId ?? null })),
+  ];
+  let catalogQuoteId: string | undefined;
+  const lineCatalogReads = async (cookies: Record<string, string>) => {
+    if (!catalogQuoteId) {
+      const created = await h.app.inject({
+        method: 'POST',
+        url: QR,
+        cookies: ADMIN,
+        payload: { organizationId: TEST_ORGANIZATION_ID, customerAccountId: TEST_CUSTOMER_ID, items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }, ...hiddenLines()] },
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      catalogQuoteId = created.json().data.id as string;
+    }
+    const get = await h.app.inject({ method: 'GET', url: `${QR}/${catalogQuoteId}/${CATALOG_MARK}`, cookies });
+    const post = await h.app.inject({ method: 'POST', url: `${QR}/${CATALOG_MARK}`, cookies, payload: { lines: catalogLines() } });
+    return { get: { status: get.statusCode, raw: get.body }, post: { status: post.statusCode, raw: post.body } };
+  };
+
+  it('on: the line catalogue shows the restricted administrator neutral entries for the hidden lines (the baseline)', async () => {
+    const restricted = await lineCatalogReads(fx.restricted.cookies);
+    const admin = await lineCatalogReads(ADMIN);
+    for (const reads of [restricted, admin]) {
+      expect(reads.get.status, reads.get.raw).toBe(200);
+      expect(reads.post.status, reads.post.raw).toBe(200);
+    }
+    expect(restricted.get.raw).not.toBe(admin.get.raw);
+    expect(restricted.post.raw).not.toBe(admin.post.raw);
+    expect(restricted.post.raw).toContain('"exists":false');
+    expect(calls).toContain('checkLines');
+  });
+
+  it.each(AXES)('%s: the line catalogue answers the restricted administrator as the platform administrator, and never calls the port', async (axis) => {
+    const { restricted, admin } = await withModuleOff('product_visibility_rules', axis, async () => ({
+      restricted: await lineCatalogReads(fx.restricted.cookies),
+      admin: await lineCatalogReads(ADMIN),
+    }));
+    for (const reads of [restricted, admin]) {
+      expect(reads.get.status, reads.get.raw).toBe(200);
+      expect(reads.post.status, reads.post.raw).toBe(200);
+    }
+    expect(restricted.get.raw).toBe(admin.get.raw);
+    expect(restricted.post.raw).toBe(admin.post.raw);
+    expect(restricted.post.raw).not.toContain('"exists":false');
+    expect(calls).toEqual([]);
+  });
+
+  it('TM-3 (4): present but failing, both line-catalogue routes answer 5xx — never an unfiltered reply', async () => {
+    await lineCatalogReads(ADMIN);
+    const port = scopePort(h) as AdminProductVisibilityPort;
+    const original = port.resolveScope;
+    port.resolveScope = async () => {
+      throw new Error('visibility scope unreadable (test)');
+    };
+    try {
+      const reads = await lineCatalogReads(fx.restricted.cookies);
+      expect(reads.get.status, reads.get.raw).toBeGreaterThanOrEqual(500);
+      expect(reads.post.status, reads.post.raw).toBeGreaterThanOrEqual(500);
+      expect(reads.get.raw).not.toContain('"exists"');
+      expect(reads.post.raw).not.toContain('"exists"');
     } finally {
       port.resolveScope = original;
     }

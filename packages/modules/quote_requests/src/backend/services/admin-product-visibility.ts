@@ -39,6 +39,19 @@ export interface QuoteLineVisibility {
     operator: AdminLineCheckOperator,
     lines: ReadonlyArray<{ readonly productId: string; readonly variantId: string | null }>,
   ): Promise<ReadonlyArray<boolean>>;
+  /**
+   * `specs/208-quote-line-editing/` (R-7 *Visibility*; FR-007, FR-009, FR-010; Q-13, S2) — for the
+   * line catalogue: per line, in order, whether the operator may see it. The live `checkLines` on
+   * the line's own variant — the primitive the write side's refusal
+   * (`assertLinesInCategory`) is built on — so a line answered `false` here is exactly a line a
+   * create refuses with `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`. Ids reach the port in lower case.
+   * The module absent or an unrestricted operator: every line is visible and the port is not
+   * asked. An `admin` operator with no id throws; a failure while present is not caught (TM-3 (4)).
+   */
+  visibleLines(
+    operator: AdminLineCheckOperator,
+    lines: ReadonlyArray<{ readonly productId: string; readonly variantId: string | null }>,
+  ): Promise<ReadonlyArray<boolean>>;
 }
 
 export function createQuoteLineVisibility(deps: {
@@ -56,6 +69,15 @@ export function createQuoteLineVisibility(deps: {
       if (lines.length === 0) return [];
       const scope = await lineCheckScope(base, operator);
       return (await base.checkLines(scope, lines)).map((answer) => answer.noFixedPrice);
+    },
+    async visibleLines(operator, lines) {
+      if (lines.length === 0) return [];
+      const scope = await lineCheckScope(base, operator);
+      const lowered = lines.map((line) => ({
+        productId: line.productId.toLowerCase(),
+        variantId: line.variantId ? line.variantId.toLowerCase() : null,
+      }));
+      return (await base.checkLines(scope, lowered)).map((answer) => answer.visible);
     },
   };
 }

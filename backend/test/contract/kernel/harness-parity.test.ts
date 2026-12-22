@@ -12,6 +12,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { isTempFixtureDir } from '../../helpers/temp-fixture-dirs.js';
 import { GUARD_SEAM_REGISTRATIONS } from '@endora-commerce/contracts';
 // Comments removed by the parser rather than by an ordered pair of regexes
 // (issue #241). This file is where the ordered pair was wrong: block-first, a
@@ -100,23 +101,21 @@ const REPO_ROOT = resolve(BACKEND_ROOT, '..');
 /** Directories that hold no source of ours, or hold a second copy of it. */
 const PRUNED = new Set(['node_modules', 'dist', 'build', '.turbo', 'i18n', 'docs', 'coverage']);
 
-/**
- * `check-module-boundary.test.ts` writes ledger shards into a
- * `ledger-shard-fixture-*` directory under `backend/test/unit/scripts/` and
- * deletes it again, in a parallel worker; it has to sit there for its shards to
- * resolve as real ones. Walking into it raced to ENOENT (#1344). It is pruned
- * by name rather than by tolerating ENOENT, because that is narrower: the one
- * directory known never to hold a root is skipped, and a file that vanishes
- * anywhere else in the walk still throws.
+/*
+ * Test files write temporary fixture directories into `backend/test` and delete them
+ * again in parallel workers — `check-module-boundary.test.ts`' ledger shards first of all,
+ * which raced this walk to ENOENT (#1344). They are pruned by name
+ * ({@link isTempFixtureDir}, shared with every other walker of the tree since #2839)
+ * rather than by tolerating ENOENT, because that is narrower: the directories known never
+ * to hold a root are skipped, and a file that vanishes anywhere else in the walk still throws.
  */
-const TEMP_FIXTURE_PREFIX = 'ledger-shard-fixture-';
 
 function sourceFilesUnder(dir: string, extensions: readonly string[]): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!PRUNED.has(entry.name) && !entry.name.startsWith(TEMP_FIXTURE_PREFIX)) {
+      if (!PRUNED.has(entry.name) && !isTempFixtureDir(entry.name)) {
         found.push(...sourceFilesUnder(full, extensions));
       }
     } else if (extensions.some((extension) => entry.name.endsWith(extension))) {
