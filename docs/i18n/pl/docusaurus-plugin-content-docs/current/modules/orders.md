@@ -468,6 +468,15 @@ dodatkowo cztery zdarzenia **według szablonu** (budowane przez `events/order-st
 zablokowania) oraz `order.status.from_<x>_to_<y>.after`, `order.status.to_<y>.after` (po
 zatwierdzeniu, odizolowane).
 
+`order.payment_status_changed.v1` ogłasza zmianę statusu płatności dokonaną przez operatora — oknem
+„Zmień…” na stronie zamówienia, przez `POST /api/v1/admin/orders/:id/payment-status` albo
+`orderCommandPort.applyPaymentStatus` — gdy zmiana zostanie zatwierdzona. Niesie `orderId`,
+`organizationId`, `salesChannelId`, status płatności `from` i `to` oraz `actor`: `admin` albo
+`system` dla zmiany wykonanej przez zadanie w tle. Żądanie statusu, który zamówienie już ma, ani
+odrzucona zmiana nie ogłaszają niczego. Płatność zarejestrowana przez bramkę płatności nie jest tu
+ogłaszana: mówią o niej własne zdarzenia modułu płatności. Tak jak `order.cancelled.v1`, pozostaje
+wewnątrz szyny zdarzeń.
+
 `order.created.v1` niesie `orderId` i `organizationId`. Dla zamówienia, które administrator utworzył
 z polem `origin` (zob. *Tworzenie w imieniu klienta* niżej), niesie także to `origin`, bez zmian;
 dla każdego innego zamówienia tego klucza nie ma. Wartość trafia wszędzie tam, dokąd zdarzenie —
@@ -1279,8 +1288,12 @@ po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę 
 - **Zakres dostępu** — `order-access-service.ts` to jedyne miejsce egzekwujące zakres zamówień
   kupującego (własne albo całej organizacji z `orders.view_organization`, o które pyta
   `organizationPermissionPort`); przechodzą przez nie lista, szczegóły, ponowienie zamówienia,
-  utworzenie zapytania ofertowego i `OrderReadPort.findByIdForCustomer`. Moduły `invoices` i `returns`
-  korzystają z niego przez ten port.
+  utworzenie zapytania ofertowego, `OrderReadPort.findByIdForCustomer` i
+  `OrderReadPort.listPurchasesOfProductForCustomer`. Moduły `invoices` i `returns` korzystają z niego
+  przez ten port. `listPurchasesOfProductForCustomer` zwraca zamówienia jednego produktu, które
+  klient może odczytać — nieanulowane, ze statusem płatności `paid` lub `deferred`, złożone nie później
+  niż w podanym momencie, od najnowszych, najwyżej 20 — każde z jego pozycjami tego produktu, łącznie
+  z pozycjami wariantów.
 - **Panele na ekranie zamówienia** — strefa panelu administracyjnego `order.detail.after` jest
   osadzona raz, na końcu ekranu zamówienia, pod jego zakładkami, i przekazuje wkładowi
   `{ orderId }`. Moduł dodaje panel, deklarując `zoneComponent('order.detail.after', …)` we
